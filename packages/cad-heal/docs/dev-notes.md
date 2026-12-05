@@ -107,6 +107,7 @@ flowchart TD
 
 ## Backlog
 
+- **closesInFact from the face API:** `fix/domain.ts`'s `closesInFact` repeats cad-geom's `closeInFact` (`surface_closed.cpp`) in TypeScript, since the face API can't take every face before healing (a bare use whose projection fails). Once it can (or cad-geom exposes the rule for a bare surface at a tolerance), call that instead, so the rule lives in one place.
 - **The fit of a p-curve for a curve already off its surface:** to a tenth of how far off it is, rather than within the fit tolerance, which healing then covers by growing the edge's tolerance anyway; it would save most of the fitting time on the slowest parts, at the cost of p-curve errors and some edge tolerances growing by up to that tenth.
 - **Sewing and small things:** sewing coincident edges of faces that don't share them and merging nearby vertices across them (neither backend sews either); small edges and sliver faces beyond shortEdgeCollapse and sliverCollapse (slivers whose sides are chains of edges, or with more than one loop).
 - **An edge far off its face, as an opt-in:** a bare use whose curve is past 100 edge tolerances and 10 deflections off its surface (the face fails by default) projected anyway, the face's loop following the projected feet, with a warning.
