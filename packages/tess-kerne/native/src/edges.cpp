@@ -12,6 +12,7 @@
 #include "cad_analysis.h"
 
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -1992,9 +1993,11 @@ struct EdgeMesh::Impl {
   double insertSample(int e, double t, double near = 0) {
     Edge& E = edges[e];
     std::vector<double>& ts = E.s.t;
-    bool up = ts.back() > ts.front();
-    size_t i = 0;
-    while (i + 1 < ts.size() && (up ? ts[i + 1] < t : ts[i + 1] > t)) i++;
+    // (The span holding t: samples run monotonically, so the first past the first sample not before t, less one.)
+    const bool up = ts.back() > ts.front();
+    const auto past = up ? std::lower_bound(ts.begin() + 1, ts.end(), t)
+                         : std::lower_bound(ts.begin() + 1, ts.end(), t, std::greater<double>());
+    const size_t i = std::min(static_cast<size_t>(past - ts.begin()) - 1, ts.size() - 2);
     double span = std::fabs(ts[i + 1] - ts[i]);
     if (std::fabs(t - ts[i]) <= 1e-6 * span) return ts[i];
     if (std::fabs(ts[i + 1] - t) <= 1e-6 * span) return ts[i + 1];
@@ -3274,11 +3277,13 @@ struct EdgeMesh::Impl {
       if (lost) makeCut(f);
     }
   }
+  /** The index of edge e's sample at exactly t, -1 none (its samples monotonic, so a binary search). */
   int sampleIndex(int e, double t) const {
-    const Edge& E = edges[e];
-    for (size_t i = 0; i < E.s.t.size(); i++)
-      if (E.s.t[i] == t) return static_cast<int>(i);
-    return -1;
+    const std::vector<double>& ts = edges[e].s.t;
+    if (ts.empty()) return -1;
+    const auto at = ts.back() >= ts.front() ? std::lower_bound(ts.begin(), ts.end(), t)
+                                            : std::lower_bound(ts.begin(), ts.end(), t, std::greater<double>());
+    return at != ts.end() && *at == t ? static_cast<int>(at - ts.begin()) : -1;
   }
   /** The `dim` coordinate of a crossing sample in face f's loop l (its coedge there). */
   double valueAt(int f, int l, const Crossing& x, int dim) const {
@@ -3505,12 +3510,12 @@ struct EdgeMesh::Impl {
         return std::make_pair(lo, hi);
       };
       size_t ref = 0;
+      auto [lo, hi] = span(loops[0]);
       if (F.cutDir < 0)
         for (size_t i = 1; i < loops.size(); i++) {
-          auto a = span(loops[i]), b = span(loops[ref]);
-          if (a.second - a.first > b.second - b.first) ref = i;
+          auto a = span(loops[i]);
+          if (a.second - a.first > hi - lo) ref = i, lo = a.first, hi = a.second;
         }
-      auto [lo, hi] = span(loops[ref]);
       for (size_t i = 0; i < loops.size(); i++) {
         if (i == ref) continue;
         auto [a, b] = span(loops[i]);
@@ -4014,14 +4019,14 @@ Status EdgeMesh::cutRings(const std::vector<RingCut>& cuts) {
       continue;
     }
     const Range g{std::min(a, b), std::max(a, b)};
-    for (size_t i = 0; i < E.s.t.size();) {
-      if (E.s.t[i] > g.lo && E.s.t[i] < g.hi) {
-        E.s.t.erase(E.s.t.begin() + static_cast<long>(i));
-        E.s.points.erase(E.s.points.begin() + static_cast<long>(i));
-      } else {
-        i++;
-      }
+    size_t kept = 0;
+    for (size_t i = 0; i < E.s.t.size(); i++) {
+      if (E.s.t[i] > g.lo && E.s.t[i] < g.hi) continue;
+      E.s.t[kept] = E.s.t[i];
+      E.s.points[kept++] = E.s.points[i];
     }
+    E.s.t.resize(kept);
+    E.s.points.resize(kept);
     // (The same ring again, from a face sharing the edge: once.)
     bool again = false;
     for (const Range& o : E.s.rings) again = again || (o.lo == g.lo && o.hi == g.hi);

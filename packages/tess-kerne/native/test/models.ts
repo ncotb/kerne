@@ -22,23 +22,27 @@ function sheet(b: BrepBuilder, face: number): void {
 
 /**
  * A cylinder's band (radius 2, z 0 to h) bounded by its two circles alone, no seam edge: the bottom forward, the top
- * reversed, with p-curves (the lines v = 0 and v = h) or without.
+ * reversed, with p-curves (the lines v = 0 and v = h) or without. `against`: each circle's edge running against its
+ * curve (its parameter falling, 2 pi to 0), its coedge turned, the loops as before (no p-curves).
  */
-function band(pcurves: boolean, sense = true, h = 5): BrepBuilder {
+function band(pcurves: boolean, sense = true, h = 5, against = false): BrepBuilder {
   const b = new BrepBuilder();
   const bottom = b.addCurve({ kind: 'circle', position: AXIS, radius: 2 });
   const top = b.addCurve({ kind: 'circle', position: { ...AXIS, origin: [0, 0, h] }, radius: 2 });
   const v0 = b.addVertex({ point: [2, 0, 0] }), v1 = b.addVertex({ point: [2, 0, h] });
-  const eb = b.addEdge({ curve: bottom, start: v0, end: v0, sameSense: true });
-  const et = b.addEdge({ curve: top, start: v1, end: v1, sameSense: true });
+  const range = against ? { range: [2 * Math.PI, 0] as [number, number] } : {};
+  const eb = b.addEdge({ curve: bottom, start: v0, end: v0, sameSense: !against, ...range });
+  const et = b.addEdge({ curve: top, start: v1, end: v1, sameSense: !against, ...range });
   const pb = b.addCurve(line2([0, 0], [1, 0])), pt = b.addCurve(line2([0, h], [1, 0]));
   // (With `sense` false, a bore: the face's normal inward, its loops run the other way, the face still on their left.)
   const face = b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: AXIS, radius: 2 }), sameSense: sense,
     loops: [
       { kind: 'edge', bound: 'outer', sense: true,
-        coedges: [{ edge: eb, orientation: sense ? 'forward' : 'reversed', ...(pcurves ? { pcurve: pb } : {}) }] },
+        coedges: [{ edge: eb, orientation: sense !== against ? 'forward' : 'reversed',
+          ...(pcurves ? { pcurve: pb } : {}) }] },
       { kind: 'edge', bound: 'inner', sense: true,
-        coedges: [{ edge: et, orientation: sense ? 'reversed' : 'forward', ...(pcurves ? { pcurve: pt } : {}) }] },
+        coedges: [{ edge: et, orientation: sense !== against ? 'reversed' : 'forward',
+          ...(pcurves ? { pcurve: pt } : {}) }] },
     ] });
   sheet(b, face);
   return b;
@@ -46,6 +50,7 @@ function band(pcurves: boolean, sense = true, h = 5): BrepBuilder {
 export const band_ = (): BrepBuilder => band(true);
 export const bandByInversion = (): BrepBuilder => band(false);
 export const bore = (): BrepBuilder => band(false, false);
+export const bandAgainst = (): BrepBuilder => band(false, true, 5, true);
 /** band's cylinder 100 long (radius 2, z 0 to 100), with p-curves. */
 export const longBand = (): BrepBuilder => band(true, true, 100);
 /**
@@ -2027,6 +2032,36 @@ export function bandTwoSlots(): BrepBuilder {
         coedges: [...top].reverse().map((edge) => ({ edge, orientation: 'reversed' as const })) },
       { kind: 'edge', bound: 'inner', sense: true, coedges: slot(-0.3, 0.3) },
       { kind: 'edge', bound: 'inner', sense: true, coedges: slot(1.05, 2.85) },
+    ] }));
+  return b;
+}
+/**
+ * A patch of the unit cylinder about z, u 0 to 3 and z 0 to 3, with two slots (z 1 to 2): u 0.2 to 0.4 and 2.2 to
+ * 2.8, its loops listed as the narrow slot, the outer loop, then the wide slot, every bound unknown (an outer one
+ * would be put first). No cut (no loop winds round the period), so the outer loop, the widest, is the one the others
+ * are placed against; neither the first loop listed nor the wide slot, wider than it but not the widest, holds the
+ * outer loop's middle (1.5).
+ */
+export function patchHoleFirst(): BrepBuilder {
+  const b = new BrepBuilder();
+  const at = (u: number, z: number) => [Math.cos(u), Math.sin(u), z];
+  const circle = (z: number) => b.addCurve({ kind: 'circle', position: { ...AXIS, origin: [0, 0, z] }, radius: 1 });
+  const up = (u: number) => b.addCurve({ kind: 'line', point: at(u, 0), direction: [0, 0, 1], magnitude: 1 });
+  const fwd = (edge: number) => ({ edge, orientation: 'forward' as const });
+  // (Counterclockwise in (u, z) for the outer loop, clockwise for a slot: up at ua, along z1 to ub, down, back.)
+  const box = (ua: number, ub: number, z0: number, z1: number) => {
+    const h = [at(ua, z0), at(ua, z1), at(ub, z1), at(ub, z0)].map((point) => b.addVertex({ point }));
+    return [b.addEdge({ curve: up(ua), start: h[0]!, end: h[1]!, sameSense: true, range: [z0, z1] }),
+      b.addEdge({ curve: circle(z1), start: h[1]!, end: h[2]!, sameSense: true, range: [ua, ub] }),
+      b.addEdge({ curve: up(ub), start: h[2]!, end: h[3]!, sameSense: false, range: [z1, z0] }),
+      b.addEdge({ curve: circle(z0), start: h[3]!, end: h[0]!, sameSense: false, range: [ub, ua] })].map(fwd);
+  };
+  const outer = box(0, 3, 0, 3).reverse().map(({ edge }) => ({ edge, orientation: 'reversed' as const }));
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: AXIS, radius: 1 }), sameSense: true,
+    loops: [
+      { kind: 'edge', bound: 'unknown', sense: true, coedges: box(0.2, 0.4, 1, 2) },
+      { kind: 'edge', bound: 'unknown', sense: true, coedges: outer },
+      { kind: 'edge', bound: 'unknown', sense: true, coedges: box(2.2, 2.8, 1, 2) },
     ] }));
   return b;
 }
@@ -4116,11 +4151,11 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   clampedCorner: () => clampedCorner(),
   clampedCornerTight: () => clampedCorner(0.01), sideWobble: () => sideWobble(), lineWobble: () => sideWobble(0.9),
   foldedEdgePair: () => foldedEdgePair(), pastEndPair: () => foldedEdgePair(true), foldedEdgeCut,
-  bandTwoSlots, poleDip, poleDipFar: () => poleDipFar(), poleDipFarLoose: () => poleDipFar(2e-3, 0.01), lensPlane,
+  bandTwoSlots, patchHoleFirst, poleDip, poleDipFar: () => poleDipFar(), poleDipFarLoose: () => poleDipFar(2e-3, 0.01), lensPlane,
   cylinderVast: () => halfCylinder(0, 'none', 8000, 22600), cylinderLong: () => halfCylinder(0, 'none', 2, 4000),
   cornerFoldTight, pcurveShortHair, pcurveShortFar, pcurveShortStart, bsplineTubeTinyArc, bsplineDome,
   offPoleArc: () => offPoleArc(), offPcurves, bandHoleAtVertex, bandHoleOnCut, halfCap, meridianHemisphere, band: band_,
-  bandByInversion, bore, nistBore, seamByInversion, seamPcurves, seamPcurvesShifted,
+  bandByInversion, bandAgainst, bore, nistBore, seamByInversion, seamPcurves, seamPcurvesShifted,
   torusWide, offVertex, pcurveOnly: () => pcurveOnly(),
   pcurveOnlyWest: () => pcurveOnly(true), luneQuarter, luneOnSeam, luneOffPole, luneOffPoleBack,
   luneOffPoleC, luneOffPoleCBack, cap, splineEdge,
