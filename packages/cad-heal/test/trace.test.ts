@@ -66,15 +66,15 @@ test('closed-form surfaces aren\'t traced (their inversion is no global search);
 });
 
 /** healCurves on bsplineCylinder(2.05) with a tracer giving `trace` for every coedge. */
-function withTracer(trace: Trace) {
-  const d = cylinder(2.05), edit = new ModelEdit(d), diagnostics: Diagnostic[] = [];
+function withTracer(trace: Trace, d = cylinder(2.05)) {
+  const edit = new ModelEdit(d), diagnostics: Diagnostic[] = [];
   using g = new Geometry(module, new Uint8Array(d.buffer));
   const record = healCurves(g, d, new Set(fixesOn()), edit, diagnostics, { trace: () => trace });
   return { d, model: edit.finish(), record, diagnostics };
 }
 
 // The bottom circle's p-curve: (u, v) = (t / 2 pi, 0) over the circle's [0, 2 pi], right for its fit.
-const fitted = { curve: { kind: 1, reals: [0, 0, 1, 0, 2 * Math.PI], ints: [] }, error: 0.05,
+const fitted = { curve: { kind: 1, reals: [0, 0, 1, 0, 1 / (2 * Math.PI)], ints: [] }, error: 0.05,
   range: [0, 2 * Math.PI] as [number, number], within: true };
 
 test('a trace that stops: no p-curve (even with a fit), where and why recorded and said, its measure kept', () => {
@@ -108,6 +108,37 @@ test('a finished trace with its fit within: the fit kept as the coedge\'s p-curv
   assert.ok(Math.abs(model.edge.tolerance[0]! - GROWTH * 0.08) < 1e-12, `${model.edge.tolerance[0]}`);
   assert.equal(record.pcurveFrom[BOTTOM], PROVENANCE.healed);
   assert.equal(record.deviation[BOTTOM], 0.05);
+});
+
+test('a fit a period over on a surface closed in fact, which the face API can\'t take yet, kept as it is, not '
+  + 'clamped onto u = 1', () => {
+  // (The face API refuses the face (its bottom circle off the surface), so gives no periods; the surface closes in
+  // u in fact, as the face API reads it once healed. Clamped, the fit would collapse onto u = 1, a move its measure,
+  // the surface evaluated clamped there too, would call none.)
+  // (A linear B-spline over the circle's [0, 2 pi], u from 1 to 2.)
+  const over = { ...fitted, curve: { kind: 6, reals: [0, 2 * Math.PI, 1, 0, 2, 0], ints: [1, 2, 2, 0, 0, 0, 0, 2, 2] } };
+  const { model, diagnostics } = withTracer({ status: 'ok', offSurface: 0.08, stopAt: NaN, stopWhy: 0, fit: over });
+  const pc = model.coedge.pcurve[BOTTOM]!;
+  assert.ok(pc >= 0);
+  const at = model.curve.real[pc]!;
+  assert.deepEqual(Array.from(model.pool.curveReal.subarray(at, at + 6)), over.curve.reals);
+  assert.ok(!diagnostics.some((x) => x.message.includes('domains')), diagnostics.map((x) => x.message).join(' // '));
+  assert.ok(Math.abs(model.edge.tolerance[0]! - GROWTH * 0.08) < 1e-12, `${model.edge.tolerance[0]}`);
+  // Closed only within the face's tolerance (its seam 0.005 apart, the face's 0.01, the part's 1e-6): the same.
+  const loose = bsplineCylinder(line2([1, 0], [0, 1]), undefined, 2.05, undefined, { seamGap: 0.005,
+    faceTolerance: 0.01 }).finish();
+  const kept = withTracer({ status: 'ok', offSurface: 0.08, stopAt: NaN, stopWhy: 0, fit: over }, loose);
+  const at2 = kept.model.curve.real[kept.model.coedge.pcurve[BOTTOM]!]!;
+  assert.deepEqual(Array.from(kept.model.pool.curveReal.subarray(at2, at2 + 6)), over.curve.reals);
+});
+
+test('a fit whose end, read with the period the surface closes by in fact, lies off its vertex: the edge grown to '
+  + 'the gap', () => {
+  // u = 2 pi t over [0, 2 pi]: its end at u = 4 pi^2, read with period 1 at u = 0.478, across the circle from the
+  // vertex at u = 0 (clamped onto u = 1, it would land on the vertex).
+  const wrong = { ...fitted, curve: { kind: 1, reals: [0, 0, 1, 0, 2 * Math.PI], ints: [] } };
+  const { model } = withTracer({ status: 'ok', offSurface: 0.08, stopAt: NaN, stopWhy: 0, fit: wrong });
+  assert.ok(model.edge.tolerance[0]! > 3, `${model.edge.tolerance[0]}`);
 });
 
 test('a trace fitted within the fit tolerance, the edge\'s tolerance only where that fit fails', () => {

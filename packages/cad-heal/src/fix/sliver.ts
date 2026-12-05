@@ -21,7 +21,7 @@
 
 import { type BrepData, ITEM_KIND, LOOP_KIND, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
-import { edgeRange, tolerances } from '../measure.ts';
+import { edgeRange, spaced, tolerances } from '../measure.ts';
 import { type CoincidentResult, Topo } from './coincident.ts';
 import { GROWTH } from './tolerance.ts';
 
@@ -89,7 +89,7 @@ function toPolyline(a: ArrayLike<number>, i: number, b: ArrayLike<number>, n: nu
 function sampled(g: Geometry, d: BrepData, e: number, n: number) {
   const r = d.edge.curve[e]! >= 0 ? edgeRange(g, e) : undefined;
   if (!r) return undefined;
-  const ts = Array.from({ length: n }, (_, i) => r[0] + (r[1] - r[0]) * i / (n - 1));
+  const ts = spaced(r[0], r[1], n);
   const q = g.evalCurve(d.edge.curve[e]!, ts, 0);
   if (q.status !== 'ok' || q.statuses.some((x) => x !== 0)) return undefined;
   return { ts, P: q.values };

@@ -11,6 +11,7 @@
 
 import { type BrepData, LOOP_KIND, ORIENTATION, SURFACE_KIND } from '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
+import { spaced } from '../measure.ts';
 
 /** The loose image's (u, v) area at most this share of the domain's (its finite spans, else the image's): worth
  * inverting. */
@@ -108,8 +109,7 @@ export function tightFaces(g: Geometry, d: BrepData, fitTolerance: number): Tigh
       const e = d.coedge.edge[c]!, r = g.edgeParams(e);
       if (r.status !== 'ok' || d.edge.curve[e]! < 0) { ok = false; break; }
       const fwd = d.coedge.orientation[c] === ORIENTATION.forward;
-      const t = Array.from({ length: N }, (_, i) => fwd ? r.t0 + (r.t1 - r.t0) * i / (N - 1)
-        : r.t1 + (r.t0 - r.t1) * i / (N - 1));
+      const t = fwd ? spaced(r.t0, r.t1, N) : spaced(r.t1, r.t0, N);
       const ev = g.evalCoedge(c, t, 0), p = g.evalCurve(d.edge.curve[e]!, t, 0).values;
       if (ev.status !== 'ok') { ok = false; break; }
       ts.set(c, t), loose.set(c, Float64Array.from({ length: 2 * N }, (_, i) => ev.values[3 * (i >> 1) + (i & 1)]!));

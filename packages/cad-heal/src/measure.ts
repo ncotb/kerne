@@ -12,6 +12,13 @@ import { gapTo } from './fix/ends.ts';
 /** Parameters sampled across a range (both ends included). */
 export const SAMPLES = 33;
 
+/** n >= 2 parameters from t0 to t1 evenly spaced, the last t1 itself: t0 + (t1 - t0) x 1 can round past t1, and a
+ * sample past a curve's range by a rounding is refused by evaluation (a healed model, storing the range a source
+ * left to be derived, would then sample otherwise than its source did, and heal otherwise again). */
+export function spaced(t0: number, t1: number, n: number): number[] {
+  return Array.from({ length: n }, (_, i) => i === n - 1 ? t1 : t0 + (t1 - t0) * i / (n - 1));
+}
+
 /** tolerance.h's rule: the largest of the part's uncertainty (1e-5 mm where it gives none), the row's own and 1e-9 x
  * the part's size (its vertices' box diagonal). */
 export function tolerances(d: Pick<BrepData, 'part'> & { vertex: Pick<BrepData['vertex'], 'point' | 'tolerance'>;
@@ -102,7 +109,7 @@ export function measureGiven(g: Geometry, d: BrepData, c: number, surface: numbe
   travelsOf: () => Iterable<[number, number]>, tol: number, periodsOf: () => [number, number] = () => [0, 0],
   mapsOnly = false): GivenFit {
   const e = d.coedge.edge[c]!, ci = d.edge.curve[e]!;
-  const [t0, t1] = range, ts = Array.from({ length: SAMPLES }, (_, i) => t0 + (t1 - t0) * i / (SAMPLES - 1));
+  const [t0, t1] = range, ts = spaced(t0, t1, SAMPLES);
   const C = g.evalCurve(ci, ts, 0);
   if (C.status !== 'ok' || C.statuses.some((s) => s !== 0)) return { kind: 'unmeasured', why: 'curve' };
   // The p-curve's own row, evaluated whether or not the face API takes the face (it refuses faces whose p-curves'
@@ -135,7 +142,7 @@ export function measureGiven(g: Geometry, d: BrepData, c: number, surface: numbe
   if (mapsOnly) return { kind: 'unmeasured', why: 'no map within' };
   if (!travel) return { kind: 'unmeasured', why: 'no range on the p-curve' };
   // The image, both ways, over the p-curve's travel.
-  const ss = Array.from({ length: SAMPLES }, (_, i) => travel[0] + (travel[1] - travel[0]) * i / (SAMPLES - 1));
+  const ss = spaced(travel[0], travel[1], SAMPLES);
   const P = image(ss);
   if (!P) return { kind: 'unmeasured', why: 'p-curve' };
   const lo = Math.min(t0, t1), hi = Math.max(t0, t1);
