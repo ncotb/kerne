@@ -24,6 +24,7 @@
 import { type BrepData, decode, LOOP_KIND, ORIENTATION, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
 import { type FaceMeasure, JUDGE_PROJECT, JUDGE_REL_TOL, Oracle, type OracleModule } from '@ncotb/cad-oracle';
+import { spaced } from '../measure.ts';
 import { Topo } from './coincident.ts';
 import { flipSenses, turnFaces } from './shells.ts';
 import type { RowsFrom } from './touch.ts';
@@ -75,8 +76,7 @@ export function faceWinding(g: Geometry, d: BrepData, f: number): { w: number; p
     for (let k = d.loop.first[l]!; k < d.loop.first[l]! + d.loop.count[l]!; k++) {
       const r = g.edgeParams(d.coedge.edge[k]!);
       if (r.status !== 'ok') return undefined;
-      const ts = Array.from({ length: SAMPLES + 1 }, (_, i) => i === SAMPLES ? r.t1
-        : r.t0 + (r.t1 - r.t0) * i / SAMPLES);
+      const ts = spaced(r.t0, r.t1, SAMPLES + 1);
       if (d.coedge.orientation[k] === ORIENTATION.reversed) ts.reverse();
       const q = g.evalCoedge(k, ts, 0);
       if (q.status !== 'ok' || q.statuses.some((x) => x)) return undefined;

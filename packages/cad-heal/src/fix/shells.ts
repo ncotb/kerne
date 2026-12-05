@@ -25,6 +25,7 @@ import type { Diagnostic } from '@ncotb/cad-scene';
 import { type Estimate, type FaceMeasure, Oracle, type OracleModule, shellVolumes, type ShellVolume
   } from '@ncotb/cad-oracle';
 import type { ShellSide } from '@ncotb/cad-oracle/shell-side';
+import { spaced } from '../measure.ts';
 
 /** One solid shell's verdict: turned or not, by what. */
 export interface ShellVerdict {
@@ -131,9 +132,7 @@ export function loopWinding(g: Geometry, model: BrepData, f: number): 1 | -1 | u
   if (P2[0]! > 0 && P2[1]! > 0) return undefined;
   const sing = g.surfaceSingularities(model.face.surface[f]!);
   if (sing.status !== 'ok' || sing.singularities.length >= 2) return undefined;
-  // (The ends exactly: an end interpolated can round past its range, its value then not given.)
-  const samples = (t0: number, t1: number) => Array.from({ length: WINDING_SAMPLES + 1 },
-    (_, i) => i === WINDING_SAMPLES ? t1 : t0 + (t1 - t0) * i / WINDING_SAMPLES);
+  const samples = (t0: number, t1: number) => spaced(t0, t1, WINDING_SAMPLES + 1);
   const p = g.facePieces(f);
   if (p.status !== 'ok' || !p.coedge.length) return undefined;
   const uv: number[] = [], starts: number[] = [];

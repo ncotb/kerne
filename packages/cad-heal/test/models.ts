@@ -151,12 +151,14 @@ export function sphereOverPole(meridian?: Curve, range?: [number, number]): Brep
  * poles; closed in fact, so the face API finds period 1, which the surface's row doesn't have), v = z, degree 1. One
  * face round its side like cylinderSide's; the circles' p-curves left out, the seam's up use's `seamUp` with its use's
  * `range`, the down use's u = 0, v = t. `bottomRadius` the bottom circle's (off the surface by its difference from 2);
- * `bottomUse` gives the bottom circle's use a p-curve (and range).
+ * `bottomUse` gives the bottom circle's use a p-curve (and range); `seamGap` moves the last pole row along y (so u = 1
+ * lies that far from u = 0), `faceTolerance` is the face's.
  */
 export function bsplineCylinder(seamUp: Curve, range?: [number, number], bottomRadius = 2,
-  bottomUse?: { pcurve: Curve; range?: [number, number] }): BrepBuilder {
+  bottomUse?: { pcurve: Curve; range?: [number, number] }, { seamGap = 0, faceTolerance = undefined as number | undefined }
+  = {}): BrepBuilder {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
-  const h = Math.SQRT1_2, ring = [[2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2], [2, 0]];
+  const h = Math.SQRT1_2, ring = [[2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2], [2, seamGap]];
   const w = [1, h, 1, h, 1, h, 1, h, 1];
   const surface = b.addSurface({ kind: 'bspline', uDegree: 2, vDegree: 1, uKnots: [0, 0.25, 0.5, 0.75, 1],
     vKnots: [0, 5], uMultiplicities: [3, 2, 2, 2, 3], vMultiplicities: [2, 2],
@@ -177,7 +179,7 @@ export function bsplineCylinder(seamUp: Curve, range?: [number, number], bottomR
     { edge: eSeam, orientation: 'forward', pcurve: pUp, range, id: 22 },
     { edge: eTop, orientation: 'reversed', id: 23 },
     { edge: eSeam, orientation: 'reversed', pcurve: pDown, id: 24 },
-  ] }], id: 9 });
+  ] }], id: 9, ...faceTolerance !== undefined && { tolerance: faceTolerance } });
   const shell = b.addShell({ kind: 'open', faces: [{ face, sense: true }] });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   return b;
