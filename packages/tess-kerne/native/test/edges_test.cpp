@@ -689,6 +689,42 @@ TEST_CASE("a band with no seam edge: one cut, a pseudo-edge used both ways, away
   }
 }
 
+TEST_CASE("a cut crossing edges whose parameter falls (bandAgainst: each circle's edge against its curve): the "
+  "crossings found among their samples, the pseudo-edge from the bottom circle to the top, the band's area") {
+  cadgeom::Model m = load("bandAgainst");
+  REQUIRE(m.ok());
+  EdgeOptions o;
+  o.deflection = 1e-3;
+  o.maxSpacing = 0.25;
+  EdgeMesh em(m, o, {0.2});
+  for (int e : {0, 1}) REQUIRE(em.edge(e).t.front() > em.edge(e).t.back());
+  REQUIRE(em.edgeCount() == m.edges() + 1);
+  const EdgeSamples& cut = em.edge(m.edges());
+  REQUIRE(cut.status == cadgeom::Status::ok);
+  CHECK(cut.points.front().z == 0);
+  CHECK(std::fabs(cut.points.back().z - 5) < 1e-12);
+  const FaceBoundary fb = em.face(0);
+  REQUIRE(fb.status == cadgeom::Status::ok);
+  REQUIRE(fb.loops.size() == 1u);
+  // (Each loop's crossing of the cut a sample of its edge, its (u, v) the cut's end's: v 0 below, 5 above.)
+  int ends = 0;
+  for (const BoundaryPoint& p : fb.loops[0]) {
+    if (p.kind != BoundaryPoint::edgeSample) continue;
+    if (norm(p.point - cut.points.front()) == 0) {
+      ends++;
+      CHECK(p.uv.y == 0);
+    }
+    if (norm(p.point - cut.points.back()) == 0) {
+      ends++;
+      CHECK(std::fabs(p.uv.y - 5) < 1e-12);
+    }
+  }
+  CHECK(ends >= 2);
+  const double area = meshArea(m, 0, fb, 0.25, 1e-3);
+  CHECK(area < 20 * M_PI);
+  CHECK(area > 20 * M_PI * (1 - 1e-3));
+}
+
 TEST_CASE("a step of half a period between samples (a semicircle's ends alone): which way decided at its middle") {
   // Each arc one span: by p-curves (theirs, a period apart), projected and by inversion, across the seam and away
   // from it, the loop runs half a period in u and back (no winding, no cut), counterclockwise round the half the
@@ -1694,6 +1730,24 @@ TEST_CASE("a projected use's inside samples at their points' feet, not the p-cur
   CHECK_EQ(pc.byInversion, 3);
   CHECK_EQ(pc.withinMesh, 1);
   CHECK_EQ(pc.pastTight, 0);
+}
+
+TEST_CASE("loops along a period placed against the widest, not the first: patchHoleFirst's slots inside its outer "
+  "loop, u 0 to 3, though neither the first loop listed nor the wide slot, wider than it, holds the outer loop's middle") {
+  cadgeom::Model m = load("patchHoleFirst");
+  REQUIRE(m.ok());
+  EdgeOptions o;
+  o.deflection = 0.01;
+  EdgeMesh em(m, o);
+  const FaceBoundary fb = em.face(0);
+  REQUIRE(fb.status == cadgeom::Status::ok);
+  REQUIRE(fb.loops.size() == 3u);
+  for (const auto& L : fb.loops) {
+    double lo = INFINITY, hi = -INFINITY;
+    for (const BoundaryPoint& q : L) lo = std::fmin(lo, q.uv.x), hi = std::fmax(hi, q.uv.x);
+    CHECK(lo > -1e-9);
+    CHECK(hi < 3 + 1e-9);
+  }
 }
 
 TEST_CASE("a use's given p-curve a whole period off its surface's own range, the surface closed in fact: used") {
