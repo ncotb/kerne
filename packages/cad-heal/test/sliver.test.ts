@@ -22,10 +22,12 @@ const module = await init();
  * `tilt`: the strip and face 3 on the plane through the lower side rising `tilt` in z per unit of y (face 1 still
  * on z = 0); `skin`: the strip's own surface a plane, a quadratic B-spline through both sides rising 1 mm between
  * them and running on past them ('bulge'), or a bilinear B-spline patch whose domain ends between the sides'
- * p-curves, given at v = 1.004 (the lower side) and 0.998 (the upper), so the points midway are past it ('clamp').
+ * p-curves, given at v = 1.004 (the lower side) and 0.998 (the upper), so the points midway are past it ('clamp');
+ * `reach`: the strip's sides (13 and 16) linear B-splines from x = 0 at 0 to x = 10 / `reach` at 1, their ranges
+ * from `reach` (at x = 10) to 0.
  */
 function strip({ tol = 0.2, width = 0.1, top = 5, alone = false, item = false, slant = 0, overhang = 0,
-  cross = false, tilt = 0, skin = 'plane' as 'plane' | 'bulge' | 'clamp' } = {}): BrepData {
+  cross = false, tilt = 0, skin = 'plane' as 'plane' | 'bulge' | 'clamp', reach = 0 } = {}): BrepData {
   const b = new BrepBuilder({ uncertainty: tol });
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const n = Math.hypot(tilt, 1), upper = tilt ? b.addSurface({ kind: 'plane', position: { origin: [0, 5, 0],
@@ -45,11 +47,18 @@ function strip({ tol = 0.2, width = 0.1, top = 5, alone = false, item = false, s
     return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: d.map((x) => x / l), magnitude: 1 }),
       range: [0, l], start: s, end: e, sameSense: true, id });
   };
-  const e11 = edge(P0, P1, 11), e12 = edge(P1, P2, 12), e13 = edge(P2, P3, 13), e14 = edge(P3, P0, 14);
+  const side = (s: number, e: number, id: number) => {
+    const y = at.get(s)![1]!, curve = b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1], multiplicities: [2, 2],
+      poles: [[0, y, 0], [10 / reach, y, 0]], closed: false, selfIntersect: false, form: 'unspecified' });
+    return b.addEdge({ curve, start: s, end: e, sameSense: false, id, range: [reach, 0] });
+  };
+  const e11 = edge(P0, P1, 11), e12 = edge(P1, P2, 12), e13 = (reach ? side : edge)(P2, P3, 13);
+  const e14 = edge(P3, P0, 14);
   const e15 = edge(P2, Q2, 15), e17 = edge(Q3, P3, 17);
   const run = cross ? 0.23 : overhang;
   const e16 = run ? b.addEdge({ curve: b.addCurve({ kind: 'line', point: at.get(Q2)!, direction: [-1, 0, 0],
-    magnitude: 1 }), range: [0, 10 + run], start: Q2, end: Q3, sameSense: true, id: 16 }) : edge(Q2, Q3, 16);
+    magnitude: 1 }), range: [0, 10 + run], start: Q2, end: Q3, sameSense: true, id: 16 }) : (reach ? side : edge)(Q2,
+    Q3, 16);
   const e18 = edge(Q2, R2, 18), e19 = edge(R2, R3, 19), e20 = edge(R3, Q3, 20);
   const use = (e: number, orientation: 'forward' | 'reversed' = 'forward', pcurve?: number) => ({ edge: e,
     orientation, ...pcurve !== undefined && { pcurve } });
@@ -213,4 +222,10 @@ test('sliverCollapse: refused where a face around it would cross itself in (u, v
   assert.ok(r.diagnostics.some((x) => x.severity === 'info'
     && x.message === 'sliverCollapse: face #2 left (face #3 would cross itself in (u, v))'),
     r.diagnostics.map((x) => x.message).join(' // '));
+});
+
+test('sliverCollapse: sides whose last sample interpolated rounds past their range\'s end sampled to it exactly: '
+  + 'the strip removed', () => {
+  // (0.9999999995032126 + (0 - 0.9999999995032126) x 10 / 10 is -1.1e-16, past the B-spline's [0, 1].)
+  assert.deepEqual(taken(strip({ reach: 0.9999999995032126 })), [2]);
 });

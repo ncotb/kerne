@@ -35,7 +35,7 @@
 import { BODY_KIND, BOUND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, rowCount, writeBrep
   } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
-import { tolerances } from '../measure.ts';
+import { spaced, tolerances } from '../measure.ts';
 import { GROWTH } from './tolerance.ts';
 
 /** The largest angle (radians) between two edges leaving their vertex that this fix considers. */
@@ -430,7 +430,7 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   // Where curve `row` from t0 toward t1 first gets farther than `limit` from the other: its parameter, or t1.
   const parting = (row: number, [t0, t1]: [number, number], other: number, range: [number, number],
     limit = tol) => {
-    const ts = Array.from({ length: SAMPLES + 1 }, (_, i) => t0 + (t1 - t0) * i / SAMPLES);
+    const ts = spaced(t0, t1, SAMPLES + 1);
     const o = off(row, ts, other, range);
     if (!o) return undefined;
     const k = o.d.findIndex((x) => x > limit);
@@ -502,7 +502,7 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   if (!wholeA && !inside(tA, A)) return undefined;
   if (!wholeB && !inside(tB, B)) return undefined;
   // The stretches' distance as merged, sampled both ways.
-  const ss = (t0: number, t1: number) => Array.from({ length: SAMPLES + 1 }, (_, i) => t0 + (t1 - t0) * i / SAMPLES);
+  const ss = (t0: number, t1: number) => spaced(t0, t1, SAMPLES + 1);
   const db2 = off(cb, ss(B[0], tB), ca, A), da2 = off(ca, ss(A[0], tA), cb, B);
   if (!db2 || !da2) return undefined;
   const distance = Math.max(...db2.d, ...da2.d);
@@ -911,7 +911,7 @@ export function nearestOn(g: Geometry, topo: Topo, row: number, t: number, tol: 
       if (S.status !== 'ok' || S.statuses.some((v) => v !== 0)) return undefined;
       return ss.map((_, i) => sub(S.values, 3 * i, P.values, 0));
     };
-    const ss = Array.from({ length: NEAR_SAMPLES + 1 }, (_, i) => r0 + (r1 - r0) * i / NEAR_SAMPLES);
+    const ss = spaced(r0, r1, NEAR_SAMPLES + 1);
     const d0 = dist(ss);
     if (!d0) return undefined;
     const k = d0.indexOf(Math.min(...d0));
@@ -945,7 +945,7 @@ function within(g: Geometry, params: Params, d: BrepData, t: Topo, x: number, y:
   const rx = range(x), ry = range(y);
   if (!rx || !ry) return false;
   const far = (a: E, [a0, a1]: [number, number], b: E, [b0, b1]: [number, number]) => {
-    const ts = Array.from({ length: WITHIN_SAMPLES }, (_, i) => a0 + (a1 - a0) * i / (WITHIN_SAMPLES - 1));
+    const ts = spaced(a0, a1, WITHIN_SAMPLES);
     const q = g.evalCurve(a.curve, ts, 0);
     if (q.status !== 'ok' || q.statuses.some((v) => v !== 0)) return Infinity;
     const f = g.invertCurve(b.curve, q.values, Math.min(b0, b1), Math.max(b0, b1), tol / 100);
@@ -966,7 +966,7 @@ function offFaces(g: Geometry, d: BrepData, ca: number, [a0, a1]: [number, numbe
   B: [number, number], skip: number, s: Stretch): number {
   const cb = d.edge.curve[eb]!;
   const fallback = Math.max(Number.isFinite(d.edge.tolerance[eb]!) ? d.edge.tolerance[eb]! : 0, s.tol) + s.distance;
-  const ts = Array.from({ length: OFF_SAMPLES }, (_, i) => a0 + (a1 - a0) * i / (OFF_SAMPLES - 1));
+  const ts = spaced(a0, a1, OFF_SAMPLES);
   const q = g.evalCurve(ca, ts, 0);
   if (q.status !== 'ok' || q.statuses.some((x) => x !== 0)) return fallback;
   const feet = g.invertCurve(cb, q.values, Math.min(...B), Math.max(...B), s.tol / 100);
