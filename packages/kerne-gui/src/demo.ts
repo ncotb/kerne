@@ -2,12 +2,25 @@
 // pictures scripts/mcad-catalog.ts's), its catalog fetched when the dialog opens (past the browser's cache: the
 // service worker never caches it), a row per model: its picture, title, author and license, its size, parts and
 // triangles at the meshing profile in use; a model in several files (one per AP) with a chooser for which. Choosing a
-// row puts its file's URL in the dialog's field; a double-click loads it. Entries `disabled` aren't offered. `?demos=<url>` names another catalog.
+// row puts its file's URL in the dialog's field; a double-click loads it. Entries `disabled` aren't offered.
+// `?demos=<url>` names another catalog.
 
 import { compact } from './compact.ts';
 
-/** The dataset's catalog: its main branch, so a model added or changed there is offered at once. */
-export const DEFAULT_CATALOG = 'https://huggingface.co/datasets/ncotb/mcad-step/resolve/main/catalog.json';
+declare const __KERNE_DEMOS_CATALOG__: string | undefined;
+
+/** The dataset's catalog at a revision (a branch, tag or commit); throws if `rev` isn't one. */
+export function datasetCatalog(rev = 'main'): string {
+  if (!/^[\w][\w.-]*$/.test(rev)) throw new Error(`not a revision of the dataset: ${JSON.stringify(rev)}`);
+  return `https://huggingface.co/datasets/ncotb/mcad-step/resolve/${rev}/catalog.json`;
+}
+
+/**
+ * The catalog this build offers: the dataset's at the revision `DEMOS_REV` named when it was built (vite.config.ts),
+ * else its main branch, so a model added or changed there is offered at once.
+ */
+export const DEFAULT_CATALOG = typeof __KERNE_DEMOS_CATALOG__ === 'string' ? __KERNE_DEMOS_CATALOG__
+  : datasetCatalog();
 
 /** The demo links of old (`?model=demo/<file>`, the models deployed with the viewer) and the dataset's files now. */
 const LEGACY: Record<string, string> = {

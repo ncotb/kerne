@@ -13,6 +13,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { kerne, kerneWorkbox, licenses, VITE_LICENSES } from '@ncotb/vite';
 import { contentMiddleware } from './server/content.ts';
 import { optionsFromEnv } from './server/options.ts';
+import { datasetCatalog } from './src/demo.ts';
 
 const opts = optionsFromEnv(process.env);
 
@@ -137,7 +138,9 @@ export default defineConfig(({ command }) => {
   const v = version(command === 'build');
   return {
     root: import.meta.dirname,
-    define: { __KERNE_VERSION__: JSON.stringify(v) },
+    // The demo models' catalog: the dataset's at DEMOS_REV, else its main branch (demo.ts).
+    define: { __KERNE_VERSION__: JSON.stringify(v),
+      __KERNE_DEMOS_CATALOG__: JSON.stringify(datasetCatalog(process.env.DEMOS_REV || 'main')) },
     base: './',
     plugins: [...kerne(), content(), licenses({ app: 'kerne-gui', extra: GUI_EXTRA }), versionFile(v),
       ...(opts.https === 'self' ? [basicSsl()] : []),

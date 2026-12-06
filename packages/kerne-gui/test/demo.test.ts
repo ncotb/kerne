@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_CATALOG, figures, formatLabel, formatSize, legacyDemo, parseCatalog, type DemoFile }
+import { datasetCatalog, DEFAULT_CATALOG, figures, formatLabel, formatSize, legacyDemo, parseCatalog, type DemoFile }
   from '../src/demo.ts';
 
 test('sizes in powers of 1000, one decimal, rounding up into the next unit', () => {
@@ -20,7 +20,8 @@ test('a catalog: its well-formed models and files, in order, what they lack fill
   const model = { name: 'm', title: 'M', author: 'A', license: 'L', source: 's', thumbnail: 'previews/m-thumb.png',
     preview: 'previews/m.png', files: [FILE] };
   assert.deepEqual(parseCatalog({ models: [
-    model, { ...model, name: 'off', disabled: true }, { ...model, name: '' }, { ...model, title: 3 }, { ...model, files: [] }, { ...model, files: {} }, null,
+    model, { ...model, name: 'off', disabled: true }, { ...model, name: '' }, { ...model, title: 3 },
+    { ...model, files: [] }, { ...model, files: {} }, null,
     { name: 'n', title: 'N', files: [{ path: 'models/n.stpZ', size: 1, triangles: { medium: 2, fine: -1, x: 'y' },
       sphere: { radius: 'r' } }, { path: '', size: 1 }, { path: 'models/o.stpZ', size: Infinity }, null] },
   ] }), [
@@ -59,5 +60,15 @@ test('the demo links of old name the dataset\'s models; others nothing', () => {
     'http://localhost/c/models/rpbp.stpZ');
   assert.equal(legacyDemo('demo/other.step'), undefined);
   assert.equal(legacyDemo('ohmm-ap242.step'), undefined);
-  assert.ok(DEFAULT_CATALOG.endsWith('/catalog.json'));
+  assert.equal(DEFAULT_CATALOG, datasetCatalog());
+});
+
+test("the dataset's catalog at a revision: main by default, a branch, tag or commit; anything else throws", () => {
+  assert.equal(datasetCatalog(), 'https://huggingface.co/datasets/ncotb/mcad-step/resolve/main/catalog.json');
+  for (const rev of ['0f36286d15e46d4237ff86b771c9c8d63ea623df', 'v1.0', 'release_2', 'main']) {
+    assert.equal(datasetCatalog(rev), `https://huggingface.co/datasets/ncotb/mcad-step/resolve/${rev}/catalog.json`);
+  }
+  for (const rev of ['', '../x', 'a/b', 'a b', '.hidden', '-x', 'a?b', 'a#b']) {
+    assert.throws(() => datasetCatalog(rev), /not a revision of the dataset/, rev);
+  }
 });

@@ -12,10 +12,10 @@
 //     fallback, healed, the rendering target): its triangles, placed; its errors and warnings; at medium the
 //     tessellation's seconds, on the host `host` names (node scripts/host.ts's line).
 // An entry is `disabled` when the table's optional column `disabled` says yes: still in the dataset, but the viewer
-// doesn't offer it. The preview is the model's first file in the light theme's colours (`kerne-gui shot --background transparent`,
-// iso, then trimmed and scaled by ImageMagick, its metadata stripped). An entry is computed again only when its
-// file's SHA-256 or VERSION changes; a preview only when missing or its model's first file changed. Prints what it
-// did. Needs kerne-occt's and kerne-smlib's modules built, Chrome and `magick`.
+// doesn't offer it. The preview is the model's first file in the light theme's colours (`kerne-gui shot
+// --background transparent`, iso, then trimmed and scaled by ImageMagick, its metadata stripped). An entry is
+// computed again only when its file's SHA-256 or VERSION changes; a preview only when missing or its model's first
+// file changed. Prints what it did. Needs kerne-occt's and kerne-smlib's modules built, Chrome and `magick`.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -139,7 +139,8 @@ async function previews(dataset: string, e: Entry, tmp: string, runDir: string):
   const said: string[] = [];
   const code = await main(['shot', path.join(dataset, e.files[0]!.path), '-o', shot, '--size', '1200x1200',
     '--view', 'iso', '--theme', 'light', '--background', 'transparent', '--content-root', dataset, '--port',
-    String(SHOT_PORT), '--timeout', String(SHOT_TIMEOUT_S)], { out: (t) => said.push(t), err: (t) => said.push(t), runDir });
+    String(SHOT_PORT), '--timeout', String(SHOT_TIMEOUT_S)],
+  { out: (t) => said.push(t), err: (t) => said.push(t), runDir });
   if (code !== 0) throw new Error(`kerne-gui shot ${e.files[0]!.path}: exit ${code}: ${said.join('')}`);
   fs.mkdirSync(path.join(dataset, 'previews'), { recursive: true });
   for (const [out, h] of [[e.preview, PREVIEW_HEIGHT], [e.thumbnail, THUMB_HEIGHT]] as const) {

@@ -26,6 +26,8 @@ The research behind these is in [`file_format_research.md`](file_format_research
 
 ## Tests and checks
 
+- The mcad-step catalog (`scripts/mcad-catalog.ts`) has each file's size, hash, schema, unit, parts, faces, bounding sphere, triangles per profile, errors, warnings and meshing time; still to add: edges, solids and surface kinds, the bounding box, the oracle's total area and the volume where closed, the faces that fail and which backend meshed what share, and triangles for the other targets. Each is a `VERSION` bump (every entry computed again), with its meshing time measured on an idle host.
+
 - Corpus checks whose meshing times out under load give other counts from run to run (`roundtrip_corpus`'s `bug24024_slow_import.stp` "nothing to export"): to be made deterministic. (The viewer's load-sensitive checks: kerne-gui's dev notes.)
 - `backend_speed.ts` and `cache_check.ts` run again and their logs committed, with low power mode off and the CPU idle.
 
