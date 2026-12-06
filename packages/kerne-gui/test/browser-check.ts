@@ -113,9 +113,10 @@ fs.writeFileSync(path.join(content, 'heal.stp'), stepOf(healTestScene()));
 // A part with a face tess-kerne fails for its mesh (#453's #445, past its deflection), which keepFailing keeps.
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/pr1ct.stp'),
   path.join(content, 'pr1ct.stp'));
-// (A face tess-kerne fails past its deflection, alone in its part: arm-ap242 #119's cylinder #1231; and one it fails
-// by construction, whatever its mesher's progress: conical-surface's #77 at 1.2e-6 mm, past its point cap.)
-fs.copyFileSync(path.join(repo, 'test_corpus/models/arm/arm-ap242.step'), path.join(content, 'arm-ap242.step'));
+// (A face tess-kerne fails past its deflection, alone in its part: the demo 6dof-arm-concept's #119's cylinder #1231
+// (test_corpus/demos/pull.sh); and one it fails by construction, whatever its mesher's progress: conical-surface's #77
+// at 1.2e-6 mm, past its point cap.)
+fs.copyFileSync(path.join(repo, 'test_corpus/demos/6dof-arm-concept.stpZ'), path.join(content, 'arm.stpZ'));
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/occt-import-js/test/testfiles/conical-surface/'
   + 'conical-surface.step'), path.join(content, 'conical-surface.step'));
 // as1 with its nut-bolt assemblies' nut (its occurrence: the tree's name for it, three levels down, so no row of it is
@@ -897,12 +898,20 @@ await check('picks on caps', async () => {
     `the zoom's orbit centre didn't take the cap: ${j}`);
   return undefined;
 });
-// Edges found off the page's thread: a GLB of meshes without edges (the user's VW, from Onshape) loads with every
-// part's edges found in the model worker, the page's longest task no longer than the scene graph's own building
-// (finding them on the page made it more than twice as long).
-const vwGlb = path.join(repo, 'test_corpus/models/onshape/VW-medium-uncompressed.glb.glb');
-if (fs.existsSync(vwGlb)) await check('edges off the page', async () => {
-  fs.copyFileSync(vwGlb, path.join(content, 'vw.glb'));
+// Edges found off the page's thread: a GLB of meshes without edges (the demo petc-controller, an Onshape export
+// meshed as the viewer meshes it) loads with every part's edges found in the model worker, the page's longest task
+// no longer than the scene graph's own building (finding them on the page made it more than twice as long).
+await check('edges off the page', async () => {
+  {
+    const petcFile = path.join(repo, 'test_corpus/demos/petc-controller.stpZ');
+    const { scene: petc } = await importStep(fs.readFileSync(petcFile));
+    const tess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
+      new StepTessellator(new SmlibTessellator()));
+    await tess.init();
+    await tessellateScene(petc, tess, { target: 'rendering' });
+    tess.dispose();
+    fs.writeFileSync(path.join(content, 'petc.glb'), (await glb(petc, exportView(petc, medium))).bytes);
+  }
   const r = await page('?check', `(async () => {
     const tasks = [], statuses = [];
     new PerformanceObserver((l) => { for (const e of l.getEntries()) tasks.push(e.duration); })
@@ -913,7 +922,7 @@ if (fs.existsSync(vwGlb)) await check('edges off the page', async () => {
     // (Slices of a millisecond, so the parts are shown a few at a time even here.)
     viewer.sliceMs = 1;
     const t0 = performance.now();
-    await cadViewer.load('/content/vw.glb');
+    await cadViewer.load('/content/petc.glb');
     await cadViewer.idle();
     const ms = performance.now() - t0;
     let parts = 0, withEdges = 0, segments = 0;
@@ -929,14 +938,16 @@ if (fs.existsSync(vwGlb)) await check('edges off the page', async () => {
   })()`) as { after: { ms: number; longest: number; tasks: number; parts: number; withEdges: number;
     segments: number; statuses: string[] } };
   const a = r.after;
-  console.log(`edges off the page: VW's GLB ${Math.round(a.ms)} ms, ${a.segments} edge segments, longest task ` +
-    `${Math.round(a.longest)} ms`);
-  expect(a.parts > 0 && a.withEdges === a.parts && a.segments > 100000, `edges not found: ${JSON.stringify(a)}`);
-  // What the load is doing, said all along: importing (with the size), then edges found, counted.
-  expect(a.statuses.some((t) => /^vw\.glb: importing \d+ MB\.\.\.$/.test(t)) &&
-    a.statuses.some((t) => /^vw\.glb: found edges for N of \d+ parts$/.test(t)) &&
-    a.statuses.some((t) => /^vw\.glb: showing N of \d+ parts$/.test(t)), `statuses: ${a.statuses}`);
-  // (Here about 280 ms, the scene graph's building; with the edges found on the page about 640.)
+  console.log(`edges off the page: petc-controller's GLB ${Math.round(a.ms)} ms, ${a.segments} edge segments, ` +
+    `longest task ${Math.round(a.longest)} ms`);
+  expect(a.parts > 0 && a.withEdges === a.parts && a.segments > 50000, `edges not found: ${JSON.stringify(a)}`);
+  // What the load is doing, said all along: importing (a file under 1 MB without its size), then edges found,
+  // counted.
+  expect(a.statuses.some((t) => /^petc\.glb: importing\.\.\.$/.test(t)) &&
+    a.statuses.some((t) => /^petc\.glb: found edges for N of \d+ parts$/.test(t)) &&
+    a.statuses.some((t) => /^petc\.glb: showing N of \d+ parts$/.test(t)), `statuses: ${a.statuses}`);
+  // (Here about 170 ms, the scene graph's building. A model this small leaves room under the bound: edges found on the
+  // page show plainly only in a larger one.)
   expect(a.longest < 450, `a long task on the page: ${JSON.stringify(a)}`);
   return undefined;
 });
@@ -8553,7 +8564,7 @@ await check('edges and vertices in the tree', async () => {
 // cylinder's and a circle's radius, a vertex's point; faces' areas the sum of each one's; a part's volume on the exact
 // geometry (healed: the analysis's) near its mesh's; an assembly's the sum of its placements'.
 await check('geometry in the tree and details', async () => {
-  const r = await page(`?url=${encodeURIComponent('/content/arm-ap242.step')}&check&heal=1`, `(async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/arm.stpZ')}&check&heal=1`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     ui.setTree({ open: true, detail: true });
     const m = viewer.nodes, graph = viewer.graph;
