@@ -7516,6 +7516,89 @@ await check('auto hide and select all', async () => {
     JSON.stringify(a.detailParents) === JSON.stringify(a.shownPaths), `detail: ${j}`);
   return undefined;
 });
+// The status line's and the details' text selectable (real mouse events): a drag across the status selects its text
+// and a double click on the details a word, the view under them neither turned nor picked nor zoomed; neither fades
+// while the pointer is over it or text in it is selected, and fades 5 s after both end; faded, a click there reaches
+// the view.
+await check('status and details selectable', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    // (Nothing selected: the details fade as the status does; with a selection they stay.)
+    const parts = viewer.nodes.nodes.filter((n) => n.kind === 'part');
+    ui.select([parts[0].id]);
+    ui.select([]);
+    ui.say('status text to copy');
+    const box = (id) => {
+      const b = document.getElementById(id).getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+    };
+    return { status: box('status'), details: box('details'),
+      style: ['status', 'details'].map((id) => getComputedStyle(document.getElementById(id)).userSelect) };
+  })()`, { then: async (sessionId, after) => {
+    const { status, details } = after as Record<'status' | 'details', { left: number; right: number; top: number;
+      bottom: number }>;
+    const mouse = (type: string, x: number, y: number, extra: object = {}) => send('Input.dispatchMouseEvent',
+      { type, x, y, button: 'left', ...extra }, sessionId);
+    const look = (more = '') => evaluate(sessionId, `(() => {
+      const st = document.getElementById('status'), de = document.getElementById('details');
+      return { text: String(document.getSelection()), camera: viewer.camera.position.toArray().join(),
+        target: viewer.controls.target.toArray().join(), selected: [...ui.selected()],
+        status: st.classList.contains('faded'), details: de.classList.contains('faded')${more} };
+    })()`) as Promise<{ text: string; camera: string; target: string; selected: number[]; status: boolean;
+      details: boolean; under?: string }>;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const before = await look();
+    // A drag across the status line, inside it (from 12 pixels in: the tree panel's handle overlaps the view's edge);
+    // the pointer left over it, the selection then cleared.
+    const y = (status.top + status.bottom) / 2;
+    await mouse('mouseMoved', status.left + 12, y, { button: 'none' });
+    await mouse('mousePressed', status.left + 12, y, { buttons: 1, clickCount: 1 });
+    for (let k = 1; k <= 5; k++) await mouse('mouseMoved', status.left + 12 + (status.right - status.left - 14) * k / 5,
+      y, { buttons: 1 });
+    await mouse('mouseReleased', status.right - 2, y, { clickCount: 1 });
+    const dragged = await look();
+    await evaluate(sessionId, 'document.getSelection().removeAllRanges()');
+    // Past the first 5 s: the status kept by the pointer alone; the details, unused, faded.
+    await wait(6000);
+    const hovered = await look();
+    // The details shown again, a double click on their first word, the pointer moved off both.
+    await evaluate(sessionId, `ui.select([viewer.nodes.nodes.filter((n) => n.kind === 'part')[1].id]); ui.select([])`);
+    const dx = details.left + 20, dy = (details.top + details.bottom) / 2;
+    await mouse('mouseMoved', dx, dy, { button: 'none' });
+    for (const n of [1, 2]) {
+      await mouse('mousePressed', dx, dy, { buttons: 1, clickCount: n });
+      await mouse('mouseReleased', dx, dy, { clickCount: n });
+    }
+    await wait(600);
+    const word = await look();
+    await mouse('mouseMoved', details.right + 100, details.bottom + 100, { button: 'none' });
+    // (Up to 10 s: a timer re-armed while in use runs 5 s more.)
+    await wait(10600);
+    const selected = await look();
+    await evaluate(sessionId, 'document.getSelection().removeAllRanges()');
+    await wait(10600);
+    const cleared = await look(`, under: document.elementFromPoint(${dx}, ${dy})?.tagName`);
+    return { before, dragged, hovered, word, selected, cleared };
+  } }) as { after: { style: string[] }; then: Record<string, { text: string; camera: string; target: string;
+    selected: number[]; status: boolean; details: boolean; under?: string }> };
+  const { before, dragged, hovered, word, selected, cleared } = r.then as Record<string,
+    NonNullable<typeof r.then[string]>>;
+  const j = JSON.stringify(r);
+  expect(r.after.style.join() === 'text,text', `selectable: ${j}`);
+  expect(dragged!.text.includes('text to copy'), `the status's text selected by a drag: ${j}`);
+  expect(/^\w+$/.test(word!.text.trim()), `a word of the details selected by a double click: ${j}`);
+  expect(dragged!.camera === before!.camera && dragged!.target === before!.target &&
+    JSON.stringify(dragged!.selected) === JSON.stringify(before!.selected), `the drag left the view: ${j}`);
+  expect(word!.camera === before!.camera && word!.target === before!.target && word!.selected.length === 0,
+    `the double click left the view: ${j}`);
+  expect(!hovered!.status && hovered!.details, `the status kept under the pointer, the details faded: ${j}`);
+  expect(selected!.status && !selected!.details, `the details kept while selected, the status faded: ${j}`);
+  expect(cleared!.details && cleared!.under === 'CANVAS', `the details faded, the view under them: ${j}`);
+  return undefined;
+});
 // About... (File): the authors, Marsette Vona first; the license; the repository's link; in a build, licenses.md's,
 // which is there; no links to PDFs; no model open, or the model's file, objects and triangles.
 await check('about', async () => {

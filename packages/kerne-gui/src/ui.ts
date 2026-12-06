@@ -199,17 +199,27 @@ const LONG_STATUS = 80;
 /**
  * Shows an element again (fading it out after HIDE_AFTER with no change, by its `faded` class, unless `stay`): call it
  * whenever its content changes. `long`: a text longer than that, as it is when the time is up (the call may come
- * before the text is set), stays HIDE_AFTER more.
+ * before the text is set), stays HIDE_AFTER more. Not faded while the pointer is over it or text in it is selected
+ * (being copied): it fades HIDE_AFTER after the pointer leaves and the selection goes.
  */
 function autoHide(el: HTMLElement, long = Infinity): (stay?: boolean) => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const inUse = () => {
+    const s = document.getSelection();
+    return el.matches(':hover') || !!s && !s.isCollapsed && s.rangeCount > 0 &&
+      el.contains(s.getRangeAt(0).commonAncestorContainer);
+  };
+  const fade = (then: () => void) => setTimeout(function wait() {
+    if (inUse()) timer = setTimeout(wait, HIDE_AFTER);
+    else then();
+  }, HIDE_AFTER);
   return (stay = false) => {
     clearTimeout(timer);
     el.classList.remove('faded');
-    timer = stay ? undefined : setTimeout(() => {
-      if ((el.textContent ?? '').length > long) timer = setTimeout(() => el.classList.add('faded'), HIDE_AFTER);
+    timer = stay ? undefined : fade(() => {
+      if ((el.textContent ?? '').length > long) timer = fade(() => el.classList.add('faded'));
       else el.classList.add('faded');
-    }, HIDE_AFTER);
+    });
   };
 }
 
