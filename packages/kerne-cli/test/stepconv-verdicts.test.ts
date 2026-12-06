@@ -1,16 +1,16 @@
 // stepconv's verdicts on a real part with faces OCCT finds unsound (the user's lightarm, AP242, unhealed: healing mends
 // those faces): their area can't be checked, an error under the target, so the fallback is asked and mends them;
-// without one they're withheld, each with its own error. Needs the built OCCT and SMLib modules and test_corpus/models;
-// skipped without them.
+// without one they're withheld, each with its own error. Needs the built OCCT and SMLib modules and the demo models
+// (test_corpus/demos/pull.sh); skipped without them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { occtBuilt, root, run, smlibBuilt, tmp } from './stepconv-helpers.ts';
 
-const lightarm = path.join(root, 'test_corpus/models/lightarm/lightarm-ap242.step');
+const lightarm = path.join(root, 'test_corpus/demos/lightarm.stpZ');
 const skip = !occtBuilt || !smlibBuilt ? 'kerne-occt or kerne-smlib not built' : !fs.existsSync(lightarm)
-  ? 'test_corpus/models missing' : false;
+  ? 'test_corpus/demos/lightarm.stpZ missing (test_corpus/demos/pull.sh)' : false;
 
 test('a face OCCT finds unsound, with no oracle area: withheld without a fallback, its own error saying why and whose '
   + 'mesh; with SMLib, taken from it, no error', { skip }, async () => {

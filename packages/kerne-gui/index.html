@@ -298,6 +298,26 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
       resize: vertical;
     }
     .cv-dialog p.failed { color: #ff6b6b; }
+    /* Load URL...'s demo models (demo.ts): a row each, its picture (transparent: on the panel's colour) and words. */
+    .cv-dialog .demos { width: min(520px, calc(100vw - 72px)); }
+    .cv-dialog .demo-list {
+      max-height: min(50vh, 420px); overflow: auto; margin: 0 0 12px; border: 1px solid var(--border);
+      border-radius: 3px; color-scheme: dark;
+    }
+    :root[data-theme="light"] .cv-dialog .demo-list { color-scheme: light; }
+    .cv-dialog .demo {
+      display: flex; gap: 10px; align-items: center; padding: 6px 8px; cursor: pointer;
+      border-bottom: 1px solid var(--border);
+    }
+    .cv-dialog .demo:last-child { border-bottom: 0; }
+    .cv-dialog .demo:hover { background: var(--button-hover, #333); }
+    .cv-dialog .demo[aria-selected="true"] { background: var(--row-selected); }
+    .cv-dialog .demo:focus-visible { outline: 2px solid var(--row-focus); outline-offset: -2px; }
+    .cv-dialog .demo img { flex: none; width: 96px; height: 72px; object-fit: contain; }
+    .cv-dialog .demo > div { min-width: 0; }
+    .cv-dialog .demo-title { font-weight: 600; }
+    .cv-dialog .demo-who, .cv-dialog .demo-figures { font-size: 12px; opacity: 0.75; }
+    .cv-dialog .demo select { margin-top: 2px; padding: 1px 4px; font-size: 12px; }
     :root[data-theme="light"] .cv-dialog p.failed { color: #b00020; }
     .cv-dialog p.warning { color: #ffb43c; }
     :root[data-theme="light"] .cv-dialog p.warning { color: #a85d00; }

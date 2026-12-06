@@ -1,19 +1,21 @@
-// The test corpus: test_corpus/files.txt lists Part 21 files by path relative to test_corpus/third_party, where
-// test_corpus/third_party/pull.sh checks out the third-party repositories (see test_corpus/README.md).
+// The test corpus: test_corpus/third_party.txt lists Part 21 files by path relative to test_corpus/third_party, where
+// test_corpus/third_party/pull.sh checks out the third-party repositories (see test_corpus/README.md); demos.txt the
+// demo models, as ../demos/<name>.stpZ, which test_corpus/demos/pull.sh fetches.
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 
 export const repoDir = path.resolve(import.meta.dirname, '..');
 export const corpusDir = path.join(repoDir, 'test_corpus/third_party');
-export const defaultList = path.join(repoDir, 'test_corpus/files.txt');
+export const defaultList = path.join(repoDir, 'test_corpus/third_party.txt');
 
-/** Absolute paths of the files in a corpus list (default test_corpus/files.txt). */
+/** Absolute paths of the files in a corpus list (default test_corpus/third_party.txt). */
 export function corpusFiles(list = defaultList): string[] {
   const files = fs.readFileSync(list, 'utf8').trim().split('\n').filter((l) => l).map((l) => path.join(corpusDir, l));
   const missing = files.filter((f) => !fs.existsSync(f));
   if (missing.length) {
-    console.error(`${missing.length} corpus files missing (first: ${missing[0]}); run test_corpus/third_party/pull.sh`);
+    const pull = missing[0]!.includes(`${path.sep}demos${path.sep}`) ? 'demos' : 'third_party';
+    console.error(`${missing.length} corpus files missing (first: ${missing[0]}); run test_corpus/${pull}/pull.sh`);
     process.exit(1);
   }
   return files;

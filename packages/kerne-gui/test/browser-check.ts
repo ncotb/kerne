@@ -32,7 +32,6 @@ import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import { HEAL_BY_DEFAULT } from '@ncotb/cad-heal/options';
 import { healTestScene, stepOf } from '../../cad-heal/test/scene.ts';
-import { writeCatalog } from '../../../scripts/demo-catalog.ts';
 import { hostLine } from '../../../scripts/host.ts';
 import { main } from '../bin/viewer.ts';
 import { defaultChrome, launchChrome } from '../server/headless.ts';
@@ -113,9 +112,10 @@ fs.writeFileSync(path.join(content, 'heal.stp'), stepOf(healTestScene()));
 // A part with a face tess-kerne fails for its mesh (#453's #445, past its deflection), which keepFailing keeps.
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/pr1ct.stp'),
   path.join(content, 'pr1ct.stp'));
-// (A face tess-kerne fails past its deflection, alone in its part: arm-ap242 #119's cylinder #1231; and one it fails
-// by construction, whatever its mesher's progress: conical-surface's #77 at 1.2e-6 mm, past its point cap.)
-fs.copyFileSync(path.join(repo, 'test_corpus/models/arm/arm-ap242.step'), path.join(content, 'arm-ap242.step'));
+// (A face tess-kerne fails past its deflection, alone in its part: the demo 6dof-arm-concept's #119's cylinder #1231
+// (test_corpus/demos/pull.sh); and one it fails by construction, whatever its mesher's progress: conical-surface's #77
+// at 1.2e-6 mm, past its point cap.)
+fs.copyFileSync(path.join(repo, 'test_corpus/demos/6dof-arm-concept.stpZ'), path.join(content, 'arm.stpZ'));
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/occt-import-js/test/testfiles/conical-surface/'
   + 'conical-surface.step'), path.join(content, 'conical-surface.step'));
 // as1 with its nut-bolt assemblies' nut (its occurrence: the tree's name for it, three levels down, so no row of it is
@@ -132,6 +132,10 @@ const longName = 'nut_3-with-a-name-long-enough-to-be-the-widest-row-in-any-font
 fs.writeFileSync(path.join(content, 'as1-authored.stp'), fs.readFileSync(step, 'latin1').replace("('Author')",
   "('Ann B','none')"), 'latin1');
 fs.writeFileSync(path.join(content, 'bare.json'), JSON.stringify({ object: { type: 'Scene', children: [] } }));
+// as1 as the mcad-step dataset publishes a model: gzipped, its provenance in a comment after HEADER; (Model Details).
+fs.writeFileSync(path.join(content, 'as1-published.stpZ'), zlib.gzipSync(Buffer.from(fs.readFileSync(step, 'latin1')
+  .replace(/HEADER;\r?\n/, (h) => `${h}/* mcad-step: https://example.com/datasets/x\n * Title: Nut and bolt\n` +
+  ' * License: CC BY-SA 4.0 (the text: LICENSES/CC-BY-SA-4.0.txt in the dataset)\n */\n'), 'latin1')));
 // OCCT's broken-references file: the importer warns of a reference beyond the largest id, and a part fails to mesh
 // (an error; the problems dialog's check). And one with warnings alone (as1 with an instance of its own whose
 // reference is beyond the largest id), and one whose only error is a face withheld, the rest of its part meshed:
@@ -893,12 +897,20 @@ await check('picks on caps', async () => {
     `the zoom's orbit centre didn't take the cap: ${j}`);
   return undefined;
 });
-// Edges found off the page's thread: a GLB of meshes without edges (the user's VW, from Onshape) loads with every
-// part's edges found in the model worker, the page's longest task no longer than the scene graph's own building
-// (finding them on the page made it more than twice as long).
-const vwGlb = path.join(repo, 'test_corpus/models/onshape/VW-medium-uncompressed.glb.glb');
-if (fs.existsSync(vwGlb)) await check('edges off the page', async () => {
-  fs.copyFileSync(vwGlb, path.join(content, 'vw.glb'));
+// Edges found off the page's thread: a GLB of meshes without edges (the demo petc-controller, an Onshape export
+// meshed as the viewer meshes it) loads with every part's edges found in the model worker, the page's longest task
+// no longer than the scene graph's own building (finding them on the page made it more than twice as long).
+await check('edges off the page', async () => {
+  {
+    const petcFile = path.join(repo, 'test_corpus/demos/petc-controller.stpZ');
+    const { scene: petc } = await importStep(fs.readFileSync(petcFile));
+    const tess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
+      new StepTessellator(new SmlibTessellator()));
+    await tess.init();
+    await tessellateScene(petc, tess, { target: 'rendering' });
+    tess.dispose();
+    fs.writeFileSync(path.join(content, 'petc.glb'), (await glb(petc, exportView(petc, medium))).bytes);
+  }
   const r = await page('?check', `(async () => {
     const tasks = [], statuses = [];
     new PerformanceObserver((l) => { for (const e of l.getEntries()) tasks.push(e.duration); })
@@ -909,7 +921,7 @@ if (fs.existsSync(vwGlb)) await check('edges off the page', async () => {
     // (Slices of a millisecond, so the parts are shown a few at a time even here.)
     viewer.sliceMs = 1;
     const t0 = performance.now();
-    await cadViewer.load('/content/vw.glb');
+    await cadViewer.load('/content/petc.glb');
     await cadViewer.idle();
     const ms = performance.now() - t0;
     let parts = 0, withEdges = 0, segments = 0;
@@ -925,14 +937,16 @@ if (fs.existsSync(vwGlb)) await check('edges off the page', async () => {
   })()`) as { after: { ms: number; longest: number; tasks: number; parts: number; withEdges: number;
     segments: number; statuses: string[] } };
   const a = r.after;
-  console.log(`edges off the page: VW's GLB ${Math.round(a.ms)} ms, ${a.segments} edge segments, longest task ` +
-    `${Math.round(a.longest)} ms`);
-  expect(a.parts > 0 && a.withEdges === a.parts && a.segments > 100000, `edges not found: ${JSON.stringify(a)}`);
-  // What the load is doing, said all along: importing (with the size), then edges found, counted.
-  expect(a.statuses.some((t) => /^vw\.glb: importing \d+ MB\.\.\.$/.test(t)) &&
-    a.statuses.some((t) => /^vw\.glb: found edges for N of \d+ parts$/.test(t)) &&
-    a.statuses.some((t) => /^vw\.glb: showing N of \d+ parts$/.test(t)), `statuses: ${a.statuses}`);
-  // (Here about 280 ms, the scene graph's building; with the edges found on the page about 640.)
+  console.log(`edges off the page: petc-controller's GLB ${Math.round(a.ms)} ms, ${a.segments} edge segments, ` +
+    `longest task ${Math.round(a.longest)} ms`);
+  expect(a.parts > 0 && a.withEdges === a.parts && a.segments > 50000, `edges not found: ${JSON.stringify(a)}`);
+  // What the load is doing, said all along: importing (a file under 1 MB without its size), then edges found,
+  // counted.
+  expect(a.statuses.some((t) => /^petc\.glb: importing\.\.\.$/.test(t)) &&
+    a.statuses.some((t) => /^petc\.glb: found edges for N of \d+ parts$/.test(t)) &&
+    a.statuses.some((t) => /^petc\.glb: showing N of \d+ parts$/.test(t)), `statuses: ${a.statuses}`);
+  // (Here about 170 ms, the scene graph's building. A model this small leaves room under the bound: edges found on the
+  // page show plainly only in a larger one.)
   expect(a.longest < 450, `a long task on the page: ${JSON.stringify(a)}`);
   return undefined;
 });
@@ -1044,7 +1058,8 @@ await check('hide others and transparency', async () => {
 // effect at once (no OK or Cancel), the eye on the row; asked for a child while it's open, the same panel showing the
 // child (what it inherits), not a second; changed elsewhere (Hide selected), shown again; following a selection of one
 // node, not of several or none, a right-click winning over the selection; triangle edges on through it; not modal, so
-// the page stays usable; closed by its x and by Escape; a long press on a touch screen opening the menu too; recorded
+// the page stays usable; closed by its x, not by Escape (nor the menu, which a press elsewhere closes: desktop
+// browsers leave fullscreen on Escape); a long press on a touch screen opening the menu too; recorded
 // and replayed in a fresh page with the same overrides.
 // The tree's context menu ends with Selection's actions: what's before them (else the whole menu, so it doesn't match).
 const SELECT_ITEMS = ['Select parent', 'Select children', 'Select none', 'Select all', 'Invert selection',
@@ -1091,6 +1106,8 @@ await check('override appearance', async () => {
     };
     const items = await menuFor(asm);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const escKept = !!document.querySelector('.cv-menu');
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const closed = !document.querySelector('.cv-menu');
     let c = await panel(asm);
     const first = c.read();
@@ -1162,24 +1179,23 @@ await check('override appearance', async () => {
       .click();
     await frame();
     follows.push(titled(), ui.selected().join() === String(other) ? 'other selected' : 'selection changed');
-    // Closed by its x; opened again, by Escape.
+    // Not closed by Escape; closed by its x.
+    c.d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const escKeptPanel = !!document.querySelector('dialog.cv-dialog');
     c.d.querySelector('button.close').click();
     const xClosed = !document.querySelector('dialog.cv-dialog');
-    c = await panel(child);
-    c.d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    const escClosed = !document.querySelector('dialog.cv-dialog');
     // A long press with a finger.
     const row = await rowOf(child), b = row.getBoundingClientRect();
     row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: b.left + 20,
       clientY: b.top + 5 }));
     await new Promise((res) => setTimeout(res, 700));
     const pressed = [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     // (The rows were selected here through the interface, which replay doesn't repeat: none at the end.)
     ui.select([]);
     const st = cadViewer.state();
     return { items, closed, first, modal, focused, follows, switched, live, own, eye, childHidden, panels, inChild,
-      childSwitched, childDefault, childOwn, childLook, wires, childMeshes, refreshed, reshown, xClosed, escClosed,
+      childSwitched, childDefault, childOwn, childLook, wires, childMeshes, refreshed, reshown, xClosed, escKeptPanel, escKept,
       pressed,
       overrides: { hidden: st.hidden, shown: st.shown, opacity: st.opacity, triangleEdges: st.triangleEdges },
       rec: cadViewer.record(false) };
@@ -1214,7 +1230,7 @@ await check('override appearance', async () => {
   expect(JSON.stringify(a.follows) === '["other","focus kept","other","other","child","other selected"]', `the panel following `
     + `the selection: ${JSON.stringify(a.follows)}`);
   expect((a.childMeshes as number) > 0 && a.wires === a.childMeshes, `the child's triangle edges: ${j}`);
-  expect(!!a.xClosed && !!a.escClosed, `closed: ${j}`);
+  expect(!!a.xClosed && !!a.escKeptPanel && !!a.escKept, `closed by its x and a press elsewhere, not Escape: ${j}`);
   // (The child has an override of its own by then.)
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
     '["Hide","Show","Reveal","Hide others",' +
@@ -1363,7 +1379,7 @@ await check('reveal', async () => {
       const items = [...document.querySelectorAll('.cv-menu button')].map((b) => (b.disabled ? '-' : '') +
         b.textContent);
       if (choose) [...document.querySelectorAll('.cv-menu button')].find((b) => b.textContent === choose).click();
-      else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      else document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       await frame();
       await cadViewer.idle();
       return items.slice(0, 4);
@@ -1488,7 +1504,7 @@ await check('reveal', async () => {
     const names = () => {
       ui.panel().onContextMenu(rod, 100, 100);
       const items = [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       const c = ui.gui.controllersRecursive().find((x) => x.object === ui && x.property === 'revealSelected');
       return [items.find((x) => /^(Reveal selected|Exit reveal)$/.test(x)) ?? null, c._name, c.$name.textContent];
     };
@@ -1642,7 +1658,7 @@ await check('tree menu hide and show', async () => {
     const hidden = { ...await menu(part, 'Hide'), panel: visibility() };
     const removed = { ...await menu(part, 'Remove Appearance Override'), panel: visibility() };
     const after = await menu(part);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     // Several selected, one of them right-clicked: Hide, Show and Remove on each (Remove offered as one has an
     // override); Override Appearance... on the one clicked. Right-clicked outside the selection: that one alone.
     const [p1, p2, p3] = m.nodes.filter((n) => n.kind === 'part').map((n) => n.id);
@@ -1658,7 +1674,7 @@ await check('tree menu hide and show', async () => {
       outside: await several(p3, 'Hide'), p: [p1, p2, p3] };
     // (The menu only opened, then closed: the focus still moved, though nothing else is drawn again.)
     multi.opened = await several(p1);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     document.querySelector('dialog.cv-dialog.floating button.close')?.click();
     ui.select([]);
     const st = cadViewer.state();
@@ -1748,7 +1764,7 @@ await check('view context menu', async () => {
       return { menu, focused: f ? +f.dataset.id : null, selected: [...ui.selected()],
         lit: h.outline.length + h.marks.length };
     };
-    const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const elsewhere = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     // A point over a part (as a click picks it), and one over nothing.
     let spot;
     for (let i = 1; i < 10 && !spot; i++) for (let j = 1; j < 10 && !spot; j++) {
@@ -1785,7 +1801,7 @@ await check('view context menu', async () => {
     out.liftedAfter = Math.round(performance.now() - t0);
     out.press = await look();
     out.lifted = await look();
-    escape();
+    elsewhere();
     leftClick(spot.x, spot.y);
     out.left = await look();
     leftClick(empty.x, empty.y);
@@ -1795,7 +1811,7 @@ await check('view context menu', async () => {
     rightClick(spot.x, spot.y);
     out.detail = await look();
     out.detailKind = out.detail.focused === null ? null : m.nodes[out.detail.focused].kind;
-    escape();
+    elsewhere();
     // Last, as they move the view, each just past its threshold (so what's under the point stays the part): a finger
     // that moves 12 px (turning the view), no menu; a right-drag of 8 px (a pan), no menu.
     send('pointerdown', spot.x, spot.y, { pointerType: 'touch', pointerId: 3, button: 0, buttons: 1 });
@@ -1803,12 +1819,12 @@ await check('view context menu', async () => {
     await new Promise((res) => setTimeout(res, 700));
     out.turned = await look();
     send('pointerup', spot.x + 12, spot.y, { pointerType: 'touch', pointerId: 3, button: 0, buttons: 0 });
-    escape();
+    elsewhere();
     send('pointerdown', spot.x, spot.y, { button: 2, buttons: 2 });
     send('pointermove', spot.x + 8, spot.y, { button: -1, buttons: 2 });
     send('pointerup', spot.x + 8, spot.y, { button: 2, buttons: 0 });
     out.drag = await look();
-    escape();
+    elsewhere();
     return out;
   })()`) as { after: Record<string, unknown> & Record<'right' | 'rightEmpty' | 'beforeEmpty' | 'drag' | 'press' |
     'lifted' | 'turned' |
@@ -1841,8 +1857,8 @@ await check('view context menu', async () => {
 // (drawn as the alerts are, over everything) in the highlight's colour too, the failed faces' alerts unchanged; the
 // arrows move it (clamped at the ends), a click moves it there. The mouse over a row marks it hovered and highlights
 // its node as the tree's row does. Clicks, shift-clicks and Enter select as the tree's rows do (Space not), the rows
-// drawn selected, the tree following; recorded and replayed as those selections. Closed by its x: no alert, no
-// highlight. Long lists: only the rows in view drawn (200,000, through the module, on the dev server).
+// drawn selected, the tree following; recorded and replayed as those selections. Closed by its x (not Escape): no
+// alert, no highlight. Long lists: only the rows in view drawn (200,000, through the module, on the dev server).
 // Alerts in the alert colour from the start: a page whose address sets no rendering settings (as it is: not even the
 // thin edges check pages ask for), nothing changed since,
 // a failed face's outline drawn red over the model (the alerts' material, white until a setting is applied, the
@@ -1905,7 +1921,7 @@ await check('pick list', async () => {
     // The tree's menu: no Pick....
     ui.panel().onContextMenu(spot.ids[0], 100, 100);
     out.treeMenu = items().map((i) => i.text);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     // The colours the list's rows take: Rendering's (not the page's defaults).
     ui.setRender({ highlightColor: '#1f3fff', alertColor: '#20a040' });
     await frame();
@@ -2078,6 +2094,10 @@ await check('pick list', async () => {
     // Closed with the mouse over a row: its highlight gone.
     await over(1);
     out.hoverBeforeClose = state().outline;
+    // (Escape, on the list or the panel, closes nothing: browsers leave fullscreen on it.)
+    for (const on of [scroller, dialog]) on.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true,
+      cancelable: true }));
+    out.escKept = dialog.open && dialog.isConnected;
     dialog.querySelector('button.close').click();
     await frame();
     out.closed = { open: !!document.querySelector('dialog.cv-dialog[open]'), alerted: [...viewer.alerted],
@@ -2159,8 +2179,8 @@ await check('pick list', async () => {
     `a click in the view: the list's row drawn selected: ${j}`);
   expect(a.again.panels === 1 && a.again.same && a.again.connected && a.again.moved === '30px 40px' &&
     s(a.again, 0), `Pick... again: the same panel, where it was, the cursor on the first row: ${j}`);
-  expect(!a.closed.open && a.closed.alerted.length === 0 && a.hoverBeforeClose > 0 && a.closed.outline === 0,
-    `closed: ${j}`);
+  expect(!a.closed.open && a.closed.alerted.length === 0 && a.hoverBeforeClose > 0 && a.closed.outline === 0 &&
+    a.escKept === true, `closed by its x, not Escape: ${j}`);
   if (!process.env.BUILD) {
     expect(a.big.rows < 80 && a.big.last === 199999 && a.big.drawn < 80 && a.big.height >= 199999 * 18 &&
       a.big.ms < 1000, `a long list: ${JSON.stringify(a.big)}`);
@@ -3649,7 +3669,7 @@ await check('item errors and warnings', async () => {
       return hs.some((h) => !h.face && under(h.id, n.id)) || n.parent < 0 && hs.filter((h) => !h.face).length === 0;
     });
     const items = () => [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
-    const close = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const close = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const label = (e, w) => e + ' Error' + (e === 1 ? '' : 's') + ', ' + w + ' Warning' + (w === 1 ? '' : 's') + '...';
     const out = { nodes: [], counts: { errors: diagnostics.filter((d) => d.severity === 'error').length,
       warnings: diagnostics.filter((d) => d.severity === 'warning' && !target(d)).length },
@@ -4045,7 +4065,7 @@ await check('selection buttons in the tree', async () => {
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
       const off = [...document.querySelectorAll('.cv-menu button')].filter((x) => x.disabled).map((x) => x.textContent);
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       return off;
     };
     out.greyed = greyed();
@@ -5807,7 +5827,7 @@ await check('triangle edges on a selected face', async () => {
 // The keyboard shortcuts (shortcuts.ts), each pressing its control: f zooms to the selection, or all with none; 1 to 7
 // look along the axes in Look Along an Axis's order; h and s hide and show the selection; t shows the tree or not; g
 // cycles triangle edges (selected or all to off; off to selected with a selection, else all); Space selects none
-// (Escape is left to dialogs and menus). None in a text field,
+// (Escape does nothing: browsers leave fullscreen on it). None in a text field,
 // with a modifier, or repeated; recorded as the controls they press. Each control shows its key, greyed, after its
 // name, whole (the names themselves, which recordings use, unchanged).
 // Multi-select (on by default, its control so named): in the tree a click adds a row and a click on a selected row
@@ -5930,7 +5950,7 @@ await check('multi-select', async () => {
 // B-rep edges (kept), the tree's "detected mesh edges" right after the edges group; unchecked, every part; a smaller
 // angle (5 degrees, remembered in the browser as it's changed) more segments (as1's cylinders' facets meet at under
 // 10); a later GLB without edges detected with the remembered values (more segments than with the defaults);
-// Defaults back to them; Escape closes it.
+// Defaults back to them; Escape doesn't close it, its x does.
 await check('mesh edge detection', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     localStorage.removeItem('kerne-gui.edgeDetection');
@@ -6010,15 +6030,18 @@ await check('mesh edge detection', async () => {
       const v = [d.querySelector('input[name=angle]').value, d.querySelector('input[name=grid]').value];
       d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
       await new Promise((r) => setTimeout(r, 50));
+      const kept = !!document.querySelector('dialog.edge-detection');
+      d.querySelector('button.close').click();
+      await new Promise((r) => setTimeout(r, 50));
       localStorage.removeItem('kerne-gui.edgeDetection');
-      return { values: v, gone: !document.querySelector('dialog.edge-detection') };
+      return { values: v, kept, gone: !document.querySelector('dialog.edge-detection') };
     })()`);
     return { remembered, reset, closed };
   } }) as { after: Record<string, unknown> & { one: { text: string; objects: number; placements: number;
     brep: number }; all: { text: string; n: number; segs: number; brep: number }; wide: { text: string; n: number;
     segs: number }; bad: { said: string; stored: string | null } }; then: { remembered: { segments: number;
     stored: string | null }; reset: { segments: number; stored: string | null }; closed: { values: string[];
-    gone: boolean } } };
+    kept: boolean; gone: boolean } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
   expect(a.folder === 'Rendering' && a.open === true && a.modal === false && a.angle === '10' && a.grid === '0.001',
     `the panel, not modal, from the defaults: ${j}`);
@@ -6039,7 +6062,8 @@ await check('mesh edge detection', async () => {
     `a bad value said, not remembered: ${j}`);
   expect(t.reset.segments > 0 && t.remembered.segments > t.reset.segments
     && JSON.parse(String(t.reset.stored)).angle === 10, `a later load detects with the remembered values: ${j}`);
-  expect(t.closed.values.join() === '10,0.001' && t.closed.gone, `Defaults, then Escape: ${j}`);
+  expect(t.closed.values.join() === '10,0.001' && t.closed.kept && t.closed.gone,
+    `Defaults; Escape leaving it open, its x closing it: ${j}`);
   // A new page: the values read back from the browser at start, its load detecting with them.
   const segmentsWith = async (stored?: string) => ((await page(`?url=${encodeURIComponent('/content/as1-noedges.glb')}`
     + '&check', `cadViewer.idle().then(() => ({ s: viewer.stats().segments, d: viewer.edgeDetection }))`,
@@ -6480,7 +6504,7 @@ await check('keyboard shortcuts', async () => {
     out.shiftedCalls = take();
     out.h = [key('h'), hidden()];
     out.s = [key('s'), hidden()];
-    // (Escape is a dialog's: the selection kept.)
+    // (Escape does nothing: the selection kept.)
     ui.select([part.id]);
     out.escape = [key('Escape'), ui.selected().length];
     out.space = [key(' '), ui.selected().length];
@@ -7167,7 +7191,8 @@ await check('about', async () => {
   expect(m.rows[0]?.join() === 'File,as1.stp' && m.rows[1]?.[0] === 'Objects' &&
     m.rows[2]?.join() === `Triangles,${m.triangles!.toLocaleString()}` && m.triangles! > 0, `as1 open: ${j}`);
   expect(a.title === 'kerne' && /By Marsette Vona and Claude \(Anthropic\)\./.test(a.text) &&
-    /AGPL-3\.0-only/.test(a.text) && /LGPL-2\.1/.test(a.text) && /CC BY-SA 4\.0/.test(a.text), `the text: ${j}`);
+    /AGPL-3\.0-only/.test(a.text) && /LGPL-2\.1/.test(a.text) &&
+    /the demo models \(Load URL\.\.\.\) each under its own/.test(a.text), `the text: ${j}`);
   expect(a.links.some((l) => l.href === 'https://github.com/ncotb/kerne') &&
     a.links.every((l) => l.target === '_blank' && l.rel === 'noopener'), `the links: ${j}`);
   expect(base === '/' ? a.status === undefined : a.status === 200, `licenses.md (a build's only): ${j}`);
@@ -7240,7 +7265,8 @@ await check('client details', async () => {
 });
 // Model Details (About's details link): the author after the file's name (a placeholder not), the file's metadata
 // over About as rows, read-only (no fields, nothing editable, no button but its x), its text selected by dragging the
-// mouse (the dialog not moved); closed by its x or Escape, About still open; nothing but the format said so.
+// mouse (the dialog not moved); closed by its x, About still open, and not by Escape (a real key press: desktop
+// browsers leave fullscreen on Escape, so it closes nothing); nothing but the format said so.
 await check('model details', async () => {
   const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
@@ -7282,8 +7308,8 @@ await check('model details', async () => {
   type Shown = { title: string; rows: string[][]; texts: string[]; controls: number; buttons: string[];
     buttonRow: boolean; address: boolean;
     cell: { x0: number; x1: number; y: number; text: string; onTop: boolean } | null };
-  // Then: the link clicked, what it shows, a drag across a value and what it selected, and the dialog closed (its x,
-  // or Escape).
+  // Then: the link clicked, what it shows, a drag across a value and what it selected, and the dialog closed by its x
+  // (with `escape`, after Escape pressed, which leaves both open).
   const then = (how: 'x' | 'escape') => async (sessionId: string, after: unknown) => {
     const mouse = (type: string, x: number, y: number, buttons: number) => send('Input.dispatchMouseEvent', { type,
       x, y, button: 'left', buttons, clickCount: 1 }, sessionId);
@@ -7300,16 +7326,20 @@ await check('model details', async () => {
       selected = await evaluate(sessionId, 'getSelection().toString()') as string;
     }
     const moved = await evaluate(sessionId, 'details.d.getBoundingClientRect().top !== details.top');
-    if (how === 'x') await evaluate(sessionId, `details.d.querySelector('button.close').click()`);
-    else {
+    let escKept: boolean | undefined;
+    if (how === 'escape') {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Escape',
         code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
+      escKept = await evaluate(sessionId, `(async () => { await new Promise((res) => setTimeout(res, 200));
+        return details.d.isConnected && details.d.open && details.about.open; })()`) as boolean;
     }
+    await evaluate(sessionId, `details.d.querySelector('button.close').click()`);
     const closed = await evaluate(sessionId, `(async () => { await new Promise((res) => setTimeout(res, 200));
       return { details: !details.d.isConnected, about: details.about.isConnected && details.about.open }; })()`);
-    return { ...s, selected, moved, closed };
+    return { ...s, selected, moved, closed, escKept };
   };
-  type Then = Shown & { selected?: string; moved: boolean; closed: { details: boolean; about: boolean } };
+  type Then = Shown & { selected?: string; moved: boolean; closed: { details: boolean; about: boolean };
+    escKept?: boolean };
   const run = async (file: string, how: 'x' | 'escape') => {
     const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}&check`, open, { then: then(how) }) as
       { after: Opened; then: Then };
@@ -7318,25 +7348,35 @@ await check('model details', async () => {
   const a = await run('as1-authored.stp', 'x');
   const p = await run('as1.stp', 'escape');
   const b = await run('bare.json', 'escape');
-  const j = JSON.stringify({ a, p, b });
+  const d = await run('as1-published.stpZ', 'x');
+  const j = JSON.stringify({ a, p, b, d });
   const row = (r: Shown, l: string) => r.rows.find(([k]) => k === l)?.[1];
   expect(a.file === 'as1-authored.stp (Ann B)' && p.file === 'as1.stp' && b.file === 'bare.json',
     `the author after the name: ${j}`);
   expect(a.lead === 'Current model (details, errors/warnings):' && a.title === 'Model Details',
     `the link and title: ${j}`);
-  expect(row(a, 'Format') === 'step' && row(a, 'Name') === 'Open CASCADE Shape Model' &&
+  // (The file's name above its header's, which names it as the writer chose: an id, often.)
+  expect(row(a, 'File') === 'as1-authored.stp' && row(a, 'Format') === 'step' &&
+    row(a, 'Name in the file') === 'Open CASCADE Shape Model' && row(a, 'Name') === undefined &&
     row(a, 'Time stamp') === '2017-03-30T11:06:14' && row(a, 'Author') === 'Ann B' &&
     row(a, 'Authors') === 'Ann B\nnone' && row(a, 'Organizations') === 'Open CASCADE' &&
     row(a, 'Originating system') === 'Open CASCADE 7.1' && row(a, 'Authorization') === 'Unknown' &&
-    !a.texts.length, `the metadata: ${j}`);
+    JSON.stringify(a.texts) === '["The file\'s own metadata:"]', `the metadata: ${j}`);
+  expect(row(d, 'File') === 'as1-published.stpZ' && row(d, 'Dataset') === 'https://example.com/datasets/x' &&
+    row(d, 'Title') === 'Nut and bolt' &&
+    row(d, 'License') === 'CC BY-SA 4.0 (the text: LICENSES/CC-BY-SA-4.0.txt in the dataset)' &&
+    row(d, 'Name in the file') === 'Open CASCADE Shape Model' && row(a, 'Title') === undefined,
+    `a published model's provenance: ${j}`);
   expect(row(p, 'Author') === undefined && row(p, 'Authors') === 'Author', `a placeholder author: ${j}`);
   expect(a.controls === 0 && JSON.stringify(a.buttons) === '["Close"]' && !a.buttonRow, `read-only: ${j}`);
   // (The link's href, #, not followed: the address holds the view.)
   expect(a.address && b.address, `the address kept: ${j}`);
   expect(!!a.cell?.onTop && a.selected === a.cell.text && !a.moved, `its text selected by a drag: ${j}`);
   expect(a.closed.details && a.closed.about && p.closed.details && p.closed.about, `closed, About still open: ${j}`);
-  expect(JSON.stringify(b.rows) === '[["Format","threejs"]]' &&
-    JSON.stringify(b.texts) === '["No additional details available."]', `nothing but the format: ${j}`);
+  expect(p.escKept === true && b.escKept === true, `Escape closes neither: ${j}`);
+  expect(JSON.stringify(b.rows) === '[["File","bare.json"],["Format","threejs"]]' &&
+    JSON.stringify(b.texts) === '["The file\'s own metadata:","No additional details available."]',
+  `nothing but the format: ${j}`);
   return undefined;
 });
 // Mirrored and sheared placements (as1-transforms.json), read rigid, their stretches baked into copies of the parts:
@@ -7417,27 +7457,32 @@ await check('transforms', async () => {
   expect(Object.values(a.warned).every((w) => w === null), `the export dialog: ${j}`);
   return undefined;
 });
-// Load demo model... (About): About closed, the catalog fetched (each time, past the cache), a model a row with its
-// size; Load loads the chosen one by its content path, which is chosen again next time; Cancel loads nothing; a
-// catalog that can't be fetched or read is said, Load disabled.
+// Load URL...'s demo models (demo.ts), from a stand-in for the dataset (?demos=, so the check needs no network): the
+// catalog fetched each time, past the cache; a row per model, its picture, title, author and license, and figures
+// from the catalog (the profile's triangles); a model in two files with a chooser, AP242 first; a row clicked or its
+// format chosen fills the URL field, a double-click loads it; Cancel loads nothing; a catalog that can't be fetched
+// is said, the field still there; a demo link of old (?model=demo/<file>) loads the dataset's model.
 await check('demo models', async () => {
-  // A demo directory of the check's own, its catalog written by the script deploy-viewer.sh and deploy-demo.sh run.
-  const demo = path.join(content, 'demo');
-  fs.mkdirSync(path.join(demo, 'sub'), { recursive: true });
-  fs.copyFileSync(path.join(content, 'as1.glb'), path.join(demo, 'as1.glb'));
-  fs.copyFileSync(step, path.join(demo, 'sub', 'as1 copy.stp'));
-  fs.writeFileSync(path.join(demo, 'notes.txt'), 'not a model');
-  writeCatalog(demo);
-  const catalog = JSON.parse(fs.readFileSync(path.join(demo, 'catalog.json'), 'utf8')) as
-    { models: { path: string; size: number }[] };
-  // (Written independently of formatSize: both are between 1 kB and 1 MB.)
-  const rows = catalog.models.map((m) => {
-    if (m.size < 1e3 || m.size >= 999_950) throw new Error(`a demo model this check can't size: ${m.path}`);
-    return `${m.path} (${(Math.round(m.size / 100) / 10).toFixed(1)}k)`;
-  });
-  expect(JSON.stringify(catalog.models.map((m) => m.path)) === '["as1.glb","sub/as1 copy.stp"]',
-    `the catalog: ${JSON.stringify(catalog)}`);
-  const r = await page('?check', `(async () => {
+  const mcad = path.join(content, 'mcad');
+  fs.mkdirSync(path.join(mcad, 'models'), { recursive: true });
+  fs.mkdirSync(path.join(mcad, 'previews'), { recursive: true });
+  const gz = zlib.gzipSync(fs.readFileSync(step));
+  for (const f of ['as1.stpZ', 'bolts-ap203.stpZ', 'bolts-ap242.stpZ', 'ohmm.stpZ']) {
+    fs.writeFileSync(path.join(mcad, 'models', f), gz);
+  }
+  // (A 1 x 1 PNG.)
+  fs.writeFileSync(path.join(mcad, 'previews', 'as1-thumb.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYA' +
+    'AAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  const file = (p: string, size: number) => ({ path: p, size, schema: 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF',
+    parts: 3, placed: 5, faces: 9, triangles: { coarse: 900, medium: 1234, fine: 5000 }, sphere: { radius: 100 } });
+  fs.writeFileSync(path.join(mcad, 'catalog.json'), JSON.stringify({ dataset: 'x', version: 1, models: [
+    { name: 'as1', title: 'Nut and bolt', author: 'Ann B', license: 'CC BY-SA 4.0', source: 's',
+      files: [file('models/as1.stpZ', 12_300)], thumbnail: 'previews/as1-thumb.png', preview: 'previews/as1.png' },
+    { name: 'bolts', title: 'Bolts', author: 'Bo', license: 'MIT', source: 's',
+      files: [file('models/bolts-ap203.stpZ', 900), file('models/bolts-ap242.stpZ', 2_000_000)] },
+  ] }));
+  const demos = '/content/mcad/catalog.json';
+  const r = await page(`?check&demos=${encodeURIComponent(demos)}`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const wait = async (f, ms = 60000) => { for (let t = 0; t < ms / 50; t++) { const v = f(); if (v) return v;
       await new Promise((res) => setTimeout(res, 50)); } return undefined; };
@@ -7446,70 +7491,83 @@ await check('demo models', async () => {
     let broken;
     window.fetch = (u, o) => { fetched.push({ url: String(u), cache: o?.cache });
       return broken ? broken() : realFetch(u, o); };
-    const picker = async () => {
-      ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
-      const about = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
-      const button = [...about.querySelectorAll('.buttons button')].find((b) => b.textContent === 'Load demo model...');
-      button.click();
-      await wait(() => !about.isConnected);
+    const open = async () => {
+      ui.gui.controllersRecursive().find((c) => c._name === 'Load URL...').$button.click();
       const d = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
-      const select = d.querySelector('select');
-      const load = d.querySelector('.buttons button.primary');
-      const said = () => d.querySelector('p').textContent;
-      const early = { load: load.disabled, select: select.disabled, said: said() };
+      const said = () => d.querySelector('.demos p').textContent;
       await wait(() => !said().startsWith('Fetching'), 10000);
-      return { aboutClosed: !about.isConnected, title: d.querySelector('h2').textContent, early, d, select, load, said,
-        options: [...select.options].map((o) => o.textContent), value: select.value };
+      const field = d.querySelector('input[type="text"]');
+      const rows = [...d.querySelectorAll('.demo')];
+      return { d, said, field, rows, title: d.querySelector('h2').textContent,
+        listHidden: d.querySelector('.demo-list').hidden };
     };
-    const first = await picker();
-    const chosen = first.select.options[first.select.options.length - 1].value;
-    first.select.value = chosen;
-    first.load.click();
-    const loaded = await wait(() => viewer.model?.name === chosen.split('/').pop() && !viewer.loading);
+    const first = await open();
+    const described = first.rows.map((row) => ({ title: row.querySelector('.demo-title').textContent,
+      who: row.querySelector('.demo-who').textContent, figures: row.querySelector('.demo-figures').textContent,
+      img: row.querySelector('img').src, formats: [...row.querySelectorAll('option')].map((o) => o.textContent),
+      format: row.querySelector('select')?.value }));
+    first.rows[0].click();
+    const clicked = { value: first.field.value, selected: first.rows.map((x) => x.getAttribute('aria-selected')) };
+    const select = first.rows[1].querySelector('select');
+    select.value = select.options[0].value;
+    select.dispatchEvent(new Event('change'));
+    const chosen = { value: first.field.value, selected: first.rows.map((x) => x.getAttribute('aria-selected')),
+      figures: first.rows[1].querySelector('.demo-figures').textContent };
+    first.rows[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await wait(() => !first.d.isConnected);
+    const loaded = await wait(() => viewer.model?.name === 'as1.stpZ' && !viewer.loading);
     await cadViewer.idle();
-    const again = await picker();
-    const kept = again.value;
+    const again = await open();
     again.d.querySelector('.buttons button:not(.primary)').click();
     await wait(() => !again.d.isConnected);
     // (A load would fetch the model again.)
     await new Promise((res) => setTimeout(res, 1000));
-    const modelFetches = fetched.filter((f) => f.url.includes('/content/demo/sub/')).length;
+    const modelFetches = fetched.filter((f) => f.url.includes('/content/mcad/models/')).length;
     broken = () => Promise.resolve(new Response('nope', { status: 404 }));
-    const missing = await picker();
-    const missingSaid = { said: missing.said(), load: missing.load.disabled, failed: missing.d.querySelector('p')
-      .classList.contains('failed') };
+    const missing = await open();
+    const missingSaid = { said: missing.said(), failed: missing.d.querySelector('.demos p').classList
+      .contains('failed'), hidden: missing.listHidden, field: !!missing.field,
+      load: missing.d.querySelector('.buttons button.primary').disabled };
     missing.d.querySelector('.buttons button:not(.primary)').click();
-    // (Slow, so the dialog is seen while it waits.)
-    broken = () => new Promise((res) => setTimeout(() => res(new Response('{"no": 1}', { status: 200 })), 500));
-    const garbled = await picker();
-    const garbledSaid = { said: garbled.said(), load: garbled.load.disabled, early: garbled.early };
-    garbled.d.querySelector('.buttons button:not(.primary)').click();
     window.fetch = realFetch;
-    const catalogs = fetched.filter((f) => f.url.endsWith('/content/demo/catalog.json'));
-    return { first: { aboutClosed: first.aboutClosed, title: first.title, early: first.early, said: first.said(),
-      options: first.options }, chosen, loaded: !!loaded, url: cadViewer.state().model?.url, kept, modelFetches, missingSaid,
-      garbledSaid, catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
-  })()`) as { after: { first: { aboutClosed: boolean; title: string; early: object;
-    said: string; options: string[] }; chosen: string; loaded: boolean; url?: string; kept: string;
-    modelFetches: number;
-    missingSaid: { said: string; load: boolean; failed: boolean }; garbledSaid: { said: string; load: boolean;
-    early: { load: boolean; select: boolean; said: string } };
-    catalogs: number; noStore: boolean } };
+    const catalogs = fetched.filter((f) => f.url.endsWith('${demos}'));
+    return { title: first.title, said: first.said(), described, clicked, chosen, loaded: !!loaded,
+      url: cadViewer.state().model?.url, againRows: again.rows.length, modelFetches, missingSaid,
+      catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
+  })()`) as { after: { title: string; said: string; described: { title: string; who: string; figures: string;
+    img: string; formats: string[]; format?: string }[]; clicked: { value: string; selected: string[] };
+    chosen: { value: string; selected: string[]; figures: string }; loaded: boolean; url?: string; againRows: number;
+    modelFetches: number; missingSaid: { said: string; failed: boolean; hidden: boolean; field: boolean;
+    load: boolean }; catalogs: number; noStore: boolean } };
   const a = r.after;
-  const j = JSON.stringify({ a, rows });
-  expect(a.first.aboutClosed && a.first.title === 'Load Demo Model', `the dialog: ${j}`);
-  expect(rows.length > 0 && JSON.stringify(a.first.options) === JSON.stringify(rows) &&
-    a.first.said === `${rows.length} demo models:`, `the list: ${j}`);
-  expect(a.loaded && a.chosen === catalog.models[catalog.models.length - 1]!.path &&
-    String(a.url).endsWith('/content/demo/sub/as1%20copy.stp'), `loaded: ${j}`);
-  expect(a.kept === a.chosen, `chosen again: ${j}`);
-  expect(a.modelFetches === 1, `loaded once, Cancel loading nothing: ${j}`);
-  expect(/^Could not fetch the list of demo models: there is no catalog \(404\)\.$/.test(a.missingSaid.said) &&
-    a.missingSaid.load && a.missingSaid.failed, `no catalog: ${j}`);
-  expect(/not a catalog/.test(a.garbledSaid.said) && a.garbledSaid.load, `not a catalog: ${j}`);
-  expect(a.garbledSaid.early.load && a.garbledSaid.early.select && /^Fetching/.test(a.garbledSaid.early.said),
-    `while fetching: ${j}`);
-  expect(a.catalogs === 4 && a.noStore, `fetched each time, past the cache: ${j}`);
+  const j = JSON.stringify(a);
+  const at = (rel: string) => `http://localhost:${port}/content/mcad/${rel}`;
+  expect(a.title === 'Load URL' && a.said === 'Demo models (2), or a URL below:', `the dialog: ${j}`);
+  // (The figures written here independently: 12.3k, 1,234 triangles as 1.2k, 2 x 100 mm.)
+  expect(a.described.length === 2 && a.described[0]!.title === 'Nut and bolt' &&
+    a.described[0]!.who === 'Ann B \u00b7 CC BY-SA 4.0' &&
+    a.described[0]!.figures === '12.3k \u00b7 3 parts (5 placed) \u00b7 1.2k triangles (medium) \u00b7 200 mm across' &&
+    a.described[0]!.img === at('previews/as1-thumb.png') && a.described[0]!.formats.length === 0,
+  `the first row: ${j}`);
+  expect(JSON.stringify(a.described[1]!.formats) === '["AP203","AP242"]' &&
+    a.described[1]!.format === 'models/bolts-ap242.stpZ' && a.described[1]!.figures.startsWith('2.0M '),
+  `a model in two files, AP242 first: ${j}`);
+  expect(a.clicked.value === at('models/as1.stpZ') && a.clicked.selected.join() === 'true,false',
+    `a row clicked: ${j}`);
+  expect(a.chosen.value === at('models/bolts-ap203.stpZ') && a.chosen.selected.join() === 'false,true' &&
+    a.chosen.figures.startsWith('900B '), `a format chosen: ${j}`);
+  expect(a.loaded && a.url === at('models/as1.stpZ'), `a double-click loads: ${j}`);
+  expect(a.againRows === 2 && a.modelFetches === 1, `loaded once, Cancel loading nothing: ${j}`);
+  expect(a.missingSaid.said === 'Could not fetch the demo models: there is no catalog (404).' &&
+    a.missingSaid.failed && a.missingSaid.hidden && a.missingSaid.field && !a.missingSaid.load, `no catalog: ${j}`);
+  expect(a.catalogs === 3 && a.noStore, `fetched each time, past the cache: ${j}`);
+  // A demo link of old: the dataset's model (here the stand-in's).
+  const old = await page(`?check&demos=${encodeURIComponent(demos)}&model=demo/ohmm-ap242.step`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    return { url: cadViewer.state().model?.url, name: viewer.model?.name };
+  })()`) as { after: { url?: string; name?: string } };
+  expect(old.after.url === at('models/ohmm.stpZ') && old.after.name === 'ohmm.stpZ',
+    `an old demo link: ${JSON.stringify(old.after)}`);
   return undefined;
 });
 // The theme (View's Theme): auto (the default) follows the system's preference as it changes; light and dark hold
@@ -8524,7 +8582,7 @@ await check('edges and vertices in the tree', async () => {
 // cylinder's and a circle's radius, a vertex's point; faces' areas the sum of each one's; a part's volume on the exact
 // geometry (healed: the analysis's) near its mesh's; an assembly's the sum of its placements'.
 await check('geometry in the tree and details', async () => {
-  const r = await page(`?url=${encodeURIComponent('/content/arm-ap242.step')}&check&heal=1`, `(async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/arm.stpZ')}&check&heal=1`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     ui.setTree({ open: true, detail: true });
     const m = viewer.nodes, graph = viewer.graph;
@@ -9614,7 +9672,7 @@ await check('gnomon menu', async () => {
     const menu = () => [...document.querySelectorAll('.cv-menu button')].map((b) => ({ text: b.textContent,
       disabled: b.disabled, divider: b.classList.contains('divider') }));
     const header = () => !!document.querySelector('.cv-menu .cv-menu-header');
-    const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const elsewhere = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const rightClick = async (p) => {
       send('pointerdown', p, { button: 2, buttons: 2 });
       send('pointerup', p, { button: 2, buttons: 0 });
@@ -9648,24 +9706,24 @@ await check('gnomon menu', async () => {
     await cadViewer.idle();
     viewer.draw();
     out.onZ = await rightClick(z);
-    escape();
+    elsewhere();
     // Something selected: Zoom selected offered.
     ui.select([viewer.nodes.roots[0]]);
     out.selected = await rightClick(face);
-    escape();
+    elsewhere();
     // A finger held on the cube.
     send('pointerdown', face, { pointerType: 'touch', pointerId: 2, button: 0, buttons: 1 });
     await new Promise((res) => setTimeout(res, 800));
     out.press = { items: menu(), header: header() };
     send('pointerup', face, { pointerType: 'touch', pointerId: 2, button: 0, buttons: 0 });
-    escape();
+    elsewhere();
     // The model elsewhere: its own menu.
     let spot;
     for (let i = 3; i < 8 && !spot; i++) for (let k = 3; k < 8 && !spot; k++) {
       if (cadViewer.pickAt(i / 10, k / 10)) spot = { x: c.left + i / 10 * c.width, y: c.top + k / 10 * c.height };
     }
     out.model = spot ? await rightClick(spot) : null;
-    escape();
+    elsewhere();
     return out;
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify(a);
@@ -10267,7 +10325,7 @@ await check('deterministic', async () => {
  * pixel's bytes are stored as they are, since the bytes it would be predicted from (left, above) are zero in the
  * first row.
  */
-function topLeftPixel(png: Buffer): number[] {
+function topLeftPixel(png: Buffer, alpha = false): number[] {
   const idat: Buffer[] = [];
   for (let at = 8; at < png.length;) {
     const length = png.readUInt32BE(at);
@@ -10275,7 +10333,8 @@ function topLeftPixel(png: Buffer): number[] {
     at += 12 + length;
   }
   const raw = zlib.inflateSync(Buffer.concat(idat));
-  return [raw[1]!, raw[2]!, raw[3]!];
+  // (With `alpha`, its alpha too: 255 unless the PNG is RGBA, colour type 6, as a canvas's always is.)
+  return [raw[1]!, raw[2]!, raw[3]!, ...alpha ? [png[25] === 6 ? raw[4]! : 255] : []];
 }
 
 // kerne-gui shot: dark by default (the viewer's Auto theme, with headless Chrome told the system is dark), light by
@@ -10316,6 +10375,23 @@ if (!staticServer) await check('shot', async () => {
     err: (s) => out.push(s) });
   expect(code3 === 0 && topLeftPixel(fs.readFileSync(lightPng)).join() === '18,52,86', `its own: ${
     topLeftPixel(fs.readFileSync(lightPng))}`);
+  // Transparent: RGBA, the corner's alpha 0, the model's pixels opaque (the image's centre, decoded by the page).
+  const clearPng = path.join(tmp, 'shot-clear.png');
+  const code4 = await main(['shot', path.join(content, 'as1.stp'), '-o', clearPng, '--size', '400x300',
+    '--background', 'transparent', '--content-root', content, '--port', String(port)], { ...io,
+    out: (s) => out.push(s), err: (s) => out.push(s) });
+  const clear = fs.readFileSync(clearPng);
+  expect(code4 === 0 && topLeftPixel(clear, true)[3] === 0, `transparent: ${topLeftPixel(clear, true)}`);
+  const centre = await page('?check', `(async () => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,${clear.toString('base64')}';
+    await img.decode();
+    const g = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height })
+      .getContext('2d');
+    g.drawImage(img, 0, 0);
+    return [...g.getImageData(img.width / 2, img.height / 2, 1, 1).data];
+  })()`) as { after: number[] };
+  expect(centre.after[3] === 255, `the model opaque: ${centre.after}`);
   return undefined;
 });
 // Recording (src/recorder.ts): a session driven by real input (clicks on parts, shift-click, a drag, a wheel zoom)
