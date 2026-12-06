@@ -506,7 +506,7 @@ export class BrepBuilder {
         const tol = this.col('vertex', 'tolerance');
         return acrossJunction(c, e.range, Array.from(points.a.subarray(3 * e.start, 3 * e.start + 3)),
           Array.from(points.a.subarray(3 * e.end, 3 * e.end + 3)), e.sameSense,
-          [this.part.uncertainty ?? NaN, tol.a[e.start]!, tol.a[e.end]!]);
+          [this.part.uncertainty ?? NaN, tol.a[e.start]!, tol.a[e.end]!], e.start === e.end);
       },
       joinTolerance: Number.isFinite(this.part.uncertainty) ? this.part.uncertainty! : DEFAULT_JOIN,
       note: (message) => this.diagnostics.push({ severity: 'warning', message }) });

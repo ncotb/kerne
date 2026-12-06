@@ -748,14 +748,25 @@ export function edgeParams(d: BrepData, e: number, c: CurveEvaluator): [number, 
  * says; and where the edge still runs across the junction, `split`: the parameters it
  * reaches the junction at and leaves it from (the curve's end and start, or start and end against the curve), and the
  * point there, between the curve's two ends. Undefined where the curve doesn't close so, or a parameter is missing.
+ * An edge with one vertex (`oneVertex`, `start` its point) and no range runs a whole turn from its vertex: where the
+ * vertex is on the curve (within the closing distance) but off the junction, across it, its range the vertex's
+ * parameter at both ends; else (at the junction: the whole curve, as `edgeParams` reads it) undefined.
  */
 export function acrossJunction(c: CurveEvaluator, range: readonly [number, number] | undefined, start: Point,
-  end: Point, sameSense: boolean, given: readonly number[]):
+  end: Point, sameSense: boolean, given: readonly number[], oneVertex = false):
   { range: [number, number]; split?: { at: [number, number]; point: Point; gap: number } } | undefined {
   const closed = closesAt(c, given);
   if (!closed) return undefined;
   const [lo, hi] = c.range, { a, b, tol } = closed;
   const near = (q: Point) => norm(sub(q, a)) <= tol || norm(sub(q, b)) <= tol;
+  const split = { at: (sameSense ? [hi, lo] : [lo, hi]) as [number, number], point: a.map((x, i) => (x + b[i]!) / 2),
+    gap: norm(sub(a, b)) };
+  if (oneVertex) {
+    if (range && (Number.isFinite(range[0]) || Number.isFinite(range[1])) || near(start)) return undefined;
+    const t = c.param(start);
+    if (t === undefined || !(t > lo && t < hi) || !(norm(sub(c.point(t), start)) <= tol)) return undefined;
+    return { range: [t, t], split };
+  }
   const hasRange = range && Number.isFinite(range[0]) && Number.isFinite(range[1]);
   let ts = hasRange ? range[0] : c.param(start), te = hasRange ? range[1] : c.param(end);
   const startAt = ts === lo || ts === hi || near(start), endAt = te === lo || te === hi || near(end);
@@ -765,8 +776,7 @@ export function acrossJunction(c: CurveEvaluator, range: readonly [number, numbe
     else if (startAt) ts = sameSense ? lo : hi;
   }
   if (!(sameSense ? te < ts : te > ts)) return { range: [ts, te] };
-  return { range: [ts, te], split: { at: sameSense ? [hi, lo] : [lo, hi], point: a.map((x, i) => (x + b[i]!) / 2),
-    gap: norm(sub(a, b)) } };
+  return { range: [ts, te], split };
 }
 
 /** A curve's ends closer than this, relative to its size, close it where no tolerance is given (or this is larger). */
