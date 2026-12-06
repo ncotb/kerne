@@ -77,6 +77,16 @@ export async function fromUrl(url: string): Promise<Source> {
   return { name, bytes, size: bytes.byteLength, sha256: await hashOf(bytes), url: abs };
 }
 
+/** A URL's file name, for messages: its path's last segment, decoded (else the URL as given). */
+export function urlName(url: string): string {
+  try {
+    const abs = new URL(url, document.baseURI);
+    return decodeURIComponent(abs.pathname.split('/').pop() ?? '') || abs.href;
+  } catch {
+    return url;
+  }
+}
+
 /** A URL's bytes, its name (the path's last segment) and its absolute URL; throws, saying why, if it can't be had. */
 async function fetchBytes(url: string): Promise<{ name: string; bytes: ArrayBuffer; url: string }> {
   const abs = new URL(url, document.baseURI).href;
@@ -90,8 +100,7 @@ async function fetchBytes(url: string): Promise<{ name: string; bytes: ArrayBuff
   }
   if (!r.ok) throw new Error(`${r.status === 404 ? 'not found' : 'the server refused it'} (${r.status} ` +
     `${r.statusText}): ${abs}`);
-  const name = decodeURIComponent(new URL(abs).pathname.split('/').pop() || abs);
-  return { name, bytes: await r.arrayBuffer(), url: abs };
+  return { name: urlName(abs), bytes: await r.arrayBuffer(), url: abs };
 }
 
 /**

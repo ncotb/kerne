@@ -32,7 +32,7 @@ import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
 import { formatOf } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
-import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl,
+import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
 import { askExport, rememberedExport } from './export-dialog.ts';
 import { EXPORT_FORMATS } from './export-formats.ts';
@@ -650,7 +650,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const openUrl = (url: string, fetched?: Source) => {
     lastUrl = url;
     hooks.onEvent?.({ type: 'load', url });
-    return open(async () => fetched ?? fromUrl(url), url);
+    // (Named by its file: a demo's URL is long and says nothing more; a failure's message gives the URL.)
+    return open(async () => fetched ?? fromUrl(url), urlName(url));
   };
 
   const file = gui.addFolder('File');
@@ -1642,7 +1643,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     setEdgeDetection,
     detectEdges,
     empty: () => {
-      say('Open a file (or drop one here), or load one by URL');
+      say('Open a file (or drop one here), or load one by URL; or try a demo model: File, Load Demo or URL...');
       report({ empty: true });
     },
     say,

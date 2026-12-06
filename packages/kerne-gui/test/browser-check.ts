@@ -7179,6 +7179,32 @@ await check('tree width', async () => {
   expect(reset.side === 301 && near(reset.view, before.view) && reset.saved === null, `reset: ${j}`);
   return undefined;
 });
+// With no model, the status line ends by pointing to the demo models; a URL loading is named by its file, not its
+// URL (a demo's is long); a failure's message gives the URL.
+await check('status with no model and loading', async () => {
+  const r = await page('?check', `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const empty = document.getElementById('status').textContent;
+    const said = [];
+    const was = ui.onEvent;
+    ui.onEvent = (e) => { if (e.type === 'status') said.push(e.text); was?.(e); };
+    const url = new URL('/content/as1.glb', location.href).href;
+    await ui.openUrl(url + '?x=1');
+    await cadViewer.idle();
+    await ui.openUrl(new URL('/content/no%20such.glb', location.href).href);
+    ui.onEvent = was;
+    return { empty, said, url };
+  })()`);
+  const a = r.after as { empty: string; said: string[]; url: string };
+  const j = JSON.stringify(a);
+  expect(a.empty.endsWith('or try a demo model: File, Load Demo or URL...'), `no model: ${j}`);
+  expect(a.said.includes('loading as1.glb...') && a.said.includes('loading no such.glb...') &&
+    !a.said.some((t) => t.startsWith('loading') && t.includes('http')), `loading, by the file's name: ${j}`);
+  expect(a.said.some((t) => t.startsWith('no such.glb: ') && t.includes('/content/no%20such.glb')),
+    `a failure, with its URL: ${j}`);
+  return undefined;
+});
 // The tree panel starts closed, as the page is first drawn (every frame's width sampled from the document's start):
 // with no model it stays so; a model on a wide screen opens it, once, and it doesn't close again.
 await check('tree starts closed', async () => {
