@@ -3366,8 +3366,9 @@ struct EdgeMesh::Impl {
     return E.geom->at(t);
   }
   /**
-   * Each face whose cut crossing is no longer among its edge's samples (a ring cut removed it, or an undo restored the
-   * edge without it) cut again, its pseudo-edge replaced, its gaps searched as they now are (none inside a ring).
+   * Each face whose cut crossing is no longer among its edge's samples (a ring cut removed it, an undo restored the
+   * edge without it, or a split's reversal dropped it) cut again, its pseudo-edge replaced, its gaps searched as they
+   * now are (none inside a ring).
    */
   void remakeLostCuts() {
     for (int f = 0; f < static_cast<int>(faces.size()); f++) {
@@ -4005,6 +4006,9 @@ Status EdgeMesh::split(const std::vector<SplitRequest>& requests) {
     }
     if (static_cast<int>(e) < I.nModel) I.dropReversals(static_cast<int>(e));
   }
+  // (dropReversals keeps no cut's crossing: a Z through one drops it, and its cut is made again. A scan of every cut
+  // face: split is called once per round over all its requests, never per edge or face.)
+  I.remakeLostCuts();
   return bad ? Status::invalidModel : Status::ok;
 }
 

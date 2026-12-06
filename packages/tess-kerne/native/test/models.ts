@@ -51,6 +51,44 @@ export const band_ = (): BrepBuilder => band(true);
 export const bandByInversion = (): BrepBuilder => band(false);
 export const bore = (): BrepBuilder => band(false, false);
 export const bandAgainst = (): BrepBuilder => band(false, true, 5, true);
+/**
+ * A band (radius 2, z 0 to 1) whose bottom loop is an arc and, across u = 0, where its cut goes (no sample there: the
+ * top circle starts at u = 2), a short cubic B-spline along the circle (u -0.05 to 0.05) wiggling in z: its poles'
+ * z alternate +/-0.06, so at its knots (every tenth of its range) z alternates +/-0.02, 0.02 apart along the circle:
+ * samples at consecutive knots turn back on each other in 3D, a Z, the cut's crossing at its middle knot (0.5). Under
+ * a deflection of 0.1 the wiggle needs no samples. No p-curves.
+ */
+export function bandZ(): BrepBuilder {
+  const b = new BrepBuilder();
+  const a = 0.05, H = 0.06, n = 10;
+  const knots = Array.from({ length: n + 1 }, (_, i) => i / n);
+  const mult = knots.map((_, i) => (i === 0 || i === n ? 4 : 1));
+  // (Each pole at its Greville abscissa's angle, on the circle; z alternating, 0 at the ends.)
+  const ts = [0, 0, 0, 0, ...knots.slice(1, n), 1, 1, 1, 1];
+  const poles = Array.from({ length: n + 3 }, (_, i) => {
+    const g = (ts[i + 1]! + ts[i + 2]! + ts[i + 3]!) / 3, u = -a + 2 * a * g;
+    const z = i === 0 || i === n + 2 ? 0 : (i % 2 === 0 ? H : -H);
+    return [2 * Math.cos(u), 2 * Math.sin(u), z];
+  });
+  const spline = b.addCurve({ kind: 'bspline', degree: 3, knots, multiplicities: mult, poles, closed: false,
+    selfIntersect: false, form: 'unspecified' });
+  const arc = b.addCurve({ kind: 'circle', position: AXIS, radius: 2 });
+  const top = b.addCurve({ kind: 'circle', position: { ...AXIS, origin: [0, 0, 1], xDir: [Math.cos(2), Math.sin(2), 0] },
+    radius: 2 });
+  const vs = b.addVertex({ point: poles[0]! }), ve = b.addVertex({ point: poles[n + 2]! });
+  const vt = b.addVertex({ point: [2 * Math.cos(2), 2 * Math.sin(2), 1] });
+  const es = b.addEdge({ curve: spline, start: vs, end: ve, sameSense: true, range: [0, 1] });
+  const ea = b.addEdge({ curve: arc, start: ve, end: vs, sameSense: true, range: [a, 2 * Math.PI - a] });
+  const et = b.addEdge({ curve: top, start: vt, end: vt, sameSense: true });
+  const face = b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: AXIS, radius: 2 }), sameSense: true,
+    loops: [
+      { kind: 'edge', bound: 'outer', sense: true,
+        coedges: [{ edge: es, orientation: 'forward' }, { edge: ea, orientation: 'forward' }] },
+      { kind: 'edge', bound: 'inner', sense: true, coedges: [{ edge: et, orientation: 'reversed' }] },
+    ] });
+  sheet(b, face);
+  return b;
+}
 /** band's cylinder 100 long (radius 2, z 0 to 100), with p-curves. */
 export const longBand = (): BrepBuilder => band(true, true, 100);
 /**
@@ -4212,7 +4250,7 @@ export const distortedNarrow = (): BrepBuilder => distortedStrip(0.013);
 export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder,
   lmp1FewerTurned, lmp1FewerLeft,
-  longBand, longSweep, torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),
+  longBand, bandZ, longSweep, torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),
   luneHoleAcrossSeam: () => luneAcrossSeam(true), halfDisc, quarterDisc, capPcurve: () => cap(true), capRest: () => cap(false, true),
   capBelow: () => cap(false, false, true),
   kinkStrip: () => kinkStrip(), kinkStripV: () => kinkStrip(true), pleatStrip, thinTube,
