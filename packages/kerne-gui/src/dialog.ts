@@ -230,9 +230,11 @@ export function showBusy(title: string, text: string): () => void {
 }
 
 /** Asks for a URL to load (typed or pasted); undefined if cancelled or left empty. */
-export async function askUrl(o: { title?: string; body?: DialogOptions['body']; value?: string } = {}):
-  Promise<string | undefined> {
-  const r = await showDialog({ title: o.title ?? 'Load URL', body: o.body ?? [],
+export async function askUrl(o: { title?: string; body?: DialogOptions['body']; value?: string;
+  /** Above the field: demo.ts's picker, which fills it. */
+  content?: HTMLElement } = {}): Promise<string | undefined> {
+  const r = await showDialog({ title: o.title ?? 'Load URL', body: o.body ?? [], ...(o.content ? { content: o.content }
+    : {}),
     input: { label: 'URL', value: o.value, placeholder: 'https://..., or a path within the content root' },
     buttons: [{ label: 'Load', value: 'load', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   return r.button === 'load' && r.input ? r.input : undefined;

@@ -247,6 +247,10 @@ Mechanical CAD models in STEP (ISO 10303-21), gzip-compressed (\`.stpZ\`), for d
 
 Each file has its own license: [ATTRIBUTION.md](ATTRIBUTION.md) lists every model's author, source and license, each file's STEP header repeats them in a comment, and the license texts are in \`LICENSES/\`. Models from public Onshape documents: [onshape_model_attribution.md](onshape_model_attribution.md).
 
+## Catalog
+
+\`catalog.json\` lists the models with each file's size, SHA-256, schema, parts, faces, extent and triangles at three meshing levels, as kerne reads them; \`previews/\` has a picture of each model on a transparent background, and a thumbnail. kerne's \`scripts/mcad-catalog.ts\` makes both.
+
 ## Downloading
 
 Any file by URL, no account needed: \`https://huggingface.co/datasets/${DATASET}/resolve/main/models/<file>\` (CORS allowed, so a web page can fetch it). Everything: \`hf download ${DATASET} --repo-type dataset --local-dir mcad-step\`.

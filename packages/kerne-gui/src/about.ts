@@ -4,7 +4,7 @@
 /// <reference types="vite/client" />
 
 import type { Properties } from '@ncotb/cad-scene';
-import { showDialog, type DialogResult } from './dialog.ts';
+import { showDialog } from './dialog.ts';
 import { showFileDetails } from './file-details.ts';
 import { updateText, type UpdateCheck } from './update-check.ts';
 import { VERSION } from './version.ts';
@@ -15,14 +15,12 @@ export const REPOSITORY = 'https://github.com/ncotb/kerne';
  * Shows it, with the model open (rows of a table, its metadata behind a details link: file-details.ts, and its
  * errors and warnings behind another: `problems`, problems.ts's dialog), if any, and with `updates` Check for updates
  * (only when pressed: update-check.ts), saying whether the server has another version (`updates`' state, shared with
- * the controls' badge) with Reload (`reload`, by default a plain reload); and with `demo` Load demo model..., which
- * closes it and then calls `demo`; with `client`, a Client details link (client-info.ts's dialog). Resolves when it's
- * closed.
+ * the controls' badge) with Reload (`reload`, by default a plain reload); with `client`, a Client details link
+ * (client-info.ts's dialog). Resolves when it's closed.
  */
 export async function showAbout(model?: { rows: [string, string][]; properties: Properties;
-  stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void }, updates?: UpdateCheck,
-  demo?: () => void, reload: () => void = () => location.reload(), client?: () => void): Promise<void> {
-  let r: DialogResult | undefined;
+  stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void },
+  updates?: UpdateCheck, reload: () => void = () => location.reload(), client?: () => void): Promise<void> {
   const update = document.createElement('p');
   update.className = 'update';
   update.hidden = !updates;
@@ -69,7 +67,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
   };
   updates?.listeners.add(changed);
   try {
-    r = await showDialog({
+    await showDialog({
       title: 'kerne',
       body: [
         'Views STEP, glTF, three.js and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +
@@ -79,21 +77,19 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         update,
         'By Marsette Vona and Claude (Anthropic).',
         [{ text: 'Licensed under AGPL-3.0-only, except the OCCT tessellation backend, LGPL-2.1 with the Open ' +
-          'CASCADE exception; the demo models are CC BY-SA 4.0.' },
+          'CASCADE exception; the demo models (Load URL...) each under its own, which Model Details names.' },
         // A build has licenses.md beside the page (vite.config.ts); the dev server doesn't.
         ...(import.meta.env.PROD ? [{ text: ' What the viewer bundles, and under which licenses: ' },
           { text: 'licenses.md', href: new URL('licenses.md', document.baseURI).href }, { text: '.' }] : [])],
         [{ text: 'Source: ' }, { text: REPOSITORY.replace('https://', ''), href: REPOSITORY }],
         ...(client ? [[{ text: 'Client details', action: client }]] : []),
         ...(model ? [[{ text: 'Current model (' }, { text: 'details', action: () => void showFileDetails(
-          model.properties, model.stretched, model.file) }, { text: ', ' }, { text: 'errors/warnings', action: model.problems },
-        { text: '):' }], model.rows] : ['No model open.']),
+          model.properties, model.stretched, model.file) }, { text: ', ' },
+        { text: 'errors/warnings', action: model.problems }, { text: '):' }], model.rows] : ['No model open.']),
       ],
-      buttons: [{ label: 'Close', value: 'close', primary: true },
-        ...(demo ? [{ label: 'Load demo model...', value: 'demo' }] : [])],
+      buttons: [{ label: 'Close', value: 'close', primary: true }],
     });
   } finally {
     updates?.listeners.delete(changed);
   }
-  if (r?.button === 'demo') demo?.();
 }

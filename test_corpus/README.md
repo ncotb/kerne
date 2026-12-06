@@ -8,15 +8,11 @@
 | 60 | `nist-pmi-models/` | NIST MBE PMI validation and conformance models (CTC, FTC, D2MI; AP203 and AP242), eight zip packages from https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0 |
 | 19 | `occt-import-js/` | test files of https://github.com/kovacsv/occt-import-js (`test/testfiles/`) |
 
-## Demo models
-
-`demo/` holds STEP models made by Marsette Vona, with a picture of each (the README's: `kerne-gui shot <model> --size 1600x1600 --view iso --background '#ffffff'`, then `magick <png> -fuzz 2% -trim +repage -bordercolor '#ffffff' -border 40 -resize x400 -strip`), licensed under CC BY-SA 4.0 (`demo/LICENSE.txt`, and in each file's header), not Apache-2.0 as the rest of the repository, committed so that the viewer can show them: the GitHub Pages deployment serves them at `content/demo/` (`?model=demo/rpbp-ap242.step`), as the dev server does with its default content root. They are not in `third_party.txt`, so the corpus checks don't read them.
-
 ## Hosted demo models
 
 `demos/pull.sh` (runnable from any directory) fetches the models of the mcad-step dataset (https://huggingface.co/datasets/ncotb/mcad-step) into `demos/`, or brings them up to date: each `<name>.stpZ` checked against the dataset's `SHA256SUMS`, with its `ATTRIBUTION.md` (each model's title, author, source and license); `DEMOS_REV=<revision>` for another than `main`. 46 models, about 160 MB; no account needed. Each file is the source as published, gzipped, with a comment after `HEADER;` giving its title, author, source, license and how to ask for a takedown. `demos/` is git-ignored except for `pull.sh`.
 
-`demos.txt` lists them for the corpus checks (by path relative to `third_party/`, as `third_party.txt`), but for NIST's PMI parts, which `third_party.txt` already has. `scripts/mcad-step.ts` prepares the dataset from a table of the models (their sources, authors, licenses and rights checks); the table and the sources are kept outside the repository.
+`demos.txt` lists them for the corpus checks (by path relative to `third_party/`, as `third_party.txt`), but for NIST's PMI parts, which `third_party.txt` already has. `scripts/mcad-step.ts` prepares the dataset from a table of the models (their sources, authors, licenses and rights checks); the table and the sources are kept outside the repository. `scripts/mcad-catalog.ts` writes its `catalog.json` (each model's files, sizes, hashes, schema, parts, faces, triangles at each profile) and `previews/` (a transparent picture of each), which the viewer's demo picker reads; a model whose row says yes in the table's optional `disabled` column stays in the dataset but isn't offered.
 
 ## Local models
 

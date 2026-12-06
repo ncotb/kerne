@@ -32,7 +32,6 @@ import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import { HEAL_BY_DEFAULT } from '@ncotb/cad-heal/options';
 import { healTestScene, stepOf } from '../../cad-heal/test/scene.ts';
-import { writeCatalog } from '../../../scripts/demo-catalog.ts';
 import { hostLine } from '../../../scripts/host.ts';
 import { main } from '../bin/viewer.ts';
 import { defaultChrome, launchChrome } from '../server/headless.ts';
@@ -7192,7 +7191,8 @@ await check('about', async () => {
   expect(m.rows[0]?.join() === 'File,as1.stp' && m.rows[1]?.[0] === 'Objects' &&
     m.rows[2]?.join() === `Triangles,${m.triangles!.toLocaleString()}` && m.triangles! > 0, `as1 open: ${j}`);
   expect(a.title === 'kerne' && /By Marsette Vona and Claude \(Anthropic\)\./.test(a.text) &&
-    /AGPL-3\.0-only/.test(a.text) && /LGPL-2\.1/.test(a.text) && /CC BY-SA 4\.0/.test(a.text), `the text: ${j}`);
+    /AGPL-3\.0-only/.test(a.text) && /LGPL-2\.1/.test(a.text) &&
+    /the demo models \(Load URL\.\.\.\) each under its own/.test(a.text), `the text: ${j}`);
   expect(a.links.some((l) => l.href === 'https://github.com/ncotb/kerne') &&
     a.links.every((l) => l.target === '_blank' && l.rel === 'noopener'), `the links: ${j}`);
   expect(base === '/' ? a.status === undefined : a.status === 200, `licenses.md (a build's only): ${j}`);
@@ -7457,27 +7457,32 @@ await check('transforms', async () => {
   expect(Object.values(a.warned).every((w) => w === null), `the export dialog: ${j}`);
   return undefined;
 });
-// Load demo model... (About): About closed, the catalog fetched (each time, past the cache), a model a row with its
-// size; Load loads the chosen one by its content path, which is chosen again next time; Cancel loads nothing; a
-// catalog that can't be fetched or read is said, Load disabled.
+// Load URL...'s demo models (demo.ts), from a stand-in for the dataset (?demos=, so the check needs no network): the
+// catalog fetched each time, past the cache; a row per model, its picture, title, author and license, and figures
+// from the catalog (the profile's triangles); a model in two files with a chooser, AP242 first; a row clicked or its
+// format chosen fills the URL field, a double-click loads it; Cancel loads nothing; a catalog that can't be fetched
+// is said, the field still there; a demo link of old (?model=demo/<file>) loads the dataset's model.
 await check('demo models', async () => {
-  // A demo directory of the check's own, its catalog written by the script deploy-viewer.sh and deploy-demo.sh run.
-  const demo = path.join(content, 'demo');
-  fs.mkdirSync(path.join(demo, 'sub'), { recursive: true });
-  fs.copyFileSync(path.join(content, 'as1.glb'), path.join(demo, 'as1.glb'));
-  fs.copyFileSync(step, path.join(demo, 'sub', 'as1 copy.stp'));
-  fs.writeFileSync(path.join(demo, 'notes.txt'), 'not a model');
-  writeCatalog(demo);
-  const catalog = JSON.parse(fs.readFileSync(path.join(demo, 'catalog.json'), 'utf8')) as
-    { models: { path: string; size: number }[] };
-  // (Written independently of formatSize: both are between 1 kB and 1 MB.)
-  const rows = catalog.models.map((m) => {
-    if (m.size < 1e3 || m.size >= 999_950) throw new Error(`a demo model this check can't size: ${m.path}`);
-    return `${m.path} (${(Math.round(m.size / 100) / 10).toFixed(1)}k)`;
-  });
-  expect(JSON.stringify(catalog.models.map((m) => m.path)) === '["as1.glb","sub/as1 copy.stp"]',
-    `the catalog: ${JSON.stringify(catalog)}`);
-  const r = await page('?check', `(async () => {
+  const mcad = path.join(content, 'mcad');
+  fs.mkdirSync(path.join(mcad, 'models'), { recursive: true });
+  fs.mkdirSync(path.join(mcad, 'previews'), { recursive: true });
+  const gz = zlib.gzipSync(fs.readFileSync(step));
+  for (const f of ['as1.stpZ', 'bolts-ap203.stpZ', 'bolts-ap242.stpZ', 'ohmm.stpZ']) {
+    fs.writeFileSync(path.join(mcad, 'models', f), gz);
+  }
+  // (A 1 x 1 PNG.)
+  fs.writeFileSync(path.join(mcad, 'previews', 'as1-thumb.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYA' +
+    'AAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  const file = (p: string, size: number) => ({ path: p, size, schema: 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF',
+    parts: 3, placed: 5, faces: 9, triangles: { coarse: 900, medium: 1234, fine: 5000 }, sphere: { radius: 100 } });
+  fs.writeFileSync(path.join(mcad, 'catalog.json'), JSON.stringify({ dataset: 'x', version: 1, models: [
+    { name: 'as1', title: 'Nut and bolt', author: 'Ann B', license: 'CC BY-SA 4.0', source: 's',
+      files: [file('models/as1.stpZ', 12_300)], thumbnail: 'previews/as1-thumb.png', preview: 'previews/as1.png' },
+    { name: 'bolts', title: 'Bolts', author: 'Bo', license: 'MIT', source: 's',
+      files: [file('models/bolts-ap203.stpZ', 900), file('models/bolts-ap242.stpZ', 2_000_000)] },
+  ] }));
+  const demos = '/content/mcad/catalog.json';
+  const r = await page(`?check&demos=${encodeURIComponent(demos)}`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const wait = async (f, ms = 60000) => { for (let t = 0; t < ms / 50; t++) { const v = f(); if (v) return v;
       await new Promise((res) => setTimeout(res, 50)); } return undefined; };
@@ -7486,70 +7491,83 @@ await check('demo models', async () => {
     let broken;
     window.fetch = (u, o) => { fetched.push({ url: String(u), cache: o?.cache });
       return broken ? broken() : realFetch(u, o); };
-    const picker = async () => {
-      ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
-      const about = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
-      const button = [...about.querySelectorAll('.buttons button')].find((b) => b.textContent === 'Load demo model...');
-      button.click();
-      await wait(() => !about.isConnected);
+    const open = async () => {
+      ui.gui.controllersRecursive().find((c) => c._name === 'Load URL...').$button.click();
       const d = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
-      const select = d.querySelector('select');
-      const load = d.querySelector('.buttons button.primary');
-      const said = () => d.querySelector('p').textContent;
-      const early = { load: load.disabled, select: select.disabled, said: said() };
+      const said = () => d.querySelector('.demos p').textContent;
       await wait(() => !said().startsWith('Fetching'), 10000);
-      return { aboutClosed: !about.isConnected, title: d.querySelector('h2').textContent, early, d, select, load, said,
-        options: [...select.options].map((o) => o.textContent), value: select.value };
+      const field = d.querySelector('input[type="text"]');
+      const rows = [...d.querySelectorAll('.demo')];
+      return { d, said, field, rows, title: d.querySelector('h2').textContent,
+        listHidden: d.querySelector('.demo-list').hidden };
     };
-    const first = await picker();
-    const chosen = first.select.options[first.select.options.length - 1].value;
-    first.select.value = chosen;
-    first.load.click();
-    const loaded = await wait(() => viewer.model?.name === chosen.split('/').pop() && !viewer.loading);
+    const first = await open();
+    const described = first.rows.map((row) => ({ title: row.querySelector('.demo-title').textContent,
+      who: row.querySelector('.demo-who').textContent, figures: row.querySelector('.demo-figures').textContent,
+      img: row.querySelector('img').src, formats: [...row.querySelectorAll('option')].map((o) => o.textContent),
+      format: row.querySelector('select')?.value }));
+    first.rows[0].click();
+    const clicked = { value: first.field.value, selected: first.rows.map((x) => x.getAttribute('aria-selected')) };
+    const select = first.rows[1].querySelector('select');
+    select.value = select.options[0].value;
+    select.dispatchEvent(new Event('change'));
+    const chosen = { value: first.field.value, selected: first.rows.map((x) => x.getAttribute('aria-selected')),
+      figures: first.rows[1].querySelector('.demo-figures').textContent };
+    first.rows[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await wait(() => !first.d.isConnected);
+    const loaded = await wait(() => viewer.model?.name === 'as1.stpZ' && !viewer.loading);
     await cadViewer.idle();
-    const again = await picker();
-    const kept = again.value;
+    const again = await open();
     again.d.querySelector('.buttons button:not(.primary)').click();
     await wait(() => !again.d.isConnected);
     // (A load would fetch the model again.)
     await new Promise((res) => setTimeout(res, 1000));
-    const modelFetches = fetched.filter((f) => f.url.includes('/content/demo/sub/')).length;
+    const modelFetches = fetched.filter((f) => f.url.includes('/content/mcad/models/')).length;
     broken = () => Promise.resolve(new Response('nope', { status: 404 }));
-    const missing = await picker();
-    const missingSaid = { said: missing.said(), load: missing.load.disabled, failed: missing.d.querySelector('p')
-      .classList.contains('failed') };
+    const missing = await open();
+    const missingSaid = { said: missing.said(), failed: missing.d.querySelector('.demos p').classList
+      .contains('failed'), hidden: missing.listHidden, field: !!missing.field,
+      load: missing.d.querySelector('.buttons button.primary').disabled };
     missing.d.querySelector('.buttons button:not(.primary)').click();
-    // (Slow, so the dialog is seen while it waits.)
-    broken = () => new Promise((res) => setTimeout(() => res(new Response('{"no": 1}', { status: 200 })), 500));
-    const garbled = await picker();
-    const garbledSaid = { said: garbled.said(), load: garbled.load.disabled, early: garbled.early };
-    garbled.d.querySelector('.buttons button:not(.primary)').click();
     window.fetch = realFetch;
-    const catalogs = fetched.filter((f) => f.url.endsWith('/content/demo/catalog.json'));
-    return { first: { aboutClosed: first.aboutClosed, title: first.title, early: first.early, said: first.said(),
-      options: first.options }, chosen, loaded: !!loaded, url: cadViewer.state().model?.url, kept, modelFetches, missingSaid,
-      garbledSaid, catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
-  })()`) as { after: { first: { aboutClosed: boolean; title: string; early: object;
-    said: string; options: string[] }; chosen: string; loaded: boolean; url?: string; kept: string;
-    modelFetches: number;
-    missingSaid: { said: string; load: boolean; failed: boolean }; garbledSaid: { said: string; load: boolean;
-    early: { load: boolean; select: boolean; said: string } };
-    catalogs: number; noStore: boolean } };
+    const catalogs = fetched.filter((f) => f.url.endsWith('${demos}'));
+    return { title: first.title, said: first.said(), described, clicked, chosen, loaded: !!loaded,
+      url: cadViewer.state().model?.url, againRows: again.rows.length, modelFetches, missingSaid,
+      catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
+  })()`) as { after: { title: string; said: string; described: { title: string; who: string; figures: string;
+    img: string; formats: string[]; format?: string }[]; clicked: { value: string; selected: string[] };
+    chosen: { value: string; selected: string[]; figures: string }; loaded: boolean; url?: string; againRows: number;
+    modelFetches: number; missingSaid: { said: string; failed: boolean; hidden: boolean; field: boolean;
+    load: boolean }; catalogs: number; noStore: boolean } };
   const a = r.after;
-  const j = JSON.stringify({ a, rows });
-  expect(a.first.aboutClosed && a.first.title === 'Load Demo Model', `the dialog: ${j}`);
-  expect(rows.length > 0 && JSON.stringify(a.first.options) === JSON.stringify(rows) &&
-    a.first.said === `${rows.length} demo models:`, `the list: ${j}`);
-  expect(a.loaded && a.chosen === catalog.models[catalog.models.length - 1]!.path &&
-    String(a.url).endsWith('/content/demo/sub/as1%20copy.stp'), `loaded: ${j}`);
-  expect(a.kept === a.chosen, `chosen again: ${j}`);
-  expect(a.modelFetches === 1, `loaded once, Cancel loading nothing: ${j}`);
-  expect(/^Could not fetch the list of demo models: there is no catalog \(404\)\.$/.test(a.missingSaid.said) &&
-    a.missingSaid.load && a.missingSaid.failed, `no catalog: ${j}`);
-  expect(/not a catalog/.test(a.garbledSaid.said) && a.garbledSaid.load, `not a catalog: ${j}`);
-  expect(a.garbledSaid.early.load && a.garbledSaid.early.select && /^Fetching/.test(a.garbledSaid.early.said),
-    `while fetching: ${j}`);
-  expect(a.catalogs === 4 && a.noStore, `fetched each time, past the cache: ${j}`);
+  const j = JSON.stringify(a);
+  const at = (rel: string) => `http://localhost:${port}/content/mcad/${rel}`;
+  expect(a.title === 'Load URL' && a.said === 'Demo models (2), or a URL below:', `the dialog: ${j}`);
+  // (The figures written here independently: 12.3k, 1,234 triangles as 1.2k, 2 x 100 mm.)
+  expect(a.described.length === 2 && a.described[0]!.title === 'Nut and bolt' &&
+    a.described[0]!.who === 'Ann B \u00b7 CC BY-SA 4.0' &&
+    a.described[0]!.figures === '12.3k \u00b7 3 parts (5 placed) \u00b7 1.2k triangles (medium) \u00b7 200 mm across' &&
+    a.described[0]!.img === at('previews/as1-thumb.png') && a.described[0]!.formats.length === 0,
+  `the first row: ${j}`);
+  expect(JSON.stringify(a.described[1]!.formats) === '["AP203","AP242"]' &&
+    a.described[1]!.format === 'models/bolts-ap242.stpZ' && a.described[1]!.figures.startsWith('2.0M '),
+  `a model in two files, AP242 first: ${j}`);
+  expect(a.clicked.value === at('models/as1.stpZ') && a.clicked.selected.join() === 'true,false',
+    `a row clicked: ${j}`);
+  expect(a.chosen.value === at('models/bolts-ap203.stpZ') && a.chosen.selected.join() === 'false,true' &&
+    a.chosen.figures.startsWith('900B '), `a format chosen: ${j}`);
+  expect(a.loaded && a.url === at('models/as1.stpZ'), `a double-click loads: ${j}`);
+  expect(a.againRows === 2 && a.modelFetches === 1, `loaded once, Cancel loading nothing: ${j}`);
+  expect(a.missingSaid.said === 'Could not fetch the demo models: there is no catalog (404).' &&
+    a.missingSaid.failed && a.missingSaid.hidden && a.missingSaid.field && !a.missingSaid.load, `no catalog: ${j}`);
+  expect(a.catalogs === 3 && a.noStore, `fetched each time, past the cache: ${j}`);
+  // A demo link of old: the dataset's model (here the stand-in's).
+  const old = await page(`?check&demos=${encodeURIComponent(demos)}&model=demo/ohmm-ap242.step`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    return { url: cadViewer.state().model?.url, name: viewer.model?.name };
+  })()`) as { after: { url?: string; name?: string } };
+  expect(old.after.url === at('models/ohmm.stpZ') && old.after.name === 'ohmm.stpZ',
+    `an old demo link: ${JSON.stringify(old.after)}`);
   return undefined;
 });
 // The theme (View's Theme): auto (the default) follows the system's preference as it changes; light and dark hold
@@ -10307,7 +10325,7 @@ await check('deterministic', async () => {
  * pixel's bytes are stored as they are, since the bytes it would be predicted from (left, above) are zero in the
  * first row.
  */
-function topLeftPixel(png: Buffer): number[] {
+function topLeftPixel(png: Buffer, alpha = false): number[] {
   const idat: Buffer[] = [];
   for (let at = 8; at < png.length;) {
     const length = png.readUInt32BE(at);
@@ -10315,7 +10333,8 @@ function topLeftPixel(png: Buffer): number[] {
     at += 12 + length;
   }
   const raw = zlib.inflateSync(Buffer.concat(idat));
-  return [raw[1]!, raw[2]!, raw[3]!];
+  // (With `alpha`, its alpha too: 255 unless the PNG is RGBA, colour type 6, as a canvas's always is.)
+  return [raw[1]!, raw[2]!, raw[3]!, ...alpha ? [png[25] === 6 ? raw[4]! : 255] : []];
 }
 
 // kerne-gui shot: dark by default (the viewer's Auto theme, with headless Chrome told the system is dark), light by
@@ -10356,6 +10375,23 @@ if (!staticServer) await check('shot', async () => {
     err: (s) => out.push(s) });
   expect(code3 === 0 && topLeftPixel(fs.readFileSync(lightPng)).join() === '18,52,86', `its own: ${
     topLeftPixel(fs.readFileSync(lightPng))}`);
+  // Transparent: RGBA, the corner's alpha 0, the model's pixels opaque (the image's centre, decoded by the page).
+  const clearPng = path.join(tmp, 'shot-clear.png');
+  const code4 = await main(['shot', path.join(content, 'as1.stp'), '-o', clearPng, '--size', '400x300',
+    '--background', 'transparent', '--content-root', content, '--port', String(port)], { ...io,
+    out: (s) => out.push(s), err: (s) => out.push(s) });
+  const clear = fs.readFileSync(clearPng);
+  expect(code4 === 0 && topLeftPixel(clear, true)[3] === 0, `transparent: ${topLeftPixel(clear, true)}`);
+  const centre = await page('?check', `(async () => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,${clear.toString('base64')}';
+    await img.decode();
+    const g = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height })
+      .getContext('2d');
+    g.drawImage(img, 0, 0);
+    return [...g.getImageData(img.width / 2, img.height / 2, 1, 1).data];
+  })()`) as { after: number[] };
+  expect(centre.after[3] === 255, `the model opaque: ${centre.after}`);
   return undefined;
 });
 // Recording (src/recorder.ts): a session driven by real input (clicks on parts, shift-click, a drag, a wheel zoom)

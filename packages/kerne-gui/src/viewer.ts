@@ -2001,10 +2001,19 @@ export class Viewer {
     this.shift();
   }
 
-  /** The view drawn now, as a PNG data URL (drawn and read in one task, so the buffer still holds it). */
-  snapshot(): string {
+  /**
+   * The view drawn now, as a PNG data URL (drawn and read in one task, so the buffer still holds it); with
+   * `transparent`, the whole view as viewImage mattes it, at the canvas's resolution.
+   */
+  snapshot(opts: { transparent?: boolean } = {}): string {
+    const canvas = this.renderer.domElement;
+    if (opts.transparent) {
+      const r = canvas.getBoundingClientRect();
+      return this.viewImage({ left: r.left, top: r.top, width: r.width, height: r.height }, canvas.width,
+        { transparent: true }).toDataURL('image/png');
+    }
     this.draw();
-    return this.renderer.domElement.toDataURL('image/png');
+    return canvas.toDataURL('image/png');
   }
 
   /**
