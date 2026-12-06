@@ -11,7 +11,7 @@ import { edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/c
 import { CAUSES_HEAD, KEPT_HEAD } from './causes.ts';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 25;
+const API_VERSION = 26;
 
 /**
  * With countInsertions, an info diagnostic of this head then `<kind> <n>` for each of INSERTED_KINDS inserted, joined
@@ -135,6 +135,7 @@ interface KerneExports {
   _tc_set_area_balance: Fn;
   _tc_set_thin_tilt_limit: Fn;
   _tc_set_collapse_needles: Fn;
+  _tc_set_step_over_tangles: Fn;
   _tc_set_fan_under_tolerance: Fn;
   _tc_set_mesh_curls: Fn;
   _tc_set_fail_turned_over: Fn;
@@ -258,6 +259,12 @@ export interface KerneInitOptions {
    */
   collapseNeedles?: boolean;
   /**
+   * Step over each edge whose curve crosses itself beyond its tolerance (part.h's PartOptions::stepOverTangles: its
+   * samples between the crossing's two parameters dropped, every face using it the same, said in a warning naming
+   * the edge, its faces, the parameters and how far the mesh strays from the curve there); default true.
+   */
+  stepOverTangles?: boolean;
+  /**
    * Fan a face smaller than the part's tolerance (one loop, its samples within it of each other) from its boundary's
    * own samples rather than mesh it, so the part stays watertight (part.h's PartOptions::fanUnderTolerance), said in a
    * warning; default true. False meshes it as any face.
@@ -375,6 +382,7 @@ export class KerneTessellator implements Tessellator {
   private areaBalance = -1;
   private thinTiltLimit = -1;
   private collapseNeedles = true;
+  private stepOverTangles = true;
   private fanUnderTolerance = true;
   private meshCurls = true;
   private failTurnedOver = true;
@@ -414,6 +422,7 @@ export class KerneTessellator implements Tessellator {
     this.areaBalance = opts.areaBalance ?? -1;
     this.thinTiltLimit = opts.thinTiltLimit ?? -1;
     this.collapseNeedles = opts.collapseNeedles ?? true;
+    this.stepOverTangles = opts.stepOverTangles ?? true;
     this.fanUnderTolerance = opts.fanUnderTolerance ?? true;
     this.meshCurls = opts.meshCurls ?? true;
     this.failTurnedOver = opts.failTurnedOver ?? true;
@@ -703,6 +712,17 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push({ severity: 'info', message: `${fallbacks.length} samples of uses traced sample by sample fell `
         + `back on the global search (${tr[0] ?? 0} traced locally): ${shown}${fallbacks.length > 5 ? '; ...' : ''}` });
     }
+    // The tangles stepped over (edges.h's Tangle): [edge id, lo, hi, reach, face ids...], each said.
+    const tangles = Array.isArray(diag['tangles']) ? diag['tangles'] as number[][] : [];
+    if (tangles.length) {
+      const shown = tangles.slice(0, 5).map(([e, lo, hi, reach, ...faces]) => `edge #${e} over t ${lo} to ${hi} `
+        + `(faces ${faces.map((f) => `#${f}`).join(', ')}), the mesh up to ${reach} mm from the curve`).join('; ');
+      const n = tangles.length;
+      diagnostics.push({ severity: 'warning', message: `${n} ${n === 1 ? 'tangle' : 'tangles'}`
+        + ' of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings '
+        + `dropped, every face using it the same; stepOverTangles: false to keep them): ${shown}`
+        + `${tangles.length > 5 ? '; ...' : ''}` });
+    }
     const folded = list('folded');
     if (folded.length) {
       const folds = typeof diag['folds'] === 'number' ? diag['folds'] : 0;
@@ -754,6 +774,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_area_balance(this.areaBalance);
     m._tc_set_thin_tilt_limit(this.thinTiltLimit);
     m._tc_set_collapse_needles(this.collapseNeedles ? 1 : 0);
+    m._tc_set_step_over_tangles(this.stepOverTangles ? 1 : 0);
     m._tc_set_fan_under_tolerance(this.fanUnderTolerance ? 1 : 0);
     m._tc_set_mesh_curls(this.meshCurls ? 1 : 0);
     m._tc_set_fail_turned_over(this.failTurnedOver ? 1 : 0);

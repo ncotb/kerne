@@ -98,6 +98,14 @@ struct EdgeOptions {
    * vertices'). Off by default: it mends some healed faces and turns others (the bicycle's #2763, bug25287 #2134).
    */
   bool placeHealedPcurves = false;
+  /**
+   * An edge whose curve crosses itself beyond its tolerance (a crossing of a use's given p-curve in its face's (u, v),
+   * so of the curve in 3D; projected ones aren't looked at) has the tangle stepped over: its samples between the
+   * outermost crossing's two parameters dropped, the crossing kept as a sample, the span between kept empty as a pole's
+   * ring is (EdgeSamples::rings), so every face using the edge gets the same samples. EdgeMesh::tangles says each. Off:
+   * the tangle sampled as any curve, and a face it bounds on a one-to-one surface fails, its boundary crossing itself.
+   */
+  bool stepOverTangles = true;
 };
 
 /**
@@ -312,6 +320,18 @@ std::vector<std::pair<size_t, double>> splitPlaces(const std::vector<double>& t,
   std::vector<double> exact);
 
 /**
+ * A tangle stepped over (EdgeOptions::stepOverTangles): model edge `edge`'s parameters from `lo` to `hi` (the
+ * outermost of its crossings that overlap, merged over its uses), and `reach`, how far the curve strays there from the
+ * chord the mesh takes across it (from the curve's point at lo to its point at hi): what stepping over deviates by.
+ * `faces`: the faces (rows) whose uses' p-curves cross.
+ */
+struct Tangle {
+  int32_t edge = -1;
+  double lo = 0, hi = 0, reach = 0;
+  std::vector<int32_t> faces;
+};
+
+/**
  * A model's edges sampled (all at construction), and its faces' boundaries from them. The model must outlive it.
  * Problems are statuses per edge, coedge and face, never throws: an edge with no curve (p-curves only) is sampled
  * through its first use's p-curve on that face's surface, the bound then that of the composition; an edge with no
@@ -348,6 +368,8 @@ public:
   const TraceCounts& traces() const;
   /** Those samples whose local foot failed, in the order found. */
   const std::vector<TraceFallback>& traceFallbacks() const;
+  /** The tangles stepped over at construction, by edge then parameter. */
+  const std::vector<Tangle>& tangles() const;
   /** Face f's boundary from the current samples (made each call: after split(), the new samples). */
   FaceBoundary face(int f) const;
   /**
