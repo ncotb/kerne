@@ -3630,6 +3630,63 @@ export function hornBandNearApex(): BrepBuilder {
   return b;
 }
 
+/**
+ * A strip of the plane z = 0 (a bilinear patch over [0, 100] x [-1, 1]) 100 long and `w` wide under an uncertainty of
+ * `tol`: its sides the lines y = 0 and y = w, its ends x = 0 and 100. `zig`: its far side a polyline of 20 spans
+ * between y = w and -w / 2, crossing the near one in (u, v) (aquarium's #216030, its edge across the other).
+ * `spans`: both sides straight polylines of that many spans and 7 more, their vertices sampled, the sides' samples
+ * staggered (planeStripFine).
+ */
+export function planeStrip(w: number, tol: number, zig = false, spans = 0): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: tol });
+  const L = 100;
+  const s = b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1], vKnots: [0, 1],
+    uMultiplicities: [2, 2], vMultiplicities: [2, 2], poles: [[[0, -1, 0], [0, 1, 0]], [[L, -1, 0], [L, 1, 0]]],
+    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
+  const c = [[0, 0, 0], [L, 0, 0], [L, w, 0], [0, w, 0]];
+  const v = c.map((point) => b.addVertex({ point }));
+  const line = (k: number, l: number) => b.addEdge({ curve: b.addCurve({ kind: 'line', point: c[k]!,
+    direction: [0, 1, 2].map((x) => c[l]![x]! - c[k]![x]!), magnitude: 1 }), start: v[k]!, end: v[l]!,
+  sameSense: true, range: [0, 1] });
+  const zigzag = Array.from({ length: 21 }, (_, k) => [L - (L * k) / 20, k % 2 ? -w / 2 : w, 0]);
+  const poly = (k: number, l: number, n: number) => b.addEdge({ curve: b.addCurve({ kind: 'polyline', points:
+    Array.from({ length: n + 1 }, (_, j) => [0, 1, 2].map((x) => c[k]![x]! + ((c[l]![x]! - c[k]![x]!) * j) / n)) }),
+  start: v[k]!, end: v[l]!, sameSense: true, range: [0, n] });
+  const far = zig ? b.addEdge({ curve: b.addCurve({ kind: 'polyline', points: zigzag }), start: v[2]!, end: v[3]!,
+    sameSense: true, range: [0, 20] }) : spans ? poly(2, 3, spans + 7) : line(2, 3);
+  sheet(b, b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges: [{ edge: spans ? poly(0, 1, spans) : line(0, 1), orientation: 'forward' },
+      { edge: line(1, 2), orientation: 'forward' },
+      { edge: far, orientation: 'forward' }, { edge: line(3, 0), orientation: 'forward' }] }] }));
+  return b;
+}
+
+/**
+ * A taco: a biquadratic Bezier patch x = 100 u, y = 10 B(u) (v - 0.1) (0.9 - v), z = 0.012 (2 v - 1) (B(u) = 2 u
+ * (1 - u)), under an uncertainty of 0.02; its face between v = 0.1 and 0.9, its sides there the lines y = 0, z =
+ * -/+0.0096, 0.0192 apart, within the tolerance, its ends x = 0 and 100 that short, but the surface between the sides
+ * bulging up to 0.8 out. (The patch's own rows v = 0 and 1 0.024 apart, past the tolerance: v not closed in fact.)
+ */
+export function stripTaco(): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 0.02 });
+  const L = 100, H = 10, c = 0.012;
+  // ((v - 0.1) (0.9 - v)'s Bernstein coefficients -0.09, 0.41, -0.09; B is the middle Bernstein basis in u.)
+  const q = [-0.09, 0.41, -0.09];
+  const s = b.addSurface({ kind: 'bspline', uDegree: 2, vDegree: 2, uKnots: [0, 1], vKnots: [0, 1],
+    uMultiplicities: [3, 3], vMultiplicities: [3, 3], poles: [0, 1, 2].map((i) => [0, 1, 2].map((j) =>
+      [(L * i) / 2, i === 1 ? H * q[j]! : 0, c * (j - 1)])),
+    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
+  const z = 0.8 * c;
+  const p = [[0, 0, -z], [L, 0, -z], [L, 0, z], [0, 0, z]];
+  const v = p.map((point) => b.addVertex({ point }));
+  const line = (k: number, l: number) => b.addEdge({ curve: b.addCurve({ kind: 'line', point: p[k]!,
+    direction: [0, 1, 2].map((x) => p[l]![x]! - p[k]![x]!), magnitude: 1 }), start: v[k]!, end: v[l]!,
+  sameSense: true, range: [0, 1] });
+  sheet(b, b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges: [0, 1, 2, 3].map((k) => ({ edge: line(k, (k + 1) % 4), orientation: 'forward' as const })) }] }));
+  return b;
+}
+
 /** The unit sphere's cap within `colatitude` of its north pole, bounded by its circle alone. */
 export function capWithin(colatitude: number): BrepBuilder {
   const b = new BrepBuilder();
@@ -4046,6 +4103,12 @@ function cut(file: string): BrepBuilder {
  */
 export const lmp1NeedleOrder = (): BrepBuilder => cut('lmp1-needle-order.cbr');
 /**
+ * aquarium's (the mcad-step demo's aquarium.stpZ) #216030 alone, healed: a thread's ribbon, a ruled B-spline 131.9 long
+ * and 0.004 wide under an uncertainty of 0.02, one edge off its surface by up to 0.0023 and across the other in (u, v)
+ * about 15 times, which no split mends: zipped (fanUnderTolerance), else failed.
+ */
+export const ribbonCut = (): BrepBuilder => cut('aquarium-ribbon.cbr');
+/**
  * LMP1 #173233's B-spline #1082378 with every face sharing an edge with it, healed: at the profiles' edge angle (7.5
  * degrees) two triangles turned as shipped at the boundary, each collapse of their corners leaving one of the
  * triangles it touches turned, so only collapseTurned's sweeps that take fewer turned mend them.
@@ -4298,7 +4361,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   sphereBeltEven: () => sphereBelt(3, 2, true), sphereBeltEvenInward: () => sphereBelt(3, 2, false),
   planeHoleOnly, cornerFoldTightAgainst, skewPatch, quarterDiscSkew: () => quarterDiscPatch(true),
   quarterDiscStraight: () => quarterDiscPatch(false), vanishingCornerPatch, seamPairPoleEdge, underToleranceCut,
-  curlCut, pinchCut, looseEdgesCut, oneLooseEdgeCut, seamEdgePairCut, junctionCuspCut, junctionCuspReversed,
+  curlCut, pinchCut, ribbonCut, looseEdgesCut, oneLooseEdgeCut, seamEdgePairCut, junctionCuspCut, junctionCuspReversed,
   junctionCuspFaceTolerance, looseFaceCut, crossingMendedLmp1, crossingMendedVw, lmp1Slivers, slitCut, poleLoopsCut,
   spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, widthStrip, widthCylinder,
   seamTurnOver,
@@ -4364,6 +4427,9 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   hornQuarterBoth: () => torusThroughAxis(true, true, true),
   spindleQuarterBoth: () => torusThroughAxis(false, true, true),
   hornQuarterShifted: () => torusThroughAxis(true, false, false, 1), hornBandNearApex: () => hornBandNearApex(),
+  planeStrip: () => planeStrip(0.005, 0.01), planeStripWide: () => planeStrip(0.05, 0.02),
+  planeStripZig: () => planeStrip(0.015, 0.02, true), stripTaco: () => stripTaco(),
+  planeStripFine: () => planeStrip(0.005, 0.01, false, 30),
   tinyCap: () => capWithin(0.01), capWithinPole, narrowStrip: () => narrowStrip(),
   narrowStripSmall: () => narrowStrip(0.05, 1e-3), uFold: () => uFold(), uFoldFlat: () => uFold(0),
   uFoldVertex: () => uFold(0, 0.25, 0.13),

@@ -1332,6 +1332,21 @@ test('init({fanUnderTolerance}): faces no wider than the part\'s tolerance fanne
       + 'triangles not judged (fanUnderTolerance): #2, #4, #6' }]);
   assert.deepEqual(b.diagnostics.filter((x) => x.message.includes('fanned')), []);
 });
+test('init({fanUnderTolerance}): a face narrower than the part\'s tolerance still failed after the rounds (aquarium\'s '
+  + 'thread ribbon) zipped between two sides of its loop, said in a warning naming its width (not among the fanned); '
+  + 'off, failed, none said', { skip }, async () => {
+  const rq = { format: 'cad-brep' as const, data: new Uint8Array(TESS_MODELS.ribbonCut().finish().buffer),
+    linearDeflection: 0.1, angularDeflection: 0.26 };
+  const on = new KerneTessellator(), off = new KerneTessellator();
+  await on.init(), await off.init({ fanUnderTolerance: false });
+  const a = await on.tessellate(rq), b = await off.tessellate(rq);
+  assert.deepEqual(a.diagnostics.filter((x) => /fanned|zipped/.test(x.message)), [{ severity: 'warning',
+    message: '1 faces narrower than the part\'s tolerance zipped between two sides of their boundary, not meshed, '
+      + 'their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)' }]);
+  assert.ok(!a.diagnostics.some((x) => x.severity === 'error'), JSON.stringify(a.diagnostics));
+  assert.deepEqual(b.diagnostics.filter((x) => /fanned|zipped/.test(x.message)), []);
+  assert.ok(b.diagnostics.some((x) => x.severity === 'error' && x.message.includes('#216030')));
+});
 test('init({meshCurls}): bug24383\'s curls #10152 and #10172 meshed as their two loops and said in a warning; off, '
   + 'failed, none said', { skip }, async () => {
   const rq = { format: 'cad-brep' as const, data: new Uint8Array(TESS_MODELS.curlCut().finish().buffer),

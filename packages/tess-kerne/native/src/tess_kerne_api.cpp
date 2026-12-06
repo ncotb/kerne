@@ -229,7 +229,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 26; }
+int tc_api_version() { return 27; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -403,6 +403,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   std::vector<uint32_t> failed, failedRows, failedStatus, refused, unsplit, unsettled, fanned, curled, sampled,
     againstSense, holesOnly;
   std::vector<uint32_t> ringBlocked, ringBlockedRounds, capped, dropped, droppedCount, graded, overBudget, memoryCapped;
+  std::vector<uint32_t> stripped;
+  std::string strippedWidth = "[";
   std::string gradedStretch = "[", overBudgetExpected = "[", memoryCappedFrom = "[", memoryCappedTo = "[";
   // (Each face kept with a defect, PartOptions::keepDefects: [id, turned, deviation over max(d, tol), capped 0/1, past
   // the limits 0/1, its edges off its surface past max(d, tol): 1 an edge, 2 a vertex, else 0, its id, the distance
@@ -540,7 +542,9 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       }
       if (fm.sampled) sampled.push_back(faceId[f]);
       if (fm.seamUnsettled) unsettled.push_back(faceId[f]);
-      if (fm.fannedUnderTolerance) fanned.push_back(faceId[f]);
+      if (fm.fannedUnderTolerance && std::isnan(fm.stripWidth)) fanned.push_back(faceId[f]);
+      if (fm.fannedUnderTolerance && !std::isnan(fm.stripWidth))
+        strippedWidth += (stripped.empty() ? "" : ",") + num(fm.stripWidth), stripped.push_back(faceId[f]);
       if (fm.curled) curled.push_back(faceId[f]);
       if (fm.againstSense) againstSense.push_back(faceId[f]);
       if (fm.holesOnly) holesOnly.push_back(faceId[f]);
@@ -697,6 +701,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   result.diag = "{\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
     ids(failedStatus) + ",\"failedCause\":" + causes + ",\"refused\":" + ids(refused) +
     ",\"unsplit\":" + ids(unsplit) + ",\"unsettled\":" + ids(unsettled) + ",\"fanned\":" + ids(fanned) +
+    ",\"stripped\":" + ids(stripped) + ",\"strippedWidth\":" + strippedWidth + "]" +
     ",\"curled\":" + ids(curled) + ",\"sampled\":" + ids(sampled) +
     ",\"againstSense\":" + ids(againstSense) + ",\"holesOnly\":" + ids(holesOnly) + ",\"folded\":" + ids(folded) +
     ",\"ringBlocked\":" + ids(ringBlocked) + ",\"ringBlockedRounds\":" + ids(ringBlockedRounds) +
@@ -820,7 +825,9 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
 /**
  * The last call's diagnostics: {"failed": [face ids], "failedRows", "failedStatus" (each one's result.h Status: an
  * empty triangulation counts as invalidModel), "failedCause" (each one's FaceMesh::cause), "refused", "unsplit",
- * "unsettled", "fanned" (faces fanned from their boundary: FaceMesh::fannedUnderTolerance), "curled" (faces whose
+ * "unsettled", "fanned" (faces fanned from their boundary: FaceMesh::fannedUnderTolerance), "stripped" and
+ * "strippedWidth" (faces zipped between two sides of their boundary and each one's width, mm: FaceMesh::stripWidth),
+ * "curled" (faces whose
  * loop crosses itself in 3D, meshed as its two loops, overlapping: FaceMesh::curled), "sampled" (faces
  * whose deviation accept() sampled rather than bounded: SurfaceCriteria::bounded),
  * "refusedBy" (the refused triangles by why: criteria.h's Refusal as indices, [0] unused), "inserted" (with

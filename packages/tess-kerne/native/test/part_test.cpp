@@ -1178,9 +1178,11 @@ TEST_CASE("a cut whose crossing is a sample beside its circle's vertex, within a
 }
 
 TEST_CASE("crossings that aren't curls (crossingMendedLmp1, crossingMendedVw, lmp1Slivers): every face and edge as "
-  "without meshCurls, none curled") {
+  "without meshCurls, none curled; the sliver its sides crossing within the tolerance zipped") {
   // (The rounds' splits mend the first two; LMP1's sliver #1039657 stays refused, its sides crossing within the
-  // tolerance; #1039658's crossing run moved beside the other side (pinchCut's case), meshed. #1039664, the larger,
+  // tolerance, and is zipped between them after the rounds (fanUnderTolerance), 0.133 wide; #1039658's crossing run
+  // moved beside the other side (pinchCut's case), meshed. Each sliver's moved use of its three-sample edge's middle
+  // sample, 0.04 off it, is where its mesh has it: shared edges not checked here. #1039664, the larger,
   // meshes: its uses fitted near their feet within the edges' tolerance,
   // its area SMLib's 91.92 mm^2 within 2%.)
   for (const char* name : {"crossingMendedLmp1", "crossingMendedVw", "lmp1Slivers"}) {
@@ -1201,8 +1203,10 @@ TEST_CASE("crossings that aren't curls (crossingMendedLmp1, crossingMendedVw, lm
           a.curled ? 1 : 0);
       CHECK(!a.curled);
       const uint32_t fid = m.u32(CBR_FACE_ID)[f];
-      const bool larger = slivers && fid == 1039664, moved = slivers && fid == 1039658;
-      CHECK((a.status == cadgeom::Status::ok) == (!slivers || larger || moved));
+      const bool larger = slivers && fid == 1039664, zipped = slivers && fid == 1039657;
+      CHECK(a.status == cadgeom::Status::ok);
+      CHECK(a.fannedUnderTolerance == zipped);
+      CHECK(zipped ? std::fabs(a.stripWidth - 0.133) < 0.001 : std::isnan(a.stripWidth));
       if (larger && a.status == cadgeom::Status::ok) {
         double area = 0;
         for (size_t t = 0; t + 2 < a.triangles.size(); t += 3)
@@ -4038,5 +4042,36 @@ TEST_CASE("a torus through its axis, a quarter between two meridians through the
     CHECK(fm.splitsDropped == 0);
     CHECK(fm.splitsWanted == 0);
     }
+  }
+}
+
+TEST_CASE("a face narrower than the part's tolerance zipped between two sides of its loop (fanUnderTolerance): where "
+  "it's still failed after the rounds (ribbonCut, aquarium's thread ribbon, its edge across the other in (u, v); "
+  "planeStripZig, a side crossing the other, no split rounds: zipped, its width, every point its boundary's); not "
+  "where its meshing mends it (planeStripZig with the rounds, planeStrip); off, left failed") {
+  // (The widths: the zigzag's between half its amplitude and it; the ribbon's as measured on aquarium's part, 0.0037,
+  // its sides 0.0023 apart at most away from its slanted end.)
+  struct Case { const char* name; int rounds; bool on, stripped, ok; double lo = 0, hi = 0; };
+  for (const Case& c : {Case{"planeStripZig", 0, true, true, true, 0.0075, 0.015},
+         Case{"planeStripZig", 0, false, false, false}, Case{"planeStripZig", -1, true, false, true},
+         Case{"planeStrip", -1, true, false, true}, Case{"ribbonCut", -1, true, true, true, 0.003, 0.0045},
+         Case{"ribbonCut", -1, false, false, false}}) {
+    cadgeom::Model m = load(c.name);
+    REQUIRE(m.ok());
+    PartOptions o = options(0.01, 15 * M_PI / 180);
+    o.fanUnderTolerance = c.on;
+    if (c.rounds >= 0) o.maxSplitRounds = c.rounds;
+    PartMesher pm(m, o);
+    const FaceMesh& fm = pm.face(0);
+    const bool stripped = !std::isnan(fm.stripWidth);
+    bool ok = stripped == c.stripped && (fm.status == cadgeom::Status::ok) == c.ok;
+    if (ok && stripped)
+      ok = fm.fannedUnderTolerance && fm.stripWidth <= c.hi + 1e-12 && fm.stripWidth >= c.lo &&
+        fm.triangles.size() == 3 * (fm.points.size() - 2);
+    if (!ok)
+      std::printf("  %s (rounds %d, %s): status %d (%s), width %.9g, %zu triangles, %zu points\n", c.name, c.rounds,
+        c.on ? "on" : "off", static_cast<int>(fm.status), fm.cause.c_str(), fm.stripWidth, fm.triangles.size() / 3,
+        fm.points.size());
+    CHECK(ok);
   }
 }

@@ -28,6 +28,7 @@
 #include "develop.h"
 #include "flip.h"
 #include "poles.h"
+#include "strip.h"
 
 namespace tesskerne {
 
@@ -2327,6 +2328,18 @@ struct PartMesher::Impl {
     }
   }
 
+  /**
+   * After the rounds and the repairs: each face still failed that its last meshing found a strip under the part's
+   * tolerance (PartOptions::fanUnderTolerance) meshed once more, zipped.
+   */
+  void stripFailed() {
+    for (size_t f = 0; f < faces.size(); f++) {
+      if (faces[f].status == Status::ok || !strippable[f] || thrown[f]) continue;
+      stripNow[f] = 1;
+      meshFace(static_cast<int>(f));
+    }
+  }
+
   void failCapped() {
     if (!o.failCapped) return;
     for (FaceMesh& fm : faces) {
@@ -2545,6 +2558,11 @@ struct PartMesher::Impl {
 
   /** Per face, whether its meshing threw (meshFace): failed, and not meshed again. */
   std::vector<char> thrown;
+  /**
+   * Per face, whether its last meshing found it a strip under the part's tolerance (stripUnderTolerance), and whether
+   * it's to be zipped at once (stripFailed: after the rounds, still failed).
+   */
+  std::vector<char> strippable, stripNow;
 
   void failThrown(int f, const std::exception& e) {
     const double cap = faces[f].cap, expected = faces[f].capExpected, before = faces[f].capBeforeMemory;
@@ -3006,6 +3024,24 @@ struct PartMesher::Impl {
     const bool fannable = o.fanUnderTolerance && d.loops.size() == 1 && d.loops[0].size() >= 3 &&
       std::set<int32_t>(d.loops[0].begin(), d.loops[0].end()).size() == d.points.size() &&
       (fb.loopAtPole ? aroundPole : underTolerance(bp, tol));
+    // (Else a strip, every point within the tolerance of both its sides, zipped between them where it's still failed
+    // after the rounds and the repairs, its edges final (stripFailed): zipped earlier, it would take the place of the
+    // splits and repairs that mend a face, and its neighbours' splits after could leave it behind its edges; zipped
+    // at once where no wider than the deflection, as a fan is, it would take narrow faces that mesh.)
+    std::vector<int32_t> stripTris;
+    const bool stripShape = !fannable && o.fanUnderTolerance && !fb.loopAtPole && d.loops.size() == 1 &&
+      d.loops[0].size() >= 4 && std::set<int32_t>(d.loops[0].begin(), d.loops[0].end()).size() == d.points.size();
+    // (Measured only where it's wanted: to zip the face now, or once its meshing fails.)
+    double stripWidth = stripShape && stripNow[f] ? stripUnderTolerance(*surfaces[f], bp, d.loops[0], tol, stripTris)
+      : NAN;
+    strippable[f] = 0;
+    auto strip = [&](Mesh2& mesh) {
+      mesh = Mesh2{};
+      mesh.status = Status::ok;
+      mesh.points = d.points;
+      mesh.triangles = stripTris;
+      out.fannedUnderTolerance = true, out.stripWidth = stripWidth;
+    };
     auto fan = [&](Mesh2& mesh) {
       mesh = Mesh2{};
       mesh.status = Status::ok;
@@ -3025,6 +3061,7 @@ struct PartMesher::Impl {
       return;
     }
     if (fannable && (fb.loopAtPole || underTolerance(bp, std::fmin(tol, o.d.linear)))) fan(mesh);
+    else if (stripWidth <= tol) strip(mesh);
     else mesh = meshDomain(d);
     // (Meshing from the seeds failed, or left a triangle its criteria refuse, which a kept point can stand in the way
     // of without the triangle asking a split: from the boundary alone, as the first time. Not where each refused one
@@ -3039,6 +3076,8 @@ struct PartMesher::Impl {
     }
     if (fannable && !out.fannedUnderTolerance && mesh.status != Status::ok && mesh.status != Status::noConvergence)
       fan(mesh);
+    if (stripShape && !stripNow[f] && mesh.status != Status::ok && mesh.status != Status::noConvergence)
+      strippable[f] = stripUnderTolerance(*surfaces[f], bp, d.loops[0], tol, stripTris) <= tol;
     {
       const int meshings = last[f].meshings + 1;
       last[f] = {};
@@ -3483,6 +3522,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.criteriaWhy.assign(nf, "");
   I.faces.resize(nf);
   I.thrown.assign(nf, 0);
+  I.strippable.assign(nf, 0), I.stripNow.assign(nf, 0);
   I.edgesOf.resize(nf);
   I.facesOfEdge.assign(m.edges(), {});
   for (int g = 0; g < nf; g++)
@@ -3703,6 +3743,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     if (I.areaBalanced > balanced) runRounds(I.rounds + kRetryRounds);
   }
   I.meshFrozenAgain();
+  I.stripFailed();
   I.memos.clear();
   for (int f = 0; f < nf; f++) I.dropCaches(f);
   if (I.o.collapseTurned) I.collapseTurned();
