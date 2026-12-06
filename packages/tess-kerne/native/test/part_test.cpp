@@ -3997,3 +3997,46 @@ TEST_CASE("an edge whose curve crosses itself (tangledEdge, tangledEdgeSmall; ta
     }
   }
 }
+
+TEST_CASE("a torus through its axis, a quarter between two meridians through the apex (hornQuarter: a horn torus, its "
+  "(u, v) over the apex row at v = pi and 3 pi; spindleQuarter: a spindle's apple, the rows at -a and a; each also "
+  "against its surface's sense, on an axis down, both; hornQuarterShifted: p-curves given a period apart), at the "
+  "defaults and a stretch cap of 16: meshed, every point "
+  "on the torus, the area its own (pi^2 R r; pi r (a R + r sin a)) less the chords' sag, no split dropped or wanted") {
+  for (const char* name : {"hornQuarter", "spindleQuarter", "hornQuarterAgainst", "spindleQuarterAgainst",
+    "hornQuarterDown", "spindleQuarterDown", "hornQuarterBoth", "spindleQuarterBoth", "hornQuarterShifted"}) {
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    const bool horn = std::strncmp(name, "horn", 4) == 0;
+    const double R = 10, r = horn ? 10 : 15, a = std::acos(-R / r);
+    const double exact = horn ? M_PI * M_PI * R * r : M_PI * r * (a * R + r * std::sin(a));
+    for (const double cap : {0.0, 16.0}) {
+    PartOptions o = options(0.1, 15 * M_PI / 180);
+    o.minAngle = 10 * M_PI / 180;
+    o.elementaryStretchCap = cap;
+    PartMesher pm(m, o);
+    const FaceMesh& fm = pm.face(0);
+    double area = 0, off = 0;
+    for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+      const Vec3 p = fm.points[fm.triangles[t]], q = fm.points[fm.triangles[t + 1]];
+      const Vec3 s = fm.points[fm.triangles[t + 2]];
+      area += 0.5 * norm(cross(q - p, s - p));
+    }
+    // (On the torus: the distance from the tube's centre circle is r.)
+    for (const Vec3& p : fm.points) off = std::max(off, std::fabs(std::hypot(std::hypot(p.x, p.y) - R, p.z) - r));
+    if (fm.status != cadgeom::Status::ok || !(std::fabs(area - exact) < 5e-3 * exact) || !(area < exact) ||
+      fm.splitsDropped || fm.splitsWanted)
+      std::printf("  %s (cap %g): status %d (%s), %zu triangles, area %.6g against %.6g, off %.3g, splits dropped %d, "
+        "wanted %d\n", name, cap, static_cast<int>(fm.status), fm.cause.c_str(), fm.triangles.size() / 3, area,
+        exact, off, fm.splitsDropped, fm.splitsWanted);
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK(area < exact);
+    CHECK(std::fabs(area - exact) < 5e-3 * exact);
+    CHECK(off < 1e-9 * r);
+    // (Every split refinement asks is of a segment it can split: a ring at each end of the row's period, none of the
+    // fans' made of the other's.)
+    CHECK(fm.splitsDropped == 0);
+    CHECK(fm.splitsWanted == 0);
+    }
+  }
+}

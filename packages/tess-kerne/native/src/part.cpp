@@ -569,12 +569,15 @@ struct PartMesher::Impl {
     std::vector<Singularity> sing;
     s.singularities(sing);
     if (sing.empty()) return fans;
-    // At a pole: on its row in (u, v).
-    auto poleOf = [&](const BoundaryPoint& p) -> int {
+    // At a pole: on its row in (u, v), or a copy of it where the fixed coordinate is periodic (rowCopy: a torus's
+    // apex row at both ends of a loop over a period of v), the copy in `row`.
+    const SurfaceDomain dom = s.domain();
+    auto poleOf = [&](const BoundaryPoint& p, double& row) -> int {
       for (size_t g = 0; g < sing.size(); g++) {
         if (sing[g].kind == Singularity::normalVanishes) continue;
         double F = fixedOf(p.uv, sing[g].isoU);
-        if (std::fabs(F - sing[g].at) <= 1e-12 * (1 + std::fabs(sing[g].at))) return static_cast<int>(g);
+        row = rowCopy(sing[g].at, F, sing[g].isoU ? dom.uPeriod : dom.vPeriod);
+        if (std::fabs(F - row) <= 1e-12 * (1 + std::fabs(row))) return static_cast<int>(g);
       }
       return -1;
     };
@@ -582,9 +585,10 @@ struct PartMesher::Impl {
       std::vector<BoundaryPoint>& L = fb.loops[li];
       int n = static_cast<int>(L.size());
       std::vector<int> at(n);
+      std::vector<double> rowAt(n, 0);
       int start = -1;
       for (int i = 0; i < n; i++) {
-        at[i] = poleOf(L[i]);
+        at[i] = poleOf(L[i], rowAt[i]);
         if (at[i] < 0 && start < 0) start = i;
       }
       if (start < 0) continue;
@@ -598,8 +602,9 @@ struct PartMesher::Impl {
           continue;
         }
         int g = at[i], len = 0;
-        while (k + len < n && at[(start + k + len) % n] == g) len++;
-        const Singularity& S = sing[g];
+        while (k + len < n && at[(start + k + len) % n] == g && rowAt[(start + k + len) % n] == rowAt[i]) len++;
+        Singularity S = sing[g];
+        S.at = rowAt[i];
         const BoundaryPoint& a = L[(start + k - 1 + n) % n];
         const BoundaryPoint& b = L[(start + k + len) % n];
         const BoundaryPoint& first = L[i];
@@ -610,7 +615,7 @@ struct PartMesher::Impl {
         double onRow = 1e-9 * (1 + std::fabs(S.at));
         const PoleRing* ring = nullptr;
         for (const PoleRing& pr : rings[f])
-          if (pr.singularity == g && pr.radius > 0) ring = &pr;
+          if (pr.singularity == g && pr.at == S.at && pr.radius > 0) ring = &pr;
         if (len < 2 || !(da * db > 0) || std::fabs(da) <= onRow || std::fabs(db) <= onRow || !ring) {
           for (int j = 0; j < len; j++) out.push_back(L[(start + k + j) % n]);
           k += len;

@@ -2131,9 +2131,12 @@ struct EdgeMesh::Impl {
     int fr = F.sing[p].isoU ? 1 : 0;
     double da = fr == 0 ? b.x - a.x : b.y - a.y, P = F.period[fr] > 0 ? F.period[fr] : 2 * M_PI;
     int n = std::max(1, static_cast<int>(std::ceil(std::fabs(da) / P * F.polePerPeriod)));
+    // (On the row's copy at the junction where the fixed coordinate is periodic: a torus's apex row at either end of
+    // a loop over a period of v.)
+    const double row = nearest(F.sing[p].at, fr == 0 ? a.y : a.x, F.period[1 - fr]);
     for (int k = 1; k < n; k++) {
       double f01 = static_cast<double>(k) / n;
-      Vec2 q = fr == 0 ? Vec2{a.x + f01 * da, F.sing[p].at} : Vec2{F.sing[p].at, a.y + f01 * da};
+      Vec2 q = fr == 0 ? Vec2{a.x + f01 * da, row} : Vec2{row, a.y + f01 * da};
       out.push_back({BoundaryPoint::poleLine, q, -1, -1, F.sing[p].point});
       owner.push_back(-1);
     }
@@ -2246,11 +2249,19 @@ struct EdgeMesh::Impl {
     auto first = [&](int k) { return coedges[cs[k]].s.uv.front() + shift[k]; };
     auto last = [&](int k) { return coedges[cs[k]].s.uv.back() + shift[k]; };
     // Which way a jump along pole p runs: the face to its left (its sense true), so along a pole at the top of the
-    // other coordinate towards -u (+v for a pole line in v), at the bottom the other way.
-    auto jumpSign = [&](int p) {
+    // other coordinate towards -u (+v for a pole line in v), at the bottom the other way. Where the other coordinate
+    // is periodic (a horn or spindle torus's apex row, v fixed), the row is at both ends of a loop that runs a period
+    // in it, so the top or bottom is the copy at the junction (`at`, in the loop's unrolled placement) against the
+    // use arriving there (`from`, shift `sh`), whose points lie on one side of it; else against the loop's mean.
+    auto jumpSign = [&](int p, Vec2 at, int from, Vec2 sh) {
       int other = F.sing[p].isoU ? 0 : 1;
       double mean = 0;
       int count = 0;
+      if (F.period[other] > 0) {
+        for (Vec2 q : coedges[cs[from]].s.uv) mean += other == 0 ? q.x + sh.x : q.y + sh.y, count++;
+        const double row = nearest(F.sing[p].at, other == 0 ? at.x : at.y, F.period[other]);
+        return poleJumpSign(F.sing[p].isoU, row, mean / std::max(1, count), m.faceSameSense(f));
+      }
       for (int k = 0; k < K; k++)
         for (Vec2 q : coedges[cs[k]].s.uv) mean += other == 0 ? q.x : q.y, count++;
       return jumpSignAt(f, p, mean / std::max(1, count));
@@ -2271,7 +2282,7 @@ struct EdgeMesh::Impl {
         } else if (p >= 0 && P > 0 && d == (F.sing[p].isoU ? 1 : 0)) {
           // Along the pole: the jump runs its way, at most a period (0 where it doesn't jump, within rounding either
           // way: a seam's two uses at u = 0 and -2.4e-16 are no jump, so a whole turn).
-          double sg = jumpSign(p), delta = std::fmod((x - e) * sg, P);
+          double sg = jumpSign(p, end, from, shift[from]), delta = std::fmod((x - e) * sg, P);
           if (delta < 0) delta += P;
           if (delta < 1e-9 * P || delta > P - 1e-9 * P) delta = 0;
           if (delta == 0 && wholeTurn(from, k)) delta = P;
@@ -2433,7 +2444,7 @@ struct EdgeMesh::Impl {
     if (p >= 0 && F.period[F.sing[p].isoU ? 1 : 0] > 0) {
       // Across a pole the closing jump runs the face's way too.
       int fr = F.sing[p].isoU ? 1 : 0;
-      double P = F.period[fr], e = fr ? a.y : a.x, x = fr ? b.y : b.x, sg = jumpSign(p);
+      double P = F.period[fr], e = fr ? a.y : a.x, x = fr ? b.y : b.x, sg = jumpSign(p, a, K - 1, shift[K - 1]);
       double delta = std::fmod((x - e) * sg, P);
       if (delta < 0) delta += P;
       if (delta < 1e-9 * P || delta > P - 1e-9 * P) delta = 0;
@@ -3653,7 +3664,10 @@ struct EdgeMesh::Impl {
         if (p < 0) continue;
         const BoundaryPoint &a = l[(i + n - 1) % n], &b = l[(i + 1) % n];
         if (a.kind != BoundaryPoint::poleLine && b.kind != BoundaryPoint::poleLine) continue;
-        moved[i] = q.uv, (F.sing[p].isoU ? moved[i].x : moved[i].y) = F.sing[p].at, move[i] = 1;
+        // (Onto the row's copy nearest it, where the fixed coordinate is periodic.)
+        const int fx = F.sing[p].isoU ? 0 : 1;
+        moved[i] = q.uv, move[i] = 1;
+        (fx ? moved[i].y : moved[i].x) = nearest(F.sing[p].at, fx ? q.uv.y : q.uv.x, F.period[fx]);
       }
       for (size_t i = 0; i < n; i++)
         if (move[i]) l[i].uv = moved[i];
