@@ -4,7 +4,7 @@ How kerne is tested: the real-world test corpus, the package tests and other che
 
 ## The test corpus
 
-517 real-world Part 21 files, 421 MB, 4.9 M instances, listed in `test_corpus/files.txt` and fetched by `test_corpus/third_party/pull.sh` (not in the repository):
+517 real-world Part 21 files, 421 MB, 4.9 M instances, listed in `test_corpus/third_party.txt` and fetched by `test_corpus/third_party/pull.sh` (not in the repository):
 
 | Files | Source |
 |---|---|
@@ -26,7 +26,9 @@ By schema, as each file's `FILE_SCHEMA` names it:
 | A construction history test of the CAx-IF (parametric and procedural models) | `CONSTRUCTION_HISTORY_SCHEMA` | 1 | `ap242` (no dictionary) |
 | | | 517 | |
 
-A file whose schema has no dictionary is bound with AP242's, with a diagnostic: geometry, topology, products and presentation are common to all of these, and entities AP242 doesn't know are bound by position. The files include deliberately broken ones (unbalanced quotes, dangling and out-of-range references), files from writers with known quirks, wireframes, surface models, tessellated geometry, voids, external references and files over 50 MB. `test_corpus/subsets/` holds per-part subsets of 30 of them (188 parts), made by `corpus_checks/make_subsets.ts` (see [Steps](../README.md#steps)). See [`test_corpus/README.md`](../test_corpus/README.md) for versions.
+A file whose schema has no dictionary is bound with AP242's, with a diagnostic: geometry, topology, products and presentation are common to all of these, and entities AP242 doesn't know are bound by position. The files include deliberately broken ones (unbalanced quotes, dangling and out-of-range references), files from writers with known quirks, wireframes, surface models, tessellated geometry, voids, external references and files over 50 MB. See [`test_corpus/README.md`](../test_corpus/README.md) for versions.
+
+Beside it, the demo models: 46 STEP files from modern CAD systems (Onshape, SolidWorks and others: robots, printers, machines, NIST's test parts), hosted as the [mcad-step dataset](https://huggingface.co/datasets/ncotb/mcad-step), each a `.stpZ` with its provenance and license in a comment in its header, fetched by `test_corpus/demos/pull.sh` (not in the repository) and listed for the corpus checks, but for NIST's PMI parts (already in `third_party.txt`), in `test_corpus/demos.txt`. A test that reads one skips without it.
 
 ## Tests
 
@@ -39,4 +41,4 @@ The code was also checked by deliberately breaking it (a few dozen planted bugs 
 
 ## Corpus checks
 
-Scripts that run kerne against the real-world corpus, each with its committed log: what each checks, how long it takes, and how to run them, alone, several files at once, or as a round sharing one mesh cache, is in [`corpus_checks/README.md`](../corpus_checks/README.md). They need the [test corpus](#the-test-corpus) (and some the backends built; see [Steps](../README.md#steps)). The usual form: `node --max-old-space-size=8192 corpus_checks/<check>.ts test_corpus/files.txt 1000` (the list, then the maximum file size in MB); several in a round: `node corpus_checks/round.ts <check> ...`.
+Scripts that run kerne against the real-world corpus, each with its committed log: what each checks, how long it takes, and how to run them, alone, several files at once, or as a round sharing one mesh cache, is in [`corpus_checks/README.md`](../corpus_checks/README.md). They need the [test corpus](#the-test-corpus) (and some the backends built; see [Steps](../README.md#steps)). The usual form: `node --max-old-space-size=8192 corpus_checks/<check>.ts test_corpus/third_party.txt 1000` (the list, then the maximum file size in MB); several in a round: `node corpus_checks/round.ts <check> ...`.

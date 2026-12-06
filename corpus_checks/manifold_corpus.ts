@@ -17,8 +17,8 @@
 // closed shell (sheets, wires) too. Ours's parts that aren't manifold are listed in full, each with the faces whose
 // triangles hold most of its defects; the other backends' worst, and every backend's worst crossing rates.
 // Usage: node corpus_checks/manifold_corpus.ts [list[,list...]] [max MB, default 1000]   (progress on standard error)
-//   lists: comma-separated, each reported apart, then together (default test_corpus/files.txt and
-//          test_corpus/models.txt, the user's models)
+//   lists: comma-separated, each reported apart, then together (default test_corpus/third_party.txt and
+//          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
 //   RAW=1       the backends' own results (Tessellator.tessellate) in place of tessellateScene's meshes, for
 //               debugging a backend
 //   WORKERS=<n> workers per backend in each process (default: a third of the process's share, runner.ts)
@@ -55,7 +55,7 @@ const RAW = process.env.RAW === '1';
 const PLANT = process.env.PLANT ?? '';
 const PLANTS = ['flip', 'drop', 'cross'];
 if (PLANT && !PLANTS.includes(PLANT)) throw new Error(`PLANT=${PLANT}: one of ${PLANTS.join(', ')}`);
-const DEFAULT_LISTS = ['test_corpus/files.txt', 'test_corpus/models.txt'];
+const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
 /** cad-brep's SHELL_KIND.closed. */
 const CLOSED = 1;
 /** Parts listed per backend for the worst defects and crossing rates. */

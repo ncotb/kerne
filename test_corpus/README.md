@@ -1,6 +1,6 @@
 # Test corpus
 
-`files.txt` lists 517 real-world Part 21 files (421 MB, 4.9 M instances), one per line, by path relative to `third_party/`. The files themselves aren't in this repository: `third_party/` is git-ignored except for `pull.sh`.
+`third_party.txt` lists 517 real-world Part 21 files (421 MB, 4.9 M instances), one per line, by path relative to `third_party/`. The files themselves aren't in this repository: `third_party/` is git-ignored except for `pull.sh`.
 
 | Files | Under `third_party/` | Source |
 |---|---|---|
@@ -8,17 +8,21 @@
 | 60 | `nist-pmi-models/` | NIST MBE PMI validation and conformance models (CTC, FTC, D2MI; AP203 and AP242), eight zip packages from https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0 |
 | 19 | `occt-import-js/` | test files of https://github.com/kovacsv/occt-import-js (`test/testfiles/`) |
 
-## Demo models
+## Hosted demo models
 
-`demo/` holds STEP models made by Marsette Vona, with a picture of each (the README's: `kerne-gui shot <model> --size 1600x1600 --view iso --background '#ffffff'`, then `magick <png> -fuzz 2% -trim +repage -bordercolor '#ffffff' -border 40 -resize x400 -strip`), licensed under CC BY-SA 4.0 (`demo/LICENSE.txt`, and in each file's header), not Apache-2.0 as the rest of the repository, committed so that the viewer can show them: the GitHub Pages deployment serves them at `content/demo/` (`?model=demo/rpbp-ap242.step`), as the dev server does with its default content root. They are not in `files.txt`, so the corpus checks don't read them.
+`demos/pull.sh` (runnable from any directory) fetches the models of the mcad-step dataset (https://huggingface.co/datasets/ncotb/mcad-step) into `demos/`, or brings them up to date: each `<name>.stpZ` checked against the dataset's `SHA256SUMS`, with its `ATTRIBUTION.md` (each model's title, author, source and license); `DEMOS_REV=<revision>` for another than `main`. 46 models, about 160 MB; no account needed. Each file is the source as published, gzipped, with a comment after `HEADER;` giving its title, author, source, license and how to ask for a takedown. `demos/` is git-ignored except for `pull.sh`.
+
+`demos.txt` lists them for the corpus checks (by path relative to `third_party/`, as `third_party.txt`), but for NIST's PMI parts, which `third_party.txt` already has. `scripts/mcad-step.ts` prepares the dataset from a table of the models (their sources, authors, licenses and rights checks); the table and the sources are kept outside the repository. `scripts/mcad-catalog.ts` writes its `catalog.json` (each model's files, sizes, hashes, schema, parts, faces, triangles at each profile) and `previews/` (a transparent picture of each), which the viewer's demo picker reads; a model whose row says yes in the table's optional `disabled` column stays in the dataset but isn't offered. `scripts/mcad-upload.ts` does both and uploads what changed as one commit (listing the changes without `--upload`; a write token from `hf auth login`).
+
+## Local models
+
+`local/` holds models kept only as a local copy, copied there by hand, in a folder per file type (`step/`, `glb/`, `3mf/`, `iges/`, `jt/`, ...): only its README (which lists the STEP models not hosted, with their sources) is in the repository. No test or corpus check may rely on them; they are for manual checks and on-demand use.
 
 ## Setup
 
 `third_party/pull.sh` (runnable from any directory) makes the checkouts, or updates them if they exist: the git repositories are shallow-cloned and later fast-forwarded, and each NIST package is downloaded and extracted again only when the server's Last-Modified date changes. About 1.5 GB in all.
 
-Then run the corpus checks in `corpus_checks/`, for example `node corpus_checks/writer_corpus.ts`. Each check takes an optional list file in place of `files.txt`, and stops with a hint to run `pull.sh` if corpus files are missing.
-
-`subsets/` (git-ignored) holds phase 0's per-part subsets of 30 of these files, for two of the checks; `corpus_checks/make_subsets.ts` makes them.
+Then run the corpus checks in `corpus_checks/`, for example `node corpus_checks/writer_corpus.ts`. Each check takes an optional list file in place of `third_party.txt`, and stops with a hint to run `pull.sh` if corpus files are missing.
 
 The package tests (`npm test`) don't need the corpus.
 

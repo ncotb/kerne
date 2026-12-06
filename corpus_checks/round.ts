@@ -5,8 +5,8 @@
 // standard output into `<out>/<check>.log` and its standard error to both this process's and `<out>/<check>.err`; a
 // failing check doesn't stop the round, but makes it exit 1. Usage:
 //   node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] <check> [<check> ...]
-// with the list default test_corpus/files.txt, the size 1000 MB, the output workdir/round-<time>/ (logs to compare
-// with the committed ones), the cache workdir/mesh-cache/.
+// with the list default test_corpus/third_party.txt, the size 1000 MB, the output workdir/round-<time>/ (logs to
+// compare with the committed ones), the cache workdir/mesh-cache/.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

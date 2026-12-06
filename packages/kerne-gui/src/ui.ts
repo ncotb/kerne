@@ -7,7 +7,7 @@ import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 import { AXIS_VIEWS, type Look, type LookMotion, type ViewName } from './camera.ts';
 import { details } from './details.ts';
 import { showAbout } from './about.ts';
-import { askDemo } from './demo.ts';
+import { catalogUrl, demoPicker } from './demo.ts';
 import { VERSION } from './version.ts';
 import { documentActivity, onReactivated, UpdateCheck, updateText } from './update-check.ts';
 import { applyCustomBackground, applyTheme, customBackground, hexColour, onSystemTheme, themeChoice, type ThemeChoice,
@@ -439,14 +439,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     return showAbout(m && s ? { rows: [['File', m.name + author],
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
       ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
+    file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
-    updates, () => void loadDemo(), () => ui.reload ? ui.reload() : location.reload(),
+    updates, () => ui.reload ? ui.reload() : location.reload(),
     () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)));
-  };
-  const loadDemo = async () => {
-    const p = await askDemo();
-    const url = p && contentUrl(p);
-    if (url) await openUrl(url);
   };
   const exportFile = async () => {
     const src = saving;
@@ -657,7 +653,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // What was typed is shown again next time; what's loaded (and recorded) is the URL it names.
   let lastTyped = '';
   file.add({ load: async () => {
-    const typed = await askUrl({ value: lastTyped || lastUrl });
+    const typed = await askUrl({ value: lastTyped || lastUrl,
+      content: demoPicker(catalogUrl(), viewer.settings.profile) });
     if (!typed) return;
     lastTyped = typed;
     const url = typedUrl(typed);
