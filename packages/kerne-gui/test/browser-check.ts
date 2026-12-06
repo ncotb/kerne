@@ -2763,9 +2763,45 @@ await check('double tap', async () => {
         viewer.zoomInAt(new viewer.camera.position.constructor(90, 75, 38));
         return { cam: viewer.cameraState(), events: cadViewer.record(false).events.filter((e) => e.type === 'camera') };
       })()`) as { cam: S; events: { camera: S }[] };
-      return { replayed, triStart, triple, triPicks, api, start, zoomed, all, slowFirst, slow, apart, before, flying, landed,
-        events };
+      // Waiting for a double (Selection's Wait for double tap, its Limit ms 1500): a single click picks only once the
+      // limit has passed; a double picks nothing, even after; clicks 1000 ms apart (by the page's clock) a double.
+      await evaluate(sid, `(() => { const c = (n) => ui.gui.controllersRecursive().find((x) => x._name === n);
+        c('Wait for double tap').setValue(true);
+        c('Limit ms').setValue(1500);
+        c('Limit ms')._callOnFinishChange();
+        viewer.flightMs = 0;
+        viewer.zoomAll();
+        return [viewer.waitForDouble, viewer.doubleTapMs]; })()`);
+      // (Past the limit since the clicks before.)
+      await settle(2000);
+      const waitStart = await seen();
+      await click(on);
+      await settle(300);
+      const waiting = await seen();
+      await settle(1500);
+      const waited = await seen();
+      await evaluate(sid, 'viewer.zoomAll()');
+      await settle(2000);
+      const doubleStart = await seen();
+      await double(on);
+      await settle(1700);
+      const waitDouble = await seen();
+      await evaluate(sid, 'viewer.zoomAll()');
+      await settle(2000);
+      const longStart = await seen();
+      await hold(true);
+      await click(on);
+      await evaluate(sid, 'globalThis.heldAt += 1000');
+      await click(on, 2);
+      await hold(false);
+      await settle(1700);
+      const long = await seen();
+      // (Forgotten: the check's pages share the browser's storage.)
+      await evaluate(sid, `localStorage.removeItem('kerne-gui.taps')`);
+      return { replayed, triStart, triple, triPicks, api, waitStart, waiting, waited, doubleStart, waitDouble,
+        longStart, long, start, zoomed, all, slowFirst, slow, apart, before, flying, landed, events };
     } }) as { then: Record<string, unknown> }).then as { replayed: { divergences: string[]; sel: number; cam: S };
+    waitStart: Seen; waiting: Seen; waited: Seen; doubleStart: Seen; waitDouble: Seen; longStart: Seen; long: Seen;
     triStart: Seen; triple: Seen; triPicks: number;
     api: { cam: S; events: { camera: S }[] }; start: Seen; zoomed: Seen; all: Seen; slowFirst: Seen;
     slow: Seen;
@@ -2800,9 +2836,173 @@ await check('double tap', async () => {
     expect(!a.replayed.divergences.length && a.replayed.sel === 1 && same(a.replayed.cam, a.landed.cam),
       `replayed: ${j}`);
     expect(zoomedIn(a.triStart, a.triple) && a.triPicks === 2, `a triple click: a double, a pick: ${j}`);
+    expect(a.waiting.sel === a.waitStart.sel && a.waited.sel !== a.waitStart.sel &&
+      Math.abs(a.waited.cam.height - a.waitStart.cam.height) <= 1e-9 * a.waitStart.cam.height,
+    `waiting for a double: a single click picks once the limit has passed: ${j}`);
+    expect(zoomedIn(a.doubleStart, a.waitDouble) && a.waitDouble.sel === a.doubleStart.sel,
+      `waiting for a double: a double picks nothing: ${j}`);
+    expect(zoomedIn(a.longStart, a.long) && a.long.sel === a.longStart.sel, `the limit, 1500 ms: ${j}`);
     expect(a.api.events.length === 1 && same(a.api.events[0]!.camera, a.api.cam) &&
       near(a.api.cam.target, [90, 75, 38], 1e-9), `zoomInAt recorded: ${j}`);
   }
+  return undefined;
+});
+// A finger's touches marked where they were (tap-mark.ts), on a phone, by real touch input: a tap (magenta), one that
+// slipped (cyan: moved past a tap's 5 pixels, within SLIPPED_TAP_PX), a long press (orange); none for a drag of the
+// view or two fingers; each at its point, full size at first, shrinking, gone after TAP_MARK_MS. And the view cube's
+// faces, each tappable whole by a finger (no edges or corners for a finger): from two directions, so all six faces
+// show, a tap at each face's points nearest its outline (and its middle) turns the view to look along that face.
+await check('tap marks and cube faces', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  type Mark = { kind: string; x: number; y: number; ms: string; colour: string; size: number };
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0&gnomon=1&cube=1`, `(async () => {
+    await cadViewer.idle();
+    // Every mark added, as it's added.
+    globalThis.marks = [];
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) {
+      if (!n.classList?.contains('cv-tap-mark')) continue;
+      const s = getComputedStyle(n);
+      marks.push({ kind: n.className.replace('cv-tap-mark', '').trim(), x: parseFloat(n.style.left),
+        y: parseFloat(n.style.top), ms: s.animationDuration, colour: s.backgroundColor,
+        size: Math.round(n.getBoundingClientRect().width) });
+    } }).observe(document.body, { childList: true });
+    const b = viewer.renderer.domElement.getBoundingClientRect();
+    // A point with nothing under it, in the view's upper part (away from the gnomon and the controls).
+    let empty;
+    for (let i = 2; i < 8 && !empty; i++) {
+      const x = b.left + i / 10 * b.width, y = b.top + 0.2 * b.height;
+      if (!viewer.pickAt(x, y)) empty = [x, y];
+    }
+    return empty;
+  })()`, { phone: true, then: async (sid, empty) => {
+    const [x, y] = empty as [number, number];
+    const touch = (type: string, points: number[][]) => send('Input.dispatchTouchEvent', { type,
+      touchPoints: points.map(([px, py], id) => ({ x: px, y: py, id })) }, sid);
+    const wait = (ms: number) => evaluate(sid, `new Promise((res) => setTimeout(res, ${ms}))`);
+    const marks = async () => await evaluate(sid, 'globalThis.marks') as Mark[];
+    // A tap; one that slipped 15 pixels; a drag of 80; two fingers.
+    await touch('touchStart', [[x, y]]);
+    await touch('touchEnd', []);
+    await wait(100);
+    const tapped = await marks();
+    const shown = await evaluate(sid, `(() => { const m = document.querySelector('.cv-tap-mark');
+      return m ? document.body.contains(m) : false; })()`) as boolean;
+    await touch('touchStart', [[x + 40, y]]);
+    await touch('touchMove', [[x + 50, y]]);
+    await touch('touchMove', [[x + 55, y]]);
+    await touch('touchEnd', []);
+    await touch('touchStart', [[x, y + 40]]);
+    for (let k = 1; k <= 8; k++) await touch('touchMove', [[x + 10 * k, y + 40]]);
+    await touch('touchEnd', []);
+    await touch('touchStart', [[x, y + 80], [x + 60, y + 80]]);
+    await touch('touchEnd', []);
+    await wait(100);
+    const slipped = await marks();
+    // All gone after their time.
+    await wait(2600);
+    const left = await evaluate(sid, `document.querySelectorAll('.cv-tap-mark').length`) as number;
+    // The cube: from the iso and from its opposite (below, behind, left), a tap at each face's points.
+    const faces = await evaluate(sid, `(async () => {
+      const out = [];
+      const t = viewer.cameraState(), d = Math.hypot(...t.position.map((c, k) => c - t.target[k]));
+      for (const dir of [[1, -1, 1], [-1, 1, -1]]) {
+        const n = Math.hypot(...dir);
+        const pose = { ...t, position: t.target.map((c, k) => c + dir[k] / n * d), up: [0, 0, 1], pan: undefined };
+        viewer.setCamera(pose);
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        const b = viewer.gnomonBox.getBoundingClientRect();
+        // What a finger hits at each pixel; a face's points with the same face all round (inside its outline).
+        const at = new Map();
+        for (let y = Math.floor(b.top); y <= b.bottom; y++) for (let x = Math.floor(b.left); x <= b.right; x++) {
+          const h = viewer.gnomonTarget(x, y, true);
+          if (h) at.set(x + ',' + y, typeof h === 'object' ? h.cube.join() : h);
+        }
+        const by = new Map();
+        for (const [k, f] of at) {
+          const [x, y] = k.split(',').map(Number);
+          if ([[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => at.get((x + dx) + ',' + (y + dy)) === f)) {
+            by.set(f, [...by.get(f) ?? [], [x, y]]);
+          }
+        }
+        for (const [f, ps] of by) {
+          const mid = ps.reduce((s, p) => [s[0] + p[0] / ps.length, s[1] + p[1] / ps.length], [0, 0]);
+          const far = [(p) => p[0], (p) => -p[0], (p) => p[1], (p) => -p[1], (p) => p[0] + p[1], (p) => p[0] - p[1],
+            (p) => -p[0] + p[1], (p) => -p[0] - p[1]].map((g) => ps.reduce((a, p) => g(p) > g(a) ? p : a));
+          const near = ps.reduce((a, p) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) <
+            Math.hypot(a[0] - mid[0], a[1] - mid[1]) ? p : a);
+          out.push({ pose, face: f, points: [near, ...far], count: ps.length });
+        }
+      }
+      return out;
+    })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
+    const results: { face: string; at: number[]; back: number[] }[] = [];
+    for (const f of faces) for (const p of f.points) {
+      await evaluate(sid, `(async () => { viewer.setCamera(${JSON.stringify(f.pose)});
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))); })()`);
+      await touch('touchStart', [p]);
+      await touch('touchEnd', []);
+      const back = await evaluate(sid, `(async () => { await cadViewer.idle();
+        const s = viewer.cameraState(), v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v);
+        return v.map((c) => c / n); })()`) as number[];
+      results.push({ face: f.face, at: p, back });
+    }
+    // View's Tap mark ms, then Tap marks off.
+    const control = (name: string, v: unknown) => evaluate(sid, `(() => {
+      const c = ui.gui.controllersRecursive().find((x) => x._name === ${JSON.stringify(name)});
+      c.setValue(${JSON.stringify(v)}); c._callOnFinishChange(); return true; })()`);
+    await control('Tap mark ms', 1500);
+    await touch('touchStart', [[x, y]]);
+    await touch('touchEnd', []);
+    await wait(100);
+    const slower = (await marks()).at(-1);
+    await control('Tap marks', false);
+    const before = (await marks()).length;
+    await touch('touchStart', [[x, y]]);
+    await touch('touchEnd', []);
+    await wait(100);
+    const off = (await marks()).length;
+    // Remembered in this browser (as the last change left them).
+    const stored = JSON.parse(await evaluate(sid, `localStorage.getItem('kerne-gui.taps')`) as string) as
+      { marks: boolean; markMs: number };
+    await control('Tap marks', true);
+    // (Forgotten: the check's pages share the browser's storage.)
+    await evaluate(sid, `localStorage.removeItem('kerne-gui.taps')`);
+    // A long press last (its menu then open).
+    await touch('touchStart', [[x, y + 120]]);
+    await wait(900);
+    await touch('touchEnd', []);
+    await wait(100);
+    const held = (await marks()).at(-1);
+    return { tapped, shown, slipped, left, faces: faces.map((f) => ({ face: f.face, count: f.count })), results,
+      held, slower, off, before, stored };
+  } }) as { then: { tapped: Mark[]; shown: boolean; slipped: Mark[]; left: number;
+    faces: { face: string; count: number }[]; results: { face: string; at: number[]; back: number[] }[];
+    held?: Mark; slower?: Mark; off: number; before: number; stored: { marks: boolean; markMs: number } } };
+  const a = r.then;
+  const j = JSON.stringify(a);
+  const [x, y] = [a.tapped[0]?.x ?? NaN, a.tapped[0]?.y ?? NaN];
+  // (The colours written here: index.html's.)
+  expect(a.tapped.length === 1 && a.tapped[0]!.kind === 'tap' && a.tapped[0]!.ms === '0.5s' &&
+    a.tapped[0]!.size === 5 &&
+    a.tapped[0]!.colour === 'rgb(255, 45, 212)' && a.shown, `a tap marked: ${j}`);
+  expect(a.slipped.length === 2 && a.slipped[1]!.kind === 'moved' && a.slipped[1]!.x === x + 55 &&
+    a.slipped[1]!.y === y && a.slipped[1]!.colour === 'rgb(0, 229, 255)',
+  `a slipped tap marked where it ended; a drag and two fingers not: ${j}`);
+  expect(a.left === 0, `the marks gone after their time: ${j}`);
+  expect(a.held?.kind === 'held' && a.held.x === x && a.held.y === y + 120 && a.held.colour === 'rgb(255, 140, 0)',
+    `a long press marked: ${j}`);
+  expect(a.slower?.kind === 'tap' && a.slower.ms === '1.5s' && a.off === a.before && a.stored.marks === false &&
+    a.stored.markMs === 1500,
+    `View's Tap mark ms and Tap marks: ${j}`);
+  // Six faces, three from each side, each turning the view to look along it from every point tapped.
+  const all = new Set(a.faces.map((f) => f.face));
+  expect(all.size === 6 && [...all].every((f) => /^-?[01],-?[01],-?[01]$/.test(f)), `six faces, a finger: ${j}`);
+  const wrong = a.results.filter((t) => {
+    const n = t.face.split(',').map(Number);
+    return n.reduce((s, c, k) => s + c * t.back[k]!, 0) < 0.9999;
+  });
+  expect(a.results.length === 6 * 9 && !wrong.length, `taps on the faces: ${JSON.stringify(wrong)} of ${j}`);
   return undefined;
 });
 // The page's clock stood in for (performance.now, which flights and frames read), each step drawing a frame at a
@@ -6874,9 +7074,10 @@ await check('control folders', async () => {
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
   expect(a.file.join() === 'Open file...,Load Demo or URL...,Save original...,Export...,Screenshot...,' +
     'Link to this view...,Enter fullscreen,About...,Theme', `File: ${j}`);
-  expect(a.view.join() === 'Zoom all,Zoom selected,Axes,Cube,Look and fit',
-    `View: its zooms, Axes, Cube and Look and fit (and the views' folder): ${j}`);
-  expect(a.selection.join() === 'Pick,Multi-select,All instances,Selected details,Select parent,Select children,' +
+  expect(a.view.join() === 'Zoom all,Zoom selected,Axes,Cube,Tap marks,Tap mark ms,Look and fit',
+    `View: its zooms, Axes, Cube, the tap marks and Look and fit (and the views' folder): ${j}`);
+  expect(a.selection.join() === 'Pick,Multi-select,Wait for double tap,Limit ms,All instances,Selected details,' +
+    'Select parent,Select children,' +
     'Select none,Select all,Invert selection,Select by ID...,Hide selected,Show selected,Reveal selected,' +
     'Hide others,Show others,Show all', `Selection: ${j}`);
   expect(a.transparency.list.join() === 'Opacity,Make transparent,Restore opacity' && a.transparency.closed &&
@@ -7648,15 +7849,23 @@ await check('demo models', async () => {
     let broken;
     window.fetch = (u, o) => { fetched.push({ url: String(u), cache: o?.cache });
       return broken ? broken() : realFetch(u, o); };
+    const size = (d) => { const r = d.getBoundingClientRect(); return [r.width, r.height]; };
     const open = async () => {
       ui.gui.controllersRecursive().find((c) => c._name === 'Load Demo or URL...').$button.click();
+      // (Its size as it opens, the catalog not yet fetched: the same once the rows are in.)
+      const opened = size(document.querySelector('dialog.cv-dialog[open]'));
+      const fetching = document.querySelector('dialog.cv-dialog[open] .demos p').textContent;
+      const listAtOpen = document.querySelector('dialog.cv-dialog[open] .demo-list').getBoundingClientRect().height /
+        Math.min(innerHeight / 2, 420);
       const d = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
       const said = () => d.querySelector('.demos p').textContent;
       await wait(() => !said().startsWith('Fetching'), 10000);
+      await new Promise((res) => requestAnimationFrame(res));
+      const filled = size(d);
       const field = d.querySelector('input[type="text"]');
       const rows = [...d.querySelectorAll('.demo')];
       const form = d.querySelector('form');
-      return { d, said, field, rows, title: d.querySelector('h2').textContent,
+      return { d, said, field, rows, title: d.querySelector('h2').textContent, opened, filled, fetching, listAtOpen,
         listHidden: d.querySelector('.demo-list').hidden,
         layout: { second: form.children[1] === field?.closest('label'), label: field?.closest('label')?.textContent,
           aria: field?.getAttribute('aria-label'), focused: document.activeElement === field,
@@ -7692,10 +7901,13 @@ await check('demo models', async () => {
     missing.d.querySelector('.buttons button:not(.primary)').click();
     window.fetch = realFetch;
     const catalogs = fetched.filter((f) => f.url.endsWith('${demos}'));
-    return { title: first.title, said: first.said(), layout: first.layout, described, clicked, chosen, loaded: !!loaded,
+    return { title: first.title, said: first.said(), layout: first.layout, opened: first.opened,
+      filled: first.filled, fetching: first.fetching, listAtOpen: first.listAtOpen,
+      described, clicked, chosen, loaded: !!loaded,
       url: cadViewer.state().model?.url, againRows: again.rows.length, modelFetches, missingSaid,
       catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
-  })()`) as { after: { title: string; said: string; layout: { second: boolean; label: string; aria: string;
+  })()`) as { after: { title: string; said: string; opened: number[]; filled: number[]; fetching: string;
+    listAtOpen: number; layout: { second: boolean; label: string; aria: string;
     focused: boolean; primaryFocused: boolean }; described: { title: string; who: string; figures: string;
     img: string; formats: string[]; format?: string }[]; clicked: { value: string; selected: string[] };
     chosen: { value: string; selected: string[]; figures: string }; loaded: boolean; url?: string; againRows: number;
@@ -7705,6 +7917,10 @@ await check('demo models', async () => {
   const j = JSON.stringify(a);
   const at = (rel: string) => `http://localhost:${port}/content/mcad/${rel}`;
   expect(a.title === 'Load Demo or URL' && a.said === 'Demo models (2):', `the dialog: ${j}`);
+  // (The list's box at its full height from the start, as a share of index.html's min(50vh, 420px).)
+  expect(a.fetching === 'Fetching the demo models...' && Math.abs(a.listAtOpen - 1) < 0.01 &&
+    a.opened.every((v, k) => Math.abs(v - a.filled[k]!) < 0.5),
+    `the dialog's size as it opens kept once the list is in: ${j}`);
   expect(a.layout.second && a.layout.label === '' && a.layout.aria === 'URL' && !a.layout.focused &&
     a.layout.primaryFocused, `the URL field at the top, unlabelled, not focused: ${j}`);
   // (The figures written here independently: 12.3k, 1,234 triangles as 1.2k, 2 x 100 mm.)

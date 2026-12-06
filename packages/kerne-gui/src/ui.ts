@@ -37,7 +37,8 @@ import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile,
 import { askExport, rememberedExport } from './export-dialog.ts';
 import { EXPORT_FORMATS } from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
-import { visibleBox, WorkerLost, type Viewer } from './viewer.ts';
+import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapSettings } from './tap-mark.ts';
+import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
@@ -215,6 +216,8 @@ function autoHide(el: HTMLElement, long = Infinity): (stay?: boolean) => void {
 const GNOMON_KEY = 'kerne-gui.gnomon';
 /** View's Cube, as remembered in this browser ('0' hidden). */
 const CUBE_KEY = 'kerne-gui.cube';
+/** The taps' settings (tap-mark.ts's tapSettings), as JSON. */
+const TAPS_KEY = 'kerne-gui.taps';
 /** '1' once a physical keyboard has been seen in this browser (shortcuts.ts's fromKeyboard): the keys' hints shown. */
 const KEYBOARD_KEY = 'kerne-gui.keyboard';
 /** Link to this view...'s Include device defaults, as remembered in this browser ('1' on; else off). */
@@ -230,7 +233,7 @@ function linkDefaultsRemembered(): boolean {
   }
 }
 
-/** What this browser remembers of View's Axes (or `key`'s: Cube), if anything. */
+/** What this browser remembers of View's Axes (or `key`'s: Cube, the taps' settings), if anything. */
 function gnomonRemembered(key = GNOMON_KEY): string | null {
   try {
     return localStorage.getItem(key);
@@ -729,6 +732,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     } catch { /* not remembered */ }
     viewer.redraw();
   });
+  // Taps: a finger's marked (View), and picks waiting for a double's second (Selection); remembered in this browser.
+  const taps = tapSettings(gnomonRemembered(TAPS_KEY), location.search, DOUBLE_TAP_MS);
+  const setTaps = () => Object.assign(viewer, { tapMarks: taps.marks, tapMarkMs: taps.markMs,
+    waitForDouble: taps.wait, doubleTapMs: taps.limitMs });
+  setTaps();
+  const applyTaps = () => {
+    setTaps();
+    try {
+      localStorage.setItem(TAPS_KEY, JSON.stringify(taps));
+    } catch { /* not remembered */ }
+  };
+  view.add(taps, 'marks').name('Tap marks').onChange(applyTaps);
+  view.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onFinishChange(applyTaps);
   // How a view that fits moves (Viewer.lookAlong): zooming out to the whole model, orbiting, zooming in; or at once.
   const looking: { fit: boolean; motion: LookMotion } = { fit: true, motion: 'steps' };
   const motionControl = view.add(looking, 'motion', { Sequential: 'steps', Simultaneous: 'together' })
@@ -1332,8 +1348,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // have it). The selection as it was before its first click, which was a pick (recorded as a selection of its own, so
   // a replay, which picks again, undoes it too).
   let beforePick: readonly number[] = [];
-  viewer.onDoubleTap = (hit) => {
-    select(beforePick, 'double', false);
+  viewer.onDoubleTap = (hit, at) => {
+    if (at.firstPicked) select(beforePick, 'double', false);
     if (hit) viewer.zoomInAt(hit.point);
     else zoomAll.$button.click();
   };
@@ -1633,6 +1649,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // out of sight past its width, so "Face, edge, curve, vertex" lost "vertex".)
   pickControl.domElement.style.setProperty('--name-width', '30%');
   selFolder.add(selection, 'multi').name('Multi-select');
+  selFolder.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps);
+  selFolder.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onFinishChange(applyTaps);
   selFolder.add(selection, 'instances').name('All instances').onChange(highlight);
   selFolder.add(selection, 'details').name('Selected details').onChange(describe);
   const parentControl = selFolder.add({ parent: () => ui.selectParent() }, 'parent').name('Select parent');

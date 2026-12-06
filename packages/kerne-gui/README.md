@@ -57,7 +57,7 @@ The dev server serves a **content root**, by default the repository's `test_corp
 
 The page's keys act anywhere but in a form field (text, checkbox, pulldown), a dialog or a panel, and not with a modifier held (but shift with a digit); each does what its control does and is recorded as it (**c**, which has no control, is recorded as the camera it leaves). Each control shows its key, greyed, after its name: where there's a mouse or trackpad, and on a touch screen once a key has been pressed outside a text field (a keyboard attached; remembered in the browser).
 
-In the view, a double click or tap on the model zooms in on that point, centring it; off the model, it zooms all.
+In the view, a double click or tap on the model zooms in on that point, centring it; off the model, it zooms all; either way nothing is selected. With **Selection**, **Wait for double tap** (on by default), a single click or tap selects only once **Limit ms** (400) has passed without a second; off, it selects at once, and a double's first click is undone. On a touch screen a dot marks for half a second where each touch landed (**View**, **Tap marks** and **Tap mark ms**): magenta for a tap, cyan for a tap that slipped (the finger moved more than 5 pixels, so it didn't count), orange for a long press. A finger taps a face of the view cube anywhere on it; with a mouse, a click near one of its edges or corners looks along that edge or corner instead.
 
 ## Driving it
 

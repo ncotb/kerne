@@ -301,8 +301,23 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
     /* Load Demo or URL...'s demo models (demo.ts): a row each, its picture (transparent: on the panel's colour) and
        words. */
     .cv-dialog .demos { width: min(520px, calc(100vw - 72px)); }
+    /*
+     * Where a finger touched the view (tap-mark.ts): a dot --tap-mark-px across, shrinking until it's gone;
+     * a tap magenta, one that slipped cyan, a long press orange (none the gnomon's colours), ringed in white.
+     */
+    .cv-tap-mark {
+      position: fixed; z-index: 1000; width: 0; height: 0; border-radius: 50%; pointer-events: none;
+      transform: translate(-50%, -50%); background: #ff2dd4; box-shadow: 0 0 0 1px #fff;
+      animation: cv-tap-mark var(--tap-mark-ms, 1s) ease-in forwards;
+    }
+    .cv-tap-mark.moved { background: #00e5ff; }
+    .cv-tap-mark.held { background: #ff8c00; }
+    @keyframes cv-tap-mark {
+      0% { width: var(--tap-mark-px, 5px); height: var(--tap-mark-px, 5px); }
+      100% { width: 0; height: 0; box-shadow: none; }
+    }
     .cv-dialog .demo-list {
-      max-height: min(50vh, 420px); overflow: auto; margin: 0 0 12px; border: 1px solid var(--border);
+      height: min(50vh, 420px); overflow: auto; margin: 0 0 12px; border: 1px solid var(--border);
       border-radius: 3px; color-scheme: dark;
     }
     :root[data-theme="light"] .cv-dialog .demo-list { color-scheme: light; }

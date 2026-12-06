@@ -53,6 +53,7 @@ import { capCeilingOf, clearCache, defaultSettings, deflectionsOf, wantedOf, wor
   from './tessellation.ts';
 import { classifyDevice, DEVICE_PROFILES, deviceOverride, deviceSignals, type DeviceClass } from './device.ts';
 import { axisView, Gnomon, sameTurn, type GnomonTarget } from './gnomon.ts';
+import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -130,12 +131,15 @@ export function meshedWithOf(s: TessellationSettings): MeshedWith {
 export const FLIGHT_MS = 1000;
 
 /**
- * A double click or tap: a second click or tap within this many milliseconds of the first, and within DOUBLE_TAP_PX
- * of it (a finger's, DOUBLE_TAP_TOUCH_PX: fingers land less exactly).
+ * A double click or tap: a second click or tap within this many milliseconds of the first (by default:
+ * Viewer.doubleTapMs), and within DOUBLE_TAP_PX of it (a finger's, DOUBLE_TAP_TOUCH_PX: fingers land less exactly).
  */
 export const DOUBLE_TAP_MS = 400;
 export const DOUBLE_TAP_PX = 8;
 export const DOUBLE_TAP_TOUCH_PX = 30;
+
+/** A finger's tap that moved more than a tap may but at most this far (CSS pixels) is marked as one that slipped. */
+export const SLIPPED_TAP_PX = 30;
 
 /** How much a double click or tap on the model zooms in (the view's height divided by it). */
 export const DOUBLE_TAP_ZOOM = 2;
@@ -395,7 +399,19 @@ export class Viewer {
    * A double click or tap on the view (not the gnomon), and what's under it: its second click is this, not another
    * onPick (the first was one). Unset, the second click is a pick too.
    */
-  onDoubleTap?: (hit: Pick | undefined, at: { clientX: number; clientY: number }) => void;
+  onDoubleTap?: (hit: Pick | undefined, at: { clientX: number; clientY: number; firstPicked: boolean }) => void;
+  /** A double click's or tap's limit: its second within this many milliseconds of its first. */
+  doubleTapMs = DOUBLE_TAP_MS;
+  /**
+   * Whether a single click or tap picks only once doubleTapMs has passed without a second, so a double picks nothing;
+   * else at once, a double's first click a pick too (onDoubleTap's `firstPicked`).
+   */
+  waitForDouble = false;
+  /** A pick waiting for doubleTapMs to pass (waitForDouble). */
+  private pendingPick?: ReturnType<typeof setTimeout>;
+  /** Whether a finger's touches are marked where they end (tap-mark.ts), and for how long (ms). */
+  tapMarks = true;
+  tapMarkMs = TAP_MARK_MS;
   /** Whether a world point is cut away (by the section planes): not pickable. */
   clipped?: (p: THREE.Vector3) => boolean;
 
@@ -504,6 +520,7 @@ export class Viewer {
         const { clientX: x, clientY: y } = e;
         press = { id: e.pointerId, fired: false, timer: setTimeout(() => {
           if (press) press.fired = true;
+          this.tapMark(x, y, 'held');
           contextPick(x, y, true);
         }, LONG_PRESS_MS) };
       }
@@ -521,9 +538,17 @@ export class Viewer {
       if (!down.size) many = false;
       const pressed = press?.id === e.pointerId && press.fired;
       if (press?.id === e.pointerId) stopPress();
-      if (!d || !single || pressed || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
+      if (!d || !single || pressed) return;
+      const finger = e.pointerType === 'touch', moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+      if (moved > 5) {
+        // (A finger's tap that slipped, marked; a drag of the view, not.)
+        if (finger && moved <= SLIPPED_TAP_PX) this.tapMark(e.clientX, e.clientY, 'moved');
+        return;
+      }
       if (e.button === 2 && e.pointerType === 'mouse') return contextPick(e.clientX, e.clientY, false);
       if (e.button > 0 || performance.now() - d.t > 600) return;
+      // A tap that registered, marked where it was (tap-mark.ts: a finger hides what it touches).
+      if (finger) this.tapMark(e.clientX, e.clientY);
       // On the gnomon: its view (or nothing, if the view is that already), not a pick.
       const target = this.gnomonTarget(e.clientX, e.clientY, e.pointerType === 'touch');
       if (target) {
@@ -539,15 +564,28 @@ export class Viewer {
         }
         return;
       }
-      const touch = e.pointerType === 'touch', now = performance.now();
-      if (this.onDoubleTap && lastTap && now - lastTap.t <= DOUBLE_TAP_MS &&
-        Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <= (touch ? DOUBLE_TAP_TOUCH_PX : DOUBLE_TAP_PX)) {
+      const now = performance.now();
+      if (this.onDoubleTap && lastTap && now - lastTap.t <= this.doubleTapMs &&
+        Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <= (finger ? DOUBLE_TAP_TOUCH_PX : DOUBLE_TAP_PX)) {
         lastTap = undefined;
-        return this.onDoubleTap(this.pickAt(e.clientX, e.clientY), { clientX: e.clientX, clientY: e.clientY });
+        // (Its first click's pick, if it still waits, never made.)
+        const firstPicked = this.pendingPick === undefined;
+        clearTimeout(this.pendingPick);
+        this.pendingPick = undefined;
+        return this.onDoubleTap(this.pickAt(e.clientX, e.clientY), { clientX: e.clientX, clientY: e.clientY,
+          firstPicked });
       }
       lastTap = { x: e.clientX, y: e.clientY, t: now };
-      this.onPick?.(this.pickAt(e.clientX, e.clientY), { add: e.ctrlKey || e.metaKey || e.shiftKey,
-        clientX: e.clientX, clientY: e.clientY });
+      // (What's under it now, picked now or once the wait is over.)
+      const hit = this.pickAt(e.clientX, e.clientY);
+      const keys = { add: e.ctrlKey || e.metaKey || e.shiftKey, clientX: e.clientX, clientY: e.clientY };
+      clearTimeout(this.pendingPick);
+      this.pendingPick = undefined;
+      if (!this.waitForDouble || !this.onDoubleTap) return this.onPick?.(hit, keys);
+      this.pendingPick = setTimeout(() => {
+        this.pendingPick = undefined;
+        this.onPick?.(hit, keys);
+      }, this.doubleTapMs);
     });
     canvas.addEventListener('pointercancel', (e) => {
       down.delete(e.pointerId);
@@ -1913,6 +1951,9 @@ export class Viewer {
   }
 
   private clear(): void {
+    // (A pick waiting to be made is of the model going.)
+    clearTimeout(this.pendingPick);
+    this.pendingPick = undefined;
     if (this.root) {
       this.display.remove(this.root);
       dispose(this.root);
@@ -2002,6 +2043,11 @@ export class Viewer {
     this.fly({ position: point.clone().add(back).toArray(), target: point.toArray(), up: s.up,
       height: s.height / factor });
     this.controls.dispatchEvent({ type: 'end' });
+  }
+
+  /** Marks a finger's touch where it ended (tap-mark.ts), if tapMarks. */
+  private tapMark(clientX: number, clientY: number, kind?: TapKind): void {
+    if (this.tapMarks) showTapMark(clientX, clientY, kind, this.tapMarkMs);
   }
 
   /** Where the camera is going: a flight's destination, else where it is (cameraState). */
