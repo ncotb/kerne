@@ -14,8 +14,8 @@
 //   - every part and face ours doesn't mesh listed in full at the end, per list (the coverage's record).
 // The references are the raw backends, as smlib_occt.ts runs them: no fallback, join or fill.
 // Usage: node corpus_checks/coverage_corpus.ts [list[,list...]] [max MB, default 1000]   (progress on standard error)
-//   lists: comma-separated, each judged and reported apart, then together (default test_corpus/files.txt and
-//          test_corpus/models.txt, the user's models)
+//   lists: comma-separated, each judged and reported apart, then together (default test_corpus/third_party.txt and
+//          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
 //   WORKERS=<n> workers per backend in each process (default: a third of the process's share, runner.ts)
 //   PLANT=<bug>  a bug planted in about one part in 10 before it's judged, to prove the check sees it (each planted
 //                case is checked for the verdict it must get, the missed ones listed): fail (our first meshed face
@@ -133,7 +133,7 @@ if (PLANT === 'survey' && !SURVEY) throw new Error('PLANT=survey needs SURVEY=1'
 if (DENSITY && !SURVEY) throw new Error('DENSITY needs SURVEY=1');
 if (PLANT === 'insertions' && !INSERTIONS) throw new Error('PLANT=insertions needs INSERTIONS=1');
 if (PLANT === 'alone' && !ALONE) throw new Error('PLANT=alone needs ALONE (not 0)');
-const DEFAULT_LISTS = ['test_corpus/files.txt', 'test_corpus/models.txt'];
+const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
 /**
  * Our causes for faces whose input is beyond repair (packages/tess-kerne/docs/dev-notes.md): counted apart from our
  * failures. As failedCauses gives them, "status: cause".

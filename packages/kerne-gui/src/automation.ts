@@ -13,6 +13,7 @@ import { sha256 } from '@ncotb/cad-scene';
 import { parseIds } from './step-ids.ts';
 import { VIEWS, type LookMotion, type ViewName } from './camera.ts';
 import { askUrl, showDialog } from './dialog.ts';
+import { catalogUrl, legacyDemo } from './demo.ts';
 import { DEVICE_PROFILES } from './device.ts';
 import { formatOf } from './formats.ts';
 import { AXES, type SectionSettings } from './section.ts';
@@ -89,8 +90,8 @@ export interface CadViewer {
   zoomSelected(): void;
   /** What's under a point of the view, given as fractions of its width and height from the top left. */
   pickAt(x: number, y: number): { path: string; point: number[]; cap?: string } | undefined;
-  /** The view as a PNG data URL, drawn now. */
-  screenshot(): string;
+  /** The view as a PNG data URL, drawn now; with `transparent`, its background transparent (the viewer's matte). */
+  screenshot(opts?: { transparent?: boolean }): string;
   /** Starts recording (recorder.ts), or stops and returns the recording. */
   record(on: boolean): Recording | undefined;
   /** The recording going on (a copy), else the last one stopped. */
@@ -102,7 +103,7 @@ export interface CadViewer {
 const VERSION = 5;
 
 /** The address's options that are the page's, not the model's or its view's: kept as the address follows models. */
-const PAGE_OPTIONS = ['check', 'controls', 'deterministic', 'gnomon', 'cube'];
+const PAGE_OPTIONS = ['check', 'controls', 'deterministic', 'gnomon', 'cube', 'demos'];
 /** Session storage: the name of the local file open, for the page after a reload. */
 const LOCAL_FILE_KEY = 'kerne-gui.localFile';
 
@@ -337,7 +338,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     problems.push(...deflection.problems);
     const given = params.get('model') ?? params.get('url');
     if (params.has('model') && params.has('url')) problems.push('model and url both given: url ignored');
-    const url = given !== null ? typedUrl(given) : undefined;
+    // (A demo link of old, `demo/<file>`, names the dataset's model now: demo.ts.)
+    const url = given !== null ? legacyDemo(given, catalogUrl(`?${params}`)) ?? typedUrl(given) : undefined;
     if (given !== null && !url) {
       ui.empty();
       ui.say(`the address: model=${given}: not a URL nor a path within the content root`, true);
@@ -423,7 +425,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
       return id === undefined ? undefined : { path: model.pathOf(id), point: hit.point.toArray(),
         ...(hit.cap ? { cap: hit.cap } : {}) };
     },
-    screenshot: () => viewer.snapshot(),
+    screenshot: (opts) => viewer.snapshot(opts),
     record: () => undefined,
     recording: () => undefined,
     replay: async () => ({ events: 0, steps: 0, applied: 0, divergences: [] }),

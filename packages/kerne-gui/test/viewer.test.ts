@@ -337,6 +337,14 @@ test('kerne-gui: arguments', () => {
     assert.ok(typeof h === 'object' && h.shot.heal === on);
   }
   assert.equal(parseArgs(['shot', 'm.stp', '--heal', '--no-heal']), '--heal and --no-heal together');
+  const clear = parseArgs(['shot', 'm.stp', '--background', 'transparent']);
+  assert.ok(typeof clear === 'object' && clear.shot.background === 'transparent');
+  assert.equal(parseArgs(['shot', 'm.stp', '--background', 'clear']), '--background is #rrggbb or transparent: clear');
+  const long = parseArgs(['shot', 'm.stp', '--timeout', '1800']);
+  assert.ok(typeof long === 'object' && long.shot.timeoutMs === 1_800_000);
+  for (const t of ['0', '-5', 'x', 'Infinity']) {
+    assert.equal(parseArgs(['shot', 'm.stp', '--timeout', t]), `--timeout is a number of seconds: ${t}`);
+  }
   const plainShot = parseArgs(['shot', 'm.stp']);
   assert.ok(typeof plainShot === 'object' && plainShot.shot.width === 1200 && plainShot.shot.height === 800);
   for (const [argv, err] of [[[], /no command/], [['serve'], /unknown command/], [['open'], /one file/],

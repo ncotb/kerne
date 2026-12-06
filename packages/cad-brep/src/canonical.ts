@@ -69,7 +69,7 @@ export interface CanonicalInput {
   /** How far apart a curve-bounded face's segments' ends may be and be joined: the part's uncertainty. */
   joinTolerance: number;
   /**
-   * An edge with two vertices on a curve that closes without a period (geometry.ts's acrossJunction): its range
+   * An edge with vertices on a curve that closes without a period (geometry.ts's acrossJunction): its range
    * written the way it runs, and where it runs across the curve's junction, the parameters there and the point.
    */
   junction: (e: Edge) => { range: [number, number]; split?: { at: [number, number]; point: Point; gap: number } }
@@ -159,12 +159,14 @@ export function canonical(x: CanonicalInput): Canonical {
   // runs from its start to its end, and the edge from near its end round past the junction to near its start) is two
   // edges, split there at a new vertex, the second after the model's edges with a fresh id; its uses each two, their
   // p-curves dropped (no parameter on them is known at the junction). Every consumer then has edges whose ranges run
-  // as `sameSense` says. An edge's given range with an end at the junction is written as the end that runs it so.
+  // as `sameSense` says. An edge's given range with an end at the junction is written as the end that runs it so. An
+  // edge with one vertex, on the curve but off its junction, runs a whole turn from it, so across the junction: split
+  // the same, the vertex both halves' other end.
   const split = new Map<number, number>();
   const nEdges = edges.length;
   for (let k = 0; k < nEdges; k++) {
     const e = edges[k]!;
-    if (e.curve === undefined || e.start === undefined || e.end === undefined || e.start === e.end) continue;
+    if (e.curve === undefined || e.start === undefined || e.end === undefined) continue;
     const j = x.junction(e);
     if (!j) continue;
     if (!j.split) {
