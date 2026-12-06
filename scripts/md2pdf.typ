@@ -1,6 +1,6 @@
 // The PDF style for our Markdown documents, compiled by scripts/md2pdf.sh with Typst. The Markdown is rendered by
 // cmarker (CommonMark, GitHub-style heading anchors), its LaTeX math by mitex; its diagrams are the SVG images
-// scripts/diagrams.ts makes from the Mermaid source beside them, which is left out here: no pandoc, LaTeX or browser
+// scripts/diagrams.ts makes from the Mermaid sources beside them (`.mmd` files): no pandoc, LaTeX or browser
 // (CLAUDE.md). The document's `#` heading is its title and `##` headings its
 // numbered sections. The PDF-only and Markdown-only parts are cmarker's comments:
 //   <!--raw-typst ...-->  Typst code, run only here (the title page's #outline() and #pagebreak());
@@ -54,6 +54,4 @@
     }))
   } else { image(file, ..args) }
 }
-// (A diagram's Mermaid source, in its script block, left out: its image follows it.)
-#let text = read(md).replace(regex("<script type=\"text/x-mermaid\">\n[\s\S]*?\n</script>\n"), "")
-#cmarker.render(text, math: mitex, h1-level: 0, scope: (image: picture))
+#cmarker.render(read(md), math: mitex, h1-level: 0, scope: (image: picture))

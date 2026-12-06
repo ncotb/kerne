@@ -1,0 +1,17 @@
+flowchart TD
+  si["step-import"]
+  se["step-export"]
+  mesh["gltf-import, gltf-export,<br/>threejs-import, threejs-export,<br/>3mf-import, 3mf-export:<br/>glTF-Transform, fflate"]
+  parser["step-parser"]
+  schemas["step-schemas"]
+  ljson["lexical-json"]
+  heal["cad-heal"]
+  cgeom["cad-geom"]
+  scene["cad-scene"]
+  brep["cad-brep"]
+  si & se --> parser
+  parser --> schemas & ljson
+  si --> heal & cgeom
+  si & se & mesh --> scene
+  si & se --> brep
+  scene --> brep

@@ -182,69 +182,13 @@ Running, the keyboard shortcuts, driving it from links and scripts, recording an
 
 An npm workspace of 25 packages, in seven groups. Arrows point from a group to the groups it uses; the two diagrams after it open the larger groups, package by package.
 
-<script type="text/x-mermaid">
-flowchart TD
-  apps["Applications: kerne-cli (step2json, stepconv),<br/>kerne-gui (the viewer), vite (@ncotb/vite)"]
-  kin["cad-kinematics"]
-  formats["Formats: step-import, step-export,<br/>gltf-import, gltf-export, threejs-import,<br/>threejs-export, 3mf-import, 3mf-export"]
-  step["STEP reading: step-parser,<br/>step-schemas, lexical-json"]
-  tess["Tessellation: tess-workers, tess-cache,<br/>tess-kerne, kerne-smlib, kerne-occt"]
-  geom["Geometry: cad-heal, cad-oracle, cad-geom"]
-  model["The data model: cad-scene, cad-brep"]
-  apps --> kin & formats & tess & geom
-  formats --> step & geom & model
-  tess --> geom & model
-  geom --> model
-</script>
-
 ![The packages in seven groups](docs/diagrams/packages.svg)
 
 **The formats and STEP reading.** Every importer makes a scene and every exporter writes one; STEP's read and write the parts' B-rep models too, and `step-import` heals them at the end of an import.
 
-<script type="text/x-mermaid">
-flowchart TD
-  si["step-import"]
-  se["step-export"]
-  mesh["gltf-import, gltf-export,<br/>threejs-import, threejs-export,<br/>3mf-import, 3mf-export:<br/>glTF-Transform, fflate"]
-  parser["step-parser"]
-  schemas["step-schemas"]
-  ljson["lexical-json"]
-  heal["cad-heal"]
-  cgeom["cad-geom"]
-  scene["cad-scene"]
-  brep["cad-brep"]
-  si & se --> parser
-  parser --> schemas & ljson
-  si --> heal & cgeom
-  si & se & mesh --> scene
-  si & se --> brep
-  scene --> brep
-</script>
-
 ![The formats and STEP reading](docs/diagrams/formats-and-step-reading.svg)
 
 **Tessellation and geometry.** The applications mesh through a cache and a worker pool, whose workers load the backends' modules and cad-oracle's (tess-workers itself depends on tess-kerne alone); dashed arrows are C++ compiled into a module (cad-geom's library in tess-kerne's and cad-oracle's).
-
-<script type="text/x-mermaid">
-flowchart TD
-  apps["kerne-cli, kerne-gui"]
-  cache["tess-cache"]
-  workers["tess-workers"]
-  backends["the backends: tess-kerne,<br/>kerne-smlib, kerne-occt"]
-  heal["cad-heal"]
-  oracle["cad-oracle"]
-  cgeom["cad-geom"]
-  scene["cad-scene"]
-  brep["cad-brep"]
-  apps --> cache & workers & backends & heal
-  workers --> backends & oracle
-  cache & backends --> scene
-  heal --> oracle & cgeom & scene & brep
-  workers & oracle --> brep
-  backends -. "tess-kerne's" .-> cgeom
-  oracle -.-> cgeom
-  scene --> brep
-</script>
 
 ![Tessellation and geometry](docs/diagrams/tessellation-and-geometry.svg)
 

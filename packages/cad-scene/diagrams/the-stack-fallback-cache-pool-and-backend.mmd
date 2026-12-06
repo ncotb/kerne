@@ -1,0 +1,6 @@
+flowchart TD
+  ts["tessellateScene"] -->|"a request per brep part"| fb["FallbackTessellator<br/>(optional)"]
+  fb -->|"the primary, then the fallback<br/>if the primary's result fails"| cache["CachedTessellator<br/>(tess-cache), one per backend"]
+  cache -->|miss| pool["WorkerTessellator<br/>(tess-workers)"]
+  pool --> backend["KerneTessellator, SmlibTessellator<br/>or OcctTessellator, in each worker"]
+  backend --> result["TessellationResult"]

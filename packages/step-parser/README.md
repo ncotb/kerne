@@ -66,19 +66,6 @@ Also: `file.instanceAt(p)` and `file.sourceBytesAt(p)` (an instance by position,
 
 ## How it works
 
-<script type="text/x-mermaid">
-flowchart TD
-  bytes --> scan["scan.ts: pass 1"]
-  scan --> index["InstanceIndex"]
-  index --> decode["decode.ts, strings.ts: pass 2"]
-  index --> file["file.ts: StepFile"]
-  file --> write["write.ts: Part 21"]
-  file --> json["json.ts: raw JSON, NDJSON"]
-  file --> subset["subset.ts: subsets"]
-  file --> bind["bind.ts: StepModel"]
-  bind --> extract["extract/: semantics"]
-</script>
-
 ![How it works](diagrams/how-it-works.svg)
 
 - **`scan.ts`** (pass 1, about 230 MB/s) finds the sections, the header and every instance: per instance its id, start, end and type, and all references in one `Uint32Array`; ids are looked up in a dense table or by binary search.

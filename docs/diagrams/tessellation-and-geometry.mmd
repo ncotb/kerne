@@ -1,0 +1,18 @@
+flowchart TD
+  apps["kerne-cli, kerne-gui"]
+  cache["tess-cache"]
+  workers["tess-workers"]
+  backends["the backends: tess-kerne,<br/>kerne-smlib, kerne-occt"]
+  heal["cad-heal"]
+  oracle["cad-oracle"]
+  cgeom["cad-geom"]
+  scene["cad-scene"]
+  brep["cad-brep"]
+  apps --> cache & workers & backends & heal
+  workers --> backends & oracle
+  cache & backends --> scene
+  heal --> oracle & cgeom & scene & brep
+  workers & oracle --> brep
+  backends -. "tess-kerne's" .-> cgeom
+  oracle -.-> cgeom
+  scene --> brep

@@ -78,24 +78,6 @@ Each name below is exported by the package; the sections after say what each doe
 
 The types are in `src/scene.ts`. A scene is a tree of **components** (product and assembly definitions), each stored once and placed by any number of **occurrences**; the leaves are **part references**, each placing a **part**, which holds geometry. Materials, layers and overrides are tables the rest refer to by index.
 
-<script type="text/x-mermaid">
-flowchart TD
-  scene["Scene (millimetres)"] --> roots["roots: Occurrence[]"]
-  scene --> rootParts["rootParts: PartRef[]"]
-  scene --> comps["components: Component[]"]
-  scene --> parts["parts: Part[]"]
-  scene --> tables["materials, layers, overrides"]
-  scene --> meta["properties, diagnostics,<br/>bounds, sourceUnit, fileAxes"]
-  roots -->|"component (index)"| comps
-  comps -->|"children: Occurrence[]"| comps
-  comps -->|"parts: PartRef[]"| refs["PartRef<br/>transform, material, visible, product"]
-  rootParts --> refs
-  refs -->|"part (index)"| parts
-  parts --> brep["brep: Brep<br/>model (cad-brep), analysis"]
-  parts --> lods["lods: Lod[]<br/>a Mesh each, finest first"]
-  parts --> measures["measures: by face id"]
-</script>
-
 ![The scene model](diagrams/the-scene-model.svg)
 
 ### Units and frames
@@ -328,21 +310,6 @@ STEP's parts get their B-rep models (and source levels where the file has AP242 
 
 ### Reading
 
-<script type="text/x-mermaid">
-flowchart TD
-  step["file.stp or .stpZ"] --> si["step-import, through step-parser:<br/>scanned, bound to its schema,<br/>products and placements read"]
-  si --> heal["healed (cad-heal)"]
-  heal --> scene
-  gltf["file.glb, .gltf and .bin"] --> gi["gltf-import: glTF-Transform,<br/>Draco, meshopt decoded"]
-  json["file.json (three.js)"] --> ti["threejs-import"]
-  gi & ti --> tree["a neutral tree:<br/>TreeNode, TreeMesh"]
-  tmf["file.3mf"] --> mi["3mf-import: zip and XML<br/>read in pieces"]
-  mi -- "our extras" --> tree
-  mi -- "other files" --> scene
-  tree --> sft["sceneFromTree"]
-  sft --> scene["the scene"]
-</script>
-
 ![Reading](diagrams/reading.svg)
 
 - **STEP** (`step-import`, through `step-parser`'s layers: the bytes scanned once into an index, bound to the `FILE_SCHEMA`'s dictionary, then products, occurrences and placements, units, styles, layers and properties read) builds the scene directly: components placed by occurrences, parts (one per shape representation, each with its B-rep model, the geometry and topology parsed into one buffer, and an origin), materials resolved from styles, layers, overrides, names and properties; then it heals the parts' models (cad-heal, on by default). Its parts have no meshes until they're tessellated, but where the file has AP242 tessellated geometry, a level from it.
@@ -390,15 +357,6 @@ Lost in every mesh format: the B-rep model (the chosen level's mesh is written, 
 A kernel backend works on one part at a time: the interface is per part, the part's B-rep model its payload. Tessellation is the only kernel operation today (`src/tessellator.ts`); the interface is to grow with the others (healing runs through cad-heal's own jobs for now). tess-kerne (`@ncotb/tess-kerne`), kerne-smlib and kerne-occt implement it; tess-workers runs any of them in a pool of workers with a timeout, tess-cache in front of one keeps its results, and `FallbackTessellator` combines two.
 
 ### The stack: fallback, cache, pool and backend
-
-<script type="text/x-mermaid">
-flowchart TD
-  ts["tessellateScene"] -->|"a request per brep part"| fb["FallbackTessellator<br/>(optional)"]
-  fb -->|"the primary, then the fallback<br/>if the primary's result fails"| cache["CachedTessellator<br/>(tess-cache), one per backend"]
-  cache -->|miss| pool["WorkerTessellator<br/>(tess-workers)"]
-  pool --> backend["KerneTessellator, SmlibTessellator<br/>or OcctTessellator, in each worker"]
-  backend --> result["TessellationResult"]
-</script>
 
 ![The stack: fallback, cache, pool and backend](diagrams/the-stack-fallback-cache-pool-and-backend.svg)
 
@@ -569,20 +527,6 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 Rendering is for interactive viewing (the viewer's default), collision meshes and offline rendering; manufacturing for slicers (3MF) and mesh booleans (such as Manifold); analysis for simulation (CFD, FEA), where the smallest angle and the longest edge matter. The targets are data, cad-scene's `TARGETS`; `stepconv --describe-target <name>` prints one's levels, each true limit's formula, its meshing limits and when it asks the fallback.
 
 ### Choosing a mesh
-
-<script type="text/x-mermaid">
-flowchart TD
-  p["the primary's result (tess-kerne by default):<br/>joined, filled, oriented, its records classed under the target"] --> fail{"the part failed<br/>(an error, no triangles)?"}
-  fail -->|"yes"| whole["the fallback's whole result,<br/>where it has triangles"]
-  fail -->|"no"| want{"faces the trigger names?<br/>(in error; under analysis, missing any true limit)"}
-  want -->|"none"| keep["the primary's mesh"]
-  want -->|"some"| fbk["the fallback (SMLib by default) meshes the part"]
-  fbk --> choose["per named face (chooseFace):<br/>1. a mesh meeting every true limit (the primary's first)<br/>2. else one with warnings, no errors<br/>3. else both warned: criterion by criterion, class then value<br/>4. else both in error: the primary's"]
-  choose --> compose["the faces taken composed into the primary's:<br/>seam zip, exact join; a face in error once composed put back"]
-  compose --> wh["tessellateScene: a face in error under the target withheld<br/>(no triangles), each bad face a diagnostic"]
-  keep --> wh
-  whole --> wh
-</script>
 
 ![Choosing a mesh](diagrams/choosing-a-mesh.svg)
 
