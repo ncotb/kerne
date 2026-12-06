@@ -28,6 +28,12 @@ export interface TessellatorInfo {
    * default, or none.
    */
   memoryBudget?: number;
+  /**
+   * The options the backend's init was given that change its meshes, by name (a FallbackTessellator's fallback's
+   * under `fallback.` before the name), where it was given any: a cache keys on them. Absent: none given, the
+   * backend's defaults, which its version keys.
+   */
+  meshOptions?: Record<string, boolean | number | string>;
 }
 
 export interface TessellationRequest {

@@ -215,6 +215,10 @@ export class FallbackTessellator implements Tessellator {
       supportsFaceIds: p.supportsFaceIds && f.supportsFaceIds, supportsEdges: p.supportsEdges && f.supportsEdges,
       supportsCurves: p.supportsCurves && f.supportsCurves,
       ...(p.memoryBudget ?? f.memoryBudget) !== undefined ? { memoryBudget: (p.memoryBudget ?? f.memoryBudget)! } : {},
+      // (Either reading the analysis, or given options, changes the meshes: both backends mesh.)
+      ...(p.readsAnalysis || f.readsAnalysis ? { readsAnalysis: true } : {}),
+      ...(p.meshOptions || f.meshOptions ? { meshOptions: { ...p.meshOptions,
+        ...Object.fromEntries(Object.entries(f.meshOptions ?? {}).map(([k, v]) => [`fallback.${k}`, v])) } } : {}),
     };
   }
 

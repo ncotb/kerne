@@ -193,6 +193,28 @@ export type KerneFactory = (moduleArg: {
   printErr: (text: string) => void;
 }) => Promise<unknown>;
 
+/**
+ * Init options that leave meshes as they are: the module's source and name, the counts said in info diagnostics, and
+ * the memory budget, which has its own field (TessellatorInfo.memoryBudget). Every other option given is in
+ * TessellatorInfo.meshOptions, a new one too: one wrongly there costs a cache only entries, one missing wrong meshes.
+ */
+const NOT_MESH_OPTIONS = new Set(['glue', 'wasm', 'version', 'countInsertions', 'countAngles', 'countRounds',
+  'listPoles', 'countExpected', 'memoryBudget']);
+
+/** The init options given that change meshes, by name in order (TessellatorInfo.meshOptions). */
+function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number | string> {
+  const out: Record<string, boolean | number | string> = {};
+  for (const k of Object.keys(opts).sort()) {
+    const v = (opts as Record<string, unknown>)[k];
+    if (NOT_MESH_OPTIONS.has(k) || v === undefined) continue;
+    if (typeof v !== 'boolean' && typeof v !== 'number' && typeof v !== 'string') {
+      throw new TypeError(`tess-kerne: init option ${k} isn't a boolean, number or string`);
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
 export interface KerneInitOptions {
   /** The Emscripten glue: its factory (the .mjs's default export), or its URL. Default dist/tess_kerne.mjs. */
   glue?: KerneFactory | URL | string;
@@ -440,9 +462,12 @@ export class KerneTessellator implements Tessellator {
     this.freeFormStretchBudget = opts.freeFormStretchBudget ?? STRETCH_BUDGET;
     this.flipShape = opts.flipShape ?? false;
     this.memoryBudget = opts.memoryBudget;
-    // (In its info, for a cache's key: a mesh made under one budget isn't another's.)
+    // (In its info, for a cache's key: a mesh made under one budget isn't another's, nor under other options.)
     if (opts.memoryBudget !== undefined) this.info.memoryBudget = opts.memoryBudget;
     else delete this.info.memoryBudget;
+    const meshOptions = meshOptionsOf(opts);
+    if (Object.keys(meshOptions).length) this.info.meshOptions = meshOptions;
+    else delete this.info.meshOptions;
     if (wasm instanceof WebAssembly.Module && version === undefined) throw new TypeError(
       'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash');
     const glueUrl = glue === undefined ? new URL('../dist/tess_kerne.mjs', import.meta.url).href : String(glue);
