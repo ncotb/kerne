@@ -4,8 +4,8 @@
 // its File (read from disk again when needed), a URL fetched again, each checked against the SHA-256 it had when it
 // loaded (readAgain). No file system handles are stored. Models
 // below the content root (content/ beside the page: the dev server's /content/, and the demo models in a deployment)
-// can be named by their path within it: a relative path in `?model=` and in Load URL..., which read what they're given
-// alike (typedUrl).
+// can be named by their path within it: a relative path in `?model=` and in Load Demo or URL..., which read what
+// they're given alike (typedUrl).
 
 import { sha256 } from '@ncotb/cad-scene';
 import { formatOf, type Format } from './formats.ts';
@@ -64,8 +64,8 @@ export function contentPath(url: string): string | undefined {
 }
 
 /**
- * What `?model=` and Load URL... load for what they're given: a URL (`https://...`, `//host/...`) or a path on the
- * page's server (`/content/...`) as it is, a relative path within the content root; undefined if it's neither.
+ * What `?model=` and Load Demo or URL... load for what they're given: a URL (`https://...`, `//host/...`) or a path on
+ * the page's server (`/content/...`) as it is, a relative path within the content root; undefined if it's neither.
  */
 export function typedUrl(typed: string): string | undefined {
   if (/^[a-z][a-z0-9+.-]*:/i.test(typed) || typed.startsWith('/')) return typed;

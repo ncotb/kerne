@@ -4,8 +4,8 @@
 // stay the same from one load to the next. Its interface is meant to stay stable: change it only by adding, and say so
 // in `version`.
 //
-// At start it opens ?model= if there is one (as Load URL... reads what's typed: a path within the content root, a
-// path on the server or a URL, sources.ts; ?url= is the same, for older links), then applies the view in the
+// At start it opens ?model= if there is one (as Load Demo or URL... reads what's typed: a path within the content
+// root, a path on the server or a URL, sources.ts; ?url= is the same, for older links), then applies the view in the
 // address (after #, or in the query as older links have it); `ready` settles after both.
 // Then the address follows the model open (followed), so a reload doesn't open a model that was replaced.
 

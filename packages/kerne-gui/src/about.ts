@@ -77,7 +77,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         update,
         'By Marsette Vona and Claude (Anthropic).',
         [{ text: 'Licensed under AGPL-3.0-only, except the OCCT tessellation backend, LGPL-2.1 with the Open ' +
-          'CASCADE exception; the demo models (Load URL...) each under its own, which Model Details names.' },
+          'CASCADE exception; the demo models (Load Demo or URL...) each under its own, which Model Details names.' },
         // A build has licenses.md beside the page (vite.config.ts); the dev server doesn't.
         ...(import.meta.env.PROD ? [{ text: ' What the viewer bundles, and under which licenses: ' },
           { text: 'licenses.md', href: new URL('licenses.md', document.baseURI).href }, { text: '.' }] : [])],
