@@ -2468,3 +2468,53 @@ TEST_CASE("tangles: crossings that overlap one tangle, its ends two samples, its
     CHECK(em.tangles().empty());
   }
 }
+
+TEST_CASE("a cut's crossing dropped by a split as the middle of a Z (bandZ: its spline wiggling in z across the cut): "
+  "the cut made again, the face kept a domain, its area as before, no Z left") {
+  cadgeom::Model m = load("bandZ");
+  REQUIRE(m.ok());
+  EdgeOptions o;
+  o.deflection = 0.1;
+  EdgeMesh em(m, o);
+  const FaceBoundary before = em.face(0);
+  REQUIRE(before.status == cadgeom::Status::ok);
+  const double area = meshArea(m, 0, before, 0.25, 1e-3);
+  // (The cut at u = 0, crossing the spline, edge 0, at the middle of its range, a knot where z is at its peak.)
+  const std::vector<std::pair<int, double>> first = cutCrossings(em, 0);
+  REQUIRE(first.size() == 2);
+  REQUIRE(first[0].first == 0);
+  const double tc = first[0].second;
+  REQUIRE(std::fabs(tc - 0.5) < 1e-9);
+  const int count = em.edgeCount();
+  // Samples at the knots either side, 0.4, 0.6 and 0.7, exactly: with the crossing, z -0.02, 0.02, -0.02, 0.02, the
+  // polyline turning back twice, opposite ways.
+  const std::vector<double> t0 = em.edge(0).t;
+  std::vector<SplitRequest> rq;
+  for (double x : {tc - 0.1, tc + 0.1, tc + 0.2})
+    for (size_t i = 0; i + 1 < t0.size(); i++)
+      if (x > t0[i] && x < t0[i + 1])
+        rq.push_back({0, static_cast<int32_t>(i), (x - t0[i]) / (t0[i + 1] - t0[i]), true});
+  REQUIRE(rq.size() == 3);
+  REQUIRE(em.split(rq) == cadgeom::Status::ok);
+  // The Z's samples dropped, the crossing among them.
+  const EdgeSamples& s = em.edge(0);
+  CHECK(std::find(s.t.begin(), s.t.end(), tc) == s.t.end());
+  for (size_t k = 1; k + 2 < s.points.size(); k++) {
+    const Vec3 a = s.points[k] - s.points[k - 1], b = s.points[k + 1] - s.points[k];
+    const Vec3 c = s.points[k + 2] - s.points[k + 1];
+    CHECK(!(dot(a, b) < 0 && dot(b, c) < 0 && dot(cross(a, b), cross(b, c)) <= 0));
+  }
+  // The face meshes, cut again where its loops' samples now leave a gap, each crossing a sample of its edge, no
+  // pseudo-edge added.
+  const FaceBoundary after = em.face(0);
+  if (after.status != cadgeom::Status::ok) std::printf("  bandZ: %s\n", after.cause.c_str());
+  CHECK(after.status == cadgeom::Status::ok);
+  const std::vector<std::pair<int, double>> again = cutCrossings(em, 0);
+  CHECK(again.size() == 2);
+  for (const auto& [e, t] : again) {
+    const std::vector<double>& ts = em.edge(e).t;
+    CHECK(std::find(ts.begin(), ts.end(), t) != ts.end());
+  }
+  CHECK_EQ(em.edgeCount(), count);
+  CHECK(std::fabs(meshArea(m, 0, after, 0.25, 1e-3) - area) < 1e-2 * area);
+}
