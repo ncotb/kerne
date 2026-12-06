@@ -1,4 +1,4 @@
-// sliverCollapse (off by default): a face narrower than its tolerance along its whole length, and at least LONG times
+// sliverCollapse: a face narrower than its tolerance along its whole length, and at least LONG times
 // as long as wide, removed from the topology. Its one loop runs side, end, side, end: two long sides (one edge each),
 // each within the tolerance of the other along all of it, and two ends (chains of edges, or none where the sides meet),
 // each shorter than the tolerance. The surface between the sides stays within the tolerance of them too (its points
@@ -12,9 +12,8 @@
 // the end's length (under the tolerance). Refused where that's more than MOVE_PART of such an edge's length (its mesh
 // would squeeze or turn), where it would leave a shell with no faces or remove a face an item names, where the kept
 // side's two ends would merge, and where a face around it (sharing an edge, or with an edge at a merged vertex) would
-// cross or overlap itself in (u, v) more than before (the face API's test; the round is done again without it). Off by
-// default: the mesher meshing a sliver (or failing it alone, the fallback taking it) is the default handling, and a
-// collapse moves topology by up to the tolerance.
+// cross or overlap itself in (u, v) more than before (the face API's test; the round is done again without it). A
+// collapse moves topology by up to the tolerance; a sliver it refuses is left to the mesher.
 //
 // Runs before the curves' fixes, so they measure the merged edges and moved vertices (bare uses projected, tolerances
 // grown). Rows are removed and renumbered; the result carries each row's given row, as coincidentEdges' does.

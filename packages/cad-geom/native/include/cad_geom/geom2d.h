@@ -92,6 +92,11 @@ Side classify2(const std::vector<Loop2>& loops, Vec2 p, Periods periods, double 
  */
 extern long boundaryPolylines;
 /**
+ * The polylines classify2's rays have made of loops' pieces (kept for a point's rays and copies, and a batch's
+ * points), counted for tests; never reset.
+ */
+extern long rayPolylines;
+/**
  * The deviation the on test's polylines are made to at tolerance tol: tol rounded down to a power of 2 (tol itself if
  * not positive, infinity infinity), so points at nearby tolerances share them, none coarser than its own tolerance asks.
  */
