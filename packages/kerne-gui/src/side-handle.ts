@@ -86,8 +86,9 @@ export function addSideHandle(side: HTMLElement, toggle: (open: boolean) => void
     ' fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   side.append(strip, tab);
 
-  // Where it's heading (open or not), and the animation taking it there.
-  let open = true;
+  // Where it's heading (open or not), and the animation taking it there; at first as the page has it (index.html
+  // starts it closed).
+  let open = !document.body.classList.contains('tree-closed');
   let frame = 0;
   const waiting: (() => void)[] = [];
   const shown = () => {

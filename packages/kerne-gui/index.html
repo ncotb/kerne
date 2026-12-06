@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" style="--side-now: 0px">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -58,7 +58,9 @@
       overscroll-behavior: none; }
     /* No long-press menu or text selection on the model. */
     #view { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-    /* The tree panel: --side its open width, --side-now the width shown while closed or moving (side-handle.ts). */
+    /* The tree panel: --side its open width, --side-now the width shown while closed or moving (side-handle.ts). The
+       page starts with it closed (the html element's --side-now, body's tree-closed), so nothing shows it open before
+       the script decides; opened then at once where a model opens it. */
     #side {
       position: absolute; left: 0; top: 0; bottom: 0; width: var(--side-now, var(--side)); background: var(--panel-bg);
       color: var(--panel-fg);
@@ -362,7 +364,7 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
     .cv-dialog button.primary:hover { background: #336a99; }
   </style>
 </head>
-<body>
+<body class="tree-closed">
   <div id="side"><div id="tree"></div></div>
   <div id="view"><div id="status"></div><div id="details" hidden></div><div id="gnomon"></div></div>
   <script type="module" src="./src/main.ts"></script>

@@ -7179,6 +7179,31 @@ await check('tree width', async () => {
   expect(reset.side === 301 && near(reset.view, before.view) && reset.saved === null, `reset: ${j}`);
   return undefined;
 });
+// The tree panel starts closed, as the page is first drawn (every frame's width sampled from the document's start):
+// with no model it stays so; a model on a wide screen opens it, once, and it doesn't close again.
+await check('tree starts closed', async () => {
+  const first = `globalThis.sideSeen = [];
+    const sample = () => {
+      const s = document.getElementById('side');
+      if (s) sideSeen.push([Math.round(s.getBoundingClientRect().width), document.body.classList.contains('tree-closed')]);
+      if (sideSeen.length < 2000) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);`;
+  const look = `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    await new Promise((r) => setTimeout(r, 300));
+    // (Runs of the same state, in order.)
+    return sideSeen.filter((x, i) => i === 0 || x.join() !== sideSeen[i - 1].join()).map((x) => x.join(':'));
+  })()`;
+  const none = (await page('?check', look, { first })).after as string[];
+  const model = (await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, look, { first })).after as string[];
+  const j = JSON.stringify({ none, model });
+  expect(none.length === 1 && none[0] === '0:true', `no model, closed throughout: ${j}`);
+  expect(model[0] === '0:true' && model.length === 2 && /^30\d:false$/.test(model[1]!),
+    `a model, closed then opened at once: ${j}`);
+  return undefined;
+});
 // The tree panel's tab, at the middle of its right edge (real mouse events): a click closes the panel, eased (the
 // width shrinking over several frames, never past its ends), to 0 (no border, the tree hidden, the view the window's
 // width), the tab still there at the window's edge, its chevron turned and its tooltip saying it opens; a click opens
