@@ -84,7 +84,11 @@ export async function importStep(input: StepSource | StepFile, opts: ImportOptio
   return result;
 }
 
-/** The import's healing (ImportOptions.heal), its progress as the import's `healing` phase. */
+/**
+ * The import's healing (ImportOptions.heal), its progress as the import's `healing` phase; `heal.onReady` and
+ * `heal.signal` as healScene's, to mesh each part as it's healed (cad-scene's partFeed, ended when this returns). With
+ * healing off nothing is told ready: the feed's end gives every part.
+ */
 export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal' | 'geomModule' | 'onProgress'>):
   Promise<void> {
   const heal = opts.heal ?? {};

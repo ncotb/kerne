@@ -21,8 +21,8 @@ import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
   shellBox, solidShells, STATUS } from '@ncotb/cad-oracle';
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
-import { type Brep, type Diagnostic, dispatchOrder, type PartOrder, type Scene, type SourceId, type Vec3 }
-  from '@ncotb/cad-scene';
+import { type Brep, type Diagnostic, dispatchOrder, partMeter, type PartOrder, type Scene, type SourceId, spanOf,
+  type Vec3, type WorkMeter } from '@ncotb/cad-scene';
 import { type CurvesRecord, healCurves } from './curves.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
@@ -927,7 +927,8 @@ export interface HealRequest {
 }
 
 /** Heals one part wherever it runs (a pool's worker, running healJob), telling `progress` where it is. */
-export type PartHealer = (req: HealRequest, progress: (what: string) => void) => Promise<HealedPart>;
+export type PartHealer = (req: HealRequest, progress: (what: string) => void, meter?: WorkMeter) =>
+  Promise<HealedPart>;
 
 /** healPart for a worker: tess-workers' pool runs it as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`. */
 export function healJob(req: HealRequest, progress: (what: string) => void): Promise<HealedPart> {
@@ -963,7 +964,8 @@ export const HEAL_TIMEOUT_MS = 2 * HEAL_CPU_TIMEOUT_MS;
 /** What poolHealer needs of a pool: tess-workers' PoolTessellator.run. */
 export interface JobRunner {
   run<T>(job: { module: string; export: string }, input: unknown,
-    opts?: { onProgress?: (message: string) => void; timeoutMs?: number; cpuTimeoutMs?: number }): Promise<T>;
+    opts?: { onProgress?: (message: string) => void; timeoutMs?: number; cpuTimeoutMs?: number; meter?: WorkMeter }):
+    Promise<T>;
 }
 
 /**
@@ -973,8 +975,8 @@ export interface JobRunner {
  */
 export function poolHealer(pool: JobRunner, module: string): PartHealer {
   const job = { module, export: 'healJob' };
-  return (req, progress) => pool.run<HealedPart>(job, req, { onProgress: progress, timeoutMs: HEAL_TIMEOUT_MS,
-    cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS });
+  return (req, progress, meter) => pool.run<HealedPart>(job, req, { onProgress: progress, timeoutMs: HEAL_TIMEOUT_MS,
+    cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS, ...(meter ? { meter } : {}) });
 }
 
 export interface HealSceneOptions extends HealOptions {
@@ -986,6 +988,17 @@ export interface HealSceneOptions extends HealOptions {
   order?: PartOrder;
   /** Told as each part is healed: how many of the parts with models are done. */
   onPart?: (done: number, total: number) => void;
+  /**
+   * Told each part with a model as it's ready to mesh (its index; for cad-scene's partFeed, read by tessellateScene's
+   * `ready`): at once for those not to be healed, else as each is healed (its model, analysis and outline set) or its
+   * healer elsewhere fails (its model as imported).
+   */
+  onReady?: (part: number) => void;
+  /**
+   * Stops healing: no more parts go out, those healing finish (or end with the pool, which the caller disposes), the
+   * diagnostics of the parts healed are added, and healScene throws the signal's reason.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -999,30 +1012,38 @@ export interface HealSceneOptions extends HealOptions {
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
   // Healing off: only the parts healed before, put back as their sources.
   const off = !fixesOn(opts).length;
-  const { progress, healer, concurrency, onPart, order, ...options } = opts;
+  const { progress, healer, concurrency, onPart, onReady, signal, order, ...options } = opts;
   const heal: PartHealer = healer
     ?? ((req, said) => healPart(req.model, { ...req.options, progress: said }, module, req.source, req.analysis));
   const parts = scene.parts.flatMap((p, i) => (p.brep && (!off || p.brep.analysis) ? [i] : []));
+  if (onReady) scene.parts.forEach((p, i) => { if (p.brep && off && !p.brep.analysis) onReady(i); });
   if (!parts.length) return;
+  // (Each part's healing time is this healing's: Part.work.)
+  for (const i of parts) if (scene.parts[i]!.work?.heal) delete scene.parts[i]!.work!.heal;
   const said: Diagnostic[][] = [];
   let next = 0, done = 0;
   const sequence = dispatchOrder(parts.map((i) => scene.parts[i]!.brep!.model.buffer.byteLength), order);
   const run = async () => {
-    while (next < parts.length) {
+    while (next < parts.length && !signal?.aborted) {
       const k = sequence[next++]!, i = parts[k]!, part = scene.parts[i]!, brep = part.brep!, source = part.sources[0];
       const where = `part ${i} of ${scene.parts.length}`;
       progress?.(where);
       let r: HealedPart;
+      // (Its time: its job's in a worker, else the call's here.)
+      const meter = partMeter(), t0 = performance.now();
+      const timed = () => { part.work = { ...part.work, heal: spanOf(meter, t0, performance.now()) }; };
       try {
         r = await heal({ model: brep.model, options, ...(source ? { source } : {}),
           ...(brep.analysis ? { analysis: brep.analysis } : {}) },
-          (w) => progress?.(`${where}: ${w}`));
+          (w) => progress?.(`${where}: ${w}`), meter);
       } catch (e) {
         if (!healer) throw e;
+        timed();
         delete brep.healMs;
         said[k] = [{ severity: 'warning', message: `healing failed (${(e as Error).message ?? e}): the model as `
           + 'imported', ...(source ? { source } : {}) }];
         onPart?.(++done, parts.length);
+        onReady?.(i);
         continue;
       }
       if (r.changed) {
@@ -1032,11 +1053,14 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
       if (r.analysis) brep.analysis = r.analysis;
       brep.healMs = r.ms;
       said[k] = r.diagnostics;
+      timed();
       onPart?.(++done, parts.length);
+      onReady?.(i);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(concurrency ?? 1), parts.length)) }, run));
-  for (const d of said) scene.diagnostics.push(...d);
+  for (const d of said) if (d) scene.diagnostics.push(...d);
+  if (signal?.aborted) throw signal.reason;
 }
 
 /**

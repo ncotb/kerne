@@ -178,6 +178,23 @@ export interface Part {
    * (a conversion: a file's unit, say).
    */
   stretched?: { stretch: Mat4; of?: number };
+  /**
+   * The last healing's and meshing's time on the part (healScene's, tessellateScene's; work.ts sums them). Not part
+   * of any output: it changes with the host's load.
+   */
+  work?: { heal?: WorkSpan; mesh?: WorkSpan };
+}
+
+/**
+ * A part's time in one phase: `ms` the time it took, counted from when a worker took each of its jobs to the job's
+ * end (so not its time waiting in a queue), plus its time on this thread (a backend run here, tessellateScene's own
+ * work on its result); `startMs` when its first job began and `endMs` when it was done, on this thread's
+ * performance.now().
+ */
+export interface WorkSpan {
+  startMs: number;
+  endMs: number;
+  ms: number;
 }
 
 /** A part's measures on its exact geometry (the package's README.md). */

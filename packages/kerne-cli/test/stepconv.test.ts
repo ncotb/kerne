@@ -39,8 +39,9 @@ test('stepconv: the same file as the library pipeline, in a worker pool and on t
     // (Healed by default: healing's time; on the five parts, their tolerances grown and p-curves kept off by at most
     // 1e-3 mm, notes, not warnings.)
     assert.match(r.stderr, new RegExp(String.raw`^5 parts \(5 of 5 brep parts tessellated\), 18 placed; `
-      + String.raw`8048 triangles; 0\.2 MB written\nimport [\d.]+ s, healing [\d.]+ s, tessellation [\d.]+ s `
+      + String.raw`8048 triangles; 0\.2 MB written\nimport [\d.]+ s, healing and tessellation [\d.]+ s `
       + String.raw`\(medium: 0\.1 mm, 15 deg, edges 7\.5 deg\), export [\d.]+ s\n`
+      + String.raw`by part: healing [\d.]+ s \(\d+%\), tessellation [\d.]+ s \(\d+%\)\n`
       + String.raw`0 errors, 0 warnings, 10 notes\n$`));
   }
   const loaded = load(expected);

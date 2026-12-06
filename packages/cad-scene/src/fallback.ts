@@ -299,7 +299,7 @@ export class FallbackTessellator implements Tessellator {
       let failed: string | undefined;
       if (this.tidier) {
         try {
-          return await this.tidier({ model: req.data, result: r, options });
+          return await this.tidier({ model: req.data, result: r, options }, req.meter);
         } catch (e) {
           failed = e instanceof Error ? e.message : String(e);
         }

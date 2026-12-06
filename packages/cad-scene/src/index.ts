@@ -24,7 +24,9 @@ export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, 
   resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
 export { JOIN_CORNER, JOIN_SNAP, joinedMessage, joinEdges, joinResult, type Joined } from './join.ts';
-export { dispatchOrder, type PartOrder } from './order.ts';
+export { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
+export { partFeed, type PartFeed } from './feed.ts';
+export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';
 export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type Zipped, zipFaces, zipJoin, zippedMessage,
   zipResult } from './zip.ts';
 export { poolTidier, type Tidier, tidyJob, type TidyOptions, type TidyRequest, tidyResult, type TidyRunner }

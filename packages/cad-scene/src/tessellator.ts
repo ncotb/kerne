@@ -132,6 +132,17 @@ export interface TessellationRequest {
    * is a tess-kerne meshing's of the same part where FallbackTessellator has one, else unmeasured. Default false.
    */
   recordExpected?: boolean;
+  /**
+   * Told each job run for the request in a worker, from a worker taking it to its end (tess-workers' pool strips it
+   * before sending, and tells it; a tessellator passing the request on passes it with it): tessellateScene's measure
+   * of a part's meshing time. Not in the cache's key.
+   */
+  meter?: WorkMeter;
+}
+
+/** Where a request's or job's times in workers are told: each from its start to its end, on performance.now(). */
+export interface WorkMeter {
+  add(startMs: number, endMs: number): void;
 }
 
 /**
