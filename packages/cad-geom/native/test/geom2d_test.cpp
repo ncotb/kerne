@@ -1654,3 +1654,140 @@ TEST_CASE("PolylineSides: in, out and on as testing every segment, over stars of
   CHECK_EQ(none.side({0, 0}), 1);
   CHECK(cases > 10000);
 }
+
+/** A thread's side in (u, v): v = a u + c + e sin 3u, broken each half unit (as a fitted p-curve's knots). */
+class Thread2 final : public Curve {
+public:
+  Thread2(double a, double c, double e) : a_(a), c_(c), e_(e) {}
+  int dim() const override { return 2; }
+  CurveDomain domain() const override { return {{-INFINITY, INFINITY}, 0}; }
+  Status eval(double t, int order, CurvePoint& out) const override {
+    out = {{t, a_ * t + c_ + e_ * std::sin(3 * t), 0}, order >= 1 ? Vec3{1, a_ + 3 * e_ * std::cos(3 * t), 0} : Vec3{},
+      order >= 2 ? Vec3{0, -9 * e_ * std::sin(3 * t), 0} : Vec3{}};
+    return Status::ok;
+  }
+  void breaks(Range r, std::vector<double>& out) const override {
+    out = {r.lo};
+    for (double k = std::floor(2 * r.lo) / 2 + 0.5; k < r.hi; k += 0.5)
+      if (k > r.lo) out.push_back(k);
+    out.push_back(r.hi);
+  }
+  Status bound(Range r, Box3& out) const override {
+    out = {Interval::hull(r.lo, r.hi), Interval::hull(a_ * r.lo + c_ - e_, a_ * r.hi + c_ + e_), Interval::point(0)};
+    return Status::ok;
+  }
+  Status derivBound(Range, int order, double& out) const override {
+    out = order == 1 ? std::hypot(1.0, std::fabs(a_) + 3 * e_) : order == 2 ? 9 * e_ : 27 * e_;
+    return Status::ok;
+  }
+  void singular(Range, std::vector<double>& out) const override { out.clear(); }
+
+private:
+  double a_, c_, e_;
+};
+
+TEST_CASE("classify2: a thread's band many periods long, against its own rule; its pieces approximated once a point") {
+  // A cylinder's face between two sides climbing a unit of v each period (a thread's, in (u, v)), `turns` periods
+  // long, its ends straight. A point is in where some copy of it a whole number of periods along u lies between the
+  // sides, out where none does (points within 1e-3 of the band's edges aside), on where it's within the tolerance of
+  // a side. Every copy of a side meets the rays: the sides' polylines are made once for all of them, a point's rays
+  // and a batch's points (a cast that approximated each copy whole went turns x turns a ray).
+  const double a = 1 / (2 * pi), e = 0.05, w = 0.4, tol = 1e-6, m = 1e-3;
+  const Periods per{2 * pi, 0, {}, {}};
+  long made10 = 0, batch10 = 0;
+  for (int turns : {10, 40}) {
+    const double u1 = 2 * pi * turns;
+    Thread2 lo(a, 0, e), hi(a, w, e);
+    auto L = [&](double x) { return a * x + e * std::sin(3 * x); };
+    Line2 right({u1, L(u1)}, {0, w}), left({0, w}, {0, -w});
+    Loop2 band;
+    band.pieces = {{&lo, {0, u1}, false}, {&right, {0, 1}, false}, {&hi, {0, u1}, true}, {&left, {0, 1}, false}};
+    const std::vector<Loop2> loops{band};
+    std::vector<Vec2> p;
+    std::vector<int> want;
+    for (int i = 0; i < 120; i++) {
+      const double u = 2 * pi * std::fmod(i * 0.6180339887, 1.0);
+      const double v = -0.5 + (turns + 1) * std::fmod(i * 0.41421356, 1.0);
+      bool in = false, near = false;
+      for (int k = -2; k <= turns + 2; k++) {
+        const double x = u + 2 * pi * k;
+        if (x < -m || x > u1 + m) continue;
+        const double l = L(x), h = l + w;
+        if (std::fabs(v - l) <= m || std::fabs(v - h) <= m) near = true;
+        if ((x <= m || x >= u1 - m) && v >= l - m && v <= h + m) near = true;
+        if (x > m && x < u1 - m && v > l + m && v < h - m) in = true;
+      }
+      if (near) continue;
+      p.push_back({u, v}), want.push_back(in ? 0 : 1);
+    }
+    // On a side, within the tolerance (the copy's u reduced to one period).
+    for (int i = 0; i < 40; i++) {
+      const double x = 0.3 + (u1 - 0.6) * std::fmod(i * 0.7548776662, 1.0);
+      p.push_back({std::fmod(x, 2 * pi), L(x) + (i % 2 ? w : 0) + (i % 4 < 2 ? 0.3 : -0.3) * tol});
+      want.push_back(2);
+    }
+    const int n = static_cast<int>(p.size());
+    std::vector<Side> one(n), many(n);
+    std::vector<Status> oneSt(n), manySt(n);
+    std::vector<double> tols(n, tol);
+    // The batch, then every fourth point alone (each alone makes its own polylines: the on test's, fine, cost the
+    // most), the rays' polylines counted.
+    long before = rayPolylines;
+    classify2(loops, p.data(), tols.data(), n, per, many.data(), manySt.data());
+    const long batch = rayPolylines - before;
+    // The points twice in one batch: the second time's polylines all the first's.
+    std::vector<Vec2> twice(p);
+    twice.insert(twice.end(), p.begin(), p.end());
+    std::vector<double> tols2(2 * n, tol);
+    std::vector<Side> sides2(2 * n);
+    std::vector<Status> st2(2 * n);
+    before = rayPolylines;
+    classify2(loops, twice.data(), tols2.data(), 2 * n, per, sides2.data(), st2.data());
+    const long batchTwice = rayPolylines - before;
+    before = rayPolylines;
+    int alone = 0, rays = 0;
+    for (int k = 0; k < n; k += 4) {
+      one[k] = classify2(loops, p[k], per, tol, oneSt[k]);
+      alone++, rays += want[k] != 2;
+    }
+    const long made = rayPolylines - before;
+    int wrong = 0, diff = 0, ins = 0, outs = 0;
+    for (int k = 0; k < n; k++) {
+      const int got = many[k] == Side::in ? 0 : many[k] == Side::out ? 1 : 2;
+      if (got != want[k] || manySt[k] != Status::ok)
+        std::printf("  turns %d (%.17g, %.17g): %d, want %d\n", turns, p[k].x, p[k].y, got, want[k]);
+      wrong += got != want[k] || manySt[k] != Status::ok;
+      if (k % 4 == 0) diff += one[k] != many[k] || oneSt[k] != manySt[k];
+      ins += want[k] == 0, outs += want[k] == 1;
+    }
+    CHECK_EQ(wrong, 0);
+    CHECK_EQ(diff, 0);
+    CHECK(ins > 15 && outs > 15 && alone > 30);
+    // Each point's alone: per piece its extent and a polyline per delta its rays ask (a delta a ray's length),
+    // whatever the copies.
+    CHECK(made > 0);
+    CHECK(made <= 4L * 25 * rays);
+    // The batch's shared by its points: none made again for the same points.
+    CHECK(batch > 0);
+    CHECK_EQ(batchTwice, batch);
+    // And whatever the turns: the copies read the same polylines.
+    if (turns == 10) made10 = made, batch10 = batch;
+    else CHECK(made == made10 && batch == batch10);
+    if (!(made > 0 && made <= 4L * 25 * rays))
+      std::printf("  turns %d: %ld polylines for %d points\n", turns, made, rays);
+  }
+}
+
+TEST_CASE("classify2: on a piece that folds back, the nearest of its segments though a farther one is found first") {
+  // A hairpin, one piece: out along y = 2 tol, down, back along y = 0. Its polyline's first half (out and down) has the
+  // point in its box, so its segment 1.1 tol away is found first; the nearest, 0.9 tol away on the way back, is in the
+  // other half, whose box is 0.9 tol away: searched, not pruned, and the point on.
+  const double tol = 1e-3;
+  const Curve* hairpin = polyPiece({{0, 2 * tol}, {10, 2 * tol}, {10, 0}, {6, 0}, {0, 0}});
+  Line2 close({0, 0}, {0, 2 * tol});
+  Loop2 loop;
+  loop.pieces = {{hairpin, {0, 4}, false}, {&close, {0, 1}, false}};
+  Status st;
+  for (double x : {1.0, 3.0, 5.0})
+    CHECK(classify2({loop}, {x, 0.9 * tol}, Periods{0, 0, {}, {}}, tol, st) == Side::on);
+}

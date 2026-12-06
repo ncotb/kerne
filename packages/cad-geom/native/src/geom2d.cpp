@@ -50,6 +50,7 @@
 namespace cadgeom {
 
 long boundaryPolylines = 0;
+long rayPolylines = 0;
 
 double onPolylineDelta(double tol) {
   return tol > 0 ? std::ldexp(1.0, std::ilogb(tol)) : tol;  // (inf to inf: ilogb gives INT_MAX)
@@ -360,18 +361,32 @@ namespace {
  * Candidate pairs (ta, tb) from polylines within delta, through their box hierarchies. Where two segments' boxes meet
  * and either deviates by more than tol / 2, the pair is approximated again more finely over those segments' ranges:
  * a coarse pair holds one candidate however many times the curves meet within it (two crossings closer than the
- * deviation, a long ray past a bulge), while within tol / 2 two meetings in one pair are one contact.
+ * deviation, a long ray past a bulge), while within tol / 2 two meetings in one pair are one contact. `givenB` and
+ * `givenTree`, where given, are b's polyline at delta and its tree, made of b's curve unmoved (b being it moved by
+ * shiftB): used at this level, not made again (the finer levels make their own).
  */
 void collectSeeds(const Curve& a, Range ra, const Curve& b, Range rb, double delta, double tol, int depth,
-  std::vector<std::pair<double, double>>& seeds) {
-  Poly pa = polyline(a, ra, delta), pb = polyline(b, rb, delta);
-  Tree A(pa), B(pb);
+  std::vector<std::pair<double, double>>& seeds, const Poly* givenB = nullptr, const Tree* givenTree = nullptr,
+  Vec2 shiftB = {0, 0}) {
+  Poly pa = polyline(a, ra, delta), own;
+  std::unique_ptr<Tree> ownTree;
+  if (!givenB) {
+    own = polyline(b, rb, delta);
+    ownTree = std::make_unique<Tree>(own);
+    shiftB = {0, 0};
+  }
+  const Poly& pb = givenB ? *givenB : own;
+  const Tree& B = givenB ? *givenTree : *ownTree;
+  Tree A(pa);
   if (A.boxes.empty() || B.boxes.empty()) return;
+  // (b's points and boxes those of the given polyline moved by shiftB: the polyline of b as given is of the curve
+  // unshifted, b being that curve moved so.)
+  auto moved = [&](const Box& x) { return Box{x.x0 + shiftB.x, x.y0 + shiftB.y, x.x1 + shiftB.x, x.y1 + shiftB.y}; };
   std::vector<std::pair<int, int>> stack{{0, 0}};
   while (!stack.empty()) {
     auto [i, j] = stack.back();
     stack.pop_back();
-    if (!overlapBoxes(A.boxes[i], B.boxes[j], tol)) continue;
+    if (!overlapBoxes(A.boxes[i], moved(B.boxes[j]), tol)) continue;
     bool leafA = A.kids[i].first < 0, leafB = B.kids[j].first < 0;
     if (leafA && leafB) {
       int sa = A.ranges[i].first, sb = B.ranges[j].first;
@@ -381,7 +396,7 @@ void collectSeeds(const Curve& a, Range ra, const Curve& b, Range rb, double del
         continue;
       }
       double fa, fb;
-      closest(pa.p[sa], pa.p[sa + 1], pb.p[sb], pb.p[sb + 1], fa, fb);
+      closest(pa.p[sa], pa.p[sa + 1], pb.p[sb] + shiftB, pb.p[sb + 1] + shiftB, fa, fb);
       seeds.push_back({pa.t[sa] + fa * (pa.t[sa + 1] - pa.t[sa]), pb.t[sb] + fb * (pb.t[sb + 1] - pb.t[sb])});
     } else if (leafA || (!leafB && B.ranges[j].second - B.ranges[j].first > A.ranges[i].second - A.ranges[i].first)) {
       stack.push_back({i, B.kids[j].first});
@@ -393,9 +408,42 @@ void collectSeeds(const Curve& a, Range ra, const Curve& b, Range rb, double del
   }
 }
 
+/** A polyline and its box hierarchy (the tree refers to the polyline: kept together, not moved). */
+struct PolyTree {
+  Poly poly;
+  std::unique_ptr<Tree> tree;
+  explicit PolyTree(Poly p) : poly(std::move(p)), tree(std::make_unique<Tree>(poly)) {}
+};
+
+/**
+ * What intersecting a ray with the copies of a boundary's pieces needs of each piece, made once for every copy and
+ * ray (and every point of a batch): its polyline at each delta with its tree, and its polyline's extent at no delta
+ * (intersect2's size), by curve and range: else a piece spanning many periods (a thread's p-curve, a copy per turn)
+ * would be approximated whole for each copy a ray meets, turns x turns a ray.
+ */
+struct RayCache {
+  std::map<std::tuple<const Curve*, double, double, double>, std::unique_ptr<PolyTree>> polys;
+  std::map<std::tuple<const Curve*, double, double>, Box> extents;
+};
+
+/** A copy of curve `base` moved by d (b, as intersect2 is given it), its polylines from `cache`. */
+struct CachedPiece {
+  RayCache* cache;
+  const Curve* base;
+  Vec2 d;
+};
+
+Intersections2 intersectImpl(const Curve& a, Range ra, const Curve& b, Range rb, double tol, const CachedPiece* cp);
+
 } // namespace
 
 Intersections2 intersect2(const Curve& a, Range ra, const Curve& b, Range rb, double tol) {
+  return intersectImpl(a, ra, b, rb, tol, nullptr);
+}
+
+namespace {
+
+Intersections2 intersectImpl(const Curve& a, Range ra, const Curve& b, Range rb, double tol, const CachedPiece* cp) {
   Intersections2 out;
   out.status = Status::ok;
   if (a.dim() != 2 || b.dim() != 2 || !(tol > 0) || !(ra.lo <= ra.hi) || !(rb.lo <= rb.hi)) {
@@ -409,10 +457,39 @@ Intersections2 intersect2(const Curve& a, Range ra, const Curve& b, Range rb, do
       x0 = std::min(x0, q.x), y0 = std::min(y0, q.y), x1 = std::max(x1, q.x), y1 = std::max(y1, q.y);
     return std::max(x1 - x0, y1 - y0);
   };
-  Poly pa0 = polyline(a, ra, kInf), pb0 = polyline(b, rb, kInf);
-  double delta = std::max(tol, 1e-3 * std::max(size(pa0), size(pb0)));
+  Poly pa0 = polyline(a, ra, kInf);
+  double sizeB;
+  if (!cp) {
+    sizeB = size(polyline(b, rb, kInf));
+  } else {
+    // The extent of b's polyline at no delta: the base's moved by d. (Its points are the base's plus d, and adding d
+    // keeps their order, so the extremes are the base's moved, bit for bit.)
+    auto key = std::make_tuple(cp->base, rb.lo, rb.hi);
+    auto it = cp->cache->extents.find(key);
+    if (it == cp->cache->extents.end()) {
+      rayPolylines++;
+      const Poly p0 = polyline(*cp->base, rb, kInf);
+      Box e{kInf, kInf, -kInf, -kInf};
+      for (const Vec2& q : p0.p)
+        e = {std::min(e.x0, q.x), std::min(e.y0, q.y), std::max(e.x1, q.x), std::max(e.y1, q.y)};
+      it = cp->cache->extents.emplace(key, e).first;
+    }
+    const Box& e = it->second;
+    sizeB = std::max((e.x1 + cp->d.x) - (e.x0 + cp->d.x), (e.y1 + cp->d.y) - (e.y0 + cp->d.y));
+  }
+  double delta = std::max(tol, 1e-3 * std::max(size(pa0), sizeB));
   std::vector<std::pair<double, double>> seeds;
-  collectSeeds(a, ra, b, rb, delta, tol, 0, seeds);
+  if (!cp) {
+    collectSeeds(a, ra, b, rb, delta, tol, 0, seeds);
+  } else {
+    auto key = std::make_tuple(cp->base, rb.lo, rb.hi, delta);
+    auto it = cp->cache->polys.find(key);
+    if (it == cp->cache->polys.end()) {
+      rayPolylines++;
+      it = cp->cache->polys.emplace(key, std::make_unique<PolyTree>(polyline(*cp->base, rb, delta))).first;
+    }
+    collectSeeds(a, ra, b, rb, delta, tol, 0, seeds, &it->second->poly, it->second->tree.get(), cp->d);
+  }
   std::vector<Contact> contacts;
   auto covered = [&](double t) {
     for (const Contact& c : contacts)
@@ -500,6 +577,8 @@ Intersections2 intersect2(const Curve& a, Range ra, const Curve& b, Range rb, do
   return out;
 }
 
+} // namespace
+
 // ---- Loops ----
 
 namespace {
@@ -556,12 +635,24 @@ Bbox pieceBox(const LoopPiece& p) {
   return b;
 }
 
-/** Pieces' polylines for the on test, by curve, range and onPolylineDelta: made once for many points. */
-using FineCache = std::map<std::tuple<const Curve*, double, double, double>, Poly>;
+/** Pieces' polylines (with their trees) for the on test, by curve, range and onPolylineDelta: made once. */
+using FineCache = std::map<std::tuple<const Curve*, double, double, double>, std::unique_ptr<PolyTree>>;
+
+/** What a batch of points shares: the on test's polylines and the rays' (classify2 of many points). */
+struct Shared {
+  FineCache fine;
+  RayCache rays;
+};
 
 struct Boundary {
   std::vector<LoopPiece> pieces;
-  FineCache* fine = nullptr;  // where set (classify2 of many points), the polylines onBoundary needs, kept
+  // The polylines the on test and the rays need, kept: across a batch's points where `shared` is set, else for this
+  // boundary's point (its rays, its copies). Pieces that are the boundary's own segments aren't kept (they go with it,
+  // and another's may reuse the address).
+  Shared* shared = nullptr;
+  mutable Shared own;
+  Shared& caches() const { return shared ? *shared : own; }
+  mutable std::vector<int8_t> isStraight;  // per piece: straight() over its range, -1 not asked yet
   std::vector<Bbox> boxes;              // each piece's (pieceBox), made once: every point's rays and on test read it
   std::vector<int> loopOf, next, prev;  // within the piece's loop, in its order of travel
   std::vector<std::unique_ptr<Segment>> segments;
@@ -668,6 +759,7 @@ std::vector<Vec2> shifts(const Bbox& piece, const Bbox& near, const Periods& per
 
 /** p within tol of the boundary (any copy). */
 bool onBoundary(const Boundary& bd, Vec2 p, const Periods& per, double tol) {
+  std::vector<std::pair<int, double>> nodes;  // the nearest-segment search's stack: a tree node, its box's distance
   Bbox near;
   near.add({p.x - tol, p.y - tol});
   near.add({p.x + tol, p.y + tol});
@@ -681,32 +773,54 @@ bool onBoundary(const Boundary& bd, Vec2 p, const Periods& per, double tol) {
       // The nearest point by the polyline's nearest segment (its nearest point there), then Newton within that
       // segment's parameters: from a vertex at a corner (a C0 knot ending a straight side) Newton takes the other
       // side's derivative and stalls.
-      Poly local;
-      const Poly* found = nullptr;
-      // (Not the boundary's own segments: they go with it, and another's may reuse the address.)
+      std::unique_ptr<PolyTree> local;
+      const PolyTree* found = nullptr;
       // (Keyed by the delta, not tol: each point of a batch can have its own tolerance.)
       const double delta = onPolylineDelta(tol);
-      if (bd.fine && !dynamic_cast<const Segment*>(piece.curve)) {
+      if (!dynamic_cast<const Segment*>(piece.curve)) {
+        FineCache& fine = bd.caches().fine;
         auto key = std::make_tuple(piece.curve, piece.range.lo, piece.range.hi, delta);
-        auto it = bd.fine->find(key);
-        if (it == bd.fine->end()) {
+        auto it = fine.find(key);
+        if (it == fine.end()) {
           boundaryPolylines++;
-          it = bd.fine->emplace(key, polyline(*piece.curve, piece.range, delta)).first;
+          it = fine.emplace(key, std::make_unique<PolyTree>(polyline(*piece.curve, piece.range, delta))).first;
         }
-        found = &it->second;
+        found = it->second.get();
       } else {
         boundaryPolylines++;
-        local = polyline(*piece.curve, piece.range, delta);
-        found = &local;
+        local = std::make_unique<PolyTree>(polyline(*piece.curve, piece.range, delta));
+        found = local.get();
       }
-      const Poly& poly = *found;
+      const Poly& poly = found->poly;
+      // The nearest segment, the first among equals (as a scan in order finds it), by the tree: nodes whose box is
+      // farther than the best so far (by more than the distances' rounding) hold none nearer.
       size_t best = 0;
       double bestF = 0, bestD = kInf;
-      for (size_t i = 0; i + 1 < poly.p.size(); i++) {
+      const Tree& tree = *found->tree;
+      const double slack = 1e-9 * (1 + std::fabs(q.x) + std::fabs(q.y));
+      auto boxDistance = [&](int k) {
+        const Box& bx = tree.boxes[k];
+        return std::hypot(std::max({bx.x0 - q.x, 0.0, q.x - bx.x1}), std::max({bx.y0 - q.y, 0.0, q.y - bx.y1}));
+      };
+      // (Depth first, the nearer child's box first, so the best so far is soon near and prunes the rest.)
+      nodes.clear();
+      if (!tree.boxes.empty()) nodes.push_back({0, boxDistance(0)});
+      while (!nodes.empty()) {
+        const auto [k, boxD] = nodes.back();
+        nodes.pop_back();
+        if (boxD > bestD + slack) continue;
+        if (tree.kids[k].first >= 0) {
+          const int l = tree.kids[k].first, r = tree.kids[k].second;
+          const double dl = boxDistance(l), dr = boxDistance(r);
+          if (dl <= dr) nodes.push_back({r, dr}), nodes.push_back({l, dl});
+          else nodes.push_back({l, dl}), nodes.push_back({r, dr});
+          continue;
+        }
+        const size_t i = static_cast<size_t>(tree.ranges[k].first);
         const Vec2 e = poly.p[i + 1] - poly.p[i];
         const double l2 = dot(e, e), f = l2 > 0 ? std::clamp(dot(q - poly.p[i], e) / l2, 0.0, 1.0) : 0;
         const double dist = len(poly.p[i] + f * e - q);
-        if (dist < bestD) best = i, bestF = f, bestD = dist;
+        if (dist < bestD || (dist == bestD && i < best)) best = i, bestF = f, bestD = dist;
       }
       if (poly.p.size() < 2) continue;
       const Range seg{poly.t[best], poly.t[best + 1]};
@@ -800,7 +914,10 @@ RayResult cast(const Boundary& bd, Vec2 p, Vec2 dir, double L, const Periods& pe
       // Only a copy whose box (grown by tol) the ray passes through can meet it.
       if (!meets(b.x0 + d.x - tol, b.x1 + d.x + tol, b.y0 + d.y - tol, b.y1 + d.y + tol)) continue;
       Shifted copy(*piece.curve, d);
-      Intersections2 x = intersect2(ray, {0, 1}, copy, piece.range, tol);
+      // (The piece's polylines kept across copies, rays and a batch's points, but for the boundary's own segments.)
+      const CachedPiece cp{&bd.caches().rays, piece.curve, d};
+      Intersections2 x = intersectImpl(ray, {0, 1}, copy, piece.range, tol,
+        dynamic_cast<const Segment*>(piece.curve) ? nullptr : &cp);
       for (const Overlap& o : x.overlaps) mets.push_back({o.a.lo * L, RayResult::retry, {0, 0}});
       for (const Crossing& c : x.crossings) {
         const double s = c.ta * L;
@@ -860,7 +977,9 @@ RayResult cast(const Boundary& bd, Vec2 p, Vec2 dir, double L, const Periods& pe
         }
         // p on the piece's left (its direction of travel): in.
         double side;
-        if (straight(*piece.curve, piece.range)) {
+        if (bd.isStraight.size() != bd.pieces.size()) bd.isStraight.assign(bd.pieces.size(), -1);
+        if (bd.isStraight[k] < 0) bd.isStraight[k] = straight(*piece.curve, piece.range) ? 1 : 0;
+        if (bd.isStraight[k]) {
           Vec2 s0 = at(copy, piece.reversed ? piece.range.hi : piece.range.lo).p;
           Vec2 s1 = at(copy, piece.reversed ? piece.range.lo : piece.range.hi).p;
           side = orient2d(s0, s1, p);
@@ -1321,11 +1440,11 @@ Estimate signedArea2(const Loop2& loop) {
 namespace {
 
 /** classify2 at one point, the loops' pieces' boxes given (boxes[loop][piece]) or made. */
-Side classifyOne(const std::vector<Loop2>& loops, const std::vector<std::vector<Bbox>>* boxes, FineCache* fine,
+Side classifyOne(const std::vector<Loop2>& loops, const std::vector<std::vector<Bbox>>* boxes, Shared* shared,
   Vec2 p, Periods periods, double tol, Status& status) {
   status = Status::ok;
   Boundary bd;
-  bd.fine = fine;
+  bd.shared = shared;
   for (size_t i = 0; i < loops.size(); i++)
     addLoop(bd, loops[i], static_cast<int>(i), periods, tol, boxes ? &(*boxes)[i] : nullptr);
   if (bd.gaps) status = Status::invalidModel;
@@ -1418,8 +1537,8 @@ void classify2(const std::vector<Loop2>& loops, const Vec2* p, const double* tol
   std::vector<std::vector<Bbox>> boxes(loops.size());
   for (size_t i = 0; i < loops.size(); i++)
     for (const LoopPiece& piece : loops[i].pieces) boxes[i].push_back(pieceBox(piece));
-  FineCache fine;
-  for (int k = 0; k < n; k++) sides[k] = classifyOne(loops, &boxes, &fine, p[k], periods, tol[k], statuses[k]);
+  Shared shared;
+  for (int k = 0; k < n; k++) sides[k] = classifyOne(loops, &boxes, &shared, p[k], periods, tol[k], statuses[k]);
 }
 
 std::vector<int> nest2(const std::vector<Loop2>& loops, Periods periods, double tol, Status& status) {
