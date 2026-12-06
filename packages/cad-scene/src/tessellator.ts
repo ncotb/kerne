@@ -22,6 +22,18 @@ export interface TessellatorInfo {
    * false: it ignores it.
    */
   readsAnalysis?: boolean;
+  /**
+   * The memory budget (bytes) the backend meshes a request without one under, where its init set one
+   * (TessellationRequest's memoryBudget): its meshes depend on it, so a cache keys on it. Absent: the backend's own
+   * default, or none.
+   */
+  memoryBudget?: number;
+  /**
+   * The options the backend's init was given that change its meshes, by name (a FallbackTessellator's fallback's
+   * under `fallback.` before the name), where it was given any: a cache keys on them. Absent: none given, the
+   * backend's defaults, which its version keys.
+   */
+  meshOptions?: Record<string, boolean | number | string>;
 }
 
 export interface TessellationRequest {
@@ -82,6 +94,12 @@ export interface TessellationRequest {
    * least angle), for a backend that can (tess-kerne's flipShape); others ignore it. Absent: the backend's default.
    */
   flipShape?: boolean;
+  /**
+   * The part's memory budget in bytes, for a backend that counts it (tess-kerne's memoryBudget: each face's point cap
+   * lowered to fit what the part holds and its meshing takes, with a warning); 0: none; absent: the backend's default
+   * (tess-kerne's WebAssembly's 4 GB less half a GB). Lower on phones.
+   */
+  memoryBudget?: number;
   /**
    * The target (targets.ts) a tessellator choosing among backends chooses each face's mesh by (FallbackTessellator,
    * which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing limits, the fields

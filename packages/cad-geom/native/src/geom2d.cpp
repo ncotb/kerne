@@ -1115,14 +1115,8 @@ double strays(const Curve& c, double a, double b, Vec2 p) {
   return far;
 }
 
-/**
- * Where c over r meets itself, within tol: pieces of under a quarter turn intersected pairwise, neighbours only across
- * a corner (where they may fold back), their shared end not a contact. A contact is one only where the arc between its
- * two passages strays more than 2 tol from it (an overlap: the run from its start round to its end), and, where the
- * piece is its loop's only one (`whole`, its ends one point), so does the arc the other way, through its ends: else
- * the curve never left the point but by its own blur (a turn back within the tolerance, a closure's ends passing each
- * other within it).
- */
+} // namespace
+
 Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whole) {
   Intersections2 out;
   out.status = Status::ok;
@@ -1199,7 +1193,6 @@ Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whol
   return out;
 }
 
-} // namespace
 
 Intersections2 selfIntersect2(const Loop2& loop, double tol) {
   Intersections2 out;

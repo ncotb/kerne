@@ -132,8 +132,25 @@ test('the key changes with the backend, every request option and the payload, an
   assert.equal(await cacheKey(info, { ...req, minAngle: undefined }), k);
   // Likewise the other meshing limits; and the target, which no backend reads (its limits are those fields).
   assert.equal(await cacheKey(info, { ...req, maxEdge: undefined, elementaryStretchCap: undefined,
-    flipShape: undefined }), k);
+    flipShape: undefined, memoryBudget: undefined }), k);
   assert.equal(await cacheKey(info, { ...req, target: TARGETS.analysis }), k);
+  // A memory budget the backend's init gave (TessellatorInfo.memoryBudget) keys as a request's; a request's wins.
+  const budgeted = await cacheKey(info, { ...req, memoryBudget: 2 ** 31 });
+  assert.equal(await cacheKey({ ...info, memoryBudget: 2 ** 31 }, req), budgeted);
+  assert.equal(await cacheKey({ ...info, memoryBudget: 2 ** 30 }, { ...req, memoryBudget: 2 ** 31 }), budgeted);
+  assert.notEqual(await cacheKey({ ...info, memoryBudget: 2 ** 30 }, req), budgeted);
+  // Options the backend's init was given that change meshes (TessellatorInfo.meshOptions): each name and value keys,
+  // in any order; none, or an empty set, keys as before.
+  assert.equal(await cacheKey({ ...info, meshOptions: {} }, req), k);
+  const opted = await cacheKey({ ...info, meshOptions: { develop: false, areaBalance: 0 } }, req);
+  assert.notEqual(opted, k);
+  assert.equal(await cacheKey({ ...info, meshOptions: { areaBalance: 0, develop: false } }, req), opted);
+  const others: Record<string, boolean | number>[] = [{ develop: true, areaBalance: 0 }, { develop: false, areaBalance: 0.5 },
+    { develop: false }, { develop: false, areaBalance: 0, stepOverTangles: false },
+    { develop: false, 'fallback.areaBalance': 0 }, { develop: 0, areaBalance: false }];
+  for (const meshOptions of others) {
+    assert.notEqual(await cacheKey({ ...info, meshOptions }, req), opted, JSON.stringify(meshOptions));
+  }
   // A request without an edges' angle keys as one naming its default, half the faces' (edgeAngle).
   assert.equal(await cacheKey(info, { ...req, edgeAngularDeflection: req.angularDeflection / 2 }), k);
   // An analysis only for a backend that reads it (TessellatorInfo.readsAnalysis): ignored by another's, and a
@@ -165,6 +182,8 @@ test('the key changes with the backend, every request option and the payload, an
     [info, { ...req, freeFormStretchBudget: 1000 }],
     [info, { ...req, flipShape: true }],
     [info, { ...req, flipShape: false }],
+    [info, { ...req, memoryBudget: 2 ** 31 }],
+    [info, { ...req, memoryBudget: 0 }],
     [info, { ...req, minAngle: undefined, maxEdge: 0.2 }],
     [info, { ...req, data: new Uint8Array([1, 2, 4]) }],
     [info, { ...req, data: new Uint8Array([1, 2]) }],

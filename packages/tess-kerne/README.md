@@ -22,7 +22,7 @@ tess-kerne meshes one part at a time. A request (cad-scene's `TessellationReques
 
 ### Its place among kerne's packages
 
-```mermaid
+<script type="text/x-mermaid">
 flowchart TD
   imp["an importer (step-import, ...)<br/>a cad-brep model per part"] --> heal["cad-heal (optional)<br/>the healed model and its analysis"]
   imp --> ts
@@ -38,13 +38,15 @@ flowchart TD
   oracle --> res
   fb -->|"faces in error, parts failed"| smlib["the fallback: kerne-smlib<br/>(or kerne-occt)"]
   res --> fb
-```
+</script>
+
+![Its place among kerne's packages](diagrams/its-place-among-kerne-s-packages.svg)
 
 How the layers around it compose (the cache's key, the pool's limits, the fallback's judge) is in cad-scene's README (`tessellateScene`, the fallback) and tess-workers' and tess-cache's; how meshes are judged and chosen is cad-scene's ("Its part in triage", below).
 
 ### How a part is meshed
 
-```mermaid
+<script type="text/x-mermaid">
 flowchart TD
   m["the part's model (and analysis)"] --> s["surfaces as they close in fact;<br/>poles and their rings, one reach per pole"]
   s --> e["edges sampled once in 3D, by derivative bounds;<br/>each use placed in its face's (u, v)"]
@@ -58,7 +60,9 @@ flowchart TD
   ab --> rep["repairs: turned triangles flipped or collapsed;<br/>needles collapsed"]
   rep --> j["checks: point cap, deviation, edges off the surface,<br/>facing, folded fans -> ok, kept with a defect, or failed"]
   j --> out["output: float32 minus the origin, surface normals,<br/>edges, loose curves and points, diagnostics"]
-```
+</script>
+
+![How a part is meshed](diagrams/how-a-part-is-meshed.svg)
 
 1. **Surfaces and poles.** Each face's surface is taken as it closes in fact (a direction whose opposite sides meet within the tolerance is periodic, a side collapsed within it a pole line). Each pole (a sphere's pole, a cone's apex, a B-spline's collapsed row) gets a ring at one reach shared by every face that reaches it (`native/src/poles.cpp`). Inside the ring the face is fans to the pole, made outside the 2D mesher; the ring is a fixed boundary for the mesher.
 2. **Edges, once.** Every model edge is sampled once in 3D (`edges.h`) and every face using it gets the same samples in its (u, v), so faces meshed apart meet exactly. The spacing is guaranteed rather than sampled: over each span the curve's derivative bounds hold the chord within the linear deflection, its tangent's turn within the edges' angle (by default half the faces': cad-scene's `profiles.ts`) and its length within what the face's triangles beside it need. A use's (u, v) comes from the source's p-curve, else from a projection of the edge's curve onto the surface, else from inversion of each sample. A face whose loops wind round a period gets a cut (a pseudo-edge); a face with no loops is its surface's natural extent where that closes (a whole sphere or torus); a face whose loops are all holes is its surface's natural extent less them.
@@ -112,6 +116,7 @@ Every option is set once for the tessellator and passed to the module before eac
 | `elementaryWidthSize` | none | the same faces' size (a triangle's target edge length in 3D) at most this times the face's width (the median distance across it, along the surface), so a narrow face's triangles lie across it; 0 none. A request's overrides it |
 | `freeFormStretchCap` | none | every other kind's (B-splines, offsets, extrusions, revolutions) size metric's stretch capped at this from their first meshing, their point cap then 8 x their expected triangles, not 64 x; under 1 none. A request's overrides it |
 | `elementaryStretchBudget`, `freeFormStretchBudget` | 200,000 each | expected triangles past which, under the caps above, an elementary face's cap is raised to at most 1.5 (an info) and a free-form face keeps its own stretch (a warning naming it, for the user: defeature it, or raise the budget); 0 none. A request's override them |
+| `memoryBudget` | 3.5 GiB | the part's memory, in bytes: before each face's meshing, what the part holds and the meshing may take, counted from triangles, and past it the face's point cap lowered to fit, the face stopping there (a warning naming the faces, for the user: defeature them, mesh at a lower stretch cap, or raise the budget); 0 none. Lower on phones. A request's overrides it; `tessellateScene`'s `memoryBudget` passes one to every part |
 | `flipShape` | false | each face's interior sides flipped where that lowers its facets' tilt off the surface, then raises their least angle. A request's overrides it |
 | `capFloor`, `capMultiple`, `capCeiling` | 200,000, 64, 10M | each face's point cap: max(floor, multiple x the triangles its size metric expects), at most the ceiling (kerne-gui passes 2M on phones and tablets); 0 or less each its default |
 | `maxPointsPerFace` | none | Steiner points per face at most, in place of the cap above (for tests and tuning) |
@@ -124,6 +129,7 @@ Every option is set once for the tessellator and passed to the module before eac
 | `areaBalance` | 0.02 | the most a face's mesh area may gain or lose from its boundary's chords, a fraction of its area; 0 no limit |
 | `thinTiltLimit` | 0.02 | how far over its patch a face's mesh may be (less 1) before it is meshed again with its thin triangles held to the angle; 0 never |
 | `collapseNeedles` | true | collapse needles thinner than the refinement floor whose facet faces against all three corners' normals |
+| `stepOverTangles` | true | step over each edge whose curve crosses itself beyond its tolerance (its samples between the crossings dropped, every face using it the same), with a warning naming the edge, its faces, the parameters and how far the mesh strays there |
 | `fanUnderTolerance` | true | fan a face smaller than the part's tolerance from its boundary's own samples, said in a warning; false meshes it as any face |
 | `meshCurls` | true | mesh a face whose loop curls round inside itself (crossing itself in 3D past the tolerance) as its two loops, the curl covered twice, said in a warning; false fails it |
 | `develop` | true | each face's first triangulation in its developed plane; false meshes in (u, v) |
