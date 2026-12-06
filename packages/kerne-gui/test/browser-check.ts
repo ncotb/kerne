@@ -6717,8 +6717,8 @@ await check('control folders', async () => {
     then: { on: { full: boolean; label: string; shown: string }; off: { full: boolean; label: string;
       shown: string } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
-  expect(a.file.join() === 'Open file...,Load URL...,Save original...,Export...,Screenshot...,Link to this view...,'
-    + 'Enter fullscreen,About...,Theme', `File: ${j}`);
+  expect(a.file.join() === 'Open file...,Load Demo or URL...,Save original...,Export...,Screenshot...,' +
+    'Link to this view...,Enter fullscreen,About...,Theme', `File: ${j}`);
   expect(a.view.join() === 'Zoom all,Zoom selected,Axes,Cube,Look and fit',
     `View: its zooms, Axes, Cube and Look and fit (and the views' folder): ${j}`);
   expect(a.selection.join() === 'Pick,Multi-select,All instances,Selected details,Select parent,Select children,' +
@@ -7192,7 +7192,7 @@ await check('about', async () => {
     m.rows[2]?.join() === `Triangles,${m.triangles!.toLocaleString()}` && m.triangles! > 0, `as1 open: ${j}`);
   expect(a.title === 'kerne' && /By Marsette Vona and Claude \(Anthropic\)\./.test(a.text) &&
     /AGPL-3\.0-only/.test(a.text) && /LGPL-2\.1/.test(a.text) &&
-    /the demo models \(Load URL\.\.\.\) each under its own/.test(a.text), `the text: ${j}`);
+    /the demo models \(Load Demo or URL\.\.\.\) each under its own/.test(a.text), `the text: ${j}`);
   expect(a.links.some((l) => l.href === 'https://github.com/ncotb/kerne') &&
     a.links.every((l) => l.target === '_blank' && l.rel === 'noopener'), `the links: ${j}`);
   expect(base === '/' ? a.status === undefined : a.status === 200, `licenses.md (a build's only): ${j}`);
@@ -7457,11 +7457,13 @@ await check('transforms', async () => {
   expect(Object.values(a.warned).every((w) => w === null), `the export dialog: ${j}`);
   return undefined;
 });
-// Load URL...'s demo models (demo.ts), from a stand-in for the dataset (?demos=, so the check needs no network): the
-// catalog fetched each time, past the cache; a row per model, its picture, title, author and license, and figures
-// from the catalog (the profile's triangles); a model in two files with a chooser, AP242 first; a row clicked or its
-// format chosen fills the URL field, a double-click loads it; Cancel loads nothing; a catalog that can't be fetched
-// is said, the field still there; a demo link of old (?model=demo/<file>) loads the dataset's model.
+// Load Demo or URL...'s demo models (demo.ts), from a stand-in for the dataset (?demos=, so the check needs no
+// network): the URL field at the top under the title, no label of its own but for screen readers, and not focused (a
+// phone's keyboard would come up), the Load button is; the catalog fetched each time, past the cache; a row per model,
+// its picture, title, author and license, and figures from the catalog (the profile's triangles); a model in two files
+// with a chooser, AP242 first; a row clicked or its format chosen fills the URL field, a double-click loads it; Cancel
+// loads nothing; a catalog that can't be fetched is said, the field still there; a demo link of old
+// (?model=demo/<file>) loads the dataset's model.
 await check('demo models', async () => {
   const mcad = path.join(content, 'mcad');
   fs.mkdirSync(path.join(mcad, 'models'), { recursive: true });
@@ -7492,14 +7494,18 @@ await check('demo models', async () => {
     window.fetch = (u, o) => { fetched.push({ url: String(u), cache: o?.cache });
       return broken ? broken() : realFetch(u, o); };
     const open = async () => {
-      ui.gui.controllersRecursive().find((c) => c._name === 'Load URL...').$button.click();
+      ui.gui.controllersRecursive().find((c) => c._name === 'Load Demo or URL...').$button.click();
       const d = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
       const said = () => d.querySelector('.demos p').textContent;
       await wait(() => !said().startsWith('Fetching'), 10000);
       const field = d.querySelector('input[type="text"]');
       const rows = [...d.querySelectorAll('.demo')];
+      const form = d.querySelector('form');
       return { d, said, field, rows, title: d.querySelector('h2').textContent,
-        listHidden: d.querySelector('.demo-list').hidden };
+        listHidden: d.querySelector('.demo-list').hidden,
+        layout: { second: form.children[1] === field?.closest('label'), label: field?.closest('label')?.textContent,
+          aria: field?.getAttribute('aria-label'), focused: document.activeElement === field,
+          primaryFocused: document.activeElement === d.querySelector('.buttons button.primary') } };
     };
     const first = await open();
     const described = first.rows.map((row) => ({ title: row.querySelector('.demo-title').textContent,
@@ -7531,10 +7537,11 @@ await check('demo models', async () => {
     missing.d.querySelector('.buttons button:not(.primary)').click();
     window.fetch = realFetch;
     const catalogs = fetched.filter((f) => f.url.endsWith('${demos}'));
-    return { title: first.title, said: first.said(), described, clicked, chosen, loaded: !!loaded,
+    return { title: first.title, said: first.said(), layout: first.layout, described, clicked, chosen, loaded: !!loaded,
       url: cadViewer.state().model?.url, againRows: again.rows.length, modelFetches, missingSaid,
       catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
-  })()`) as { after: { title: string; said: string; described: { title: string; who: string; figures: string;
+  })()`) as { after: { title: string; said: string; layout: { second: boolean; label: string; aria: string;
+    focused: boolean; primaryFocused: boolean }; described: { title: string; who: string; figures: string;
     img: string; formats: string[]; format?: string }[]; clicked: { value: string; selected: string[] };
     chosen: { value: string; selected: string[]; figures: string }; loaded: boolean; url?: string; againRows: number;
     modelFetches: number; missingSaid: { said: string; failed: boolean; hidden: boolean; field: boolean;
@@ -7542,7 +7549,9 @@ await check('demo models', async () => {
   const a = r.after;
   const j = JSON.stringify(a);
   const at = (rel: string) => `http://localhost:${port}/content/mcad/${rel}`;
-  expect(a.title === 'Load URL' && a.said === 'Demo models (2), or a URL below:', `the dialog: ${j}`);
+  expect(a.title === 'Load Demo or URL' && a.said === 'Demo models (2):', `the dialog: ${j}`);
+  expect(a.layout.second && a.layout.label === '' && a.layout.aria === 'URL' && !a.layout.focused &&
+    a.layout.primaryFocused, `the URL field at the top, unlabelled, not focused: ${j}`);
   // (The figures written here independently: 12.3k, 1,234 triangles as 1.2k, 2 x 100 mm.)
   expect(a.described.length === 2 && a.described[0]!.title === 'Nut and bolt' &&
     a.described[0]!.who === 'Ann B \u00b7 CC BY-SA 4.0' &&
@@ -10231,8 +10240,8 @@ await check('address follows the model', async () => {
     && afterUrl.camera!.every((v, k) => Math.abs(v - url.camera![k]!) < 1e-4), `reloaded: the model, its view: ${j}`);
   return undefined;
 });
-// ?model= reads its value as Load URL... reads what's typed (sources.ts): a relative path within the content root
-// (content/ beside the page), a path on the server or a URL; refused paths (leaving the root, empty, with empty or
+// ?model= reads its value as Load Demo or URL... reads what's typed (sources.ts): a relative path within the content
+// root (content/ beside the page), a path on the server or a URL; refused paths (leaving the root, empty, with empty or
 // `.` segments) said in the status line; ?url= the same, for older links, and model winning when both are given. Copy
 // link names a model by model=, by its path in the content root where it's below it.
 await check('content paths', async () => {
@@ -10282,7 +10291,7 @@ await check('content paths', async () => {
     };
     const load = async (typed) => {
       ui.say('');
-      [...document.querySelectorAll('.lil-gui .controller')].find((c) => c.textContent.trim() === 'Load URL...')
+      [...document.querySelectorAll('.lil-gui .controller')].find((c) => c.textContent.trim() === 'Load Demo or URL...')
         .querySelector('button').click();
       const d = await until(() => document.querySelector('dialog.cv-dialog[open]'), 'the dialog');
       d.querySelector('input').value = typed;
@@ -10304,7 +10313,7 @@ await check('content paths', async () => {
     `http://localhost:${port}/content/as1.glb`, `a server path: ${j}`);
   expect(a.absolute?.model === 'as1-noedges.glb', `a URL: ${j}`);
   expect(a.bad?.model === 'as1-noedges.glb' && /not a URL, nor a path within the content root/.test(a.bad.status),
-    `refused in Load URL...: ${j}`);
+    `refused in Load Demo or URL...: ${j}`);
   return undefined;
 });
 await check('deterministic', async () => {
@@ -10582,7 +10591,7 @@ await check('recording', async () => {
 // Replay recording... in the page: only the recording is picked (the picker stubbed here); its model is taken as it is
 // if the one open has its hash, else a dialog asks for it (Open file..., Open URL..., the recorded URL filled in); a
 // file with another hash isn't loaded, an error dialog says both hashes, and the replay stops. And the File folder's
-// Load URL... asks in a dialog (no URL field among the controls).
+// Load Demo or URL... asks in a dialog (no URL field among the controls).
 await check('replay dialogs', async () => {
   const r = await page('?check', `(async () => {
     await cadViewer.ready;
@@ -10674,9 +10683,9 @@ await check('replay dialogs', async () => {
     picks.push([other]);
     control('Replay recording...').querySelector('button').click();
     out.notRecording = await answer('Close');
-    // File: no URL field; Load URL... asks.
+    // File: no URL field; Load Demo or URL... asks.
     out.urlField = !!control('URL');
-    control('Load URL...').querySelector('button').click();
+    control('Load Demo or URL...').querySelector('button').click();
     out.loadUrl = await answer('Load', '/content/as1-noedges.glb');
     await until(() => cadViewer.state().model?.name === 'as1-noedges.glb', 'the URL loaded');
     return out;
@@ -10699,7 +10708,7 @@ await check('replay dialogs', async () => {
     `a URL's size and hash recorded: ${j}`);
   expect(/\/content\/as1\.glb$/.test(a.filled?.input) && asRecorded(a.filledEnd), `the URL filled in: ${j}`);
   expect(a.notRecording?.error && a.notRecording.title === 'Not a recording', `not a recording: ${j}`);
-  expect(a.urlField === false && a.loadUrl?.title === 'Load URL', `Load URL...: ${j}`);
+  expect(a.urlField === false && a.loadUrl?.title === 'Load Demo or URL', `Load Demo or URL...: ${j}`);
   return undefined;
 });
 // Replaying in real time (the page's Replay recording...): a recording made here (two control changes 500 ms apart,
@@ -10821,8 +10830,8 @@ await check('not a model', async () => {
   return undefined;
 });
 // Opening that fails: an error modal saying why, besides the status line: a file not found (404), one that isn't a
-// model, a server that can't be reached, a typed address that's neither a URL nor a content path (Load URL...); none in
-// the plain ?check pages.
+// model, a server that can't be reached, a typed address that's neither a URL nor a content path (Load Demo or
+// URL...); none in the plain ?check pages.
 await check('open errors', async () => {
   const dialog = `(async () => { await cadViewer.ready; await cadViewer.idle();
     for (let t = 0; t < 50 && !document.querySelector('dialog.cv-dialog'); t++) {
@@ -10840,7 +10849,7 @@ await check('open errors', async () => {
   const unreachable = await at('http://127.0.0.1:9/model.glb');
   const quiet = await at('/content/nothing.glb', 'check');
   const typed = (await page('?check=dialogs', `(async () => { await cadViewer.ready;
-    ui.gui.controllersRecursive().find((c) => c._name === 'Load URL...').$button.click();
+    ui.gui.controllersRecursive().find((c) => c._name === 'Load Demo or URL...').$button.click();
     for (let t = 0; t < 50 && !document.querySelector('dialog.cv-dialog input'); t++) {
       await new Promise((r) => setTimeout(r, 100)); }
     const ask = document.querySelector('dialog.cv-dialog');

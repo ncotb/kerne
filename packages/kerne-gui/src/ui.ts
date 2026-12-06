@@ -660,7 +660,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const url = typedUrl(typed);
     if (url) await openUrl(url);
     else failed(typed, 'not a URL, nor a path within the content root');
-  } }, 'load').name('Load URL...');
+  } }, 'load').name('Load Demo or URL...');
   // The open model's file (not an export), read again from its File or URL, where the user chooses, its name
   // suggested (the file's, or the URL's last segment); a .gltf's .bin and images aren't saved with it.
   saveControl = file.add({ save: async () => {

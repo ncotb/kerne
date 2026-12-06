@@ -1,4 +1,4 @@
-// The demo models, offered in Load URL...: the mcad-step dataset (scripts/mcad-step.ts; its catalog.json and
+// The demo models, offered in Load Demo or URL...: the mcad-step dataset (scripts/mcad-step.ts; its catalog.json and
 // pictures scripts/mcad-catalog.ts's), its catalog fetched when the dialog opens (past the browser's cache: the
 // service worker never caches it), a row per model: its picture, title, author and license, its size, parts and
 // triangles at the meshing profile in use; a model in several files (one per AP) with a chooser for which. Choosing a
@@ -149,7 +149,7 @@ export function demoPicker(url: string, profile: string): HTMLElement {
       said.textContent = 'There are no demo models.';
       return;
     }
-    said.textContent = `Demo models (${models.length}), or a URL below:`;
+    said.textContent = `Demo models (${models.length}):`;
     for (const m of models) list.append(demoRow(m, url, profile, (fileUrl, load) => {
       for (const r of list.children) r.setAttribute('aria-selected', 'false');
       const f = field();
