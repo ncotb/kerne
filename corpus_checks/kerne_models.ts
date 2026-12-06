@@ -1,8 +1,9 @@
-// The faces our own tessellator (tess-kerne) fails on the user's models (test_corpus/models.txt: files from modern CAD
-// systems, every AP), and whether the user sees a hole there: each file imported, its parts healed (cad-heal's
-// default fixes, in the pool's workers, as stepconv's --heal), then meshed by tessellateScene at the medium profile
-// through the fallback chain the user gets: ours, then SMLib, then OCCT (cad-scene's FallbackTessellator, per face,
-// with its join, fill and orient). Every face of every B-rep part is counted:
+// The faces our own tessellator (tess-kerne) fails on the demo models (test_corpus/demos.txt, fetched by
+// test_corpus/demos/pull.sh: files from modern CAD systems), and whether the user sees a hole there: each
+// file imported, its parts healed (cad-heal's default fixes, in the pool's workers, as stepconv's --heal), then
+// meshed by tessellateScene at the medium profile through the fallback chain the user gets: ours, then SMLib, then
+// OCCT (cad-scene's FallbackTessellator, per face, with its join, fill and orient). Every face of every B-rep part
+// is counted:
 //   - ours alone: the faces ours's own result (as the chain got it, before any fallback) gives no triangles, each with
 //     its cause (our "faces failed to mesh, by cause" diagnostic; a part ours failed whole: its error) in a class:
 //     beyond repair (kerne_causes.ts), boundary crossing, turned (how many triangles), past deflection (how far),
@@ -13,7 +14,7 @@
 //     keepDefects: turned, past its deflection, at its point cap), by defect;
 //   - totals per file, per class and per surface kind (the primitives apart from the rest), and every failed or kept
 //     face listed (file, part, face, surface kind, class, cause or defect, whether the fallback meshes it).
-// Usage: node --max-old-space-size=12000 corpus_checks/kerne_models.ts [list, default test_corpus/models.txt]
+// Usage: node --max-old-space-size=12000 corpus_checks/kerne_models.ts [list, default test_corpus/demos.txt]
 //   WORKERS=<n> workers per backend (default 4); CPU_MS=<ms> ours's limit per part in CPU time (default 600000)
 //   PLANT=hole  each file's first part's first face ours meshes emptied in ours's result and in the chain's mesh: it
 //               must be counted failed by ours ("not in our diagnostics") and as a hole after the fallback
@@ -148,7 +149,7 @@ function looseItems(d: BrepData): { curves: number; points: number } {
 const slow: { cpu: number; wall: number; what: string }[] = [];
 let ourCpu = 0;
 let plantMissed = 0;
-for (const f of corpusFiles(process.argv[2] ?? 'test_corpus/models.txt')) {
+for (const f of corpusFiles(process.argv[2] ?? 'test_corpus/demos.txt')) {
   const name = shortName(f);
   const t0 = performance.now();
   process.stderr.write(`${name}: importing\n`);

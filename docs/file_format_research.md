@@ -77,7 +77,7 @@ OCCT's own shape format, written by `BRepTools` (ASCII, header `CASCADE Topology
 
 **Not a priority** (the user's decision). Modern systems export STEP, so IGES matters mainly for legacy systems and data, and that data is mostly the trimmed-surface form, which needs sewing that no backend does and that is hard to do well (below).
 
-The last version is IGES 5.3 (1996, ANSI 1996-2006; nothing since): `third_party/iges/`, fetched by `third_party/pull.sh` (US PRO's free download, from the Internet Archive since US PRO closed in 2006; "All Rights Reserved", so fetched, not committed), with a text version. No schemas: the entities are defined in the document (each with its directory-entry and parameter-data fields). Section numbers below are 5.3's. Sample files: the user's Onshape exports in `test_corpus/models/*/*.iges` and the 87 in `test_corpus/third_party/gkv311-opencascade-dataset/iges/` (with two in `third_party/OCCT/data/iges/`); IGES has no CAx-IF-style test suite.
+The last version is IGES 5.3 (1996, ANSI 1996-2006; nothing since): `third_party/iges/`, fetched by `third_party/pull.sh` (US PRO's free download, from the Internet Archive since US PRO closed in 2006; "All Rights Reserved", so fetched, not committed), with a text version. No schemas: the entities are defined in the document (each with its directory-entry and parameter-data fields). Section numbers below are 5.3's. Sample files: the user's Onshape exports in `test_corpus/local/iges/` (a local copy only, not in the repository or hosted) and the 87 in `test_corpus/third_party/gkv311-opencascade-dataset/iges/` (with two in `third_party/OCCT/data/iges/`); IGES has no CAx-IF-style test suite.
 
 **Two B-rep forms:**
 

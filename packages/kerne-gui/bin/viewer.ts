@@ -40,8 +40,10 @@ Options for shot:
                        viewer's; fixes by --state "healOff=strayPole" and "healOn=pcurveMissingOnFreeForm")
   --json <file>        also write the page's state, the view's link and its status line there ("-": standard output)
   --theme <theme>      dark (the default), light, or auto (the viewer's Auto: headless Chrome's preference, light)
-  --background <color> the view's background instead of the theme's, #rrggbb (white for pictures on a white page)
+  --background <color> the view's background instead of the theme's, #rrggbb (white for pictures on a white page),
+                       or transparent (the PNG's background, the view drawn on black and on white)
   --chrome <path>      Chrome (default: $CHROME, or where it usually is)
+  --timeout <s>        how long the page may take to load and mesh the file, seconds (default 600)
 
 Options (start, open and shot; a running server keeps its own):
   --content-root <dir> the directory served at /content/ (default: the repository's test_corpus/)
@@ -65,10 +67,12 @@ export interface ShotOptions {
   chrome?: string;
   /** dark (the default), light, or auto: headless Chrome's own preference, which the viewer's Auto follows. */
   theme?: 'dark' | 'light' | 'auto';
-  /** The view's background instead of the theme's (0xrrggbb). */
-  background?: number;
+  /** The view's background instead of the theme's (0xrrggbb), or transparent. */
+  background?: number | 'transparent';
   /** Heal B-reps on or off (`heal=` in the address); absent, the viewer's default or the state's. */
   heal?: boolean;
+  /** How long the page may take to load and mesh the file, ms (default 600 s). */
+  timeoutMs?: number;
 }
 
 export interface Args {
@@ -119,14 +123,20 @@ export function parseArgs(argv: string[]): Args | string {
         shot.heal = on;
       }
       else if (a === '--chrome') shot.chrome = value();
+      else if (a === '--timeout') {
+        const s = Number(value());
+        if (!(s > 0) || !Number.isFinite(s)) return `--timeout is a number of seconds: ${argv[i]}`;
+        shot.timeoutMs = s * 1000;
+      }
       else if (a === '--theme') {
         const v = value();
         if (v !== 'dark' && v !== 'light' && v !== 'auto') return `--theme is dark, light or auto: ${v}`;
         shot.theme = v;
       } else if (a === '--background') {
         const v = value();
-        if (!/^#?[0-9a-f]{6}$/i.test(v)) return `--background is #rrggbb: ${v}`;
-        shot.background = parseInt(v.replace('#', ''), 16);
+        if (v === 'transparent') shot.background = v;
+        else if (!/^#?[0-9a-f]{6}$/i.test(v)) return `--background is #rrggbb or transparent: ${v}`;
+        else shot.background = parseInt(v.replace('#', ''), 16);
       }
       else if (a === '-h' || a === '--help') return 'help';
       else if (a.startsWith('-')) return `unknown option: ${a}`;
@@ -263,13 +273,14 @@ async function takeShot(s: State, file: string, o: ShotOptions, io: Io): Promise
     { chrome: o.chrome, args: s.https === 'none' ? [] : ['--ignore-certificate-errors'] });
   try {
     const tab = await headless.open(page, { width: o.width, height: o.height, scale: 1, ...scheme(o) });
-    await settled(tab, 'cadViewer.ready.then(() => cadViewer.idle()).then(() => true)', 600_000);
+    await settled(tab, 'cadViewer.ready.then(() => cadViewer.idle()).then(() => true)', o.timeoutMs ?? 600_000);
     const r = await tab.evaluate(`({ state: cadViewer.state(), link: cadViewer.link(),
       status: document.getElementById('status').textContent,
       error: document.getElementById('status').classList.contains('error'),
-      png: cadViewer.state().model ? (${o.background === undefined ? '' : `viewer.setBackground(${o.background}), `
-      }cadViewer.screenshot()) : null })`) as { state: { model?: { name: string;
-      triangles: number } }; link: string; status: string; error: boolean; png: string | null };
+      png: cadViewer.state().model ? (${typeof o.background === 'number' ? `viewer.setBackground(${o.background}), `
+        : ''}cadViewer.screenshot(${o.background === 'transparent' ? '{ transparent: true }' : ''})) : null })`) as
+      { state: { model?: { name: string; triangles: number } }; link: string; status: string; error: boolean;
+        png: string | null };
     const { png, ...report } = r;
     if (o.json) {
       const text = JSON.stringify({ page, ...report }, null, 2) + '\n';

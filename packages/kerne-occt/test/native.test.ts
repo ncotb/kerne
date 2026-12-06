@@ -553,10 +553,11 @@ test('the native route, loops and edges as OCCT\'s STEP translator makes them: n
     }
     assert.deepEqual([...parts].sort(), ['inner', 'outer'], what);
   }
-  // A real one (the ohmm demo model's roller): its degenerate tori's faces, select_outer false, bounded by their
-  // loops: no warning, and meshed on the inner part alone.
-  {
-    const file = path.join(root, 'test_corpus/demo/ohmm-ap242.step');
+  // A real one (the ohmm demo model's roller, test_corpus/demos/pull.sh's; without it, not checked): its degenerate
+  // tori's faces, select_outer false, bounded by their loops: no warning, and meshed on the inner part alone.
+  const ohmm = path.join(root, 'test_corpus/demos/ohmm.stpZ');
+  if (fs.existsSync(ohmm)) {
+    const file = ohmm;
     const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)));
     const part = scene.parts.find((p) => p.name === 'R76-4CM-ROLLER_half')!;
     const data = new Uint8Array(part.brep!.model.buffer);
