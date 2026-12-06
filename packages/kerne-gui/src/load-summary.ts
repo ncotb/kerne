@@ -24,22 +24,22 @@ export interface LoadFacts {
   warnings: number;
 }
 
-/** A duration in a few characters: 0.4s, 4.2s, 42s, 6m10s, 1h02m. */
+/** A duration in a few characters, no leading zeros: 0.4s, 4.2s, 42s, 6m10s, 2m4s, 1h2m. */
 export function duration(ms: number): string {
   const s = Math.max(0, ms) / 1000;
   if (Number(s.toFixed(1)) < 10) return `${s.toFixed(1)}s`;
   if (Math.round(s) < 60) return `${Math.round(s)}s`;
   const whole = Math.round(s);
-  if (whole < 3600) return `${Math.floor(whole / 60)}m${String(whole % 60).padStart(2, '0')}s`;
+  if (whole < 3600) return `${Math.floor(whole / 60)}m${whole % 60}s`;
   const min = Math.round(s / 60);
-  return `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m`;
+  return `${Math.floor(min / 60)}h${min % 60}m`;
 }
 
 /** `n` compacted with its noun, plural but for 1. */
 const many = (n: number, one: string, more = `${one}s`) => `${compact(n)} ${n === 1 ? one : more}`;
 
 /**
- * The summary: `6m10s (import 12s, heal 1m02s, mesh 4m56s); medium/rendering tess-kerne/smlib; 120 parts (2 failed),
+ * The summary: `6m10s (import 12s, heal 1m2s, mesh 4m56s); medium/rendering tess-kerne/smlib; 120 parts (2 failed),
  * 5.4k faces (smlib: 3 parts, 41 faces); 130 meshes (100 cached), 2.1M tris; 2 errors, 15 warnings` (the profile and
  * target, then the primary backend and the fallback; the fallback's share of the parts and faces where it meshed
  * any). A share of the time under a hundredth of it is left out (import, what's left: reading, importing,
