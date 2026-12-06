@@ -221,8 +221,12 @@ struct PartOptions {
    * within the deflection, which a fan of their corners would leave. FaceMesh::fannedUnderTolerance, a warning; its
    * triangles aren't judged (below the tolerance the model doesn't say where the surface is). A face whose one loop
    * lies wholly within the part's tolerance of a pole (FaceBoundary::loopAtPole: no domain in (u, v)) is fanned so
-   * too, at once, from its sample nearest the pole, its samples maybe farther apart than the tolerance. False: meshed
-   * as any face, a loop wholly at a pole failed.
+   * too, at once, from its sample nearest the pole, its samples maybe farther apart than the tolerance. A face of one
+   * loop wider than that but no wider than the tolerance across (every point of each of two sides of its loop, split
+   * at two corners, within the tolerance of the other, the surface between within it of them; strip.h) still failed
+   * after the rounds and the repairs is zipped between them the same way (aquarium's #216030, a thread's ribbon 131.9
+   * mm long and 0.004 mm wide, an edge crossing the other in (u, v)); FaceMesh::stripWidth, a warning naming its
+   * width. False: meshed as any face, a loop wholly at a pole failed.
    */
   bool fanUnderTolerance = true;
   /**
@@ -498,8 +502,13 @@ struct FaceMesh {
   std::string note;
   /** Whether a seam's side in (u, v) wasn't settled by its neighbours (FaceBoundary's Status::singular), meshed. */
   bool seamUnsettled = false;
-  /** Fanned from its boundary, smaller than the part's tolerance (PartOptions::fanUnderTolerance). */
+  /**
+   * Fanned from its boundary, smaller than the part's tolerance, or zipped between two sides of it, narrower
+   * (PartOptions::fanUnderTolerance).
+   */
   bool fannedUnderTolerance = false;
+  /** A strip's width (fannedUnderTolerance, zipped), else NaN. */
+  double stripWidth = NAN;
   /** Meshed as two loops overlapping, its boundary crossing itself in 3D (PartOptions::meshCurls). */
   bool curled = false;
   /** Its point cap in triangles (PartOptions::capFloor and the rest) and the expected count it came from. */

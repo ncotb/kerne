@@ -11,7 +11,7 @@ import { edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/c
 import { CAUSES_HEAD, KEPT_HEAD } from './causes.ts';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 26;
+const API_VERSION = 27;
 
 /**
  * With countInsertions, an info diagnostic of this head then `<kind> <n>` for each of INSERTED_KINDS inserted, joined
@@ -288,8 +288,10 @@ export interface KerneInitOptions {
   stepOverTangles?: boolean;
   /**
    * Fan a face smaller than the part's tolerance (one loop, its samples within it of each other) from its boundary's
-   * own samples rather than mesh it, so the part stays watertight (part.h's PartOptions::fanUnderTolerance), said in a
-   * warning; default true. False meshes it as any face.
+   * own samples rather than mesh it, so the part stays watertight (part.h's PartOptions::fanUnderTolerance), and zip a
+   * face narrower than it (every point within it of both of two sides of its loop) that still fails after the rounds
+   * between those sides, each said in a warning (a strip's naming its width); default true. False meshes them as any
+   * face.
    */
   fanUnderTolerance?: boolean;
   /**
@@ -705,6 +707,12 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push({ severity: 'warning', message: `${fanned.length} faces smaller than the part's tolerance `
         + `fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): `
         + fanned.map((i) => `#${i}`).join(', ') });
+    }
+    const stripped = list('stripped'), strippedWidth = list('strippedWidth');
+    if (stripped.length) {
+      diagnostics.push({ severity: 'warning', message: `${stripped.length} faces narrower than the part's tolerance `
+        + `zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): `
+        + stripped.map((i, k) => `#${i} (${Number(strippedWidth[k]).toPrecision(2)} mm wide)`).join(', ') });
     }
     const curled = list('curled');
     if (curled.length) {

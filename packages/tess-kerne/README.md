@@ -130,7 +130,7 @@ Every option is set once for the tessellator and passed to the module before eac
 | `thinTiltLimit` | 0.02 | how far over its patch a face's mesh may be (less 1) before it is meshed again with its thin triangles held to the angle; 0 never |
 | `collapseNeedles` | true | collapse needles thinner than the refinement floor whose facet faces against all three corners' normals |
 | `stepOverTangles` | true | step over each edge whose curve crosses itself beyond its tolerance (its samples between the crossings dropped, every face using it the same), with a warning naming the edge, its faces, the parameters and how far the mesh strays there |
-| `fanUnderTolerance` | true | fan a face smaller than the part's tolerance from its boundary's own samples, said in a warning; false meshes it as any face |
+| `fanUnderTolerance` | true | fan a face smaller than the part's tolerance from its boundary's own samples, and zip a face narrower than it that still fails between two sides of its loop, each said in a warning; false meshes them as any face |
 | `meshCurls` | true | mesh a face whose loop curls round inside itself (crossing itself in 3D past the tolerance) as its two loops, the curl covered twice, said in a warning; false fails it |
 | `develop` | true | each face's first triangulation in its developed plane; false meshes in (u, v) |
 | `projectMissingPcurves` | true | uses without p-curves projected from their edge's curve; false places each sample by inversion |
@@ -181,6 +181,7 @@ Each `{ severity, message }`; none throws. In the order they're added:
 | info | `<n> faces meshed with their deviation from the surface sampled, not bounded ...` | faces whose surface's derivative bounds weren't used |
 | warning | `<n> faces with a seam whose side in (u, v) their neighbours didn't settle` | |
 | warning | `<n> faces smaller than the part's tolerance fanned ... (fanUnderTolerance): #id, ...` | |
+| warning | `<n> faces narrower than the part's tolerance zipped between two sides of their boundary ... (fanUnderTolerance): #id (<w> mm wide), ...` | |
 | warning | `<n> faces overlapping themselves ... (meshCurls): #id, ...` | |
 | warning | `<n> faces failed with refinement stopped at their point cap` | |
 | info | `<n> uses without p-curves: ...` | where any use was projected within more than 0.05 x the deflection (fitted near its feet past it, or at the edge's tolerance) or inverted |
