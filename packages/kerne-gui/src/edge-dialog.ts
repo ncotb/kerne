@@ -5,6 +5,7 @@
 // part with triangles), Detect, and Defaults; what a run did said below. One at a time: asked for again while open,
 // it's brought forward as it is. Values set and runs made elsewhere (a replay: ui.ts) show in it too, while it's open.
 
+import { coarse } from './input-modes.ts';
 import { draggable } from './dialog.ts';
 import { DEFAULT_DETECTION, detectionProblem, type EdgeDetection } from './edges.ts';
 
@@ -154,7 +155,7 @@ function makePanel(b: EdgeDetectionBinding): NonNullable<typeof panel> {
     },
     run: (d, selectionOnly, done) => void run(d, selectionOnly, done),
     focus: () => {
-      if (matchMedia('(pointer: coarse)').matches) dialog.focus({ preventScroll: true });
+      if (coarse()) dialog.focus({ preventScroll: true });
       else angle.input.focus();
     },
   };

@@ -1,0 +1,14 @@
+flowchart TD
+  CLI["kerne-cli: stepconv"] --> SI["step-import: importStep"]
+  GUI["kerne-gui: load, heal again"] --> SI
+  GUI --> HS
+  SI -->|"healImported, at its end"| HS["cad-heal: healScene"]
+  HS -->|"one part at a time"| HP["cad-heal: healPart"]
+  HS -->|"poolHealer: healJob in workers"| TW["tess-workers: worker pool"]
+  TW --> HP
+  HP -->|"face API, projections, traces"| GEOM["cad-geom"]
+  HP -->|"face measures, volumes, rays, nesting"| OR["cad-oracle"]
+  HP -->|"healed model and its analysis"| BR["cad-brep: model buffer and analysis buffer"]
+  BR --> SC["cad-scene: Part.brep.model, .analysis"]
+  SC --> TS["tessellateScene: tess-kerne, kerne-smlib, kerne-occt; judging reads the analysis"]
+  SC --> EX["exporters: STEP, glTF, three.js, 3MF"]

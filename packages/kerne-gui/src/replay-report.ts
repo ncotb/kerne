@@ -5,12 +5,14 @@
 import type { RecordedEvent } from './recorder.ts';
 
 /**
- * Controls replay leaves alone. (Select by ID's dialog: the selection it made is replayed, as a select event. View's
- * Copy link and Include device defaults: older recordings', of what's now File's Link to this view..., which changes
- * nothing shown.)
+ * Controls replay leaves alone: File's (but Device in older recordings, which sets the meshing profile), and the
+ * settings of the page rather than the view: Theme, Layout, Touch behaviours, Shortcut hints, Reset to defaults.
+ * (Select by ID's dialog: the selection it made is replayed, as a select event. View's Copy link and Include device
+ * defaults: older recordings', of what's now File's Link to this view..., which changes nothing shown.)
  */
-export const NOT_REPLAYED = new RegExp('^(File/|View/Copy link|View/Include device defaults|' +
-  'View/(Enter|Exit) full screen|B-Rep Meshing/Clear cache|Selection/Select by ID)');
+export const NOT_REPLAYED = new RegExp('^(File/(?!Device$)|View/Copy link|View/Include device defaults|' +
+  'View/(Enter|Exit) full screen|B-Rep Meshing/Clear cache|Selection/Select by ID|' +
+  'Settings/(Theme|Layout|Touch behaviours|Shortcut hints|Reset to defaults)$)');
 
 /**
  * Whether replay acts on an event (ReplayReport's `steps`): loads, controls but those above, calls, selections in

@@ -8,6 +8,7 @@
 // slider as it moves), recorded once it's made (the slider let go): no OK or Cancel. One at a time: asked for another
 // node while it's open, or a node selected alone, it shows that one instead.
 
+import { coarse } from './input-modes.ts';
 import { draggable } from './dialog.ts';
 import type { AppearanceOverride, Look } from './model.ts';
 
@@ -191,7 +192,7 @@ function makePanel(): NonNullable<typeof panel> {
       // On a touch screen the panel itself takes the focus (the keyboard's, where there is one): iOS opens a <select>'s picker whenever it's
       // focused, so focusing Visibility popped its list open. Elsewhere Visibility does, so the keyboard can change it
       // at once.
-      if (matchMedia('(pointer: coarse)').matches) dialog.focus({ preventScroll: true });
+      if (coarse()) dialog.focus({ preventScroll: true });
       else visibility.focus();
     },
     refresh: () => { if (binding) read(); },

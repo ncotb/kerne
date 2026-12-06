@@ -1,7 +1,7 @@
 // Screenshot...: a modal with the image's format, what it shows (the model alone, or the whole window with its
 // controls, redrawn or by the browser's tab capture where there is one) and its width in CSS pixels, starting at what
 // it shows on screen (the height follows, in proportion), and for the model alone as PNG a transparent background.
-// The choices but the width are remembered in this browser (`kerne-gui.screenshot`): the width depends on the window.
+// The choices but the width are kept for next time in this page: the width depends on the window.
 
 import { showDialog } from './dialog.ts';
 import { heightFor, type ImageFormat } from './screenshot.ts';
@@ -28,22 +28,14 @@ export interface ScreenshotSizes {
   tab: boolean;
 }
 
-const STORE = 'kerne-gui.screenshot';
 /** The largest width offered (browsers' canvases are limited to about 16k pixels a side). */
 export const MAX_WIDTH = 16384;
 
+/** The last choices made in this page (not remembered across reloads: settings-store.ts), but the width. */
+let last: Omit<ScreenshotChoice, 'width'> | undefined;
+
 function remembered(): Omit<ScreenshotChoice, 'width'> {
-  const base: Omit<ScreenshotChoice, 'width'> = { format: 'png', what: 'model', how: 'redraw', transparent: false };
-  try {
-    const kept = JSON.parse(localStorage.getItem(STORE) ?? '{}') as Partial<ScreenshotChoice>;
-    if (kept.format === 'png' || kept.format === 'jpeg') base.format = kept.format;
-    if (kept.what === 'model' || kept.what === 'window') base.what = kept.what;
-    if (kept.how === 'redraw' || kept.how === 'tab') base.how = kept.how;
-    if (typeof kept.transparent === 'boolean') base.transparent = kept.transparent;
-  } catch {
-    // (Storage unavailable or unreadable: the defaults.)
-  }
-  return base;
+  return last ? { ...last } : { format: 'png', what: 'model', how: 'redraw', transparent: false };
 }
 
 const labelled = (text: string, control: HTMLElement) => {
@@ -118,11 +110,6 @@ export async function askScreenshot(sizes: ScreenshotSizes): Promise<ScreenshotC
   if (r.button !== 'save') return undefined;
   const choice: ScreenshotChoice = { format: format.value as ImageFormat, what: what.value as ScreenshotWhat,
     how: how.value as ScreenshotHow, width: value(), transparent: transparent.checked };
-  try {
-    localStorage.setItem(STORE, JSON.stringify({ format: choice.format, what: choice.what, how: choice.how,
-      transparent: choice.transparent }));
-  } catch {
-    // (Not remembered.)
-  }
+  last = { format: choice.format, what: choice.what, how: choice.how, transparent: choice.transparent };
   return choice;
 }

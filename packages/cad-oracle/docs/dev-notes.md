@@ -19,21 +19,6 @@ The rules cad-oracle is built by, each with its main alternative and why it lost
 
 All three integrate by Green's theorem in the surface's (u, v): the integral of F du dv over the face is $\oint H\,du$ with $\partial H/\partial v = -F$, F the area element $\lVert S_u \times S_v \rVert$ or an integrand of the point and the area vector. They differ in H and in where the boundary comes from; areas (`area_*.cpp`, `free.cpp`) and other integrands (`integral.cpp`) differ only in F.
 
-<script type="text/x-mermaid">
-flowchart TD
-  L["the face's loops"] --> P["each loop piece in (u, v), unwrapped by whole periods, gaps along pole rows run straight"]
-  P --> CUT["cut at the p-curve's breaks, a projection's pieces, the edge curve's breaks, the surface's outer knot rows"]
-  CUT --> GK["adaptive Gauss-Kronrod over each cut (integrateSplit)"]
-  GK --> H{"H at each node"}
-  H -->|"closed forms"| HC["closed form in (u, v)"]
-  H -->|"extrusion, revolution"| HS["closed in the profile"]
-  H -->|"free-form"| HF["inner rule: composite 16-point Gauss-Legendre from v0, per span between breaks, panels doubled to 64, then adaptive"]
-  HC --> SUM["sum over pieces and loops, errors summed"]
-  HS --> SUM
-  HF --> SUM
-  SUM --> MOD["reduced modulo the whole surface where the result is known so"]
-</script>
-
 ![The engines](diagrams/the-engines.svg)
 
 - **Closed forms** (`closed.h`, `area_closed.cpp`: planes, cylinders, cones, spheres, tori). Each edge's 3D curve between its vertices' parameters (the face API's `cg_edge_params`), each point mapped to (u, v) by the surface's closed-form inverse, du/dt by the chain rule, so u is never unwrapped and a loop winding the axis needs nothing. Each point is taken to its nearest point on the surface: on a cone, the nearer of the two generators in its half-plane, not the point at its height, which moves an off-surface point by up to tan of the semi-angle times its distance, which no bound counts (one corpus face was 3 % under OCCT's and SMLib's measure until this). H is zero at a cone's apex and at the sphere's pole each edge comes nearer (near a pole u' is rounding over the squared distance from the axis, which only H zero there keeps integrable); the jump at the other pole is ambiguous by 2 pi, so a sphere's result is reduced modulo the whole sphere by the area's. A torus's v is unwrapped along each loop on its own, so a loop winding u can sit a turn of v off the others, and the result is reduced modulo the whole torus likewise, never flagged `orientation` for it (a face was flagged on the wrong half, and healing then turned it, making its shell cross itself). A plane's frame is moved to the face's first edge point, so a small face far from its plane's origin doesn't cancel in H.

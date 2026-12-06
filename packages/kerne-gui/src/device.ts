@@ -1,9 +1,9 @@
-// What kind of device the viewer runs on, phone, tablet or desktop (docs/dev-notes.md): it picks the meshing
-// profile by default (coarse on phones and tablets, the library's default elsewhere) and caps the import's workers
-// (tessellation.ts). Detected from the screen's size (not the window's: a narrow desktop window is no phone), the
-// primary pointer and the touch points: a fine pointer with no touch first (a desktop, even zoomed so far that its
-// screen is phone-sized in CSS pixels), phones before iPadOS's desktop-like user agent (so an iPhone asking for desktop
-// sites stays a phone). The user can override it (B-Rep Meshing's Device), remembered in this browser.
+// What kind of device the viewer runs on, phone, tablet or desktop (docs/dev-notes.md): it picks the meshing profile by
+// default (coarse on phones and tablets, the library's default elsewhere), the edge lines (thin on phones and tablets),
+// and caps the import's workers (tessellation.ts). Detected from the screen's size (not the window's: a narrow desktop
+// window is no phone), the primary pointer and the touch points: a fine pointer with no touch first (a desktop, even
+// zoomed so far that its screen is phone-sized in CSS pixels), phones before iPadOS's desktop-like user agent (so an
+// iPhone asking for desktop sites stays a phone). Settings' Device overrides it (ui.ts).
 
 import { DEFAULT_MESH_PROFILE, type MeshProfile } from '@ncotb/cad-scene';
 
@@ -46,25 +46,5 @@ export function deviceSignals(): DeviceSignals {
 export const DEVICE_PROFILES: Readonly<Record<DeviceClass, MeshProfile>> = { phone: 'coarse', tablet: 'coarse',
   desktop: DEFAULT_MESH_PROFILE };
 
-const KEY = 'kerne-gui.device';
-const CLASSES: readonly DeviceClass[] = ['phone', 'tablet', 'desktop'];
-
-/** The class the user chose, if any (storage can be unavailable: then none). */
-export function deviceOverride(): DeviceClass | undefined {
-  try {
-    const v = localStorage.getItem(KEY);
-    return CLASSES.includes(v as DeviceClass) ? v as DeviceClass : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Remembers the user's choice (undefined: detect again). */
-export function setDeviceOverride(d: DeviceClass | undefined): void {
-  try {
-    if (d) localStorage.setItem(KEY, d);
-    else localStorage.removeItem(KEY);
-  } catch {
-    // Not remembered; it still applies now.
-  }
-}
+/** The classes, in Settings' Device's order. */
+export const DEVICE_CLASSES: readonly DeviceClass[] = ['phone', 'tablet', 'desktop'];

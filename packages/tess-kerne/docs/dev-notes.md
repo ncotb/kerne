@@ -50,21 +50,6 @@ The rules tess-kerne is built by, each as built (its option or constant, its def
 
 The mesher (`mesh2d.h`) knows nothing of surfaces: it gets a domain in a plane (loops of fixed segments, interior constraint segments, frozen and fixed marks) and a `SizeField` that gives the metric at a point and says whether a triangle is acceptable.
 
-<script type="text/x-mermaid">
-flowchart TD
-  d["the domain: loops, creases, ring segments, seeds"] --> t["Delaunay triangulation of the points (cdt.h),<br/>segments recovered, outside labelled away"]
-  t --> q["queue the bad triangles: an edge past sqrt 2 in the metric,<br/>an angle under minAngle, or accept() refuses"]
-  q --> c["candidate: circumcentre in the triangle's metric,<br/>pulled in to the off-centre"]
-  c --> enc{"encroaches a fixed segment, leaves the domain,<br/>crowds one, or welds in float32?"}
-  enc -->|"no"| ins["insert: Bowyer-Watson cavity,<br/>Delaunay in the new point's metric"]
-  ins --> q
-  enc -->|"yes"| back["moved back toward the centroid;<br/>else a centroid break, the worst point, or a bisection"]
-  back -->|"a point found"| ins
-  back -->|"none"| sw["the triangle stays; its segment wanted split<br/>where the split rule says so (splitWanted)"]
-  sw --> q
-  q -->|"empty, or the point cap"| done["the mesh, the refused triangles, the splits wanted"]
-</script>
-
 ![The 2D mesher](diagrams/the-2d-mesher.svg)
 
 - **Refinement:** Ruppert's and Chew's Delaunay refinement with Shewchuk's and Borouchaki and George's metric form: a bad triangle gets its circumcentre in its own metric (the corners' averaged), pulled in to Ungor's off-centre at height (l/2) / tan(minAngle/2) where that's nearer (tan(minAngle) puts points nearer the edge than circumcentres do, and more of them).

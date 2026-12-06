@@ -51,7 +51,8 @@ import type { ExportRequest } from './export-formats.ts';
 import type { ImportProgress } from '@ncotb/step-import';
 import { capCeilingOf, clearCache, defaultSettings, deflectionsOf, wantedOf, workerCount, type TessellationSettings }
   from './tessellation.ts';
-import { classifyDevice, DEVICE_PROFILES, deviceOverride, deviceSignals, type DeviceClass } from './device.ts';
+import { touchUi } from './input-modes.ts';
+import { classifyDevice, DEVICE_PROFILES, deviceSignals, type DeviceClass } from './device.ts';
 import { axisView, Gnomon, sameTurn, type GnomonTarget } from './gnomon.ts';
 import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 
@@ -369,8 +370,8 @@ export class Viewer {
   /** The rendering settings; apply changes with setRender. */
   /** The device's class as detected (device.ts). */
   readonly detectedDevice: DeviceClass = classifyDevice(deviceSignals());
-  /** The class used: detected, or the user's choice; it caps the workers (from the next load). */
-  device: DeviceClass = deviceOverride() ?? this.detectedDevice;
+  /** The class used: detected, or Settings' Device (ui.ts); it caps the workers (from the next load). */
+  device: DeviceClass = this.detectedDevice;
   /** The meshing settings: the device's profile at first. */
   settings: TessellationSettings = defaultSettings(DEVICE_PROFILES[this.device]);
   /**
@@ -539,7 +540,8 @@ export class Viewer {
       const pressed = press?.id === e.pointerId && press.fired;
       if (press?.id === e.pointerId) stopPress();
       if (!d || !single || pressed) return;
-      const finger = e.pointerType === 'touch', moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+      // (A finger's adaptations as Touch behaviours says: input-modes.ts.)
+      const finger = touchUi(e.pointerType), moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
       if (moved > 5) {
         // (A finger's tap that slipped, marked; a drag of the view, not.)
         if (finger && moved <= SLIPPED_TAP_PX) this.tapMark(e.clientX, e.clientY, 'moved');
@@ -550,7 +552,7 @@ export class Viewer {
       // A tap that registered, marked where it was (tap-mark.ts: a finger hides what it touches).
       if (finger) this.tapMark(e.clientX, e.clientY);
       // On the gnomon: its view (or nothing, if the view is that already), not a pick.
-      const target = this.gnomonTarget(e.clientX, e.clientY, e.pointerType === 'touch');
+      const target = this.gnomonTarget(e.clientX, e.clientY, finger);
       if (target) {
         const view = this.gnomonView(target);
         if (view) {

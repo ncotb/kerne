@@ -1,0 +1,12 @@
+flowchart TD
+  L["the face's loops"] --> P["each loop piece in (u, v), unwrapped by whole periods, gaps along pole rows run straight"]
+  P --> CUT["cut at the p-curve's breaks, a projection's pieces, the edge curve's breaks, the surface's outer knot rows"]
+  CUT --> GK["adaptive Gauss-Kronrod over each cut (integrateSplit)"]
+  GK --> H{"H at each node"}
+  H -->|"closed forms"| HC["closed form in (u, v)"]
+  H -->|"extrusion, revolution"| HS["closed in the profile"]
+  H -->|"free-form"| HF["inner rule: composite 16-point Gauss-Legendre from v0, per span between breaks, panels doubled to 64, then adaptive"]
+  HC --> SUM["sum over pieces and loops, errors summed"]
+  HS --> SUM
+  HF --> SUM
+  SUM --> MOD["reduced modulo the whole surface where the result is known so"]

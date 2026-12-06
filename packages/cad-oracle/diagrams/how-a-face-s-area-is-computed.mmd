@@ -1,0 +1,15 @@
+flowchart TD
+  F["face(f)"] --> K{"surface kind"}
+  K -->|"plane, cylinder, cone, sphere, torus"| C["closed engine (closed.h, area_closed.cpp): Green's theorem, H closed form, edges' 3D curves mapped by the closed-form inverse"]
+  K -->|"extrusion, revolution"| S["swept engine (swept.h, area_swept.cpp): H closed in the profile, over the face API's loops"]
+  K -->|"B-spline, offset, rectangular trim"| R{"refuseRelative and boundary past it?"}
+  R -->|yes| X["area NaN, not integrated"]
+  R -->|no| FF["free-form engine (free.h, free.cpp): H numeric, the inner integral (inner.h) along the direction that isn't periodic, bands where the surface isn't sound (cells)"]
+  K -->|"other"| U["unsupported"]
+  C --> Q["each loop piece: adaptive Gauss-Kronrod per span (quad.h), errors summed"]
+  S --> Q
+  FF --> Q
+  Q --> M["sign: orientation flag, modulo the whole surface where known so (sphere, torus, two poles, winds)"]
+  M --> FL["floor: error at least 1e-7 of the value (kFaceRelFloor)"]
+  FL --> B["boundary: p-curve deviations and vertex gaps x edge lengths, added to the error"]
+  B --> T["trusted(m, relative)"]

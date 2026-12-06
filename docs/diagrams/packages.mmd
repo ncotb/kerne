@@ -1,0 +1,12 @@
+flowchart TD
+  apps["Applications: kerne-cli (step2json, stepconv),<br/>kerne-gui (the viewer), vite (@ncotb/vite)"]
+  kin["cad-kinematics"]
+  formats["Formats: step-import, step-export,<br/>gltf-import, gltf-export, threejs-import,<br/>threejs-export, 3mf-import, 3mf-export"]
+  step["STEP reading: step-parser,<br/>step-schemas, lexical-json"]
+  tess["Tessellation: tess-workers, tess-cache,<br/>tess-kerne, kerne-smlib, kerne-occt"]
+  geom["Geometry: cad-heal, cad-oracle, cad-geom"]
+  model["The data model: cad-scene, cad-brep"]
+  apps --> kin & formats & tess & geom
+  formats --> step & geom & model
+  tess --> geom & model
+  geom --> model
