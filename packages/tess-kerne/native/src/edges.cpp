@@ -20,6 +20,7 @@
 #include <string>
 
 #include "cad_geom/curve.h"
+#include "cad_geom/geom2d.h"
 #include "cad_geom/sense.h"
 #include "cad_geom/predicates.h"
 #include "cad_geom/project.h"
@@ -392,6 +393,7 @@ struct EdgeMesh::Impl {
   }
   TraceCounts traces;
   std::vector<TraceFallback> traceFallbacks;
+  std::vector<Tangle> tangles;
 
   struct Edge {
     std::unique_ptr<Curve> curve;   // its 3D curve, or the p-curve it's sampled through
@@ -2009,6 +2011,94 @@ struct EdgeMesh::Impl {
     ts.insert(ts.begin() + static_cast<long>(i) + 1, t);
     E.s.points.insert(E.s.points.begin() + static_cast<long>(i) + 1, E.geom->at(t));
     return t;
+  }
+
+  /**
+   * Each model edge whose curve crosses itself beyond its tolerance stepped over (EdgeOptions::stepOverTangles): where
+   * a use's p-curve (at the edge's parameters) crosses itself in its face's (u, v) (cad-geom's selfIntersectCurve, at
+   * the edge's and face's 3D tolerance over the surface's greatest stretch at the use's start), the curve does in 3D,
+   * and on a one-to-one surface the face's boundary does, which no polygon of samples on the curve can mesh. A crossing
+   * that no use's (u, v) shows (a surface folded there) harms no face, so isn't looked for. Nor through a p-curve that
+   * can't be bounded (Curve::bound; a projected one), whose pieces the sweep would pair each with every other (a
+   * projection's turns cut it into a million pieces on lightarm #3818's edge 208): an edge whose uses are all projected
+   * keeps its tangle. Lines and conics can't cross themselves (a closed one's ends aren't a crossing), so aren't tried.
+   * Crossings whose ranges overlap are one tangle, from the lowest parameter to the highest, one only where in 3D the
+   * curve strays from the chord across it by more than 2 tol (else it never left the crossing but in (u, v)); it keeps
+   * a sample at each end (one where they're within the refinement floor of each other in 3D: a single crossing), drops
+   * those between, and becomes one of the edge's rings, which split leaves empty. Then the edge's uses placed again.
+   */
+  void stepOverTangles() {
+    const double floor = refinementFloor(tol, o.deflection);
+    for (int e = 0; e < nModel; e++) {
+      Edge& E = edges[e];
+      if (!E.geom || E.s.t.size() < 2 || E.coedges.empty()) continue;
+      if (!E.pcurveOnly && m.edgeCurve(e) >= 0) {
+        const int k = m.curveKind(m.edgeCurve(e));
+        if (k == CBR_CURVE_LINE || k == CBR_CURVE_CIRCLE || k == CBR_CURVE_ELLIPSE || k == CBR_CURVE_HYPERBOLA ||
+          k == CBR_CURVE_PARABOLA)
+          continue;
+      }
+      const Range r{std::min(E.s.t.front(), E.s.t.back()), std::max(E.s.t.front(), E.s.t.back())};
+      std::vector<std::pair<Range, int>> found;
+      double tol3 = edgeTolerance(e);
+      for (int c : E.coedges) {
+        const Coedge& C = coedges[c];
+        if (!C.pcurve || C.pcurveOff || C.face < 0 || !faces[C.face].s || C.pcurve->dim() != 2) continue;
+        Box3 box;
+        if (C.pcurve->bound(r, box) != Status::ok) continue;
+        CurvePoint q;
+        if (pcurveAt(c, r.lo, q) != Status::ok) continue;
+        SurfacePoint sp;
+        if (faces[C.face].s->eval(q.p.x, q.p.y, 1, sp) != Status::ok) continue;
+        const double E2 = dot(sp.du, sp.du), F2 = dot(sp.du, sp.dv), G2 = dot(sp.dv, sp.dv);
+        const double stretch = std::sqrt(0.5 * (E2 + G2) + std::sqrt(0.25 * (E2 - G2) * (E2 - G2) + F2 * F2));
+        const double within = std::max(tols.face(C.face), edgeTolerance(e));
+        tol3 = std::max(tol3, within);
+        const double uvTol = stretch > 0 && std::isfinite(stretch) ? within / stretch : within;
+        const Intersections2 x = selfIntersectCurve(*C.pcurve, r, uvTol, E.closed);
+        for (const cadgeom::Crossing& k : x.crossings)
+          found.push_back({{std::min(k.ta, k.tb), std::max(k.ta, k.tb)}, C.face});
+      }
+      if (found.empty()) continue;
+      std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first.lo < b.first.lo; });
+      std::vector<Tangle> here;
+      for (const auto& [g, f] : found) {
+        if (!here.empty() && g.lo <= here.back().hi) here.back().hi = std::max(here.back().hi, g.hi);
+        else here.push_back({e, g.lo, g.hi, 0, {}});
+        std::vector<int32_t>& fs = here.back().faces;
+        if (std::find(fs.begin(), fs.end(), f) == fs.end()) fs.push_back(f);
+      }
+      for (Tangle& g : here) {
+        const Vec3 A = E.geom->at(g.lo), B = E.geom->at(g.hi), AB = B - A;
+        const double l2 = dot(AB, AB);
+        // (The reach by 512 steps: an estimate, as the crossings' own arcs are judged.)
+        for (int k = 0; k <= 512; k++) {
+          const Vec3 p = E.geom->at(g.lo + (g.hi - g.lo) * k / 512);
+          const double u = l2 > 0 ? std::clamp(dot(p - A, AB) / l2, 0.0, 1.0) : 0;
+          g.reach = std::max(g.reach, norm(p - (A + u * AB)));
+        }
+        // (Within 2 tol in 3D the arc never left the crossing but in (u, v): a surface's stretch there far from the
+        // greatest the tolerance was taken at, as beside a pole.)
+        if (!(g.reach > 2 * tol3)) continue;
+        const double a = insertSample(e, g.lo, floor);
+        const double b = norm(B - E.geom->at(a)) <= floor ? a : insertSample(e, g.hi, floor);
+        const Range drop{std::min(a, g.lo), std::max(b, g.hi)};
+        size_t kept = 0;
+        for (size_t i = 0; i < E.s.t.size(); i++) {
+          const bool end = i == 0 || i + 1 == E.s.t.size();
+          if (!end && E.s.t[i] != a && E.s.t[i] != b && E.s.t[i] > drop.lo && E.s.t[i] <= drop.hi) continue;
+          E.s.t[kept] = E.s.t[i];
+          E.s.points[kept++] = E.s.points[i];
+        }
+        E.s.t.resize(kept);
+        E.s.points.resize(kept);
+        E.s.rings.push_back(drop);
+        tangles.push_back(g);
+      }
+      if (tangles.empty() || tangles.back().edge != e) continue;
+      std::sort(E.s.rings.begin(), E.s.rings.end(), [](const Range& x, const Range& y) { return x.lo < y.lo; });
+      for (int c : E.coedges) computeCoedge(c);
+    }
   }
 
   // ---- faces ----
@@ -3661,6 +3751,7 @@ EdgeMesh::EdgeMesh(const Model& model, const EdgeOptions& options, const std::ve
     if (options.progress) options.progress(I.nModel + c, I.nModel + m.coedges(), I.coedges[c].face);
     I.computeCoedge(c);
   }
+  if (options.stepOverTangles) I.stepOverTangles();
   for (int e = 0; e < I.nModel; e++) I.dropReversals(e);
   for (int f = 0; f < m.faces(); f++) I.dropCusps(f);
   I.samplePoleCrossings();
@@ -3729,6 +3820,7 @@ GivenPcurveCounts EdgeMesh::givenPcurves() const {
   return g;
 }
 const std::vector<TraceFallback>& EdgeMesh::traceFallbacks() const { return impl_->traceFallbacks; }
+const std::vector<Tangle>& EdgeMesh::tangles() const { return impl_->tangles; }
 FaceBoundary EdgeMesh::face(int f) const { return impl_->face(f); }
 
 bool EdgeMesh::projection(int c, const Pcurve*& out, bool& twin, double& madeWithin) const {

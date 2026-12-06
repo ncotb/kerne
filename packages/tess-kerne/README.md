@@ -129,6 +129,7 @@ Every option is set once for the tessellator and passed to the module before eac
 | `areaBalance` | 0.02 | the most a face's mesh area may gain or lose from its boundary's chords, a fraction of its area; 0 no limit |
 | `thinTiltLimit` | 0.02 | how far over its patch a face's mesh may be (less 1) before it is meshed again with its thin triangles held to the angle; 0 never |
 | `collapseNeedles` | true | collapse needles thinner than the refinement floor whose facet faces against all three corners' normals |
+| `stepOverTangles` | true | step over each edge whose curve crosses itself beyond its tolerance (its samples between the crossings dropped, every face using it the same), with a warning naming the edge, its faces, the parameters and how far the mesh strays there |
 | `fanUnderTolerance` | true | fan a face smaller than the part's tolerance from its boundary's own samples, said in a warning; false meshes it as any face |
 | `meshCurls` | true | mesh a face whose loop curls round inside itself (crossing itself in 3D past the tolerance) as its two loops, the curl covered twice, said in a warning; false fails it |
 | `develop` | true | each face's first triangulation in its developed plane; false meshes in (u, v) |

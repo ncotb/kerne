@@ -116,6 +116,8 @@ double areaBalance = PartOptions{}.areaBalance;
 double thinTiltLimit = PartOptions{}.thinTiltLimit;
 // PartOptions::collapseNeedles for the next calls.
 bool collapseNeedles = PartOptions{}.collapseNeedles;
+// PartOptions::stepOverTangles for the next calls.
+bool stepOverTangles = PartOptions{}.stepOverTangles;
 // PartOptions::fanUnderTolerance for the next calls.
 bool fanUnderTolerance = PartOptions{}.fanUnderTolerance;
 // PartOptions::meshCurls for the next calls.
@@ -207,6 +209,7 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.areaBalance = areaBalance;
   opts.thinTiltLimit = thinTiltLimit;
   opts.collapseNeedles = collapseNeedles;
+  opts.stepOverTangles = stepOverTangles;
   opts.fanUnderTolerance = fanUnderTolerance;
   opts.meshCurls = meshCurls;
   opts.failFoldedFans = failFoldedFans;
@@ -226,7 +229,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 25; }
+int tc_api_version() { return 26; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -347,6 +350,8 @@ void tc_set_area_balance(double limit) { areaBalance = limit >= 0 ? limit : Part
 void tc_set_thin_tilt_limit(double limit) { thinTiltLimit = limit >= 0 ? limit : PartOptions{}.thinTiltLimit; }
 /** Whether the next calls collapse their faces' needles (PartOptions::collapseNeedles); default 1. */
 void tc_set_collapse_needles(int on) { collapseNeedles = on != 0; }
+/** Whether the next calls step over edges whose curves cross themselves (PartOptions::stepOverTangles); default 1. */
+void tc_set_step_over_tangles(int on) { stepOverTangles = on != 0; }
 /** Whether the next calls fan faces smaller than the part's tolerance (PartOptions::fanUnderTolerance); default 1. */
 void tc_set_fan_under_tolerance(int on) { fanUnderTolerance = on != 0; }
 /**
@@ -679,6 +684,16 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     fallbacks += (fallbacks.size() > 1 ? "," : "") + std::string(row) + x.why + "\"]";
   }
   fallbacks += "]";
+  // Each tangle stepped over: [edge id, lo, hi, reach, face ids...].
+  std::string tangles = "[";
+  for (const Tangle& g : pm.edges().tangles()) {
+    char row[96];
+    std::snprintf(row, sizeof row, "[%u,%.17g,%.17g,%.17g", m.u32(CBR_EDGE_ID)[g.edge], g.lo, g.hi, g.reach);
+    tangles += (tangles.size() > 1 ? "," : "") + std::string(row);
+    for (int32_t f : g.faces) tangles += "," + std::to_string(m.u32(CBR_FACE_ID)[f]);
+    tangles += "]";
+  }
+  tangles += "]";
   result.diag = "{\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
     ids(failedStatus) + ",\"failedCause\":" + causes + ",\"refused\":" + ids(refused) +
     ",\"unsplit\":" + ids(unsplit) + ",\"unsettled\":" + ids(unsettled) + ",\"fanned\":" + ids(fanned) +
@@ -690,6 +705,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     ",\"overBudget\":" + ids(overBudget) + ",\"overBudgetExpected\":" + overBudgetExpected + "]" +
     ",\"memoryCapped\":" + ids(memoryCapped) + ",\"memoryCappedFrom\":" + memoryCappedFrom + "]" +
     ",\"memoryCappedTo\":" + memoryCappedTo + "]" + ",\"memoryBudget\":" + num(opts.memoryBudget) +
+    ",\"tangles\":" + tangles +
     ",\"kept\":" + kept +
     "]" +
     ",\"refusedBy\":" + ids(refusedBy) + ",\"inserted\":" + ids(inserted) + ",\"thin\":" + ids(thin) +
@@ -830,7 +846,8 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * triangles their capped metric expected: FaceMesh::overBudget), "memoryCapped", "memoryCappedFrom" and
  * "memoryCappedTo" (the faces stopped at a point cap PartOptions::memoryBudget lowered, from what to what:
  * FaceMesh::capBeforeMemory and capped; a face whose lowered cap its mesh didn't reach meshes as without it),
- * "memoryBudget" (the budget in bytes, 0 none), "kept" (the faces kept with a defect,
+ * "memoryBudget" (the budget in bytes, 0 none), "tangles" (each tangle stepped over, [edge id, lo, hi, reach, face
+ * ids...]: EdgeMesh::tangles), "kept" (the faces kept with a defect,
  * PartOptions::keepDefects: [face id, triangles
  * turned, measured deviation over max(d, tol) where past the limit else 0, 1 if at its point cap, 1 if past the
  * keep limits, 1 if an edge or 2 if a vertex lies off its surface past max(d, tol) else 0, that edge's or vertex's
