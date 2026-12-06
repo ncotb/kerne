@@ -59,7 +59,7 @@ export type RecordedEvent = { t: number } & (
     pointerType: string; button: number; buttons: number; mods: string }
   | { type: 'wheel'; x: number; y: number; deltaY: number; deltaMode: number }
   | { type: 'pick'; x: number; y: number; add: boolean; path: string | null; point?: number[] }
-  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list'; paths: string[] }
+  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double'; paths: string[] }
   /** A node's appearance override set exactly (the tree's Override Appearance...). */
   | { type: 'appearance'; path: string; override: AppearanceOverride }
   | { type: 'control'; path: string; value?: unknown; shift?: true }
@@ -179,7 +179,7 @@ export class Recorder {
     window.addEventListener('pointercancel', pointer('cancel'), { capture: true });
     canvas.addEventListener('wheel', (e) => this.push({ type: 'wheel', ...at(e), deltaY: e.deltaY,
       deltaMode: e.deltaMode }), { capture: true, passive: true });
-    viewer.controls.addEventListener('end', () => this.push({ type: 'camera', camera: viewer.cameraState() }));
+    viewer.controls.addEventListener('end', () => this.push({ type: 'camera', camera: viewer.cameraGoal() }));
     new ResizeObserver(() => this.push({ type: 'resize', width: canvas.clientWidth, height: canvas.clientHeight,
       ...side() }))
       .observe(canvas);
@@ -466,9 +466,10 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       const r = await ui.detectEdges(e.detection, e.selectionOnly);
       if (e.result !== undefined && r.text !== e.result) divergences.push(`${at}: ${r.text}, recorded ${e.result}`);
       applied++;
-    } else if (e.type === 'select' && (e.source === 'tree' || e.source === 'id' || e.source === 'list')) {
+    } else if (e.type === 'select' && (e.source === 'tree' || e.source === 'id' || e.source === 'list' ||
+      e.source === 'double')) {
       // Selections by pick and through the interface come back with their pick and api events; Pick...'s list's
-      // (ui.ts) as the selections they made.
+      // (ui.ts), and a double click's undoing its first click's pick, as the selections they made.
       ui.select(resolve(e.paths) as number[], e.source === 'id' ? 'id' : 'api');
       applied++;
     } else if (e.type === 'camera') {

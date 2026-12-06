@@ -129,6 +129,17 @@ export function meshedWithOf(s: TessellationSettings): MeshedWith {
 /** How long zoom all, zoom selected and the views take to get there, in milliseconds. */
 export const FLIGHT_MS = 1000;
 
+/**
+ * A double click or tap: a second click or tap within this many milliseconds of the first, and within DOUBLE_TAP_PX
+ * of it (a finger's, DOUBLE_TAP_TOUCH_PX: fingers land less exactly).
+ */
+export const DOUBLE_TAP_MS = 400;
+export const DOUBLE_TAP_PX = 8;
+export const DOUBLE_TAP_TOUCH_PX = 30;
+
+/** How much a double click or tap on the model zooms in (the view's height divided by it). */
+export const DOUBLE_TAP_ZOOM = 2;
+
 /** Wheel events further apart than this begin a new zoom gesture (a new orbit centre at the cursor). */
 export const ZOOM_GESTURE_MS = 300;
 
@@ -373,7 +384,6 @@ export class Viewer {
   onMeshes?: () => void;
   /** `loadPhase` changed (the status line's spinner). Not onMeshes: nothing meshed has changed. */
   onPhase?: () => void;
-  /** A click or tap that didn't move the view: what's under it (or nothing), and the keys held. */
   /** A click or tap on the view (where, in client coordinates), and what's under it. */
   onPick?: (hit: Pick | undefined, keys: { add: boolean; clientX: number; clientY: number }) => void;
   /**
@@ -381,6 +391,11 @@ export class Viewer {
    * under it (or nothing), and where (client coordinates).
    */
   onContextPick?: (hit: Pick | undefined, at: { clientX: number; clientY: number }) => void;
+  /**
+   * A double click or tap on the view (not the gnomon), and what's under it: its second click is this, not another
+   * onPick (the first was one). Unset, the second click is a pick too.
+   */
+  onDoubleTap?: (hit: Pick | undefined, at: { clientX: number; clientY: number }) => void;
   /** Whether a world point is cut away (by the section planes): not pickable. */
   clipped?: (p: THREE.Vector3) => boolean;
 
@@ -470,6 +485,8 @@ export class Viewer {
     const canvas = this.renderer.domElement;
     const down = new Map<number, { x: number; y: number; t: number }>();
     let many = false;
+    // The last click or tap on the view that was a pick, for a double's second (taken once: a third starts anew).
+    let lastTap: { x: number; y: number; t: number } | undefined;
     let press: { timer: ReturnType<typeof setTimeout>; id: number; fired: boolean } | undefined;
     const stopPress = () => {
       if (press) clearTimeout(press.timer);
@@ -522,6 +539,13 @@ export class Viewer {
         }
         return;
       }
+      const touch = e.pointerType === 'touch', now = performance.now();
+      if (this.onDoubleTap && lastTap && now - lastTap.t <= DOUBLE_TAP_MS &&
+        Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <= (touch ? DOUBLE_TAP_TOUCH_PX : DOUBLE_TAP_PX)) {
+        lastTap = undefined;
+        return this.onDoubleTap(this.pickAt(e.clientX, e.clientY), { clientX: e.clientX, clientY: e.clientY });
+      }
+      lastTap = { x: e.clientX, y: e.clientY, t: now };
       this.onPick?.(this.pickAt(e.clientX, e.clientY), { add: e.ctrlKey || e.metaKey || e.shiftKey,
         clientX: e.clientX, clientY: e.clientY });
     });
@@ -1964,6 +1988,25 @@ export class Viewer {
   zoomTo(sphere: THREE.Sphere): void {
     if (sphere.isEmpty()) return this.zoomAll();
     this.fly(fitCamera(this.cameraState(), sphere, this.fitAspect()));
+  }
+
+  /**
+   * Flies to a world point, drawn at the free width's centre (no pan) and made the orbit centre, the view's height
+   * divided by `factor`, from the current direction (a double click or tap on the model). Told to the controls' `end`
+   * listeners (the recorder's camera event, which takes the flight's destination: cameraGoal).
+   */
+  zoomInAt(point: THREE.Vector3, factor = DOUBLE_TAP_ZOOM): void {
+    const s = this.cameraState();
+    const back = new THREE.Vector3().fromArray(s.position).sub(new THREE.Vector3().fromArray(s.target));
+    this.moved = true;
+    this.fly({ position: point.clone().add(back).toArray(), target: point.toArray(), up: s.up,
+      height: s.height / factor });
+    this.controls.dispatchEvent({ type: 'end' });
+  }
+
+  /** Where the camera is going: a flight's destination, else where it is (cameraState). */
+  cameraGoal(): CameraState {
+    return this.flight ? { ...this.flight.to } : this.cameraState();
   }
 
   /** Fits the model's sphere in the viewport, from the current direction. */

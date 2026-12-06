@@ -179,7 +179,7 @@ export interface Ui {
 export type UiEvent =
   | { type: 'load'; url?: string; files?: File[] }
   | { type: 'loaded'; report: Record<string, unknown> }
-  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list'; ids: readonly number[] }
+  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double'; ids: readonly number[] }
   | { type: 'pick'; clientX: number; clientY: number; add: boolean; id?: number; point?: number[] }
   | { type: 'status'; text: string; error: boolean }
   | { type: 'appearance'; id: number; override: AppearanceOverride }
@@ -1098,7 +1098,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     detailsElement.textContent = text;
   };
   /** Sets the selection; from the 3D view (or code), the tree follows. */
-  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' = 'api', reveal = true) => {
+  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' = 'api',
+    reveal = true) => {
     selected = [...new Set(ids)];
     // A selection made while meshing again replaces the one being restored.
     if (source !== 'api' && restore) restore.selected = [];
@@ -1327,10 +1328,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         viewer.alertNodes([]);
       } });
   };
+  // A double click or tap: on the model, closer in, centred on that point; off it, Zoom all (its button, so recordings
+  // have it). The selection as it was before its first click, which was a pick (recorded as a selection of its own, so
+  // a replay, which picks again, undoes it too).
+  let beforePick: readonly number[] = [];
+  viewer.onDoubleTap = (hit) => {
+    select(beforePick, 'double', false);
+    if (hit) viewer.zoomInAt(hit.point);
+    else zoomAll.$button.click();
+  };
   viewer.onPick = (hit, keys) => {
     const nodes = viewer.nodes;
     if (!nodes || !panel) return;
     const id = picked(nodes, panel, hit);
+    beforePick = selected;
     // The tree's focus (outlined) on what was clicked; on nothing, where it was, its node's highlight gone.
     if (id !== undefined) panel.setFocus(id);
     else cursorOff();

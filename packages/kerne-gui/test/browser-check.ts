@@ -1553,6 +1553,8 @@ await check('reveal', async () => {
         isPrimary: true, pointerType: 'mouse', clientX: spot.x, clientY: spot.y, ...o }));
       out.faceClicks = [];
       for (let k = 0; k < 4; k++) {
+        // (Further apart than a double click's.)
+        if (k) await new Promise((res) => setTimeout(res, 500));
         send('pointerdown', { button: 0, buttons: 1 });
         send('pointerup', { button: 0, buttons: 0 });
         await cadViewer.idle();
@@ -2648,6 +2650,159 @@ await check('dialog drag', async () => {
   expect(t.far[2]! >= 40 - 1e-6 && t.far[1]! >= -1e-6 && t.far[0]! <= t.win[0]! && t.far[3]! <= t.win[1]!,
     `the title kept in the window: ${j}`);
   expect(by(t.aboutBefore, t.aboutMoved, 40, 20), `About dragged: ${j}`);
+  return undefined;
+});
+// A double click (real mouse input) or a double tap (real touch, on a phone): on the model, the point under it made
+// the orbit centre, drawn at the free width's centre (no pan), the view's height halved, the direction kept; off the
+// model, Zoom all (from the same direction, where it went before); either way the selection as it was before (the
+// first click's pick undone, the second none), empty or holding the part clicked. Not a double: clicks too far apart in
+// time (a pick each: the part into the selection, then out), or in place (8 pixels for a mouse; a finger's 20 pixels
+// apart still is one). Recorded: the first click's pick, its undoing (a selection replay makes), the camera where the
+// flight ends.
+// The page's clock held still over each pair of clicks (performance.now, which the viewer times taps by), moved on
+// between the slow pair: under load the protocol's events arrive half a second apart.
+await check('double tap', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  type S = { position: number[]; target: number[]; up: number[]; height: number; pan?: number[] };
+  type Seen = { cam: S; sel: number; hit?: number[]; right?: number[] };
+  // A point on the model with another 20 pixels right of it also on it, away from the view's centre; one off it, in
+  // the view's upper part (the gnomon is at the lower left).
+  const find = `(async () => {
+    const real = performance.now.bind(performance);
+    performance.now = () => globalThis.heldAt ?? real();
+    await cadViewer.idle();
+    viewer.zoomAll();
+    const b = viewer.renderer.domElement.getBoundingClientRect();
+    let on, off;
+    for (let i = 3; i < 8 && !on; i++) for (let k = 3; k < 8 && !on; k++) {
+      const x = b.left + i / 10 * b.width, y = b.top + k / 10 * b.height;
+      if (Math.hypot(x - b.left - b.width / 2, y - b.top - b.height / 2) > 30 && viewer.pickAt(x, y) &&
+        viewer.pickAt(x + 20, y)) on = [x, y];
+    }
+    for (let i = 1; i < 10 && !off; i++) {
+      const x = b.left + i / 10 * b.width, y = b.top + 0.08 * b.height;
+      if (!viewer.pickAt(x, y)) off = [x, y];
+    }
+    return { on, off };
+  })()`;
+  const run = async (phone: boolean) => (await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0`,
+    find, { ...(phone ? { phone: true } : { scale: 1 }), then: async (sid, found) => {
+      const { on, off } = found as { on: number[]; off: number[] };
+      // (What's under the point, and under the one 20 pixels right of it.)
+      const seen = async () => await evaluate(sid, `(() => { const h = viewer.pickAt(${on[0]}, ${on[1]}),
+        r = viewer.pickAt(${on[0]! + 20}, ${on[1]});
+        return { cam: viewer.cameraState(), sel: ui.selected().length, hit: h?.point.toArray(),
+          right: r?.point.toArray() }; })()`) as Seen;
+      const click = async ([x, y]: number[], count = 1) => {
+        if (phone) {
+          await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] }, sid);
+          await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sid);
+        } else {
+          for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y,
+            button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: count }, sid);
+        }
+      };
+      const settle = (ms = 50) => evaluate(sid, `new Promise((res) => setTimeout(res, ${ms}))`);
+      const hold = (on: boolean) => evaluate(sid, `globalThis.heldAt = ${on ? 'performance.now()' : 'undefined'}`);
+      const double = async (a: number[], b = a) => {
+        await hold(true);
+        await click(a);
+        await click(b, 2);
+        await hold(false);
+        await settle();
+      };
+      const start = await seen();
+      await double(on);
+      const zoomed = await seen();
+      await double(off);
+      const all = await seen();
+      await hold(true);
+      await click(on);
+      const slowFirst = await seen();
+      await evaluate(sid, 'globalThis.heldAt += 500');
+      await click(on);
+      await hold(false);
+      // (Past the time held, so the clock doesn't go back: the next click as long after this one.)
+      await settle(1000);
+      const slow = await seen();
+      await double(on, [on[0]! + 20, on[1]!]);
+      const apart = await seen();
+      await evaluate(sid, 'viewer.zoomAll()');
+      // Recorded: a flight of a second, the camera event its end; the part clicked selected before.
+      await click(on);
+      await settle(1000);
+      const before = await seen();
+      await evaluate(sid, 'viewer.flightMs = 1000, cadViewer.record(true), true');
+      await double(on);
+      const flying = await seen();
+      await settle(1300);
+      const landed = await seen();
+      const events = await evaluate(sid, `(globalThis.rec = cadViewer.record(false)).events.filter((e) =>
+        e.type === 'camera' || e.type === 'pick' || e.type === 'select' && e.source === 'double')`) as
+        { type: string; camera?: S; paths?: string[] }[];
+      // Replayed (the selection emptied first): the pick, its undoing, the camera; the part selected again.
+      const replayed = await evaluate(sid, `(async () => { ui.select([]); viewer.flightMs = 0;
+        const r = await cadViewer.replay(globalThis.rec); await cadViewer.idle();
+        return { divergences: r.divergences, sel: ui.selected().length, cam: viewer.cameraState() }; })()`) as
+        { divergences: string[]; sel: number; cam: S };
+      // A triple click: a double, then a pick (the first and the third picks, recorded), not zoomed again.
+      await evaluate(sid, 'viewer.flightMs = 0, viewer.zoomAll(), cadViewer.record(true), true');
+      const triStart = await seen();
+      await hold(true);
+      await click(on);
+      await click(on, 2);
+      await click(on, 3);
+      await hold(false);
+      await settle();
+      const triple = await seen();
+      const triPicks = await evaluate(sid, `cadViewer.record(false).events.filter((e) => e.type === 'pick')
+        .length`) as number;
+      // Zooming in at a point (the API, without input) is recorded too.
+      const api = await evaluate(sid, `(() => { viewer.zoomAll(); cadViewer.record(true);
+        viewer.zoomInAt(new viewer.camera.position.constructor(90, 75, 38));
+        return { cam: viewer.cameraState(), events: cadViewer.record(false).events.filter((e) => e.type === 'camera') };
+      })()`) as { cam: S; events: { camera: S }[] };
+      return { replayed, triStart, triple, triPicks, api, start, zoomed, all, slowFirst, slow, apart, before, flying, landed,
+        events };
+    } }) as { then: Record<string, unknown> }).then as { replayed: { divergences: string[]; sel: number; cam: S };
+    triStart: Seen; triple: Seen; triPicks: number;
+    api: { cam: S; events: { camera: S }[] }; start: Seen; zoomed: Seen; all: Seen; slowFirst: Seen;
+    slow: Seen;
+    apart: Seen; before: Seen; flying: Seen; landed: Seen; events: { type: string; camera?: S; paths?: string[] }[] };
+  const near = (p: number[], q: number[], tol: number) => p.every((c, k) => Math.abs(c - q[k]!) <= tol);
+  const back = (s: S) => s.position.map((c, k) => c - s.target[k]!);
+  const same = (p: S, q: S) => near(p.position, q.position, 1e-6 * q.height) && near(p.target, q.target,
+    1e-6 * q.height) && near(p.up, q.up, 1e-9) && Math.abs(p.height - q.height) <= 1e-9 * q.height;
+  // In on the point (the second click's: `hit`, or `right`): the orbit centre there, no pan, half the height, the same
+  // direction.
+  const zoomedIn = (from: Seen, to: Seen, at = from.hit) => !!at && near(to.cam.target, at, 1e-6 * from.cam.height) &&
+    !to.cam.pan && Math.abs(to.cam.height - from.cam.height / 2) <= 1e-9 * from.cam.height &&
+    near(back(to.cam), back(from.cam), 1e-6 * from.cam.height) && near(to.cam.up, from.cam.up, 1e-9);
+  for (const phone of [false, true]) {
+    const a = await run(phone);
+    const j = JSON.stringify(a);
+    const what = phone ? 'a double tap' : 'a double click';
+    expect(a.start.sel === 0 && zoomedIn(a.start, a.zoomed) && a.zoomed.sel === 0,
+      `${what} on the model: in on its point, nothing selected: ${j}`);
+    expect(same(a.all.cam, a.start.cam) && a.all.sel === 0, `${what} off the model: zoom all: ${j}`);
+    expect(a.slowFirst.sel === 1 && a.slow.sel === 0 && Math.abs(a.slow.cam.height - a.all.cam.height) <=
+      1e-9 * a.all.cam.height, `two clicks too far apart in time: picks: ${j}`);
+    expect(phone ? zoomedIn(a.slow, a.apart, a.slow.right) : Math.abs(a.apart.cam.height - a.slow.cam.height) <=
+      1e-9 * a.slow.cam.height,
+      `${what} 20 pixels apart: ${phone ? 'one' : 'not one'}: ${j}`);
+    // (The controls tell of each click as a drag that moved nothing: a camera event each.)
+    const cams = a.events.filter((e) => e.type === 'camera');
+    expect(!same(a.flying.cam, a.landed.cam) && zoomedIn(a.before, a.landed) && same(cams.at(-1)!.camera!,
+      a.landed.cam) && a.events.filter((e) => e.type === 'pick').length === 1 && a.before.sel === 1 &&
+      a.landed.sel === 1 && a.events.filter((e) => e.type === 'select').map((e) => e.paths!.length).join() === '1',
+    `recorded: one pick, its undoing, and the camera where the flight ends; the part still selected: ${j}`);
+    expect(!a.replayed.divergences.length && a.replayed.sel === 1 && same(a.replayed.cam, a.landed.cam),
+      `replayed: ${j}`);
+    expect(zoomedIn(a.triStart, a.triple) && a.triPicks === 2, `a triple click: a double, a pick: ${j}`);
+    expect(a.api.events.length === 1 && same(a.api.events[0]!.camera, a.api.cam) &&
+      near(a.api.cam.target, [90, 75, 38], 1e-9), `zoomInAt recorded: ${j}`);
+  }
   return undefined;
 });
 // The page's clock stood in for (performance.now, which flights and frames read), each step drawing a frame at a
