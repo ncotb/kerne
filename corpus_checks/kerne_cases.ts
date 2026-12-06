@@ -117,11 +117,12 @@ const CASES: Case[] = [
   // boundaries' slivers balance (part.h's areaBalance, 2%): each within 2% of the oracle's area. Two arcs sampled
   // apart (LMP1 #1063045's cone, bug24383 #10019), a line against an arc (VW #291264 a single triangle, LMP1
   // #1095800), an arc against near-straight B-splines (LMP1 #1058835's cylinder), a sliver of a part's tolerance
-  // (LMP1 #1065972, 1.70 mm long, 0.12 mm wide at most, its tolerance 0.14 mm).
-  // (#1065972 is a sliver sliverCollapse removes: off, for the mesher's case.)
-  { file: 'demos/race-car.stpZ', part: 172881, faces: [1065972], why: 'a narrow face\'s slivers balanced',
-    area: [0.14384, 0.14970], off: ['sliverCollapse'] },
-  { file: 'demos/race-car.stpZ', part: 172881, faces: [1065972], why: 'a sliver removed by default', removed: true },
+  // (trj6_b1 #6561, 6.22 mm long, 0.096 mm wide at most, its tolerance 0.10 mm).
+  // (#6561 is a sliver sliverCollapse removes: off, for the mesher's case.)
+  { file: 'third_party/gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp', part: 10, faces: [6561],
+    why: 'a narrow face\'s slivers balanced', area: [0.58617, 0.61009], off: ['sliverCollapse'] },
+  { file: 'third_party/gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp', part: 10, faces: [6561],
+    why: 'a sliver removed by default', removed: true },
   { file: 'demos/automotive-engine.stpZ', part: 2396, faces: [291264], why: 'a narrow face\'s slivers balanced',
     area: [2.0010, 2.0826] },
   { file: 'demos/race-car.stpZ', part: 173556, faces: [1095800], why: 'a narrow face\'s slivers balanced',
