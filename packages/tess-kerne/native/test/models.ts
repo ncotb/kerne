@@ -3533,6 +3533,65 @@ export function spindleCorner(past: number, R = 10): BrepBuilder {
   return b;
 }
 
+/**
+ * A quarter of a torus through its axis, u from 0 to pi / 2, between two meridians through the apex (aquarium's
+ * #217884 and #217883), no p-curves: `horn` a horn torus (R = r = 10, the tube touching the axis at its centre, v =
+ * pi), each meridian a whole circle from the centre round to it, v from pi to 3 pi; else a spindle torus's apple (R
+ * 10, r 15, select outer: the tube's outer arcs between the apexes at v = +/-acos(-R / r)), each meridian that arc.
+ * The face's (u, v) runs over the apex row at both ends of v, a period apart where the horn's. Its area: pi^2 R r
+ * (horn, 986.96), or pi r (a R + r sin a) (spindle, a = acos(-2 / 3): 1610.96). `against`: the face's sense
+ * against the surface's, its loop the other way; `down`: the torus's axis -z, its xDir y (aquarium's spindle's);
+ * `shifted`: p-curves given, the left one's that many periods lower in v (hornQuarterShifted: 1).
+ */
+export function torusThroughAxis(horn: boolean, against = false, down = false, shifted?: number): BrepBuilder {
+  const b = new BrepBuilder();
+  const R = 10, r = horn ? 10 : 15, a = horn ? Math.PI : Math.acos(-R / r);
+  const apex = (v: number) => [0, 0, r * Math.sin(v)];
+  const lo = b.addVertex({ point: apex(horn ? Math.PI : -a) });
+  const hi = horn ? lo : b.addVertex({ point: apex(a) });
+  // (The meridian at u: the tube's circle, its parameter v.)
+  const merid = (u: number) => b.addEdge({ curve: b.addCurve({ kind: 'circle', position: {
+    origin: [R * Math.cos(u), R * Math.sin(u), 0], axis: [Math.sin(u), -Math.cos(u), 0],
+    xDir: [Math.cos(u), Math.sin(u), 0] }, radius: r }), start: lo, end: hi, sameSense: true,
+  range: horn ? [Math.PI, 3 * Math.PI] : [-a, a] });
+  const left = merid(0), right = merid(Math.PI / 2);
+  // (`shifted`, the horn's: each meridian given its p-curve, the line u = u0, v = t, the left one's a period lower.)
+  const pc = (u: number, v0: number) => (shifted !== undefined ? { pcurve: b.addCurve(line2([u, v0], [0, 1])) } : {});
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'torus', position: down ? { origin: [0, 0, 0], axis: [0, 0, -1],
+    xDir: [0, 1, 0] } : AXIS, majorRadius: R, minorRadius: r, ...(horn ? {} : { selectOuter: true }) }),
+  sameSense: !against, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: against
+    ? [{ edge: left, orientation: 'forward', ...pc(0, -2 * Math.PI * (shifted ?? 0)) },
+      { edge: right, orientation: 'reversed', ...pc(Math.PI / 2, 0) }]
+    : [{ edge: right, orientation: 'forward', ...pc(Math.PI / 2, 0) },
+      { edge: left, orientation: 'reversed', ...pc(0, -2 * Math.PI * (shifted ?? 0)) }] }] }));
+  return b;
+}
+
+/**
+ * hornQuarter's band short of its apex: the horn torus (R = r = 10) between the meridians at u = 0 and pi / 2 and the
+ * parallels at v = pi + c and 3 pi - c (c = 0.2), its boundary near both copies of the apex row, reaching neither.
+ */
+export function hornBandNearApex(): BrepBuilder {
+  const b = new BrepBuilder();
+  const R = 10, r = 10, c = 0.2, v0 = Math.PI + c, v1 = 3 * Math.PI - c;
+  const at = (u: number, v: number) => [(R + r * Math.cos(v)) * Math.cos(u), (R + r * Math.cos(v)) * Math.sin(u),
+    r * Math.sin(v)];
+  const [p00, p10, p11, p01] = [at(0, v0), at(Math.PI / 2, v0), at(Math.PI / 2, v1), at(0, v1)]
+    .map((point) => b.addVertex({ point }));
+  const merid = (u: number, s: number, e: number) => b.addEdge({ curve: b.addCurve({ kind: 'circle', position: {
+    origin: [R * Math.cos(u), R * Math.sin(u), 0], axis: [Math.sin(u), -Math.cos(u), 0],
+    xDir: [Math.cos(u), Math.sin(u), 0] }, radius: r }), start: s, end: e, sameSense: true, range: [v0, v1] });
+  const parallel = (v: number, s: number, e: number) => b.addEdge({ curve: b.addCurve({ kind: 'circle',
+    position: { ...AXIS, origin: [0, 0, r * Math.sin(v)] }, radius: R + r * Math.cos(v) }), start: s, end: e,
+  sameSense: true, range: [0, Math.PI / 2] });
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'torus', position: AXIS, majorRadius: R, minorRadius: r }),
+    sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [
+      { edge: parallel(v0, p00!, p10!), orientation: 'forward' }, { edge: merid(Math.PI / 2, p10!, p11!),
+        orientation: 'forward' }, { edge: parallel(v1, p01!, p11!), orientation: 'reversed' },
+      { edge: merid(0, p00!, p01!), orientation: 'reversed' }] }] }));
+  return b;
+}
+
 /** The unit sphere's cap within `colatitude` of its north pole, bounded by its circle alone. */
 export function capWithin(colatitude: number): BrepBuilder {
   const b = new BrepBuilder();
@@ -4260,6 +4319,13 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   halfCylinderApart, halfCylinderBare, halfCylinderWest, arcBand, cuspPocket: cuspPocket_,
   cuspPocketMirrored, flowerHole, lobes,
   slitFromCorner, lunePinch, spindleApex: () => spindleCorner(0.005),
+  hornQuarter: () => torusThroughAxis(true), spindleQuarter: () => torusThroughAxis(false),
+  hornQuarterAgainst: () => torusThroughAxis(true, true), spindleQuarterAgainst: () => torusThroughAxis(false, true),
+  hornQuarterDown: () => torusThroughAxis(true, false, true),
+  spindleQuarterDown: () => torusThroughAxis(false, false, true),
+  hornQuarterBoth: () => torusThroughAxis(true, true, true),
+  spindleQuarterBoth: () => torusThroughAxis(false, true, true),
+  hornQuarterShifted: () => torusThroughAxis(true, false, false, 1), hornBandNearApex: () => hornBandNearApex(),
   tinyCap: () => capWithin(0.01), capWithinPole, narrowStrip: () => narrowStrip(),
   narrowStripSmall: () => narrowStrip(0.05, 1e-3), uFold: () => uFold(), uFoldFlat: () => uFold(0),
   uFoldVertex: () => uFold(0, 0.25, 0.13),

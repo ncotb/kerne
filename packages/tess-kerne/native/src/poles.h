@@ -11,13 +11,26 @@
 #include <cad_geom/model.h>
 #include <cad_geom/surface.h>
 
+#include <cmath>
 #include <limits>
 #include <utility>
 #include <vector>
 
 namespace tesskerne {
 
-/** One of a face's surface's poles (a pole or apex row of its singularities()) and its ring. */
+/**
+ * The copy of a pole's row (its fixed coordinate `at`) nearest x, where the fixed coordinate is periodic (period > 0:
+ * a horn or spindle torus's apex row, v fixed, which a face's loop running a period of v meets at both ends); `at`
+ * itself where it isn't. facePoles and makeFans both place a row by it, so a ring's `at` and a run's agree to the bit.
+ */
+inline double rowCopy(double at, double x, double period) {
+  return period > 0 ? at + period * std::round((x - at) / period) : at;
+}
+
+/**
+ * One of a face's surface's poles (a pole or apex row of its singularities()) and its ring: one per copy of the row
+ * the face's boundary reaches where the fixed coordinate is periodic (rowCopy; `at` that copy), else one.
+ */
 struct PoleRing {
   enum class Case {
     outside,  // the face's region doesn't reach the pole's row: no ring

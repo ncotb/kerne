@@ -363,6 +363,39 @@ TEST_CASE("a pole whose row reaches as far as its ring (the ring on the row): no
   CHECK(ringed);
 }
 
+TEST_CASE("a torus's apex row a period apart: a ring for each copy the boundary reaches, once (hornQuarter: pi and 3 "
+  "pi; spindleQuarter: copies of a and 2 pi - a, 2 a apart, one ring per apex), none for a copy it comes near but "
+  "doesn't reach "
+  "(hornBandNearApex: the surface's own row alone)") {
+  const double a = std::acos(-10.0 / 15);
+  struct Want { const char* name; std::vector<std::pair<int, double>> rows; };
+  for (const Want& w : {Want{"hornQuarter", {{0, M_PI}, {0, 3 * M_PI}}},
+         Want{"spindleQuarter", {{-1, 2 * M_PI - a}, {-1, a}}}, Want{"hornBandNearApex", {{0, M_PI}}}}) {
+    Setup s(w.name, 0.1, 15 * M_PI / 180);
+    std::vector<double> got;
+    std::vector<int> sing;
+    for (const PoleRing& r : s.rings[0]) got.push_back(r.at), sing.push_back(r.singularity);
+    bool ok = got.size() == w.rows.size();
+    if (ok && w.rows[0].first >= 0)
+      for (size_t k = 0; ok && k < got.size(); k++)
+        ok = std::fabs(got[k] - w.rows[k].second) < 1e-9 && sing[k] == w.rows[k].first;
+    if (ok && w.rows[0].first < 0) {
+      // (The spindle's two apexes, each its own singularity, each a copy of its row, the two 2 a apart across the
+      // face: whichever period the face's v lies in.)
+      auto copyOf = [](double x, double row) { return std::fabs(std::remainder(x - row, 2 * M_PI)) < 1e-9; };
+      ok = sing[0] != sing[1] && std::fabs(std::fabs(got[1] - got[0]) - 2 * a) < 1e-9;
+      for (size_t k = 0; ok && k < 2; k++) ok = copyOf(got[k], w.rows[0].second) || copyOf(got[k], w.rows[1].second);
+      ok = ok && copyOf(got[0], w.rows[0].second) != copyOf(got[1], w.rows[0].second);
+    }
+    if (!ok) {
+      std::printf("  %s: %zu rings:", w.name, got.size());
+      for (size_t k = 0; k < got.size(); k++) std::printf(" (%d, %.9g)", sing[k], got[k]);
+      std::printf("\n");
+    }
+    CHECK(ok);
+  }
+}
+
 TEST_CASE("one reach per pole across its faces: the least any asks, each face's radius for it") {
   // poleLunes: the unit sphere's lune and a radius 3 sphere's meet at (0, 0, 1); the flatter one's fans pass farther
   // out. Shared, both reach the unit one's; their south poles (apart) keep their own.
