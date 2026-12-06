@@ -132,6 +132,10 @@ const longName = 'nut_3-with-a-name-long-enough-to-be-the-widest-row-in-any-font
 fs.writeFileSync(path.join(content, 'as1-authored.stp'), fs.readFileSync(step, 'latin1').replace("('Author')",
   "('Ann B','none')"), 'latin1');
 fs.writeFileSync(path.join(content, 'bare.json'), JSON.stringify({ object: { type: 'Scene', children: [] } }));
+// as1 as the mcad-step dataset publishes a model: gzipped, its provenance in a comment after HEADER; (Model Details).
+fs.writeFileSync(path.join(content, 'as1-published.stpZ'), zlib.gzipSync(Buffer.from(fs.readFileSync(step, 'latin1')
+  .replace(/HEADER;\r?\n/, (h) => `${h}/* mcad-step: https://example.com/datasets/x\n * Title: Nut and bolt\n` +
+  ' * License: CC BY-SA 4.0 (the text: LICENSES/CC-BY-SA-4.0.txt in the dataset)\n */\n'), 'latin1')));
 // OCCT's broken-references file: the importer warns of a reference beyond the largest id, and a part fails to mesh
 // (an error; the problems dialog's check). And one with warnings alone (as1 with an instance of its own whose
 // reference is beyond the largest id), and one whose only error is a face withheld, the rest of its part meshed:
@@ -7333,17 +7337,25 @@ await check('model details', async () => {
   const a = await run('as1-authored.stp', 'x');
   const p = await run('as1.stp', 'escape');
   const b = await run('bare.json', 'escape');
-  const j = JSON.stringify({ a, p, b });
+  const d = await run('as1-published.stpZ', 'x');
+  const j = JSON.stringify({ a, p, b, d });
   const row = (r: Shown, l: string) => r.rows.find(([k]) => k === l)?.[1];
   expect(a.file === 'as1-authored.stp (Ann B)' && p.file === 'as1.stp' && b.file === 'bare.json',
     `the author after the name: ${j}`);
   expect(a.lead === 'Current model (details, errors/warnings):' && a.title === 'Model Details',
     `the link and title: ${j}`);
-  expect(row(a, 'Format') === 'step' && row(a, 'Name') === 'Open CASCADE Shape Model' &&
+  // (The file's name above its header's, which names it as the writer chose: an id, often.)
+  expect(row(a, 'File') === 'as1-authored.stp' && row(a, 'Format') === 'step' &&
+    row(a, 'Name in the file') === 'Open CASCADE Shape Model' && row(a, 'Name') === undefined &&
     row(a, 'Time stamp') === '2017-03-30T11:06:14' && row(a, 'Author') === 'Ann B' &&
     row(a, 'Authors') === 'Ann B\nnone' && row(a, 'Organizations') === 'Open CASCADE' &&
     row(a, 'Originating system') === 'Open CASCADE 7.1' && row(a, 'Authorization') === 'Unknown' &&
-    !a.texts.length, `the metadata: ${j}`);
+    JSON.stringify(a.texts) === '["The file\'s own metadata:"]', `the metadata: ${j}`);
+  expect(row(d, 'File') === 'as1-published.stpZ' && row(d, 'Dataset') === 'https://example.com/datasets/x' &&
+    row(d, 'Title') === 'Nut and bolt' &&
+    row(d, 'License') === 'CC BY-SA 4.0 (the text: LICENSES/CC-BY-SA-4.0.txt in the dataset)' &&
+    row(d, 'Name in the file') === 'Open CASCADE Shape Model' && row(a, 'Title') === undefined,
+    `a published model's provenance: ${j}`);
   expect(row(p, 'Author') === undefined && row(p, 'Authors') === 'Author', `a placeholder author: ${j}`);
   expect(a.controls === 0 && JSON.stringify(a.buttons) === '["Close"]' && !a.buttonRow, `read-only: ${j}`);
   // (The link's href, #, not followed: the address holds the view.)
@@ -7351,8 +7363,9 @@ await check('model details', async () => {
   expect(!!a.cell?.onTop && a.selected === a.cell.text && !a.moved, `its text selected by a drag: ${j}`);
   expect(a.closed.details && a.closed.about && p.closed.details && p.closed.about, `closed, About still open: ${j}`);
   expect(p.escKept === true && b.escKept === true, `Escape closes neither: ${j}`);
-  expect(JSON.stringify(b.rows) === '[["Format","threejs"]]' &&
-    JSON.stringify(b.texts) === '["No additional details available."]', `nothing but the format: ${j}`);
+  expect(JSON.stringify(b.rows) === '[["File","bare.json"],["Format","threejs"]]' &&
+    JSON.stringify(b.texts) === '["The file\'s own metadata:","No additional details available."]',
+  `nothing but the format: ${j}`);
   return undefined;
 });
 // Mirrored and sheared placements (as1-transforms.json), read rigid, their stretches baked into copies of the parts:

@@ -31,6 +31,7 @@ import { faceEdges } from './geometry-info.ts';
 import { Marks } from './marks.ts';
 import { alertForNode, type Piece } from './selection.ts';
 import { FatEdges } from './fat-edges.ts';
+import { fileHead, publishedRows } from './file-details.ts';
 import { LoadFit } from './load-fit.ts';
 import { biasFor, depthBias, dotBias, EDGE_BIAS_PIXELS } from './depth-bias.ts';
 import { modelInput, type Source } from './sources.ts';
@@ -81,6 +82,8 @@ export interface ModelInfo {
   properties: Properties;
   /** Its parts a placement's mirror, scale or shear was baked into, in words (cad-scene's describeStretched). */
   stretched: string;
+  /** For a model of the mcad-step dataset, the provenance its header's comment gives (file-details.ts). */
+  published?: [string, string][];
   /** The B-rep parts to mesh (none but in STEP), and how many are done and failed so far. */
   parts?: { total: number; done: number; failed: number };
   /** The importer's and the tessellation's diagnostics. */
@@ -1542,6 +1545,8 @@ export class Viewer {
     // needed: sources.ts's readAgain).
     const input = await modelInput(src, format);
     delete src.bytes;
+    // (Read before the bytes go to the worker.)
+    const published = format === 'step' ? publishedRows(await fileHead(input.bytes)) : undefined;
     if (gen !== this.generation) return;
     // What it's meshed with: the settings now, which the model worker is given.
     const meshedWith = meshedWithOf(this.settings);
@@ -1593,7 +1598,7 @@ export class Viewer {
           this.modelsFor(gen, graph);
           const brep = scene.parts.flatMap((p, i) => p.brep && graph!.placements.has(i) ? [i] : []);
           model = { name: src.name, format, properties: scene.properties,
-            stretched: describeStretched(scene),
+            stretched: describeStretched(scene), ...(published ? { published } : {}),
             parts: { total: brep.length, done: 0, failed: 0 },
             diagnostics: [...scene.diagnostics], meshedWith };
           // (Not told: the tree is new, drawn after, and nothing meshed has changed.)

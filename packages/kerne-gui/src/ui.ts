@@ -439,6 +439,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     return showAbout(m && s ? { rows: [['File', m.name + author],
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
       ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
+    file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
     updates, () => void loadDemo(), () => ui.reload ? ui.reload() : location.reload(),
     () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)));

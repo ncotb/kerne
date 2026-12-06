@@ -20,7 +20,7 @@ export const REPOSITORY = 'https://github.com/ncotb/kerne';
  * closed.
  */
 export async function showAbout(model?: { rows: [string, string][]; properties: Properties;
-  stretched?: string; problems: () => void }, updates?: UpdateCheck,
+  stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void }, updates?: UpdateCheck,
   demo?: () => void, reload: () => void = () => location.reload(), client?: () => void): Promise<void> {
   let r: DialogResult | undefined;
   const update = document.createElement('p');
@@ -86,7 +86,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         [{ text: 'Source: ' }, { text: REPOSITORY.replace('https://', ''), href: REPOSITORY }],
         ...(client ? [[{ text: 'Client details', action: client }]] : []),
         ...(model ? [[{ text: 'Current model (' }, { text: 'details', action: () => void showFileDetails(
-          model.properties, model.stretched) }, { text: ', ' }, { text: 'errors/warnings', action: model.problems },
+          model.properties, model.stretched, model.file) }, { text: ', ' }, { text: 'errors/warnings', action: model.problems },
         { text: '):' }], model.rows] : ['No model open.']),
       ],
       buttons: [{ label: 'Close', value: 'close', primary: true },
