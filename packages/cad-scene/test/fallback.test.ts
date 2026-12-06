@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { TessellatorInfo } from '../src/tessellator.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads, withPoint } from './meshes.ts';
 import { areaOracle, composeResults, FallbackTessellator, judgeResult, openEdgesMessage, oracleAreas, oracleMeasures,
@@ -249,6 +250,21 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   assert.equal(new FallbackTessellator(budgeted('a'), budgeted('b', 7)).info.memoryBudget, 7);
   assert.equal(new FallbackTessellator(budgeted('a', 0), budgeted('b', 7)).info.memoryBudget, 0);
   assert.equal('memoryBudget' in new FallbackTessellator(budgeted('a'), budgeted('b')).info, false);
+  // (Either's reading the analysis, and both's mesh options, the fallback's under 'fallback.': both mesh.)
+  const opted = (name: string, extra: Partial<TessellatorInfo>) => {
+    const f = fake(name, sound);
+    Object.assign(f.info, extra);
+    return f;
+  };
+  assert.equal(new FallbackTessellator(opted('a', { readsAnalysis: true }), opted('b', {})).info.readsAnalysis, true);
+  assert.equal(new FallbackTessellator(opted('a', {}), opted('b', { readsAnalysis: true })).info.readsAnalysis, true);
+  assert.equal('readsAnalysis' in new FallbackTessellator(opted('a', {}), opted('b', {})).info, false);
+  assert.deepEqual(new FallbackTessellator(opted('a', { meshOptions: { develop: false } }),
+    opted('b', { meshOptions: { develop: true, heal: 1 } })).info.meshOptions,
+  { develop: false, 'fallback.develop': true, 'fallback.heal': 1 });
+  assert.deepEqual(new FallbackTessellator(opted('a', {}), opted('b', { meshOptions: { x: 2 } })).info.meshOptions,
+    { 'fallback.x': 2 });
+  assert.equal('meshOptions' in new FallbackTessellator(opted('a', {}), opted('b', {})).info, false);
   const scene: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
       origin: [0, 0, 0], lods: [], brep: { format: 'step', model } }] };

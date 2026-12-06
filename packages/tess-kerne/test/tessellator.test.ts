@@ -1437,6 +1437,17 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   assert.equal(t.info.memoryBudget, 0);
   await u.init();
   assert.equal('memoryBudget' in u.info, false);
+  assert.equal('meshOptions' in u.info, false);
+  // (The other options init was given that change meshes in its info too, by name in order; not the module, its
+  // name, the counts or the budget; one given as undefined not given; a value not a scalar a caller's bug.)
+  await u.init({ stepOverTangles: false, collapseNeedles: false, develop: false, minAngle: 0.1, failCapped: undefined,
+    countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true,
+    memoryBudget: budget, version: 'x' });
+  assert.deepEqual(Object.entries(u.info.meshOptions ?? {}),
+    [['collapseNeedles', false], ['develop', false], ['minAngle', 0.1], ['stepOverTangles', false]]);
+  await u.init({ countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true });
+  assert.equal('meshOptions' in u.info, false);
+  await assert.rejects(u.init({ capFloor: [1] as unknown as number }), /init option capFloor isn't a boolean/);
   assert.equal(memoryCappedMessage([3, 9], [200_000, 200_000], [1_500, 0], 2 ** 31), '2 faces whose point cap was '
     + 'lowered to fit the part\'s memory budget (2.00 GiB, memoryBudget), refined only to it: #3 (1,500 triangles, '
     + 'not 200,000), #9 (0 triangles, not 200,000). Defeature them, mesh at a lower stretch cap, or raise the budget '
