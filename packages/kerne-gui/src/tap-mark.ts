@@ -1,9 +1,9 @@
-// Where a finger touched the view, shown for a moment (TAP_MARK_MS): a dot TAP_MARK_PX across that shrinks away (View's
-// Tap marks and Tap mark ms: Viewer.tapMarks, tapMarkMs), so the user sees where it landed (small targets such as the
-// view cube's faces), coloured by what the touch was taken as (index.html's .cv-tap-mark, colours apart from the
-// gnomon's red, green and blue axes, its yellow highlight and its grey cube): a tap (magenta); a tap that slipped,
-// moved too far to be one and too little to be a drag (cyan; not a pick); held, a long press (orange; the menu). Over
-// the page, ignoring the pointer.
+// Where a finger touched the view, shown for a moment (TAP_MARK_MS): a dot TAP_MARK_PX across that shrinks away
+// (Settings' Tap marks and Tap mark ms: Viewer.tapMarks, tapMarkMs; Touch behaviours: input-modes.ts), so the user sees
+// where it landed (small targets such as the view cube's faces), coloured by what the touch was taken as (index.html's
+// .cv-tap-mark, colours apart from the gnomon's red, green and blue axes, its yellow highlight and its grey cube): a
+// tap (magenta); a tap that slipped, moved too far to be one and too little to be a drag (cyan; not a pick); held, a
+// long press (orange; the menu). Over the page, ignoring the pointer.
 
 /** How long the mark shows by default, ms, and how wide it starts, CSS pixels (index.html's animation takes them). */
 export const TAP_MARK_MS = 500;
@@ -42,18 +42,9 @@ export const TAP_MARK_RANGE = [100, 3000] as const;
 export const DOUBLE_TAP_RANGE = [150, 1000] as const;
 
 /**
- * The settings as remembered in this browser (`stored`, JSON; any part missing, malformed or out of range its
- * default); waiting for a double on by default but in pages for checks (?check), whose checks pick and look at once.
+ * The settings' defaults (Settings, remembered as the rest are: settings-store.ts): marks shown; waiting for a double
+ * on, but in pages for checks (?check), whose checks pick and look at once.
  */
-export function tapSettings(stored: string | null, search: string, limitMs = 400): TapSettings {
-  let s: Partial<Record<keyof TapSettings, unknown>> = {};
-  try {
-    const v = JSON.parse(stored ?? '{}') as unknown;
-    if (v && typeof v === 'object' && !Array.isArray(v)) s = v as typeof s;
-  } catch { /* the defaults */ }
-  const ms = (x: unknown, [lo, hi]: readonly [number, number], d: number) => typeof x === 'number' &&
-    Number.isFinite(x) && x >= lo && x <= hi ? x : d;
-  return { marks: typeof s.marks === 'boolean' ? s.marks : true, markMs: ms(s.markMs, TAP_MARK_RANGE, TAP_MARK_MS),
-    wait: typeof s.wait === 'boolean' ? s.wait : !new URLSearchParams(search).has('check'),
-    limitMs: ms(s.limitMs, DOUBLE_TAP_RANGE, limitMs) };
+export function tapDefaults(search: string, limitMs = 400): TapSettings {
+  return { marks: true, markMs: TAP_MARK_MS, wait: !new URLSearchParams(search).has('check'), limitMs };
 }

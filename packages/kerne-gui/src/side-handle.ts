@@ -1,18 +1,19 @@
 // The tree panel's width and its opening and closing. Two CSS variables (index.html): --side, the width it has when
-// open (the default, or as dragged, remembered in this browser: a convenience, without storage it simply starts at the
-// default), and --side-now, the width shown, set only while closed (0) or moving (opening or closing, or dragged);
-// the panel and the view follow --side-now, else --side (each watches its own size). body.tree-closed is set once it's
-// shut (the tree hidden, out of reach of focus), cleared as it starts to open.
+// open (the default, or as dragged, for this page: not remembered, settings-store.ts), and --side-now, the width
+// shown, set only while closed (0) or moving (opening or closing, or dragged); the panel and the view follow
+// --side-now, else --side (each watches its own size). body.tree-closed is set once it's shut (the tree hidden, out of
+// reach of focus), cleared as it starts to open.
 //
 // Two handles: a tab at the middle of the panel's right edge, always on screen (at the window's edge while closed),
 // whose tap or click opens or closes the panel (its chevron pointing the way it would move) and which drags its
-// width; and on mouse screens a thin strip down that edge, which drags it too and whose double click goes back to the
-// default width. Dragged narrower than CLOSE_BELOW, the panel closes, and opens again at the width it had before.
-// On narrow screens (phones; index.html) the panel lies over the view, 140 pixels by default, and may be dragged to 40
-// pixels from the window's right edge.
+// width; and, without Touch behaviours (input-modes.ts), a thin strip down that edge, which drags it too and whose
+// double click goes back to the default width. Dragged narrower than CLOSE_BELOW, the panel closes, and opens again at
+// the width it had before. In the narrow layout (phones; input-modes.ts) the panel lies over the view, 140 pixels by
+// default, and may be dragged to 40 pixels from the window's right edge.
 
-const KEY = 'kerne-gui.side';
-/** As index.html's narrow layout. */
+import { isNarrow } from './input-modes.ts';
+
+/** As input-modes.ts's NARROW_QUERY. */
 const NARROW = 700;
 /** Released narrower than this, a drag closes the panel. */
 export const CLOSE_BELOW = 24;
@@ -29,10 +30,11 @@ export function smoothstep(t: number): number {
 
 /**
  * The width the panel may have in a window this wide: at least 0, leaving at least 200 pixels of view beside it, or
- * on narrow screens, where it lies over the view, 40; whole pixels.
+ * in the narrow layout (`narrow`, by default a window at most 700 pixels wide, as input-modes.ts's Auto), where it
+ * lies over the view, 40; whole pixels.
  */
-export function clampWidth(width: number, windowWidth: number): number {
-  return Math.round(Math.max(0, Math.min(width, windowWidth - (windowWidth <= NARROW ? 40 : 200))));
+export function clampWidth(width: number, windowWidth: number, narrow = windowWidth <= NARROW): number {
+  return Math.round(Math.max(0, Math.min(width, windowWidth - (narrow ? 40 : 200))));
 }
 
 /** The open width set by dragging (as --side has it; the panel's box adds its border), or undefined for the default. */
@@ -45,7 +47,7 @@ export function sideWidth(): number | undefined {
 export function setSideWidth(width: number | undefined): void {
   const root = document.documentElement;
   if (width === undefined) root.style.removeProperty('--side');
-  else root.style.setProperty('--side', `${clampWidth(width, window.innerWidth)}px`);
+  else root.style.setProperty('--side', `${clampWidth(width, window.innerWidth, isNarrow())}px`);
 }
 
 /** The open width in pixels, as laid out (the default's too). */
@@ -65,16 +67,6 @@ export interface SidePanel {
  */
 export function addSideHandle(side: HTMLElement, toggle: (open: boolean) => void): SidePanel {
   const root = document.documentElement;
-  const remember = (width: number | undefined) => {
-    try {
-      if (width === undefined) localStorage.removeItem(KEY);
-      else localStorage.setItem(KEY, String(width));
-    } catch { /* no storage: not remembered */ }
-  };
-  try {
-    const saved = Number(localStorage.getItem(KEY));
-    if (saved >= CLOSE_BELOW) setSideWidth(saved);
-  } catch { /* no storage: the default */ }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
   const strip = document.createElement('div');
@@ -151,7 +143,8 @@ export function addSideHandle(side: HTMLElement, toggle: (open: boolean) => void
         handle.classList.add('dragging');
         document.body.classList.remove('tree-closed');
       }
-      root.style.setProperty('--side-now', `${clampWidth(start + m.clientX - e.clientX, window.innerWidth)}px`);
+      root.style.setProperty('--side-now',
+        `${clampWidth(start + m.clientX - e.clientX, window.innerWidth, isNarrow())}px`);
     };
     const up = (u: PointerEvent) => {
       handle.removeEventListener('pointermove', move);
@@ -166,10 +159,7 @@ export function addSideHandle(side: HTMLElement, toggle: (open: boolean) => void
       }
       const w = shown(), was = open;
       open = w >= CLOSE_BELOW;
-      if (open) {
-        setSideWidth(w);
-        remember(sideWidth());
-      }
+      if (open) setSideWidth(w);
       go(false);
       if (open !== was) toggle(open);
     };
@@ -179,10 +169,7 @@ export function addSideHandle(side: HTMLElement, toggle: (open: boolean) => void
   };
   strip.addEventListener('pointerdown', press(strip, false));
   tab.addEventListener('pointerdown', press(tab, true));
-  strip.addEventListener('dblclick', () => {
-    setSideWidth(undefined);
-    remember(undefined);
-  });
+  strip.addEventListener('dblclick', () => setSideWidth(undefined));
   mark();
   return {
     show,

@@ -473,7 +473,7 @@ An area and a perimeter for a face from the model's own geometry alone, independ
 
 ## Targets: judging meshes and the fallback (triage)
 
-What follows is backend-neutral: cad-scene judges and chooses among meshes whoever made them, so it applies to kerne-smlib's and kerne-occt's results as much as to tess-kerne's. Its code is here (`targets.ts`, `records.ts`, `fallback.ts`, `tessellate.ts`), with cad-oracle's judge (`judge.ts`, the area oracle) and kerne-cli's `stepconv --target`. What users see of it is its profile, the **target**: rendering, manufacturing or analysis (the viewer's B-Rep Meshing Target pulldown, `stepconv --target`).
+What follows is backend-neutral: cad-scene judges and chooses among meshes whoever made them, so it applies to kerne-smlib's and kerne-occt's results as much as to tess-kerne's. Its code is here (`targets.ts`, `records.ts`, `fallback.ts`, `tessellate.ts`), with cad-oracle's judge (`judge.ts`, the area oracle) and kerne-cli's `stepconv --target`. What users see of it is its profile, the **target**: rendering, manufacturing or analysis (the viewer's Target pulldown in Settings' B-Rep Meshing, `stepconv --target`).
 
 ### The rules
 

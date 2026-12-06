@@ -1,6 +1,8 @@
 // The viewer's controls, in lil-gui (docs/dev-notes.md): opening a local file or a URL (also by dropping files on
 // the page, or ?model= in the page's address), full screen, zoom all, the views along the axes, the tree panel and
-// hiding; a status line for what's loading and what went wrong. Every folder starts closed.
+// hiding; a status line for what's loading and what went wrong. Every folder starts closed. The settings are in a
+// lil-gui of their own shown in a modal (File's Settings...), the only ones remembered in this browser
+// (settings-store.ts).
 
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
@@ -10,8 +12,8 @@ import { showAbout } from './about.ts';
 import { catalogUrl, demoPicker } from './demo.ts';
 import { VERSION } from './version.ts';
 import { documentActivity, onReactivated, UpdateCheck, updateText } from './update-check.ts';
-import { applyCustomBackground, applyTheme, customBackground, hexColour, onSystemTheme, themeChoice, type ThemeChoice,
-  VIEW_BACKGROUNDS } from './theme.ts';
+import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, type ThemeChoice, VIEW_BACKGROUNDS }
+  from './theme.ts';
 import { askUrl, showBusy, showDialog } from './dialog.ts';
 import { formatIds, modelIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from './step-ids.ts';
 import { count, faceCausesOf, itemDiagnostics, ofKind, problemCounts, showProblems, targetWarning }
@@ -22,7 +24,9 @@ import { highlightForNode, highlightForPick, Highlighter, instancesOf, nodeForPi
   type PickLevel } from './selection.ts';
 import { addSideHandle } from './side-handle.ts';
 import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
-import { DEVICE_PROFILES, setDeviceOverride, type DeviceClass } from './device.ts';
+import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
+import { applyModes, followMedia, isNarrow, modes } from './input-modes.ts';
+import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES, defaultSettings, knownBackends, profileSettings, TARGET_NAMES, type TessellationSettings }
   from './tessellation.ts';
@@ -37,13 +41,13 @@ import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile,
 import { askExport, rememberedExport } from './export-dialog.ts';
 import { EXPORT_FORMATS } from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
-import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapSettings } from './tap-mark.ts';
+import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
-import { detectionFrom, type EdgeDetection } from './edges.ts';
+import type { EdgeDetection } from './edges.ts';
 import { compact } from './compact.ts';
 import { closeMenu, showMenu } from './context-menu.ts';
 import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
@@ -130,7 +134,7 @@ export interface Ui {
   setOverride(id: number, o: AppearanceOverride): void;
   /** The tree panel's state. */
   tree(): { open: boolean; detail: boolean };
-  /** Look Along an Axis's Fit, and View's Look and fit (how a view that fits moves). */
+  /** Look Along an Axis's Fit, and Settings' Look and fit (how a view that fits moves). */
   views(): { fit: boolean; motion: LookMotion };
   /** Sets them (the controls follow). */
   setViews(v: Partial<{ fit: boolean; motion: LookMotion }>): void;
@@ -170,6 +174,18 @@ export interface Ui {
   reload?: () => void;
   /** The controls (for the recorder, recorder.ts, and replay). */
   readonly gui: GUI;
+  /** The settings' controls (Settings...), recorded and replayed as the rest are (their paths `Settings/...`). */
+  readonly settings: GUI;
+  /** Every control, the panel's and the settings'. */
+  controls(): ReturnType<GUI['controllersRecursive']>;
+  /** Every folder, the panel's and the settings'. */
+  folders(): GUI[];
+  /** Opens the Settings dialog; resolves when it's closed. */
+  showSettings(): Promise<void>;
+  /** Settings changed through their controls remembered (off while a replay sets them). */
+  remember: boolean;
+  /** Mesh again (About's button), recorded as `About/Mesh again`. */
+  meshAgain(): Promise<void>;
   /** What happens, as it happens (for the recorder). */
   onEvent?: (e: UiEvent) => void;
   /** A click at a point of the page (client coordinates), as the view's own click handling does it. */
@@ -189,7 +205,9 @@ export type UiEvent =
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
   /** A run of Mesh edge detection, as it begins; `done` with what it did. */
-  | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; done: Promise<EdgeRun> };
+  | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; done: Promise<EdgeRun> }
+  /** About's Mesh again pressed (or `Ui.meshAgain` called). */
+  | { type: 'meshAgain' };
 
 /** How long the status line, and the details while nothing is selected, stay after they last changed. */
 const HIDE_AFTER = 5000;
@@ -223,38 +241,41 @@ function autoHide(el: HTMLElement, long = Infinity): (stay?: boolean) => void {
   };
 }
 
-const GNOMON_KEY = 'kerne-gui.gnomon';
-/** View's Cube, as remembered in this browser ('0' hidden). */
-const CUBE_KEY = 'kerne-gui.cube';
-/** The taps' settings (tap-mark.ts's tapSettings), as JSON. */
-const TAPS_KEY = 'kerne-gui.taps';
 /** '1' once a physical keyboard has been seen in this browser (shortcuts.ts's fromKeyboard): the keys' hints shown. */
 const KEYBOARD_KEY = 'kerne-gui.keyboard';
-/** Link to this view...'s Include device defaults, as remembered in this browser ('1' on; else off). */
-const LINK_DEFAULTS_KEY = 'kerne-gui.linkDeviceDefaults';
-/** Mesh edge detection's values (edge-dialog.ts), as JSON: every load's detection too. */
-const EDGE_DETECTION_KEY = 'kerne-gui.edgeDetection';
-/** The remembered choice (off where storage can't be read). */
-function linkDefaultsRemembered(): boolean {
-  try {
-    return localStorage.getItem(LINK_DEFAULTS_KEY) === '1';
-  } catch {
-    return false;
+
+/** A control, as ordering it needs it. */
+type Control = { domElement: HTMLElement };
+/** lil-gui's insides that ordering its children needs: they're laid out in the order they're added. */
+type Ordered = GUI & { $children: HTMLElement };
+
+/** Moves `moved`, a folder's controls, to its top: on the page and in its lists. */
+function moveToTop(folder: GUI, moved: readonly Control[]): void {
+  (folder as Ordered).$children.prepend(...moved.map((c) => c.domElement));
+  for (const list of [folder.controllers, folder.children] as unknown[][]) {
+    list.splice(0, list.length, ...moved, ...list.filter((x) => !(moved as unknown[]).includes(x)));
   }
 }
 
-/** What this browser remembers of View's Axes (or `key`'s: Cube, the taps' settings), if anything. */
-function gnomonRemembered(key = GNOMON_KEY): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
+/** Lays out a GUI's children: `controls`, then `folders`, then `last`, every one of them (else a caller's bug). */
+function arrange(gui: GUI, controls: readonly Control[], folders: readonly GUI[], last: Control): void {
+  if (controls.length + 1 !== gui.controllers.length || folders.length !== gui.folders.length) {
+    throw new Error('arrange: not every child given');
   }
+  const box = (gui as Ordered).$children;
+  for (const c of [...controls, ...folders, last]) box.append(c.domElement);
+  (gui.controllers as unknown[]).splice(0, gui.controllers.length, ...controls, last);
+  gui.folders.splice(0, gui.folders.length, ...folders);
+  (gui.children as unknown[]).splice(0, gui.children.length, ...controls, ...folders, last);
 }
 
 export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLElement, detailsElement: HTMLElement):
   Ui {
   const gui = new GUI({ title: `kerne ${VERSION}`.trim() });
+  // The settings (File's Settings...): a lil-gui of their own, not placed on the page (the dialog shows it), its
+  // controls above its folders, each remembered once the user changes it (the end of this function).
+  const sgui = new GUI({ title: 'Settings', autoPlace: false });
+  sgui.domElement.classList.add('cv-settings');
   // A badge after the version in the title while the server has another (update-check.ts: checked when the tab becomes
   // active again), saying which in its tooltip; a click on it opens About (which says so too, as touch screens have no
   // tooltips) and doesn't fold the controls as the title does. Set lil-gui's title only by this: its title() replaces
@@ -455,7 +476,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
     updates, () => ui.reload ? ui.reload() : location.reload(),
-    () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)));
+    () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)),
+    () => viewer.clearCache().then(() => say('mesh cache cleared'))).then((r) => {
+      if (r === 'meshAgain') void ui.meshAgain();
+    });
   };
   const exportFile = async () => {
     const src = saving;
@@ -629,21 +653,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!src) throw new Error('no model among the files (.stp, .step, .stpz, .glb, .gltf, .json, .3mf)');
     return src;
   }, files.map((f) => f.name).join(', '))) : undefined;
-  // Link to this view...'s option, off by default, remembered in this browser: the device's defaults spelled out in
-  // the link (the profile, the edge style), so it shows the same on a phone as on a desktop.
-  const linkDefaults = { on: linkDefaultsRemembered() };
+  // Link to this view...'s option, off at first, kept for this page: the device's defaults spelled out in the link
+  // (the profile, the edge style), so it shows the same on a phone as on a desktop.
+  const linkDefaults = { on: false };
   // The view's address in a dialog (link-dialog.ts), with the option and Copy.
   const linkDialog = () => {
     const link = ui.link;
     if (!link) return;
-    return showLink({ link, defaults: linkDefaults.on, setDefaults: (on) => {
-      linkDefaults.on = on;
-      try {
-        localStorage.setItem(LINK_DEFAULTS_KEY, on ? '1' : '0');
-      } catch {
-        // Not remembered; it still applies now.
-      }
-    } });
+    return showLink({ link, defaults: linkDefaults.on, setDefaults: (on) => { linkDefaults.on = on; } });
   };
   // A model's URL (fetched here, unless the caller has fetched it already: replay checks its hash first).
   let lastUrl = '';
@@ -719,47 +736,28 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const zoomAll = view.add({ all: () => viewer.zoomAll() }, 'all').name('Zoom all');
   // Enabled while something is selected.
   const zoomSelected = view.add({ zoom: () => ui.zoomSelected() }, 'zoom').name('Zoom selected').disable();
-  // The file's axes over the view (gnomon.ts), shown or not as remembered in this browser (gnomonShown).
-  const axes = { on: gnomonShown(location.search, gnomonRemembered()) };
-  // The view cube in the gnomon (gnomon.ts), the same way, shown with or without the axes.
-  const cube = { on: gnomonShown(location.search, gnomonRemembered(CUBE_KEY), 'cube') };
+  // The file's axes over the view (gnomon.ts), and the view cube in the gnomon, shown with or without the axes
+  // (Settings; the address's ?gnomon= and ?cube=, and pages for checks and shots, over them: gnomonShown, at the end).
+  const axes = { on: true };
+  const cube = { on: true };
   const showGnomon = () => {
     viewer.gnomon.showAxes = axes.on;
     viewer.gnomon.showCube = cube.on;
     viewer.showGnomon = axes.on || cube.on;
   };
   showGnomon();
-  view.add(axes, 'on').name('Axes').onChange((on: boolean) => {
+  const gnomonChanged = () => {
     showGnomon();
-    try {
-      localStorage.setItem(GNOMON_KEY, on ? '1' : '0');
-    } catch { /* not remembered */ }
     viewer.redraw();
-  });
-  view.add(cube, 'on').name('Cube').onChange((on: boolean) => {
-    showGnomon();
-    try {
-      localStorage.setItem(CUBE_KEY, on ? '1' : '0');
-    } catch { /* not remembered */ }
-    viewer.redraw();
-  });
-  // Taps: a finger's marked (View), and picks waiting for a double's second (Selection); remembered in this browser.
-  const taps = tapSettings(gnomonRemembered(TAPS_KEY), location.search, DOUBLE_TAP_MS);
-  const setTaps = () => Object.assign(viewer, { tapMarks: taps.marks, tapMarkMs: taps.markMs,
-    waitForDouble: taps.wait, doubleTapMs: taps.limitMs });
-  setTaps();
-  const applyTaps = () => {
-    setTaps();
-    try {
-      localStorage.setItem(TAPS_KEY, JSON.stringify(taps));
-    } catch { /* not remembered */ }
   };
-  view.add(taps, 'marks').name('Tap marks').onChange(applyTaps);
-  view.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onFinishChange(applyTaps);
-  // How a view that fits moves (Viewer.lookAlong): zooming out to the whole model, orbiting, zooming in; or at once.
+  // Taps: a finger's marked, and picks waiting for a double's second (Settings).
+  const taps = tapDefaults(location.search, DOUBLE_TAP_MS);
+  const applyTaps = () => Object.assign(viewer, { tapMarks: taps.marks, tapMarkMs: taps.markMs,
+    waitForDouble: taps.wait, doubleTapMs: taps.limitMs });
+  applyTaps();
+  // How a view that fits moves (Viewer.lookAlong; Settings' Look and fit): zooming out to the whole model, orbiting,
+  // zooming in; or at once.
   const looking: { fit: boolean; motion: LookMotion } = { fit: true, motion: 'steps' };
-  const motionControl = view.add(looking, 'motion', { Sequential: 'steps', Simultaneous: 'together' })
-    .name('Look and fit');
   const views = view.addFolder('Look Along an Axis');
   // Fit: each view fits the selection (else the model) as it turns; a shift-click (or shift with the key) the other
   // way.
@@ -809,17 +807,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!document.fullscreenElement) for (const t of [0, 400]) setTimeout(() => window.scrollTo(0, 0), t);
   };
   document.addEventListener('fullscreenchange', fullscreen);
-  const theme = { choice: themeChoice() };
+  const theme = { choice: 'auto' as ThemeChoice };
   const first = setTheme(theme.choice);
   // Auto follows the system as it changes.
   onSystemTheme(() => { if (theme.choice === 'auto') setTheme('auto'); });
   fullscreen();
   file.add({ about: () => about() }, 'about').name('About...');
-  // Last in File.
-  file.add(theme, 'choice', { Auto: 'auto', Light: 'light', Dark: 'dark' }).name('Theme')
+  file.add({ settings: () => showSettings() }, 'settings').name('Settings...');
+  const themeControl = sgui.add(theme, 'choice', { Auto: 'auto', Light: 'light', Dark: 'dark' }).name('Theme')
     .onChange((c: ThemeChoice) => setTheme(c));
   // Filled once what they drive exists (below).
-  const treeFolder = gui.addFolder('Tree');
   const selFolder = gui.addFolder('Selection');
 
   // Section planes: the sliders span the model's box (with a margin); planes that are off start at its middle. A new
@@ -834,11 +831,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       .onChange(recut));
     sectionFolder.add(cut[a], 'flip').name(`Flip ${a.toUpperCase()}`).onChange(recut);
   }
-  sectionFolder.add(cut, 'caps').name('Caps on closed parts').onChange(recut);
+  // How the cuts are drawn (Settings' Section): kept from model to model, as the other settings are.
+  const sectionLook = sgui.addFolder('Section');
+  sectionLook.add(cut, 'caps').name('Caps on closed parts').onChange(recut);
   const resetPlanes = () => {
     const d = DEFAULT_SECTIONS();
     for (const a of AXES) Object.assign(cut[a], d[a]);
-    cut.caps = d.caps;
     for (const c of sectionFolder.controllersRecursive()) c.updateDisplay();
     recut();
   };
@@ -873,16 +871,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hoverColours();
     viewer.setRender(look);
   };
-  rendering.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
+  const smaaControl = sgui.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
   rendering.add(look, 'edges').name('Edges').onChange(restyle);
   // The B-rep vertices, in the edges' colour, a little wider than them (vertex-points.ts).
   const verticesControl = rendering.add(look, 'vertices').name('Vertices').onChange(restyle);
   const triangleEdges = rendering.add(look, 'triangleEdges', { Off: 'off', Selected: 'selected', All: 'all' })
     .name('Triangle edges').onChange(restyle);
-  // Mesh edge detection... (edge-dialog.ts): its values remembered in this browser, every load's detection too.
-  try {
-    viewer.edgeDetection = detectionFrom(localStorage.getItem(EDGE_DETECTION_KEY));
-  } catch { /* the defaults */ }
+  // Mesh edge detection... (edge-dialog.ts): its values kept for this page, every load's detection too.
   // The scene parts a selection covers: a selected node's part, every part below a selected assembly.
   const partsOf = (ids: readonly number[]) => {
     const m = viewer.nodes, out = new Set<number>();
@@ -898,9 +893,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   const setEdgeDetection = (d: EdgeDetection) => {
     viewer.edgeDetection = { ...d };
-    try {
-      localStorage.setItem(EDGE_DETECTION_KEY, JSON.stringify(d));
-    } catch { /* not remembered; it still applies now */ }
     edgeValuesShown(d);
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
@@ -929,7 +921,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     run: detectEdges,
   }) }, 'detect').name('Mesh edge detection...');
   // Colours, widths and the background (folded, as every folder starts).
-  const appearances = rendering.addFolder('Appearances');
+  const appearances = sgui.addFolder('Appearances');
   // What the pointer's over (outline.ts) and the selection (selection.ts).
   appearances.addColor(look, 'highlightColor').name('Highlight colour').onChange(restyle);
   appearances.add(look, 'highlightWidth', 0.5, 8, 0.25).name('Highlight width (pixels)').onChange(restyle);
@@ -939,8 +931,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Alerts (Viewer.alerts: failed faces' outlines) drawn over everything.
   appearances.addColor(look, 'alertColor').name('Alert colour').onChange(restyle);
   // The view's background: the theme's, or the picker's while Custom background is on (the picker starting at the
-  // theme's colour); remembered in this browser.
-  const background = customBackground(hexColour(VIEW_BACKGROUNDS[first]));
+  // theme's colour).
+  const background = { on: false, color: hexColour(VIEW_BACKGROUNDS[first]) };
   const backdrop = () => {
     picker.enable(background.on);
     applyCustomBackground(background);
@@ -957,7 +949,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     });
   const edgeWidth = appearances.add(look, 'edgeWidth', 0.5, 6, 0.25).name('Edge width (pixels)').onChange(restyle);
   edgeWidth.show(look.edgeStyle === 'fat');
-  const lighting = rendering.addFolder('Lighting');
+  const lighting = sgui.addFolder('Lighting');
   const lights = [lighting.add(look, 'shininess', 0, 100, 1).name('Shininess').onChange(restyle),
     lighting.add(look, 'specular', 0, 1, 0.05).name('Specular').onChange(restyle),
     lighting.add(look, 'ambient', 0, 5, 0.05).name('Ambient light').onChange(restyle),
@@ -968,20 +960,24 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     for (const c of lights) c.updateDisplay();
     restyle();
   } }, 'reset').name('Reset lighting to defaults');
-  const occlusion = rendering.addFolder('Ambient Occlusion');
+  const occlusion = sgui.addFolder('Ambient Occlusion');
   occlusion.add(look, 'ao').name('Ambient occlusion').onChange(restyle);
   occlusion.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
   occlusion.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
   occlusion.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
     .onChange(restyle);
-  const capStyle = sectionFolder.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
+  sectionLook.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
     .name('Cap style').onChange(restyle);
-  const hatchWidth = sectionFolder.add(look, 'hatchWidth', 0.25, 4, 0.01).name('Hatch width (pixels)')
-    .onChange(restyle);
+  sectionLook.add(look, 'hatchWidth', 0.25, 4, 0.01).name('Hatch width (pixels)').onChange(restyle);
 
-  const step = gui.addFolder('B-Rep Meshing');
+  const step = sgui.addFolder('B-Rep Meshing');
   const settings = viewer.settings;
-  const shown = () => step.controllersRecursive().forEach((c) => c.updateDisplay());
+  // The deflections, taken only with the Custom profile (another profile sets them).
+  const deflections: { enable(on: boolean): unknown }[] = [];
+  const shown = () => {
+    for (const c of sgui.controllersRecursive()) c.updateDisplay();
+    for (const c of deflections) c.enable(settings.profile === 'custom');
+  };
   // Settings set at once: the fixes' values into the object their checkboxes are bound to.
   const assign = (m: Partial<TessellationSettings>) => {
     const { healFixes, ...rest } = m;
@@ -989,13 +985,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (healFixes) Object.assign(settings.healFixes, healFixes);
     shown();
   };
-  // The device's class (device.ts), detected or chosen: choosing one also sets its profile.
-  const device = { choice: (viewer.device === viewer.detectedDevice ? 'auto' : viewer.device) as DeviceClass | 'auto' };
-  step.add(device, 'choice', { [`Auto (${viewer.detectedDevice})`]: 'auto', Phone: 'phone', Tablet: 'tablet',
-    Desktop: 'desktop' }).name('Device').onChange((c: DeviceClass | 'auto') => {
-    setDeviceOverride(c === 'auto' ? undefined : c);
+  // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile and its edge
+  // lines (thin but on desktops: Viewer.render).
+  const device = { choice: 'auto' as DeviceClass | 'auto' };
+  const deviceControl = sgui.add(device, 'choice', { [`Auto (${viewer.detectedDevice})`]: 'auto', Phone: 'phone',
+    Tablet: 'tablet', Desktop: 'desktop' }).name('Device').onChange((c: DeviceClass | 'auto') => {
     viewer.device = c === 'auto' ? viewer.detectedDevice : c;
     Object.assign(settings, profileSettings(DEVICE_PROFILES[viewer.device]));
+    look.edgeStyle = viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin';
+    edgeWidth.show(look.edgeStyle === 'fat');
+    restyle();
     shown();
   });
   step.add(settings, 'backend', [...BACKEND_NAMES]).name('Backend');
@@ -1014,9 +1013,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     settings.profile = 'custom';
     shown();
   };
-  step.add(settings, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom);
-  step.add(settings, 'angularDeflection', 1, 90).name('Angle (degrees)').onChange(custom);
-  step.add(settings, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom);
+  deflections.push(step.add(settings, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom),
+    step.add(settings, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom),
+    step.add(settings, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom));
   step.add(settings, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
   step.add(settings, 'cache').name('Cache (IndexedDB)');
   // Healing (cad-heal), before meshing; its fixes under a disclosure, closed.
@@ -1029,17 +1028,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const kerne = step.addFolder('tess-kerne').close();
   kerne.add(settings, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min angle (degrees)');
   kerne.addFolder('Debugging').close().add(settings, 'keepFailing').name('Keep faces that would fail');
-  step.add({ reload: () => meshAgain() }, 'reload').name('Mesh again');
   step.add({ defaults: () => assign(defaultSettings(DEVICE_PROFILES[viewer.device])) }, 'defaults').name('Defaults');
-  step.add({ clear: () => viewer.clearCache().then(() => say('cache cleared'),
-    (e: Error) => say(`cache: ${e.message}`, true)) }, 'clear').name('Clear cache');
+  shown();
 
   // The tree panel: a new one for each model; refreshed (at most once a frame) as meshes arrive.
   let panel: TreePanel | undefined;
   // The tree is closed until there's a model, then opens, unless the user has closed it (or on narrow screens,
   // phones, where it would cover the view: there it and these controls start closed, over the view when opened).
-  const narrow = matchMedia('(max-width: 700px)').matches;
-  if (narrow) gui.close();
   const tree = { open: false, detail: false, closedByHand: false };
   let openControl: { setValue(v: boolean): unknown } | undefined;
   // Opened and closed eased when the user does it (the control, its key, the panel's tab), at once otherwise (a link,
@@ -1110,8 +1105,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (causesFor?.of !== d || causesFor.n !== d.length) causesFor = { of: d, n: d.length, map: faceCausesOf(d) };
     return causesFor.map;
   };
-  // The details stay while they describe a selection, and fade as the status line does while there's none.
+  // The details stay while they describe a selection, and fade as the status line does while there's none. Their x
+  // dismisses them (faded) until what they say changes. (The x's glyph is index.html's, so the box's text is the
+  // details' alone.)
   const detailsShown = autoHide(detailsElement);
+  const detailsText = document.createElement('span');
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'close';
+  dismiss.title = 'Close the details (they come back when they change)';
+  dismiss.setAttribute('aria-label', 'Close the details');
+  dismiss.addEventListener('click', () => detailsElement.classList.add('faded'));
+  detailsElement.replaceChildren(dismiss, detailsText);
   const describe = () => {
     const was = detailsElement.hidden;
     detailsElement.hidden = !selection.details;
@@ -1121,8 +1126,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const ids = lit ? [hoveredNode!] : selected;
     const text = details(viewer.nodes, ids, causes(), viewer.graph?.sources, lit ? 'Highlighted' : 'Selected')
       .join('\n');
-    if (text !== detailsElement.textContent || was) detailsShown(ids.length > 0);
-    detailsElement.textContent = text;
+    if (text !== detailsText.textContent || was) detailsShown(ids.length > 0);
+    detailsText.textContent = text;
   };
   /** Sets the selection; from the 3D view (or code), the tree follows. */
   const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' = 'api',
@@ -1146,17 +1151,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // set each node's own override's visibility, as Override Appearance... would, keeping the rest of it; Hide others and
   // Show others hide and show what those of Selection do (NodeModel.others); Remove Appearance Override (when one has
   // an override) clears them. Each on the node, or on the whole selection when the node is in it with others; Show all
-  // as its button; Override Appearance... on the node alone. At once, recorded node by node (Hide and Show others as
+  // as its button; Override Appearance... on the node alone; Make transparent and Restore opacity as Selection's
+  // Transparency buttons (its Opacity), on the nodes as Hide. At once, recorded node by node (Hide and Show others as
   // the overrides they changed), the open panel following. Then Selection's actions: Select parent and Select children
   // on the same nodes as Hide, the rest (Hide selected and Show selected last) as their buttons.
-  // Hide others or Show others of `ids` (NodeModel.others, by setHidden's rules), recorded as the overrides that
-  // changed, node by node (a removed one as none), so a replay sets exactly those.
-  const othersRecorded = (hidden: boolean, ids: readonly number[]) => {
+  // A change recorded as the overrides it changed, node by node (a removed one as none), so a replay sets exactly
+  // those: Hide others or Show others of nodes (NodeModel.others, by setHidden's rules), their opacity.
+  const overridesRecorded = (change: (nodes: NodeModel) => void) => {
     const nodes = viewer.nodes;
     if (!nodes) return;
     const text = (o: object) => JSON.stringify(o);
     const before = new Map(nodes.overrides().map(({ path, ...o }) => [path, text(o)]));
-    hideOthers(hidden, nodes.others(ids));
+    change(nodes);
     const changed: [string, AppearanceOverride][] = [];
     const after = new Set<string>();
     for (const { path, ...o } of nodes.overrides()) {
@@ -1169,6 +1175,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (t !== undefined) hooks.onEvent?.({ type: 'appearance', id: t, override });
     }
   };
+  const othersRecorded = (hidden: boolean, ids: readonly number[]) =>
+    overridesRecorded((nodes) => hideOthers(hidden, nodes.others(ids)));
+  // (Edges, curves and points aren't made transparent: a wireframe stays as it is.)
+  const opacityRecorded = (ids: readonly number[], alpha: number | undefined) =>
+    overridesRecorded(() => appearance((m) => m.setOpacity(ids, alpha ?? 'default')));
   // A node's menu (the tree's row's, or the view's for what was clicked: `header` then, the node as its row shows it).
   const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void) => {
     const nodes = viewer.nodes, graph = viewer.graph;
@@ -1211,6 +1222,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       { label: 'Override Appearance...', action: () => editAppearance(id) },
       ...(overridden ? [{ label: many('Remove Appearance Override', overridden),
         action: () => each(() => ({})) }] : []),
+      // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
+      { label: many('Make transparent', targets.length), action: () => opacityRecorded(targets, transparency.opacity) },
+      { label: many('Restore opacity', targets.length), action: () => opacityRecorded(targets, undefined) },
       ...(pick ? [{ label: 'Pick...', divider: true, action: pick }] : []),
       { label: 'Select parent', divider: !pick, action: () => ui.selectParent(targets) },
       { label: 'Select children', action: () => ui.selectChildren(targets) },
@@ -1265,7 +1279,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       restoreNodes();
       anchorTree();
     } else resetPlanes();
-    if (!narrow && !tree.closedByHand && !tree.open) instant(() => openControl?.setValue(true));
+    if (!isNarrow() && !tree.closedByHand && !tree.open) instant(() => openControl?.setValue(true));
     selectionControls();
     describe();
   };
@@ -1599,9 +1613,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     setMeshing: (m) => assign(knownBackends(m)),
     setRender: (r) => {
       Object.assign(look, r);
-      for (const c of rendering.controllersRecursive()) c.updateDisplay();
-      capStyle.updateDisplay();
-      hatchWidth.updateDisplay();
+      for (const c of [...rendering.controllersRecursive(), ...sgui.controllersRecursive()]) c.updateDisplay();
       edgeWidth.show(look.edgeStyle === 'fat');
       restyle();
     },
@@ -1649,6 +1661,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     say,
     notice,
     gui,
+    settings: sgui,
+    controls: () => [...gui.controllersRecursive(), ...sgui.controllersRecursive()],
+    folders: () => [...gui.foldersRecursive(), ...sgui.foldersRecursive()],
+    showSettings: () => showSettings(),
+    remember: true,
+    meshAgain: async () => {
+      hooks.onEvent?.({ type: 'meshAgain' });
+      await meshAgain();
+    },
     get onEvent() { return hooks.onEvent; },
     set onEvent(f) { hooks.onEvent = f; },
     pickAt: (clientX, clientY, add) => viewer.onPick?.(viewer.pickAt(clientX, clientY), { add, clientX, clientY }),
@@ -1660,10 +1681,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // out of sight past its width, so "Face, edge, curve, vertex" lost "vertex".)
   pickControl.domElement.style.setProperty('--name-width', '30%');
   selFolder.add(selection, 'multi').name('Multi-select');
-  selFolder.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps);
-  selFolder.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onFinishChange(applyTaps);
   selFolder.add(selection, 'instances').name('All instances').onChange(highlight);
-  selFolder.add(selection, 'details').name('Selected details').onChange(describe);
   const parentControl = selFolder.add({ parent: () => ui.selectParent() }, 'parent').name('Select parent');
   const childrenControl = selFolder.add({ children: () => ui.selectChildren() }, 'children').name('Select children');
   const noneControl = selFolder.add({ none: selectNone }, 'none').name('Select none');
@@ -1702,20 +1720,106 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     revealControl.enable(any || !!viewer.nodes?.revealing);
   };
   selectionControls();
-  openControl = treeFolder.add(tree, 'open').name('Show the tree').onChange((open: boolean) => {
+  // The tree panel's controls, in View: its checkboxes at the top, its buttons after the zooms (made here, once what
+  // they drive exists).
+  openControl = view.add(tree, 'open').name('Show the tree').onChange((open: boolean) => {
     setOpen(open);
     if (!open && viewer.nodes) tree.closedByHand = true;
   });
-  detailControl = treeFolder.add(tree, 'detail').name('Faces, edges, curves, vertices')
+  detailControl = view.add(tree, 'detail').name('Faces, edges, curves, vertices')
     .onChange((on: boolean) => {
       panel?.setDetail(on);
       // (What the view highlights may now have its own row.)
       hover();
     });
-  treeFolder.add({ expand: () => panel?.expandAll() }, 'expand').name('Expand all');
-  treeFolder.add({ collapse: () => panel?.collapseAll() }, 'collapse').name('Collapse all');
+  view.add({ expand: () => panel?.expandAll() }, 'expand').name('Expand all');
+  view.add({ collapse: () => panel?.collapseAll() }, 'collapse').name('Collapse all');
+  // (Its two checkboxes first, above the zooms.)
+  moveToTop(view, [openControl, detailControl] as unknown as Control[]);
+  // Expand all and Collapse all after Zoom selected (added after the views' folder, they'd be laid out below it).
+  for (const c of view.controllers.slice(-2)) view.folders[0]!.domElement.before(c.domElement);
 
-  for (const f of gui.foldersRecursive()) f.close();
+  // Settings' controls above its folders: the page's, the input's, what's shown, then the folders, then Reset.
+  const layoutControl = sgui.add(modes, 'layout', { Auto: 'auto', Narrow: 'narrow', Wide: 'wide' }).name('Layout')
+    .onChange(applyModes);
+  const touchControl = sgui.add(modes, 'touch', { Auto: 'auto', On: 'on', Off: 'off' }).name('Touch behaviours')
+    .onChange(applyModes);
+  const hintsControl = sgui.add(modes, 'hints', { Auto: 'auto', On: 'on', Off: 'off' }).name('Shortcut hints')
+    .onChange(applyModes);
+  const axesControl = sgui.add(axes, 'on').name('Axes').onChange(gnomonChanged);
+  const cubeControl = sgui.add(cube, 'on').name('Cube').onChange(gnomonChanged);
+  const motionControl = sgui.add(looking, 'motion', { Sequential: 'steps', Simultaneous: 'together' })
+    .name('Look and fit');
+  const tapControls = [sgui.add(taps, 'marks').name('Tap marks').onChange(applyTaps),
+    sgui.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onChange(applyTaps),
+    sgui.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
+    sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onChange(applyTaps)];
+  const detailsControl = sgui.add(selection, 'details').name('Selected details').onChange(describe);
+  const resetControl = sgui.add({ reset: () => resetSettings() }, 'reset').name('Reset to defaults');
+  arrange(sgui, [themeControl, deviceControl, layoutControl, touchControl,
+    hintsControl, axesControl, cubeControl, motionControl, ...tapControls, detailsControl, smaaControl],
+  [sectionLook, appearances, lighting, occlusion, step], resetControl);
+
+  // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
+  // device's, the page's for checks), what the user set away from it.
+  const pathIn = (c: { _name: string; parent: unknown }) => {
+    const names = [c._name];
+    for (let f = c.parent as { _title: string; parent?: unknown }; f.parent; f = f.parent as typeof f) {
+      names.unshift(f._title);
+    }
+    return names.join('/');
+  };
+  type Setting = ReturnType<GUI['controllersRecursive']>[number] & { _values?: unknown[]; _min?: number;
+    _max?: number; _format?: unknown };
+  const valued = () => (sgui.controllersRecursive() as Setting[]).filter((c) => typeof c.getValue() !== 'function');
+  const values = () => new Map(valued().map((c) => [pathIn(c), c.getValue()] as const));
+  const defaults = values();
+  let quiet = false;
+  sgui.onChange(({ controller }) => {
+    if (quiet || !ui.remember) return;
+    writeSettings(remembered(readSettings(), values(), defaults, pathIn(controller)));
+  });
+  // Each set as remembered, Settings' order (Device before the profile and the edge lines it sets, the profile
+  // before the deflections, which are taken only with Custom: one disabled is left as its profile set it).
+  const setAll = (to: (path: string) => unknown) => {
+    quiet = true;
+    try {
+      for (const c of valued()) {
+        const path = pathIn(c), v = to(path);
+        if (v === undefined || c._disabled || v === c.getValue()) continue;
+        if (fits(v, { default: defaults.get(path), options: c._values, min: c._min, max: c._max,
+          color: c._format !== undefined })) c.setValue(v);
+      }
+    } finally {
+      quiet = false;
+    }
+  };
+  // Reset to defaults: every setting as it was built, nothing remembered.
+  const resetSettings = () => {
+    setAll((path) => defaults.get(path));
+    writeSettings({});
+  };
+  const stored = readSettings();
+  setAll((path) => stored[path]);
+  // The address's and the page's say over what's remembered: ?gnomon= and ?cube=, pages for checks and shots.
+  axes.on = gnomonShown(location.search, axes.on ? '1' : '0');
+  cube.on = gnomonShown(location.search, cube.on ? '1' : '0', 'cube');
+  showGnomon();
+  shown();
+  applyModes();
+  followMedia();
+  // The tree's on narrow screens (phones) covers the view: there it and these controls start closed, over the view
+  // when opened.
+  if (isNarrow()) gui.close();
+  for (const f of [...gui.foldersRecursive(), ...sgui.foldersRecursive()]) f.close();
+  // The Settings dialog: the settings' lil-gui in a box that scrolls.
+  const showSettings = async () => {
+    const box = document.createElement('div');
+    box.className = 'cv-settings-box';
+    box.append(sgui.domElement);
+    await showDialog({ title: 'Settings', body: [], content: box,
+      buttons: [{ label: 'Close', value: 'close', primary: true }] });
+  };
 
   // The keyboard shortcuts (shortcuts.ts): each presses its control, or sets it and finishes the change, as a click
   // would (recorded as that control).
@@ -1744,9 +1848,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   hint(noneControl, 'Space');
   for (const c of [pickControl, detailControl, verticesControl]) hint(c, 'e');
   hint(revealControl, 'r');
-  // The hints show where there's a mouse or trackpad (index.html), and once a physical keyboard has been seen (a class
-  // on the page, remembered in this browser): a tablet's keyboard alone isn't told to the page any other way.
-  const keyboardSeen = () => document.documentElement.classList.add('cv-keyboard');
+  // The hints show as Shortcut hints says (input-modes.ts): by default where there's a mouse or trackpad, and once a
+  // physical keyboard has been seen (a class on the page, remembered in this browser: a tablet's keyboard alone isn't
+  // told to the page any other way).
+  const keyboardSeen = () => {
+    document.documentElement.classList.add('cv-keyboard');
+    applyModes();
+  };
   try {
     if (localStorage.getItem(KEYBOARD_KEY) === '1') keyboardSeen();
   } catch { /* not remembered */ }

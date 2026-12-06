@@ -134,14 +134,21 @@ interface Controller {
   $button?: HTMLElement;
 }
 
-/** A control's path: its folders' titles below the top, then its name (`Section/Cut along X`). */
+/**
+ * A control's path: its folders' titles below the top, then its name (`Section/Cut along X`); a setting's from
+ * `Settings` (ui.ts's own lil-gui: `Settings/B-Rep Meshing/Profile`).
+ */
 export function controlPath(c: Controller): string {
   const names = [c._name];
-  for (let p = c.parent as { _title: string; parent?: unknown } | undefined; p?.parent; p = p.parent as typeof p) {
-    names.unshift(p._title);
+  type Up = { _title: string; parent?: unknown; domElement?: HTMLElement };
+  for (let p = c.parent as Up | undefined; p; p = p.parent as Up | undefined) {
+    if (p.parent || p.domElement?.classList.contains('cv-settings')) names.unshift(p._title);
   }
   return names.join('/');
 }
+
+/** About's Mesh again, recorded as a control's press (not a lil-gui one: replay calls Ui.meshAgain). */
+export const MESH_AGAIN = 'About/Mesh again';
 
 export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -183,19 +190,21 @@ export class Recorder {
     new ResizeObserver(() => this.push({ type: 'resize', width: canvas.clientWidth, height: canvas.clientHeight,
       ...side() }))
       .observe(canvas);
-    // Controls: values when a change is finished, buttons when pressed.
-    const gui = ui.gui as unknown as { onFinishChange(f: (e: { controller: Controller; value: unknown }) => void):
-      unknown; controllersRecursive(): Controller[]; domElement: HTMLElement };
-    gui.onFinishChange(({ controller, value }) => {
-      const path = controlPath(controller);
-      if (!UNRECORDED.test(path)) this.push({ type: 'control', path, value });
-    });
-    gui.domElement.addEventListener('click', (e) => {
-      const c = gui.controllersRecursive().find((x) => x.$button?.contains(e.target as Node));
-      if (c && !UNRECORDED.test(controlPath(c))) {
-        this.push({ type: 'control', path: controlPath(c), ...(e.shiftKey ? { shift: true as const } : {}) });
-      }
-    }, { capture: true });
+    // Controls, the panel's and the settings': values when a change is finished, buttons when pressed.
+    for (const g of [ui.gui, ui.settings]) {
+      const gui = g as unknown as { onFinishChange(f: (e: { controller: Controller; value: unknown }) => void):
+        unknown; controllersRecursive(): Controller[]; domElement: HTMLElement };
+      gui.onFinishChange(({ controller, value }) => {
+        const path = controlPath(controller);
+        if (!UNRECORDED.test(path)) this.push({ type: 'control', path, value });
+      });
+      gui.domElement.addEventListener('click', (e) => {
+        const c = gui.controllersRecursive().find((x) => x.$button?.contains(e.target as Node));
+        if (c && !UNRECORDED.test(controlPath(c))) {
+          this.push({ type: 'control', path: controlPath(c), ...(e.shiftKey ? { shift: true as const } : {}) });
+        }
+      }, { capture: true });
+    }
     const previous = ui.onEvent;
     ui.onEvent = (e) => {
       previous?.(e);
@@ -292,7 +301,8 @@ export class Recorder {
         const x = rec.events.findLast((y) => y.type === 'detect' && y.detection === ev.detection);
         if (x?.type === 'detect') Object.assign(x, { result: r.text, ...(r.error ? { error: true } : {}) });
       }, () => undefined);
-    } else this.push({ type: 'status', text: e.text, error: e.error });
+    } else if (e.type === 'meshAgain') this.push({ type: 'control', path: MESH_AGAIN });
+    else this.push({ type: 'status', text: e.text, error: e.error });
   }
 }
 
@@ -375,7 +385,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   if (detection) ui.setEdgeDetection(detection);
   // Fit and Look and fit as they were (recordings before 2026-11-27 have none: their views turned alone).
   ui.setViews((first?.state.views as ReturnType<Ui['views']> | undefined) ?? { fit: false });
-  const gui = ui.gui as unknown as { controllersRecursive(): Controller[] };
+  const controls = () => ui.controls() as unknown as Controller[];
   const resolve = (paths: string[]) => paths.map((p) => viewer.nodes?.find(p)).filter((x) => x !== undefined);
   const open = async (e: Extract<RecordedEvent, { type: 'load' }>, at: string) => {
     if (e.url) return ui.openUrl(opts.urls?.[e.url] ?? e.url);
@@ -407,13 +417,16 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   // In real time: when the next event is due, and the recorded time of the last.
   let due = performance.now();
   let previous = 0;
+  // (The settings a replay sets aren't remembered: the user's stay as they were.)
+  const remember = ui.remember;
+  ui.remember = false;
   try {
   for (const [k, e] of rec.events.entries()) {
     if (signal?.aborted) return stopped();
     // Only what's applied waits for the viewer (pointer moves, statuses... are many and change nothing).
     if (APPLIED.has(e.type)) await session.idle();
     const path = e.type === 'control' ? legacyPath(e.path, viewer) : '';
-    const control = e.type === 'control' && !NOT_REPLAYED.test(path) ? gui.controllersRecursive().find((x) =>
+    const control = e.type === 'control' && !NOT_REPLAYED.test(path) ? controls().find((x) =>
       controlPath(x) === path) : undefined;
     // A control's folders opened during the wait before it changes, so it changes on time.
     if (show && control) await show.reveal(control);
@@ -436,6 +449,11 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'control') {
       if (NOT_REPLAYED.test(e.path)) continue;
+      if (path === MESH_AGAIN) {
+        await ui.meshAgain();
+        applied++;
+        continue;
+      }
       const c = control;
       if (!c) { divergences.push(`${at}: no control ${e.path}`); continue; }
       show?.flash(c);
@@ -531,48 +549,57 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   }
   } finally {
     show?.dispose();
+    ui.remember = remember;
   }
   return { events: rec.events.length, steps, applied, divergences };
 }
 
 
-
-/** Controls renamed or moved: their paths in older recordings, and now. */
+/** Controls renamed or moved: their paths in older recordings, and now (then FOLDERS_MOVED's, for the rest). */
 const MOVED: Readonly<Record<string, string>> = {
-  'Selection/Details': 'Selection/Selected details',
+  'Selection/Details': 'Settings/Selected details',
   'Selection/Opacity': 'Selection/Transparency/Opacity',
   'Selection/Make transparent': 'Selection/Transparency/Make transparent',
   'Selection/Restore opacity': 'Selection/Transparency/Restore opacity',
-  'Rendering/Highlight colour': 'Rendering/Appearances/Highlight colour',
-  'Rendering/Highlight width (pixels)': 'Rendering/Appearances/Highlight width (pixels)',
-  'Rendering/Reveal alpha': 'Rendering/Appearances/Reveal alpha',
-  'Rendering/Selection colour': 'Rendering/Appearances/Selection colour',
-  'Rendering/Alert colour': 'Rendering/Appearances/Alert colour',
-  'Rendering/Custom background': 'Rendering/Appearances/Custom background',
-  'Rendering/Background': 'Rendering/Appearances/Background',
-  'Rendering/Edge lines': 'Rendering/Appearances/Edge lines',
-  'Rendering/Edge width (pixels)': 'Rendering/Appearances/Edge width (pixels)',
-  'Rendering/Shininess': 'Rendering/Lighting/Shininess',
-  'Rendering/Specular': 'Rendering/Lighting/Specular',
-  'Rendering/Ambient light': 'Rendering/Lighting/Ambient light',
-  'Rendering/Headlight': 'Rendering/Lighting/Headlight',
-  'Rendering/Reset lighting to defaults': 'Rendering/Lighting/Reset lighting to defaults',
-  'Rendering/Ambient occlusion': 'Rendering/Ambient Occlusion/Ambient occlusion',
-  'Rendering/AO intensity': 'Rendering/Ambient Occlusion/AO intensity',
-  'Rendering/AO radius (pixels)': 'Rendering/Ambient Occlusion/AO radius (pixels)',
-  'Rendering/AO quality': 'Rendering/Ambient Occlusion/AO quality',
+  // (Rendering's before its folders.)
+  ...Object.fromEntries(['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour',
+    'Alert colour', 'Custom background', 'Background', 'Edge lines', 'Edge width (pixels)']
+    .map((n) => [`Rendering/${n}`, `Settings/Appearances/${n}`])),
+  ...Object.fromEntries(['Shininess', 'Specular', 'Ambient light', 'Headlight', 'Reset lighting to defaults']
+    .map((n) => [`Rendering/${n}`, `Settings/Lighting/${n}`])),
+  ...Object.fromEntries(['Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']
+    .map((n) => [`Rendering/${n}`, `Settings/Ambient Occlusion/${n}`])),
+  // (Into Settings.)
+  'File/Theme': 'Settings/Theme',
+  'File/Device': 'Settings/Device',
+  'B-Rep Meshing/Device': 'Settings/Device',
+  ...Object.fromEntries(['View/Axes', 'View/Cube', 'View/Tap marks', 'View/Tap mark ms', 'View/Look and fit',
+    'Selection/Wait for double tap', 'Selection/Limit ms', 'Selection/Selected details',
+    'Rendering/Antialiasing (SMAA)'].map((p) => [p, `Settings/${p.slice(p.indexOf('/') + 1)}`])),
+  ...Object.fromEntries(['Caps on closed parts', 'Cap style', 'Hatch width (pixels)']
+    .map((n) => [`Section/${n}`, `Settings/Section/${n}`])),
+  'B-Rep Meshing/Angle (degrees)': 'Settings/B-Rep Meshing/Surface angle (degrees)',
+  'B-Rep Meshing/Mesh again': MESH_AGAIN,
 };
 
+/** Folders moved whole: an older path's start, and now. */
+const FOLDERS_MOVED: readonly [RegExp, string][] = [
+  [/^Rendering\/(Appearances|Lighting|Ambient Occlusion)\//, 'Settings/$1/'],
+  [/^B-Rep Meshing\//, 'Settings/B-Rep Meshing/'],
+  [/^Tree\//, 'View/'],
+];
+
 /**
- * A recorded control's path now: one renamed or moved (MOVED) at its new place; Look Along an Axis's Iso (recordings
- * before 2026-11-27: `iso`, the world's) and Iso X, Y and Z (before 2026-11-29: the file's axis up) the button that
- * looks the same (legacyIso), where one does.
+ * A recorded control's path now: one renamed or moved (MOVED, FOLDERS_MOVED) at its new place; Look Along an Axis's
+ * Iso (recordings before 2026-11-27: `iso`, the world's) and Iso X, Y and Z (before 2026-11-29: the file's axis up) the
+ * button that looks the same (legacyIso), where one does.
  */
-function legacyPath(path: string, viewer: Viewer): string {
+export function legacyPath(path: string, viewer?: Viewer): string {
   if (MOVED[path]) return MOVED[path];
+  for (const [from, to] of FOLDERS_MOVED) if (from.test(path)) return path.replace(from, to);
   const old = { Iso: 'iso', 'Iso X': 'isoX', 'Iso Y': 'isoY', 'Iso Z': 'isoZ' } as const;
   const m = /^View\/Look Along an Axis\/(Iso|Iso X|Iso Y|Iso Z)$/.exec(path);
-  if (!m) return path;
+  if (!m || !viewer) return path;
   // (`iso` was Iso of the file's axis up: the file's Iso Z or Iso Y, as upIso has it.)
   const view = old[m[1] as keyof typeof old], axes = viewer.gnomon.axesInWorld;
   const now = legacyIso(view === 'iso' ? upIso(axes) : view, axes);
