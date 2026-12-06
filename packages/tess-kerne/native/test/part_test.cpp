@@ -3959,3 +3959,41 @@ TEST_CASE("freeFormStretchBudget: bsplineTrough (a B-spline sheet 40 long, curve
   CHECK(std::get<1>(within) == std::get<1>(capped));
   CHECK(PartOptions{}.freeFormStretchBudget == 200000);
 }
+
+TEST_CASE("an edge whose curve crosses itself (tangledEdge, tangledEdgeSmall; tangledEdgeEnd, into its end): both "
+  "its faces meshed, sharing its samples, their areas together the quadrilateral the other edges bound; with "
+  "stepOverTangles off, or the uses projected (tangledEdgeProjected), a face fails, its boundary crossing itself") {
+  for (const char* name : {"tangledEdge", "tangledEdgeSmall", "tangledEdgeProjected", "tangledEdgeEnd"}) {
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    for (const bool on : {true, false}) {
+      PartOptions o = options(0.1, 15 * M_PI / 180);
+      o.minAngle = 10 * M_PI / 180;
+      o.stepOverTangles = on;
+      PartMesher pm(m, o);
+      int ok = 0;
+      double area = 0;
+      for (int f = 0; f < 2; f++) {
+        const FaceMesh& fm = pm.face(f);
+        ok += fm.status == cadgeom::Status::ok;
+        for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+          const Vec3 a = fm.points[fm.triangles[t]], b = fm.points[fm.triangles[t + 1]];
+          const Vec3 c = fm.points[fm.triangles[t + 2]];
+          area += 0.5 * norm(cross(b - a, c - a));
+        }
+      }
+      if (on && std::strcmp(name, "tangledEdgeProjected") != 0) {
+        CHECK(ok == 2);
+        // (Together the two faces are the quadrilateral V, Q, R, S, wherever B runs: V's (x, y) times S's and Q's.)
+        const int v = m.edgeEnd(m.coedgeEdge(m.loopFirst(m.faceFirstLoop(0)) + 2));
+        const double vx = m.f64(CBR_VERTEX_POINT)[3 * v], vy = m.f64(CBR_VERTEX_POINT)[3 * v + 1];
+        const double quad = 0.5 * std::fabs((4 - vx) * (2 - vy) - (4 - vx) * (0 - vy)) +
+          0.5 * std::fabs((4 - vx) * (2 - vy) - (0 - vx) * (2 - vy));
+        CHECK(std::fabs(area - quad) < 1e-9);
+        CHECK(sharedEdges(m, pm, name) == 0);
+      } else {
+        CHECK(ok < 2);
+      }
+    }
+  }
+}

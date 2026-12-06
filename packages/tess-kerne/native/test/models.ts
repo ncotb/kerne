@@ -693,6 +693,96 @@ export function oneCurvePlane(o: OneCurveOptions = {}): BrepBuilder {
   return b;
 }
 
+/** tangledEdge's variants. */
+interface TangledOptions {
+  /** The curl's scale. */
+  r?: number;
+  /** Each use given its p-curve (B's points in (x, y)), else projected. */
+  pcurves?: boolean;
+  /** The p-curve's points B's with a midpoint in the first segment: its parameter one past B's from there on. */
+  otherParam?: boolean;
+  /** The trochoid's lambda and its s range in half turns, its points per half turn. */
+  lambda?: number;
+  turns?: number;
+  /** B ending on its own point nearest the crossing (its 14th), V there. */
+  end?: boolean;
+}
+
+/**
+ * Two triangles on z = 0 (uncertainty 0.001) sharing edge B, from R = (4, 2) to V = (0, 0): below it V, Q = (4, 0),
+ * R, above it V, R, S = (0, 2). B is a polyline along the diagonal with a curl at its middle M = (2, 1): a prolate
+ * trochoid (r (s - L sin s), r (L + L cos s)) in the frame along B (x toward V) and across it (y below it), L 2 and s
+ * from -pi to pi in 64 steps (B's parameter its point's index, R 0), crossing itself at s = +/-1.8955 (sin s = s / 2,
+ * B's parameters 13.69 and 52.31), 1.362 r below the diagonal, its loop reaching 4 r below it: 2.638 r from the
+ * crossing. `lambda` 6 over 3 half turns each way (tangledEdgeChain): three loops each crossing the next, one tangle
+ * from the first crossing to the last. `end` (tangledEdgeEnd): B stopping past s = 1.8955 at its own 14th point, V
+ * moved there: a tangle to its end.
+ */
+export function tangledEdge(o: TangledOptions = {}): BrepBuilder {
+  const { r = 0.05, pcurves = true, otherParam = false, lambda = 2, turns = 1, end = false } = o;
+  const b = new BrepBuilder({ uncertainty: 0.001 });
+  const d = [-4 / Math.sqrt(20), -2 / Math.sqrt(20)], n = [-d[1]!, d[0]!];
+  const steps = 64 * turns, s0 = 1.895494267;
+  const uv = [[4, 2], ...Array.from({ length: steps + 1 }, (_, k) => {
+    const t = -Math.PI * turns + (2 * Math.PI * turns * k) / steps;
+    return end && t > s0 ? null : t;
+  }).filter((t): t is number => t !== null).map((t) => {
+    const x = r * (t - lambda * Math.sin(t)), y = r * (-lambda - lambda * Math.cos(t));
+    return [2 + d[0]! * x + n[0]! * y, 1 + d[1]! * x + n[1]! * y];
+  }), ...(end ? [] : [[0, 0]])];
+  if (end) uv.push([...uv[14]!]);
+  const V = end ? uv[uv.length - 1]! : [0, 0];
+  const vV = b.addVertex({ point: [V[0]!, V[1]!, 0] }), vQ = b.addVertex({ point: [4, 0, 0] });
+  const vR = b.addVertex({ point: [4, 2, 0] }), vS = b.addVertex({ point: [0, 2, 0] });
+  const line = (p: number[], q: number[], start: number, end: number) => b.addEdge({ curve: b.addCurve(line2(p,
+    [q[0]! - p[0]!, q[1]! - p[1]!, q[2]! - p[2]!])), start, end, sameSense: true, range: [0, 1] });
+  const curl = b.addEdge({ curve: b.addCurve({ kind: 'polyline', points: uv.map(([x, y]) => [x!, y!, 0]) }),
+    start: vR, end: vV, sameSense: true, range: [0, uv.length - 1] });
+  const own = otherParam
+    ? [uv[0]!, [(uv[0]![0]! + uv[1]![0]!) / 2, (uv[0]![1]! + uv[1]![1]!) / 2], ...uv.slice(1)] : uv;
+  const pcurve = () => (pcurves ? { pcurve: b.addCurve({ kind: 'polyline', points: own }) } : {});
+  const plane = () => b.addSurface({ kind: 'plane', position: AXIS });
+  const Vp = [V[0]!, V[1]!, 0];
+  const below = b.addFace({ surface: plane(), sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges: [{ edge: line(Vp, [4, 0, 0], vV, vQ), orientation: 'forward' },
+      { edge: line([4, 0, 0], [4, 2, 0], vQ, vR), orientation: 'forward' },
+      { edge: curl, orientation: 'forward', ...pcurve() }] }] });
+  const above = b.addFace({ surface: plane(), sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges: [{ edge: curl, orientation: 'reversed', ...pcurve() },
+      { edge: line([4, 2, 0], [0, 2, 0], vR, vS), orientation: 'forward' },
+      { edge: line([0, 2, 0], Vp, vS, vV), orientation: 'forward' }] }] });
+  const shell = b.addShell({ kind: 'open', faces: [{ face: below, sense: true }, { face: above, sense: true }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+  return b;
+}
+
+/**
+ * A cylinder's patch (radius 100, uncertainty 0.001), u 0 to 0.02, v 0 to 2, its side u = 0.02 a polyline with
+ * tangledEdge's curl at v = 1 (its x along v, its y across in R u, into the face): in (u, v), whose greatest stretch is
+ * R, the loop strays 4 r in v, far past the (u, v) tolerance; in 3D it reaches 2.638 r from the crossing, past 2 tol
+ * at r 0.002 (tangledCylinder), within it at 0.0005 (tangledCylinderWithin), and within the face's tolerance 0.003
+ * at 0.002 (tangledCylinderFace). Every edge a polyline with its p-curve.
+ */
+export function tangledCylinder(r = 0.002, faceTolerance?: number): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 0.001 });
+  const R = 100, w = 0.02, at = (u: number, v: number) => [R * Math.cos(u), R * Math.sin(u), v];
+  const corners = [[0, 0], [w, 0], [w, 2], [0, 2]].map(([u, v]) => b.addVertex({ point: at(u!, v!) }));
+  const side = (uv: number[][], start: number, end: number) => ({ edge: b.addEdge({ curve: b.addCurve({ kind:
+    'polyline', points: uv.map(([u, v]) => at(u!, v!)) }), start, end, sameSense: true, range: [0, uv.length - 1] }),
+    orientation: 'forward' as const, pcurve: b.addCurve({ kind: 'polyline', points: uv }) });
+  const curl = [[w, 0], ...Array.from({ length: 65 }, (_, k) => {
+    const t = -Math.PI + (2 * Math.PI * k) / 64;
+    return [w + (r * (-2 - 2 * Math.cos(t))) / R, 1 + r * (t - 2 * Math.sin(t))];
+  }), [w, 2]];
+  const face = b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: AXIS, radius: R }), sameSense: true,
+    ...(faceTolerance ? { tolerance: faceTolerance } : {}),
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [side([[0, 0], [w / 2, 0], [w, 0]], corners[0]!,
+      corners[1]!), side(curl, corners[1]!, corners[2]!), side([[w, 2], [w / 2, 2], [0, 2]], corners[2]!, corners[3]!),
+    side([[0, 2], [0, 0]], corners[3]!, corners[0]!)] }] });
+  sheet(b, face);
+  return b;
+}
+
 /**
  * A crossing at an angle on z = 0 (tolerance 0.01): the loop from V = (0, 0) along A (y = 0, samples every 0.125) to
  * (2, 0), up to (2, 1), to P = (1, 0.5), and back to V along B, whose p-curve runs (0.52, 0.02), (0.4999, -0.0001)
@@ -4133,6 +4223,13 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   oneCurveShortA: () => oneCurvePlane({ a: [0.398, 0.402], b: [[0.6, 0.007], [0.4, -1e-6], [0.33, 0.003]] }),
   oneCurveShortB: () => oneCurvePlane({ b: [[0.405, 0.003], [0.4, -1e-6], [0.395, 0.003]] }),
   cuspAngle,
+  tangledEdge: () => tangledEdge(), tangledEdgeSmall: () => tangledEdge({ r: 0.02 }),
+  tangledEdgeProjected: () => tangledEdge({ pcurves: false }),
+  tangledEdgeOtherParam: () => tangledEdge({ otherParam: true }),
+  tangledEdgeChain: () => tangledEdge({ r: 0.01, lambda: 6, turns: 3 }),
+  tangledEdgeEnd: () => tangledEdge({ end: true }),
+  tangledCylinder: () => tangledCylinder(), tangledCylinderWithin: () => tangledCylinder(0.0005),
+  tangledCylinderFace: () => tangledCylinder(0.002, 0.003),
   curlPlane: () => curlPlane(), curlPlaneNarrow: () => curlPlane(0.005),
   curlPlaneLifted: () => curlPlane(4, 0.5),
   underToleranceTriangles,

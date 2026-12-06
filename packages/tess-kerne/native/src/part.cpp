@@ -405,6 +405,7 @@ struct PartMesher::Impl {
     e.angle = o.edgeAngle >= 0 ? o.edgeAngle : o.d.angular;
     if (o.d.maxEdge > 0) e.maxSpacing = o.d.maxEdge;
     e.analysis = o.analysis, e.analysisSize = o.analysisSize;
+    e.stepOverTangles = o.stepOverTangles;
     return e;
   }
 

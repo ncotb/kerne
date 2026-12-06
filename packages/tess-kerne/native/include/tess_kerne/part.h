@@ -349,6 +349,9 @@ struct PartOptions {
    * else undone. On by default.
    */
   bool collapseNeedles = true;
+  /** Each edge whose curve crosses itself beyond its tolerance stepped over (edges.h's EdgeOptions::stepOverTangles,
+   * PartMesher::edges().tangles()); on by default. */
+  bool stepOverTangles = true;
   /**
    * Each face's domain meshed in a plane it develops to (develop.h): a cone's exact development, an isometry onto a
    * plane sector, its apex in the face or not; any other face's under x = sqrt(E) u + F / sqrt(E) v,
