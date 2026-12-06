@@ -104,8 +104,10 @@ for (const concurrency of [1, 3]) {
       const r = await tessellateScene(sized(), t, { linearDeflection: 0.254, angularDeflection: 0.5, concurrency,
         ...(order ? { order } : {}), ...more });
       return { r, seen: t.seen.map((q) => tagOf(q.data)), asked: t.asked.map((q) => tagOf(q.data)),
-        same: t.asked.every((q) => { const d = t.seen.find((x) => tagOf(x.data) === tagOf(q.data))!;
-          return JSON.stringify({ ...q, data: [...q.data] }) === JSON.stringify({ ...d, data: [...d.data] }); }) };
+        // (But the dispatched one's meter, which isn't in the cache's key.)
+        same: t.asked.every((q) => { const { meter, ...d } = t.seen.find((x) => tagOf(x.data) === tagOf(q.data))!;
+          return !!meter && JSON.stringify({ ...q, data: [...q.data] }) === JSON.stringify({ ...d, data: [...d.data] });
+        }) };
     };
     const file = await run(), largest = await run('largest');
     assert.deepEqual(file.seen.slice(0, concurrency), [0, 1, 2].slice(0, concurrency));

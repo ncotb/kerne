@@ -6,8 +6,9 @@ import { BrepBuilder, type BrepData, decode, openBrep } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { edgeUsers, FallbackTessellator, joinEdges, joinResult, manyFacesGap, manyFacesMessage, oracleMeasures,
-  openEdges, openEdgesMessage, TARGETS, type TessellationRequest, type TessellationResult, type Tessellator, tidyJob,
-  type TidyRequest, ZIP_WIDTH, zipFaces, zipJoin, zippedMessage, zipResult } from '../src/index.ts';
+  openEdges, openEdgesMessage, partMeter, TARGETS, type TessellationRequest, type TessellationResult, type Tessellator,
+  tidyJob, type TidyRequest, type WorkMeter, ZIP_WIDTH, zipFaces, zipJoin, zippedMessage, zipResult }
+  from '../src/index.ts';
 
 const D = 0.1;
 const DATA = path.join(import.meta.dirname, 'data');
@@ -659,6 +660,28 @@ test('the fallback\'s tidier: results tidied by it (as a worker would, its input
     const note = 'tidied (joined, filled, oriented) on this thread: its tidier failed (worker lost)';
     assert.ok(warned.diagnostics.some((x) => x.severity === 'warning' && x.message === note));
     assert.deepEqual({ ...warned, diagnostics: warned.diagnostics.filter((x) => x.message !== note) }, here);
+  }
+});
+
+test('the fallback passes the request\'s meter on: the primary\'s, the fallback\'s and each tidy\'s time told to the '
+  + 'part\'s meter, by target and not', async () => {
+  const d = cubeModel();
+  const good = quads(d);
+  const measured = (r: TessellationResult) => ({ ...r, measures: [21, 22, 23, 24, 25, 26].map((entityId) => ({
+    entityId, area: 1, perimeter: 4, valid: true })), oracle: oracleMeasures(d) });
+  const primary = measured({ ...good, faces: good.faces.map((f) => (f.entityId === 21 ? { ...f, count: 0 } : f)) });
+  const fb = measured(cornerOff(d, 0.8));
+  // (Each tells the meter its own time: 1 ms the primary, 10 the fallback, 100 a tidy.)
+  const timed = (t: Tessellator, ms: number): Tessellator => ({ ...t, info: t.info,
+    tessellate: (q, p) => { q.meter?.add(0, ms); return t.tessellate(q, p); } });
+  for (const target of [undefined, TARGETS.rendering]) {
+    const m = partMeter();
+    const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(d.buffer), linearDeflection: D,
+      angularDeflection: 0.5, edges: true, meter: m, ...(target ? { target } : {}) };
+    const tidier = async (q: TidyRequest, meter?: WorkMeter) => { meter?.add(0, 100); return tidyJob(q); };
+    await new FallbackTessellator(timed(backend(d, primary), 1), timed(backend(d, fb), 10), { tidier })
+      .tessellate(req);
+    assert.equal(m.ms, 1 + 10 + 3 * 100, `target ${target?.name}`);
   }
 });
 

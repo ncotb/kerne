@@ -196,6 +196,7 @@ A **part** is one shape representation with geometry: the unit of tessellation a
 | `brep?: Brep` | its exact geometry |
 | `lods: Lod[]` | its meshes, finest first |
 | `measures?: Measures` | its faces' areas and perimeters on the exact geometry, which its meshes are judged by; kept when the B-rep isn't (read back from our extras) |
+| `work?` | `{ heal?, mesh? }`: the last healing's and meshing's time on it (`WorkSpan`s, summed by `workTimes`); not part of any output (it changes with the host's load) |
 | `stretched?` | `{ stretch, of? }`: a placement's mirror, scale or shear baked into it (`stretch`, column-major, about the part's coordinates' origin), and `of`, the part it's a copy of where that one is placed too; absent where the part was only scaled evenly (a conversion, such as a file's unit). `stretchWords` names it (mirrored, scaled, scaled unevenly, sheared); `describeStretched(scene)` counts a scene's (`1 mirrored, 1 sheared`) |
 
 #### `Brep`
@@ -455,7 +456,19 @@ What a backend must do with each face of the model (its surface, loops, p-curves
 
 ## Tessellating (`tessellateScene`)
 
-`tessellateScene(scene, tessellator, opts)` meshes the scene's B-rep parts (`parts` limits it to some), `concurrency` requests at a time (set it to a worker pool's size), and returns `{ meshes, diagnostics }`: the meshes by part index, each also added as a level of its part (the scene is changed in place), and every part's diagnostics. `onPart(part, mesh, done, total)` is called as each part finishes.
+`tessellateScene(scene, tessellator, opts)` meshes the scene's B-rep parts (`parts` limits it to some), `concurrency` requests at a time (set it to a worker pool's size), and returns `{ meshes, diagnostics }`: the meshes by part index, each also added as a level of its part (the scene is changed in place), and every part's diagnostics. `onPart(part, mesh, done, total)` is called as each part finishes. `signal` (an `AbortSignal`) stops the dispatch: the parts in flight finish, and `tessellateScene` throws its reason without adding levels.
+
+**Meshing as parts are healed.** `ready` (an `AsyncIterable` of part indices, `partFeed()`'s) holds each part back until it's given, so a part is meshed as soon as it's healed while others still heal, in the same pool: cad-heal's `healScene` tells `onReady(part)` as each part is ready. Among the parts given, `order` applies (`'cached'` asks `holds` as each arrives); when the feed ends, the parts it never gave go out; a feed that fails (`feed.fail(error)`) stops the dispatch and `tessellateScene` throws that error. The meshes, levels and diagnostics are the same however the parts arrive (each part's in the parts' order):
+
+```ts
+const feed = partFeed();
+const healing = healScene(scene, { healer: poolHealer(pool, healModule), concurrency: n, onReady: feed.push })
+  .then(feed.end, (e) => { feed.fail(e); throw e; });
+const [, { meshes, diagnostics }] = await Promise.all([healing,
+  tessellateScene(scene, pool, { concurrency: n, ready: feed })]);
+```
+
+**Times.** Each part's meshing time is set as `part.work.mesh` (a `WorkSpan`: `ms`, `startMs`, `endMs`), as healing's is `part.work.heal`: its jobs' times from when a worker took each (never their wait in a queue: each request carries a `meter`, a `WorkMeter`, which tess-workers' pool tells and FallbackTessellator passes on to its fallback and tidier), plus tessellateScene's own work on the result; a backend on this thread, the call's time. The two phases overlap, so `workTimes(scene, startMs)` sums each phase's parts' times (`healMs`, `meshMs`, `healShare` = healMs / (healMs + meshMs)) and gives the wall time from `startMs` to the last part's end (`wallMs`). stepconv's summary prints them.
 
 The deflections come from a meshing profile (`MESH_PROFILES`, the one place they're defined), each a distance, an angle between faces' normals and an angle along edges (the turn of an edge's tangent across a chord):
 

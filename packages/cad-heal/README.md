@@ -129,7 +129,11 @@ Heals every part with a B-rep model in place: `part.brep.model` replaced where i
 - `healer`: a `PartHealer`, where each part heals (default: `healPart` here, with `module`);
 - `concurrency`: parts at once (default 1);
 - `order`: `'file'` (default) or `'largest'`, the largest model first (cad-scene's `dispatchOrder`); the result is the same;
-- `onPart(done, total)`: told as each part is done.
+- `onPart(done, total)`: told as each part is done;
+- `onReady(part)`: told each part's index once it's ready to mesh: at once for those it won't heal, else once healed (its model, analysis and outline set) or its healer failed (as imported). Fed to cad-scene's `partFeed`, read by `tessellateScene`'s `ready`, each part is meshed as soon as it's healed while the others heal (below);
+- `signal`: an `AbortSignal` that stops healing: no more parts go out, those healing finish, the healed parts' diagnostics are added, and `healScene` throws its reason.
+
+Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): from when a worker took its job to its end (a `PartHealer` is given the part's `WorkMeter` as its third argument; `poolHealer` passes it to the pool, which tells it), or the call's time when healed here.
 
 `progress` (from `HealOptions`) is told `part i of n` as each part starts, then `part i of n: <where>` from within it. Healing on this thread throws what `healPart` throws; a part a `healer` fails on (its worker crashed, or past its time limit) keeps its model as it was, with a warning "healing failed (...): the model as imported".
 

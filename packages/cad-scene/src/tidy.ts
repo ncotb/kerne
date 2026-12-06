@@ -7,7 +7,7 @@ import { openBrep, type BrepData } from '@ncotb/cad-brep';
 import { fillResult } from './fill.ts';
 import { joinResult } from './join.ts';
 import { orientResult } from './orient.ts';
-import type { TessellationResult } from './tessellator.ts';
+import type { TessellationResult, WorkMeter } from './tessellator.ts';
 import { zipJoin } from './zip.ts';
 
 export interface TidyOptions {
@@ -40,8 +40,8 @@ export interface TidyRequest {
   options: TidyOptions;
 }
 
-/** Tidies a result somewhere (tidyResult's work, the same output). */
-export type Tidier = (req: TidyRequest) => Promise<TessellationResult>;
+/** Tidies a result somewhere (tidyResult's work, the same output), telling `meter` its time in a worker. */
+export type Tidier = (req: TidyRequest, meter?: WorkMeter) => Promise<TessellationResult>;
 
 /** tidyResult as a pool's job (tess-workers' `run`): the request's model opened in the worker. */
 export function tidyJob(req: TidyRequest): TessellationResult {
@@ -50,7 +50,7 @@ export function tidyJob(req: TidyRequest): TessellationResult {
 
 /** What poolTidier needs of a pool: tess-workers' PoolTessellator.run. */
 export interface TidyRunner {
-  run<T>(job: { module: string; export: string }, input: unknown): Promise<T>;
+  run<T>(job: { module: string; export: string }, input: unknown, opts?: { meter?: WorkMeter }): Promise<T>;
 }
 
 /**
@@ -59,5 +59,5 @@ export interface TidyRunner {
  */
 export function poolTidier(pool: TidyRunner, module: string): Tidier {
   const job = { module, export: 'tidyJob' };
-  return (req) => pool.run<TessellationResult>(job, req);
+  return (req, meter) => pool.run<TessellationResult>(job, req, meter ? { meter } : {});
 }
