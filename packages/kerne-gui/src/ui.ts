@@ -53,8 +53,8 @@ import { closeMenu, showMenu } from './context-menu.ts';
 import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
 import { askScreenshot } from './screenshot-dialog.ts';
 import { showLink } from './link-dialog.ts';
-import { canCaptureTab, captureTab, encode, freeArea, modelRect, redrawWindow, snapped, type Rect }
-  from './screenshot.ts';
+import { canCaptureTab, captureTab, encode, freeArea, heightFor, modelRect, modelShot, redrawWindow, snapped,
+  type Rect } from './screenshot.ts';
 
 /** What the browser check reaches through `globalThis.ui`. */
 export interface Ui {
@@ -415,11 +415,22 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Screenshot...: what to take (screenshot-dialog.ts), where to save it asked while the dialog's click still lets
   // the page open the save dialog, then taken (the dialog gone) and written. Tab capture asks the browser first, so
   // it's taken first; if the save dialog then needs a click of its own, a second dialog asks for one.
+  // Widths in device pixels: the model's at the canvas's resolution (its pixels read one to one at full size), the
+  // window's at the screen's.
+  const viewRect = (): Rect => {
+    const r = viewer.renderer.domElement.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  };
+  const canvasScale = () => viewer.renderer.domElement.width / viewRect().width;
   const screenshot = async () => {
     const model = viewer.model;
     if (!model) return;
-    const box = modelBox();
-    const choice = await askScreenshot({ model: box, window: { width: window.innerWidth, height: window.innerHeight },
+    const box = modelBox(), view = viewRect(), k = canvasScale(), dpr = window.devicePixelRatio || 1;
+    const win = { width: Math.round(window.innerWidth * dpr), height: Math.round(window.innerHeight * dpr) };
+    const choice = await askScreenshot({
+      model: box && { width: Math.round(box.width * k), height: Math.round(box.height * k),
+        max: Math.floor(view.width * k), heightAt: (w) => modelShot(box, view, k, w).height },
+      window: { ...win, max: win.width, heightAt: (w) => heightFor(w, win) },
       tab: canCaptureTab() });
     if (!choice) return;
     const ext = choice.format === 'png' ? '.png' : '.jpg';
@@ -447,7 +458,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         if (choice.what === 'model') {
           const now = modelBox();
           if (!now) throw new Error('the model is out of view');
-          image = viewer.viewImage(now, choice.width, { transparent: choice.transparent && choice.format === 'png' });
+          const shot = modelShot(now, viewRect(), canvasScale(), choice.width);
+          image = viewer.viewImage(shot.crop, shot.width, { transparent: choice.transparent &&
+            choice.format === 'png' });
         } else image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot(), choice.width);
       }
       const bg = getComputedStyle(document.documentElement).getPropertyValue('--view-bg').trim() || '#404040';

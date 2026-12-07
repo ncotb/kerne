@@ -386,6 +386,10 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
     .cv-dialog textarea.link { width: min(520px, calc(100vw - 72px)); white-space: pre; overflow-x: auto;
       overflow-y: hidden; resize: none; height: calc(1.5em + 34px); line-height: 1.5; }
     .cv-dialog label[hidden] { display: none; }
+    /* Screenshot's width and its Full size button (screenshot-dialog.ts), on one line. */
+    .cv-dialog .width-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+    .cv-dialog .width-row input { flex: 1; margin-top: 0; }
+    .cv-dialog .width-row button { flex: none; }
     .cv-dialog .alpha { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
     .cv-dialog .alpha input[type=range] { flex: 1; width: auto; margin: 0; padding: 0; }
     .cv-dialog .alpha input[type=number] { flex: none; width: 72px; margin: 0; }

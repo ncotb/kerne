@@ -5161,7 +5161,7 @@ await check('phone', async () => {
     for (let k = 1; k <= 4; k++) await touch('touchMove', opened.x + 15 * k);
     await touch('touchEnd');
     const dragged = await evaluate(sessionId, widths) as W;
-    // Screenshot...'s model width with the tree over the view: starting right of the tree.
+    // Screenshot...'s model width with the tree over the view: starting right of the tree, in device pixels.
     const shotWidth = await evaluate(sessionId, `(async () => {
       const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
       const shot = ui.controls().find((c) => c._name === 'Screenshot...');
@@ -5175,7 +5175,9 @@ await check('phone', async () => {
       const side = document.getElementById('side').getBoundingClientRect().right;
       const g = ui.gui.domElement.getBoundingClientRect().left;
       const left = Math.max(cv.left, side, c.x - c.r), right = Math.min(cv.right, g > left ? g : cv.right, c.x + c.r);
-      return { w, what, side, from: c.x - c.r, expected: Math.round(right) - Math.round(left) };
+      // (In device pixels: the canvas's.)
+      const k = viewer.renderer.domElement.width / cv.width;
+      return { w, what, side, from: c.x - c.r, expected: Math.round((Math.round(right) - Math.round(left)) * k) };
     })()`) as { w: number; what: string; side: number; from: number; expected: number };
     // A width set where it fit (as before turning the phone upright): capped at 40 pixels from the window's edge.
     const wide = await evaluate(sessionId, `(document.documentElement.style.setProperty('--side', '500px'),
@@ -11866,10 +11868,9 @@ await check('open errors', async () => {
   expect(!!typed?.error && /not a URL, nor a path within the content root/.test(typed.text), `a bad address: ${j}`);
   return undefined;
 });
-// Screenshot..., in View between Mesh edge detection... and Link to this view...: disabled with no model; the model alone at its default
-// width, the
-// square of its sphere's circle within the view between the tree and the controls (worked out here from the camera),
-// and at twice that, the height in proportion, its pixels the view's there; with a transparent background (over the
+// Screenshot..., in View between Mesh edge detection... and Link to this view...: disabled with no model; the model at
+// its default width, the square of its sphere's circle within the view between the tree and the controls (worked out
+// here from the camera), and at twice that (or the view's width), as wide and as tall as the dialog said; with a transparent background (over the
 // view's, the opaque image again); JPEG (no transparency offered); the whole window redrawn, as wide as
 // the window, the controls' pixels in it and the view's; the browser's tab capture where headless Chrome gives one; the
 // choices remembered; Cancel saving nothing; the model out of view: only the window offered.
@@ -12066,13 +12067,15 @@ await check('screenshot', async () => {
   expect(a.clearShown && c.size[0] === c.size[2] && c.size[1] === c.size[3] && c.none > c.pixels / 20 &&
     c.full > c.pixels / 20 && c.off <= c.pixels / 500 && a.bg[0] === a.bg[1] && a.twice.shown.clearAtOpen === true, `a transparent background (over the view's, the `
     + `opaque image again): ${JSON.stringify(c)} ${JSON.stringify(a.bg)}`);
-  const t = a.twice;
-  expect(t.image.width === 2 * m.image.width && Math.abs(t.image.height - 2 * m.image.height) <= 1,
-    `twice as wide, in proportion: ${t.image.width} x ${t.image.height}`);
+  const t = a.twice, said = /^Height: (\d+) pixels/.exec(t.shown.height);
+  expect(t.image.width > m.image.width && t.image.width <= 2 * m.image.width && !!said &&
+    t.image.height === +said[1]!, `wider: as wide and tall as the dialog said: ${t.image.width} x ` +
+    `${t.image.height}, ${t.shown.height}`);
   expect(a.jpeg.name === 'as1.jpg' && a.jpeg.accept.includes('.jpg') && JSON.stringify(a.jpeg.image.magic) ===
     '[255,216]' && a.jpeg.image.width === m.image.width && !a.jpeg.transparentShown, `JPEG: ${j}`);
   const w = a.win;
   const gui = (w.guiColour.match(/\d+/g) ?? []).map(Number);
+  // (One device pixel a CSS pixel here: 'screenshot device pixels' checks two.)
   expect(w.shown.width === w.inner[0] && w.image.width === w.inner[0] && w.image.height === w.inner[1],
     `the whole window, as wide: ${j}`);
   expect(near(w.image.px[0], gui, 12) && near(w.image.px[1], w.view[0], 24), `the window's controls and view: ${j}`);
@@ -12085,6 +12088,69 @@ await check('screenshot', async () => {
     'tab'), `remembered (the last saved: the tab capture's choices): ${j}`);
   expect(a.cancelled === 0, `cancelled, nothing saved: ${j}`);
   expect(a.away.what === 'window' && !a.away.modelOffered, `out of view, only the window: ${j}`);
+  return undefined;
+});
+// Screenshot... at two device pixels a CSS pixel: widths in device pixels, the model's at the canvas's resolution, the
+// window's at the screen's; Full size back to them after a width is typed, per what's shown; a width past the most
+// clamped (the window's; the model's, the view's it's read from); the model wider than its box: the image as wide as
+// asked, one view pixel each (its centre's pixel the view's at the crop's centre), more of the view around it.
+await check('screenshot device pixels', async () => {
+  const r = (await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    viewer.flightMs = 0;
+    // (Small, so there's room around it.)
+    viewer.zoomAll();
+    await cadViewer.idle();
+    const cam = viewer.cameraState();
+    viewer.setCamera({ ...cam, height: 3 * cam.height });
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    let bytes;
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({
+      write: async (d) => { bytes = new Uint8Array(await d.arrayBuffer()); }, close: async () => {} }) });
+    const shot = ui.controls().find((c) => c._name === 'Screenshot...');
+    const done = shot.getValue().call(shot.object);
+    const d = await waitFor(() => document.querySelector('dialog.cv-dialog select')?.closest('dialog'));
+    const [, what] = d.querySelectorAll('select');
+    const width = d.querySelector('input[type=number]'), full = d.querySelector('button.full-size');
+    const note = () => d.querySelector('p.note').textContent;
+    const type = (v) => { width.value = String(v); width.dispatchEvent(new Event('input'));
+      width.dispatchEvent(new Event('change')); return +width.value; };
+    const show = (v) => { what.value = v; what.dispatchEvent(new Event('change')); return +width.value; };
+    const cv = viewer.renderer.domElement, rc = cv.getBoundingClientRect();
+    const out = { dpr: devicePixelRatio, canvas: [cv.width, rc.width], inner: innerWidth,
+      label: what.options[0].textContent, fullText: full?.textContent };
+    out.model = show('model');
+    out.typed = type(123);
+    full.click();
+    out.back = +width.value;
+    out.window = show('window');
+    out.windowClamped = type(99999);
+    full.click();
+    out.windowBack = +width.value;
+    out.model2 = show('model');
+    out.modelClamped = type(99999);
+    out.wider = type(Math.min(out.model * 2, Math.floor(rc.width * cv.width / rc.width)));
+    out.note = note();
+    d.querySelector('button.primary').click();
+    await done;
+    const bm = await createImageBitmap(new Blob([bytes]));
+    out.image = [bm.width, bm.height];
+    return out;
+  })()`, { scale: 2 })).after as Record<string, any>;
+  const j = JSON.stringify(r), k = r.canvas[0] / r.canvas[1];
+  expect(r.dpr === 2 && k === 2 && r.label === 'The model (its bounding box)' && r.fullText === 'Full size',
+    `two device pixels a CSS pixel; the choices' names: ${j}`);
+  expect(r.model > 0 && r.model % 2 === 0 && r.typed === 123 && r.back === r.model && r.model2 === r.model,
+    `the model at full size, in device pixels (its CSS box twice); Full size back to it: ${j}`);
+  expect(r.window === 2 * r.inner && r.windowClamped === r.window && r.windowBack === r.window,
+    `the window in device pixels, clamped to it, Full size back to it: ${j}`);
+  expect(r.modelClamped === r.canvas[0] && r.modelClamped <= r.window, `the model's clamped to the view's: ${j}`);
+  const said = /^Height: (\d+) pixels/.exec(r.note);
+  expect(r.wider > r.model && r.image[0] === r.wider && !!said && r.image[1] === +said[1]! &&
+    /more of the view around it/.test(r.note), `wider than its box: as wide as asked, as the dialog said: ${j}`);
   return undefined;
 });
 // File's Save...: disabled with no model; the save dialog (File System Access, stubbed) suggested the file's name (a
