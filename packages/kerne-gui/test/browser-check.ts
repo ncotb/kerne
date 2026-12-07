@@ -7479,6 +7479,40 @@ await check('details close', async () => {
   expect(!t.changed.faded && t.changed.text !== a.text, `back once it changes: ${j}`);
   return undefined;
 });
+// The controls fold away when the user presses a button (a real click: Zoom all) or a key that presses one (f: zoom
+// all), but not for a checkbox (Show the tree) or a key that sets one (t).
+await check('controls close on a button', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  const at = (name: string) => `(() => { ui.gui.open(); ui.folders().find((f) => f._title === 'View').open();
+    const el = ui.controls().find((c) => c._name === ${JSON.stringify(name)}).domElement
+      .querySelector('button, input').getBoundingClientRect();
+    return [el.left + el.width / 2, el.top + el.height / 2]; })()`;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `cadViewer.ready.then(() => 0)`,
+    { then: async (sid) => {
+      const click = async (name: string) => {
+        const [x, y] = await evaluate(sid, at(name)) as [number, number];
+        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y,
+          button: 'left', clickCount: 1, ...(type === 'mousePressed' ? { buttons: 1 } : {}) }, sid);
+        await new Promise((res) => setTimeout(res, 100));
+        return evaluate(sid, 'ui.gui._closed');
+      };
+      const checkbox = await click('Show the tree');
+      const button = await click('Zoom all');
+      const key = async (k: string) => {
+        await evaluate(sid, at('Zoom all'));
+        for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k,
+          code: `Key${k.toUpperCase()}`, text: type === 'keyDown' ? k : undefined }, sid);
+        await new Promise((res) => setTimeout(res, 100));
+        return evaluate(sid, 'ui.gui._closed');
+      };
+      return { checkbox, button, setting: await key('t'), pressing: await key('f') };
+    } }) as { then: { checkbox: boolean; button: boolean; setting: boolean; pressing: boolean } };
+  const j = JSON.stringify(r.then);
+  expect(r.then.checkbox === false && r.then.button === true && r.then.setting === false && r.then.pressing === true,
+    `a checkbox and its key leave them open, a button and its key close them: ${j}`);
+  return undefined;
+});
 // The tree panel starts closed, as the page is first drawn (every frame's width sampled from the document's start):
 // with no model it stays so; a model on a wide screen opens it, once, and it doesn't close again.
 await check('tree starts closed', async () => {

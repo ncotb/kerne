@@ -1812,6 +1812,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // when opened.
   if (isNarrow()) gui.close();
   for (const f of [...gui.foldersRecursive(), ...sgui.foldersRecursive()]) f.close();
+  // A button pressed by the user (a real click) folds the controls away, its work done; other controls leave them open,
+  // as do the menus and replays that press buttons (their clicks aren't the user's; the keys close them themselves).
+  gui.domElement.addEventListener('click', (e) => {
+    if (e.isTrusted && gui.controllersRecursive().some((c) => (c as { $button?: HTMLElement }).$button?.contains(
+      e.target as Node))) gui.close();
+  });
   // The Settings dialog: the settings' lil-gui in a box that scrolls.
   const showSettings = async () => {
     const box = document.createElement('div');
@@ -1868,6 +1874,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const s = shortcutOf(e);
     if (!s) return;
     e.preventDefault();
+    // A key that presses a button folds the controls away, as the button pressed by the user does (above); one that
+    // sets a control (t, e, g) or none (c) leaves them.
+    if (['zoom', 'view', 'hide', 'show', 'selectNone', 'reveal'].includes(s.type)) gui.close();
     if (s.type === 'zoom') press(selected.length ? zoomSelected : zoomAll);
     else if (s.type === 'view') pressView(s.view, s.shift);
     else if (s.type === 'hide') press(hideControl);
