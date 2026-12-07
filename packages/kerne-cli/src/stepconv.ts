@@ -19,7 +19,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs,
   partFeed, tessellateScene, type Deflections, type Diagnostic, type ExportView, type LengthUnitName,
-  type Scene, type TargetName, type Tessellator, workTimes, type WorkTimes } from '@ncotb/cad-scene';
+  type Scene, type TargetName, type Tessellator, type Tidier, workTimes, type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
 import { threejsChunks } from '@ncotb/threejs-export';
@@ -537,8 +537,9 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
   const timeoutMs = o.timeout !== undefined ? timeout * 1000 : targetTimeoutMs(target);
   // Each backend's cache, by its name; one store for both.
   const cached = new Map<string, CachedTessellator>();
-  // The first backend's pool, which heals too, and tidies FallbackTessellator's results.
+  // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
   let pool: WorkerTessellator | undefined;
+  let tidier: Tidier | undefined;
   if (meshing) try {
     const store = o.cache === undefined ? undefined : new FileStore({ dir: o.cache, maxBytes: cacheMb * 2 ** 20 });
     const make = async (name: string, b: { module: string; export: string }): Promise<Tessellator> => {
@@ -565,11 +566,10 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
       return t;
     };
     tess = await make(o.backend, backend);
-    // (Results tidied in the primary's pool, so a large part's tidy doesn't hold up the others' dispatch.)
-    if (fallback) {
-      tess = new FallbackTessellator(tess, await make(fallbackName, fallback),
-        pool ? { tidier: poolTidier(pool, import.meta.resolve('@ncotb/cad-scene')) } : {});
-    }
+    // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
+    // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
+    if (pool) tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
+    if (fallback) tess = new FallbackTessellator(tess, await make(fallbackName, fallback), tidier ? { tidier } : {});
     await tess.init();
   } catch (e) {
     io.stderr.write(`stepconv: can't start the ${o.backend}${fallback ? ` or ${fallbackName}` : ''} backend: `
@@ -614,6 +614,7 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
   const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
     concurrency: Math.max(1, workers), ...(target ? { target } : {}), ...(feed ? { ready: feed } : {}),
+    ...(tidier ? { tidier } : {}),
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();

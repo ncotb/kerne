@@ -16,6 +16,7 @@ import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
+import { PoolTessellator } from '@ncotb/tess-workers';
 import { failingParts, listed } from '../src/stepconv.ts';
 import { assembly, kerneBuilt, cube, load, root, run, skip, smlibBuilt, tmp, triangles, wireframe }
   from './stepconv-helpers.ts';
@@ -174,6 +175,27 @@ test('stepconv: wireframe curves on request; --workers 0 starts no worker, -j 1 
     assert.equal(started, 3);
   } finally {
     diagnostics_channel.unsubscribe('worker_threads', count);
+  }
+});
+
+test('stepconv: each part tidied (joined, filled, oriented) in the pool, by tessellateScene too; with --workers 0, '
+  + 'here', { skip: !kerneBuilt && 'tess-kerne not built' }, async () => {
+  const out = path.join(tmp, 'tidied.json');
+  const run0 = PoolTessellator.prototype.run;
+  const jobs: string[] = [];
+  PoolTessellator.prototype.run = function <T>(this: PoolTessellator, job: { module: string; export: string },
+    input: unknown, opts?: object): Promise<T> {
+    jobs.push(job.export);
+    return run0.call(this, job, input, opts) as Promise<T>;
+  } as typeof run0;
+  try {
+    assert.equal((await run([cube, '-o', out, '-b', 'kerne', '--fallback', 'none', '-j', '1'])).code, 0);
+    assert.deepEqual(jobs.filter((x) => x === 'tidyJob'), ['tidyJob']);
+    jobs.length = 0;
+    assert.equal((await run([cube, '-o', out, '-b', 'kerne', '--fallback', 'none', '-j', '0'])).code, 0);
+    assert.deepEqual(jobs, []);
+  } finally {
+    PoolTessellator.prototype.run = run0;
   }
 });
 
