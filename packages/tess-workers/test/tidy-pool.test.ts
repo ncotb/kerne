@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { openBrep } from '@ncotb/cad-brep';
-import { FallbackTessellator, openEdges, openEdgesMessage, poolTidier, type Scene, type TessellationResult,
+import { FallbackTessellator, openEdges, openEdgesError, poolTidier, type Scene, type TessellationResult,
   tessellateScene, type Tessellator, type TidyOptions, tidyResult } from '../../cad-scene/src/index.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { PoolError, type PoolErrorCode, WorkerTessellator } from '../src/node.ts';
@@ -23,8 +23,7 @@ test('poolTidier: tidyJob in a pool\'s workers gives what tidyResult gives here,
   const r0: TessellationResult = { origin: j.origin, faces: j.faces, edges: j.edges,
     positions: arr(j.positions, Float32Array), normals: arr(j.normals, Float32Array),
     indices: arr(j.indices, Uint32Array), edgePositions: arr(j.edgePositions, Float32Array), diagnostics: [] };
-  const r = { ...r0, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(openEdges(d, r0).open
-    .length) }] };
+  const r = { ...r0, diagnostics: [openEdgesError(openEdges(d, r0).open)] };
   const options: TidyOptions = { deflection: 0.1, zip: true, join: true, fill: true, fillTolerance: true,
     orient: true, taken: j.taken, healed: { backend: 'tess-kerne' } };
   const here = tidyResult(d, r, options);
@@ -62,7 +61,7 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
     const D = { linearDeflection: 0.1 };
     const own = scene(), r = await tessellateScene(own, pool, { ...D, tidier: slow });
     assert.deepEqual(r.diagnostics, [{ severity: 'error', message: `tessellation failed: ${timedOut}`,
-      source: { format: 'step', id: 7 } }]);
+      code: 'tessellation.failed', data: { error: timedOut }, source: { format: 'step', id: 7 } }]);
     assert.deepEqual([r.meshes.size, own.parts[0]!.lods.length], [0, 0]);
     // (The fallback's tidy of the primary's result times out first: the part fails, the fallback not asked.)
     let asked = 0;

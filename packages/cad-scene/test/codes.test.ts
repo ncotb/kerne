@@ -50,6 +50,100 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   assert.deepEqual(openEdgesError(twelve).data, { count: 12, edges: twelve });
   assert.deepEqual(openEdgesError(3).data, { count: 3 });
   // Every code has a builder.
-  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['mesh.causes', 'mesh.facesFailed', 'mesh.keptDefects',
-    'mesh.notManifold', 'mesh.openEdges', 'smlib.folded', 'smlib.retried']);
+  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['face.noTriangles', 'face.verdict', 'fallback.face',
+    'fallback.faces', 'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
+    'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
+    'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.partFailed',
+    'mesh.shellsTurned',
+    'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'smlib.folded', 'smlib.retried', 'target.summary',
+    'tessellation.failed']);
+});
+
+test('codes: the mesh notes\' and the tessellation\'s messages from their data', () => {
+  const m = messageOf;
+  assert.equal(m('mesh.joined', { edges: [4] }), '1 edge joined exactly: the meshes of the faces it joins made to '
+    + 'share their points along it');
+  assert.equal(m('mesh.joined', { edges: [4, 5] }), '2 edges joined exactly: the meshes of the faces they join made '
+    + 'to share their points along them');
+  assert.equal(m('mesh.zipped', { edges: [4, 5], faces: [21] }), '2 edges zipped: a face\'s mesh from the other '
+    + 'backend made again along them to meet the neighbours\' points (#21)');
+  const eleven = Array.from({ length: 11 }, (_, i) => i + 1);
+  assert.equal(m('mesh.zipped', { edges: [4], faces: eleven }), '1 edge zipped: faces\' meshes from the other '
+    + 'backend made again along it to meet the neighbours\' points (#1, #2, #3, #4, #5, #6, #7, #8, #9, #10, ...)');
+  assert.equal(m('mesh.manyFaces', { edges: [{ edge: 11, polylines: 1, gap: 0 }, { edge: 12, polylines: 3,
+    gap: 0.25 }] }), '2 open edges of three or more faces not zipped (not a manifold in the model: left to the '
+    + 'join): #11 (1 polyline), #12 (its 3 polylines up to 0.250 apart)');
+  assert.equal(m('mesh.filled', { faces: [5], wide: [], folded: [] }), '1 face no backend meshed filled from its '
+    + 'neighbours\' points along its edges (narrower than the deflection): #5');
+  assert.equal(m('mesh.filled', { faces: [5, 6], wide: [5], folded: [5, 6] }), '2 faces no backend meshed filled '
+    + 'from their neighbours\' points along their edges (narrower than the deflection, or than its tolerance: #5): '
+    + '#5, #6; their rim\'s sides crossing within their tolerance, a triangle of the fill turned over: #5, #6');
+  assert.equal(m('mesh.turned', { shells: [3, null] }), '2 shells of solids facing into the material turned over in '
+    + 'the mesh (its volume of the wrong sign: the source gives them facing the wrong way; the B-rep keeps the '
+    + 'source\'s orientation): #3, ...');
+  assert.equal(m('mesh.turned', { shells: [null] }), '1 shell of solids facing into the material turned over in the '
+    + 'mesh (its volume of the wrong sign: the source gives it facing the wrong way; the B-rep keeps the source\'s '
+    + 'orientation)');
+  assert.equal(m('mesh.turned', { shells: [3], healed: 'x' }), '1 shell of solids meshed by x facing into the '
+    + 'material, against the healed model\'s orientation, turned over in the mesh: #3');
+  assert.equal(m('mesh.shellsTurned', { count: 1 }), '1 closed shell turned over (inside out, and inside no other '
+    + 'shell)');
+  assert.equal(m('mesh.degenerate', { count: 2 }), '2 degenerate triangles dropped (two corners at one position)');
+  assert.equal(m('mesh.areaOff', { faces: [5] }), '1 face meshed short of or over its measured area: #5');
+  assert.equal(m('mesh.measuresReplaced', { count: 1, beyond: 0.01 }), '1 face\'s measured area replaced by the '
+    + 'area oracle\'s (the backend\'s more than 1% off, or unsound)');
+  assert.equal(m('mesh.wiresMissing', { curves: [4], points: [5, 6], backend: 'b' }), '1 wireframe curve (#4) and 2 '
+    + 'points (#5, #6) not meshed by b (left out of its result)');
+  assert.equal(m('tessellation.failed', { error: 'e' }), 'tessellation failed: e');
+  assert.equal(m('mesh.partFailed', { backend: 'tess-kerne', kind: 'notModel', reason: 'no faces' }),
+    'tess-kerne: no faces');
+});
+
+test('codes: the verdicts\' and the fallback\'s messages from their data', () => {
+  const m = messageOf, target = { name: 'rendering', minAngle: Math.PI / 18 };
+  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'c', value: 0.5,
+    limit: 0.1 }, { criterion: 'a', value: 1 }, { criterion: 'b', value: 0.9, limit: 1, ratio: 0.1 }],
+  fallback: { by: 'b', criteria: ['k', 'b'] } }), 'face #3: up to 0.5 mm off its surface, past 0.1; 1 edge not '
+    + 'manifold or not sewn; its mesh\'s area 0.9 against 1 (10 % short) (a\'s mesh; an error under the rendering '
+    + 'target\'s limits, so withheld); the fallback\'s (b) mesh of it is in error too (no triangles, its area off the '
+    + 'measured area)');
+  assert.equal(m('face.verdict', { face: 3, target, error: false, by: 'a', findings: [{ criterion: 'c', limit: 0.1,
+    unmeasured: true }] }), 'face #3: off its surface past 0.1 mm (by how much not measured) (a\'s mesh; a warning '
+    + 'under the rendering target\'s limits)');
+  assert.equal(m('face.noTriangles', { face: 3, by: ['a', 'b'], target }), 'face #3: no triangles (neither a nor b '
+    + 'meshed it)');
+  assert.equal(m('face.noTriangles', { face: 3, by: ['a'], target, fallback: { by: 'b', criteria: ['c'] } }),
+    'face #3: no triangles (a didn\'t mesh it); the fallback\'s (b) mesh of it is in error too (off its surface past '
+    + 'the linear deflection)');
+  assert.equal(m('face.noTriangles', { face: 3, by: ['a'], target, fallback: { by: 'b', criteria: [] } }),
+    'face #3: no triangles (a didn\'t mesh it)');
+  const seven = [3, 4, 5, 6, 7, 8, 9];
+  assert.equal(m('target.summary', { target, withheld: [1, 2], warned: seven, errors: [{ criterion: 'k', faces: [1,
+    2] }], warnings: [{ criterion: 'f', faces: seven }, { criterion: 'c', faces: [3] }] }), '2 faces withheld as '
+    + 'errors under the rendering target\'s limits (no triangles 2); 7 faces warned of under the rendering '
+    + 'target\'s limits (a triangle angle under 10 deg 7: #3, #4, #5, #6, #7, ... (2 more); off its surface past '
+    + 'the linear deflection 1)');
+  assert.equal(m('target.summary', { target: { ...target, maxEdge: 0.1 }, withheld: [], warned: [3], errors: [],
+    warnings: [{ criterion: 'g', faces: [3] }, { criterion: 'k', faces: [3] }] }), '1 face warned of under the '
+    + 'rendering target\'s limits (an edge longer than 10 % of the part\'s size 1: #3; meshed only by the sliver fill '
+    + '1)');
+  assert.equal(m('fallback.part', { primary: 'a', fallback: 'b', problems: 'x', wires: { curves: [4], points: [] } }),
+    'meshed by the fallback backend (b), since a\'s mesh had problems: x; 1 wireframe curve (#4) left out of a\'s '
+    + 'result');
+  assert.equal(m('fallback.part', { primary: 'a', fallback: 'b', wires: { curves: [], points: [5] } }),
+    'meshed by the fallback backend (b), 1 point (#5) left out of a\'s result');
+  assert.equal(m('fallback.faces', { primary: 'a', fallback: 'b', target: 'rendering', problems: 'x', faces: [1,
+    2] }), '2 faces meshed by the fallback backend (b) under the rendering target, since a\'s mesh had problems: x: '
+    + '#1, #2');
+  assert.equal(m('fallback.face', { face: 3, primary: 'a', fallback: 'b', problems: 'x', note: ' (n)' }),
+    'face #3 meshed by the fallback backend (b), since a\'s mesh had problems: x (n)');
+  assert.equal(m('fallback.wire', { kind: 'curve', id: 4, primary: 'a', fallback: 'b' }), 'wireframe curve #4 meshed '
+    + 'by the fallback backend (b), which a\'s result left out');
+  assert.equal(m('fallback.wire', { kind: 'point', id: 5, primary: 'a', fallback: 'b' }), 'point #5 meshed by the '
+    + 'fallback backend (b), which a\'s result left out');
+  assert.equal(m('fallback.noBetter', { primary: 'a', fallback: 'b', problems: 'x' }), 'the fallback backend (b) did '
+    + 'no better than a (x), so a\'s mesh is kept');
+  assert.equal(m('fallback.noBetter', { primary: 'a', fallback: 'b', problems: 'x', target: 'rendering' }),
+    'the fallback backend (b) did no better than a under the rendering target (x), so a\'s mesh is kept');
+  assert.equal(m('fallback.failedToo', { fallback: 'b', error: 'e' }), 'the fallback backend (b) failed too: e');
 });

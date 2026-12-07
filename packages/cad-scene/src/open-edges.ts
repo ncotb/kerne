@@ -6,7 +6,7 @@
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
 import { weld } from './mesh.ts';
 import type { TessellationResult } from './tessellator.ts';
-import { coded, messageOf } from './codes.ts';
+import { coded, hasCode, messageOf } from './codes.ts';
 import type { Diagnostic } from './scene.ts';
 
 /** The error's message for a result open along `n` model edges (every backend's wording: codes.ts's). */
@@ -20,14 +20,10 @@ export function openEdgesError(edges: readonly number[] | number): Diagnostic {
     : { count: edges.length, edges: [...edges] });
 }
 
-/** The open edges an error diagnostic of openEdgesMessage's counts, summed over `diagnostics` (0 if none). */
+/** The open edges the open-edge errors (mesh.openEdges) count, summed over `diagnostics` (0 if none). */
 export function openEdgesCount(diagnostics: readonly Diagnostic[]): number {
   let n = 0;
-  for (const d of diagnostics) {
-    const m = d.severity === 'error' ? /^(\d+) edges along which the meshes of the faces they join don't meet/
-      .exec(d.message) : null;
-    if (m) n += Number(m[1]);
-  }
+  for (const d of diagnostics) if (d.severity === 'error' && hasCode(d, 'mesh.openEdges')) n += d.data.count;
   return n;
 }
 

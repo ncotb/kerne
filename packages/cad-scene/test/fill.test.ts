@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { BrepBuilder, decode, openBrep } from '@ncotb/cad-brep';
 import { box, cube, spheres } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { classifyAll, faceTolerance, FallbackTessellator, filledMessage, fillFaces, fillResult, judgeResult, openEdges,
-  oracleMeasures, TARGETS, tessellateScene, type Scene, type TessellationResult, type Tessellator }
+import { classifyAll, coded, faceTolerance, FallbackTessellator, filledMessage, fillFaces, fillResult, judgeResult,
+  openEdges, oracleMeasures, type Scene, TARGETS, tessellateScene, type TessellationResult, type Tessellator }
   from '../src/index.ts';
 
 /** A box 1 x 1 x 0.05: its four sides slivers 0.05 wide. */
@@ -20,7 +20,9 @@ const side = (() => {
   const o = oracleMeasures(d);
   return o.find((m) => Math.abs(m.area - 0.05) < 1e-9)!.entityId;
 })();
-const failed = { severity: 'error' as const, message: '1 faces failed to mesh' };
+const failed = coded('error', 'mesh.facesFailed', { count: 1, faces: [] });
+/** The note for `faces` filled, `wide` of them by their tolerance. */
+const filled = (faces: number[], wide: number[] = []) => coded('warning', 'mesh.filled', { faces, wide, folded: [] });
 const without = (r: TessellationResult, id: number) => ({ ...r, faces: r.faces.map((f) => (f.entityId === id
   ? { ...f, count: 0 } : f)), oracle: oracleMeasures(d), diagnostics: [failed] });
 
@@ -56,7 +58,7 @@ test('fill: a sliver no backend meshed made of triangles between its rim\'s poin
   assert.deepEqual([filledRange.start, filledRange.start + filledRange.count], [r.indices.length,
     f.result.indices.length]);
   // fillResult: the backend's error for it replaced by a warning naming it; nothing else.
-  assert.deepEqual(fillResult(d, r, 0.1).diagnostics, [{ severity: 'warning', message: filledMessage([side]) }]);
+  assert.deepEqual(fillResult(d, r, 0.1).diagnostics, [filled([side])]);
   // Wound the other way round in the result it comes from, the fill too (still against its neighbours).
   const flipped = { ...r, indices: Uint32Array.from(r.indices, (_, k) => r.indices[k - (k % 3) + [0, 2, 1][k % 3]!]!) };
   const g = fillFaces(d, flipped, 0.1);
@@ -92,6 +94,12 @@ test('fill: not a face wider than the deflection, off its exact area, with an ed
   assert.equal(fillFaces(d, whole, 0.1).result, whole);
   const quiet = { ...base, diagnostics: [] };
   assert.equal(fillResult(d, quiet, 0.1), quiet);
+  // (Says so only by an error: the same as a warning, or in words alone, isn't one.)
+  for (const x of [{ ...failed, severity: 'warning' as const },
+    { severity: 'error' as const, message: failed.message }]) {
+    const said = { ...base, diagnostics: [x] };
+    assert.equal(fillResult(d, said, 0.1), said);
+  }
 });
 
 test('fill: normals for the new points; the faces left still said to have failed', () => {
@@ -104,7 +112,7 @@ test('fill: normals for the new points; the faces left still said to have failed
   // Two faces out, one the wide top (not filled): the error for it left.
   const top = oracleMeasures(d).find((m) => Math.abs(m.area - 1) < 1e-9)!.entityId;
   const two = { ...r, faces: r.faces.map((x) => (x.entityId === top ? { ...x, count: 0 } : x)) };
-  assert.deepEqual(fillResult(d, two, 0.1).diagnostics, [{ severity: 'warning', message: filledMessage([side]) },
+  assert.deepEqual(fillResult(d, two, 0.1).diagnostics, [filled([side]),
     { severity: 'error', message: `1 faces failed to mesh: #${top}`, code: 'mesh.facesFailed',
       data: { count: 1, faces: [top] } }]);
 });
@@ -128,7 +136,7 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
   assert.deepEqual(out.diagnostics.map((x) => x.message), [filledMessage([side])]);
   assert.ok(s.parts[0]!.lods[0]!.mesh.faces.some((f) => f.source === side && f.count > 0));
   const off = await tessellateScene(scene(), backend(r), { linearDeflection: 0.1, fill: false });
-  assert.ok(off.diagnostics.some((x) => x.message === '1 faces failed to mesh'));
+  assert.ok(off.diagnostics.some((x) => x.code === 'mesh.facesFailed'));
   // The primary's sliver filled, it is sound: the fallback not asked.
   const b = backend(quads(d));
   const t = new FallbackTessellator(backend(r), b);
@@ -251,7 +259,7 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   const f = fillFaces(m, r, D);
   assert.deepEqual([f.filled, f.byTolerance], [[side], [side]]);
   assert.ok(closedOriented(f.result));
-  assert.deepEqual(fillResult(m, r, D).diagnostics, [{ severity: 'warning', message: filledMessage([side], [side]) }]);
+  assert.deepEqual(fillResult(m, r, D).diagnostics, [filled([side], [side])]);
   assert.match(filledMessage([side], [side]), new RegExp(`or than its tolerance: #${side}\\): #${side}$`));
   assert.equal(fillFaces(m, r, D, { byTolerance: false }).skipped.get(side), 'wider than the deflection');
   // Narrower than the deflection too: filled, not by its tolerance.
@@ -264,7 +272,7 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   const on = await tessellateScene(scene(), backend(rm), { linearDeflection: D });
   assert.deepEqual(on.diagnostics.map((x) => x.message), [filledMessage([side], [side])]);
   const off = await tessellateScene(scene(), backend(rm), { linearDeflection: D, fillTolerance: false });
-  assert.ok(off.diagnostics.some((x) => x.message === '1 faces failed to mesh'));
+  assert.ok(off.diagnostics.some((x) => x.code === 'mesh.facesFailed'));
   const req = { format: 'cad-brep' as const, data: new Uint8Array(m.buffer), linearDeflection: D,
     angularDeflection: 0.5 };
   // (The fallback's backend: one that fails the part outright, so only the primary's fill can mend it.)

@@ -9,6 +9,7 @@
 // them. The edge's polylines become one, the joined points.
 
 import type { BrepData } from '@ncotb/cad-brep';
+import { coded, messageOf } from './codes.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
 import { recordSewn } from './records.ts';
@@ -432,10 +433,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
 }
 
 /** The note for edges joined. */
-export function joinedMessage(n: number): string {
-  return `${n} ${n === 1 ? 'edge' : 'edges'} joined exactly: the meshes of the faces `
-    + `${n === 1 ? 'it joins' : 'they join'} made to share their points along ${n === 1 ? 'it' : 'them'}`;
-}
+export const joinedMessage = (edges: number[]): string => messageOf('mesh.joined', { edges });
 
 /**
  * joinEdges on a result whose diagnostics say it's open along edges (openEdgesCount), its diagnostics made to say what
@@ -451,7 +449,7 @@ export function joinResult(d: BrepData, r: TessellationResult, deflection: numbe
   if (!openEdgesCount(r.diagnostics)) return sewn(r, []);
   const j = joined ?? joinEdges(d, r, deflection);
   if (!j.joined.length) return sewn(r, j.open);
-  const diagnostics: Diagnostic[] = [{ severity: 'info', message: joinedMessage(j.joined.length) },
+  const diagnostics: Diagnostic[] = [coded('info', 'mesh.joined', { edges: j.joined }),
     ...r.diagnostics.filter((x) => !openEdgesCount([x]))];
   if (j.open.length) diagnostics.push(openEdgesError(j.open));
   return sewn({ ...j.result, diagnostics }, j.open);

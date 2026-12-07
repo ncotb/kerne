@@ -5,7 +5,7 @@
 
 import type { BrepData } from '@ncotb/cad-brep';
 import { weld } from './mesh.ts';
-import { coded, type DiagnosticData, messageOf } from './codes.ts';
+import { coded, type DiagnosticData, hasCode, messageOf } from './codes.ts';
 import type { Diagnostic } from './scene.ts';
 
 /** cad-brep's SHELL_KIND.closed. */
@@ -263,16 +263,15 @@ export function notManifoldMessage(x: ShellDefects): string {
 }
 
 /**
- * The mesh edges and vertices a diagnostic of notManifoldMessage's counts (an error, or a warning under a target that
+ * The mesh edges and vertices a diagnostic of mesh.notManifold counts (an error, or a warning under a target that
  * only warns of them), summed (0 if none).
  */
 export function notManifoldCount(diagnostics: readonly Diagnostic[]): number {
   let n = 0;
   for (const d of diagnostics) {
-    if (d.severity === 'info' || !d.message.startsWith('not a closed, oriented manifold over its closed shells: '))
-      continue;
-    const e = /: (\d+) mesh edges? /.exec(d.message), v = /(\d+) vert(?:ex|ices) whose/.exec(d.message);
-    n += Number(e?.[1] ?? 0) + Number(v?.[1] ?? 0);
+    if (d.severity !== 'info' && hasCode(d, 'mesh.notManifold')) {
+      n += d.data.open + d.data.misoriented + d.data.nonManifold + d.data.vertices;
+    }
   }
   return n;
 }
