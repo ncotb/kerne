@@ -9,7 +9,7 @@
 // transferred: handOver below); then the end, with healing's and the tessellation's diagnostics and what meshed it.
 
 import { faceOutlines, openAnalysis, openBrep } from '@ncotb/cad-brep';
-import { chooseLod, partInstances, poolTidier, tessellateScene, type Diagnostic, type LodWanted,
+import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTimes, type Diagnostic, type LodWanted,
   type Measures, type Mesh, type Scene, type SceneBounds, TARGETS, type TargetName, type TessellationResult,
   type Tessellator } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
@@ -36,7 +36,10 @@ export interface Meshing { backend: string; workers: number; cache?: CacheStats;
   cacheLimit?: number;
   /** The faces of the parts meshed (facesOf), and how many of them the fallback meshed. */
   faces?: number; fallbackFaces?: number;
-  /** Milliseconds healing took (healIn, about nothing with healing off) and meshing (tessellateScene) after it. */
+  /**
+   * Milliseconds of healing (healIn, none where it healed nothing) and of meshing (tessellateScene): the two overlap,
+   * so their wall time together split by their shares of the parts' work (cad-scene's workTimes).
+   */
   healMs?: number; meshMs?: number }
 
 /**
@@ -410,26 +413,30 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   // (The caches' counts as this run starts: its own are the change.)
   const cachesBefore = tessellation.describe()?.caches;
   const t0 = performance.now();
-  const healed = await healIn(scene, settings, pool, n, emit, cancelled);
-  if (cancelled()) return;
-  const t1 = performance.now();
+  // Healing and meshing together: each part meshed once it's healed (or at once, where it isn't healed), in the same
+  // pool, through a feed of the parts ready (cad-scene's partFeed); the parts it never gave go out as it ends.
+  // A cancel stops the dispatch (`signal`), seen as healing ends or a part is meshed.
+  const feed = partFeed(), stop = new AbortController();
+  const halt = () => { if (cancelled() && !stop.signal.aborted) stop.abort(new Error('cancelled')); };
+  const healing = healIn(scene, settings, pool, n, emit, cancelled, feed.push);
+  healing.then(() => (halt(), feed.end()), feed.fail);
   const counted = countingFaces(tess);
   // Faces that fail to mesh, and parts that do (errors, timeouts), outlined from the file (cad-scene's `outlines`).
   const min = minAngleOf(settings), target = targetOf(settings);
   // Each part's mesh, to find its backend after (its Lod's, added once every part is meshed).
   const made = new Map<number, Mesh>();
-  const { diagnostics } = await tessellateScene(scene, counted.tess, { ...deflectionsOf(settings),
+  const meshed = tessellateScene(scene, counted.tess, { ...deflectionsOf(settings),
     ...(min !== undefined ? { minAngle: min } : {}), ...(target ? { target } : {}), edges: true, outlines: true,
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
-    concurrency: n, parts: brep, order: 'cached',
+    concurrency: n, parts: brep, order: 'cached', ready: feed, signal: stop.signal,
     // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that fails
     // there fails the part.)
     tidier: poolTidier(pool, TIDY_MODULE),
     onPart: (part, kept) => {
       if (kept) made.set(part, kept);
       const mesh = kept && defectsInError(kept, target);
-      if (cancelled()) return;
+      if (cancelled()) return halt();
       const measures = scene.parts[part]!.measures;
       // (A backend that gives no edges: found here, with the mesh.)
       const found = mesh && needsEdges(mesh) ? edgesOf(mesh, edges) : undefined;
@@ -438,6 +445,15 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
       emit({ type: 'mesh', part, mesh, ...(measures ? { measures } : {}), ...(found ? { foundEdges: found } : {}),
         ...held }, [...meshBuffers(mesh), ...(found ? [found.buffer as ArrayBuffer] : []), ...partModelBuffers(held)]);
     } });
+  let diagnostics: Diagnostic[];
+  try {
+    diagnostics = (await meshed).diagnostics;
+  } catch (e) {
+    // (Cancelled: ended once its healing has, which the pool's workers stopping cuts short.)
+    if (stop.signal.aborted) return void await healing.catch(() => {});
+    throw e;
+  }
+  const healed = await healing;
   const t2 = performance.now();
   await before;
   if (cancelled()) return;
@@ -448,10 +464,12 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   if (described) {
     const { caches, ...d } = described;
     const cacheRun = caches?.length && cachesBefore ? cacheRunOf(cachesBefore, caches) : undefined;
+    // (The two overlap: their wall time split by their shares of the parts' work, this run's healing's only.)
+    const share = healed.healed ? workTimes(scene, t0, brep).healShare : 0;
     meshing = { ...d, workers: n, meshedBy, ...(cacheRun ? { cacheRun } : {}), faces: counted.tally.faces,
-      fallbackFaces: counted.tally.fallback, healMs: t1 - t0, meshMs: t2 - t1 };
+      fallbackFaces: counted.tally.fallback, healMs: (t2 - t0) * share, meshMs: (t2 - t0) * (1 - share) };
   }
-  emit({ type: 'done', diagnostics: [...healed, ...diagnostics], ...(meshing ? { meshing } : {}),
+  emit({ type: 'done', diagnostics: [...healed.diagnostics, ...diagnostics], ...(meshing ? { meshing } : {}),
     ...(scene.bounds ? { bounds: scene.bounds } : {}) });
 }
 
@@ -476,21 +494,21 @@ const PART_HEALED = '\0part healed';
 
 /**
  * The scene's models healed as the settings ask, in `pool`'s workers, `workers` at once (none asked: as imported),
- * with healing's diagnostics; the import's healing phase emitted as it goes. Healed already as asked (or as imported,
+ * with healing's diagnostics (and whether it healed now); its parts' healing told as it goes, and each part ready to
+ * mesh to `onReady` (healScene's: at once where it isn't healed). Healed already as asked (or as imported,
  * none asked): kept. Healed otherwise (or a healing of it cancelled partway): healed again in place, each part from
  * its source's values (its analysis's), or put back as its source with healing off; a pole strayPole moved stays
  * moved, said.
  */
 export async function healIn(scene: Scene, settings: Partial<TessellationSettings>,
-  pool: Pick<PoolTessellator, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean):
-  Promise<Diagnostic[]> {
+  pool: Pick<PoolTessellator, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
+  onReady?: (part: number) => void): Promise<{ diagnostics: Diagnostic[]; healed: boolean }> {
   const prior = healingNow.get(scene);
   const now = (async () => {
     await prior?.catch(() => {});
     const key = healingOf(settings), was = healings.get(scene);
-    if ((was?.key ?? '') === key) return was?.diagnostics ?? [];
+    if ((was?.key ?? '') === key) return { diagnostics: was?.diagnostics ?? [], healed: false };
     const before = scene.diagnostics.length;
-    let told = -Infinity;
     // (Marked before the first part changes: a cancel or a throw leaves its models part healed.)
     healings.set(scene, { key: PART_HEALED, diagnostics: [] });
     // The parts healScene heals (healing off: those healed before, put back), each told as it's done.
@@ -505,20 +523,15 @@ export async function healIn(scene: Scene, settings: Partial<TessellationSetting
     try {
       await healScene(scene, { heal: !!key, fixes: settings.healFixes, ...(settings.healFit === undefined ? {}
         : { pcurveFitTolerance: settings.healFit }), concurrency: workers, healer: tellHealed, order: 'largest',
-        onPart: (done, total) => {
-          const t = performance.now();
-          if (cancelled() || (done < total && t - told < PROGRESS_MS)) return;
-          told = t;
-          emit({ type: 'importing', progress: { phase: 'healing', done, total } });
-        } });
+        ...(onReady ? { onReady } : {}) });
     } finally {
       if (!cancelled()) emit({ type: 'healing', parts: [] });
     }
     // (Kept apart from the scene's own, as healing's.)
     const diagnostics = scene.diagnostics.splice(before);
-    if (cancelled()) return [];
+    if (cancelled()) return { diagnostics: [], healed: true };
     healings.set(scene, { key, diagnostics });
-    return diagnostics;
+    return { diagnostics, healed: true };
   })();
   healingNow.set(scene, now);
   return now;

@@ -472,7 +472,8 @@ for (const extra of process.env.EXTRA?.split(',') ?? []) {
 // its `healing` class) while it's still to heal, meshing's (a triangle's) after; an assembly's while it holds such a
 // part, healing's while any is still to heal; never the top node's (compared once the rows have caught up: two frames
 // with nothing done); none once it's done. The status line's spinner healing's while it says healing, meshing's while
-// it says meshing.
+// it says meshing. While the load heals, the status line counts both, and parts are meshed before healing ends
+// (`healed 3/12, meshed 2/12 parts`: each part meshed once it's healed).
 await check('tree spinners', async () => {
   const r = await page('?check', `(async () => {
     const v = globalThis.viewer;
@@ -486,8 +487,8 @@ await check('tree spinners', async () => {
     };
     const watch = async (run, again) => {
       const out = { compared: 0, busy: 0, healingRows: 0, meshingRows: 0, mixed: 0, wrong: [], titled: 0, icons: [],
-        statusWrong: [], statusLoading: 0, statusHealing: 0, statusMeshing: 0 };
-      let done = false, healEnded = false;
+        statusWrong: [], statusLoading: 0, statusHealing: 0, statusMeshing: 0, overlap: 0, texts: [] };
+      let done = false, healSeen = false;
       // (Each part's mesh as Mesh again starts: replaced once it's meshed again.)
       const before = again ? new Map([...v.graph.meshed].map(([i, m]) => [i, m.mesh])) : undefined;
       const waiting = (i) => before ? v.graph?.meshed.get(i)?.mesh === before.get(i) : !v.graph?.meshed.has(i);
@@ -497,14 +498,17 @@ await check('tree spinners', async () => {
         await frame();
         await frame();
         // (The plain spinner while the file is read, through "meshed 0 of" as its scene comes, until healing
-        // begins; healing's until every part is healed; meshing's after, and throughout Mesh again.)
+        // begins; healing's while it says "healed 3/12, meshed 2/12"; meshing's after, and throughout Mesh again.)
         const text = status.textContent;
         const has = status.classList.contains('healing') ? 'healing' : status.classList.contains('meshing')
           ? 'meshing' : 'loading';
-        const healed = /: healed (\\d+) of (\\d+)/.exec(text), meshed = /: meshed (\\d+) of/.exec(text);
-        if (healed && healed[1] === healed[2] || meshed && +meshed[1] > 0) healEnded = true;
-        const want = /: (healed \\d+ of|healing)/.test(text) ? healEnded ? 'meshing' : 'healing'
-          : meshed ? again || healEnded ? 'meshing' : 'loading' : /: importing/.test(text) ? 'loading' : undefined;
+        const both = /: healed (\\d+)\\/(\\d+), meshed (\\d+)\\/(\\d+) parts/.exec(text);
+        const meshed = /: meshed (\\d+) of/.exec(text);
+        if (both) healSeen = true;
+        if (both && +both[3] > 0 && +both[1] < +both[2]) out.overlap++;
+        if (out.texts.length < 400 && out.texts.at(-1) !== text) out.texts.push(text);
+        const want = both ? 'healing' : meshed ? again || healSeen ? 'meshing' : 'loading'
+          : /: importing/.test(text) ? 'loading' : undefined;
         if (want !== undefined) {
           out[want === 'healing' ? 'statusHealing' : want === 'meshing' ? 'statusMeshing' : 'statusLoading']++;
           if (has !== want) out.statusWrong.push(text + ': ' + has);
@@ -552,7 +556,8 @@ await check('tree spinners', async () => {
     return { load, remesh };
   })()`) as { after: Record<string, { compared: number; busy: number; healingRows: number; meshingRows: number;
     mixed: number; wrong: unknown[]; titled: number; icons: [string, boolean, boolean][]; statusWrong: string[];
-    statusLoading: number; statusHealing: number; statusMeshing: number; after: number }> };
+    statusLoading: number; statusHealing: number; statusMeshing: number; overlap: number; texts: string[];
+    after: number }> };
   const j = JSON.stringify(r.after);
   for (const k of ['load', 'remesh']) {
     const a = r.after[k]!;
@@ -568,6 +573,8 @@ await check('tree spinners', async () => {
     && r.after.remesh!.healingRows === 0,
     `healing's spinners while the load heals: ${j}`);
   expect(r.after.load!.mixed > 0, `each part's healing spinner gone as it's healed, meshing's in its place: ${j}`);
+  expect(r.after.load!.overlap > 0 && r.after.remesh!.overlap === 0,
+    `the load's parts meshed while others heal, both counted: ${j}`);
   return undefined;
 });
 // Replacing a model while it's meshing: the bicycle's meshing is cancelled once it has begun (its load ends at
