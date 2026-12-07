@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { FallbackTessellator, faceRecords, oracleMeasures, RECORDS_VERSION, TARGETS, TessellationError,
+import { coded, FallbackTessellator, faceRecords, oracleMeasures, RECORDS_VERSION, TARGETS, TessellationError,
   type Diagnostic, type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo }
   from '@ncotb/cad-scene';
 import { cube } from '../../cad-brep/test/models.ts';
@@ -107,22 +107,22 @@ test('keys are the same where crypto.subtle is missing (insecure contexts), and 
     assert.equal(await cacheKey(info, req), k);
     assert.deepEqual(await keyPrefix(info), p);
   } finally { Object.defineProperty(globalThis, 'crypto', own); }
-  const prefix = createHash('sha256').update(JSON.stringify([7, 'fake', '1'])).digest('hex').slice(0, 12);
-  assert.equal(p.version, `F7_fake_${prefix}_`);
-  assert.equal(FORMAT_TAG, 'F7_');
+  const prefix = createHash('sha256').update(JSON.stringify([8, 'fake', '1'])).digest('hex').slice(0, 12);
+  assert.equal(p.version, `F8_fake_${prefix}_`);
+  assert.equal(FORMAT_TAG, 'F8_');
 });
 
 test('the key changes with the backend, every request option and the payload, and only with them', async () => {
   const k = await cacheKey(info, req);
-  assert.match(k, /^F7_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
+  assert.match(k, /^F8_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
   const p = await keyPrefix(info);
-  assert.equal(p.backend, 'F7_fake_');
+  assert.equal(p.backend, 'F8_fake_');
   assert.ok(k.startsWith(p.version) && p.version.startsWith(p.backend));
-  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F7_fake_');
+  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F8_fake_');
   assert.notEqual((await keyPrefix({ ...info, version: '2' })).version, p.version);
-  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F7_occt-8-1-x-y_');
-  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F7_-_');
-  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F7_${'a'.repeat(32)}_`);
+  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F8_occt-8-1-x-y_');
+  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F8_-_');
+  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F8_${'a'.repeat(32)}_`);
   assert.equal(await cacheKey({ ...info }, { ...req, data: new Uint8Array([1, 2, 3]) }), k);
   // Nor do edges and measures (an entry records whether its request asked for them).
   assert.equal(await cacheKey(info, { ...req, measures: true }), k);
@@ -311,6 +311,11 @@ test('packEntry: encodeEntry\'s bytes deflated, unpackEntry the same entry back;
   // (Bytes not deflated, or cut short: the decompressor's own TypeError.)
   await assert.rejects(unpackEntry(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), TypeError);
   await assert.rejects(unpackEntry(packed.subarray(0, packed.length >> 1)), TypeError);
+  // Diagnostics' codes and data kept.
+  const ds = [coded('error', 'mesh.facesFailed', { count: 3, faces: [7, 8] }), { severity: 'info' as const,
+    message: 'plain' }];
+  const back = await unpackEntry(await packEntry({ ...e, result: { ...r, diagnostics: ds } }));
+  assert.deepEqual('result' in back ? back.result.diagnostics : undefined, ds);
 });
 
 test('a result asked for edges answers a request without them, the edges taken off; not the other way round',
@@ -376,18 +381,15 @@ test('a store holding an older format\'s entries is cleared on first use, once; 
     }
   });
 
-test('an entry stored under format 6\'s key (not compressed) is never served: the store is cleared, the backend '
-  + 'asked', async () => {
+test('an entry stored under format 7\'s key (diagnostics without codes) is never served: the store is cleared, the '
+  + 'backend asked', async () => {
     const store = new MemoryStore();
     const fake = new Fake();
     const now = await cacheKey(fake.info, r0());
-    const old = now.replace(/^F7_/, 'F6_');
+    const old = now.replace(/^F8_/, 'F7_');
     assert.notEqual(old, now);
     // (A well-formed entry, so only its key keeps it from being read.)
     await store.set(old, encodeEntry({ at: 1, result: result(true), edges: true, measures: true }));
-    // (Nor would its bytes read as this format's: uncompressed.)
-    await assert.rejects(unpackEntry(encodeEntry({ at: 1, result: result(true), edges: true, measures: true })),
-      TypeError);
     await new CachedTessellator(fake, store).tessellate(r0());
     assert.equal(fake.calls, 1);
     assert.equal(await store.get(old), undefined);

@@ -6,7 +6,8 @@
 // levels of detail (the scene holds its geometry, exact and meshed).
 
 import { degenerateMessage, dropDegenerate, faceFailures, orientShells } from './mesh.ts';
-import { notManifoldMessage, reported, shellDefects, shellsManifold } from './manifold.ts';
+import { notManifoldData, reported, shellDefects, shellsManifold } from './manifold.ts';
+import { coded } from './codes.ts';
 import { openEdgesCount } from './open-edges.ts';
 import { poolErrorIs } from './errors.ts';
 import { addLod } from './lod.ts';
@@ -404,8 +405,7 @@ function withoutJudged(ds: Diagnostic[], said: ReadonlySet<number>, failed: Read
     const n = rest.length + Math.max(0, Number(m[1]) - all.size);
     changed = true;
     if (n === 0) continue;
-    const list = rest.length ? `: ${rest.slice(0, 10).map((i) => `#${i}`).join(', ')}${n > 10 ? ', ...' : ''}` : '';
-    out.push({ ...d, message: `${n} faces failed to mesh${list}` });
+    out.push({ ...d, ...coded('error', 'mesh.facesFailed', { count: n, faces: rest }) });
   }
   return changed ? out : ds;
 }
@@ -561,7 +561,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         const all = shellDefects(brep.model, mesh), openSaid = openEdgesCount(diagnostics) > 0;
         const x = reported(all, openSaid);
         if (!shellsManifold(x)) {
-          diagnostics.push({ severity: warnOnly ? 'warning' : 'error', message: notManifoldMessage(x),
+          diagnostics.push({ ...coded(warnOnly ? 'warning' : 'error', 'mesh.notManifold', notManifoldData(x)),
             ...(source ? { source } : {}) });
         }
         // The faces and mesh edges at a defect, the open ones the open-edge diagnostic counts included.

@@ -281,8 +281,9 @@ test('a face that fails to mesh is an error, in a part meshed otherwise (not a f
   const r = await tess.tessellate({ format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
     ...meshDeflections({ profile: 'medium' }) });
   tess.dispose();
-  assert.deepEqual(r.diagnostics.filter((d) => /failed to mesh/.test(d.message)),
-    [{ severity: 'error', message: '1 faces failed to mesh' }]);
+  assert.deepEqual(r.diagnostics.filter((d) => d.code === 'mesh.facesFailed'),
+    [{ severity: 'error', message: '1 faces failed to mesh', code: 'mesh.facesFailed',
+      data: { count: 1, faces: [] } }]);
   assert.ok(r.indices.length > 0 && !failedPart(r));
 });
 
@@ -310,7 +311,8 @@ test('faces whose meshes miss each other along 2 edges: an error saying so, edge
   { skip: skip || (!fs.existsSync(open) && 'corpus not fetched') }, async () => {
   const { scene } = await load(open);
   const p = scene.parts.find((q) => q.brep && rootOf(q) === 11)!;
-  const want = { severity: 'error', message: openEdgesMessage(2) };
+  const want = { severity: 'error', message: openEdgesMessage(2), code: 'mesh.openEdges',
+    data: { count: 2, edges: [4093, 4161] } };
   const req = { format: 'cad-brep' as const, data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
     ...meshDeflections({ profile: 'medium' }) };
   const native = new OcctTessellator();

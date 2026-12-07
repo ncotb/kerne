@@ -105,7 +105,8 @@ test('fill: normals for the new points; the faces left still said to have failed
   const top = oracleMeasures(d).find((m) => Math.abs(m.area - 1) < 1e-9)!.entityId;
   const two = { ...r, faces: r.faces.map((x) => (x.entityId === top ? { ...x, count: 0 } : x)) };
   assert.deepEqual(fillResult(d, two, 0.1).diagnostics, [{ severity: 'warning', message: filledMessage([side]) },
-    { severity: 'error', message: `1 faces failed to mesh: #${top}` }]);
+    { severity: 'error', message: `1 faces failed to mesh: #${top}`, code: 'mesh.facesFailed',
+      data: { count: 1, faces: [top] } }]);
 });
 
 /** A backend answering with `r`. */

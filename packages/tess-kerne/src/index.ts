@@ -7,8 +7,7 @@
 
 import type { EdgeKind, TessellationProgress, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo }
   from '@ncotb/cad-scene';
-import { edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
-import { CAUSES_HEAD, KEPT_HEAD } from './causes.ts';
+import { coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
 const API_VERSION = 27;
@@ -386,13 +385,6 @@ async function fetchBytes(url: URL): Promise<Uint8Array> {
 const toBytes = (b: BufferSource): Uint8Array => b instanceof Uint8Array ? b
   : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);
 
-/** The faces that failed, as every backend says it (cad-scene's failedMessage: the ids, at most 10). */
-function failedMessage(ids: readonly number[], rows: number): string {
-  const named = ids.filter((i) => i !== 0);
-  return `${rows} faces failed to mesh${named.length ? ': ' : ''}${named.slice(0, 10).map((i) => `#${i}`).join(', ')}`
-    + (named.length > 10 ? ', ...' : '');
-}
-
 export class KerneTessellator implements Tessellator {
   private project = true;
   private checkDeviation = true;
@@ -590,17 +582,14 @@ export class KerneTessellator implements Tessellator {
     const list = (k: string) => (Array.isArray(diag[k]) ? diag[k] as number[] : []);
     const failedIds = list('failed');
     if (failedIds.length) {
-      diagnostics.push({ severity: 'error', message: failedMessage(failedIds, failedIds.length) });
+      // (Faces without an id, 0, counted but not named.)
+      diagnostics.push(coded('error', 'mesh.facesFailed', { count: failedIds.length,
+        faces: failedIds.filter((i) => i !== 0) }));
       // Why, per face: result.h's Status and the backend's cause (FaceMesh::cause).
-      const by = new Map<string, number[]>(), st = list('failedStatus');
+      const st = list('failedStatus');
       const causes = Array.isArray(diag.failedCause) ? diag.failedCause as string[] : [];
-      failedIds.forEach((id, i) => {
-        const k = `${STATUS[st[i] ?? -1] ?? 'unknown'}: ${causes[i] ?? 'cause not given'}`;
-        by.set(k, [...(by.get(k) ?? []), id]);
-      });
-      diagnostics.push({ severity: 'info', message: CAUSES_HEAD + [...by].map(([k, ids]) =>
-        `${k} ${ids.length} (${ids.map((i) => `#${i}`).join(', ')})`)
-        .join('; ') });
+      diagnostics.push(coded('info', 'mesh.causes', { causes: failedIds.map((face, i) => ({ face,
+        status: STATUS[st[i] ?? -1] ?? 'unknown', ...(causes[i] != null ? { cause: causes[i] } : {}) })) }));
     }
     const note = (k: string, what: string) => {
       const ids = list(k);
@@ -693,8 +682,7 @@ export class KerneTessellator implements Tessellator {
           : '', capped ? 'at its point cap' : '', past ? 'past the limits' : '',
       ].filter(Boolean).join(', ');
       result.defects = kept.map((k) => ({ entityId: k[0], pastLimits: k[4] === 1, what: what(k) }));
-      diagnostics.push({ severity: 'warning', message: `${KEPT_HEAD}${kept.length} (`
-        + `${kept.map((k) => `#${k[0]} (${what(k)})`).join(', ')})` });
+      diagnostics.push(coded('warning', 'mesh.keptDefects', { defects: result.defects }));
     }
     const sampled = list('sampled');
     if (sampled.length) {

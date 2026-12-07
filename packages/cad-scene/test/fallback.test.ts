@@ -377,7 +377,8 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
   // Normals only where both have them; diagnostics the first's, its failed faces and open edges counted again.
   assert.equal(c.normals, undefined);
   assert.deepEqual(c.diagnostics, [{ severity: 'warning', message: 'x' },
-    { severity: 'error', message: '1 faces failed to mesh: #24' }]);
+    { severity: 'error', message: '1 faces failed to mesh: #24', code: 'mesh.facesFailed',
+      data: { count: 1, faces: [24] } }]);
   assert.equal(c.faces.reduce((n, f) => n + f.count, 0), c.indices.length);
 });
 

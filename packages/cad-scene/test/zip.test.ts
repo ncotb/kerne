@@ -114,7 +114,8 @@ for (const [name, open, narrow] of [['zip-lmp1-172433', [509666, 509667, 509668,
     // zipResult: the note, the open-edge error gone.
     const zr = zipResult(d, r, D, taken);
     assert.deepEqual(zr.diagnostics, [{ severity: 'info', message: zippedMessage(open.length, [face!]) },
-      ...(others.length ? [{ severity: 'error', message: openEdgesMessage(others.length) }] : [])]);
+      ...(others.length ? [{ severity: 'error', message: openEdgesMessage(others.length), code: 'mesh.openEdges',
+        data: { count: others.length, edges: others } }] : [])]);
     // A neighbour's copy of a point of an open edge's polyline moved: past the width, its mesh not on the polyline,
     // not zipped; within it, zipped to the polyline, and the join closes what's left.
     const e = r.edges!.find((x) => x.entityId === open[0] && x.count > 2)!;

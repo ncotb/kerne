@@ -148,7 +148,8 @@ test('open edges: where its faces\' meshes miss each other, an error counting th
   const { open } = openEdges(d, r);
   assert.ok(open.length > 0 && open.length < 12, `${open}`);
   assert.deepEqual(r.diagnostics, [{ severity: 'error', message: `${open.length} edges along which the meshes of the `
-    + 'faces they join don\'t meet: the mesh is open there' }]);
+    + 'faces they join don\'t meet: the mesh is open there', code: 'mesh.openEdges', data: { count: open.length,
+    edges: open } }]);
   const unasked = await t.tessellate(req('cube', { edges: false }));
   assert.equal(unasked.edges, undefined);
   assert.equal(unasked.edgePositions, undefined);
@@ -735,6 +736,10 @@ test('faces failed to mesh, each by status and cause: a plane with no loops (no 
     // Read back (causes.ts): the failed face's id (0: the test model's faces have none) to its cause, nothing for the
     // one meshed.
     assert.deepEqual([...failedCauses(r)], [[0, cause]]);
+    // Coded: the face counted, not named (it has no id), and its status and cause.
+    assert.deepEqual(r.diagnostics.filter((x) => x.code === 'mesh.facesFailed' || x.code === 'mesh.causes')
+      .map((x) => [x.code, x.data]), [['mesh.facesFailed', { count: 1, faces: [] }], ['mesh.causes', { causes: [
+      { face: 0, status: 'unsupported', cause: cause.slice('unsupported: '.length) }] }]]);
   });
 
 /**
