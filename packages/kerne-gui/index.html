@@ -262,6 +262,8 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
       position: fixed; z-index: 2000; min-width: 160px; padding: 4px 0; color: var(--panel-fg);
       background: var(--panel-bg); border: 1px solid var(--border); border-radius: 4px;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      /* Taller than the window (context-menu.ts's max-height): scrolls, the page behind it not. */
+      box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
       /* Nothing in it selectable: a long press opens it with the finger still down, and Android would then select the
          header's text under it (and offer a definition); no callout on iOS either. */
       user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -278,6 +280,8 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
     .cv-menu-header {
       display: flex; align-items: center; gap: 4px; max-width: 320px; padding: 2px 14px 6px; margin-bottom: 4px;
       border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap;
+      /* Kept in sight as the items scroll, covering them (sticky holds it inside the menu's padding: -4px, its top). */
+      position: sticky; top: -4px; z-index: 1; margin-top: -4px; padding-top: 6px; background: var(--panel-bg);
     }
     .cv-menu-header .tree-name { overflow: hidden; text-overflow: ellipsis; }
     .cv-menu-header.failed { color: var(--failed-fg); }

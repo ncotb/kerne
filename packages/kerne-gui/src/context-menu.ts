@@ -1,7 +1,7 @@
 // A context menu (right-clicking a tree node for actions on it): a list of buttons at a point of the page, closed by
-// choosing one, a press elsewhere, scrolling or the window losing focus; not by Escape, which desktop browsers take to
-// leave fullscreen (a habit of pressing it here would throw users out of fullscreen). One at a time; styled in
-// index.html (.cv-menu).
+// choosing one, a press elsewhere, scrolling elsewhere or the window losing focus; not by Escape, which desktop browsers
+// take to leave fullscreen (a habit of pressing it here would throw users out of fullscreen). A menu taller than the
+// window scrolls (its header kept at the top). One at a time; styled in index.html (.cv-menu).
 
 export interface MenuItem {
   label: string;
@@ -30,11 +30,12 @@ export function showMenu(x: number, y: number, items: readonly MenuItem[], heade
     menu.remove();
     removeEventListener('pointerdown', outside, true);
     removeEventListener('blur', close);
-    removeEventListener('wheel', close, true);
+    removeEventListener('wheel', outside, true);
     removeEventListener('resize', close);
     if (open === handle) open = undefined;
   };
   const handle = { close };
+  // (The wheel too: a wheel over the menu scrolls it.)
   const outside = (e: Event) => { if (!menu.contains(e.target as Node)) close(); };
   if (header) {
     header.classList.add('cv-menu-header');
@@ -54,13 +55,15 @@ export function showMenu(x: number, y: number, items: readonly MenuItem[], heade
     });
     menu.append(b);
   }
+  // At most the window's height, scrolling past it (innerHeight, as the clamp below: CSS's vh can be taller on phones).
+  menu.style.maxHeight = `${innerHeight}px`;
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
   menu.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width))}px`;
   menu.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height))}px`;
   addEventListener('pointerdown', outside, true);
   addEventListener('blur', close);
-  addEventListener('wheel', close, true);
+  addEventListener('wheel', outside, true);
   addEventListener('resize', close);
   open = handle;
   menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();

@@ -281,6 +281,8 @@ interface PageOptions {
   phone?: boolean;
   /** Device pixels per CSS pixel, at 1200 x 800 CSS pixels. */
   scale?: number;
+  /** The window's size in CSS pixels, set before the page loads. */
+  size?: { width: number; height: number };
   /** Driven from here after `after` (with the tab's session and `after`'s value); its value is the report's `then`. */
   then?: (sessionId: string, after: unknown) => Promise<unknown>;
   /** Run in the page before any of its own scripts. */
@@ -339,6 +341,8 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
   }
   if (opts.scale) await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800,
     deviceScaleFactor: opts.scale, mobile: false }, sessionId);
+  if (opts.size) await send('Emulation.setDeviceMetricsOverride', { ...opts.size, deviceScaleFactor: 1, mobile: false },
+    sessionId);
   if (opts.light || opts.dark) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme',
     value: opts.light ? 'light' : 'dark' }] }, sessionId);
   if (opts.focus) await send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
@@ -1810,6 +1814,55 @@ await check('menu transparency', async () => {
   expect(JSON.stringify(a.restored) === JSON.stringify([t(0.3), null, null]), `restored on the selection: ${j}`);
   expect(replayed.after.divergences.length === 0 && JSON.stringify(replayed.after.owns) ===
     JSON.stringify(a.restored), `replayed: ${j}`);
+  return undefined;
+});
+// A context menu taller than the window: within it, scrolling to its last item, its header kept at the top; a wheel over
+// it doesn't close it, one elsewhere does. In a window it fits, no scrolling.
+await check('menu scrolls', async () => {
+  const see = async (size?: { width: number; height: number }) => (await page(
+    `?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const canvas = viewer.renderer.domElement, rect = canvas.getBoundingClientRect();
+    let spot;
+    for (let i = 9; i > 0 && !spot; i--) for (let j = 9; j > 0 && !spot; j--) {
+      if (cadViewer.pickAt(i / 10, j / 10)?.path) spot = { x: rect.left + i / 10 * rect.width,
+        y: rect.top + j / 10 * rect.height };
+    }
+    if (!spot) return { spot: null };
+    const send = (type, o) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1,
+      isPrimary: true, pointerType: 'mouse', clientX: spot.x, clientY: spot.y, ...o }));
+    send('pointerdown', { button: 2, buttons: 2 });
+    send('pointerup', { button: 2, buttons: 0 });
+    await frame();
+    const menu = document.querySelector('.cv-menu'), h = menu?.querySelector('.cv-menu-header');
+    if (!menu || !h) return { spot, menu: !!menu };
+    const box = () => { const r = menu.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+    const out = { spot, inner: innerHeight, box: box(), scrolls: menu.scrollHeight > menu.clientHeight };
+    const last = [...menu.querySelectorAll('button')].at(-1);
+    last.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
+    out.wheelInside = !!document.querySelector('.cv-menu');
+    menu.scrollTop = menu.scrollHeight;
+    await frame();
+    const lr = last.getBoundingClientRect(), hr = h.getBoundingClientRect(), mr = menu.getBoundingClientRect();
+    out.scrolled = menu.scrollTop;
+    out.last = { top: lr.top - mr.top, bottom: mr.bottom - lr.bottom,
+      seen: document.elementFromPoint(lr.left + 10, (lr.top + lr.bottom) / 2) === last };
+    out.header = { top: hr.top - mr.top, seen: document.elementFromPoint(hr.left + 10, (hr.top + hr.bottom) / 2)
+      ?.closest('.cv-menu-header') === h };
+    canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
+    out.wheelOutside = !document.querySelector('.cv-menu');
+    return out;
+  })()`, size ? { size } : {})).after as Record<string, any>;
+  const small = await see({ width: 900, height: 200 }), big = await see({ width: 1200, height: 1000 });
+  const j = JSON.stringify({ small, big });
+  expect(small.box && small.box.top >= 0 && small.box.bottom <= small.inner + 0.5 && small.scrolls,
+    `in a short window, within it and scrolling: ${j}`);
+  expect(small.wheelInside && small.wheelOutside, `a wheel over it keeps it, elsewhere closes it: ${j}`);
+  expect(small.scrolled > 0 && small.last.seen && small.last.bottom >= 0, `its last item reached: ${j}`);
+  expect(small.header.seen && Math.abs(small.header.top - 1) < 0.5, `its header kept at the top: ${j}`);
+  expect(big.box && !big.scrolls && big.scrolled === 0, `in a tall window, no scrolling: ${j}`);
   return undefined;
 });
 // The view's context menu and the tree's focus: a right-click on a part (the mouse unmoved) opens the tree's menu for
