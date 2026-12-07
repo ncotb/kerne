@@ -6019,16 +6019,16 @@ await check('meshing target', async () => {
     `a bad target=: ${JSON.stringify(bad)}`);
   return undefined;
 });
-// The fallback's tidying of a part (FallbackTessellator's tidier: tessellation.ts's poolTidier) runs as cad-scene's
-// tidyJob in the pool's workers (tess-worker.ts): a part with a face from SMLib meshed, nothing saying the tidier
-// failed (which would have tidied it on the model worker instead, the same mesh).
+// A part's tidying (FallbackTessellator's and tessellateScene's tidier: poolTidier, in tessellation.ts and
+// model-load.ts) runs as cad-scene's tidyJob in the pool's workers (tess-worker.ts): a part with a face from SMLib
+// meshed, no error from tidying (a tidy job that fails there fails the part; where the job ran isn't seen here).
 await check('fallback tidied in the pool', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/fallback-face.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const d = viewer.model.diagnostics;
     return { parts: viewer.model.parts, fallback: d.filter((x) => /meshed by the fallback backend \\(smlib\\)/
       .test(x.message)).length,
-      failed: d.filter((x) => x.message.includes('its tidier failed')).map((x) => x.message) };
+      failed: d.filter((x) => x.message.includes('tidying')).map((x) => x.message) };
   })()`) as { after: { parts: { total: number; failed: number }; fallback: number; failed: string[] } };
   const a = r.after;
   expect(a.parts.total === 1 && a.parts.failed === 0 && a.fallback > 0 && a.failed.length === 0,

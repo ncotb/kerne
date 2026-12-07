@@ -9,7 +9,7 @@
 // transferred: handOver below); then the end, with healing's and the tessellation's diagnostics and what meshed it.
 
 import { faceOutlines, openAnalysis, openBrep } from '@ncotb/cad-brep';
-import { chooseLod, partInstances, tessellateScene, type Diagnostic, type LodWanted,
+import { chooseLod, partInstances, poolTidier, tessellateScene, type Diagnostic, type LodWanted,
   type Measures, type Mesh, type Scene, type SceneBounds, TARGETS, type TargetName, type TessellationResult,
   type Tessellator } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
@@ -22,8 +22,8 @@ import type { Format } from './formats.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
-import { deflectionsOf, healingOf, minAngleOf, targetOf, wantedOf, type Tessellation, type TessellationSettings }
-  from './tessellation.ts';
+import { deflectionsOf, healingOf, minAngleOf, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
+  type TessellationSettings } from './tessellation.ts';
 
 /**
  * What meshed a model: the backend's name and version, the workers, the cache's counts (if it was on: since its pool
@@ -423,6 +423,9 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
     concurrency: n, parts: brep, order: 'cached',
+    // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that fails
+    // there fails the part.)
+    tidier: poolTidier(pool, TIDY_MODULE),
     onPart: (part, kept) => {
       if (kept) made.set(part, kept);
       const mesh = kept && defectsInError(kept, target);
