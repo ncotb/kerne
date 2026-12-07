@@ -3,7 +3,7 @@
 // composite is to be joined (joinResult) before it's used.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { failedError } from './fill.ts';
+import { failedError, isFailedError } from './fill.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { composeRecords } from './records.ts';
 import type { Diagnostic } from './scene.ts';
@@ -75,7 +75,7 @@ export function composeResults(d: BrepData, a: TessellationResult, b: Tessellati
   else delete out.records;
   // The diagnostics: a's, but its failed faces and open edges told again.
   const kept: Diagnostic[] = a.diagnostics.filter((x) => !(x.severity === 'error'
-    && (/^\d+ faces failed to mesh/.test(x.message) || openEdgesCount([x]))));
+    && (isFailedError(x) || openEdgesCount([x]))));
   const meshed = new Set(outFaces.filter((f) => f.count > 0).map((f) => f.entityId));
   const failed = [...new Set(d.face.id)].filter((id) => id && !meshed.has(id)).sort((x, y) => x - y);
   if (failed.length) kept.push(failedError(failed));

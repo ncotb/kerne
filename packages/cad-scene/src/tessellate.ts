@@ -7,7 +7,7 @@
 
 import { degenerateMessage, dropDegenerate, faceFailures, orientShells } from './mesh.ts';
 import { notManifoldData, reported, shellDefects, shellsManifold } from './manifold.ts';
-import { coded } from './codes.ts';
+import { coded, hasCode } from './codes.ts';
 import { openEdgesCount } from './open-edges.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
@@ -383,24 +383,21 @@ export function judgeByTarget(r: TessellationResult, target: Target, ctx: { line
   return { result: { ...r, indices: Uint32Array.from(kept), faces: ranges }, withheld, diagnostics };
 }
 
-const FAILED = /^(\d+) faces failed to mesh(?:: ((?:#\d+(?:, )?)*)(, \.\.\.)?)?$/;
-
 /**
- * A backend's "N faces failed to mesh" errors (fill.ts's failedMessage, or a count alone) less the faces `said`, which
- * the judge gives a diagnostic of their own: dropped where every face they count is, else counting and naming the
- * rest. `failed` is the faces without triangles by the records, for the faces a message counts but doesn't name.
- * The same array where nothing changes.
+ * A backend's errors that faces failed to mesh (mesh.facesFailed) less the faces `said`, which the judge gives a
+ * diagnostic of their own: dropped where every face they count is, else counting and naming the rest. `failed` is the
+ * faces without triangles by the records, for the faces an error counts but doesn't name. The same array where
+ * nothing changes.
  */
 function withoutJudged(ds: Diagnostic[], said: ReadonlySet<number>, failed: ReadonlySet<number>): Diagnostic[] {
   let changed = false;
   const out: Diagnostic[] = [];
   for (const d of ds) {
-    const m = d.severity === 'error' ? FAILED.exec(d.message) : null;
-    if (!m) { out.push(d); continue; }
-    const named = [...(m[2] ?? '').matchAll(/#(\d+)/g)].map((x) => Number(x[1]));
-    const all = new Set(named.length === Number(m[1]) ? named : [...named, ...failed]);
+    if (!(d.severity === 'error' && hasCode(d, 'mesh.facesFailed'))) { out.push(d); continue; }
+    const { count, faces: named } = d.data;
+    const all = new Set(named.length === count ? named : [...named, ...failed]);
     const rest = [...all].filter((id) => !said.has(id));
-    const n = rest.length + Math.max(0, Number(m[1]) - all.size);
+    const n = rest.length + Math.max(0, count - all.size);
     changed = true;
     if (n === 0) continue;
     out.push({ ...d, ...coded('error', 'mesh.facesFailed', { count: n, faces: rest }) });

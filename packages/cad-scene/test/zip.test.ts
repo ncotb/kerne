@@ -6,9 +6,9 @@ import { BrepBuilder, type BrepData, decode, openBrep } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { composeResults, edgeUsers, FallbackTessellator, joinEdges, joinResult, manyFacesGap, manyFacesMessage,
-  oracleMeasures, openEdges, openEdgesMessage, partMeter, TARGETS, type TessellationRequest, type TessellationResult,
-  type Tessellator, tidyJob, type TidyRequest, type WorkMeter, ZIP_WIDTH, zipFaces, zipJoin, zippedMessage, zipResult }
-  from '../src/index.ts';
+  openEdges, openEdgesError, openEdgesMessage, oracleMeasures, partMeter, TARGETS, type TessellationRequest,
+  type TessellationResult, type Tessellator, tidyJob, type TidyRequest, type WorkMeter, ZIP_WIDTH, zipFaces, zipJoin,
+  zippedMessage, zipResult } from '../src/index.ts';
 
 const D = 0.1;
 const DATA = path.join(import.meta.dirname, 'data');
@@ -78,7 +78,7 @@ function fixture(name: string) {
     positions: arr(j.positions, Float32Array), normals: arr(j.normals, Float32Array),
     indices: arr(j.indices, Uint32Array), edgePositions: arr(j.edgePositions, Float32Array), diagnostics: [] };
   const n = openEdges(d, r).open.length;
-  return { d, r: { ...r, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(n) }] },
+  return { d, r: { ...r, diagnostics: [openEdgesError(n)] },
     taken: new Set<number>(j.taken), measured: j.measured as Record<string, number> };
 }
 
@@ -178,7 +178,7 @@ test('zip: a corner off by more than the width not zipped; within its vertex\'s 
   assert.deepEqual([z.zipped, z.skipped.get(21)], [[], 'its boundary off the polylines by more than the width']);
   assert.equal(z.result, r);
   // (zipJoin: the result as it was, so the join it made to choose the faces, the edges still open.)
-  const ro = { ...r, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(2) }] };
+  const ro = { ...r, diagnostics: [openEdgesError(2)] };
   const zj = zipJoin(d, ro, D, new Set([21]));
   assert.equal(zj.result, ro);
   assert.deepEqual([zj.joined, zj.joined?.open.length], [joinEdges(d, ro, D), 2]);
@@ -359,8 +359,8 @@ test('zip: a face with an open edge of three or more faces not zipped, the edge 
   const [m] = z.manyFaces;
   assert.deepEqual([m!.edge, m!.polylines], [11, 2]);
   assert.ok(Math.abs(m!.gap - 0.2) < 1e-6, `${m!.gap}`);
-  const ro = { ...r, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(openEdges(d, r).open
-    .length) }] };
+  const ro = { ...r, diagnostics: [openEdgesError(openEdges(d, r).open
+    .length)] };
   const zj = zipJoin(d, ro, D, new Set([21]));
   assert.deepEqual(zj.result.diagnostics, [...ro.diagnostics, { severity: 'info', message: '1 open edge of three or '
     + 'more faces not zipped (not a manifold in the model: left to the join): #11 (its 2 polylines up to 0.200 '
@@ -372,7 +372,7 @@ test('zip: a face with an open edge of three or more faces not zipped, the edge 
   assert.deepEqual(two.manyFaces.map((x) => x.edge), [11]);
   // (Without the third face: zipped, nothing said of it.)
   const plain = curledStrip(120);
-  const zp = zipJoin(plain.d, { ...plain.r, diagnostics: [{ severity: 'error', message: openEdgesMessage(4) }] }, D,
+  const zp = zipJoin(plain.d, { ...plain.r, diagnostics: [openEdgesError(4)] }, D,
     new Set([21]));
   assert.ok(!zp.result.diagnostics.some((x) => x.message.includes('three or more')));
 });
@@ -401,8 +401,8 @@ test('zipJoin: a face zipped and another with an open edge of three or more face
   const l = Math.hypot(...u), positions = Float32Array.from(r1.positions);
   for (let j = 0; j < 3; j++) positions[3 * c0 + j]! += (0.8 * D * u[j]!) / l;
   const r = { ...r1, positions };
-  const ro = { ...r, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(openEdges(d, r).open
-    .length) }] };
+  const ro = { ...r, diagnostics: [openEdgesError(openEdges(d, r).open
+    .length)] };
   const z = zipJoin(d, ro, D, new Set([21, 22]));
   assert.deepEqual(z.result.diagnostics.map((x) => x.message.replace(/:.*/, '')), ['2 edges zipped',
     '1 open edge of three or more faces not zipped (not a manifold in the model', '1 edges along which the meshes '
@@ -609,7 +609,7 @@ function backend(d: BrepData, r: TessellationResult): Tessellator {
     init: async () => {},
     tessellate: async () => {
       const n = openEdges(d, r).open.length;
-      return { ...r, diagnostics: n ? [{ severity: 'error', message: openEdgesMessage(n) }] : [] };
+      return { ...r, diagnostics: n ? [openEdgesError(n)] : [] };
     },
     dispose: () => {},
   };
@@ -723,7 +723,7 @@ test('the fallback zips its composite under a target: the face the primary faile
 test('zipResult: a face from the fallback whose open edges the exact join closes left to the join', () => {
   const d = cubeModel();
   const r0 = cornerOff(d, 0.3);
-  const r = { ...r0, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(2) }] };
+  const r = { ...r0, diagnostics: [openEdgesError(2)] };
   assert.equal(openEdges(d, r).open.length, 2);
   assert.deepEqual(joinEdges(d, r, D).open, []);
   assert.equal(zipResult(d, r, D, new Set([21])), r);

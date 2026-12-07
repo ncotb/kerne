@@ -7,7 +7,7 @@
 // the deflection) whose fill would fold aren't filled (said why).
 
 import { type BrepData, decode } from '@ncotb/cad-brep';
-import { coded, messageOf } from './codes.ts';
+import { coded, hasCode, messageOf } from './codes.ts';
 import { faceFailures } from './mesh.ts';
 import { recordFilled } from './records.ts';
 import type { Diagnostic } from './scene.ts';
@@ -69,6 +69,11 @@ export function failedMessage(ids: readonly number[]): string {
 /** The error for the faces `ids` failed to mesh. */
 export function failedError(ids: readonly number[]): Diagnostic {
   return coded('error', 'mesh.facesFailed', { count: ids.length, faces: [...ids] });
+}
+
+/** Whether `d` is an error that faces failed to mesh (mesh.facesFailed). */
+export function isFailedError(d: Diagnostic): boolean {
+  return d.severity === 'error' && hasCode(d, 'mesh.facesFailed');
 }
 
 /** A face's tolerance (by row): the largest of its own, its edges' and their vertices' (0 where none is given). */
@@ -322,13 +327,13 @@ export function filledMessage(ids: readonly number[], wide: readonly number[] = 
  */
 export function fillResult(d: BrepData, r: TessellationResult, deflection: number,
   opts: { byTolerance?: boolean } = {}): TessellationResult {
-  if (!r.diagnostics.some((x) => x.severity === 'error' && /^\d+ faces failed to mesh/.test(x.message))) return r;
+  if (!r.diagnostics.some(isFailedError)) return r;
   const f = fillFaces(d, r, deflection, opts);
   if (!f.filled.length) return r;
   const meshed = new Set(f.result.faces.filter((x) => x.count > 0).map((x) => x.entityId));
   const left = [...new Set(d.face.id)].filter((id) => id && !meshed.has(id)).sort((a, b) => a - b);
   const diagnostics: Diagnostic[] = [{ severity: 'warning', message: filledMessage(f.filled, f.byTolerance, f.folded) },
-    ...r.diagnostics.filter((x) => !(x.severity === 'error' && /^\d+ faces failed to mesh/.test(x.message)))];
+    ...r.diagnostics.filter((x) => !isFailedError(x))];
   if (left.length) diagnostics.push(failedError(left));
   // (Triage records judge (k) and the rest on the filled mesh: records.ts's recordFilled.)
   return { ...f.result, diagnostics, ...(r.records ? { records: recordFilled(r.records, f.result, d, deflection) }

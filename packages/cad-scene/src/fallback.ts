@@ -7,6 +7,7 @@ import { type FaceArea, oracleAreas } from './area-oracle.ts';
 import { chordBulge, newBulgeCache } from './bulge.ts';
 import { deviationJudge } from './deviation.ts';
 import { failedPart } from './errors.ts';
+import { isFailedError } from './fill.ts';
 import { faceFailures } from './mesh.ts';
 import { faceRecords, shareExpected } from './records.ts';
 import { chooseFace, classifyAll, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback }
@@ -69,7 +70,7 @@ export function judgeResult(r: TessellationResult | Error, model: BrepData | und
   const manifold = !shells || shellsManifold(shells);
   const defects = shells ? shells.open + shells.misoriented + shells.nonManifold + shells.vertices : 0;
   // (Faces that failed and open edges are counted above, whatever their errors say.)
-  const others = errors.filter((d) => !/^\d+ faces failed to mesh/.test(d.message) && openEdgesCount([d]) === 0);
+  const others = errors.filter((d) => !isFailedError(d) && openEdgesCount([d]) === 0);
   const problems: string[] = [];
   for (const [k, n] of Object.entries(kinds)) if (n) problems.push(`${n} ${n === 1 ? 'face' : 'faces'} ${k === 'failed'
     ? 'without triangles' : k === 'partly' ? 'meshed only in part' : `meshed over ${n === 1 ? 'its' : 'their'} area`}`);

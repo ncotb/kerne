@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { judgeByTarget } from '../src/tessellate.ts';
-import { CHECK, chooseLod, type Diagnostic, faceRecords, FallbackTessellator, oracleMeasures, type Scene,
-  tessellateScene, TARGETS, type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { CHECK, chooseLod, coded, type Diagnostic, faceRecords, FallbackTessellator, oracleMeasures, type Scene,
+  TARGETS, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator }
+  from '../src/index.ts';
 
 const model = cube().finish();
 const FACES = [21, 22, 23, 24, 25, 26];
@@ -324,29 +325,27 @@ test('judgeByTarget: (f) and (g) counted in the part\'s summary alone, a face wa
 test('judgeByTarget: the backend\'s errors that faces failed to mesh leave out the faces judged, dropped where '
   + 'nothing is left, the rest counted and named; other diagnostics as they were', () => {
   const ctx = { linearDeflection: 0.01, angularDeflection: 0.5, backend: 'a' };
-  const ten = Array.from({ length: 10 }, (_, i) => `#${101 + i}`).join(', ');
-  const error = (message: string): Diagnostic => ({ severity: 'error', message });
-  const given: Diagnostic[] = [error('1 faces failed to mesh: #23'), error('2 faces failed to mesh: #23, #99'),
+  const ten = Array.from({ length: 10 }, (_, i) => 101 + i);
+  const failed = (count: number, faces: number[]) => coded('error', 'mesh.facesFailed', { count, faces });
+  const given: Diagnostic[] = [failed(1, [23]), failed(2, [23, 99]),
     // (Counted, not named: #23 among the 11, the records' face without triangles.)
-    error('3 faces failed to mesh'), error(`11 faces failed to mesh: ${ten}, ...`),
-    { severity: 'info', message: 'faces failed to mesh, by cause: invalidModel: x 1 (#23)' },
-    error('1 faces failed to mesh, by cause: x 1 (#23)'),
-    { severity: 'warning', message: '1 faces failed to mesh: #23' }];
+    failed(3, []), failed(11, ten),
+    coded('info', 'mesh.causes', { causes: [{ face: 23, status: 'invalidModel', cause: 'x' }] }),
+    // (Not one: its words alone, and a warning.)
+    { severity: 'error', message: '1 faces failed to mesh: #23' },
+    { ...failed(1, [23]), severity: 'warning' }];
   const r = without(sound(), 23);
   const records = faceRecords({ linearDeflection: 0.01 }, r, model, { partSize: 1000 });
   const { result, withheld } = judgeByTarget({ ...r, records, diagnostics: given }, TARGETS.rendering, ctx);
   assert.deepEqual(withheld, [23]);
-  assert.deepEqual(result.diagnostics.map((d) => `${d.severity}: ${d.message}`), ['error: 1 faces failed to mesh: '
-    + '#99', 'error: 2 faces failed to mesh', `error: 10 faces failed to mesh: ${ten}`, 'info: faces failed to mesh, '
-    + 'by cause: invalidModel: x 1 (#23)', 'error: 1 faces failed to mesh, by cause: x 1 (#23)',
-    'warning: 1 faces failed to mesh: #23']);
+  assert.deepEqual(result.diagnostics, [failed(1, [99]), failed(2, []), failed(10, ten), ...given.slice(4)]);
+  assert.equal(result.diagnostics[2]!.message, `10 faces failed to mesh: ${ten.map((x) => `#${x}`).join(', ')}`);
   // Nothing withheld: a face warned of (22, a degenerate triangle) has a diagnostic of its own, so it's left out too;
   // one the judge says nothing of stays named.
   const s = degenerate(sound(), 22), sr = faceRecords({ linearDeflection: 0.01 }, s, model, { partSize: 1000 });
-  const kept = judgeByTarget({ ...s, records: sr, diagnostics: [error('2 faces failed to mesh: #22, #99')] },
-    TARGETS.rendering, ctx);
+  const kept = judgeByTarget({ ...s, records: sr, diagnostics: [failed(2, [22, 99])] }, TARGETS.rendering, ctx);
   assert.deepEqual(kept.withheld, []);
-  assert.deepEqual(kept.result.diagnostics.map((d) => d.message), ['1 faces failed to mesh: #99']);
+  assert.deepEqual(kept.result.diagnostics, [failed(1, [99])]);
 });
 
 test('tessellateScene\'s target: its limits in each request, faces in error withheld with an error, warnings '

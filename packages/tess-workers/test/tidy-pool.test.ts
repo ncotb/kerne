@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { openBrep } from '@ncotb/cad-brep';
-import { FallbackTessellator, openEdges, openEdgesMessage, poolTidier, type Scene, type TessellationResult,
+import { FallbackTessellator, openEdges, openEdgesError, poolTidier, type Scene, type TessellationResult,
   tessellateScene, type Tessellator, type TidyOptions, tidyResult } from '../../cad-scene/src/index.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { WorkerTessellator } from '../src/node.ts';
@@ -23,8 +23,7 @@ test('poolTidier: tidyJob in a pool\'s workers gives what tidyResult gives here,
   const r0: TessellationResult = { origin: j.origin, faces: j.faces, edges: j.edges,
     positions: arr(j.positions, Float32Array), normals: arr(j.normals, Float32Array),
     indices: arr(j.indices, Uint32Array), edgePositions: arr(j.edgePositions, Float32Array), diagnostics: [] };
-  const r = { ...r0, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(openEdges(d, r0).open
-    .length) }] };
+  const r = { ...r0, diagnostics: [openEdgesError(openEdges(d, r0).open)] };
   const options: TidyOptions = { deflection: 0.1, zip: true, join: true, fill: true, fillTolerance: true,
     orient: true, taken: j.taken, healed: { backend: 'tess-kerne' } };
   const here = tidyResult(d, r, options);
