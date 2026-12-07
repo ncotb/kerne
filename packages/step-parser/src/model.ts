@@ -79,11 +79,41 @@ export type Severity = 'error' | 'warning' | 'info';
 
 export interface Diagnostic {
   severity: Severity;
+  /** For people; logic tests `code` and reads `data`, never this. */
   message: string;
   /** Byte offset in the input, when known. */
   offset?: number;
   /** Instance id, when the problem belongs to one instance. */
   id?: number;
+  /** What it says, for code (as cad-scene's codes.ts); none for diagnostics no logic reads. */
+  code?: StepDiagnosticCode;
+  /** The code's data. */
+  data?: StepDiagnosticData[StepDiagnosticCode];
+}
+
+/** Each code's data (the parser's diagnostics' codes, `step.`). */
+export interface StepDiagnosticData {
+  /** A reference past the largest instance id (2^32 - 1), read as `$`. */
+  'step.referenceBeyond': Record<string, never>;
+  /** A 3D geometric context, or a validation point's representation, without a length unit. */
+  'step.noLengthUnit': { what: 'context' | 'validationPoint' };
+}
+
+export type StepDiagnosticCode = keyof StepDiagnosticData;
+
+/** Each code's message from its data, the one wording every producer gives. */
+export const STEP_DIAGNOSTIC_MESSAGES: { readonly [C in StepDiagnosticCode]: (data: StepDiagnosticData[C]) => string }
+  = {
+    'step.referenceBeyond': () => 'reference beyond the largest instance id (2^32 - 1) read as $',
+    'step.noLengthUnit': ({ what }) => (what === 'context' ? '3D geometric context without a length unit'
+      : 'validation point in a representation without a length unit'),
+  };
+
+/** A diagnostic of `code` with `data`, its message the code's (a place added by the caller where it has one). */
+export function stepCoded<C extends StepDiagnosticCode>(severity: Severity, code: C, data: StepDiagnosticData[C]):
+  Diagnostic {
+  return { severity, message: (STEP_DIAGNOSTIC_MESSAGES[code] as (d: StepDiagnosticData[C]) => string)(data), code,
+    data };
 }
 
 export class ParseError extends Error {

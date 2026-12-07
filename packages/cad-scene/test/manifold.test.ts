@@ -15,6 +15,10 @@ const PRISTINE = { shells: 1, open: 0, misoriented: 0, nonManifold: 0, vertices:
 const WOUND = 'not a closed, oriented manifold over its closed shells: 4 mesh edges (4 used twice the same way: '
   + 'on edge #9, by #21 and #25; on edge #12, by #21 and #23; on edge #10, by #21 and #24; ...); faces #21, #23, '
   + '#24, #25, #26';
+/** WOUND's data: face 21 against each of its four neighbours, along the edge they share. */
+const WOUND_DATA = { open: 0, misoriented: 4, nonManifold: 0, vertices: 0, faces: [21, 23, 24, 25, 26],
+  edges: ([[25, 9], [23, 12], [24, 10], [26, 11]] as const).map(([f, e]) => ({ kind: 'misoriented' as const,
+    uses: [[21, 1], [f, 1]] as [number, number][], on: [e] })) };
 
 /** `r` with face `id`'s triangles wound the other way. */
 function flipped(r: TessellationResult, id: number): TessellationResult {
@@ -48,7 +52,8 @@ test('manifold: a face wound against its neighbours: its four sides used twice t
   assert.deepEqual(x.edges.map((e) => [e.kind, e.on.length, e.uses.map(([f, n]) => [f === 21, n])]),
     Array(4).fill(['misoriented', 1, [[true, 1], [false, 1]]]));
   const msg = WOUND;
-  assert.deepEqual(notManifoldDiagnostic(d, flipped(quads(d), 21)), { severity: 'error', message: msg });
+  assert.deepEqual(notManifoldDiagnostic(d, flipped(quads(d), 21)), { severity: 'error', message: msg,
+    code: 'mesh.notManifold', data: WOUND_DATA });
   assert.equal(notManifoldCount([{ severity: 'error', message: msg }]), 4);
   assert.equal(notManifoldCount([{ severity: 'warning', message: msg }]), 4);
   assert.equal(notManifoldCount([{ severity: 'info', message: msg }]), 0);
@@ -176,7 +181,8 @@ test('tessellateScene: an error where a part\'s mesh, as kept, isn\'t a closed, 
   const opts = { measures: false, join: false, fill: false, orient: false, linearDeflection: 0.1 };
   const sc = scene();
   const r = await tessellateScene(sc, backend(bad), opts);
-  assert.deepEqual(r.diagnostics, [{ severity: 'error', message: msg, source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(r.diagnostics, [{ severity: 'error', message: msg, code: 'mesh.notManifold', data: WOUND_DATA,
+    source: { format: 'step', id: 7 } }]);
   assert.deepEqual(sc.parts[0]!.lods[0]!.mesh.defectFaces, [21, 23, 24, 25, 26]);
   // Its four sides' segments, each on the cube's corners.
   const seg = sc.parts[0]!.lods[0]!.mesh.defectEdgePositions!;

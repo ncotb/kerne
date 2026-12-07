@@ -7,6 +7,7 @@
 // the deflection) whose fill would fold aren't filled (said why).
 
 import { type BrepData, decode } from '@ncotb/cad-brep';
+import { coded, messageOf } from './codes.ts';
 import { faceFailures } from './mesh.ts';
 import { recordFilled } from './records.ts';
 import type { Diagnostic } from './scene.ts';
@@ -60,10 +61,14 @@ const polyDist = (q: V3, P: readonly V3[]) => {
   return d;
 };
 
-/** Faces failed to mesh, as the backends say it (the ids listed, at most 10). */
+/** Faces failed to mesh, as the backends say it (codes.ts's mesh.facesFailed: the ids listed, at most 10). */
 export function failedMessage(ids: readonly number[]): string {
-  return `${ids.length} faces failed to mesh: ${ids.slice(0, 10).map((i) => `#${i}`).join(', ')}`
-    + (ids.length > 10 ? ', ...' : '');
+  return messageOf('mesh.facesFailed', { count: ids.length, faces: [...ids] });
+}
+
+/** The error for the faces `ids` failed to mesh. */
+export function failedError(ids: readonly number[]): Diagnostic {
+  return coded('error', 'mesh.facesFailed', { count: ids.length, faces: [...ids] });
 }
 
 /** A face's tolerance (by row): the largest of its own, its edges' and their vertices' (0 where none is given). */
@@ -324,7 +329,7 @@ export function fillResult(d: BrepData, r: TessellationResult, deflection: numbe
   const left = [...new Set(d.face.id)].filter((id) => id && !meshed.has(id)).sort((a, b) => a - b);
   const diagnostics: Diagnostic[] = [{ severity: 'warning', message: filledMessage(f.filled, f.byTolerance, f.folded) },
     ...r.diagnostics.filter((x) => !(x.severity === 'error' && /^\d+ faces failed to mesh/.test(x.message)))];
-  if (left.length) diagnostics.push({ severity: 'error', message: failedMessage(left) });
+  if (left.length) diagnostics.push(failedError(left));
   // (Triage records judge (k) and the rest on the filled mesh: records.ts's recordFilled.)
   return { ...f.result, diagnostics, ...(r.records ? { records: recordFilled(r.records, f.result, d, deflection) }
     : {}) };

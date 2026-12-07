@@ -3,7 +3,7 @@
 
 import type { Diagnostic, EdgeKind, TessellationRequest, TessellationResult, Tessellator,
   TessellatorInfo } from '@ncotb/cad-scene';
-import { openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { coded, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 interface OcctModule {
   HEAPU8: Uint8Array;
@@ -332,7 +332,7 @@ export class OcctTessellator implements Tessellator {
     if (diag.unmapped) diagnostics.push(
       { severity: 'info', message: `${String(diag.unmapped)} faces without a STEP entity id` });
     if (diag.noTriangulation) diagnostics.push(
-      { severity: 'error', message: `${String(diag.noTriangulation)} faces failed to mesh` });
+      coded('error', 'mesh.facesFailed', { count: Number(diag.noTriangulation), faces: [] }));
     if (diag.curvesUnmapped) diagnostics.push(
       { severity: 'info', message: `${String(diag.curvesUnmapped)} curves without a STEP entity id` });
     if (diag.curvesNoPolygon) diagnostics.push(

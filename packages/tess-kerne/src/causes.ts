@@ -1,10 +1,10 @@
 // tess-kerne's "faces failed to mesh, by cause" diagnostic (index.ts writes it): its form, and reading it back, for
 // what shows or classifies the faces it fails (the viewer's Details and problems dialog, the corpus checks), without
 // the module.
-import type { Diagnostic } from '@ncotb/cad-scene';
+import { CAUSES_HEAD, type Diagnostic, KEPT_HEAD } from '@ncotb/cad-scene';
 
-/** The diagnostic's opening words: "<status>: <cause> <n> (#id, ...)" entries follow, joined by "; ". */
-export const CAUSES_HEAD = 'faces failed to mesh, by cause: ';
+/** The diagnostic's opening words (cad-scene's mesh.causes): "<status>: <cause> <n> (#id, ...)" entries follow. */
+export { CAUSES_HEAD };
 
 /** Each failed face's id to its "<status>: <cause>", from these diagnostics (empty if none says). */
 export function failedCauses(r: { readonly diagnostics: readonly Pick<Diagnostic, 'message'>[] }): Map<number, string> {
@@ -20,8 +20,8 @@ export function failedCauses(r: { readonly diagnostics: readonly Pick<Diagnostic
   return out;
 }
 
-/** The kept-with-defects warning's opening words: "<n> (#id (defects), ...)" follows. */
-export const KEPT_HEAD = 'faces kept with defects: ';
+/** The kept-with-defects warning's opening words (cad-scene's mesh.keptDefects): "<n> (#id (defects), ...)" follows. */
+export { KEPT_HEAD };
 
 /** Each face kept with a defect (part.h's PartOptions::keepDefects): its id to its defects as said, from these. */
 export function keptDefects(r: { readonly diagnostics: readonly Pick<Diagnostic, 'message'>[] }): Map<number, string> {

@@ -157,10 +157,10 @@ test('problems: duplicates, malformed instances, truncation', () => {
 #4=EDGE_CURVE('',#1,#18446744073709551617,#1,.T.);
 #3=B('unterminated);
 `);
-  assert.deepEqual(f.diagnostics.map((d) => [d.message, d.id]), [
-    ['reference beyond the largest instance id (2^32 - 1) read as $', 4], ['unterminated string', undefined],
-    ['DATA section not closed by ENDSEC', undefined], ['missing END-ISO-10303-21;', undefined],
-    ['duplicate instance id #1', 1],
+  assert.deepEqual(f.diagnostics.map((d) => [d.message, d.id, d.code]), [
+    ['reference beyond the largest instance id (2^32 - 1) read as $', 4, 'step.referenceBeyond'],
+    ['unterminated string', undefined, undefined], ['DATA section not closed by ENDSEC', undefined, undefined],
+    ['missing END-ISO-10303-21;', undefined, undefined], ['duplicate instance id #1', 1, undefined],
   ]);
   assert.deepEqual((f.instance(1) as { attrs: unknown[] }).attrs, [{ k: 'int', v: 1 }]); // the first one wins
   // An empty parameter is read as $, with a warning.

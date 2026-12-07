@@ -201,7 +201,7 @@ export class Units {
         c.uncertainty = c.uncertainty === undefined ? v * u.factor : Math.min(c.uncertainty, v * u.factor);
       }
     }
-    if (c.dimension === 3 && !c.lengthUnit) r.warn('3D geometric context without a length unit', p);
+    if (c.dimension === 3 && !c.lengthUnit) r.warnCoded('step.noLengthUnit', { what: 'context' }, p);
     return c;
   }
 }

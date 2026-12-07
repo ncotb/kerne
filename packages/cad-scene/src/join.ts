@@ -9,7 +9,7 @@
 // them. The edge's polylines become one, the joined points.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { edgeUsers, openEdges, openEdgesCount, openEdgesMessage } from './open-edges.ts';
+import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
 import { recordSewn } from './records.ts';
 import type { Diagnostic } from './scene.ts';
@@ -453,6 +453,6 @@ export function joinResult(d: BrepData, r: TessellationResult, deflection: numbe
   if (!j.joined.length) return sewn(r, j.open);
   const diagnostics: Diagnostic[] = [{ severity: 'info', message: joinedMessage(j.joined.length) },
     ...r.diagnostics.filter((x) => !openEdgesCount([x]))];
-  if (j.open.length) diagnostics.push({ severity: 'error', message: openEdgesMessage(j.open.length) });
+  if (j.open.length) diagnostics.push(openEdgesError(j.open));
   return sewn({ ...j.result, diagnostics }, j.open);
 }
