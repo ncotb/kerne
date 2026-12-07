@@ -6,8 +6,12 @@ import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, K
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
-import { exportView, identity, multiply, type ExportView, type Mat4, type Mesh,
+import { exportView, identity, multiply, type ExportView, type Mat4, type Mesh, NotRigidError,
   type Scene } from '@ncotb/cad-scene';
+
+/** A NotRigidError naming `where`. */
+const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
+  && (where === undefined || e.where === where);
 import { base64, decompose, glb as glbOf, gltfJson as gltfJsonOf, GltfError, MAX_DRACO_FACES, reorderWithinFaces,
   ROOT_TRANSFORM, srgbToLinear, type GltfOptions } from '../src/index.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
@@ -760,9 +764,9 @@ test('instancing: edges in a node per placement; curves-only parts stay; hidden 
     const m = twice();
     const v0 = viewOf(m, meshes());
     m.components[0]!.children[1]!.transform[k] = v;
-    assert.throws(() => viewOf(m, meshes()), /component 0 \(asm\), child 1: a transform that isn't a rotation/);
-    await assert.rejects(glb(m, v0, { instancing: true }), /isn't a rotation and a translation/);
-    await assert.rejects(gltfJson(m, v0, undefined), /isn't a rotation and a translation/);
+    assert.throws(() => viewOf(m, meshes()), notRigid('component 0 (asm), child 1'));
+    await assert.rejects(glb(m, v0, { instancing: true }), notRigid('component 0 (asm), child 1'));
+    await assert.rejects(gltfJson(m, v0, undefined), notRigid('component 0 (asm), child 1'));
   }
 });
 

@@ -49,7 +49,7 @@ export class FakeTessellator implements Tessellator {
     if (mode === 4) await new Promise((r) => setTimeout(r, arg * 10));
     if (mode === 5) process.exit(3);
     if (mode === 6) throw new Error('ordinary');
-    if (mode === 7) throw new TessellationError('own limit', 50);
+    if (mode === 7) throw new TessellationError('own limit', 'timeout', { timeoutMs: 50 });
     return {
       origin: req.origin ?? [0, 0, 0],
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),

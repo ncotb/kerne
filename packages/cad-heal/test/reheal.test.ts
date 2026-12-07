@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, CURVE_KIND, rowCount } from '@ncotb/cad-brep';
+import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, BrepFormatError, CURVE_KIND, rowCount }
+  from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import type { Scene } from '@ncotb/cad-scene';
 import { ModelEdit } from '../src/edit.ts';
@@ -148,7 +149,8 @@ test('a healed model healed again by another HEAL_VERSION, or with an analysis n
 
 test('an analysis of another model is the caller\'s bug: a throw', async () => {
   const h = await healPart(MODELS.traced!(), {}, module);
-  await assert.rejects(healPart(MODELS.bare!(), {}, module, undefined, h.analysis), /an analysis of another model/);
+  await assert.rejects(healPart(MODELS.bare!(), {}, module, undefined, h.analysis),
+    (e) => e instanceof BrepFormatError && e.code === 'otherModel');
 });
 
 test('healScene heals a healed scene again from its parts\' analyses: as healing the source with the options',

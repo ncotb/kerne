@@ -168,9 +168,12 @@ test('writeAnalysis: a table left out is empty; values a column can\'t hold, mis
 test('openAnalysis refuses a buffer whose header is corrupt, and a model buffer; openBrep refuses an analysis',
   async () => {
     const d = MODELS.everyKind().finish(), a = writeAnalysis(sampleRows(d, await modelHash(d)));
-    assert.throws(() => openAnalysis(d.buffer), /magic "CBR6", not CBA8/);
-    assert.throws(() => openBrep(a.buffer), /magic "CBA8", not CBR6/);
-    assert.throws(() => openAnalysis(new ArrayBuffer(8 + 8 * ANALYSIS_COLUMNS.length - 1)), /too short/);
+    const format = (code: string, message: RegExp) => (e: unknown) => e instanceof BrepFormatError && e.code === code
+      && message.test(e.message);
+    assert.throws(() => openAnalysis(d.buffer), format('magic', /magic "CBR6", not CBA8/));
+    assert.throws(() => openBrep(a.buffer), format('magic', /magic "CBA8", not CBR6/));
+    assert.throws(() => openAnalysis(new ArrayBuffer(8 + 8 * ANALYSIS_COLUMNS.length - 1)),
+      format('tooShort', /too short/));
     const col = (table: string, column: string) =>
       ANALYSIS_COLUMNS.findIndex((c) => c.table === table && c.column === column);
     const range = col('edge', 'range'), model = col('analysis', 'model'), face = col('coedge', 'face');
@@ -228,7 +231,7 @@ test('analysisFor: an analysis of exactly this model accepted, of any other refu
           .slice(0, 2 * c.width);
         r.trace!.coedge = coedges;
         await assert.rejects(analysisFor(d, writeAnalysis(r as AnalysisRows)),
-          (e) => e instanceof BrepFormatError && /analysis trace row/.test(e.message), `${name} ${coedges}`);
+          (e) => e instanceof BrepFormatError && e.code === 'traceRows', `${name} ${coedges}`);
       }
     }
     // A hash off by one bit, anywhere.
@@ -236,7 +239,7 @@ test('analysisFor: an analysis of exactly this model accepted, of any other refu
       const off = hash.slice();
       off[bit >> 5] = off[bit >> 5]! ^ 1 << (31 - (bit & 31));
       await assert.rejects(analysisFor(d, writeAnalysis(sampleRows(d, off))),
-        (e) => e instanceof BrepFormatError && /another model/.test(e.message), `${name} bit ${bit}`);
+        (e) => e instanceof BrepFormatError && e.code === 'otherModel', `${name} bit ${bit}`);
     }
     // A table of a row count other than the model's: each table, one row more and one fewer.
     for (const t of ENTITIES) {
@@ -251,7 +254,7 @@ test('analysisFor: an analysis of exactly this model accepted, of any other refu
         // (A table of no rows is empty, so accepted: one row fewer than a model's one.)
         if (n === 0) await analysisFor(d, a);
         else {
-          await assert.rejects(analysisFor(d, a), (e) => e instanceof BrepFormatError
+          await assert.rejects(analysisFor(d, a), (e) => e instanceof BrepFormatError && e.code === 'analysisRows'
             && new RegExp(`analysis ${t}: ${n} rows, the model's ${n - delta}`).test(e.message), `${name} ${t} ${n}`);
         }
       }
@@ -259,7 +262,7 @@ test('analysisFor: an analysis of exactly this model accepted, of any other refu
     // The model edited after analysis (one byte of one value): refused.
     const edited = openBrep(d.buffer.slice(0));
     edited.vertex.point[0] = edited.vertex.point[0]! + 1;
-    await assert.rejects(analysisFor(edited, a), /another model/, name);
+    await assert.rejects(analysisFor(edited, a), (e) => e instanceof BrepFormatError && e.code === 'otherModel', name);
   }
 });
 

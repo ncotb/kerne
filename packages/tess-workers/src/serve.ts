@@ -167,7 +167,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
           ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
         port.post({ type: 'output', id, output }, outputBuffers(output));
       } catch (e) {
-        port.post({ type: 'error', id, message: message(e), part: false }, []);
+        port.post({ type: 'error', id, message: message(e), code: 'jobFailed' }, []);
       }
       return;
     }
@@ -185,9 +185,10 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
       port.post({ type: 'result', id: msg.id, result, ...(memory === undefined ? {} : { memory }), ...cpu() },
         buffers(result));
     } catch (e) {
-      const part = e instanceof TessellationError || e instanceof WebAssembly.RuntimeError;
+      const code = e instanceof TessellationError ? e.code : e instanceof WebAssembly.RuntimeError ? 'trap'
+        : 'jobFailed';
       const timeoutMs = e instanceof TessellationError ? e.timeoutMs : undefined;
-      port.post({ type: 'error', id: msg.id, message: message(e), part,
+      port.post({ type: 'error', id: msg.id, message: message(e), code,
         ...(timeoutMs === undefined ? {} : { timeoutMs }) }, []);
     }
   });
