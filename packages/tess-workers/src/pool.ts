@@ -5,7 +5,7 @@
 // jobs only. Written against WorkerHandle; node.ts and browser.ts supply the workers.
 
 import { TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
-  type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
+  type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
 import type { BackendSpec, FromWorker, JobSpec, ToWorker, WorkerHandle } from './protocol.ts';
 
 export interface PoolOptions {
@@ -49,6 +49,8 @@ export interface RunOptions {
   onProgress?: (message: string) => void;
   timeoutMs?: number;
   cpuTimeoutMs?: number;
+  /** Told the job's time in a worker (cad-scene's WorkMeter), as a request's `meter` is. */
+  meter?: WorkMeter;
 }
 
 interface Job {
@@ -64,6 +66,8 @@ interface Job {
   timeoutMs: number;
   /** A job's limit on CPU time (RunOptions'); requests use the pool's. */
   cpuTimeoutMs?: number;
+  /** Told its time in a worker (the request's or RunOptions' meter). */
+  meter?: WorkMeter;
 }
 
 /**
@@ -149,10 +153,12 @@ export class PoolTessellator implements Tessellator {
   tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult> {
     if (this.disposed) return Promise.reject(new Error('PoolTessellator: disposed'));
     if (!this.infoValue) return Promise.reject(new Error('PoolTessellator: call init() first'));
+    // (The meter stays here: it can't be sent.)
+    const { meter, ...sent } = req;
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
-      this.queue.push({ id, msg: { type: 'tessellate', id, req }, resolve: resolve as (r: never) => void, reject,
-        onProgress, timeoutMs: this.timeoutMs });
+      this.queue.push({ id, msg: { type: 'tessellate', id, req: sent }, resolve: resolve as (r: never) => void, reject,
+        onProgress, timeoutMs: this.timeoutMs, ...(meter ? { meter } : {}) });
       this.pump();
     });
   }
@@ -168,7 +174,7 @@ export class PoolTessellator implements Tessellator {
       const id = this.nextId++;
       this.queue.push({ id, msg: { type: 'run', id, job, input }, resolve: resolve as (r: never) => void, reject,
         ...(opts.onProgress ? { onJobProgress: opts.onProgress } : {}), timeoutMs: opts.timeoutMs ?? 0,
-        cpuTimeoutMs: opts.cpuTimeoutMs ?? 0 });
+        cpuTimeoutMs: opts.cpuTimeoutMs ?? 0, ...(opts.meter ? { meter: opts.meter } : {}) });
       this.pump();
     });
   }
@@ -321,8 +327,10 @@ export class PoolTessellator implements Tessellator {
     clearTimeout(s.timer);
     clearInterval(s.poll);
     s.poll = undefined;
-    s.started = undefined;
     const job = s.job;
+    // (Its time in the worker, from posting to its end however it ended: a result, an error, a timeout.)
+    if (job?.meter && s.started !== undefined) job.meter.add(s.started, performance.now());
+    s.started = undefined;
     s.job = undefined;
     return job;
   }

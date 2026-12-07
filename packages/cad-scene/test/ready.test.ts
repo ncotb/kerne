@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { tagged, tagOf } from './models.ts';
+import { dispatchFirst, dispatchOrder, partFeed, type PartOrder, type Scene, tessellateScene, type TessellationRequest,
+  type TessellationResult, type Tessellator, workTimes } from '../src/index.ts';
+
+// Five brep parts (0, 1, 2, 4, 5; tags 0-4) and a mesh part (3).
+function scene(): Scene {
+  const brep = (i: number) => ({
+    brep: { format: 'step' as const, model: tagged(i) }, lods: [],
+    name: `p${i}`, sources: [{ format: 'step', id: 100 + i }], properties: {},
+    origin: [i, 0, 0] as [number, number, number],
+  });
+  return {
+    unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
+    diagnostics: [],
+    parts: [brep(0), brep(1), brep(2),
+      { name: 'm', sources: [], properties: {}, origin: [0, 0, 0], lods: [] }, brep(3), brep(4)],
+  } as unknown as Scene;
+}
+/** The scene's part index of a tag. */
+const partOf = (tag: number) => (tag >= 3 ? tag + 1 : tag);
+
+/** A backend taking `ms(tag)` a part, failing tag 2; `seen` the tags in the order asked; `check` run on each. */
+function fake(ms: (tag: number) => number = () => 5, check?: (tag: number, req: TessellationRequest) => void) {
+  const seen: number[] = [];
+  const t = {
+    seen,
+    info: { name: 'fake', version: '1', license: 'x', formats: ['cad-brep' as const], supportsFaceIds: true,
+      supportsEdges: false, supportsCurves: false },
+    async init() {},
+    dispose() {},
+    holds: undefined as ((req: TessellationRequest) => Promise<boolean>) | undefined,
+    async tessellate(req: TessellationRequest): Promise<TessellationResult> {
+      const i = tagOf(req.data);
+      seen.push(i);
+      check?.(i, req);
+      await new Promise((r) => setTimeout(r, ms(i)));
+      if (i === 2) throw new Error('boom');
+      return { origin: req.origin!, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [{ severity: 'info', message: `part ${i}` }] };
+    },
+  };
+  return t satisfies Tessellator;
+}
+const D = { linearDeflection: 0.254, angularDeflection: 0.5 };
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+/** What a run left that must not depend on how the parts arrived. */
+const outcome = (s: Scene, r: Awaited<ReturnType<typeof tessellateScene>>) => ({
+  meshes: [...r.meshes.keys()], diagnostics: r.diagnostics,
+  lods: s.parts.map((p) => p.lods.map((l) => ({ ...l, mesh: [...l.mesh.positions] }))) });
+
+test('partFeed: the parts in the order pushed, then the end; a failure thrown to the reader; misuse throws',
+  async () => {
+  const f = partFeed();
+  f.push(3);
+  const got: number[] = [];
+  const read = (async () => { for await (const i of f) got.push(i); })();
+  await tick();
+  f.push(1);
+  f.push(3);
+  f.end();
+  await read;
+  assert.deepEqual(got, [3, 1, 3]);
+  assert.throws(() => f.push(2), /after the feed ended/);
+  assert.throws(() => f.end(), /after the feed ended/);
+  assert.throws(() => f[Symbol.asyncIterator](), /read twice/);
+  const g = partFeed();
+  const seen: number[] = [];
+  const reading = (async () => { for await (const i of g) seen.push(i); })();
+  g.push(0);
+  await tick();
+  g.fail(new Error('healing broke'));
+  await assert.rejects(reading, /healing broke/);
+  assert.deepEqual(seen, [0]);
+  assert.throws(() => g.fail(new Error('again')), /after the feed ended/);
+});
+
+test('dispatchFirst: taking the first of the parts waiting, again and again, is dispatchOrder', () => {
+  let seed = 7;
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  for (let n = 0; n < 200; n++) {
+    const m = 1 + Math.floor(rand() * 9);
+    const sizes = Array.from({ length: m }, () => Math.floor(rand() * 4));
+    const held = Array.from({ length: m }, () => rand() < 0.4);
+    for (const order of ['file', 'largest', 'cached'] as PartOrder[]) {
+      const waiting = sizes.map((_, k) => k), taken: number[] = [];
+      while (waiting.length) taken.push(waiting.splice(dispatchFirst(waiting, sizes, order, held), 1)[0]!);
+      assert.deepEqual(taken, dispatchOrder(sizes, order, held), `${order} ${sizes} ${held}`);
+    }
+  }
+});
+
+test('tessellateScene with `ready`: no part before it\'s given, the rest at the end, duplicates and others ignored; '
+  + 'the result as without it', async () => {
+  const given = new Set<number>();
+  let ended = false;
+  const f = partFeed();
+  const push = (i: number) => { given.add(i); f.push(i); };
+  const t = fake(() => 5, (tag) => assert.ok(ended || given.has(partOf(tag)), `tag ${tag} before it was given`));
+  const s = scene();
+  const run = tessellateScene(s, t, { ...D, concurrency: 2, ready: f });
+  await tick(10);
+  assert.deepEqual(t.seen, []);
+  push(5);
+  await tick(10);
+  push(3); // (a mesh part: not meshed)
+  push(0);
+  push(5);
+  push(99);
+  await tick(10);
+  push(2);
+  await tick(20);
+  assert.deepEqual(t.seen, [4, 0, 2]);
+  ended = true;
+  f.end();
+  const r = await run;
+  assert.deepEqual(t.seen, [4, 0, 2, 1, 3]);
+  const plain = scene();
+  assert.deepEqual(outcome(s, r), outcome(plain, await tessellateScene(plain, fake(), { ...D, concurrency: 2 })));
+});
+
+for (const order of ['file', 'cached'] as PartOrder[]) {
+  test(`tessellateScene with \`ready\`, order ${order}: the parts waiting go out in that order (held first)`,
+    async () => {
+    const t = fake((tag) => (tag === 0 ? 40 : 5));
+    t.holds = async (req) => tagOf(req.data) === 3;
+    const f = partFeed();
+    const run = tessellateScene(scene(), t, { ...D, order, ready: f });
+    f.push(0);
+    await tick(10);
+    for (const i of [1, 2, 4]) f.push(i);
+    f.end();
+    await run;
+    assert.deepEqual(t.seen, order === 'cached' ? [0, 3, 1, 2, 4] : [0, 1, 2, 3, 4]);
+  });
+}
+
+test('tessellateScene with `ready`: a feed that fails stops the dispatch, the part in flight finished, its error '
+  + 'thrown, no level added', async () => {
+  const t = fake(() => 30);
+  const f = partFeed(), s = scene();
+  const run = tessellateScene(s, t, { ...D, ready: f });
+  f.push(0);
+  f.push(1);
+  await tick(5);
+  f.fail(new Error('healing broke'));
+  await assert.rejects(run, /healing broke/);
+  assert.deepEqual(t.seen, [0]);
+  assert.ok(s.parts.every((p) => !p.lods.length));
+});
+
+test('tessellateScene: a signal stops the dispatch, with or without `ready`; its reason thrown, no level added',
+  async () => {
+  for (const fed of [false, true]) {
+    const t = fake(() => 10);
+    const c = new AbortController(), s = scene(), f = partFeed();
+    const run = tessellateScene(s, t, { ...D, signal: c.signal, ...(fed ? { ready: f } : {}),
+      onPart: () => c.abort(new Error('stopped')) });
+    if (fed) f.push(0);
+    await assert.rejects(run, /stopped/);
+    assert.deepEqual(t.seen, [0], `fed ${fed}`);
+    assert.ok(s.parts.every((p) => !p.lods.length));
+  }
+  // A run stopped early leaves no time from an earlier one on the parts it didn't reach.
+  const s = scene(), c2 = new AbortController();
+  await tessellateScene(s, fake(), D);
+  await assert.rejects(tessellateScene(s, fake(), { ...D, signal: c2.signal, onPart: () => c2.abort(new Error('x')) }));
+  assert.deepEqual(s.parts.map((p) => !!p.work?.mesh), [true, false, false, false, false, false]);
+  // (Aborted while waiting for the feed, nothing given.)
+  const c = new AbortController(), t = fake();
+  const run = tessellateScene(scene(), t, { ...D, signal: c.signal, ready: partFeed() });
+  await tick(5);
+  c.abort(new Error('stopped'));
+  await assert.rejects(run, /stopped/);
+  assert.deepEqual(t.seen, []);
+});
+
+test('tessellateScene: each part\'s meshing time (Part.work.mesh), its jobs\' as its meter is told, else the call\'s; '
+  + 'workTimes sums them', async () => {
+  const here = scene(), t0 = performance.now();
+  await tessellateScene(here, fake((tag) => 10 * (tag + 1)), { ...D, concurrency: 5 });
+  for (const tag of [0, 1, 3, 4]) {
+    const w = here.parts[partOf(tag)]!.work!.mesh!;
+    assert.ok(w.ms >= 10 * (tag + 1) - 1 && w.ms < 10 * (tag + 1) + 25, `${tag}: ${w.ms}`);
+    assert.ok(w.startMs >= t0 && w.endMs >= w.startMs + w.ms - 1e-9);
+  }
+  // A backend elsewhere: its jobs told to the request's meter, waiting for them not counted.
+  const s = scene();
+  await tessellateScene(s, fake(() => 30, (tag, req) => {
+    assert.ok(req.meter);
+    req.meter.add(1000 * (tag + 1), 1000 * (tag + 1) + 2);
+    req.meter.add(1000 * (tag + 1) + 5, 1000 * (tag + 1) + 6);
+  }), { ...D, concurrency: 5 });
+  for (const tag of [0, 1, 3, 4]) {
+    const w = s.parts[partOf(tag)]!.work!.mesh!;
+    assert.equal(w.startMs, 1000 * (tag + 1));
+    // (Its jobs' 3 ms, and tessellateScene's own time on the result: more than nothing.)
+    assert.ok(w.ms > 3 && w.ms < 8, `${tag}: ${w.ms}`);
+  }
+  const w = workTimes(s, 0);
+  assert.equal(w.meshed, 5);
+  assert.equal(w.healed, 0);
+  assert.equal(w.healShare, 0);
+  assert.ok(Math.abs(w.meshMs - s.parts.reduce((n, p) => n + (p.work?.mesh?.ms ?? 0), 0)) < 1e-9);
+  // Meshed again: the part's time this run's (a failed part's kept as one: its time was spent).
+  assert.ok(s.parts[2]!.work!.mesh);
+  await tessellateScene(s, fake(), { ...D, parts: [0] });
+  assert.ok(s.parts[0]!.work!.mesh!.startMs !== 1000 && s.parts[0]!.work!.mesh!.ms < 25);
+  assert.equal(s.parts[1]!.work!.mesh!.startMs, 2000);
+});
+
+test('workTimes: the phases\' sums by part, healing\'s share, the wall time to the last end', () => {
+  const s = scene();
+  s.parts[0]!.work = { heal: { startMs: 10, endMs: 40, ms: 30 }, mesh: { startMs: 45, endMs: 55, ms: 10 } };
+  s.parts[1]!.work = { heal: { startMs: 12, endMs: 72, ms: 60 } };
+  s.parts[2]!.work = { mesh: { startMs: 60, endMs: 90, ms: 20 } };
+  assert.deepEqual(workTimes(s, 5), { wallMs: 85, healMs: 90, meshMs: 30, healShare: 0.75, healed: 2, meshed: 2 });
+  assert.deepEqual(workTimes(s, 5, [1]), { wallMs: 67, healMs: 60, meshMs: 0, healShare: 1, healed: 1, meshed: 0 });
+  assert.deepEqual(workTimes(scene(), 5), { wallMs: 0, healMs: 0, meshMs: 0, healShare: 0, healed: 0, meshed: 0 });
+});

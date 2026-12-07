@@ -6,18 +6,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CHECK, faceRecords, openEdges, oracleMeasures, setAreaOracle, type TessellationProgress,
-  type TessellationResult } from '@ncotb/cad-scene';
+import { CHECK, faceRecords, openEdges, oracleMeasures, setAreaOracle, TARGETS,
+  type TessellationProgress, type TessellationResult } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
+import { judgeByTarget } from '../../cad-scene/src/tessellate.ts';
 import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
 import { type BrepData, BrepBuilder, curveEvaluator, openBrep } from '../../cad-brep/src/index.ts';
 import { type KerneFactory, KerneTessellator, EXPECTED_HEAD, INSERTED_HEAD, INSERTED_KINDS, POLES_HEAD,
-  progressReporter,
-  ROUNDS_HEAD, VERSION } from '../src/index.ts';
+  memoryCappedMessage, overBudgetMessage, progressReporter,
+  ROUNDS_HEAD, STRETCH_BUDGET, VERSION } from '../src/index.ts';
 import { CAUSES_HEAD, failedCauses, KEPT_HEAD, keptDefects } from '../src/causes.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, bentApex, bsplineApexHole, bsplineDome, bumpPatch, cap,
-  poleRowFan,
+  poleRowFan, spikeCut,
   cuspPocket_, fold, halfCap, knotAtEnd,
   loopless, luneOnSeam, luneQuarter, meridianHemisphere, seamByInversion, seamFlipped, torusOuterHalf, uFold }
   from '../native/test/models.ts';
@@ -946,21 +947,34 @@ test('uses traced sample by sample: a local step that fell back on the global se
   assert.match(d.message, /edge \d+ at [\d.e-]+ \([\d.e-]+ off\): the local foot farther from the surface/);
 });
 
-test('uses without p-curves counted by how they were sampled, said where one fell back to the edge\'s tolerance: none '
-  + 'where the fit near the feet is ok within it',
+test('uses without p-curves counted by how they were sampled, said where one was made past 0.05 x the deflection',
   { skip }, async () => {
   const t = await tessellator();
   const counts = async (l: number) => {
     const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(affineFeetOff().finish().buffer),
       linearDeflection: l, angularDeflection: 0.26 });
-    const re = /^(\d+) uses without p-curves: (\d+) projected .*, (\d+) at the edge's .*, (\d+) by/;
+    const re = /^(\d+) uses without p-curves: (\d+) projected .*, (\d+) past it .*, (\d+) by/;
     const m = r.diagnostics.map((x) => re.exec(x.message)).find((x) => x);
     return m?.slice(1).map(Number);
   };
-  // At 0.05 every use within 2.5e-3 of its feet (the side 1.5e-3 to 2.1e-3 off): nothing said; at 1e-3 too, the side
-  // (5e-5 under its gap) fitted at the mesh's tolerance and ok within its own, no use falling back to a fit at it.
+  // At 0.05 every use within 2.5e-3 of its feet (the side 1.5e-3 to 2.1e-3 off): nothing said; at 1e-3 the side's
+  // two uses (its curve off the surface past 5e-5) made near their feet past that, none by inversion.
   assert.equal(await counts(0.05), undefined);
-  assert.equal(await counts(1e-3), undefined);
+  const c = await counts(1e-3);
+  assert.ok(c);
+  assert.equal(c[0], c[1]! + c[2]! + c[3]!);
+  assert.equal(c[2], 2);
+  assert.equal(c[3], 0);
+});
+
+test('faces whose uses were fitted again at their edges\' tolerance (EdgeMesh::loosen), said', { skip }, async () => {
+  const t = await tessellator();
+  const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(spikeCut().finish().buffer),
+    linearDeflection: 0.1, angularDeflection: 7.5 * Math.PI / 180 });
+  const d = r.diagnostics.find((x) => / faces whose boundary crossed itself in \(u, v\)/.test(x.message));
+  assert.ok(d);
+  assert.equal(d.severity, 'info');
+  assert.match(d.message, /^1 faces whose .*: faces 18168$/);
 });
 
 test('init({countInsertions}): the points inserted by what queued them, said; the mesh the same; off by default',
@@ -1318,6 +1332,21 @@ test('init({fanUnderTolerance}): faces no wider than the part\'s tolerance fanne
       + 'triangles not judged (fanUnderTolerance): #2, #4, #6' }]);
   assert.deepEqual(b.diagnostics.filter((x) => x.message.includes('fanned')), []);
 });
+test('init({fanUnderTolerance}): a face narrower than the part\'s tolerance still failed after the rounds (aquarium\'s '
+  + 'thread ribbon) zipped between two sides of its loop, said in a warning naming its width (not among the fanned); '
+  + 'off, failed, none said', { skip }, async () => {
+  const rq = { format: 'cad-brep' as const, data: new Uint8Array(TESS_MODELS.ribbonCut().finish().buffer),
+    linearDeflection: 0.1, angularDeflection: 0.26 };
+  const on = new KerneTessellator(), off = new KerneTessellator();
+  await on.init(), await off.init({ fanUnderTolerance: false });
+  const a = await on.tessellate(rq), b = await off.tessellate(rq);
+  assert.deepEqual(a.diagnostics.filter((x) => /fanned|zipped/.test(x.message)), [{ severity: 'warning',
+    message: '1 faces narrower than the part\'s tolerance zipped between two sides of their boundary, not meshed, '
+      + 'their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)' }]);
+  assert.ok(!a.diagnostics.some((x) => x.severity === 'error'), JSON.stringify(a.diagnostics));
+  assert.deepEqual(b.diagnostics.filter((x) => /fanned|zipped/.test(x.message)), []);
+  assert.ok(b.diagnostics.some((x) => x.severity === 'error' && x.message.includes('#216030')));
+});
 test('init({meshCurls}): bug24383\'s curls #10152 and #10172 meshed as their two loops and said in a warning; off, '
   + 'failed, none said', { skip }, async () => {
   const rq = { format: 'cad-brep' as const, data: new Uint8Array(TESS_MODELS.curlCut().finish().buffer),
@@ -1344,4 +1373,113 @@ test('init({collapseNeedles}): OCC8228 #10\'s folded B-spline #64818, its needle
 test('init({collapseNeedles}): bug27693_cornetta #22, needles whose free end is on an edge left: every border '
   + 'unchanged', { timeout: 120_000, skip: corpus('bug27693_cornetta-step.stp') }, async () => {
   await needlesOffOn('bug27693_cornetta-step.stp', 22);
+});
+
+test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, its budget lowered, keeps its own '
+  + 'stretch with a warning for the user naming it; triage then withholds it for its smallest angle, the warning '
+  + 'beside; at the default budget it meshes isotropic and passes', { skip }, async () => {
+  const data = new Uint8Array(TESS_MODELS.bsplineTrough().finish().buffer), model = openBrep(data);
+  const t = new KerneTessellator();
+  await t.init();
+  const judged = async (budget?: number) => {
+    const r = await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.1, angularDeflection: 0.26,
+      ...TARGETS.analysis.meshing, ...(budget !== undefined ? { freeFormStretchBudget: budget } : {}) });
+    const records = faceRecords({ linearDeflection: 0.1, minAngle: TARGETS.analysis.meshing.minAngle }, r, model,
+      { partSize: t.partSize(data) });
+    return judgeByTarget({ ...r, records }, TARGETS.analysis, { linearDeflection: 0.1, angularDeflection: 0.26,
+      backend: 'kerne' });
+  };
+  const id = model.face.id[0]!;
+  const over = await judged(1000);
+  const warning = over.result.diagnostics.find((d) => d.message.startsWith(`face #${id}: meshed with long, thin`));
+  assert.ok(warning, JSON.stringify(over.result.diagnostics));
+  assert.equal(warning.severity, 'warning');
+  assert.match(warning.message, /about [\d,]+ triangles, past the free-form budget of 1,000 \(freeFormStretchBudget\);/);
+  assert.match(warning.message, /defeature it, or raise the budget/);
+  assert.deepEqual(over.withheld, [id]);
+  const error = over.diagnostics.find((d) => d.severity === 'error' && d.source?.id === id);
+  assert.match(error!.message, new RegExp(`^face #${id}: .*smallest angle.*so withheld`));
+  const within = await judged();
+  assert.equal(STRETCH_BUDGET, 200_000);
+  assert.deepEqual(within.withheld, []);
+  assert.equal(within.result.diagnostics.some((d) => /free-form budget/.test(d.message)), false);
+  assert.equal(overBudgetMessage(7, 5_266_210.4, 200_000), 'face #7: meshed with long, thin triangles, as an even '
+    + 'mesh of it would take about 5,266,210 triangles, past the free-form budget of 200,000 (freeFormStretchBudget); '
+    + 'it will likely miss the smallest angle. A screw thread, say: defeature it, or raise the budget for a slow, '
+    + 'heavy tessellation');
+});
+
+test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps lowered, a warning naming them; an '
+  + 'ample one, init\'s or a request\'s, the same bytes as none', { skip }, async () => {
+  const data = new Uint8Array(TESS_MODELS.sphereGrid().finish().buffer);
+  const t = new KerneTessellator();
+  await t.init({ memoryBudget: 0 });
+  const run = (extra: object = {}) => t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.01,
+    angularDeflection: 0.26, ...extra });
+  const none = await run();
+  const all = none.indices.length / 3;
+  assert.ok(all > 3000);
+  const warned = (r: Awaited<ReturnType<typeof run>>) => r.diagnostics.find((d) => /memory budget/.test(d.message));
+  assert.equal(warned(none), undefined);
+  const ample = await run({ memoryBudget: 1e15 });
+  assert.deepEqual(ample.positions, none.positions);
+  assert.deepEqual(ample.indices, none.indices);
+  assert.equal(warned(ample), undefined);
+  // (The kept verdicts' 256 MiB, then room to keep half the part's triangles at the account's 128 bytes each.)
+  const budget = 256 * 2 ** 20 + 128 * all / 2;
+  const tight = await run({ memoryBudget: budget });
+  assert.ok(tight.indices.length < none.indices.length);
+  const w = warned(tight);
+  assert.ok(w, JSON.stringify(tight.diagnostics));
+  assert.equal(w.severity, 'warning');
+  assert.match(w.message, /^\d+ faces whose point cap was lowered to fit the part's memory budget \(0\.2\d GiB, /);
+  assert.match(w.message, /#\d+ \([\d,]+ triangles, not 200,000\)/);
+  // (Only faces stopped at their lowered cap, each kept at its point cap; those whose lowered cap their mesh didn't
+  // reach, the earlier faces', unnamed.)
+  // (Counted, not matched: sphereGrid's faces share an id.)
+  const named = [...w.message.matchAll(/#(\d+) \(/g)].length;
+  const atCap = (tight.defects ?? []).filter((d) => /at its point cap/.test(d.what)).length;
+  assert.ok(named > 0);
+  assert.equal(named, atCap);
+  assert.match(w.message, new RegExp(`^${named} faces whose`));
+  // (init's budget the same as a request's.)
+  const u = new KerneTessellator();
+  await u.init({ memoryBudget: budget });
+  const fromInit = await u.tessellate({ format: 'cad-brep', data, linearDeflection: 0.01, angularDeflection: 0.26 });
+  assert.deepEqual(fromInit.indices, tight.indices);
+  // (In its info for a cache's key, init's; absent without one, the module's default.)
+  assert.equal(u.info.memoryBudget, budget);
+  assert.equal(t.info.memoryBudget, 0);
+  await u.init();
+  assert.equal('memoryBudget' in u.info, false);
+  assert.equal('meshOptions' in u.info, false);
+  // (The other options init was given that change meshes in its info too, by name in order; not the module, its
+  // name, the counts or the budget; one given as undefined not given; a value not a scalar a caller's bug.)
+  await u.init({ stepOverTangles: false, collapseNeedles: false, develop: false, minAngle: 0.1, failCapped: undefined,
+    countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true,
+    memoryBudget: budget, version: 'x' });
+  assert.deepEqual(Object.entries(u.info.meshOptions ?? {}),
+    [['collapseNeedles', false], ['develop', false], ['minAngle', 0.1], ['stepOverTangles', false]]);
+  await u.init({ countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true });
+  assert.equal('meshOptions' in u.info, false);
+  await assert.rejects(u.init({ capFloor: [1] as unknown as number }), /init option capFloor isn't a boolean/);
+  assert.equal(memoryCappedMessage([3, 9], [200_000, 200_000], [1_500, 0], 2 ** 31), '2 faces whose point cap was '
+    + 'lowered to fit the part\'s memory budget (2.00 GiB, memoryBudget), refined only to it: #3 (1,500 triangles, '
+    + 'not 200,000), #9 (0 triangles, not 200,000). Defeature them, mesh at a lower stretch cap, or raise the budget '
+    + 'where there is the memory');
+});
+
+test('elementaryStretchBudget: widthCylinder isotropic past a budget of 1 says its graded stretch cap, 1.5, in its '
+  + 'info; at the default budget, nothing', { skip }, async () => {
+  const data = new Uint8Array(TESS_MODELS.widthCylinder().finish().buffer);
+  const t = new KerneTessellator();
+  await t.init();
+  const said = async (budget?: number) => (await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.1,
+    angularDeflection: 0.26, elementaryStretchCap: 1, ...(budget !== undefined ? { elementaryStretchBudget: budget }
+      : {}) })).diagnostics.filter((d) => /elementaryStretchBudget/.test(d.message));
+  const graded = await said(1);
+  assert.equal(graded.length, 1);
+  assert.equal(graded[0]!.severity, 'info');
+  assert.match(graded[0]!.message, /: #\d+ \(1\.5\)$/);
+  assert.deepEqual(await said(), []);
 });

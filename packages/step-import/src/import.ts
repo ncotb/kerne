@@ -29,6 +29,12 @@ export interface ImportOptions extends OpenOptions {
    */
   dropDegenerate?: boolean;
   /**
+   * Where an ORIENTED_EDGE's edge_element is another ORIENTED_EDGE (Part 42 forbids it) and its loop doesn't chain
+   * there, read the one EDGE_CURVE no oriented edge uses that joins the gap instead, with a warning each. Default true;
+   * false reads the file as it is.
+   */
+  repairNestedEdges?: boolean;
+  /**
    * Healing the parts' B-rep models (cad-heal's healScene) at the end of importStep, so every consumer, exports
    * included, gets the healed scene: on by `heal.heal`, else HEAL_BY_DEFAULT; under it each fix on or off by name
    * (`fixes`), `progress` told where it is; `healer` and `concurrency` heal parts elsewhere, several at once (a
@@ -78,7 +84,11 @@ export async function importStep(input: StepSource | StepFile, opts: ImportOptio
   return result;
 }
 
-/** The import's healing (ImportOptions.heal), its progress as the import's `healing` phase. */
+/**
+ * The import's healing (ImportOptions.heal), its progress as the import's `healing` phase; `heal.onReady` and
+ * `heal.signal` as healScene's, to mesh each part as it's healed (cad-scene's partFeed, ended when this returns). With
+ * healing off nothing is told ready: the feed's end gives every part.
+ */
 export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal' | 'geomModule' | 'onProgress'>):
   Promise<void> {
   const heal = opts.heal ?? {};
@@ -306,6 +316,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     if (!read) {
       const own = new Reader(model);
       brepModel = stepBrep(own, geometry, { length: mm, angle: context?.planeAngleUnit?.factor ?? 1,
+        ...(opts.repairNestedEdges === false ? { repairNestedEdges: false } : {}),
         ...(context?.uncertainty !== undefined ? { uncertainty: context.uncertainty * 1000 } : {}) },
       (message, severity) => warn(message, rep.id, severity)).brep;
       for (const x of own.diagnostics) warn(`B-rep model: ${x.message}`, x.id ?? rep.id, x.severity);

@@ -16,7 +16,11 @@
 // doesn't wind (a hole) spans it, and then at the middle of the widest gap between all the loops' samples' values in
 // that direction (taken modulo the period, points at a pole left out); either only where every winding loop crosses
 // it once away from a pole (a vertex off its curve can take a loop back across; a loop through a pole crosses the
-// whole pole line there), else the next widest gap's. Each loop gets a sample where the cut crosses it.
+// whole pole line there), else the next widest gap's. Where no iso-line will do between two winding loops (a thread's
+// land between its flanks' helices), the cut leans: a line of constant slope in (u, v), slopes over a few periods
+// across the band tried first, then each long use's own. Each loop gets a sample where the cut crosses it. A change to
+// the edges that loses a crossing (a pole's ring emptying the span it lay in, for another face's fan) makes the cut
+// again, never through a span inside a ring.
 // Pseudo-edges are numbered after the model's edges.
 #pragma once
 
@@ -94,6 +98,14 @@ struct EdgeOptions {
    * vertices'). Off by default: it mends some healed faces and turns others (the bicycle's #2763, bug25287 #2134).
    */
   bool placeHealedPcurves = false;
+  /**
+   * An edge whose curve crosses itself beyond its tolerance (a crossing of a use's given p-curve in its face's (u, v),
+   * so of the curve in 3D; projected ones aren't looked at) has the tangle stepped over: its samples between the
+   * outermost crossing's two parameters dropped, the crossing kept as a sample, the span between kept empty as a pole's
+   * ring is (EdgeSamples::rings), so every face using the edge gets the same samples. EdgeMesh::tangles says each. Off:
+   * the tangle sampled as any curve, and a face it bounds on a one-to-one surface fails, its boundary crossing itself.
+   */
+  bool stepOverTangles = true;
 };
 
 /**
@@ -150,11 +162,12 @@ struct CoedgeSamples {
 
 /**
  * The uses without p-curves whose edges have 3D curves, by how they were sampled: through a projection within 0.05
- * x the deflection of their feet, through one at the edge's tolerance (the curve farther off its surface than
- * that), or by inversion (no projection ok).
+ * x the deflection of their feet (the tight tolerance), through one made within more than that (fitted near the
+ * feet past it, the curve farther off its surface, or at the edge's tolerance), or by inversion (no projection ok).
+ * Each use once, as it was last projected (EdgeMesh::loosen's again).
  */
 struct ProjectionCounts {
-  int withinMesh = 0, atEdgeTolerance = 0, byInversion = 0;
+  int withinMesh = 0, pastTight = 0, byInversion = 0;
   /** Of those placed, how many lay far off their surface (past offSurfaceLimit), on their feet's p-curve. */
   int farOff = 0;
 };
@@ -297,6 +310,28 @@ struct RingCut {
 };
 
 /**
+ * Where EdgeMesh::split puts an edge's new samples, as (span, parameter) in the order of t (its samples' parameters,
+ * at least 2, increasing or decreasing; span i from t[i] to t[i + 1], a parameter at a sample in the span after it,
+ * the last span's end in the last span). `add`, the parameters asked for: one within a tenth of its span of the
+ * last kept in the same span dropped. `exact`: each kept, but one at another's parameter; with any, an added one is
+ * also dropped within a tenth of its span of an exact one in the same span. Exposed for its tests.
+ */
+std::vector<std::pair<size_t, double>> splitPlaces(const std::vector<double>& t, std::vector<double> add,
+  std::vector<double> exact);
+
+/**
+ * A tangle stepped over (EdgeOptions::stepOverTangles): model edge `edge`'s parameters from `lo` to `hi` (the
+ * outermost of its crossings that overlap, merged over its uses), and `reach`, how far the curve strays there from the
+ * chord the mesh takes across it (from the curve's point at lo to its point at hi): what stepping over deviates by.
+ * `faces`: the faces (rows) whose uses' p-curves cross.
+ */
+struct Tangle {
+  int32_t edge = -1;
+  double lo = 0, hi = 0, reach = 0;
+  std::vector<int32_t> faces;
+};
+
+/**
  * A model's edges sampled (all at construction), and its faces' boundaries from them. The model must outlive it.
  * Problems are statuses per edge, coedge and face, never throws: an edge with no curve (p-curves only) is sampled
  * through its first use's p-curve on that face's surface, the bound then that of the composition; an edge with no
@@ -333,6 +368,8 @@ public:
   const TraceCounts& traces() const;
   /** Those samples whose local foot failed, in the order found. */
   const std::vector<TraceFallback>& traceFallbacks() const;
+  /** The tangles stepped over at construction, by edge then parameter. */
+  const std::vector<Tangle>& tangles() const;
   /** Face f's boundary from the current samples (made each call: after split(), the new samples). */
   FaceBoundary face(int f) const;
   /**

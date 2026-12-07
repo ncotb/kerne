@@ -59,7 +59,8 @@ test('pcurveTight: a strip\'s face whose loose projections collapse it, its exac
   assert.ok(t.fit.get(0)! < 0.0025, `tighter than the fit tolerance where needed: ${t.fit.get(0)}`);
   // (coincidentEdges off: within their tolerance of 0.1 end to end, the two sides are one edge, the face a sliver it
   // removes.)
-  const r = await healPart(d, { fixes: { coincidentEdges: false } }, module);
+  // (The strip is a sliver too: sliverCollapse off, so pcurveTight is what's tested.)
+  const r = await healPart(d, { fixes: { coincidentEdges: false, sliverCollapse: false } }, module);
   const said = r.diagnostics.filter((x) => x.message.startsWith('pcurveTight'));
   assert.deepEqual(said.map((x) => x.severity), ['warning', 'warning'], JSON.stringify(r.diagnostics));
   assert.match(said[0]!.message, new RegExp(String.raw`^pcurveTight: 1 face whose bare uses' projections .* given `
@@ -80,7 +81,7 @@ test('pcurveTight: where the loose projections keep the loop (tolerance 1e-6), o
   assert.equal(tightFaces(g, d, 0.0025).fit.size, 0);
   g.dispose();
   const off = await healPart(strip([5, 0.0004 - 0.0006, 0.002]), { fixes: { pcurveTight: false,
-    coincidentEdges: false } }, module);
+    coincidentEdges: false, sliverCollapse: false } }, module);
   assert.ok(!off.diagnostics.some((x) => x.message.startsWith('pcurveTight')));
   assert.ok(off.model.coedge.pcurve[1]! < 0, 'bare, as built');
 });
@@ -159,4 +160,27 @@ test('pcurveTight takes a loop\'s coedges in the order they run, whatever order 
     { edge: e1, orientation: 'forward' }, { edge: e2, orientation: 'forward' }] }] });
   const d2 = k2.finish();
   assert.equal(chained(d2, d2.face.firstLoop[0]!), undefined);
+});
+
+test('pcurveTight: a reversed use\'s samples taken along its use: a loop of two sides bowing apart from a chord across '
+  + 'the strip\'s middle, collapsed by its loose projections, fitted', () => {
+  // A, forward, up to v = 0.95 at its middle; B, reversed, down to v = 0.05: their exact feet bound about 0.6 of the
+  // strip, their projections at the edges' 0.1 next to nothing. (B's samples taken along its edge instead, the two
+  // sides' areas would cancel, the loop look collapsed exactly too, and be left.)
+  const w = 0.0004, k = new BrepBuilder({ uncertainty: 1e-6 });
+  const surface = k.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1], vKnots: [0, 1],
+    uMultiplicities: [2, 2], vMultiplicities: [2, 2], poles: [[[0, 0, 0], [0, w, 0]], [[10, 0, 0], [10, w, 0]]],
+    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
+  const p0 = k.addVertex({ point: [0, w / 2, 0] }), p1 = k.addVertex({ point: [10, w / 2, 0] });
+  const side = (y: number, id: number) => k.addEdge({ curve: k.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1],
+    multiplicities: [3, 3], poles: [[0, w / 2, 0], [5, y, 0], [10, w / 2, 0]], closed: false, selfIntersect: false,
+    form: 'unspecified' }), start: p0, end: p1, sameSense: true, range: [0, 1], tolerance: 0.1, id });
+  const ea = side(w * 1.4, 21), eb = side(-w * 0.4, 22);
+  k.addFace({ surface, sameSense: true, id: 9, loops: [{ kind: 'edge', bound: 'outer', coedges: [
+    { edge: ea, orientation: 'forward' }, { edge: eb, orientation: 'reversed' }] }] });
+  const d = k.finish();
+  assert.ok(imageArea(d) < 0.05, `the loose image: ${imageArea(d)}`);
+  const g = new Geometry(module, new Uint8Array(d.buffer)), t = tightFaces(g, d, 0.0025);
+  g.dispose();
+  assert.deepEqual([...t.fit.keys()], [0]);
 });

@@ -150,8 +150,9 @@ Options:
                            these fixes on or off (comma-separated), healing on: strayPole, pcurveMissingOnPlane,
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
-                           trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse (all on
-                           by default but shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for
+                           trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
+                           sliverCollapse, segmentJoin, loopSense (all on by default but shortEdgeCollapse and
+                           the pcurveMissing ones, which make a p-curve for
                            every bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
                            pcurveMissing: the last two;
                            orientShells turns a solid's shell facing into its material; pcurveTight fits p-curves
@@ -160,14 +161,22 @@ Options:
                            trimOvershoot trims two edges crossing near their vertex at the crossing; vertexOnEdge
                            gives two loops of a face meeting at a point a shared vertex there; vertexSplit gives a
                            vertex whose uses meet at points apart a vertex per point; looseSide gives a loose face
-                           with one loop on a sphere or torus the side away from its neighbours; poleClose closes a
-                           face's loop left open at a pole through the pole; shortEdgeCollapse collapses edges
-                           shorter than their tolerance, merging their vertices, removing a face left with none)
+                           with one loop on a sphere or torus the side away from its neighbours, and reverses the
+                           loops of a loose face on a surface not closed both ways that run against its sense;
+                           poleClose closes a face's loop left open at a pole through the pole; shortEdgeCollapse
+                           collapses edges shorter than their tolerance, merging their vertices, removing a face
+                           left with none;
+                           sliverCollapse removes a face narrower than its tolerance along its whole length, its
+                           sides made one edge; segmentJoin joins a curve-bounded face's boundary segments that meet
+                           in another order or sense than the source gives; loopSense takes a face's free edge on
+                           a circle the other way round where its loops would otherwise wind round its surface as
+                           no face can)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default 0.0025: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0: one at a time
                            on the main thread, without a timeout
-      --timeout <s>        per part, in a worker (default 120); 0: none
+      --timeout <s>        per part, in a worker (default 120; under the analysis target
+                           900); 0: none
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default 1024)
       --strict             exit 3 if a part fails to tessellate or is excluded (the output is written all the
@@ -182,7 +191,8 @@ Options:
       --describe-target <name>
                            print the target's levels, each criterion's true limit, its meshing limits and when
                            the fallback is asked; exit
-  -v, --verbose            the summary lists every error, warning and note, not the first 20 errors and warnings
+  -v, --verbose            the summary lists every error, warning and note, not the first 20 errors and warnings,
+                           and says the time per part in a worker
   -q, --quiet              no summary on standard error
   -h, --help               show this help
 ```

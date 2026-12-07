@@ -355,3 +355,30 @@ test('scaleMesh: positions of every kind, origin and box times k, normals and th
   assert.equal(part.lods[0]!.linearDeflection, 0.1);
   assert.deepEqual(part.measures!.faces.get(4), { area: 200, perimeter: 30, valid: true, uses: 2 });
 });
+
+test('weld: as fast on round coordinates as on others (a grid of eighths, each point twice, against it times pi)',
+  () => {
+  const n = 300;
+  const grid = (s: number) => {
+    const p = new Float32Array(6 * n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      for (const c of [0, 3]) p.set([s * i / 8, s * j / 8, 2 * s], 6 * (j * n + i) + c);
+    }
+    return p;
+  };
+  const time = (p: Float32Array) => {
+    let best = Infinity;
+    for (let k = 0; k < 3; k++) {
+      const t0 = performance.now();
+      const w = weld(p);
+      best = Math.min(best, performance.now() - t0);
+      assert.equal(w.positions.length, 3 * n * n);
+      assert.deepEqual([w.remap[0], w.remap[1], w.remap[2 * n * n - 1]], [0, 0, n * n - 1]);
+    }
+    return best;
+  };
+  // (Hashed by their bits' low ends alone, round coordinates' (all zero) crowd into a few slots: hundreds of times
+  // slower.)
+  const others = time(grid(Math.PI)), round = time(grid(1));
+  assert.ok(round < 5 * others, `round ${round.toFixed(1)} ms, others ${others.toFixed(1)} ms`);
+});

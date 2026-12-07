@@ -21,3 +21,22 @@ export function dispatchOrder(sizes: readonly number[], order: PartOrder = 'file
   if (order === 'cached') return [...ks.filter((k) => held?.[k]), ...largest(ks.filter((k) => !held?.[k]))];
   return ks;
 }
+
+/**
+ * Of `waiting` (indices into `sizes`), the position of the one dispatchOrder would send first: the same order, for
+ * parts that arrive over time (tessellateScene's `ready`).
+ */
+export function dispatchFirst(waiting: readonly number[], sizes: readonly number[], order: PartOrder = 'file',
+  held?: readonly boolean[]): number {
+  // (Whether a goes before b.)
+  const before = (a: number, b: number): boolean => {
+    if (order === 'cached' && !!held?.[a] !== !!held?.[b]) return !!held?.[a];
+    if (order === 'largest' || (order === 'cached' && !held?.[a])) {
+      return sizes[a]! > sizes[b]! || (sizes[a] === sizes[b] && a < b);
+    }
+    return a < b;
+  };
+  let best = 0;
+  for (let j = 1; j < waiting.length; j++) if (before(waiting[j]!, waiting[best]!)) best = j;
+  return best;
+}

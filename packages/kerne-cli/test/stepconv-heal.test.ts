@@ -91,7 +91,7 @@ test('stepconv healing usage errors', async () => {
       + "pcurveMissingOnElementary, pcurveMissingOnFreeForm, "
       + "pcurveReparam, pcurveReplace, pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, "
       + "coincidentEdges, trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse, "
-      + "not 'nope'"],
+      + "sliverCollapse, segmentJoin, loopSense, not 'nope'"],
     [['--heal-on', ','], "--heal-on takes fixes from"],
     [['--heal-on', 'strayPole', '--heal-off', 'strayPole'], 'strayPole both in --heal-on and --heal-off'],
     [['--no-heal', '--heal-fit', '0.01'], '--no-heal and --heal-fit together'],
@@ -104,13 +104,16 @@ test('stepconv healing usage errors', async () => {
   }
 });
 
-test('stepconv --heal with meshing: healed in the backend\'s pool, then meshed', { skip: !occtBuilt && 'kerne-occt not '
-  + 'built' }, async () => {
+test('stepconv --heal with meshing: healed in the backend\'s pool, meshed as each part is healed',
+  { skip: !occtBuilt && 'kerne-occt not built' }, async () => {
   const glb = path.join(tmp, 'healed.glb');
   for (const workers of ['2', '0']) {
     const r = await run([input, '-o', glb, '--heal', '-j', workers]);
     assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stderr, /\nimport [\d.]+ s, healing [\d.]+ s, tessellation [\d.]+ s/);
+    // (Healing and meshing overlap: their wall time together, then each one's time by part and its share.)
+    const t = new RegExp(String.raw`\nimport [\d.]+ s, healing and tessellation [\d.]+ s .*\n`
+      + String.raw`by part: healing [\d.]+ s \((\d+)%\), tessellation [\d.]+ s \((\d+)%\)\n`).exec(r.stderr);
+    assert.ok(t && +t[1]! + +t[2]! >= 99 && +t[1]! + +t[2]! <= 101 && +t[1]! > 0 && +t[2]! > 0, r.stderr);
     assert.match(r.stderr, /^4 parts \(4 of 4 brep parts tessellated\)/);
     assert.ok(said(r.stderr).includes('strayPole'), r.stderr);
   }

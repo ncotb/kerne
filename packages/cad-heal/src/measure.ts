@@ -7,9 +7,17 @@
 
 import type { BrepData } from '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
+import { gapTo } from './fix/ends.ts';
 
 /** Parameters sampled across a range (both ends included). */
 export const SAMPLES = 33;
+
+/** n >= 2 parameters from t0 to t1 evenly spaced, the last t1 itself: t0 + (t1 - t0) x 1 can round past t1, and a
+ * sample past a curve's range by a rounding is refused by evaluation (a healed model, storing the range a source
+ * left to be derived, would then sample otherwise than its source did, and heal otherwise again). */
+export function spaced(t0: number, t1: number, n: number): number[] {
+  return Array.from({ length: n }, (_, i) => i === n - 1 ? t1 : t0 + (t1 - t0) * i / (n - 1));
+}
 
 /** tolerance.h's rule: the largest of the part's uncertainty (1e-5 mm where it gives none), the row's own and 1e-9 x
  * the part's size (its vertices' box diagonal). */
@@ -95,13 +103,13 @@ export type GivenFit =
  * A coedge's given p-curve against its edge's curve over `range` (the edge's parameters at start and end),
  * `travelsOf` candidates for the p-curve's own parameters at the use's ends (the image measured on the last), `surface`
  * its face's surface row, `periodsOf` its face's (u, v) periods as the face API finds them (0: none); both asked only
- * where needed.
+ * where needed. `mapsOnly`: only the same parameter and the affine maps tried (neither within: unmeasured).
  */
 export function measureGiven(g: Geometry, d: BrepData, c: number, surface: number, range: [number, number],
-  travelsOf: () => Iterable<[number, number]>, tol: number, periodsOf: () => [number, number] = () => [0, 0]):
-  GivenFit {
+  travelsOf: () => Iterable<[number, number]>, tol: number, periodsOf: () => [number, number] = () => [0, 0],
+  mapsOnly = false): GivenFit {
   const e = d.coedge.edge[c]!, ci = d.edge.curve[e]!;
-  const [t0, t1] = range, ts = Array.from({ length: SAMPLES }, (_, i) => t0 + (t1 - t0) * i / (SAMPLES - 1));
+  const [t0, t1] = range, ts = spaced(t0, t1, SAMPLES);
   const C = g.evalCurve(ci, ts, 0);
   if (C.status !== 'ok' || C.statuses.some((s) => s !== 0)) return { kind: 'unmeasured', why: 'curve' };
   // The p-curve's own row, evaluated whether or not the face API takes the face (it refuses faces whose p-curves'
@@ -131,9 +139,10 @@ export function measureGiven(g: Geometry, d: BrepData, c: number, surface: numbe
     }
     if (best) return best;
   }
+  if (mapsOnly) return { kind: 'unmeasured', why: 'no map within' };
   if (!travel) return { kind: 'unmeasured', why: 'no range on the p-curve' };
   // The image, both ways, over the p-curve's travel.
-  const ss = Array.from({ length: SAMPLES }, (_, i) => travel[0] + (travel[1] - travel[0]) * i / (SAMPLES - 1));
+  const ss = spaced(travel[0], travel[1], SAMPLES);
   const P = image(ss);
   if (!P) return { kind: 'unmeasured', why: 'p-curve' };
   const lo = Math.min(t0, t1), hi = Math.max(t0, t1);
@@ -158,4 +167,22 @@ export function measureGiven(g: Geometry, d: BrepData, c: number, surface: numbe
     ends = Math.min(Math.max(dist(P, 0, pt, A), dist(P, n, pt, B)), Math.max(dist(P, 0, pt, B), dist(P, n, pt, A)));
   }
   return { kind: 'off', deviation: Math.max(forward, back), ends };
+}
+
+/**
+ * A use's p-curve's ends through its surface, as measured by `m`, against its edge's start and end vertices
+ * (pcurveEnds' rule): at the edge's `range` where it's the curve's parameter, at the map's image of it where it's an
+ * affine map, else at its own ends along the use (`ends`), each vertex taking the nearer. NaN where there's no vertex
+ * or nothing to measure.
+ */
+export function givenEndGaps(g: Geometry, d: BrepData, c: number, surface: number, range: [number, number],
+  m: GivenFit, ends: () => [number, number] | undefined, periodsOf: () => [number, number] = () => [0, 0]):
+  [number, number] {
+  const e = d.coedge.edge[c]!, vs = [d.edge.start[e]!, d.edge.end[e]!];
+  if (m.kind === 'unmeasured') return [NaN, NaN];
+  const at = m.kind === 'same' ? range : m.kind === 'affine' ? range.map((t) => m.a * t + m.b) : ends();
+  const P = at && pcurveImage(g, d, c, surface, at, periodsOf);
+  if (!P) return [NaN, NaN];
+  return vs.map((v, i) => v < 0 ? NaN : m.kind === 'off' ? Math.min(gapTo(d, v, P, 0), gapTo(d, v, P, 1))
+    : gapTo(d, v, P, i)) as [number, number];
 }

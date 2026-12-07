@@ -15,13 +15,13 @@ import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene } from
 import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
 import { ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
-import { fillResult } from './fill.ts';
-import { joinResult } from './join.ts';
 import { faceRecords } from './records.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, type FaceClass, resolveTarget, type Target,
   type TargetName } from './targets.ts';
-import { orientResult, shellsOriented } from './orient.ts';
-import { dispatchOrder, type PartOrder } from './order.ts';
+import { shellsOriented } from './orient.ts';
+import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
+import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
+import { partMeter, spanOf } from './work.ts';
 import { describeWires, missingWires, noneMissing } from './wires.ts';
 
 export interface TessellateOptions {
@@ -38,6 +38,8 @@ export interface TessellateOptions {
   edgeAngularDeflection?: number;
   /** The smallest angle asked of the triangles, radians (TessellationRequest's minAngle); default the backend's. */
   minAngle?: number;
+  /** Each part's memory budget in bytes (TessellationRequest's memoryBudget); default the backend's. */
+  memoryBudget?: number;
   edges?: boolean;
   /** Only these parts (indices); default every brep part the backend supports. */
   parts?: readonly number[];
@@ -121,8 +123,28 @@ export interface TessellateOptions {
    * faceTolerance: the largest of the face's, its edges' and their vertices'). Default true.
    */
   fillTolerance?: boolean;
+  /**
+   * Where each part's join, fill and orientation run (a Tidier, tidy.ts: poolTidier, in a pool's workers under its
+   * limits): there, a part whose tidying fails or times out fails, an error saying so, and is never tidied on this
+   * thread instead. Without one, on this thread. The same output either way.
+   */
+  tidier?: Tidier;
   /** Called after each part, in the order parts finish, for progress reporting. */
   onPart?: (part: number, mesh: Mesh | undefined, done: number, total: number) => void;
+  /**
+   * The parts as they become ready to mesh (indices; a partFeed fed by cad-heal's healScene's onReady), so each is
+   * meshed once it's healed while others heal: a part goes out only once given, among those given in `order` ('cached'
+   * asking `holds` as each arrives), at most `concurrency` at once; when the feed ends, the parts it didn't give go out
+   * then. Parts given that aren't to be meshed, or given again, are ignored. A feed that throws stops the dispatch: the
+   * parts in flight finish, and tessellateScene throws its error, adding no levels. The result is the same however the
+   * parts arrive. Default: every part ready at once.
+   */
+  ready?: AsyncIterable<number>;
+  /**
+   * Stops the dispatch: the parts in flight finish (or end with the pool, which the caller disposes), and
+   * tessellateScene throws the signal's reason, adding no levels.
+   */
+  signal?: AbortSignal;
 }
 
 export interface TessellateResult {
@@ -410,6 +432,10 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   const m = target?.meshing;
   const limits = m ? { ...(m.maxEdge !== undefined ? { maxEdge: m.maxEdge } : {}),
     ...(m.elementaryStretchCap !== undefined ? { elementaryStretchCap: m.elementaryStretchCap } : {}),
+    ...(m.elementaryWidthSize !== undefined ? { elementaryWidthSize: m.elementaryWidthSize } : {}),
+    ...(m.freeFormStretchCap !== undefined ? { freeFormStretchCap: m.freeFormStretchCap } : {}),
+    ...(m.elementaryStretchBudget !== undefined ? { elementaryStretchBudget: m.elementaryStretchBudget } : {}),
+    ...(m.freeFormStretchBudget !== undefined ? { freeFormStretchBudget: m.freeFormStretchBudget } : {}),
     ...(m.flipShape !== undefined ? { flipShape: m.flipShape } : {}), target } : {};
   const breps = (opts.parts ?? scene.parts.map((_, i) => i)).filter((i) => !!scene.parts[i]?.brep);
   const takes = tess.info.formats.includes('cad-brep');
@@ -429,7 +455,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   const requestOf = (part: Part & { brep: Brep }): TessellationRequest => ({
     format: 'cad-brep', data: new Uint8Array(part.brep.model.buffer), origin: part.origin,
     linearDeflection, angularDeflection, edgeAngularDeflection, ...(minAngle !== undefined ? { minAngle } : {}),
-    ...limits,
+    ...limits, ...(opts.memoryBudget !== undefined ? { memoryBudget: opts.memoryBudget } : {}),
     ...(part.brep.analysis ? { analysis: new Uint8Array(part.brep.analysis.buffer) } : {}),
     edges: join || fill || opts.edges,
     ...(((opts.measures ?? true) && !part.measures) || records ? { measures: true } : {}),
@@ -445,15 +471,23 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     let mesh: Mesh | undefined;
     let by = backend;
     const measure = (opts.measures ?? true) && !part.measures;
+    // (Its time: its jobs' in workers, then this thread's on the result from `back`; Part.work.)
+    const meter = partMeter(), t0 = performance.now();
+    let back: number | undefined;
     try {
-      let r = await tess.tessellate(requestOf(part as Part & { brep: Brep }));
+      let r = await tess.tessellate({ ...requestOf(part as Part & { brep: Brep }), meter });
+      back = performance.now();
       // (A tessellator that didn't measure them, run on this thread: measured here, before the join.)
       if (records && !r.records) r = { ...r, records: faceRecords({ linearDeflection,
         ...(minAngle !== undefined ? { minAngle } : {}) }, r, brep.model) };
-      if (join) r = joinResult(brep.model, r, linearDeflection);
-      if (fill) r = fillResult(brep.model, r, linearDeflection, { byTolerance: opts.fillTolerance ?? true });
-      if (opts.orient ?? true) r = orientResult(brep.model, r, linearDeflection, shellsOriented(brep.analysis)
-        ? { backend: r.backend ?? backend } : undefined);
+      // Joined, filled and oriented: by the tidier where there is one (its failure the part's, caught below).
+      if (join || fill || (opts.orient ?? true)) {
+        const tr: TidyRequest = { model: new Uint8Array(brep.model.buffer), result: r, options: {
+          deflection: linearDeflection, zip: false, join, fill, fillTolerance: opts.fillTolerance ?? true,
+          orient: opts.orient ?? true,
+          ...(shellsOriented(brep.analysis) ? { healed: { backend: r.backend ?? backend } } : {}) } };
+        r = (opts.tidier ? await opts.tidier(tr, meter) : tidyHere(brep.model, tr)).result;
+      }
       if ((join || fill) && !opts.edges) { r = { ...r }; delete r.edges; delete r.edgePositions; }
       by = r.backend ?? backend;
       if (records) recordsOf[k] = r.records;
@@ -555,17 +589,78 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       diagnostics, source, part.measures);
     const box = mesh && meshBox(mesh);
     if (box) mesh!.box = box;
+    const t1 = performance.now();
+    part.work = { ...part.work, mesh: spanOf(meter, t0, t1, back === undefined ? 0 : t1 - back) };
     found[k] = mesh;
     madeBy[k] = by;
     opts.onPart?.(i, mesh, ++done, todo.length);
   };
-  const held = opts.order === 'cached' && tess.holds ? await Promise.all(todo.map((i) => {
-    const part = scene.parts[i]!;
-    return part.brep ? tess.holds!(requestOf(part as Part & { brep: Brep })).catch(() => false) : false;
-  })) : undefined;
-  const order = dispatchOrder(todo.map((i) => scene.parts[i]!.brep?.model.buffer.byteLength ?? 0), opts.order, held);
-  const lane = async () => { while (next < todo.length) await one(order[next++]!); };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? 1, todo.length)) }, lane));
+  const signal = opts.signal;
+  // The parts dispatched as `ready` gives them (TessellateOptions.ready), in `order` among those waiting.
+  const fed = async (ready: AsyncIterable<number>, lanes: number) => {
+    const at = new Map(todo.map((i, k) => [i, k]));
+    const arrived: boolean[] = [], sizes: number[] = [], held: boolean[] = [], waiting: number[] = [];
+    let ended = false, pending = 0, failure: { error: unknown } | undefined;
+    const wakers: (() => void)[] = [];
+    const wake = () => { for (const w of wakers.splice(0)) w(); };
+    const arrive = (k: number) => {
+      if (arrived[k]) return;
+      arrived[k] = true;
+      const part = scene.parts[todo[k]!]! as Part & { brep: Brep };
+      sizes[k] = part.brep.model.buffer.byteLength;
+      if (opts.order !== 'cached' || !tess.holds) return void (waiting.push(k), wake());
+      pending++;
+      void tess.holds(requestOf(part)).catch(() => false).then((h) => {
+        held[k] = h;
+        pending--;
+        waiting.push(k);
+        wake();
+      });
+    };
+    signal?.addEventListener('abort', wake);
+    void (async () => {
+      try {
+        for await (const i of ready) {
+          if (signal?.aborted) break;
+          const k = at.get(i);
+          if (k !== undefined) arrive(k);
+        }
+        todo.forEach((_, k) => arrive(k));
+      } catch (e) {
+        failure = { error: e };
+      }
+      ended = true;
+      wake();
+    })();
+    const take = async (): Promise<number | undefined> => {
+      for (;;) {
+        if (failure || signal?.aborted) return undefined;
+        if (waiting.length) return waiting.splice(dispatchFirst(waiting, sizes, opts.order, held), 1)[0]!;
+        if (ended && !pending) return undefined;
+        await new Promise<void>((r) => wakers.push(r));
+      }
+    };
+    const lane = async () => { for (let k = await take(); k !== undefined; k = await take()) await one(k); };
+    try {
+      await Promise.all(Array.from({ length: lanes }, lane));
+    } finally {
+      signal?.removeEventListener('abort', wake);
+    }
+    if (failure) throw failure.error;
+  };
+  const lanes = Math.max(1, Math.min(opts.concurrency ?? 1, todo.length));
+  // (Each part's meshing time is this run's.)
+  for (const i of todo) if (scene.parts[i]!.work?.mesh) delete scene.parts[i]!.work!.mesh;
+  if (!opts.ready) {
+    const held = opts.order === 'cached' && tess.holds ? await Promise.all(todo.map((i) => {
+      const part = scene.parts[i]!;
+      return part.brep ? tess.holds!(requestOf(part as Part & { brep: Brep })).catch(() => false) : false;
+    })) : undefined;
+    const order = dispatchOrder(todo.map((i) => scene.parts[i]!.brep?.model.buffer.byteLength ?? 0), opts.order, held);
+    const lane = async () => { while (next < todo.length && !signal?.aborted) await one(order[next++]!); };
+    await Promise.all(Array.from({ length: lanes }, lane));
+  } else await fed(opts.ready, lanes);
+  if (signal?.aborted) throw signal.reason;
   // Both in part order, whatever order the parts finished in. Each mesh a level of its part; a part that failed loses
   // an earlier level of the same backend and settings (it would stand for this run's).
   const meshes = new Map<number, Mesh>();

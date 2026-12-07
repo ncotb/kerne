@@ -22,6 +22,18 @@ export interface TessellatorInfo {
    * false: it ignores it.
    */
   readsAnalysis?: boolean;
+  /**
+   * The memory budget (bytes) the backend meshes a request without one under, where its init set one
+   * (TessellationRequest's memoryBudget): its meshes depend on it, so a cache keys on it. Absent: the backend's own
+   * default, or none.
+   */
+  memoryBudget?: number;
+  /**
+   * The options the backend's init was given that change its meshes, by name (a FallbackTessellator's fallback's
+   * under `fallback.` before the name), where it was given any: a cache keys on them. Absent: none given, the
+   * backend's defaults, which its version keys.
+   */
+  meshOptions?: Record<string, boolean | number | string>;
 }
 
 export interface TessellationRequest {
@@ -60,10 +72,34 @@ export interface TessellationRequest {
    */
   elementaryStretchCap?: number;
   /**
+   * Elementary faces' size held to this times their width (the median distance across the face, along it), for a
+   * backend with a size metric (tess-kerne); others ignore it. Absent: none.
+   */
+  elementaryWidthSize?: number;
+  /**
+   * Free-form faces' (every other kind's) size metric's stretch capped at this from their first meshing, for a backend
+   * with a size metric (tess-kerne); others ignore it. Absent: none.
+   */
+  freeFormStretchCap?: number;
+  /**
+   * Expected triangles past which an elementary face's stretch cap is raised a little (elementaryStretchBudget) and a
+   * free-form face keeps its own stretch, with a warning naming it (freeFormStretchBudget), for a backend with a size
+   * metric (tess-kerne); 0: none; absent: the backend's default. A user who would rather wait for an even mesh of a
+   * screw thread than defeature it raises them.
+   */
+  elementaryStretchBudget?: number;
+  freeFormStretchBudget?: number;
+  /**
    * Each face's interior sides flipped for its facets' shape after meshing (their tilt off the surface, then their
    * least angle), for a backend that can (tess-kerne's flipShape); others ignore it. Absent: the backend's default.
    */
   flipShape?: boolean;
+  /**
+   * The part's memory budget in bytes, for a backend that counts it (tess-kerne's memoryBudget: each face's point cap
+   * lowered to fit what the part holds and its meshing takes, with a warning); 0: none; absent: the backend's default
+   * (tess-kerne's WebAssembly's 4 GB less half a GB). Lower on phones.
+   */
+  memoryBudget?: number;
   /**
    * The target (targets.ts) a tessellator choosing among backends chooses each face's mesh by (FallbackTessellator,
    * which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing limits, the fields
@@ -96,6 +132,17 @@ export interface TessellationRequest {
    * is a tess-kerne meshing's of the same part where FallbackTessellator has one, else unmeasured. Default false.
    */
   recordExpected?: boolean;
+  /**
+   * Told each job run for the request in a worker, from a worker taking it to its end (tess-workers' pool strips it
+   * before sending, and tells it; a tessellator passing the request on passes it with it): tessellateScene's measure
+   * of a part's meshing time. Not in the cache's key.
+   */
+  meter?: WorkMeter;
+}
+
+/** Where a request's or job's times in workers are told: each from its start to its end, on performance.now(). */
+export interface WorkMeter {
+  add(startMs: number, endMs: number): void;
 }
 
 /**

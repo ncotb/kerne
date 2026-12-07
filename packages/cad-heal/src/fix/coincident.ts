@@ -9,12 +9,12 @@
 // tolerance moves its sides by up to the tolerance over its length, which broke faces that meshed). Both edges split
 // there at one new vertex (midway between the two split points; the far vertex itself where one edge lies within the
 // tolerance whole), the two stretches made one edge on the first one's curve, used by the faces that used either, its
-// tolerance grown to its measured distance from their surfaces, and the loop's spike removed (a loop running there and
-// back along the merged edge loses both uses, its vertex with them where nothing else uses it). A loop left with no
-// coedges is removed, and its face where that was the face's only loop (a sliver within PART x the tolerance end to
-// end), and so is a face the merge leaves a lens of two edges within PART x the tolerance of each other. Only in a loop
-// whose boundary is in trouble (the face API sees it cross or overlap itself, or one of its pairs crosses in the face's
-// (u, v) away from its vertex: a crossing within AT_VERTEX x the tolerance of it is the two meeting there, to
+// tolerance grown to 1.1 x its measured distance from their surfaces, and the loop's spike removed (a loop running
+// there and back along the merged edge loses both uses, its vertex with them where nothing else uses it). A loop left
+// with no coedges is removed, and its face where that was the face's only loop (a sliver within PART x the tolerance
+// end to end), and so is a face the merge leaves a lens of two edges within PART x the tolerance of each other. Only in
+// a loop whose boundary is in trouble (the face API sees it cross or overlap itself, or one of its pairs crosses in the
+// face's (u, v) away from its vertex: a crossing within AT_VERTEX x the tolerance of it is the two meeting there, to
 // rounding): elsewhere a merge gains nothing and can break the face or a neighbour. A merge that makes another face
 // using either edge cross itself in (u, v) more than before is left (crossesMore). Only pairs that leave their vertex
 // at under MAX_ANGLE and stay within the tolerance for over LENGTH times it (at any corner two edges are within the
@@ -23,8 +23,8 @@
 // vertex (within RETRACE x the tolerance, rounding, for over MIN_LENGTH: Albatros #832's #799, 0.25 mm off its face,
 // and #1006 leave their vertex at 5.9 degrees in space, while on the face both run along the domain's side u = 1 for
 // 0.017 mm) is merged the same way, up to where the images are PART x the tolerance apart, and that overlap puts its
-// loop in trouble. Not within the part's uncertainty: images leaving a corner at an angle stay within any distance
-// for about it over the angle, so at a part's 0.008 mm every corner under about 90 degrees would pass MIN_LENGTH.
+// loop in trouble. Not within the part's uncertainty: images leaving a corner at an angle stay within any distance for
+// about it over the angle, so at a part's 0.008 mm every corner under about 90 degrees would pass MIN_LENGTH.
 //
 // A fix that changes topology (as vertexSplit, vertexOnEdge and poleClose do): rows are added, removed and
 // renumbered, so the analysis keeps the source model's buffer whole where this fix changed the model (its `source`
@@ -35,7 +35,8 @@
 import { BODY_KIND, BOUND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, rowCount, writeBrep
   } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
-import { tolerances } from '../measure.ts';
+import { spaced, tolerances } from '../measure.ts';
+import { GROWTH } from './tolerance.ts';
 
 /** The largest angle (radians) between two edges leaving their vertex that this fix considers. */
 export const MAX_ANGLE = 0.1;
@@ -386,10 +387,19 @@ export function fromVertex(params: Params, d: BrepData, e: number, v: number): [
   return !r ? undefined : d.edge.start[e] === v ? r : [r[1], r[0]];
 }
 
-/** Measures one pair (rows of d): on the curves, else on the uses' images; undefined where it isn't one to merge. */
-function measure(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf: (e: number) => number):
+/**
+ * Measures one pair (rows of d): on the curves, else on the uses' images; undefined where it isn't one to merge.
+ * Each way, the pair as the loop has it and swapped: the stretch is measured along the second edge, so a mirror copy
+ * (its loop's order reversed) would measure along the other one and could pass where this one doesn't (LMP1
+ * #172719's #550137 and #550156: 1.387 mm one way, 1.321 the other, against 10 x the tolerance 1.371). Both must
+ * pass; the stretch merged is the pair's as the loop has it, crossed where either way's crossed.
+ */
+export function measure(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf: (e: number) => number):
   Stretch | undefined {
-  return measureCurves(g, params, d, p, tolOf) ?? measureImages(g, params, d, p, tolOf);
+  const one = (q: Pair) => measureCurves(g, params, d, q, tolOf) ?? measureImages(g, params, d, q, tolOf);
+  const s = one(p), r = s && one({ ...p, a: p.b, b: p.a });
+  // (Crossed either way: each way samples its own stretch, so the mirror copy's crossing is the other way's.)
+  return s && r ? { ...s, crossed: s.crossed || r.crossed, crossedAway: s.crossedAway || r.crossedAway } : undefined;
 }
 
 /** measure on the curves: the pair leaving v together and within the tolerance for LENGTH x it. */
@@ -420,7 +430,7 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   // Where curve `row` from t0 toward t1 first gets farther than `limit` from the other: its parameter, or t1.
   const parting = (row: number, [t0, t1]: [number, number], other: number, range: [number, number],
     limit = tol) => {
-    const ts = Array.from({ length: SAMPLES + 1 }, (_, i) => t0 + (t1 - t0) * i / SAMPLES);
+    const ts = spaced(t0, t1, SAMPLES + 1);
     const o = off(row, ts, other, range);
     if (!o) return undefined;
     const k = o.d.findIndex((x) => x > limit);
@@ -492,7 +502,7 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   if (!wholeA && !inside(tA, A)) return undefined;
   if (!wholeB && !inside(tB, B)) return undefined;
   // The stretches' distance as merged, sampled both ways.
-  const ss = (t0: number, t1: number) => Array.from({ length: SAMPLES + 1 }, (_, i) => t0 + (t1 - t0) * i / SAMPLES);
+  const ss = (t0: number, t1: number) => spaced(t0, t1, SAMPLES + 1);
   const db2 = off(cb, ss(B[0], tB), ca, A), da2 = off(ca, ss(A[0], tA), cb, B);
   if (!db2 || !da2) return undefined;
   const distance = Math.max(...db2.d, ...da2.d);
@@ -821,7 +831,9 @@ function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
   // The merged edge on whichever stretch's curve lies nearer the surfaces of the other's faces (an edge can lie off its
   // own face by up to the tolerance, and the other's curve then lies that far off it: LMP1 #172522's #531308, 0.13
   // off #1049747, which OCCT failed on #530798's curve, 0.145 off it); its tolerance grown to that distance where
-  // that's past its own (the other's tolerance plus the stretches' distance where it can't be measured).
+  // that's past its own (the other's tolerance plus the stretches' distance where it can't be measured), to GROWTH
+  // times it as the curves' fixes grow theirs: the face API's projection measures the distance by other samples, and
+  // past the tolerance by its rounding it's a coedge the next heal traces and grows.
   const needA = offFaces(g, d, d.edge.curve[ea]!, [A[0], s.tA], eb, B, p.b, s);
   const needB = offFaces(g, d, d.edge.curve[eb]!, [B[0], s.tB], ea, A, p.a, s);
   // (The first's, unless it would need its tolerance grown and the other's lies nearer.)
@@ -829,7 +841,7 @@ function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
   const [sa, sb, need] = needA > ownOf(pa) && needB < needA ? [pb, pa, needB] : [pa, pb, needA];
   const SA = t.e[sa]!, own = ownOf(sa);
   let grown = NaN;
-  if (need > own) SA.tol = grown = need;
+  if (need > own) SA.tol = grown = GROWTH * need;
   // Both stretches must join the same two vertices.
   const vsA = [SA.start, SA.end].sort(), vsB = [t.e[sb]!.start, t.e[sb]!.end].sort();
   if (vsA[0] !== vsB[0] || vsA[1] !== vsB[1]) return undefined;
@@ -899,7 +911,7 @@ export function nearestOn(g: Geometry, topo: Topo, row: number, t: number, tol: 
       if (S.status !== 'ok' || S.statuses.some((v) => v !== 0)) return undefined;
       return ss.map((_, i) => sub(S.values, 3 * i, P.values, 0));
     };
-    const ss = Array.from({ length: NEAR_SAMPLES + 1 }, (_, i) => r0 + (r1 - r0) * i / NEAR_SAMPLES);
+    const ss = spaced(r0, r1, NEAR_SAMPLES + 1);
     const d0 = dist(ss);
     if (!d0) return undefined;
     const k = d0.indexOf(Math.min(...d0));
@@ -933,7 +945,7 @@ function within(g: Geometry, params: Params, d: BrepData, t: Topo, x: number, y:
   const rx = range(x), ry = range(y);
   if (!rx || !ry) return false;
   const far = (a: E, [a0, a1]: [number, number], b: E, [b0, b1]: [number, number]) => {
-    const ts = Array.from({ length: WITHIN_SAMPLES }, (_, i) => a0 + (a1 - a0) * i / (WITHIN_SAMPLES - 1));
+    const ts = spaced(a0, a1, WITHIN_SAMPLES);
     const q = g.evalCurve(a.curve, ts, 0);
     if (q.status !== 'ok' || q.statuses.some((v) => v !== 0)) return Infinity;
     const f = g.invertCurve(b.curve, q.values, Math.min(b0, b1), Math.max(b0, b1), tol / 100);
@@ -954,7 +966,7 @@ function offFaces(g: Geometry, d: BrepData, ca: number, [a0, a1]: [number, numbe
   B: [number, number], skip: number, s: Stretch): number {
   const cb = d.edge.curve[eb]!;
   const fallback = Math.max(Number.isFinite(d.edge.tolerance[eb]!) ? d.edge.tolerance[eb]! : 0, s.tol) + s.distance;
-  const ts = Array.from({ length: OFF_SAMPLES }, (_, i) => a0 + (a1 - a0) * i / (OFF_SAMPLES - 1));
+  const ts = spaced(a0, a1, OFF_SAMPLES);
   const q = g.evalCurve(ca, ts, 0);
   if (q.status !== 'ok' || q.statuses.some((x) => x !== 0)) return fallback;
   const feet = g.invertCurve(cb, q.values, Math.min(...B), Math.max(...B), s.tol / 100);

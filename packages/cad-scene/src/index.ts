@@ -21,13 +21,16 @@ export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECT
   recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected } from './records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
   type CriterionClass, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
-  resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, wantsFallback } from './targets.ts';
+  resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
+  from './targets.ts';
 export { JOIN_CORNER, JOIN_SNAP, joinedMessage, joinEdges, joinResult, type Joined } from './join.ts';
-export { dispatchOrder, type PartOrder } from './order.ts';
+export { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
+export { partFeed, type PartFeed } from './feed.ts';
+export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';
 export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type Zipped, zipFaces, zipJoin, zippedMessage,
   zipResult } from './zip.ts';
-export { poolTidier, type Tidier, tidyJob, type TidyOptions, type TidyRequest, tidyResult, type TidyRunner }
-  from './tidy.ts';
+export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,
+  tidyResult, type TidyRunner } from './tidy.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, wrongShells }
   from './orient.ts';
 export { tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';

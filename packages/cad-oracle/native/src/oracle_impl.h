@@ -29,8 +29,15 @@ struct Oracle::Impl {
   const Options options;
   /** The face API's handle (cg_model_new), -1 where the model didn't open. */
   int32_t h = -1;
-  /** Faces that are items in no shell (loose), by row. */
+  /**
+   * Faces that are items in no shell (loose) whose side is in question, by row: on a surface closed both ways (by
+   * periods, or poles at both ends: a sphere, a torus), where a loop bounds two regions, and not settled by healing's
+   * looseSide (the analysis's face turned bits 4 or 8). A loose face elsewhere bounds one region and is measured as a
+   * shelled one is.
+   */
   std::vector<bool> loose;
+  /** Whether face f's surface, as the face API takes it, is closed both ways; false where that can't be told. */
+  bool closedBothWays(int f);
   /** Per coedge, its p-curve's deviation where healing made it (the analysis's), else NaN (measured when asked). */
   std::vector<double> healedDeviation;
   /**
@@ -111,6 +118,9 @@ private:
   /** faceBox's: per face 0 not yet made, 1 boxed, 2 none. */
   std::vector<cadgeom::Box3> faceBoxes_;
   std::vector<uint8_t> faceBoxMade_;
+  /** shellBox's: per shell 0 not yet made, 1 boxed, 2 none; classify asks for it on every point. */
+  std::vector<std::pair<Vec3, Vec3>> shellBoxes_;
+  std::vector<uint8_t> shellBoxMade_;
   std::vector<std::unique_ptr<Curve>> curves_;
   std::vector<uint8_t> made_;
   std::vector<Estimate> lengths_;

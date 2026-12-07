@@ -65,7 +65,20 @@ struct Intersections2 {
  */
 Intersections2 intersect2(const Curve& a, Range ra, const Curve& b, Range rb, double tol);
 
-/** Where a loop meets itself away from its pieces' shared ends (ta, tb as piece index + parameter fraction). */
+/**
+ * Where c over r meets itself, within tol (as selfIntersect2 judges a loop's piece against itself): pieces of under a
+ * quarter turn intersected pairwise, neighbours only across a corner (where they may fold back), their shared end not a
+ * contact. A contact is one only where the arc between its two passages strays more than 2 tol from it (an overlap:
+ * the run from its start round to its end), and, where `whole` (c over r is a loop of its own, its ends one point), so
+ * does the arc the other way, through its ends: else the curve never left the point but by its own blur (a turn back
+ * within the tolerance, a closure's ends passing each other within it). ta and tb are c's parameters.
+ */
+Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whole);
+
+/**
+ * Where a loop meets itself away from its pieces' shared ends (ta, tb as piece index + parameter fraction), a piece
+ * crossing, touching or folding back onto itself included.
+ */
 Intersections2 selfIntersect2(const Loop2& loop, double tol);
 
 /** The signed area a loop encloses (positive counterclockwise), with its error estimate. */
@@ -78,6 +91,11 @@ Side classify2(const std::vector<Loop2>& loops, Vec2 p, Periods periods, double 
  * counted for tests; never reset.
  */
 extern long boundaryPolylines;
+/**
+ * The polylines classify2's rays have made of loops' pieces (kept for a point's rays and copies, and a batch's
+ * points), counted for tests; never reset.
+ */
+extern long rayPolylines;
 /**
  * The deviation the on test's polylines are made to at tolerance tol: tol rounded down to a power of 2 (tol itself if
  * not positive, infinity infinity), so points at nearby tolerances share them, none coarser than its own tolerance asks.

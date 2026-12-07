@@ -4,7 +4,7 @@ flowchart TD
   BACK -->|"other options"| SRC["start from the source: its values put back, or its source model"]
   BACK -->|"no"| SP
   SRC --> SP["strayPole: 3D curves"]
-  SP --> TOP1["vertexSplit, poleClose, shortEdgeCollapse: rows change"]
+  SP --> TOP1["segmentJoin, vertexSplit, poleClose, shortEdgeCollapse, sliverCollapse, loopSense: rows or senses change"]
   TOP1 --> TIGHT["pcurveTight"]
   TIGHT --> CURVES["the curves' fixes, one walk over every coedge: pcurveMissingOn*, pcurveReparam, pcurveReplace, pcurveEnds, edgeTolerance, vertexTolerance; p-curves kept on their domain"]
   CURVES --> COMPACT1["unreferenced curve rows dropped"]

@@ -21,8 +21,8 @@ import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
   shellBox, solidShells, STATUS } from '@ncotb/cad-oracle';
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
-import { type Brep, type Diagnostic, dispatchOrder, type PartOrder, type Scene, type SourceId, type Vec3 }
-  from '@ncotb/cad-scene';
+import { type Brep, type Diagnostic, dispatchOrder, partMeter, type PartOrder, type Scene, type SourceId, spanOf,
+  type Vec3, type WorkMeter } from '@ncotb/cad-scene';
 import { type CurvesRecord, healCurves } from './curves.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
@@ -34,10 +34,13 @@ import { type CoincidentResult, mergeCoincident } from './fix/coincident.ts';
 import { type TrimResult, trimOvershoots } from './fix/overshoot.ts';
 import { settleEnds } from './fix/settle.ts';
 import { type SplitResult, splitVertices } from './fix/split.ts';
-import { looseSides, type SideResult } from './fix/side.ts';
+import { looseAgainstSense, looseFaces, looseSides, type SideResult } from './fix/side.ts';
+import { type JoinResult, joinSegments } from './fix/join.ts';
+import { type BoundsOptions, type BoundsResult, faceBounds, type SenseResult, senseLoops } from './fix/sense.ts';
 import { mendTouches, type RowsFrom, rowsFrom, type Touched, type TouchResult } from './fix/touch.ts';
 import { type CloseResult, closeAtPoles } from './fix/close.ts';
 import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
+import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
   './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
@@ -114,6 +117,14 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const moved = fixes.has('strayPole') ? movePoles(given, pre, diagnostics) : 0;
   let fixed = pre.finish();
   const geom = module ?? await init();
+  // A curve-bounded face's segments joined in the order and senses they meet in, first: the face API derives no range
+  // for an edge with a curve and no vertices, so every later fix needs the joins (rows change).
+  let join: JoinResult | undefined;
+  if (fixes.has('segmentJoin')) {
+    progress('segmentJoin');
+    join = joinSegments(geom, fixed);
+    if (join) joinSaid(join, diagnostics), fixed = join.model;
+  }
   // Vertices whose uses meet at points apart split before the curves' fixes: on the source's tolerances, before
   // vertexTolerance grows them to cover the gap (rows change from here; the curves' fixes run on the split rows).
   let split: SplitResult | undefined;
@@ -137,6 +148,24 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     progress('shortEdgeCollapse');
     collapse = collapseShortEdges(geom, fixed);
     if (collapse) collapseSaid(collapse, diagnostics), fixed = collapse.model;
+  }
+  // Faces narrower than their tolerance removed, their sides one edge, before the curves' fixes so they measure the
+  // merged edges and moved vertices (rows change).
+  let slivers: SliverResult | undefined;
+  if (fixes.has('sliverCollapse')) {
+    progress('sliverCollapse');
+    const r = collapseSlivers(geom, fixed);
+    if (r) sliversSaid(r, diagnostics);
+    if (r?.slivers.length) slivers = r, fixed = r.model;
+  }
+  // Loops winding round a period as no face can, mended by a loop reversed or a free closed edge's other arc, before
+  // the curves' fixes so they measure the edges as mended (senses change).
+  let sense: SenseResult | undefined;
+  if (fixes.has('loopSense')) {
+    progress('loopSense');
+    const r = senseLoops(geom, fixed);
+    if (r) senseSaid(r, diagnostics);
+    if (r?.sensed.length) sense = r, fixed = r.model;
   }
   const edit = new ModelEdit(fixed);
   // (Kept to the end: coincidentEdges and orientShells' face measures take its projections where the model's bytes
@@ -199,6 +228,28 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       healed = s.model;
     }
   }
+  // Faces whose loops run against their sense settled by their neighbours (loopSense's face bounds), before the
+  // shells: their turns and volumes take the faces as settled. With orientShells, after its faces step, gated by the
+  // oracle measures it made (BoundsOptions).
+  // Two passes, each gated by what's cheap where it runs (loopSense on every face costs a tenth of healing): the
+  // faces with an edge a neighbour uses the same way before orientShells' loopTurns (which would turn such a face
+  // whole, sense and loops, where its loops alone ran backwards), and after its faces step, those the oracle measures
+  // it made flag. Without orientShells, one pass over every face.
+  const bounds: BoundsResult[] = [];
+  let lateBounds: BoundsResult | undefined;  // (the pass after the faces step: its coedge map after loopTurns')
+  const boundsOm = fixes.has('loopSense') ? await initOracle() : undefined;
+  const faceBoundsStep = (step: string, opts?: BoundsOptions) => {
+    progress(`loopSense: face bounds${step}`);
+    const r = faceBounds(geom, boundsOm!, healed, opts);
+    if (r) boundsSaid(healed, r, diagnostics);
+    if (!r || (!r.turned.length && !r.reversed.length)) return undefined;
+    bounds.push(r), healed = r.model;
+    return r;
+  };
+  // (Again while it acts: a face whose loops it reversed may now clash with a neighbour that ran against its sense
+  // too, ec_turbine-A #11034's cap beside #10986. Each face acts at most once: after, its loops agree with its sense.)
+  if (boundsOm && fixes.has('orientShells')) while (faceBoundsStep('', { gate: (_, clash) => clash }));
+  else if (boundsOm) faceBoundsStep('');
   // Shells facing into their material turned, last: the curves' fixes made on the faces as the source oriented them.
   let shells: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] } | undefined;
   if (fixes.has('orientShells')) {
@@ -277,6 +328,12 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       healed = flipSenses(healed, flipped);
       for (const f of flipped) measured.delete(f), fluxes.delete(f);
     }
+    if (boundsOm) {
+      const b = faceBoundsStep(' (the faces flagged)', { measure: (f) => measured.get(f),
+        gate: (f) => measured.get(f)?.flags.includes('orientation') ?? false });
+      if (b) lateBounds = b;
+      for (const f of [...b?.turned ?? [], ...b?.reversed ?? []]) measured.delete(f), fluxes.delete(f);
+    }
     if (fs.alone.length) diagnostics.push({ severity: 'info', message: `orientShells: ${fs.alone.length} `
       + `${fs.alone.length === 1 ? 'face' : 'faces'} whose loops run against their sense left as built (no neighbour `
       + `to tell which is right): ${list(fs.alone)}` });
@@ -318,30 +375,34 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
         + `${wrong.length > 10 ? '; ...' : ''})` });
     }
   }
-  // Loose faces on spheres and tori given the side their neighbours say, last: on the faces as healed (no shell uses
-  // them, so no other fix turns them).
+  // Loose faces on spheres and tori given the side their neighbours say, and loose faces elsewhere whose loops run
+  // against their sense reversed, last: on the faces as healed (no shell uses them, so no other fix turns them). A part
+  // without loose faces measures nothing here.
   let loose: SideResult | undefined;
   if (fixes.has('looseSide')) {
     progress('looseSide');
-    loose = looseSides(geom, healed);
+    const lf = looseFaces(healed);
+    loose = looseSides(geom, healed, lf.length ? looseAgainstSense(await initOracle(), healed, lf) : []);
     if (loose) {
       looseSaid(healed, loose, diagnostics);
+      // (Kept where none was reversed too: the faces it settled go in the analysis.)
       if (loose.reversed.length) healed = loose.model;
-      else loose = undefined;
     }
   }
   // The oracle's measure of every face as judging takes it (its relTol and projection, the model alone), kept in the
   // analysis so a judge of the healed model's meshes reads it rather than measuring again.
   progress('judging measures');
-  const judged = await judgingMeasures(healed, progress);
+  const judged = await judgingMeasures(healed, progress, [...loose?.reversed ?? [], ...loose?.kept ?? []]);
   progress('the healed model and its analysis');
   const changed = before ? !sameBytes(healed, model) : pre.edited || edit.edited || !!split || !!close || !!collapse
-    || !!merge || !!trim || !!touch || !!shells?.perm || !!shells?.flipped.length || !!shells?.turnedFaces.length
-    || !!loose;
-  const rows = rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(merge, touch))));
+    || !!join || !!slivers || !!sense || !!merge || !!trim || !!touch || !!shells?.perm || !!shells?.flipped.length
+    || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0;
+  const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
+    rowsFrom(sense, rowsFrom(merge, touch)))))));
   const out = await analysisOf(healed, givenRows(given, rows), curves,
     { fixes: fixesMask(fixes), fit, sourceCurves, strayPoles: kept + moved }, judged, shells,
-    split || close || collapse || merge || trim || touch ? given : undefined, loose);
+    join || split || close || collapse || slivers || sense || merge || trim || touch ? given : undefined, loose,
+    bounds, lateBounds);
   if (source) for (const x of diagnostics) x.source = source;
   return { model: changed ? healed : model, changed, analysis: out, diagnostics };
 }
@@ -465,11 +526,14 @@ function movePoles(model: BrepData, edit: ModelEdit, diagnostics: Diagnostic[]):
 async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRecord,
   how: { fixes: number; fit: number; sourceCurves: number; strayPoles: number }, judged: JudgedRows,
   shells?: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] },
-  sourceModel?: BrepData, loose?: SideResult): Promise<BrepAnalysis> {
+  sourceModel?: BrepData, loose?: SideResult, bounds: BoundsResult[] = [], late?: BoundsResult): Promise<BrepAnalysis> {
   const nv = rowCount(healed, 'vertex'), ne = rowCount(healed, 'edge'), nc = rowCount(healed, 'coedge');
-  // What's indexed by coedge, in the healed model's rows: turned shells' loops' rows are reversed, and looseSide's
-  // faces' (perm, new to old, its own inverse: the two reverse loops of different faces).
-  const sp = shells?.perm, perm = loose ? sp ? loose.perm.map((r) => sp[r]!) : loose.perm : sp;
+  // What's indexed by coedge, in the healed model's rows: loopSense's reversed faces' loops' rows are reversed, then
+  // turned shells', then looseSide's faces' (each perm new to old, its own inverse: each reverses loops in place).
+  // (New to old, latest first: looseSide's, the late face bounds', loopTurns', the early face bounds' from the last.)
+  const early = bounds.filter((b) => b !== late).reverse();
+  const maps = [loose?.perm, late?.perm, shells?.perm, ...early.map((b) => b.perm)].filter((x) => x !== undefined);
+  const perm = maps.length ? maps.reduce((x, y) => x.map((r) => y[r]!)) : undefined;
   const byRow = <T extends Float64Array | Int32Array | Uint8Array>(x: T, width = 1): T => {
     if (!perm) return x;
     const y = x.slice() as T;
@@ -520,7 +584,9 @@ async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRec
     // (perm is its own inverse: loops reversed in place, a loop reversed twice back as it was.)
     trace: traceRows(perm ? curves.traces.map((t) => ({ ...t, coedge: perm[t.coedge]! })) : curves.traces),
     ...(shells ? { shell: shellRows(healed, shells.verdicts) } : {}),
-    face: { ...faceRows(healed, shells?.flipped ?? [], shells?.turnedFaces ?? [], loose?.reversed ?? []), ...judged },
+    face: { ...faceRows(healed, [...bounds.flatMap((b) => b.turned), ...shells?.flipped ?? []],
+      shells?.turnedFaces ?? [], [...bounds.flatMap((b) => b.reversed), ...loose?.reversed ?? []], loose?.kept ?? []),
+    ...judged },
     healing: { fixes: [how.fixes], pcurveFitTolerance: [how.fit], version: [HEAL_VERSION],
       sourceCurves: [how.sourceCurves], strayPoles: [how.strayPoles] },
     ...(sourceModel ? { source: { model: new Uint8Array(sourceModel.buffer) } } : {}),
@@ -612,16 +678,21 @@ function overshootSaid(r: TrimResult, diagnostics: Diagnostic[]): void {
 }
 
 /**
- * looseSide's diagnostics: a warning with the faces whose loops were reversed, an info with those no neighbour
- * decided (left as their loops have them).
+ * looseSide's diagnostics: a warning with the faces whose loops were reversed by their neighbours' side, one with those
+ * reversed for running against their sense, an info with those no neighbour decided (left as their loops have them).
  */
 function looseSaid(d: BrepData, r: SideResult, diagnostics: Diagnostic[]): void {
   const name = (f: number) => d.face.id[f] ? `#${d.face.id[f]}` : `row ${f}`;
   const list = (fs: number[]) => `${fs.slice(0, 10).map(name).join(', ')}${fs.length > 10 ? ', ...' : ''}`;
-  const n = r.reversed.length, u = r.undecided.length;
+  const against = new Set(r.againstSense), byNeighbours = r.reversed.filter((f) => !against.has(f));
+  const n = byNeighbours.length, u = r.undecided.length, a = r.againstSense.length;
   if (n) diagnostics.push({ severity: 'warning', message: `looseSide: ${n} loose ${n === 1 ? 'face' : 'faces'} on `
     + `spheres or tori whose one loop ran the other way from the side their neighbours say (Part 42 puts a face to its `
-    + `loop's left) given that side, ${n === 1 ? 'its loop' : 'their loops'} reversed: ${list(r.reversed)}` });
+    + `loop's left) given that side, ${n === 1 ? 'its loop' : 'their loops'} reversed: ${list(byNeighbours)}` });
+  if (a) diagnostics.push({ severity: 'warning', message: `looseSide: ${a} loose ${a === 1 ? 'face' : 'faces'} on `
+    + `surfaces not closed both ways whose loops ran against ${a === 1 ? 'its' : 'their'} sense (the region they bound `
+    + `the only bounded one there) given that region, ${a === 1 ? 'its loops' : 'their loops'} reversed: `
+    + `${list(r.againstSense)}` });
   if (u) diagnostics.push({ severity: 'info', message: `looseSide: ${u} loose ${u === 1 ? 'face' : 'faces'} on `
     + `spheres or tori with one loop left on the side ${u === 1 ? 'its loop says' : 'their loops say'} (no neighbour `
     + `with a region of its own decides): ${list(r.undecided)}` });
@@ -677,6 +748,65 @@ function collapseSaid(r: CollapseResult, diagnostics: Diagnostic[]): void {
     + `${longest.toPrecision(2)} mm: ${list}${n > 10 ? `; ${n - 10} more` : ''}${faces}` });
 }
 
+/**
+ * loopSense's face bounds: a warning naming the faces turned and those whose loops were reversed, an info the faces
+ * left (ids, rows of `d`, the model they were settled on).
+ */
+function boundsSaid(d: BrepData, r: BoundsResult, diagnostics: Diagnostic[]): void {
+  const fid = (f: number) => d.face.id[f] ? `#${d.face.id[f]}` : `row ${f}`;
+  const list = (xs: number[]) => `${xs.slice(0, 10).map(fid).join(', ')}${xs.length > 10 ? ', ...' : ''}`;
+  const n = r.turned.length + r.reversed.length;
+  if (n) {
+    diagnostics.push({ severity: 'warning', message: `loopSense: ${n} ${n === 1 ? 'face' : 'faces'} whose loops ran `
+      + `against ${n === 1 ? 'its' : 'their'} sense (a seam use's side or a jump along a pole line, cad-geom's `
+      + `loopSense) settled by ${n === 1 ? 'its' : 'their'} neighbours`
+      + (r.turned.length ? `; turned, the loops agreeing with the neighbours': ${list(r.turned)}` : '')
+      + (r.reversed.length ? `; loops reversed, the sense kept (the neighbours agreeing with it${r.alone.length
+        ? `, or none to tell: ${list(r.alone)}` : ''}): ${list(r.reversed)}` : '') });
+  }
+  if (r.left.length) diagnostics.push({ severity: 'info', message: `loopSense: ${r.left.length} `
+    + `${r.left.length === 1 ? 'face' : 'faces'} whose loops run against ${r.left.length === 1 ? 'its' : 'their'} `
+    + `sense left as built (the neighbours disagree): ${list(r.left)}` });
+}
+
+/** sliverCollapse's diagnostics: a warning per face removed, and an info per sliver left, with why. */
+function senseSaid(r: SenseResult, diagnostics: Diagnostic[]): void {
+  const id = (x: number) => x ? `#${x}` : 'one without an id';
+  for (const s of r.sensed) {
+    diagnostics.push({ severity: 'warning', message: `loopSense: face ${id(s.face)}'s loops wound `
+      + `${s.winding.toFixed(2)} times round its surface's period, bounding no region: edge ${id(s.edge)} taken the `
+      + 'other way round its curve' });
+  }
+  for (const x of r.refused) {
+    diagnostics.push({ severity: 'info', message: `loopSense: face ${id(x.face)} left (${x.why})` });
+  }
+}
+
+function joinSaid(r: JoinResult, diagnostics: Diagnostic[]): void {
+  for (const j of r.joined) {
+    const face = j.face ? `#${j.face}` : 'one without an id';
+    diagnostics.push({ severity: 'warning', message: `segmentJoin: face ${face}'s `
+      + `boundary segments joined in the order and senses they meet in (${j.loops} ${j.loops === 1 ? 'loop' : 'loops'}`
+      + `, ${j.turned} ${j.turned === 1 ? 'use' : 'uses'} turned, ${j.moved} moved; the widest join `
+      + `${j.gap.toPrecision(2)} mm, within ${j.tolerance.toPrecision(2)})` });
+  }
+}
+
+function sliversSaid(r: SliverResult, diagnostics: Diagnostic[]): void {
+  const id = (x: number) => x ? `#${x}` : 'one without an id';
+  for (const s of r.slivers) {
+    diagnostics.push({ severity: 'warning', message: `sliverCollapse: face ${id(s.face)} removed `
+      + `(${s.length.toPrecision(3)} mm long, ${s.width.toPrecision(2)} mm wide at most, its tolerance `
+      + `${s.tolerance.toPrecision(2)} mm): edge ${id(s.sides[1])} made ${id(s.sides[0])}, `
+      + `${s.ends.length ? `${s.ends.map(id).join(', ')} collapsed` : 'no ends'}; edges' ends moved up to `
+      + `${s.moved.toPrecision(2)} mm${Number.isFinite(s.grown) ? `, ${id(s.sides[0])}'s tolerance grown to `
+        + `${s.grown.toPrecision(3)} mm` : ''}` });
+  }
+  for (const x of r.refused) {
+    diagnostics.push({ severity: 'info', message: `sliverCollapse: face ${id(x.face)} left (${x.why})` });
+  }
+}
+
 /** coincidentEdges' diagnostic: a warning with the merges' count, the longest stretch and largest growth, the faces
  * removed. */
 function coincidentSaid(r: CoincidentResult, part: number, diagnostics: Diagnostic[]): void {
@@ -728,7 +858,7 @@ type JudgedRows = Awaited<ReturnType<typeof judgingMeasures>>;
  * its flux about its first solid shell's vertices' box centre where it has one (the shells step's terms), as the
  * analysis's face columns.
  */
-async function judgingMeasures(model: BrepData, progress: (what: string) => void) {
+async function judgingMeasures(model: BrepData, progress: (what: string) => void, settled: number[] = []) {
   const n = rowCount(model, 'face'), om = await initOracle();
   const area = new Float64Array(2 * n).fill(NaN), perimeter = new Float64Array(2 * n).fill(NaN);
   const areaStatus = new Uint8Array(n).fill(255), perimeterStatus = new Uint8Array(n).fill(255);
@@ -743,6 +873,7 @@ async function judgingMeasures(model: BrepData, progress: (what: string) => void
   }
   const tick = ticker(progress);
   using o = new Oracle(om, model.buffer, { relTol: JUDGE_REL_TOL, projectMissing: JUDGE_PROJECT });
+  const settledSet = new Set(settled);
   for (let f = 0; f < n; f++) {
     tick(() => `judging measures: ${f} of ${n} faces`);
     const c = centre.get(f), both = c ? o.faceAndFlux(f, c) : undefined, m = both ? both.measure : o.face(f);
@@ -750,6 +881,8 @@ async function judgingMeasures(model: BrepData, progress: (what: string) => void
     perimeter[2 * f] = m.perimeter.value, perimeter[2 * f + 1] = m.perimeter.error;
     perimeterStatus[f] = STATUS.indexOf(m.perimeter.status), method[f] = METHOD.indexOf(m.method);
     flags[f] = m.flags.reduce((b, x) => b | FLAGS[x], 0), offSurface[f] = m.offSurface, boundary[f] = m.boundary;
+    // (Its side settled by looseSide: as an oracle given this analysis says, which reads the turned bits.)
+    if (settledSet.has(f)) flags[f]! &= ~FLAGS.loose;
     areaFrom[f] = m.area.status === 'ok' ? m.method === 'closedForm' ? MEASURE_TRUST.exact : MEASURE_TRUST.estimate
       : MEASURE_TRUST.none;
     if (!c) continue;
@@ -765,11 +898,13 @@ async function judgingMeasures(model: BrepData, progress: (what: string) => void
     flux, fluxStatus };
 }
 
-function faceRows(model: BrepData, flipped: number[], turnedFaces: number[], reversed: number[]) {
+function faceRows(model: BrepData, flipped: number[], turnedFaces: number[], reversed: number[], kept: number[]) {
   const n = rowCount(model, 'face'), turned = new Uint8Array(n);
-  for (const f of flipped) turned[f]! |= 1;
+  for (const f of kept) turned[f]! |= 8;
+  // (Toggled: a face flipped or reversed twice, by two steps, is as it was.)
+  for (const f of flipped) turned[f]! ^= 1;
   for (const f of turnedFaces) turned[f]! |= 2;
-  for (const f of reversed) turned[f]! |= 4;
+  for (const f of reversed) turned[f]! ^= 4;
   return { outerLoop: new Int32Array(n).fill(-1), outerFrom: new Uint8Array(n),
     uv: new Float64Array(4 * n).fill(NaN), area: new Float64Array(2 * n).fill(NaN), areaFrom: new Uint8Array(n),
     turned };
@@ -792,7 +927,8 @@ export interface HealRequest {
 }
 
 /** Heals one part wherever it runs (a pool's worker, running healJob), telling `progress` where it is. */
-export type PartHealer = (req: HealRequest, progress: (what: string) => void) => Promise<HealedPart>;
+export type PartHealer = (req: HealRequest, progress: (what: string) => void, meter?: WorkMeter) =>
+  Promise<HealedPart>;
 
 /** healPart for a worker: tess-workers' pool runs it as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`. */
 export function healJob(req: HealRequest, progress: (what: string) => void): Promise<HealedPart> {
@@ -828,7 +964,8 @@ export const HEAL_TIMEOUT_MS = 2 * HEAL_CPU_TIMEOUT_MS;
 /** What poolHealer needs of a pool: tess-workers' PoolTessellator.run. */
 export interface JobRunner {
   run<T>(job: { module: string; export: string }, input: unknown,
-    opts?: { onProgress?: (message: string) => void; timeoutMs?: number; cpuTimeoutMs?: number }): Promise<T>;
+    opts?: { onProgress?: (message: string) => void; timeoutMs?: number; cpuTimeoutMs?: number; meter?: WorkMeter }):
+    Promise<T>;
 }
 
 /**
@@ -838,8 +975,8 @@ export interface JobRunner {
  */
 export function poolHealer(pool: JobRunner, module: string): PartHealer {
   const job = { module, export: 'healJob' };
-  return (req, progress) => pool.run<HealedPart>(job, req, { onProgress: progress, timeoutMs: HEAL_TIMEOUT_MS,
-    cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS });
+  return (req, progress, meter) => pool.run<HealedPart>(job, req, { onProgress: progress, timeoutMs: HEAL_TIMEOUT_MS,
+    cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS, ...(meter ? { meter } : {}) });
 }
 
 export interface HealSceneOptions extends HealOptions {
@@ -851,6 +988,17 @@ export interface HealSceneOptions extends HealOptions {
   order?: PartOrder;
   /** Told as each part is healed: how many of the parts with models are done. */
   onPart?: (done: number, total: number) => void;
+  /**
+   * Told each part with a model as it's ready to mesh (its index; for cad-scene's partFeed, read by tessellateScene's
+   * `ready`): at once for those not to be healed, else as each is healed (its model, analysis and outline set) or its
+   * healer elsewhere fails (its model as imported).
+   */
+  onReady?: (part: number) => void;
+  /**
+   * Stops healing: no more parts go out, those healing finish (or end with the pool, which the caller disposes), the
+   * diagnostics of the parts healed are added, and healScene throws the signal's reason.
+   */
+  signal?: AbortSignal;
 }
 
 /**
@@ -864,30 +1012,38 @@ export interface HealSceneOptions extends HealOptions {
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
   // Healing off: only the parts healed before, put back as their sources.
   const off = !fixesOn(opts).length;
-  const { progress, healer, concurrency, onPart, order, ...options } = opts;
+  const { progress, healer, concurrency, onPart, onReady, signal, order, ...options } = opts;
   const heal: PartHealer = healer
     ?? ((req, said) => healPart(req.model, { ...req.options, progress: said }, module, req.source, req.analysis));
   const parts = scene.parts.flatMap((p, i) => (p.brep && (!off || p.brep.analysis) ? [i] : []));
+  if (onReady) scene.parts.forEach((p, i) => { if (p.brep && off && !p.brep.analysis) onReady(i); });
   if (!parts.length) return;
+  // (Each part's healing time is this healing's: Part.work.)
+  for (const i of parts) if (scene.parts[i]!.work?.heal) delete scene.parts[i]!.work!.heal;
   const said: Diagnostic[][] = [];
   let next = 0, done = 0;
   const sequence = dispatchOrder(parts.map((i) => scene.parts[i]!.brep!.model.buffer.byteLength), order);
   const run = async () => {
-    while (next < parts.length) {
+    while (next < parts.length && !signal?.aborted) {
       const k = sequence[next++]!, i = parts[k]!, part = scene.parts[i]!, brep = part.brep!, source = part.sources[0];
       const where = `part ${i} of ${scene.parts.length}`;
       progress?.(where);
       let r: HealedPart;
+      // (Its time: its job's in a worker, else the call's here.)
+      const meter = partMeter(), t0 = performance.now();
+      const timed = () => { part.work = { ...part.work, heal: spanOf(meter, t0, performance.now()) }; };
       try {
         r = await heal({ model: brep.model, options, ...(source ? { source } : {}),
           ...(brep.analysis ? { analysis: brep.analysis } : {}) },
-          (w) => progress?.(`${where}: ${w}`));
+          (w) => progress?.(`${where}: ${w}`), meter);
       } catch (e) {
         if (!healer) throw e;
+        timed();
         delete brep.healMs;
         said[k] = [{ severity: 'warning', message: `healing failed (${(e as Error).message ?? e}): the model as `
           + 'imported', ...(source ? { source } : {}) }];
         onPart?.(++done, parts.length);
+        onReady?.(i);
         continue;
       }
       if (r.changed) {
@@ -897,11 +1053,14 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
       if (r.analysis) brep.analysis = r.analysis;
       brep.healMs = r.ms;
       said[k] = r.diagnostics;
+      timed();
       onPart?.(++done, parts.length);
+      onReady?.(i);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(concurrency ?? 1), parts.length)) }, run));
-  for (const d of said) scene.diagnostics.push(...d);
+  for (const d of said) if (d) scene.diagnostics.push(...d);
+  if (signal?.aborted) throw signal.reason;
 }
 
 /**

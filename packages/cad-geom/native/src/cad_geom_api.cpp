@@ -25,6 +25,7 @@
 #include "cad_geom/curve.h"
 #include "cad_geom/geom2d.h"
 #include "cad_geom/project.h"
+#include "cad_geom/sense.h"
 #include "cad_geom/surface.h"
 #include "cad_geom/tolerance.h"
 
@@ -1113,6 +1114,114 @@ int32_t cg_face_info(int32_t h, int32_t face, double tol3d, double* out) {
   out[5] = f.ownRanges;
   out[6] = f.projected;
   out[7] = f.offSurface, out[8] = f.unconverged, out[9] = f.placedError;
+  return 0;
+}
+
+/**
+ * The face's surface as it closes in fact (faceSurface), without its loops: its periods (u, v) into out[0..1], its
+ * pole lines and apexes as (isoU, at) pairs into the scratch (u lines, then v lines, as cg_face_info's); their count,
+ * or minus the status where the surface can't be made.
+ */
+int32_t cg_face_closure(int32_t h, int32_t face, double* out) {
+  Entry* e = entry(h);
+  if (!e || face < 0 || face >= e->model.faces()) return -static_cast<int32_t>(Status::invalidModel);
+  Status s;
+  const Surface* f = faceSurface(h, face, s);
+  if (!f) return -static_cast<int32_t>(s);
+  const SurfaceDomain d = f->domain();
+  out[0] = d.uPeriod, out[1] = d.vPeriod;
+  std::vector<Singularity> sing;
+  f->singularities(sing);
+  scratch.clear();
+  for (bool u : {true, false})
+    for (const Singularity& g : sing)
+      if (g.kind != Singularity::normalVanishes && g.isoU == u) scratch.insert(scratch.end(), {u ? 1.0 : 0.0, g.at});
+  return static_cast<int32_t>(scratch.size() / 2);
+}
+
+/**
+ * Whether each of the face's edge loops runs against the face's sense, by sense.h's faceLoopSense on the face API's
+ * own reading of its loops (faceLoops: pieces as given or projected, a projected seam use's copy by seamUseTakesTwin;
+ * one use per coedge, its pieces joined as loopSense joins uses, on a seam by seamOf; seams and poles by the part's
+ * tolerance in 3D, as the mesher's). Into out[1 + loop] per loop of the face: loopSense's verdict (kSenseUndecided, 0, or its against bits), vertex loops 0; out[0] 1 where the
+ * surface is periodic either way, else 0 (and every loop 0). Returns 0, or the face's status (cg_face_info's).
+ */
+int32_t cg_face_sense(int32_t h, int32_t face, int32_t* out) {
+  FaceLoops f = faceLoops(h, face, 0);
+  if (f.status) return f.status;
+  const Entry* e = entry(h);
+  const Model& m = e->model;
+  for (int i = 0; i <= m.faceLoopCount(face); i++) out[i] = 0;
+  if (!(f.periods.u > 0) && !(f.periods.v > 0)) return 0;
+  out[0] = 1;
+  const double tol = e->tols.part(), period[2] = {f.periods.u, f.periods.v};
+  const Surface& S = *f.surface;
+  const SurfaceDomain dom = S.domain();
+  std::vector<Singularity> sing;
+  S.singularities(sing);
+  std::vector<SensePole> poles;
+  for (const Singularity& g : sing)
+    poles.push_back({g.isoU, g.at, g.isoU ? dom.u.hi - dom.u.lo : dom.v.hi - dom.v.lo});
+  auto poleOf = [&](Vec2 q) {
+    SurfacePoint sp;
+    S.eval(q.x, q.y, 0, sp);
+    for (size_t i = 0; i < sing.size(); i++)
+      if (sing[i].kind != Singularity::normalVanishes && norm(sing[i].point - sp.p) <= tol) return static_cast<int>(i);
+    return -1;
+  };
+  auto onLine = [&](Vec2 q, int p) {
+    const SensePole& g = poles[static_cast<size_t>(p)];
+    return onPoleLine(g.isoU ? q.x : q.y, g.at, g.span);
+  };
+  constexpr int kSamples = 16;
+  size_t gi = 0;  // the next non-bridge piece's index into pieceCoedge
+  std::vector<SenseLoop> loops(f.loops.size());
+  for (size_t l = 0; l < f.loops.size(); l++) {
+    const Loop2& loop = f.loops[l];
+    std::vector<SenseUse> uses;
+    std::vector<int> useCo;
+    for (const LoopPiece& p : loop.pieces) {
+      bool bridge = false;
+      for (const auto& b : f.bridges) bridge = bridge || b.get() == p.curve;
+      if (bridge) continue;
+      const int c = f.pieceCoedge[gi];
+      gi++;
+      std::vector<Vec2> pts;
+      for (int k = 0; k <= kSamples; k++) {
+        const double t = static_cast<double>(k) / kSamples;
+        CurvePoint q;
+        const double w = p.range.hi - p.range.lo;
+        p.curve->eval(p.reversed ? p.range.hi - t * w : p.range.lo + t * w, 0, q);
+        pts.push_back({q.p.x, q.p.y});
+      }
+      if (useCo.empty() || useCo.back() != c) {
+        uses.push_back({std::move(pts), m.coedgeEdge(c), -1});
+        useCo.push_back(c);
+        continue;
+      }
+      // The use's next piece, moved by whole periods to follow it (as given along a pole line at a pole).
+      std::vector<Vec2>& u = uses.back().pts;
+      const int pole = poleOf(u.back());
+      Vec2 sh{0, 0};
+      for (int d = 0; d < 2; d++) {
+        if (!(period[d] > 0) || (pole >= 0 && (poles[static_cast<size_t>(pole)].isoU ? 1 : 0) == d)) continue;
+        const double gap = (d ? u.back().y : u.back().x) - (d ? pts[0].y : pts[0].x);
+        (d ? sh.y : sh.x) = period[d] * std::round(gap / period[d]);
+      }
+      for (size_t k = 1; k < pts.size(); k++) u.push_back(pts[k] + sh);
+    }
+    const size_t n = uses.size();
+    for (SenseUse& u : uses) u.seam = seamOf(S, dom, u.pts, poles, tol);
+    std::vector<SenseJoint> joints(n);
+    for (size_t k = 0; k < n; k++) {
+      const Vec2 a = uses[k].pts.back(), b = uses[(k + 1) % n].pts.front();
+      joints[k].pole = poleOf(a);
+      if (joints[k].pole >= 0) joints[k].exact = onLine(a, joints[k].pole) && onLine(b, joints[k].pole);
+    }
+    loops[l] = {std::move(uses), std::move(joints)};
+  }
+  const std::vector<int> v = faceLoopSense(loops, period, poles, true);
+  for (size_t l = 0; l < f.loops.size(); l++) out[1 + f.loopIndex[l]] = v[l];
   return 0;
 }
 

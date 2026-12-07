@@ -25,6 +25,7 @@ import type { Diagnostic } from '@ncotb/cad-scene';
 import { type Estimate, type FaceMeasure, Oracle, type OracleModule, shellVolumes, type ShellVolume
   } from '@ncotb/cad-oracle';
 import type { ShellSide } from '@ncotb/cad-oracle/shell-side';
+import { spaced } from '../measure.ts';
 
 /** One solid shell's verdict: turned or not, by what. */
 export interface ShellVerdict {
@@ -77,7 +78,16 @@ export function faceSenses(model: BrepData, against: (face: number) => boolean,
       if (seen.has(f) || !against(f)) continue;
       seen.add(f);
       let shared = 0, agree = true;
-      for (const u of uses.values()) {
+      // (The face's own edges, each once: not every edge of the shell per face flagged.)
+      const own = new Set<number>();
+      for (let l = model.face.firstLoop[f]!; l < model.face.firstLoop[f]! + model.face.loopCount[f]!; l++) {
+        if (model.loop.kind[l] !== LOOP_KIND.edge) continue;
+        for (let c = model.loop.first[l]!; c < model.loop.first[l]! + model.loop.count[l]!; c++) {
+          own.add(model.coedge.edge[c]!);
+        }
+      }
+      for (const e of own) {
+        const u = uses.get(e)!;
         const mine = u.filter((x) => x.face === f), others = u.filter((x) => x.face !== f);
         if (!mine.length || !others.length) continue;
         shared++;
@@ -122,9 +132,7 @@ export function loopWinding(g: Geometry, model: BrepData, f: number): 1 | -1 | u
   if (P2[0]! > 0 && P2[1]! > 0) return undefined;
   const sing = g.surfaceSingularities(model.face.surface[f]!);
   if (sing.status !== 'ok' || sing.singularities.length >= 2) return undefined;
-  // (The ends exactly: an end interpolated can round past its range, its value then not given.)
-  const samples = (t0: number, t1: number) => Array.from({ length: WINDING_SAMPLES + 1 },
-    (_, i) => i === WINDING_SAMPLES ? t1 : t0 + (t1 - t0) * i / WINDING_SAMPLES);
+  const samples = (t0: number, t1: number) => spaced(t0, t1, WINDING_SAMPLES + 1);
   const p = g.facePieces(f);
   if (p.status !== 'ok' || !p.coedge.length) return undefined;
   const uv: number[] = [], starts: number[] = [];

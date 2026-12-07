@@ -16,6 +16,7 @@ import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
+import { PoolTessellator } from '@ncotb/tess-workers';
 import { failingParts, listed } from '../src/stepconv.ts';
 import { assembly, kerneBuilt, cube, load, root, run, skip, smlibBuilt, tmp, triangles, wireframe }
   from './stepconv-helpers.ts';
@@ -39,8 +40,9 @@ test('stepconv: the same file as the library pipeline, in a worker pool and on t
     // (Healed by default: healing's time; on the five parts, their tolerances grown and p-curves kept off by at most
     // 1e-3 mm, notes, not warnings.)
     assert.match(r.stderr, new RegExp(String.raw`^5 parts \(5 of 5 brep parts tessellated\), 18 placed; `
-      + String.raw`8048 triangles; 0\.2 MB written\nimport [\d.]+ s, healing [\d.]+ s, tessellation [\d.]+ s `
+      + String.raw`8048 triangles; 0\.2 MB written\nimport [\d.]+ s, healing and tessellation [\d.]+ s `
       + String.raw`\(medium: 0\.1 mm, 15 deg, edges 7\.5 deg\), export [\d.]+ s\n`
+      + String.raw`by part: healing [\d.]+ s \(\d+%\), tessellation [\d.]+ s \(\d+%\)\n`
       + String.raw`0 errors, 0 warnings, 10 notes\n$`));
   }
   const loaded = load(expected);
@@ -176,6 +178,27 @@ test('stepconv: wireframe curves on request; --workers 0 starts no worker, -j 1 
   }
 });
 
+test('stepconv: each part tidied (joined, filled, oriented) in the pool, by tessellateScene too; with --workers 0, '
+  + 'here', { skip: !kerneBuilt && 'tess-kerne not built' }, async () => {
+  const out = path.join(tmp, 'tidied.json');
+  const run0 = PoolTessellator.prototype.run;
+  const jobs: string[] = [];
+  PoolTessellator.prototype.run = function <T>(this: PoolTessellator, job: { module: string; export: string },
+    input: unknown, opts?: object): Promise<T> {
+    jobs.push(job.export);
+    return run0.call(this, job, input, opts) as Promise<T>;
+  } as typeof run0;
+  try {
+    assert.equal((await run([cube, '-o', out, '-b', 'kerne', '--fallback', 'none', '-j', '1'])).code, 0);
+    assert.deepEqual(jobs.filter((x) => x === 'tidyJob'), ['tidyJob']);
+    jobs.length = 0;
+    assert.equal((await run([cube, '-o', out, '-b', 'kerne', '--fallback', 'none', '-j', '0'])).code, 0);
+    assert.deepEqual(jobs, []);
+  } finally {
+    PoolTessellator.prototype.run = run0;
+  }
+});
+
 test('stepconv: --timeout reaches the pool: at 1 ms every part times out, and the run still writes its output',
   { skip }, async () => {
   const out = path.join(tmp, 'timeout.json');
@@ -183,6 +206,23 @@ test('stepconv: --timeout reaches the pool: at 1 ms every part times out, and th
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stderr, /^5 parts \(0 of 5 brep parts tessellated\)/);
   assert.match(r.stderr, /timed out after 1 ms/);
+});
+
+test('stepconv -v says the pool\'s time per part: the analysis target\'s 900 s, else the pool\'s 120 s; --timeout '
+  + 'wins over the target\'s', { skip }, async () => {
+  const out = path.join(tmp, 'limit.json');
+  const said = async (args: string[]) => {
+    const r = await run([cube, '-o', out, '-j', '1', '-v', ...args]);
+    assert.equal(r.code, 0, r.stderr);
+    return /\ntime per part in a worker: ([^\n]*)\n/.exec(r.stderr)?.[1];
+  };
+  assert.equal(await said(['--target', 'analysis']), '900 s');
+  assert.equal(await said(['--target', 'rendering']), '120 s');
+  assert.equal(await said(['--target', 'none']), '120 s');
+  assert.equal(await said(['--target', 'analysis', '--timeout', '30']), '30 s');
+  assert.equal(await said(['--target', 'analysis', '--timeout', '0']), 'none');
+  const quiet = await run([cube, '-o', out, '-j', '1', '--target', 'analysis']);
+  assert.doesNotMatch(quiet.stderr, /time per part/);
 });
 
 test('stepconv: the cache answers a second run', { skip }, async () => {
@@ -390,7 +430,7 @@ test('stepconv: usage errors and failures', async () => {
   const help = await run(['-h']);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /^Usage: stepconv/);
-  assert.match(help.stdout, /--timeout <s> +per part, in a worker \(default 120\); 0: none/);
+  assert.match(help.stdout, /--timeout <s> +per part, in a worker \(default 120; under the analysis target\n +900\); 0: none/);
   assert.match(help.stdout, /threejs +\.json/);
   assert.match(help.stdout, /glb +\.glb/);
   assert.match(help.stdout, /gltf +\.gltf/);

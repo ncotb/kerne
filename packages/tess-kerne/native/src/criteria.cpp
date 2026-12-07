@@ -32,10 +32,14 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
 namespace tesskerne {
+
+// The steps along each path across a face its width along the surface (widthOf's `along`) sums the chords of.
+constexpr int kWidthSteps = 8;
 
 using namespace cadgeom;
 
@@ -250,7 +254,8 @@ public:
     // refuses the slivers along such a strip, but where its (u, v) is far from its 3D shape their points land across
     // its boundary (bug30014's #125217: a pole's ring) and they stay; the curvature's sizes don't help, the angle
     // bounding them already. At the width's size the strip is a unit or so across in the metric, its triangles across
-    // it, not along it.)
+    // it, not along it. Deflections::widthSize holds any face so, for the triangles' shape: a narrow plane's long
+    // boundary segments, within its size otherwise, are past it and split.)
     const double h = narrowSize_;
     return std::isfinite(h) ? intersect(r, scaled(I, 1 / (h * h))) : r;
   }
@@ -442,16 +447,53 @@ private:
     return it->second.st;
   }
   Status scaleNormal(Vec2 uv, Vec3& n, bool& folded) const override { return foldNormalAt(uv.x, uv.y, n, folded); }
+  void dropMemos() const override {
+    decltype(points_)().swap(points_);
+    decltype(normals_)().swap(normals_);
+    decltype(folded_)().swap(folded_);
+  }
 
-  /** The boundary's own points by (u, v)'s bits (setBoundaryPoints). */
-  std::unordered_map<std::pair<uint64_t, uint64_t>, Vec3, PairHash> boundary_;
+  /**
+   * The boundary's own points by (u, v)'s bits (setBoundaryPoints), sorted by them, each (u, v) once (its last point):
+   * flat, as a part holds every face's through its rounds (the passes after meshing ask them), a node each adding up.
+   */
+  struct OwnPoint {
+    uint64_t u, v;
+    Vec3 p;
+  };
+  std::vector<OwnPoint> boundary_;
   void setBoundaryPoints(const std::vector<std::pair<Vec2, Vec3>>& points) override {
-    boundary_.clear();
-    for (const auto& [uv, p] : points) boundary_[{bits(uv.x), bits(uv.y)}] = p;
+    // (By (u, v), then the order given: of a (u, v)'s points the last kept.)
+    std::vector<uint32_t> order(points.size());
+    for (uint32_t i = 0; i < order.size(); i++) order[i] = i;
+    auto key = [&](uint32_t i) { return std::tuple{bits(points[i].first.x), bits(points[i].first.y), i}; };
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return key(a) < key(b); });
+    auto sameUv = [&](uint32_t a, uint32_t b) {
+      return bits(points[a].first.x) == bits(points[b].first.x) && bits(points[a].first.y) == bits(points[b].first.y);
+    };
+    size_t n = 0;
+    for (size_t k = 0; k < order.size(); k++) n += k == 0 || !sameUv(order[k], order[k - 1]);
+    std::vector<OwnPoint>().swap(boundary_);
+    boundary_.reserve(n);
+    for (uint32_t i : order) {
+      const OwnPoint q{bits(points[i].first.x), bits(points[i].first.y), points[i].second};
+      if (!boundary_.empty() && boundary_.back().u == q.u && boundary_.back().v == q.v) boundary_.back() = q;
+      else boundary_.push_back(q);
+    }
+  }
+  /** The boundary's own point at (u, v) (setBoundaryPoints), else null. */
+  const Vec3* boundaryAt(Vec2 uv) const {
+    if (boundary_.empty()) return nullptr;
+    const uint64_t u = bits(uv.x), v = bits(uv.y);
+    auto it = std::lower_bound(boundary_.begin(), boundary_.end(), std::pair<uint64_t, uint64_t>{u, v},
+      [](const OwnPoint& a, const std::pair<uint64_t, uint64_t>& k) {
+        return a.u != k.first ? a.u < k.first : a.v < k.second;
+      });
+    return it != boundary_.end() && it->u == u && it->v == v ? &it->p : nullptr;
   }
   /**
-   * The face's width (setBoundaryLoops), and with Deflections::narrowSize on a narrow face the size it caps the metric
-   * at: INFINITY where it's not narrow, or not so held. Measured once, on the loops of the face's first meshing, so
+   * The face's width (setBoundaryLoops), and with Deflections::narrowSize on a narrow face or widthSize on any the size
+   * it caps the metric at: INFINITY where it's not narrow, or not so held. Measured once, on the loops of the face's first meshing, so
    * the metric is the same in every meshing (PartOptions::reuseVerdicts answers from the last ones').
    */
   double width_ = INFINITY, narrowSize_ = INFINITY;
@@ -462,9 +504,20 @@ private:
     width_ = widthOf(loops);
     // (Not below the refinement floor; not on a plane, whose triangles lie on it however shaped.)
     if (width_ < d_.linear && d_.narrowSize > 0 && !plane_) narrowSize_ = d_.narrowSize * std::fmax(width_, floor_);
+    // (Deflections::widthSize: any face, a plane's too, its width along the surface; the lesser of the two where both
+    // hold.)
+    if (d_.widthSize > 0) {
+      const double along = widthOf(loops, true);
+      if (std::isfinite(along)) narrowSize_ = std::fmin(narrowSize_, d_.widthSize * std::fmax(along, floor_));
+    }
   }
   double width() const override { return width_; }
-  double widthOf(const std::vector<std::vector<LoopPoint>>& loops) const {
+  /**
+   * The median over kWidthSamples points along the loops of the distance across the face from each, into it square
+   * to its segment, to the next segment. `along`: that distance along the surface, the path's chords at
+   * kWidthSteps points, not straight across (a seam's two uses are the same curve in 3D, the chord between them 0).
+   */
+  double widthOf(const std::vector<std::vector<LoopPoint>>& loops, bool along = false) const {
     // The model edges' segments, each with the 3D length along them before it.
     struct Segment {
       Vec2 a, b;
@@ -513,7 +566,18 @@ private:
         const double s = cross(w, f) / den, r = cross(w, n) / den;
         if (s > 0 && s < best && r >= 0 && r <= 1) best = s, H = h.A + r * (h.B - h.A);
       }
-      across.push_back(std::isfinite(best) ? norm(H - P) : INFINITY);
+      double w = std::isfinite(best) ? norm(H - P) : INFINITY;
+      if (along && std::isfinite(best)) {
+        w = 0;
+        Vec3 last = P;
+        for (int k = 1; k <= kWidthSteps; k++) {
+          SurfacePoint r;
+          const Vec2 x = o + (best * k / kWidthSteps) * n;
+          const Vec3 at = k == kWidthSteps ? H : s_.eval(x.x, x.y, 0, r) == Status::ok ? r.p : last;
+          w += norm(at - last), last = at;
+        }
+      }
+      across.push_back(w);
     }
     std::nth_element(across.begin(), across.begin() + kWidthSamples / 2, across.end());
     return across[kWidthSamples / 2];
@@ -552,8 +616,8 @@ private:
   bool output(const Vec2 t[3], const Vec3 p[3], Vec3 q[3]) const {
     bool any = false;
     for (int i = 0; i < 3; i++) {
-      auto it = boundary_.empty() ? boundary_.end() : boundary_.find({bits(t[i].x), bits(t[i].y)});
-      q[i] = it != boundary_.end() ? (any = true, it->second) : p[i];
+      const Vec3* b = boundaryAt(t[i]);
+      q[i] = b ? (any = true, *b) : p[i];
     }
     return any;
   }
@@ -602,8 +666,7 @@ private:
     if (boundary_.empty()) return d_.linear;
     double g = 0;
     for (int i = 0; i < 3; i++) {
-      auto it = boundary_.find({bits(t[i].x), bits(t[i].y)});
-      if (it != boundary_.end()) g = std::fmax(g, norm(it->second - p[i]));
+      if (const Vec3* b = boundaryAt(t[i])) g = std::fmax(g, norm(*b - p[i]));
     }
     return g < within_ ? std::fmin(d_.linear, within_ - g) : d_.linear;
   }
@@ -1160,7 +1223,7 @@ private:
       reach = std::max({reach, std::fabs(p[i].x - o[0]), std::fabs(p[i].y - o[1]), std::fabs(p[i].z - o[2])});
     if (norm(cross(p[1] - p[0], p[2] - p[0])) / longest > kUnresolvedSteps * reach * 0x1p-23) return false;
     for (int i = 0; i < 3; i++)
-      if (boundary_.find({bits(t[i].x), bits(t[i].y)}) == boundary_.end()) return true;
+      if (!boundaryAt(t[i])) return true;
     return false;
   }
   /** The output's origin (setOutputOrigin), and corners as shipped from it. */
@@ -1174,8 +1237,7 @@ private:
   bool shippedAt(Vec2 uv, float out[3]) const override {
     // (A boundary point ships as its own point, setBoundaryPoints.)
     Vec3 x;
-    auto it = boundary_.empty() ? boundary_.end() : boundary_.find({bits(uv.x), bits(uv.y)});
-    if (it != boundary_.end()) x = it->second;
+    if (const Vec3* b = boundaryAt(uv)) x = *b;
     else if (!corner(uv, x)) return false;
     const double o[3] = {shipped_ ? origin_[0] : 0, shipped_ ? origin_[1] : 0, shipped_ ? origin_[2] : 0};
     out[0] = static_cast<float>(x.x - o[0]), out[1] = static_cast<float>(x.y - o[1]);
