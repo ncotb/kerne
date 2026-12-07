@@ -187,7 +187,7 @@ test("a failed write leaves no temporary file and isn't counted", async (t) => {
   // A directory where the entry's file would go: the rename fails.
   fs.mkdirSync(path.join(dir, 'bb', 'bbb'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'bb', 'bbb', 'x'), '');
-  await assert.rejects(s.set('bbb', bytes(4)));
+  await assert.rejects(s.set('bbb', bytes(4)), (e) => (e as NodeJS.ErrnoException).code === 'EISDIR');
   assert.equal(await s.size(), 4);
   assert.deepEqual(files(dir), ['aa/aaa', 'bb/bbb/x']);
 });

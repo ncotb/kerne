@@ -119,10 +119,21 @@ export function fixesMask(fixes: Iterable<HealFix>): number {
   return m >>> 0;
 }
 
-/** The fixes the options turn on, in HEAL_FIXES's order; none where `heal` is false. Throws on an unknown name. */
+/** A fix named in HealOptions.fixes that isn't one of HEAL_FIXES (`fix` the name). Thrown: a bug of the caller. */
+export class UnknownFixError extends Error {
+  readonly fix: string;
+
+  constructor(fix: string) {
+    super(`cad-heal: no fix named ${fix}`);
+    this.name = 'UnknownFixError';
+    this.fix = fix;
+  }
+}
+
+/** The fixes the options turn on, in HEAL_FIXES's order; none where `heal` is false. Throws an UnknownFixError. */
 export function fixesOn(opts: HealOptions = {}): HealFix[] {
   for (const k of Object.keys(opts.fixes ?? {}))
-    if (!(HEAL_FIXES as readonly string[]).includes(k)) throw new Error(`cad-heal: no fix named ${k}`);
+    if (!(HEAL_FIXES as readonly string[]).includes(k)) throw new UnknownFixError(k);
   if (opts.heal === false) return [];
   return HEAL_FIXES.filter((f) => opts.fixes?.[f] ?? !FIXES_OFF_BY_DEFAULT.includes(f));
 }

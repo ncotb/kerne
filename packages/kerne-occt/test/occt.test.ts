@@ -444,9 +444,11 @@ test("a host's module: the glue and module given by URL, bytes, factory or compi
     delete m._occt_ids_u32;
     return m;
   }, wasm: bytes, version: 'x' }), /lacks _occt_ids_u32:/);
-  // The wrong glue for the module (SMLib's): instantiation fails, and init rejects.
+  // The wrong glue for the module (SMLib's): its exports aren't OCCT's, and init rejects.
   const other = path.join(root, 'packages/kerne-smlib/dist/kerne_smlib.wasm');
-  if (fs.existsSync(other)) await assert.rejects(new OcctTessellator().init({ glue, wasm: fs.readFileSync(other) }));
+  if (fs.existsSync(other)) {
+    await assert.rejects(new OcctTessellator().init({ glue, wasm: fs.readFileSync(other) }), /the module lacks _malloc/);
+  }
   // In a worker pool: the options are posted to each worker, a compiled module included.
   const { WorkerTessellator } = await import('@ncotb/tess-workers');
   const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),

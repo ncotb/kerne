@@ -21,8 +21,8 @@ import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
   shellBox, solidShells, STATUS } from '@ncotb/cad-oracle';
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
-import { type Brep, type Diagnostic, dispatchOrder, partMeter, type PartOrder, type Scene, type SourceId, spanOf,
-  type Vec3, type WorkMeter } from '@ncotb/cad-scene';
+import { type Brep, type Diagnostic, dispatchOrder, partMeter, type PartOrder, poolErrorIs, type Scene, type SourceId,
+  spanOf, type Vec3, type WorkMeter } from '@ncotb/cad-scene';
 import { type CurvesRecord, healCurves } from './curves.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
@@ -46,7 +46,7 @@ import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shel
 import { fixesMask, fixesOn, HEAL_VERSION, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
 
 export { FIX_ALIASES, FIXES_OFF_BY_DEFAULT, fixesMask, fixesNamed, fixesOn, HEAL_BY_DEFAULT, HEAL_FIXES, HEAL_VERSION,
-  type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
+  type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE, UnknownFixError } from './options.ts';
 export { compactCurves } from './compact.ts';
 
 export interface HealedPart {
@@ -1006,8 +1006,9 @@ export interface HealSceneOptions extends HealOptions {
  * from the healed model (a moved pole moves it), and its diagnostics added to the scene's in the parts' order however
  * many heal at once. A part healed before (its analysis says so) heals again from its source's values, and with
  * healing off is put back as its source (healPart's rules). `progress` is told each part as it starts, and where
- * healing is in it after the part's name. A part a healer elsewhere fails on (its worker crashed, say) keeps its
- * model as it was, with a warning; healing here throws.
+ * healing is in it after the part's name. A part a healer elsewhere fails on (its worker crashed, a time limit)
+ * keeps its model as it was, with a warning; healing here throws, as does a pool disposed (tess-workers' PoolError
+ * 'disposed') unless the signal stopped healing.
  */
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
   // Healing off: only the parts healed before, put back as their sources.
@@ -1038,10 +1039,19 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
           (w) => progress?.(`${where}: ${w}`), meter);
       } catch (e) {
         if (!healer) throw e;
+        // (The pool disposed: healing stopped, not this part's failure. With the signal aborted, healScene throws its
+        // reason below; else the pool's error.)
+        if (poolErrorIs(e, 'disposed')) {
+          if (signal?.aborted) return;
+          throw e;
+        }
         timed();
         delete brep.healMs;
-        said[k] = [{ severity: 'warning', message: `healing failed (${(e as Error).message ?? e}): the model as `
-          + 'imported', ...(source ? { source } : {}) }];
+        // (A timeout says its limit and where healing was; a lost worker or a job's own error, its message.)
+        const why = poolErrorIs(e, 'timeout', 'cpuTimeout') ? `healing timed out after ${e.timeoutMs} ms`
+          + `${e.code === 'cpuTimeout' ? ' of CPU time' : ''}${e.lastProgress ? ` (last: ${e.lastProgress.message})`
+          : ''}` : `healing failed (${(e as Error).message ?? e})`;
+        said[k] = [{ severity: 'warning', message: `${why}: the model as imported`, ...(source ? { source } : {}) }];
         onPart?.(++done, parts.length);
         onReady?.(i);
         continue;

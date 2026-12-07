@@ -114,7 +114,8 @@ test('a run that fails keeps what it computed before', async () => {
     const line = (n: string) => [n, `x/${n}.step`, 'T', 'A', 'https://s', 'L', 'L.txt', '2026-12-05T00:00Z', 'yes'];
     const table = path.join(dir, 't.tsv');
     fs.writeFileSync(table, [cols, line('a'), line('b')].map((l) => l.join('\t')).join('\n') + '\n');
-    await assert.rejects(updateCatalog(table, dir, { previews: false }));
+    await assert.rejects(updateCatalog(table, dir, { previews: false }),
+      (e) => (e as NodeJS.ErrnoException).code === 'Z_DATA_ERROR');
     const c = JSON.parse(fs.readFileSync(path.join(dir, 'catalog.json'), 'utf8'));
     assert.deepEqual(c.models.map((m: { name: string }) => m.name), ['a']);
     assert.equal(c.models[0].files[0].parts, 4);

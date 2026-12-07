@@ -254,7 +254,7 @@ export interface CacheStats {
 
 /**
  * A Tessellator that caches `inner`'s results in `store`, failures included: failed parts' results (isFailure), and
- * requests that throw a TessellationError (`cad-scene`; backend traps) or a WebAssembly trap. Timeouts aren't cached:
+ * requests that throw a TessellationError 'trap' (`cad-scene`) or a WebAssembly trap. Timeouts aren't cached:
  * how long a part takes depends on the machine and its load as much as on the part, so the next request tries again
  * (an entry of one stored before is ignored). Other errors (a worker that died, a pool disposed) aren't the part's,
  * and aren't cached. A cached failure says so in a diagnostic (a result) or its message (a throw). A store holding
@@ -323,7 +323,7 @@ export class CachedTessellator implements Tessellator {
     try {
       r = await this.inner.tessellate(req, onProgress);
     } catch (e) {
-      if (e instanceof TessellationError && e.timeoutMs === undefined) await this.put(key,
+      if (e instanceof TessellationError && e.code === 'trap') await this.put(key,
         { at: Date.now(), thrown: { message: e.message } }, took());
       else if (e instanceof WebAssembly.RuntimeError) await this.put(key,
         { at: Date.now(), thrown: { message: `${e.name}: ${e.message}` } }, took());
@@ -412,7 +412,9 @@ export class CachedTessellator implements Tessellator {
 function answer(e: CacheEntry, req: TessellationRequest): TessellationResult {
   const when = new Date(e.at).toISOString();
   if ('thrown' in e) throw new TessellationError(
-    `${e.thrown.message} (a cached failure from ${when}; retryFailures retries it)`, e.thrown.timeoutMs);
+    `${e.thrown.message} (a cached failure from ${when}; retryFailures retries it)`,
+    e.thrown.timeoutMs === undefined ? 'trap' : 'timeout', e.thrown.timeoutMs === undefined ? {} : {
+      timeoutMs: e.thrown.timeoutMs });
   let r = e.result;
   if (!req.edges && (r.edges || r.edgePositions)) {
     const { edges: _e, edgePositions: _p, ...rest } = r;

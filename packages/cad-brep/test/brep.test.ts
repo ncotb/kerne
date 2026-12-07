@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  BrepBuilder, type BrepData, BrepFormatError, brepFromJson, brepToJson, COLUMNS, decode, MAX_DIAGNOSTICS, openBrep,
-  rowCount, SHELL_KIND, validateBrep,
+  BrepBuilder, type BrepData, BrepFormatError, brepFromJson, brepToJson, COLUMNS, decode, MAX_DIAGNOSTICS,
+  NotAddedError, openBrep, rowCount, SHELL_KIND, validateBrep,
 } from '../src/index.ts';
 import { box, cone, cube, everyKind, MODELS, seamCylinder } from './models.ts';
 
@@ -105,7 +105,8 @@ test('openBrep: header checks, and a Uint8Array view copied or used', () => {
   const bad = d.buffer.slice(0);
   // (The previous format's buffers among them.)
   new Uint8Array(bad)[3] = 0x32;
-  assert.throws(() => openBrep(bad), /magic "CBR2"/);
+  assert.throws(() => openBrep(bad), (e) => e instanceof BrepFormatError && e.code === 'magic'
+    && /magic "CBR2"/.test(e.message));
   const fewer = d.buffer.slice(0);
   new DataView(fewer).setUint32(4, COLUMNS.length - 1, true);
   assert.throws(() => openBrep(fewer), /columns/);
@@ -143,11 +144,14 @@ test('the builder refuses what would make the buffer unreadable', () => {
   const P = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
   const line2 = b.addCurve({ kind: 'line', point: [0, 0], direction: [1, 0], magnitude: 1 });
   const line3 = b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1 });
-  const cases: [string, () => unknown, RegExp][] = [
+  /** A NotAddedError for `index` of `table`, `count` rows added. */
+  const added = (table: string, index: number, count = 0) => (e: unknown) => e instanceof NotAddedError
+    && e.table === table && e.index === index && e.count === count;
+  const cases: [string, () => unknown, RegExp | ((e: unknown) => boolean)][] = [
     ['a forward curve', () => b.addCurve({ kind: 'trimmed', basis: 5, trim1: {}, trim2: {}, sense: true,
-      preference: 'unspecified' }), /curve 5 not added yet/],
+      preference: 'unspecified' }), added('curve', 5, 2)],
     ['a 2D edge curve', () => b.addEdge({ curve: line2, sameSense: true }), /2D, not 3D/],
-    ['a 3D p-curve', () => b.addFace({ surface: 0, sameSense: true, loops: [] }), /surface 0 not added yet/],
+    ['a 3D p-curve', () => b.addFace({ surface: 0, sameSense: true, loops: [] }), added('surface', 0)],
     ['a 3D placement without an axis', () => b.addCurve({ kind: 'circle', position: { origin: [0, 0, 0],
       xDir: [1, 0, 0] }, radius: 1 }), /without an axis/],
     ['a 2D placement with one', () => b.addCurve({ kind: 'circle', position: { origin: [0, 0], axis: [0, 1],
@@ -177,19 +181,19 @@ test('the builder refuses what would make the buffer unreadable', () => {
       /2D placement/],
     ['a vertex in 2D', () => b.addVertex({ point: [0, 0] }), /a point of 2/],
     ['an edge to a missing vertex', () => b.addEdge({ curve: line3, start: 0, end: 0, sameSense: true }),
-      /vertex 0 not added yet/],
+      added('vertex', 0)],
     ['a shell of a missing face', () => b.addShell({ kind: 'open', faces: [{ face: 0, sense: true }] }),
-      /face 0 not added yet/],
+      added('face', 0)],
     ['a wire of a missing edge', () => b.addBody({ kind: 'wire', members: [{ ref: 3, sense: true }] }),
-      /edge 3 not added yet/],
+      added('edge', 3)],
     ['an instance of a later item', () => b.addItem({ kind: 'instance', ref: 0, transform: [] }),
-      /item 0 not added yet/],
+      added('item', 0)],
     ['a copy without its source', () => b.addCopy({ id: 5, source: 0, path: [] }), /source id 0/],
     ['a short transform', () => b.addItem({ kind: 'point', point: [0, 0, 0], transform: [1, 0, 0] }),
       /transform of 3/],
     ['a 2D curve item', () => b.addItem({ kind: 'curve', ref: line2 }), /2D, not 3D/],
     ['a fractional reference', () => b.addCurve({ kind: 'trimmed', basis: 0.5, trim1: {}, trim2: {}, sense: true,
-      preference: 'unspecified' }), /not added yet/],
+      preference: 'unspecified' }), added('curve', 0.5, 2)],
     ['a surface placement made of a curve', () => b.addSurface({ kind: 'extrusion', curve: line2,
       direction: [0, 0, 1], magnitude: 1 }), /2D, not 3D/],
     // Ids a u32 can't hold, and 0 (none): the caller's to leave out.
