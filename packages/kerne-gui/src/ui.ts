@@ -262,17 +262,6 @@ function layOut(folder: GUI, order: readonly (Control | GUI)[]): void {
   all.splice(0, all.length, ...order);
 }
 
-/** Lays out a GUI's children: `controls`, then `folders`, then `last`, every one of them (else a caller's bug). */
-function arrange(gui: GUI, controls: readonly Control[], folders: readonly GUI[], last: Control): void {
-  if (controls.length + 1 !== gui.controllers.length || folders.length !== gui.folders.length) {
-    throw new Error('arrange: not every child given');
-  }
-  const box = (gui as Ordered).$children;
-  for (const c of [...controls, ...folders, last]) box.append(c.domElement);
-  (gui.controllers as unknown[]).splice(0, gui.controllers.length, ...controls, last);
-  gui.folders.splice(0, gui.folders.length, ...folders);
-  (gui.children as unknown[]).splice(0, gui.children.length, ...controls, ...folders, last);
-}
 
 export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLElement, detailsElement: HTMLElement):
   Ui {
@@ -1760,10 +1749,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     sgui.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
     sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onChange(applyTaps)];
   const detailsControl = sgui.add(selection, 'details').name('Selected details').onChange(describe);
-  const resetControl = sgui.add({ reset: () => resetSettings() }, 'reset').name('Reset to defaults');
-  arrange(sgui, [themeControl, deviceControl, layoutControl, touchControl,
-    hintsControl, axesControl, cubeControl, motionControl, ...tapControls, detailsControl, smaaControl],
-  [sectionLook, appearances, lighting, occlusion, step], resetControl);
+  layOut(sgui, [themeControl, deviceControl, layoutControl, touchControl, hintsControl, axesControl, cubeControl,
+    motionControl, ...tapControls, detailsControl, smaaControl, sectionLook, appearances, lighting, occlusion,
+    step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.
@@ -1799,7 +1787,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       quiet = false;
     }
   };
-  // Reset to defaults: every setting as it was built, nothing remembered.
+  // Defaults: every setting as it was built, nothing remembered.
   const resetSettings = () => {
     setAll((path) => defaults.get(path));
     writeSettings({});
@@ -1823,13 +1811,22 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (e.isTrusted && gui.controllersRecursive().some((c) => (c as { $button?: HTMLElement }).$button?.contains(
       e.target as Node))) gui.close();
   });
-  // The Settings dialog: the settings' lil-gui in a box that scrolls.
+  // The Settings dialog: the settings' lil-gui in a box that scrolls; Defaults beside Close, asking first (a modal over
+  // it), the dialog left open.
   const showSettings = async () => {
     const box = document.createElement('div');
     box.className = 'cv-settings-box';
     box.append(sgui.domElement);
+    const askDefaults = async () => {
+      const { button } = await showDialog({ title: 'Defaults',
+        body: ['Set every setting back to its default and forget the ones you changed?'],
+        // (Cancel the default, Enter's: what it does can't be undone.)
+        buttons: [{ label: 'Set defaults', value: 'defaults' }, { label: 'Cancel', value: 'cancel', primary: true }] });
+      if (button === 'defaults') resetSettings();
+    };
     await showDialog({ title: 'Settings', body: [], content: box,
-      buttons: [{ label: 'Close', value: 'close', primary: true }] });
+      buttons: [{ label: 'Defaults', value: 'defaults', action: () => void askDefaults() },
+        { label: 'Close', value: 'close', primary: true }] });
   };
 
   // The keyboard shortcuts (shortcuts.ts): each presses its control, or sets it and finishes the change, as a click

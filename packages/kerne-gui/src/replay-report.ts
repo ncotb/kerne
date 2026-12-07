@@ -7,9 +7,10 @@ import type { RecordedEvent } from './recorder.ts';
 /**
  * Controls replay leaves alone: File's (but Device in older recordings, which sets the meshing profile), View's
  * Screenshot..., Link to this view... and fullscreen button (File's in older recordings), and the settings of the page
- * rather than the view: Theme, Layout, Touch behaviours, Shortcut hints, Reset to defaults. (Select by ID's dialog:
- * the selection it made is replayed, as a select event. View's Copy link and Include device defaults: older
- * recordings', of what's now Link to this view..., which changes nothing shown.)
+ * rather than the view: Theme, Layout, Touch behaviours, Shortcut hints, older recordings' Reset to defaults (now the
+ * dialog's Defaults, not recorded). (Select by ID's dialog: the selection it made is replayed, as a select event.
+ * View's Copy link and Include device defaults: older recordings', of what's now Link to this view..., which changes
+ * nothing shown.)
  */
 export const NOT_REPLAYED = new RegExp('^(File/(?!Device$)|View/Copy link|View/Include device defaults|' +
   'View/(Enter|Exit) full ?screen$|View/Screenshot\\.\\.\\.$|View/Link to this view\\.\\.\\.$|' +

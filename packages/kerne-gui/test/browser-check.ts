@@ -1816,8 +1816,8 @@ await check('menu transparency', async () => {
     JSON.stringify(a.restored), `replayed: ${j}`);
   return undefined;
 });
-// A context menu taller than the window: within it, scrolling to its last item, its header kept at the top; a wheel over
-// it doesn't close it, one elsewhere does. In a window it fits, no scrolling.
+// A context menu taller than the window: within it, scrolling to its last item, its header kept at the top; a wheel
+// over it doesn't close it, one elsewhere does. In a window it fits, no scrolling.
 await check('menu scrolls', async () => {
   const see = async (size?: { width: number; height: number }) => (await page(
     `?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
@@ -5166,7 +5166,8 @@ await check('phone', async () => {
 // the Custom profile. What the user sets there is remembered (only what's away from its default) and set again in a
 // new page (a reload), the address's settings and a replay's not; a profile other than Custom over remembered
 // deflections; a value that doesn't fit its control (an unknown choice, out of range) left at its default. Layout,
-// Touch behaviours and Shortcut hints set the page's classes. Reset to defaults sets every one back and forgets them.
+// Touch behaviours and Shortcut hints set the page's classes. Defaults, beside Close, asks first, Cancel the default:
+// Cancel changes nothing; Set defaults sets every one back and forgets them, the Settings dialog left open.
 await check('settings', async () => {
   const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
@@ -5219,11 +5220,29 @@ await check('settings', async () => {
     await send('Page.reload', {}, sid);
     await new Promise((res) => setTimeout(res, 1500));
     out.odd = await evaluate(sid, `cadViewer.ready.then(() => ${look})`);
-    // Reset to defaults.
-    out.reset = await evaluate(sid, `cadViewer.ready.then(() => {
+    // Defaults, cancelled, then confirmed.
+    out.reset = await evaluate(sid, `cadViewer.ready.then(async () => {
+      const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
       ui.controls().find((x) => x._name === 'Theme').setValue('light');
-      ui.controls().find((x) => x._name === 'Reset to defaults').$button.click();
-      return ${look}; })`);
+      void ui.showSettings();
+      await frame();
+      const settings = document.querySelector('dialog.cv-dialog');
+      const row = [...settings.querySelectorAll(':scope > form > .buttons button')].map((b) => b.textContent);
+      const ask = async (choice) => {
+        settings.querySelector('button[value=defaults]').click();
+        await frame();
+        const d = [...document.querySelectorAll('dialog.cv-dialog[open]')].at(-1);
+        const seen = { title: d.querySelector('h2').textContent, buttons: [...d.querySelectorAll('.buttons button')]
+          .map((b) => b.textContent), over: d !== settings,
+          focused: document.activeElement?.value ?? null };
+        d.querySelector('button[value=' + choice + ']').click();
+        await frame();
+        return { ...seen, gone: !d.isConnected, settingsOpen: settings.open, after: ${look} };
+      };
+      const cancelled = await ask('cancel'), confirmed = await ask('defaults');
+      settings.querySelector('button[value=close]').click();
+      await frame();
+      return { row, cancelled, confirmed, ...confirmed.after }; })`);
     return out;
   } }) as { after: Record<string, any>; then: Record<string, any> };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
@@ -5244,8 +5263,15 @@ await check('settings', async () => {
     re.classes.join() === 'cv-narrow,cv-coarse' && !re.heal, `set again in a new page: ${j}`);
   expect(t.odd.profile === 'fine' && t.odd.mm === 0.05 && t.odd.deflectionOff && t.odd.theme === 'auto' &&
     t.odd.markMs === 500 && t.odd.smaa, `the profile over its deflections; values that don't fit left out: ${j}`);
-  expect(t.reset.theme === 'auto' && t.reset.profile === 'medium' && t.reset.mm === 0.1 && t.reset.smaa &&
-    t.reset.classes.join() === 'cv-hints' && Object.keys(t.reset.stored).length === 0, `reset: ${j}`);
+  const c = t.reset.cancelled, d = t.reset.confirmed;
+  expect(t.reset.row.join() === 'Close,Defaults' && c.title === 'Defaults' && c.over && c.gone && c.settingsOpen &&
+    c.buttons.join() === 'Cancel,Set defaults' &&
+    c.focused === 'cancel' && c.after.theme === 'light' && c.after.profile === 'fine',
+    `Defaults beside Close (drawn after it: row-reverse), asking first, Cancel the default; cancelled, nothing ` +
+    `changed: ${j}`);
+  expect(d.gone && d.settingsOpen && t.reset.theme === 'auto' && t.reset.profile === 'medium' && t.reset.mm === 0.1 &&
+    t.reset.smaa && t.reset.classes.join() === 'cv-hints' && Object.keys(t.reset.stored).length === 0,
+    `confirmed: every setting back, nothing remembered, Settings still open: ${j}`);
   return undefined;
 });
 // About's Mesh again (with a model open: it closes About and meshes again, recorded as About/Mesh again, which replays,
@@ -7282,7 +7308,7 @@ await check('key hints on touch screens', async () => {
 // The controls' folders: File opening, saving and exporting, About... and Settings...; View the tree's checkboxes,
 // what's drawn, Screenshot..., Link to this view... and one fullscreen button, the zooms, the tree's buttons, Section
 // and the views; Selection, picking and selecting, hiding and showing, transparency; no Rendering; Settings its
-// controls, then its folders, then Reset to defaults. The fullscreen button says
+// controls, then its folders. The fullscreen button says
 // which way it goes: pressed (as a user's gesture), the page full screen and the button Exit fullscreen; pressed again,
 // back, Enter fullscreen. Every pulldown's every choice shown whole in it (lil-gui's display wraps a choice too wide
 // out of sight: Pick's "Face, edge, curve, vertex" lost "vertex"), each control's name whole too, on a desktop and on a
@@ -7397,7 +7423,7 @@ await check('control folders', async () => {
     a.old.divergences.length === 0 && a.old.applied === a.old.steps && a.replayed.join() === 'false,0.3',
   `older recordings' Details and opacity controls replayed: ${j}`);
   expect(!a.rendering, `no Rendering: ${j}`);
-  // (Laid out on the page: its controls, its folders, then Reset to defaults; the deflections greyed but with
+  // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
   expect(JSON.stringify(a.settings) === JSON.stringify(['Theme', 'Device', 'Layout', 'Touch behaviours',
     'Shortcut hints', 'Axes', 'Cube', 'Look and fit', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms',
@@ -7409,9 +7435,8 @@ await check('control folders', async () => {
     ['Ambient Occlusion', true, ['Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
       'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Timeout (s, 0: none)', 'Cache (IndexedDB)',
-      'Heal B-reps', 'Defaults']],
-    'Reset to defaults']), `Settings: its controls, then Section, Appearances, Lighting, Ambient Occlusion and ` +
-    `B-Rep Meshing, folded, then Reset to defaults: ${j}`);
+      'Heal B-reps', 'Defaults']]]),
+    `Settings: its controls, then Section, Appearances, Lighting, Ambient Occlusion and B-Rep Meshing, folded: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
     && !t.off.full && t.off.label === 'Enter fullscreen' && t.off.shown === 'Enter fullscreen',
     `one fullscreen button, saying which way it goes: ${j}`);
