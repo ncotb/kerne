@@ -35,6 +35,7 @@ import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type Ta
   tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef,
   type Scene } from '../packages/cad-scene/src/index.ts';
 import { stepconv } from '../packages/kerne-cli/src/stepconv.ts';
+import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
 import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
@@ -46,7 +47,8 @@ import { hostLine } from '../scripts/host.ts';
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/stepconv.ts');
 const FORMATS = ['json', 'glb', 'gltf', '3mf'] as const;
 type Format = typeof FORMATS[number];
-const zero = () => ({ bytes: 0, import: 0, tessellate: 0, export: 0, wall: 0, parts: 0, triangles: 0 });
+// (healed: the runs that healed, whose tessellate is healing's and tessellation's time together.)
+const zero = () => ({ bytes: 0, import: 0, tessellate: 0, export: 0, wall: 0, parts: 0, triangles: 0, healed: 0 });
 
 /** One file's results. */
 interface Result {
@@ -65,17 +67,22 @@ let tess: FallbackTessellator, workers = 1, gltfIo: NodeIO, dir = '', binDir = '
 
 /** A stepconv summary's numbers. */
 interface Summary { parts: number; meshed: number; brep: number; placed: number; triangles: number; import: number;
-  tessellate: number; export: number }
+  tessellate: number; export: number; healed: boolean }
+/**
+ * `tessellate` is healing's time and tessellation's together where it healed: stepconv says them as one
+ * ("healing and tessellation"), as the two overlap (a part meshed once it's healed); its "by part:" line, worker time
+ * per part, isn't read. Read from the summary's text until stepconv gives it as data.
+ */
 function parseSummary(text: string): Summary | undefined {
   const a = new RegExp(String.raw`^(\d+) parts \((\d+) of (\d+) brep parts tessellated\), (\d+) placed; `
     + String.raw`(\d+) triangles; [\d.]+ MB written$`, 'm').exec(text);
-  // (Healing's time where it healed; the meshing profile or settings in parentheses after the tessellation's time.)
-  const b = /^import ([\d.]+) s, (?:healing [\d.]+ s, )?tessellation ([\d.]+) s(?: \([^)]*\))?, export ([\d.]+) s$/m
+  // (The meshing profile or settings in parentheses after the tessellation's time.)
+  const b = /^import ([\d.]+) s, (healing and )?tessellation ([\d.]+) s(?: \([^)]*\))?, export ([\d.]+) s$/m
     .exec(text);
   if (!a || !b) return undefined;
   const [parts, meshed, brep, placed, triangles] = a.slice(1).map(Number) as [number, number, number, number, number];
-  return { parts, meshed, brep, placed, triangles, import: Number(b[1]), tessellate: Number(b[2]),
-    export: Number(b[3]) };
+  return { parts, meshed, brep, placed, triangles, import: Number(b[1]), tessellate: Number(b[3]),
+    export: Number(b[4]), healed: !!b[2] };
 }
 
 /** Text collected from a stream. */
@@ -257,8 +264,10 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         if (stdout.text()) fp('standard output not empty');
         const s = parseSummary(stderr.text());
         if (!s) { fp(`no summary: ${stderr.text().slice(0, 200)}`); continue; }
+        // (Healed as stepconv's default heals; its times numbers.)
         const want = { parts: scene.parts.length, meshed: tv.meshed, brep, placed: tv.viewPlaced,
-          triangles: tv.viewTriangles };
+          triangles: tv.viewTriangles, healed: HEAL_BY_DEFAULT };
+        if (![s.import, s.tessellate, s.export].every(Number.isFinite)) fp('summary times not numbers');
         for (const [k, v] of Object.entries(want)) if (s[k as keyof Summary] !== v) fp(
           `summary ${k} ${s[k as keyof Summary]}, expected ${v}`);
         if (code === 4) {
@@ -278,6 +287,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         }
         const tt = r.totals[format];
         tt.import += s.import; tt.tessellate += s.tessellate; tt.export += s.export; tt.wall += wall / 1000;
+        if (s.healed) tt.healed++;
         const sidecar = path.join(dir, 'model.bin');
         tt.bytes += fs.statSync(out).size
           + (format === 'gltf' && fs.existsSync(sidecar) ? fs.statSync(sidecar).size : 0);
@@ -298,7 +308,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         if (job.sample) {
           const binOut = path.join(binDir, `model.${format}`);
           const b = await spawn([f, '-o', binOut, '--workers', String(workers), ...stepconvCacheArgs()]);
-          const times = (x: string) => x.replace(/^import .*$/m, '');
+          // (The times: the summary's line of them, and where it healed, the line of the parts' times in workers.)
+          const times = (x: string) => x.replace(/^import .*$/m, '').replace(/^by part: .*$/m, '');
           if (b.code !== code) fp(`bin exit ${b.code}, main ${code}`);
           if (b.stdout) fp('bin wrote standard output');
           if (times(b.stderr) !== times(stderr.text())) fp('bin summary differs from main');
@@ -375,7 +386,8 @@ if (import.meta.main) {
   for (const format of FORMATS) {
     const t = totals[format];
     console.log(`${format}: ${(t.bytes / 1e6).toFixed(1)} MB, ${t.parts} placed parts, ${t.triangles} triangles; `
-      + `import ${s1(t.import)}, tessellation ${s1(t.tessellate)}, export ${s1(t.export)}, main ${s1(t.wall)}`);
+      + `import ${s1(t.import)}, ${t.healed ? 'healing and ' : ''}tessellation ${s1(t.tessellate)}, `
+      + `export ${s1(t.export)}, main ${s1(t.wall)}`);
   }
   const st = counts.startup.sort((a, b) => a - b);
   if (st.length) console.log(`bin sample: ${counts.sampled} files x ${FORMATS.length} formats; startup (wall time less `
