@@ -328,6 +328,12 @@ export class SceneGraph implements Looks {
    * placement of its mesh as a line object of their own (DETECTED_EDGES, beside any B-rep edges), in place of any
    * detected before. Nothing if the part has no mesh with triangles now. Returns the objects they were added to.
    */
+  /** Whether a part has edges detected from its triangles (setFoundEdges). */
+  hasFoundEdges(part: number): boolean {
+    return this.meshed.get(part)?.objects.some(({ obj }) => obj.children.some((c) => c.name === DETECTED_EDGES))
+      ?? false;
+  }
+
   setFoundEdges(part: number, positions: Float32Array): THREE.Object3D[] {
     const meshed = this.meshed.get(part);
     if (!meshed) return [];

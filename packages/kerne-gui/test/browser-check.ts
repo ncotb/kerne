@@ -6561,8 +6561,12 @@ await check('mesh edge detection', async () => {
     const detectedObjects = () => { let n = 0, segs = 0; viewer.display.traverse((o) => {
       if (o.name === 'detectedEdges') { n++; segs += o.geometry.index.count / 2; } }); return { n, segs }; };
     const brepEdges = () => { let n = 0; viewer.display.traverse((o) => { if (o.name === 'edges') n++; }); return n; };
+    const on = d.querySelector('select[name=on]');
     const out = { folder, open: d.open, modal: d.matches(':modal'), angle: input('angle').value,
-      grid: input('grid').value, brep: brepEdges() };
+      grid: input('grid').value, brep: brepEdges(), on: on.value, choices: [...on.options].map((o) => o.text) };
+    // Only the parts with no edges from the file (the default): none here, every part with B-rep edges; then all.
+    out.bare = await run();
+    on.value = 'all';
     // (The tree's detail made before any run: a run makes it again.)
     ui.panel().model.setDetail(true);
     ui.panel().model.children(ui.panel().model.nodes.find((n) => n.kind === 'part').id);
@@ -6587,6 +6591,10 @@ await check('mesh edge detection', async () => {
     const second = viewer.detectEdges([part.object.userData.part], { angle: 10, grid: 0.001 });
     out.superseded = [await first, await second];
     out.all = { text: await run(), ...detectedObjects(), brep: brepEdges() };
+    // Only those with detected edges: every part now.
+    on.value = 'detected';
+    out.detected = await run();
+    on.value = 'all';
     input('angle').value = '5';
     input('angle').dispatchEvent(new Event('change'));
     out.stored = JSON.stringify(viewer.edgeDetection);
@@ -6628,8 +6636,13 @@ await check('mesh edge detection', async () => {
     stored: string | null }; reset: { segments: number; stored: string | null }; closed: { values: string[];
     kept: boolean; gone: boolean } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
-  expect(a.folder === 'Rendering' && a.open === true && a.modal === false && a.angle === '10' && a.grid === '0.001',
+  expect(a.folder === 'Rendering' && a.open === true && a.modal === false && a.angle === '30' && a.grid === '0.001',
     `the panel, not modal, from the defaults: ${j}`);
+  expect(a.on === 'bare' && JSON.stringify(a.choices) === JSON.stringify(['Only on parts with detected mesh edges',
+    'Only on parts with no edges from file', 'All parts']), `its parts, those with no edges from file at first: ${j}`);
+  expect(a.bare === 'Detected 0 edge segments on 0 parts.', `none with no edges from the file: ${j}`);
+  expect(String(a.detected).endsWith(a.all.text.slice(a.all.text.indexOf(' on '))),
+    `those with detected edges: every part, after a run on all: ${j}`);
   expect(a.none === 'Nothing selected.', `selection only, nothing selected: ${j}`);
   expect(/^Detected [\d,]+ edge segments on 1 part\.$/.test(a.one.text) && a.one.objects === a.one.placements
     && a.one.brep === a.brep, `selection only: that part's placements, B-rep edges kept: ${j}`);
@@ -6646,14 +6659,14 @@ await check('mesh edge detection', async () => {
   expect(/^Not remembered: the weld tolerance/.test(a.bad.said) && JSON.parse(String(a.bad.stored)).grid === 0.001,
     `a bad value said, not kept: ${j}`);
   expect(t.reset.segments > 0 && t.remembered.segments > t.reset.segments
-    && JSON.parse(String(t.reset.stored)).angle === 10, `a later load detects with the kept values: ${j}`);
-  expect(t.closed.values.join() === '10,0.001' && t.closed.kept && t.closed.gone,
+    && JSON.parse(String(t.reset.stored)).angle === 30, `a later load detects with the kept values: ${j}`);
+  expect(t.closed.values.join() === '30,0.001' && t.closed.kept && t.closed.gone,
     `Defaults; Escape leaving it open, its x closing it: ${j}`);
   // A new page: the defaults (nothing remembered), its load detecting with them.
   const fresh = (await page(`?url=${encodeURIComponent('/content/as1-noedges.glb')}&check`,
     `cadViewer.idle().then(() => ({ s: viewer.stats().segments, d: viewer.edgeDetection }))`, { asIs: true }) as
     { after: { s: number; d: unknown } }).after;
-  expect(JSON.stringify(fresh.d) === '{"angle":10,"grid":0.001}' && fresh.s > 0 && fresh.s === t.reset.segments,
+  expect(JSON.stringify(fresh.d) === '{"angle":30,"grid":0.001}' && fresh.s > 0 && fresh.s === t.reset.segments,
     `a new page: the defaults: ${JSON.stringify(fresh)}`);
   return undefined;
 });
@@ -6710,14 +6723,14 @@ await check('mesh edge detection recorded', async () => {
   const ours = a.rec.events.filter((e) => e.type === 'detection' || e.type === 'detect')
     .map(({ t: _, ...e }) => e);
   const want = [{ type: 'detection', detection: { angle: 20, grid: 0.001 } },
-    { type: 'detect', detection: { angle: 20, grid: 0.001 }, selectionOnly: false, result: a.all },
+    { type: 'detect', detection: { angle: 20, grid: 0.001 }, selectionOnly: false, on: 'bare', result: a.all },
     { type: 'detection', detection: { angle: 5, grid: 0.001 } },
-    { type: 'detect', detection: { angle: 5, grid: 0.001 }, selectionOnly: true, result: a.one },
-    { type: 'detection', detection: { angle: 10, grid: 0.001 } }];
+    { type: 'detect', detection: { angle: 5, grid: 0.001 }, selectionOnly: true, on: 'bare', result: a.one },
+    { type: 'detection', detection: { angle: 30, grid: 0.001 } }];
   const states = a.rec.events.filter((e) => e.type === 'state').map((e) => (e.state as { edgeDetection: unknown })
     .edgeDetection);
   expect(JSON.stringify(ours) === JSON.stringify(want) && /on 1 part\.$/.test(a.one) && /on [2-9]\d* parts\.$/
-    .test(a.all) && JSON.stringify(states) === '[{"angle":5,"grid":0.001},{"angle":10,"grid":0.001}]',
+    .test(a.all) && JSON.stringify(states) === '[{"angle":5,"grid":0.001},{"angle":30,"grid":0.001}]',
   `recorded: ${JSON.stringify({ ours, want, states })}`);
   const tampered = structuredClone(a.rec);
   const last = tampered.events.findLast((e) => e.type === 'detect')!;
@@ -6727,7 +6740,7 @@ await check('mesh edge detection recorded', async () => {
   ended.events.splice(ended.events.findLastIndex((e) => e.type === 'detection'), 1);
   const replayed = await page('?check', `(async () => {
     await cadViewer.ready;
-    ui.setEdgeDetection({ angle: 30, grid: 0.001 });
+    ui.setEdgeDetection({ angle: 45, grid: 0.001 });
     const detected = () => { let segs = 0; viewer.display.traverse((o) => {
       if (o.name === 'detectedEdges') segs += o.geometry.index.count / 2; }); return segs; };
     const first = await cadViewer.replay(${JSON.stringify(a.rec0)});
@@ -6750,8 +6763,8 @@ await check('mesh edge detection recorded', async () => {
   expect(b.loaded.divergences.length === 0 && b.loaded.segments === a.loaded && a.loaded > 0
     && JSON.stringify(b.loaded.d) === '{"angle":5,"grid":0.001}', `the first state's values before the load: ${j}`);
   expect(b.divergences.length === 0 && b.applied === b.steps && b.segments === a.segments
-    && b.stored === '{"angle":10,"grid":0.001}', `replayed as recorded, the values kept: ${j}`);
-  expect(b.panel?.angle === '10' && b.panel.said === a.one && b.panel.only === true, `the panel follows: ${j}`);
+    && b.stored === '{"angle":30,"grid":0.001}', `replayed as recorded, the values kept: ${j}`);
+  expect(b.panel?.angle === '30' && b.panel.said === a.one && b.panel.only === true, `the panel follows: ${j}`);
   expect(b.tampered.length === 1 && b.tampered[0]!.includes(`${a.one}, recorded Detected 1 edge segments`),
     `a run that said otherwise: ${j}`);
   expect(b.ended.length === 1 && b.ended[0]!.startsWith('the end: edgeDetection is {"angle":5'),

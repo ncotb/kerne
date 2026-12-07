@@ -41,7 +41,7 @@ import { dotPixels, setDotSize, vertexDiameter, type DiscMaterial } from './vert
 import { LONG_PRESS_MS } from './context-menu.ts';
 import { matte, scaledCanvas, type Circle, type Rect } from './screenshot.ts';
 import type { FromModelWorker, ToModelWorker } from './model-worker.ts';
-import { DEFAULT_DETECTION, type EdgeDetection } from './edges.ts';
+import { DEFAULT_DETECTION, type DetectOn, type EdgeDetection } from './edges.ts';
 import type { EdgeAnswer, EdgeRequest } from './edge-worker.ts';
 import type { Meshing, ModelEvent, ModelInput } from './model-load.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
@@ -1532,19 +1532,21 @@ export class Viewer {
   }
 
   /**
-   * Edges detected again from the triangles of these parts (scene indices; every part with triangles if none given)
-   * as `d` says, in the edge worker, part by part: each part's in place of any detected before, beside its B-rep
+   * Edges detected again from the triangles of these parts (scene indices; every part with triangles if none given),
+   * those of them `on` says (edges.ts's DetectOn: by default every one), as `d` says, in the edge worker, part by part: each part's in place of any detected before, beside its B-rep
    * edges (the tree's detected mesh edges). `onProgress` after each part. Stops (`stopped`) once another run starts
    * or another model is shown; a part meshed again meanwhile is skipped (its new mesh's edges are as it came).
    */
   async detectEdges(parts: readonly number[] | undefined, d: EdgeDetection,
-    onProgress?: (done: number, total: number) => void): Promise<{ parts: number; segments: number;
-      stopped?: boolean }> {
+    onProgress?: (done: number, total: number) => void, on: DetectOn = 'all'): Promise<{ parts: number;
+      segments: number; stopped?: boolean }> {
     const graph = this.graph;
     const run = ++this.edgeRun;
     if (!graph) return { parts: 0, segments: 0 };
     const list = [...new Set(parts ?? graph.meshes.keys())].filter((p) =>
-      (graph.meshes.get(p)?.indices.length ?? 0) > 0 && graph.placements.has(p));
+      (graph.meshes.get(p)?.indices.length ?? 0) > 0 && graph.placements.has(p) && (on === 'all' ||
+        // (No edges from the file: its mesh has none of its own, as model-load.ts's needsEdges.)
+        (on === 'detected' ? graph.hasFoundEdges(p) : !graph.meshes.get(p)!.edges?.length)));
     let done = 0, segments = 0;
     for (const p of list) {
       const mesh = graph.meshes.get(p)!;

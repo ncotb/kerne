@@ -47,7 +47,7 @@ import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride,
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
-import type { EdgeDetection } from './edges.ts';
+import type { DetectOn, EdgeDetection } from './edges.ts';
 import { compact } from './compact.ts';
 import { closeMenu, showMenu } from './context-menu.ts';
 import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
@@ -149,9 +149,10 @@ export interface Ui {
   setEdgeDetection(d: EdgeDetection): void;
   /**
    * Mesh edge detection's Detect: edges detected again on every part with triangles, or (`selectionOnly`) the
-   * selection's parts; what it did, or why it didn't.
+   * selection's parts, those of them `on` says (by default those with no edges from the file); what it did, or why it
+   * didn't.
    */
-  detectEdges(d: EdgeDetection, selectionOnly: boolean): Promise<EdgeRun>;
+  detectEdges(d: EdgeDetection, selectionOnly: boolean, on?: DetectOn): Promise<EdgeRun>;
   /** No model to open at start: says how to open one. */
   empty(): void;
   /** Says something in the status line. */
@@ -205,7 +206,7 @@ export type UiEvent =
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
   /** A run of Mesh edge detection, as it begins; `done` with what it did. */
-  | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; done: Promise<EdgeRun> }
+  | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on: DetectOn; done: Promise<EdgeRun> }
   /** About's Mesh again pressed (or `Ui.meshAgain` called). */
   | { type: 'meshAgain' };
 
@@ -896,12 +897,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     edgeValuesShown(d);
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
-  const runDetection = async (d: EdgeDetection, selectionOnly: boolean): Promise<EdgeRun> => {
+  const runDetection = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun> => {
     if (!viewer.model) return { text: 'No model open.', error: true };
     if (viewer.loading) return { text: 'Still loading: detect once it\'s meshed.', error: true };
     const parts = selectionOnly ? partsOf(selected) : undefined;
     if (parts && !parts.length) return { text: 'Nothing selected.', error: true };
-    const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`));
+    const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on);
     if (r.stopped) return { text: `Stopped after ${r.parts} parts (another run, or another model).` };
     const text = `Detected ${r.segments.toLocaleString()} edge segments on ${r.parts.toLocaleString()} ` +
       `${r.parts === 1 ? 'part' : 'parts'}.`;
@@ -909,10 +910,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     return { text };
   };
   // (Shown in the panel and recorded as it begins, so what's selected meanwhile comes after it in a recording.)
-  const detectEdges = (d: EdgeDetection, selectionOnly: boolean) => {
-    const done = runDetection({ ...d }, selectionOnly);
-    edgeRunShown(d, selectionOnly, done);
-    hooks.onEvent?.({ type: 'detect', detection: { ...d }, selectionOnly, done });
+  const detectEdges = (d: EdgeDetection, selectionOnly: boolean, on: DetectOn = 'bare') => {
+    const done = runDetection({ ...d }, selectionOnly, on);
+    edgeRunShown(d, selectionOnly, on, done);
+    hooks.onEvent?.({ type: 'detect', detection: { ...d }, selectionOnly, on, done });
     return done;
   };
   rendering.add({ detect: () => showEdgeDetection({

@@ -46,7 +46,7 @@ import { setSideWidth, sideWidth } from './side-handle.ts';
 import { withEdgeAngle, type TessellationSettings } from './tessellation.ts';
 import type { Ui, UiEvent } from './ui.ts';
 import { isStep, NOT_REPLAYED } from './replay-report.ts';
-import type { EdgeDetection } from './edges.ts';
+import type { DetectOn, EdgeDetection } from './edges.ts';
 import type { AppearanceOverride } from './model.ts';
 import type { CameraState } from './view-state.ts';
 import type { Viewer } from './viewer.ts';
@@ -68,7 +68,9 @@ export type RecordedEvent = { t: number } & (
   /** A view along a corner or an edge of the view cube (its direction and up in the world), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift?: true }
   /** A run of Mesh edge detection; `result`: what it did, in words, once done. */
-  | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; result?: string; error?: boolean }
+  /** `on`: absent in older recordings, whose runs worked on every part. */
+  | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on?: DetectOn; result?: string;
+    error?: boolean }
   /** Older recordings' answer to a question Mesh again no longer asks (it heals again in place): ignored. */
   | { type: 'reload'; confirmed: boolean }
   | { type: 'camera'; camera: CameraState }
@@ -294,7 +296,7 @@ export class Recorder {
     else if (e.type === 'detect') {
       // What it did, once done, into its event (already in its place).
       const ev: Untimed<Extract<RecordedEvent, { type: 'detect' }>> = { type: 'detect', detection: e.detection,
-        selectionOnly: e.selectionOnly };
+        selectionOnly: e.selectionOnly, on: e.on };
       this.push(ev);
       const rec = this.rec;
       void e.done.then((r) => {
@@ -481,7 +483,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'detect') {
       // Done before the next event, whatever the pace; what it did compared with what it did then.
-      const r = await ui.detectEdges(e.detection, e.selectionOnly);
+      const r = await ui.detectEdges(e.detection, e.selectionOnly, e.on ?? 'all');
       if (e.result !== undefined && r.text !== e.result) divergences.push(`${at}: ${r.text}, recorded ${e.result}`);
       applied++;
     } else if (e.type === 'select' && (e.source === 'tree' || e.source === 'id' || e.source === 'list' ||
