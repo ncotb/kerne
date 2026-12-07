@@ -8,13 +8,11 @@ import { chordBulge, newBulgeCache } from './bulge.ts';
 import { deviationJudge } from './deviation.ts';
 import { failedPart } from './errors.ts';
 import { faceFailures } from './mesh.ts';
-import { composeResults } from './compose.ts';
 import { faceRecords, shareExpected } from './records.ts';
 import { chooseFace, classifyAll, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback }
   from './targets.ts';
-import { joinEdges } from './join.ts';
 import { shellsOriented } from './orient.ts';
-import { type Tidier, type TidyOptions, tidyResult } from './tidy.ts';
+import { type Tidied, type Tidier, tidyHere, type TidyOptions, type TidyRequest } from './tidy.ts';
 import { edgeUsers, openEdgesCount } from './open-edges.ts';
 import { notManifoldMessage, reported, shellDefects, shellsManifold } from './manifold.ts';
 import type { Diagnostic } from './scene.ts';
@@ -186,8 +184,10 @@ export class FallbackTessellator implements Tessellator {
    */
   readonly judgeDeviation: boolean;
   /**
-   * Where results are tidied (joined, zipped, filled, oriented): by default on the calling thread, which holds up
-   * every other part's dispatch while a large part's tidy runs; poolTidier runs it in a pool's workers.
+   * Where results are tidied (joined, zipped, filled, oriented), the per-face composite made and the join's report
+   * on it taken: poolTidier, a pool's workers under its limits, where a tidy that fails or times out fails the
+   * request (never tidied on the calling thread instead); none, on the calling thread, which holds up every other
+   * part's dispatch while a large part's tidy runs.
    */
   readonly tidier: Tidier | undefined;
 
@@ -287,31 +287,30 @@ export class FallbackTessellator implements Tessellator {
     const ask = { ...req, measures: true, ...((this.join || this.fill) && model ? { edges: true } : {}),
       ...(req.target ? { records: true } : {}) };
     const healed = shellsOriented(req.analysis);
-    // (`taken`: a composite's faces from the fallback, zipped first where the join would leave them open. With a
-    // tidier, tidied there; where it fails (its worker lost, say), here, with a warning: otherwise the same output.)
-    const tidy = async (r: TessellationResult, t: Tessellator | string, taken?: ReadonlySet<number>):
-      Promise<TessellationResult> => {
-      if (!model) return r;
-      const options: TidyOptions = { deflection: req.linearDeflection, zip: this.zip, join: this.join,
-        fill: this.fill, fillTolerance: this.fillTolerance, orient: this.orient,
-        ...(taken ? { taken: [...taken] } : {}),
+    // (`taken`: a composite's faces from the fallback, zipped first where the join would leave them open;
+    // `compose`, the composite made there too; `report`, the join's report on the result. With a tidier, in its
+    // workers; where it fails or times out there, this throws, and the part fails: never tidied here instead, nor
+    // kept untidied. Without one, here.)
+    const tidy = async (r: TessellationResult, t: Tessellator | string, taken?: ReadonlySet<number>,
+      more: { compose?: TidyRequest['compose']; report?: boolean; only?: boolean } = {}): Promise<Tidied> => {
+      if (!model) return { result: r };
+      const steps = !more.only;
+      const options: TidyOptions = { deflection: req.linearDeflection, zip: steps && this.zip,
+        join: steps && this.join, fill: steps && this.fill, fillTolerance: this.fillTolerance,
+        orient: steps && this.orient, ...(taken ? { taken: [...taken] } : {}), ...(more.report ? { report: true } : {}),
         ...(healed ? { healed: { backend: typeof t === 'string' ? t : `${t.info.name} ${t.info.version}` } } : {}) };
-      let failed: string | undefined;
-      if (this.tidier) {
-        try {
-          return await this.tidier({ model: req.data, result: r, options }, req.meter);
-        } catch (e) {
-          failed = e instanceof Error ? e.message : String(e);
-        }
-      }
-      const out = tidyResult(model, r, options);
-      return failed === undefined ? out : { ...out, diagnostics: [...out.diagnostics, { severity: 'warning',
-        message: `tidied (joined, filled, oriented) on this thread: its tidier failed (${failed})` }] };
+      const tr: TidyRequest = { model: req.data, result: r, options,
+        ...(more.compose ? { compose: more.compose } : {}) };
+      return this.tidier ? this.tidier(tr, req.meter) : tidyHere(model, tr);
     };
     const recorded = (r: TessellationResult) => (ask.records && !r.records ? { ...r, records: faceRecords(ask, r,
       model) } : r);
-    const run = (t: Tessellator) => t.tessellate(ask, onProgress).then((r) => tidy(recorded(r), t))
-      .catch((e: unknown) => e instanceof Error ? e : new Error(String(e)));
+    // (A backend's failure is a result to judge; a tidy's fails the part, thrown past the judging.)
+    const run = async (t: Tessellator): Promise<TessellationResult | Error> => {
+      const r = await t.tessellate(ask, onProgress).then(recorded)
+        .catch((e: unknown) => e instanceof Error ? e : new Error(String(e)));
+      return r instanceof Error ? r : (await tidy(r, t)).result;
+    };
     if (req.target && model) return this.byTarget(req, req.target, model, run, tidy, held);
     let a = await run(this.primary);
     // (The oracle's areas from the results, computed beside the meshing: ours are cached with them.)
@@ -353,23 +352,28 @@ export class FallbackTessellator implements Tessellator {
     // fallback's whole mesh, or as good: it keeps the rest of the primary's).
     if (this.perFace && model && !(a instanceof Error) && !(b instanceof Error) && !failedPart(a)) {
       const want = new Set(badFaces(a, model, D, undefined, req.analysis).keys());
-      for (const face of joinEdges(model, a, D).culprits.values()) want.add(face);
+      // (The join's report on the primary's tidied result, made where it's tidied.)
+      for (const [, face] of (await tidy(a, this.primary, undefined, { only: true, report: true })).joined!.culprits) {
+        want.add(face);
+      }
       for (const face of past) want.add(face);
       const badB = badFaces(b, model, D, undefined, req.analysis);
       const meshedB = new Set(b.faces.filter((x) => x.count > 0).map((x) => x.entityId));
       let swapped = [...want].filter((x) => meshedB.has(x) && !badB.has(x) && within(x)).sort((x, y) => x - y);
       const by = `${this.primary.info.name} with faces from ${this.fallback.info.name}`;
-      let c = swapped.length ? await tidy(composeResults(model, a, b, new Set(swapped)), by, new Set(swapped))
-        : undefined;
+      const ra = a, rb = b;
+      const compose = (report: boolean) => tidy(ra, by, new Set(swapped), { compose: { with: rb, faces: swapped },
+        report });
+      const first = swapped.length ? await compose(true) : undefined;
+      let c = first?.result;
       // (A past-limit face taken whose edges aren't all closed once joined: put back, the rest composed again.)
-      if (c) {
+      if (first) {
         const users = edgeUsers(model), open = new Set<number>();
-        for (const e of joinEdges(model, c, D).open) for (const f of users.get(e) ?? []) open.add(f);
+        for (const e of first.joined!.open) for (const f of users.get(e) ?? []) open.add(f);
         const unmatched = swapped.filter((x) => past.has(x) && open.has(x));
         if (unmatched.length) {
           swapped = swapped.filter((x) => !unmatched.includes(x));
-          c = swapped.length ? await tidy(composeResults(model, a, b, new Set(swapped)), by, new Set(swapped))
-            : undefined;
+          c = swapped.length ? (await compose(false)).result : undefined;
         }
       }
       if (c) {
@@ -405,7 +409,8 @@ export class FallbackTessellator implements Tessellator {
    */
   private async byTarget(req: TessellationRequest, target: Target, model: BrepData,
     run: (t: Tessellator) => Promise<TessellationResult | Error>,
-    tidy: (r: TessellationResult, t: Tessellator | string, taken?: ReadonlySet<number>) => Promise<TessellationResult>,
+    tidy: (r: TessellationResult, t: Tessellator | string, taken?: ReadonlySet<number>,
+      more?: { compose?: TidyRequest['compose'] }) => Promise<Tidied>,
     held: { fallback?: Promise<TessellationResult | Error> }): Promise<TessellationResult> {
     const ctx = { linearDeflection: req.linearDeflection, angularDeflection: req.angularDeflection };
     const classes = (r: TessellationResult) => new Map<number, FaceClasses>(r.records
@@ -459,8 +464,8 @@ export class FallbackTessellator implements Tessellator {
     let taken = [...ca.values()].filter((x) => wantsFallback(x, target) && chooseFace(x, cb.get(x.entityId))
       === 'fallback').map((x) => x.entityId).sort((x, y) => x - y);
     const by = `${p} with faces from ${f}`;
-    const compose = () => (taken.length ? tidy(composeResults(model, ra, rb, new Set(taken)), by, new Set(taken))
-      : Promise.resolve(undefined));
+    const compose = async () => (taken.length ? (await tidy(ra, by, new Set(taken), { compose: { with: rb,
+      faces: taken } })).result : undefined);
     let c = await compose();
     if (c) {
       const cc = classes(c);

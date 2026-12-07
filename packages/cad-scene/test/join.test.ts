@@ -4,8 +4,8 @@ import { BrepBuilder, type BrepData, decode } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
 import { quads, withPoint, withPolygon } from './meshes.ts';
 import { FallbackTessellator, JOIN_CORNER, JOIN_SNAP, joinedMessage, joinEdges, openEdges, openEdgesMessage,
-  tessellateScene, type Scene, type TessellationRequest, type TessellationResult, type Tessellator }
-  from '../src/index.ts';
+  tessellateScene, type Scene, type TessellationRequest, type TessellationResult, type Tessellator, type TidyRequest,
+  tidyJob } from '../src/index.ts';
 
 const d = cube().finish();
 const D = 0.1;
@@ -323,6 +323,43 @@ function backend(r: TessellationResult) {
     dispose: () => {} };
   return t;
 }
+
+test('tessellateScene with a tidier: each part joined, filled and oriented by it, as here; one that fails or times out '
+  + 'fails the part, an error naming its tidying, nothing tidied here instead', async () => {
+  const tj = withPoint(quads(d), 21, 0);
+  const s0 = scene(), here = await tessellateScene(s0, backend(tj), { linearDeflection: D });
+  assert.ok(here.diagnostics.some((x) => x.message === joinedMessage(1)));
+  const asked: TidyRequest[] = [];
+  const tidier = async (q: TidyRequest) => { asked.push(q); return structuredClone(tidyJob(structuredClone(q))); };
+  const s1 = scene(), there = await tessellateScene(s1, backend(tj), { linearDeflection: D, tidier });
+  assert.deepEqual(there.diagnostics, here.diagnostics);
+  assert.deepEqual(s1.parts[0]!.lods, s0.parts[0]!.lods);
+  assert.deepEqual(asked.map((q) => [q.options.join, q.options.fill, q.options.orient, q.options.zip, q.compose]),
+    [[true, true, true, false, undefined]]);
+  assert.ok(asked[0]!.model.buffer === d.buffer && asked[0]!.options.deflection === D);
+  // (Off, each step off in the tidier's request; all off, no tidier asked.)
+  asked.length = 0;
+  await tessellateScene(scene(), backend(tj), { linearDeflection: D, tidier, join: false });
+  await tessellateScene(scene(), backend(tj), { linearDeflection: D, tidier, join: false, fill: false,
+    orient: false });
+  assert.deepEqual(asked.map((q) => [q.options.join, q.options.fill, q.options.orient]), [[false, true, true]]);
+  // One that times out in its worker: the part fails (no mesh, and failed as a backend's failure is), the error
+  // naming the tidying; nothing joins it here instead.
+  const timedOut = 'tidying (join, fill, orient) timed out after 200 ms of CPU time';
+  const s2 = scene();
+  const failed = await tessellateScene(s2, backend(tj), { linearDeflection: D,
+    tidier: async () => { throw new Error(timedOut); } });
+  assert.deepEqual(failed.diagnostics, [{ severity: 'error', message: `tessellation failed: ${timedOut}`,
+    source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(s2.parts[0]!.lods, []);
+  assert.equal(failed.meshes.size, 0);
+  // (As a backend that times out leaves it.)
+  const s3 = scene(), timing = backend(tj);
+  const lost = await tessellateScene(s3, { ...timing, info: timing.info, tessellate: async () => {
+    throw new Error(timedOut); } }, { linearDeflection: D });
+  assert.deepEqual({ ...s3, parts: s3.parts.map((x) => ({ ...x, work: undefined })), diagnostics: lost.diagnostics },
+    { ...s2, parts: s2.parts.map((x) => ({ ...x, work: undefined })), diagnostics: failed.diagnostics });
+});
 
 test('tessellateScene joins each part (edges asked for, kept only if asked), the open-edge error made the edges left',
   async () => {

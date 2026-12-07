@@ -29,8 +29,8 @@ export { partFeed, type PartFeed } from './feed.ts';
 export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';
 export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type Zipped, zipFaces, zipJoin, zippedMessage,
   zipResult } from './zip.ts';
-export { poolTidier, type Tidier, tidyJob, type TidyOptions, type TidyRequest, tidyResult, type TidyRunner }
-  from './tidy.ts';
+export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,
+  tidyResult, type TidyRunner } from './tidy.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, wrongShells }
   from './orient.ts';
 export { tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';

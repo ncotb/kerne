@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, openBrep } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { edgeUsers, FallbackTessellator, joinEdges, joinResult, manyFacesGap, manyFacesMessage, oracleMeasures,
-  openEdges, openEdgesMessage, partMeter, TARGETS, type TessellationRequest, type TessellationResult, type Tessellator,
-  tidyJob, type TidyRequest, type WorkMeter, ZIP_WIDTH, zipFaces, zipJoin, zippedMessage, zipResult }
+import { composeResults, edgeUsers, FallbackTessellator, joinEdges, joinResult, manyFacesGap, manyFacesMessage,
+  oracleMeasures, openEdges, openEdgesMessage, partMeter, TARGETS, type TessellationRequest, type TessellationResult,
+  type Tessellator, tidyJob, type TidyRequest, type WorkMeter, ZIP_WIDTH, zipFaces, zipJoin, zippedMessage, zipResult }
   from '../src/index.ts';
 
 const D = 0.1;
@@ -631,7 +631,8 @@ test('the fallback zips its composite: a face the primary failed taken from the 
 });
 
 test('the fallback\'s tidier: results tidied by it (as a worker would, its input and output cloned) the same as '
-  + 'here, the composite with its faces taken, by target and not; one that fails tidied here', async () => {
+  + 'here, the composite composed there with its faces taken, the join\'s report made there, by target and not; one '
+  + 'that fails fails the request, nothing tidied here', async () => {
   const d = cubeModel();
   const good = quads(d);
   const measured = (r: TessellationResult) => ({ ...r, measures: [21, 22, 23, 24, 25, 26].map((entityId) => ({
@@ -647,19 +648,24 @@ test('the fallback\'s tidier: results tidied by it (as a worker would, its input
     const there = await new FallbackTessellator(backend(d, primary), backend(d, fb), { tidier }).tessellate(req);
     assert.deepEqual(there, here, `target ${target?.name}`);
     assert.ok(here.diagnostics.some((x) => x.message === zippedMessage(2, [21])), JSON.stringify(here.diagnostics));
-    // (Each backend's result, then the composite with face 21 from the fallback.)
-    assert.deepEqual(asked.map((q) => q.options.taken ?? []), [[], [], [21]], `target ${target?.name}`);
+    // (Each backend's result, then without a target the join's report on the primary's, then the composite with
+    // face 21 from the fallback, composed there.)
+    assert.deepEqual(asked.map((q) => [q.compose?.faces, !!q.options.report, q.options.join]), target
+      ? [[undefined, false, true], [undefined, false, true], [[21], false, true]]
+      : [[undefined, false, true], [undefined, false, true], [undefined, true, false], [[21], true, true]]);
+    assert.deepEqual(asked.map((q) => q.options.taken ?? []), target ? [[], [], [21]] : [[], [], [], [21]],
+      `target ${target?.name}`);
     assert.ok(asked.every((q) => q.options.deflection === D && q.model === req.data));
     // (One that returns what it's given: its output taken as it is.)
-    const as = await new FallbackTessellator(backend(d, primary), backend(d, fb), { tidier: async (q) => q.result })
+    const same = async (q: TidyRequest) => ({ result: q.result,
+      ...(q.options.report ? { joined: { open: [], culprits: [] as [number, number][] } } : {}) });
+    const as = await new FallbackTessellator(backend(d, primary), backend(d, fb), { tidier: same })
       .tessellate(req);
     assert.ok(!as.diagnostics.some((x) => x.message === zippedMessage(2, [21])));
-    const failing = async () => { throw new Error('worker lost'); };
-    const warned = await new FallbackTessellator(backend(d, primary), backend(d, fb), { tidier: failing })
-      .tessellate(req);
-    const note = 'tidied (joined, filled, oriented) on this thread: its tidier failed (worker lost)';
-    assert.ok(warned.diagnostics.some((x) => x.severity === 'warning' && x.message === note));
-    assert.deepEqual({ ...warned, diagnostics: warned.diagnostics.filter((x) => x.message !== note) }, here);
+    // (One that fails: the request fails with its error, the part not tidied here instead.)
+    const failing = async () => { throw new Error('tidying (join, fill, orient) failed: worker lost'); };
+    await assert.rejects(new FallbackTessellator(backend(d, primary), backend(d, fb), { tidier: failing })
+      .tessellate(req), /^Error: tidying \(join, fill, orient\) failed: worker lost$/);
   }
 });
 
@@ -681,7 +687,8 @@ test('the fallback passes the request\'s meter on: the primary\'s, the fallback\
     const tidier = async (q: TidyRequest, meter?: WorkMeter) => { meter?.add(0, 100); return tidyJob(q); };
     await new FallbackTessellator(timed(backend(d, primary), 1), timed(backend(d, fb), 10), { tidier })
       .tessellate(req);
-    assert.equal(m.ms, 1 + 10 + 3 * 100, `target ${target?.name}`);
+    // (Without a target, a fourth: the join's report on the primary's result.)
+    assert.equal(m.ms, 1 + 10 + (target ? 3 : 4) * 100, `target ${target?.name}`);
   }
 });
 
@@ -754,6 +761,25 @@ test('zip: an edge whose other face has no triangles, its polyline in the face\'
   const tri = (k: number) => [0, 1, 2].map((j) => P(z.result, z.result.indices[f.start + k + j]!).join(',')).join(' ');
   // (Kept, so first, not dropped and made again.)
   assert.deepEqual(Array.from({ length: 2 }, (_, k) => tri(3 * k)), ['0,1,0 1,1,0 0.5,0.5,0', '1,1,0 1,0,0 0.5,0.5,0']);
+});
+
+test('the fallback\'s per-face composite judged by its edges as tidied: a face the primary kept past its limits taken '
+  + 'from the fallback where the zip closes its edges (left open by the join alone), not put back', async () => {
+  const d = cubeModel();
+  const good = quads(d);
+  const primary = { ...good, defects: [{ entityId: 21, pastLimits: true, what: '2 triangles turned' }] };
+  const fb = cornerOff(d, 0.8);
+  const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(d.buffer), linearDeflection: D,
+    angularDeflection: 0.5, edges: true };
+  // (Composed, the join alone leaves edges of face 21 open: the zip closes them.)
+  assert.ok(joinEdges(d, composeResults(d, primary, fb, new Set([21])), D).open.length > 0);
+  for (const tidier of [undefined, async (q: TidyRequest) => structuredClone(tidyJob(structuredClone(q)))]) {
+    const r = await new FallbackTessellator(backend(d, primary), backend(d, fb), tidier ? { tidier } : {})
+      .tessellate(req);
+    assert.match(r.backend ?? '', /with 1 face by/, JSON.stringify(r.diagnostics));
+    assert.deepEqual(openEdges(d, r).open, []);
+    assert.ok(r.diagnostics.some((x) => x.message === zippedMessage(2, [21])), JSON.stringify(r.diagnostics));
+  }
 });
 
 test('the fallback zips a face from the fallback before the join: the edges the join could close zipped with the '
