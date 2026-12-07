@@ -1,185 +1,184 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 30.0; speed 4523 on 1 thread, 41489 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.1; speed 6032 on 1 thread, 76491 on 18
 profile medium (linear 0.1 mm, angular 0.2617993877991494), healed, chain ours -> SMLib -> OCCT; WORKERS=6 CPU_MS=600000
 
 per file: faces; failed by ours alone (by class); holes after the fallback (by class); kept with defects by ours, meshed (by defect)
-  ../models/arm/arm-ap203.step: 106 faces; ours 0 (none); after 0 (none); kept 1 (past deflection 1)
-  ../models/arm/arm-ap214.step: 106 faces; ours 0 (none); after 0 (none); kept 1 (past deflection 1)
-  ../models/arm/arm-ap242.step: 106 faces; ours 0 (none); after 0 (none); kept 1 (past deflection 1)
-  ../models/cnc-box/cnc-box-ap203.step: 1960 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/cnc-box/cnc-box-ap214.step: 1960 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/cnc-box/cnc-box-ap242.step: 1960 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/lightarm/lightarm-ap203.step: 5439 faces; ours 1 (boundary crossing 1); after 0 (none); kept 0 (none)
-  ../models/lightarm/lightarm-ap214.step: 5439 faces; ours 1 (boundary crossing 1); after 0 (none); kept 0 (none)
-  ../models/lightarm/lightarm-ap242.step: 5439 faces; ours 1 (boundary crossing 1); after 0 (none); kept 0 (none)
-  ../models/ohmm/ohmm-ap203.step: 2593 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/ohmm/ohmm-ap214.step: 2593 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/ohmm/ohmm-ap242.step: 2593 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/onshape/FireSpokeViralSphere.step: 1140 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/onshape/Iron.step: 220 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/onshape/Kuka.step: 1793 faces; ours 1 (boundary crossing 1); after 0 (none); kept 1 (turned 1)
-  ../models/onshape/LMP1.step: 64187 faces; ours 21 (boundary crossing 19, topology or sampling 2); after 0 (none); kept 25 (past deflection 4, turned 21)
-  ../models/onshape/LMP1.stpZ: 64187 faces; ours 21 (boundary crossing 19, topology or sampling 2); after 0 (none); kept 25 (past deflection 4, turned 21)
-  ../models/onshape/LaPavoni.step: 2062 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/onshape/VW.step: 16509 faces; ours 3 (boundary crossing 2, topology or sampling 1); after 0 (none); kept 7 (past deflection 3, turned 4)
-  ../models/projector-lift/projector-lift-ap203.step: 778 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/projector-lift/projector-lift-ap214.step: 778 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/projector-lift/projector-lift-ap242.step: 778 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/rpbp/rpbp-ap203.step: 2404 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/rpbp/rpbp-ap214.step: 2561 faces; ours 0 (none); after 0 (none); kept 1 (turned 1)
-  ../models/rpbp/rpbp-ap242.step: 2561 faces; ours 0 (none); after 0 (none); kept 1 (turned 1)
-  ../models/shady-v3/shady-v3-ap203.step: 2786 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/shady-v3/shady-v3-ap214.step: 2786 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/shady-v3/shady-v3-ap242.step: 2786 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/sit-stand/sit-stand-ap203.step: 2229 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/sit-stand/sit-stand-ap214.step: 2229 faces; ours 0 (none); after 0 (none); kept 0 (none)
-  ../models/sit-stand/sit-stand-ap242.step: 2229 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/6dof-arm-concept.stpZ: 106 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/AXIOM-Beta.stpZ: 3052 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/FireSpokeViralSphere.stpZ: 1140 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/aquarium.stpZ: 11777 faces; ours 1 (topology or sampling 1); after 0 (none); kept 1 (turned 1)
+  ../demos/automotive-engine.stpZ: 16480 faces; ours 0 (none); after 0 (none); kept 8 (past deflection 6, turned 2)
+  ../demos/cnc-box.stpZ: 1950 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/cr10-printer.stpZ: 13026 faces; ours 27 (boundary crossing 27); after 0 (none); kept 27 (turned 27)
+  ../demos/ender3-printer.stpZ: 9075 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/espresso-machine.stpZ: 2062 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/ftc-23511-decode.stpZ: 46318 faces; ours 21 (topology or sampling 21); after 0 (none); kept 0 (none)
+  ../demos/lightarm.stpZ: 5439 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/neutron.stpZ: 4415 faces; ours 0 (none); after 0 (none); kept 2 (turned 2)
+  ../demos/nist-taskboard5.stpZ: 62 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/odri-biped.stpZ: 7236 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/ohmm.stpZ: 2591 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/petc-controller.stpZ: 609 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/petc-fan.stpZ: 1371 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/petc-heater.stpZ: 1459 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/petc-psu.stpZ: 717 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/projector-lift.stpZ: 778 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/race-car.stpZ: 64055 faces; ours 0 (none); after 0 (none); kept 22 (past deflection 6, turned + past deflection 1, turned 15)
+  ../demos/rpbp.stpZ: 2561 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/shady-v3.stpZ: 2782 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/sit-stand-ap203.stpZ: 2229 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/sit-stand-ap214.stpZ: 2229 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/sit-stand-ap242.stpZ: 2229 faces; ours 0 (none); after 0 (none); kept 0 (none)
+  ../demos/so100-arm-follower.stpZ: 3086 faces; ours 0 (none); after 0 (none); kept 1 (turned 1)
+  ../demos/so100-arm-leader.stpZ: 2942 faces; ours 0 (none); after 0 (none); kept 1 (turned 1)
+  ../demos/so101-arm.stpZ: 8077 faces; ours 0 (none); after 0 (none); kept 0 (none)
 
-total: 205297 faces; ours alone failed 49; holes after the fallback 0
-  ours alone by class: boundary crossing 44, topology or sampling 5
+total: 219853 faces; ours alone failed 49; holes after the fallback 0
+  ours alone by class: boundary crossing 27, topology or sampling 22
   after the fallback by class: none
-  kept with defects by ours (meshed, not failed): 63; by defect: past deflection 14, turned 49
+  kept with defects by ours (meshed, not failed): 62; by defect: past deflection 12, turned + past deflection 1, turned 49
 
-parts the chain gives no triangles: with faces 0; with no faces 6 (GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION 6)
+parts the chain gives no triangles: with faces 0; with no faces 13 (GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION 13)
 
-ours's time, CPU (the worker thread's) summed over parts: 3692.9 s; the slowest parts: CPU s, wall s, file, part, faces
-  123.7	126.2	../models/onshape/Kuka.step	#4099	1569 faces
-  74.8	74.8	../models/sit-stand/sit-stand-ap214.step	#1663	150 faces
-  72.1	72.8	../models/sit-stand/sit-stand-ap242.step	#1655	150 faces
-  71.3	71.3	../models/sit-stand/sit-stand-ap203.step	#1663	150 faces
-  61.7	62.0	../models/onshape/LMP1.step	#172545	285 faces
-  60.8	60.9	../models/onshape/LMP1.stpZ	#172545	285 faces
-  59.9	60.0	../models/onshape/LMP1.step	#172433	69 faces
-  59.6	59.9	../models/onshape/LMP1.step	#172690	285 faces
-  58.7	58.8	../models/onshape/LMP1.stpZ	#172433	69 faces
-  58.1	58.2	../models/onshape/LMP1.stpZ	#172690	285 faces
-  52.1	54.5	../models/onshape/LMP1.step	#172931	285 faces
-  51.2	51.4	../models/onshape/LMP1.step	#172490	285 faces
-  50.6	50.6	../models/onshape/LMP1.stpZ	#172490	285 faces
-  49.7	49.8	../models/onshape/LMP1.stpZ	#172931	285 faces
-  47.3	47.4	../models/onshape/LMP1.step	#172440	2865 faces
+parts with loose curves or points (curve items, wire bodies, point items): 13; whose curves or points no backend delivers: 0
+
+ours's time, CPU (the worker thread's) summed over parts: 2212.1 s; the slowest parts: CPU s, wall s, file, part, faces
+  43.3	43.4	../demos/ender3-printer.stpZ	#131637	348 faces
+  37.6	37.6	../demos/race-car.stpZ	#172440	2857 faces
+  36.7	40.8	../demos/ftc-23511-decode.stpZ	#153887	91 faces
+  36.7	42.9	../demos/ftc-23511-decode.stpZ	#153886	91 faces
+  31.5	31.5	../demos/sit-stand-ap214.stpZ	#1663	150 faces
+  31.5	31.5	../demos/sit-stand-ap203.stpZ	#1663	150 faces
+  31.4	31.5	../demos/sit-stand-ap242.stpZ	#1655	150 faces
+  29.7	30.4	../demos/ftc-23511-decode.stpZ	#154197	24 faces
+  27.1	27.1	../demos/automotive-engine.stpZ	#2422	343 faces
+  24.9	24.9	../demos/ftc-23511-decode.stpZ	#154206	688 faces
+  23.4	23.4	../demos/ftc-23511-decode.stpZ	#154164	7 faces
+  22.7	22.7	../demos/ftc-23511-decode.stpZ	#154182	1596 faces
+  22.5	22.5	../demos/race-car.stpZ	#172878	2490 faces
+  22.4	22.4	../demos/race-car.stpZ	#172353	478 faces
+  21.2	21.2	../demos/race-car.stpZ	#173505	1130 faces
 
 per surface kind: faces, failed by ours alone, holes after the fallback, kept with defects
-  primitives (plane, cylinder, cone, sphere, torus): 167703 faces, failed 17, holes 0, kept 7
-    cylinder: 71362 faces, failed 0, holes 0, kept 3
-    plane: 68975 faces, failed 13, holes 0, kept 0
-    torus: 14574 faces, failed 0, holes 0, kept 4
-    cone: 10348 faces, failed 0, holes 0, kept 0
-    sphere: 2444 faces, failed 4, holes 0, kept 0
-  the rest (free-form, swept, offset): 37594 faces, failed 32, holes 0, kept 56
-    bspline: 37594 faces, failed 32, holes 0, kept 56
+  primitives (plane, cylinder, cone, sphere, torus): 190280 faces, failed 19, holes 0, kept 2
+    plane: 86874 faces, failed 0, holes 0, kept 0
+    cylinder: 78126 faces, failed 19, holes 0, kept 0
+    torus: 12747 faces, failed 0, holes 0, kept 2
+    cone: 9922 faces, failed 0, holes 0, kept 0
+    sphere: 2611 faces, failed 0, holes 0, kept 0
+  the rest (free-form, swept, offset): 29573 faces, failed 30, holes 0, kept 60
+    bspline: 29573 faces, failed 30, holes 0, kept 60
 
 every face ours fails: file, part, face, surface, class: cause, after the fallback
-  ../models/lightarm/lightarm-ap203.step	#3784	#91488	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/lightarm/lightarm-ap214.step	#3784	#91488	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/lightarm/lightarm-ap242.step	#3776	#91480	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/Kuka.step	#4099	#27606	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#173335	#1085957	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#173335	#1085958	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172995	#1073191	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172995	#1073209	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172992	#1073137	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172992	#1073155	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172922	#1068185	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172719	#1058227	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172522	#1049684	sphere	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172482	#1046217	sphere	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172440	#1041642	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172440	#1041644	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172433	#1039840	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172433	#1039841	bspline	topology or sampling: noConvergence: kept with a defect, but 7138 edges used twice the same way or more than twice (a triangle wound backwards)	fallback meshes it
-  ../models/onshape/LMP1.step	#172433	#1039871	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172427	#1039657	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172427	#1039658	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172427	#1039663	bspline	topology or sampling: noConvergence: kept with a defect, but 8973 edges used twice the same way or more than twice (a triangle wound backwards)	fallback meshes it
-  ../models/onshape/LMP1.step	#172427	#1039664	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172377	#1037354	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.step	#172357	#1035605	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#173335	#1085957	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#173335	#1085958	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172995	#1073191	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172995	#1073209	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172992	#1073137	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172992	#1073155	plane	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172922	#1068185	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172719	#1058227	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172522	#1049684	sphere	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172482	#1046217	sphere	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172440	#1041642	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172440	#1041644	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172433	#1039840	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172433	#1039841	bspline	topology or sampling: noConvergence: kept with a defect, but 7138 edges used twice the same way or more than twice (a triangle wound backwards)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172433	#1039871	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172427	#1039657	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172427	#1039658	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172427	#1039663	bspline	topology or sampling: noConvergence: kept with a defect, but 8973 edges used twice the same way or more than twice (a triangle wound backwards)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172427	#1039664	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172377	#1037354	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/LMP1.stpZ	#172357	#1035605	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/VW.step	#2478	#302055	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
-  ../models/onshape/VW.step	#2452	#298974	bspline	topology or sampling: noConvergence: a pole's fan folds over itself: 3 edges used twice the same way	fallback meshes it
-  ../models/onshape/VW.step	#2407	#294279	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/aquarium.stpZ	#30942	#217762	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/cr10-printer.stpZ	#458998	#482062	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#458998	#278902	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#458998	#432711	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#458998	#227141	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#458998	#421378	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#348552	#305320	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#348552	#398657	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#95319	#343719	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#95319	#117498	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#392909	#128063	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#392909	#102041	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#139956	#117468	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#139956	#368147	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#15093	#46835	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#15093	#286593	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#15093	#162424	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#15093	#316590	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#15093	#69304	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#164215	#3654	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#164215	#185875	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#164215	#210185	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#164215	#476472	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#164215	#74088	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#59460	#199486	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#59460	#224338	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#172874	#389622	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/cr10-printer.stpZ	#172874	#190505	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154238	#849041	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154200	#844973	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154200	#844977	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154195	#843593	bspline	topology or sampling: invalidModel: its edge loops all within the tolerance of a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154181	#840180	bspline	topology or sampling: invalidModel: its edge loops all within the tolerance of a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154181	#840181	bspline	topology or sampling: invalidModel: its edge loops all within the tolerance of a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154138	#833766	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154136	#833631	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154135	#833581	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154132	#832964	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154131	#832914	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#154128	#832537	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153973	#820231	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153973	#820234	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153973	#820237	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153973	#820240	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153938	#817269	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153937	#817058	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153936	#817008	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153934	#816873	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
+  ../demos/ftc-23511-decode.stpZ	#153932	#816807	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
 
 every face ours keeps with a defect: file, part, face, surface, defect: as said
-  ../models/arm/arm-ap203.step	#122	#1198	cylinder	past deflection: at least 2.518 x the larger of d and tol, past the limits
-  ../models/arm/arm-ap214.step	#122	#1198	cylinder	past deflection: at least 2.518 x the larger of d and tol, past the limits
-  ../models/arm/arm-ap242.step	#114	#1190	cylinder	past deflection: at least 2.518 x the larger of d and tol, past the limits
-  ../models/onshape/Kuka.step	#4099	#28466	bspline	turned: 332 triangles turned, past the limits
-  ../models/onshape/LMP1.step	#172990	#1073024	bspline	past deflection: 1.054 x the larger of d and tol
-  ../models/onshape/LMP1.step	#172969	#1072094	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.step	#172922	#1068015	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.step	#172719	#1057885	torus	past deflection: 1.281 x the larger of d and tol
-  ../models/onshape/LMP1.step	#172719	#1058057	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.step	#172665	#1055631	bspline	turned: 3 triangles turned
-  ../models/onshape/LMP1.step	#172662	#1055590	bspline	turned: 4 triangles turned
-  ../models/onshape/LMP1.step	#172655	#1055511	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.step	#172654	#1055500	bspline	turned: 3 triangles turned
-  ../models/onshape/LMP1.step	#172651	#1055434	bspline	turned: 3 triangles turned
-  ../models/onshape/LMP1.step	#172632	#1055196	bspline	turned: 2 triangles turned
-  ../models/onshape/LMP1.step	#172440	#1040745	bspline	turned: 10 triangles turned
-  ../models/onshape/LMP1.step	#172440	#1041679	torus	past deflection: 1.064 x the larger of d and tol
-  ../models/onshape/LMP1.step	#172440	#1041683	bspline	past deflection: 1.082 x the larger of d and tol
-  ../models/onshape/LMP1.step	#172440	#1042245	bspline	turned: 3 triangles turned
-  ../models/onshape/LMP1.step	#172440	#1042281	bspline	turned: 4 triangles turned
-  ../models/onshape/LMP1.step	#172440	#1042389	bspline	turned: 13 triangles turned
-  ../models/onshape/LMP1.step	#172434	#1039897	bspline	turned: 6 triangles turned
-  ../models/onshape/LMP1.step	#172433	#1039872	bspline	turned: 10 triangles turned
-  ../models/onshape/LMP1.step	#172428	#1039682	bspline	turned: 4 triangles turned
-  ../models/onshape/LMP1.step	#172427	#1039656	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.step	#172427	#1039659	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.step	#172399	#1038455	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.step	#172390	#1037927	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.step	#172379	#1037385	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172990	#1073024	bspline	past deflection: 1.054 x the larger of d and tol
-  ../models/onshape/LMP1.stpZ	#172969	#1072094	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172922	#1068015	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172719	#1057885	torus	past deflection: 1.281 x the larger of d and tol
-  ../models/onshape/LMP1.stpZ	#172719	#1058057	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172665	#1055631	bspline	turned: 3 triangles turned
-  ../models/onshape/LMP1.stpZ	#172662	#1055590	bspline	turned: 4 triangles turned
-  ../models/onshape/LMP1.stpZ	#172655	#1055511	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172654	#1055500	bspline	turned: 3 triangles turned
-  ../models/onshape/LMP1.stpZ	#172651	#1055434	bspline	turned: 3 triangles turned
-  ../models/onshape/LMP1.stpZ	#172632	#1055196	bspline	turned: 2 triangles turned
-  ../models/onshape/LMP1.stpZ	#172440	#1040745	bspline	turned: 10 triangles turned
-  ../models/onshape/LMP1.stpZ	#172440	#1041679	torus	past deflection: 1.064 x the larger of d and tol
-  ../models/onshape/LMP1.stpZ	#172440	#1041683	bspline	past deflection: 1.082 x the larger of d and tol
-  ../models/onshape/LMP1.stpZ	#172440	#1042245	bspline	turned: 3 triangles turned
-  ../models/onshape/LMP1.stpZ	#172440	#1042281	bspline	turned: 4 triangles turned
-  ../models/onshape/LMP1.stpZ	#172440	#1042389	bspline	turned: 13 triangles turned
-  ../models/onshape/LMP1.stpZ	#172434	#1039897	bspline	turned: 6 triangles turned
-  ../models/onshape/LMP1.stpZ	#172433	#1039872	bspline	turned: 10 triangles turned
-  ../models/onshape/LMP1.stpZ	#172428	#1039682	bspline	turned: 4 triangles turned
-  ../models/onshape/LMP1.stpZ	#172427	#1039656	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172427	#1039659	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172399	#1038455	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172390	#1037927	bspline	turned: 1 triangles turned
-  ../models/onshape/LMP1.stpZ	#172379	#1037385	bspline	turned: 1 triangles turned
-  ../models/onshape/VW.step	#2472	#300507	bspline	past deflection: 1.651 x the larger of d and tol
-  ../models/onshape/VW.step	#2472	#300523	bspline	past deflection: 1.656 x the larger of d and tol
-  ../models/onshape/VW.step	#2404	#293936	bspline	turned: 1 triangles turned
-  ../models/onshape/VW.step	#2404	#293952	bspline	turned: 1 triangles turned
-  ../models/onshape/VW.step	#2399	#292804	bspline	past deflection: 1.299 x the larger of d and tol
-  ../models/onshape/VW.step	#2393	#290997	bspline	turned: 3 triangles turned
-  ../models/onshape/VW.step	#2393	#291000	bspline	turned: 1 triangles turned
-  ../models/rpbp/rpbp-ap214.step	#2694	#48717	bspline	turned: 1 triangles turned
-  ../models/rpbp/rpbp-ap242.step	#2686	#48709	bspline	turned: 1 triangles turned
+  ../demos/aquarium.stpZ	#30896	#216089	bspline	turned: 2980 triangles turned, past the limits
+  ../demos/automotive-engine.stpZ	#2472	#300507	bspline	past deflection: 1.651 x the larger of d and tol
+  ../demos/automotive-engine.stpZ	#2472	#300523	bspline	past deflection: 1.656 x the larger of d and tol
+  ../demos/automotive-engine.stpZ	#2399	#292799	bspline	past deflection: 3.134 x the larger of d and tol, edge #151049 0.6267 mm off its surface, past the limits
+  ../demos/automotive-engine.stpZ	#2399	#292801	bspline	past deflection: 3.144 x the larger of d and tol, edge #151052 0.6287 mm off its surface, past the limits
+  ../demos/automotive-engine.stpZ	#2399	#292803	bspline	past deflection: 1.294 x the larger of d and tol, edge #151041 0.2588 mm off its surface
+  ../demos/automotive-engine.stpZ	#2399	#292804	bspline	past deflection: 1.303 x the larger of d and tol, edge #151039 0.2606 mm off its surface
+  ../demos/automotive-engine.stpZ	#2393	#290997	bspline	turned: 1 triangles turned
+  ../demos/automotive-engine.stpZ	#2393	#291000	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#458998	#403104	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#423211	#166342	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#423211	#380773	bspline	turned: 2 triangles turned
+  ../demos/cr10-printer.stpZ	#423211	#55676	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#348552	#43854	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#95319	#85735	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#392909	#166764	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#139956	#264210	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#274197	#33766	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#274197	#267669	bspline	turned: 2 triangles turned
+  ../demos/cr10-printer.stpZ	#274197	#30355	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#125163	#76668	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#125163	#411865	bspline	turned: 2 triangles turned
+  ../demos/cr10-printer.stpZ	#125163	#388638	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#15093	#159046	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#164215	#350785	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#134478	#278739	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#134478	#130027	bspline	turned: 2 triangles turned
+  ../demos/cr10-printer.stpZ	#134478	#292651	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#59460	#480117	bspline	turned: 4 triangles turned
+  ../demos/cr10-printer.stpZ	#172874	#144781	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#17812	#384601	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#17812	#212579	bspline	turned: 2 triangles turned
+  ../demos/cr10-printer.stpZ	#17812	#95585	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#241132	#127086	bspline	turned: 3 triangles turned
+  ../demos/cr10-printer.stpZ	#241132	#22009	bspline	turned: 2 triangles turned
+  ../demos/cr10-printer.stpZ	#241132	#479620	bspline	turned: 3 triangles turned
+  ../demos/neutron.stpZ	#1628	#77615	bspline	turned: 4 triangles turned
+  ../demos/neutron.stpZ	#1628	#77685	bspline	turned: 4 triangles turned
+  ../demos/race-car.stpZ	#172945	#1070826	bspline	past deflection: 6.97 x the larger of d and tol, edge #579846 1.394 mm off its surface, past the limits
+  ../demos/race-car.stpZ	#172945	#1070834	bspline	past deflection: 6.661 x the larger of d and tol, edge #579845 1.332 mm off its surface, past the limits
+  ../demos/race-car.stpZ	#172945	#1070914	bspline	past deflection: 1.401 x the larger of d and tol, edge #579839 0.2802 mm off its surface
+  ../demos/race-car.stpZ	#172922	#1067771	bspline	turned: 7 triangles turned
+  ../demos/race-car.stpZ	#172880	#1065569	bspline	turned: 1 triangles turned
+  ../demos/race-car.stpZ	#172878	#1063562	bspline	turned: 2 triangles turned
+  ../demos/race-car.stpZ	#172719	#1057813	bspline	turned: 7 triangles turned
+  ../demos/race-car.stpZ	#172651	#1055434	bspline	turned + past deflection: 3 triangles turned, 10.06 x the larger of d and tol, edge #545259 2.012 mm off its surface, past the limits
+  ../demos/race-car.stpZ	#172651	#1055468	bspline	past deflection: 10.06 x the larger of d and tol, edge #545154 2.012 mm off its surface, past the limits
+  ../demos/race-car.stpZ	#172627	#1055103	bspline	turned: 1 triangles turned
+  ../demos/race-car.stpZ	#172535	#1050722	bspline	past deflection: 1.023 x the larger of d and tol, edge #534347 0.2046 mm off its surface
+  ../demos/race-car.stpZ	#172470	#1044625	bspline	past deflection: 1.018 x the larger of d and tol, edge #520327 0.2035 mm off its surface
+  ../demos/race-car.stpZ	#172440	#1040745	bspline	turned: 1 triangles turned
+  ../demos/race-car.stpZ	#172440	#1042245	bspline	turned: 1 triangles turned
+  ../demos/race-car.stpZ	#172440	#1042389	bspline	turned: 2 triangles turned
+  ../demos/race-car.stpZ	#172434	#1039897	bspline	turned: 1 triangles turned
+  ../demos/race-car.stpZ	#172433	#1039841	bspline	turned: 6 triangles turned
+  ../demos/race-car.stpZ	#172433	#1039872	bspline	turned: 5 triangles turned
+  ../demos/race-car.stpZ	#172428	#1039682	bspline	turned: 5 triangles turned
+  ../demos/race-car.stpZ	#172427	#1039663	bspline	turned: 3 triangles turned
+  ../demos/race-car.stpZ	#172427	#1039664	bspline	turned: 4 triangles turned
+  ../demos/race-car.stpZ	#172390	#1037927	bspline	turned: 1 triangles turned
+  ../demos/so100-arm-follower.stpZ	#118	#56646	torus	turned: 113 triangles turned, past the limits
+  ../demos/so100-arm-leader.stpZ	#164	#53651	torus	turned: 113 triangles turned, past the limits
