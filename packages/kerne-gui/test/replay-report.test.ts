@@ -17,9 +17,24 @@ test('isStep: what replay acts on, and what it keeps only for reading', () => {
     { type: 'pick', x: 0, y: 0, add: false, path: null }, { type: 'appearance', path: 'a', override: {} },
     { type: 'detection', detection: { angle: 10, grid: 0.001 } },
     { type: 'detect', detection: { angle: 10, grid: 0.001 }, selectionOnly: false },
-    { type: 'select', source: 'list', paths: [] }, { type: 'look', dir: [1, 0, 0], up: [0, 0, 1] }].map(ev);
-  const others = [{ type: 'control', path: 'File/Open file...' },
+    { type: 'select', source: 'list', paths: [] },
+    { type: 'select', source: 'double', paths: [] }, { type: 'look', dir: [1, 0, 0], up: [0, 0, 1] },
+    // (Settings' Device, and where older recordings had it; a setting of the view's.)
+    { type: 'control', path: 'Settings/Device' }, { type: 'control', path: 'File/Device' },
+    { type: 'control', path: 'B-Rep Meshing/Device' }, { type: 'control', path: 'Settings/Axes' },
+    { type: 'control', path: 'Settings/B-Rep Meshing/Profile' }, { type: 'control', path: 'View/Render edges' },
+    { type: 'control', path: 'View/Mesh edge detection...' }, { type: 'control', path: 'View/Section/Cut along X' }].map(ev);
+  const others = [{ type: 'control', path: 'File/Open file...' }, { type: 'control', path: 'File/Theme' },
+    { type: 'control', path: 'File/Devices' }, { type: 'control', path: 'Settings/Theme' },
+    { type: 'control', path: 'Settings/Layout' }, { type: 'control', path: 'Settings/Touch behaviours' },
+    { type: 'control', path: 'Settings/Shortcut hints' }, { type: 'control', path: 'Settings/Reset to defaults' },
     { type: 'control', path: 'Selection/Select by ID...' },
+    // (View's buttons that change nothing shown, or need the user's gesture; File's in older recordings.)
+    { type: 'control', path: 'View/Screenshot...' }, { type: 'control', path: 'View/Link to this view...' },
+    { type: 'control', path: 'View/Enter fullscreen' }, { type: 'control', path: 'View/Exit fullscreen' },
+    { type: 'control', path: 'View/Enter full screen' }, { type: 'control', path: 'File/Screenshot...' },
+    // (Older recordings' tree folding, which recordings don't otherwise keep.)
+    { type: 'control', path: 'View/Expand all' }, { type: 'control', path: 'Tree/Collapse all' },
     { type: 'select', source: 'pick', paths: [] }, { type: 'select', source: 'api', paths: [] },
     { type: 'status', text: '', error: false }, { type: 'pointer' }, { type: 'wheel' }, { type: 'resize' }].map(ev);
   assert.deepEqual(steps.map(isStep), steps.map(() => true));

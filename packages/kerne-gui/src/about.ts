@@ -1,5 +1,6 @@
 // The About dialog (File's About...): who made the viewer, its license, where its source is; and the model open, its
-// file, objects and triangles, with links to its metadata and its errors and warnings.
+// file, objects and triangles, with links to its metadata and its errors and warnings; and buttons to mesh the model
+// again and to clear the mesh cache.
 
 /// <reference types="vite/client" />
 
@@ -16,11 +17,13 @@ export const REPOSITORY = 'https://github.com/ncotb/kerne';
  * errors and warnings behind another: `problems`, problems.ts's dialog), if any, and with `updates` Check for updates
  * (only when pressed: update-check.ts), saying whether the server has another version (`updates`' state, shared with
  * the controls' badge) with Reload (`reload`, by default a plain reload); with `client`, a Client details link
- * (client-info.ts's dialog). Resolves when it's closed.
+ * (client-info.ts's dialog). With `clearCache`, Clear mesh cache (the dialog left open, the button saying it's done);
+ * with a model, Mesh again, which closes it. Resolves when it's closed, with `meshAgain` if that closed it.
  */
 export async function showAbout(model?: { rows: [string, string][]; properties: Properties;
   stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void },
-  updates?: UpdateCheck, reload: () => void = () => location.reload(), client?: () => void): Promise<void> {
+  updates?: UpdateCheck, reload: () => void = () => location.reload(), client?: () => void,
+  clearCache?: () => Promise<void>): Promise<'meshAgain' | undefined> {
   const update = document.createElement('p');
   update.className = 'update';
   update.hidden = !updates;
@@ -67,7 +70,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
   };
   updates?.listeners.add(changed);
   try {
-    await showDialog({
+    const r = await showDialog({
       title: 'kerne',
       body: [
         'Views STEP, glTF, three.js and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +
@@ -77,7 +80,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         update,
         'By Marsette Vona and Claude (Anthropic).',
         [{ text: 'Licensed under AGPL-3.0-only, except the OCCT tessellation backend, LGPL-2.1 with the Open ' +
-          'CASCADE exception; the demo models (Load URL...) each under its own, which Model Details names.' },
+          'CASCADE exception; the demo models (Load Demo or URL...) each under its own, which Model Details names.' },
         // A build has licenses.md beside the page (vite.config.ts); the dev server doesn't.
         ...(import.meta.env.PROD ? [{ text: ' What the viewer bundles, and under which licenses: ' },
           { text: 'licenses.md', href: new URL('licenses.md', document.baseURI).href }, { text: '.' }] : [])],
@@ -87,8 +90,16 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
           model.properties, model.stretched, model.file) }, { text: ', ' },
         { text: 'errors/warnings', action: model.problems }, { text: '):' }], model.rows] : ['No model open.']),
       ],
-      buttons: [{ label: 'Close', value: 'close', primary: true }],
+      buttons: [
+        ...(model ? [{ label: 'Mesh again', value: 'meshAgain' }] : []),
+        ...(clearCache ? [{ label: 'Clear mesh cache', value: 'clear', action: (b: HTMLButtonElement) => {
+          b.disabled = true;
+          void clearCache().then(() => { b.textContent = 'Mesh cache cleared'; },
+            (e: Error) => { b.textContent = `Not cleared: ${e.message}`; });
+        } }] : []),
+        { label: 'Close', value: 'close', primary: true }],
     });
+    return r.button === 'meshAgain' ? 'meshAgain' : undefined;
   } finally {
     updates?.listeners.delete(changed);
   }

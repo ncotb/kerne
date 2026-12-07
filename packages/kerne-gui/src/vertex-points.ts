@@ -1,4 +1,4 @@
-// Vertices (Rendering's Vertices): the model's B-rep vertices as dots, each a disc drawn by a shader of our own,
+// Vertices (View's Render vertices): the model's B-rep vertices as dots, each a disc drawn by a shader of our own,
 // antialiased at its rim, in the edges' colour, as wide as vertexDiameter says. Each placement's are a Points of the
 // model (scene-graph.ts's `vertices`, its items each vertex: items.ts) on the VERTICES layer, which the Viewer's camera
 // shows only while Vertices is on; a selected vertex's highlight (selection.ts) is a copy of this material on the

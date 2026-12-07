@@ -75,7 +75,9 @@ export interface TreeView {
    * the row of its nearest ancestor drawn; nothing unfolded or scrolled. The row under the mouse, if any, wins.
    */
   markHovered(id: string | undefined): void;
-  expandAll(): void;
-  collapseAll(): void;
+  /** Expands every node, or (`from`) that node and every one below it, leaving the rest as they are. */
+  expandAll(from?: string): void;
+  /** Collapses every node, or (`from`) that node and every one below it, leaving the rest as they are. */
+  collapseAll(from?: string): void;
   dispose(): void;
 }

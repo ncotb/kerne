@@ -1,0 +1,11 @@
+flowchart TD
+  p["the primary's result (tess-kerne by default):<br/>joined, filled, oriented, its records classed under the target"] --> fail{"the part failed<br/>(an error, no triangles)?"}
+  fail -->|"yes"| whole["the fallback's whole result,<br/>where it has triangles"]
+  fail -->|"no"| want{"faces the trigger names?<br/>(in error; under analysis, missing any true limit)"}
+  want -->|"none"| keep["the primary's mesh"]
+  want -->|"some"| fbk["the fallback (SMLib by default) meshes the part"]
+  fbk --> choose["per named face (chooseFace):<br/>1. a mesh meeting every true limit (the primary's first)<br/>2. else one with warnings, no errors<br/>3. else both warned: criterion by criterion, class then value<br/>4. else both in error: the primary's"]
+  choose --> compose["the faces taken composed into the primary's:<br/>seam zip, exact join; a face in error once composed put back"]
+  compose --> wh["tessellateScene: a face in error under the target withheld<br/>(no triangles), each bad face a diagnostic"]
+  keep --> wh
+  whole --> wh

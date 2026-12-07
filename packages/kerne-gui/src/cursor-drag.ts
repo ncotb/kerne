@@ -1,9 +1,9 @@
-// Dragging a list's cursor (the tree's focus outline, Pick...'s list's cursor: headless-tree-view.ts, pick-list.ts):
-// a press on the cursor's row, then a move, takes the cursor to the row under the pointer, the rows scrolling while the
-// pointer is above or below the list. Only the cursor's row starts a drag; elsewhere a press scrolls and clicks as
-// before. A press that never left its row is a click; after a drag the click that follows is swallowed (it would
-// select the row pressed). Touch screens need the cursor's row `touch-action: none` (index.html), or the browser takes
-// the finger for a scroll and cancels the pointer.
+// Dragging a list's cursor (the tree's focus outline, Pick...'s list's cursor: headless-tree-view.ts, pick-list.ts): a
+// press on the cursor's row, then a move, takes the cursor to the row under the pointer, the rows scrolling while the
+// pointer is above or below the list. Only the cursor's row starts a drag (but for its parts `exclude` names: the
+// tree's expander); elsewhere a press scrolls and clicks as before. A press that never left its row is a click; after a
+// drag the click that follows is swallowed (it would select the row pressed). Touch screens need the cursor's row
+// `touch-action: none` (index.html), or the browser takes the finger for a scroll and cancels the pointer.
 
 /** Pixels per second the rows scroll for each pixel the pointer is past the list's edge, and at most. */
 const SCROLL_PER_PIXEL = 8;
@@ -19,6 +19,11 @@ export interface CursorDragOptions {
   count(): number;
   /** Moves the cursor to row i (in range), scrolling it into view. */
   moveTo(i: number): void;
+  /**
+   * Parts of a row a press on which starts no drag (a selector: the tree's expander), so their own click works: the
+   * drag captures the pointer to the row, and a click then goes to the row, not to what was pressed.
+   */
+  exclude?: string;
 }
 
 /**
@@ -82,6 +87,7 @@ export function cursorDrag(o: CursorDragOptions): () => void {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const row = (e.target as HTMLElement).closest?.<HTMLElement>('.tree-row');
     if (!row || !scroller.contains(row) || !o.isCursor(row)) return;
+    if (o.exclude && (e.target as HTMLElement).closest(o.exclude)) return;
     end();
     drag = { id: e.pointerId, row, y: e.clientY, index: at(e.clientY), moved: false };
     // (On the row, not the scroller: a click without a drag then still reaches the row.)

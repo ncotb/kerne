@@ -4,8 +4,8 @@
 // stay the same from one load to the next. Its interface is meant to stay stable: change it only by adding, and say so
 // in `version`.
 //
-// At start it opens ?model= if there is one (as Load URL... reads what's typed: a path within the content root, a
-// path on the server or a URL, sources.ts; ?url= is the same, for older links), then applies the view in the
+// At start it opens ?model= if there is one (as Load Demo or URL... reads what's typed: a path within the content
+// root, a path on the server or a URL, sources.ts; ?url= is the same, for older links), then applies the view in the
 // address (after #, or in the query as older links have it); `ready` settles after both.
 // Then the address follows the model open (followed), so a reload doesn't open a model that was replaced.
 
@@ -30,6 +30,7 @@ import { backendsFromQuery, deflectionFromQuery, deflectionQuery, fromQuery, hea
 import type { TessellationSettings } from './tessellation.ts';
 import type { EdgeDetection } from './edges.ts';
 import type { MeshedWith, Viewer } from './viewer.ts';
+import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles } from './file-handles.ts';
 
 export interface NodeInfo { path: string; kind: string; name: string; hidden: boolean }
 
@@ -219,8 +220,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
 
   // The address follows the model opened, so a reload (About's, or the browser's) never opens the one it replaced: a
   // URL's ?model= (what else the address said was about the model before, and goes), the page's own options kept; a
-  // local file's none, the file's name kept in this tab's session storage (no copy of it, sources.ts) so the page
-  // after a reload can say to open it again. Not the start's model, which is the address's own (its view with it).
+  // local file's none, the file's name kept in this tab's session storage (no copy of it, sources.ts), and its files'
+  // handles where the browser gave them (file-handles.ts), so the page after a reload can open it again, or say to. Not the start's model, which is the address's own (its view with it).
   let starting = true;
   // A URL with the address's page options added, as the address spells them (`?check` stays a bare flag).
   const withPageOptions = (url: URL) => {
@@ -245,6 +246,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     } catch {
       // Not kept: the page after a reload just has no model.
     }
+    void keepHandles(src.name, src.file ? handlesOf([src.file, ...src.siblings?.values() ?? []]) : undefined);
   };
   ui.onSource = followed;
   // About's Reload: a URL's model with its view (the link's, the page's options kept); a local file's address as it
@@ -303,11 +305,15 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     return problems;
   };
 
+  // The local file open before a reload, opened again (or asked for) once the start is done: then it's followed as any
+  // open is (its name and handles kept for the next reload).
+  let reopenAfter: string | undefined;
   const start = async () => {
     try {
       await opening();
     } finally {
       starting = false;
+      if (reopenAfter !== undefined) void reopen(ui, reopenAfter);
     }
   };
   const opening = async () => {
@@ -350,7 +356,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
       if (r.error) return;
     } else {
       ui.empty();
-      if (local !== null) void reopen(ui, local);
+      if (local !== null) reopenAfter = local;
     }
     // Recorded (?record began before it) as the call it is, so a replay applies the address's view too.
     if (Object.keys(st).length) recorder.api('apply', [st]);
@@ -470,11 +476,32 @@ const bytesText = (n: number | undefined) => n === undefined ? 'not recorded' : 
   (n === 1 ? '' : 's');
 
 /**
- * After a reload, the local file that was open (a page can't read it again by itself): a dialog saying to open it
- * again, its Open file... pressing File's (as a click on it would, recorded so), or Cancel. Not waited for: the rest of
- * the address applies meanwhile.
+ * After a reload, the local file that was open. Where its handles were kept (file-handles.ts) and reading them is
+ * granted, it's opened again at once; where the browser must ask, a dialog's Open (a click, the gesture the browser's
+ * question needs) asks it first. Else (no handles: Safari, Firefox; refused, or the file gone) a dialog says to open
+ * it again, its Open file... pressing File's (as a click on it would, recorded so), or Cancel. Not waited for: the
+ * rest of the address applies meanwhile.
  */
 async function reopen(ui: Ui, name: string): Promise<void> {
+  const handles = await takeHandles(name);
+  if (handles) {
+    let granted = await permission(handles);
+    if (granted === 'prompt') {
+      const r = await showDialog({ title: 'Open the file again', closeButton: true, body: [`${name} was open from ` +
+        'this computer before the page reloaded. The browser asks before the page reads it again.'],
+      buttons: [{ label: 'Open', value: 'open', primary: true }, { label: 'Cancel', value: 'cancel' }] });
+      if (r.button !== 'open') return;
+      granted = await askPermission(handles) ? 'granted' : 'denied';
+    }
+    if (granted === 'granted') {
+      try {
+        await ui.openFiles(await filesOf(handles));
+        return;
+      } catch {
+        // (Moved or deleted since: asked to open it again, below.)
+      }
+    }
+  }
   const r = await showDialog({ title: 'Open the file again', closeButton: true, body: [`${name} was open from this ` +
     'computer before the page reloaded. The page can\'t read it again by itself: open it again to go on with it.'],
   buttons: [{ label: 'Open file...', value: 'file', primary: true }, { label: 'Cancel', value: 'cancel' }] });

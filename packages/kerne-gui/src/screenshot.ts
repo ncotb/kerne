@@ -1,7 +1,9 @@
-// Screenshots (File's Screenshot...): the model alone, or the whole window with its controls, as PNG or JPEG, at a
-// width in CSS pixels (the height in proportion). The model alone is the 3D view cropped to the on-screen box of the
-// model's sphere, where that's visible between the tree panel and the controls. The whole window is redrawn from the
-// page's elements by modern-screenshot, or taken from the browser's tab capture (getDisplayMedia) where it has one.
+// Screenshots (View's Screenshot...): the model, or the whole window with its controls, as PNG or JPEG, at a width in
+// device pixels (the height in proportion). The model is the 3D view cropped to the on-screen box of the model's
+// sphere, where that's visible between the tree panel and the controls, read at the canvas's resolution: scaled down
+// for a narrower image, and for a wider one more of the view around it, up to the canvas (modelShot). The whole
+// window is redrawn from the page's elements by modern-screenshot, or taken from the browser's tab capture
+// (getDisplayMedia) where it has one, scaled to the width.
 //
 // A WebGL canvas reads back blank once its frame has been presented (no preserveDrawingBuffer), so the view is drawn
 // and copied in one task (Viewer.snapshot, Viewer.drawView); modern-screenshot is async, so for it the view is laid
@@ -36,6 +38,25 @@ export function snapped(r: Rect): Rect {
   const left = Math.round(r.left), top = Math.round(r.top);
   return { left, top, width: Math.max(1, Math.round(r.left + r.width) - left),
     height: Math.max(1, Math.round(r.top + r.height) - top) };
+}
+
+/**
+ * The model's image `width` device pixels wide (`k` device pixels a CSS pixel, the canvas's): its box scaled down, or,
+ * wider than the box, the box grown about its centre in proportion (a wider border of the view around it) and read at
+ * one pixel each, shifted to stay within the view and cut to it where it's larger (`width` beyond the view's is a
+ * caller's bug: the dialog clamps it). `crop` in CSS pixels; `width` and `height` the image's.
+ */
+export function modelShot(box: Rect, view: Rect, k: number, width: number): { crop: Rect; width: number;
+  height: number } {
+  const full = Math.round(box.width * k);
+  if (width <= full) return { crop: box, width: Math.max(1, Math.round(width)), height: heightFor(width, box) };
+  const s = width / full;
+  const w = Math.min(box.width * s, view.width), h = Math.min(box.height * s, view.height);
+  const fit = (centre: number, size: number, start: number, span: number) =>
+    Math.min(Math.max(centre - size / 2, start), start + span - size);
+  const crop = { left: fit(box.left + box.width / 2, w, view.left, view.width),
+    top: fit(box.top + box.height / 2, h, view.top, view.height), width: w, height: h };
+  return { crop, width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
 }
 
 /** The height of an image `width` wide, in proportion to a box. */

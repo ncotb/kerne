@@ -1,0 +1,14 @@
+flowchart TD
+  item["item: the part's roots"] --> body["body: solid, sheet or wire"]
+  item --> loose["loose curve, surface, face or point"]
+  body --> shell["shell (face uses)"]
+  body -.->|"a wire's members"| edge
+  shell --> face["face: a surface, a sense"]
+  face --> loop["loop: outer, inner or unknown"]
+  loop --> coedge["coedge: an edge's use, with its p-curve"]
+  loop -.->|"a vertex loop"| vertex
+  coedge --> edge["edge: a 3D curve, a sense, a range"]
+  edge --> vertex["vertex: a point"]
+  face --> surface["surface"]
+  edge --> curve["curve (3D)"]
+  coedge --> pcurve["curve (2D, in the surface's u, v)"]

@@ -22,45 +22,11 @@ tess-kerne meshes one part at a time. A request (cad-scene's `TessellationReques
 
 ### Its place among kerne's packages
 
-<script type="text/x-mermaid">
-flowchart TD
-  imp["an importer (step-import, ...)<br/>a cad-brep model per part"] --> heal["cad-heal (optional)<br/>the healed model and its analysis"]
-  imp --> ts
-  heal --> ts["cad-scene's tessellateScene<br/>a request per part, the target's limits"]
-  ts --> fb["cad-scene's FallbackTessellator<br/>judges, chooses per face, joins"]
-  fb --> cache["tess-cache's CachedTessellator<br/>one per backend"]
-  cache --> pool["tess-workers' WorkerTessellator<br/>a pool, time and CPU limits"]
-  pool --> kt["KerneTessellator<br/>(src/index.ts), in each worker"]
-  kt --> wasm["dist/tess_kerne.wasm<br/>tess_kerne_api.cpp -> PartMesher"]
-  geom["cad-geom's C++<br/>(compiled in)"] --> wasm
-  kt --> oracle["the thread's area oracle<br/>(cad-oracle, through cad-scene's oracleMeasures)"]
-  wasm --> res["TessellationResult<br/>mesh, edges, loose items, diagnostics, reported checks"]
-  oracle --> res
-  fb -->|"faces in error, parts failed"| smlib["the fallback: kerne-smlib<br/>(or kerne-occt)"]
-  res --> fb
-</script>
-
 ![Its place among kerne's packages](diagrams/its-place-among-kerne-s-packages.svg)
 
 How the layers around it compose (the cache's key, the pool's limits, the fallback's judge) is in cad-scene's README (`tessellateScene`, the fallback) and tess-workers' and tess-cache's; how meshes are judged and chosen is cad-scene's ("Its part in triage", below).
 
 ### How a part is meshed
-
-<script type="text/x-mermaid">
-flowchart TD
-  m["the part's model (and analysis)"] --> s["surfaces as they close in fact;<br/>poles and their rings, one reach per pole"]
-  s --> e["edges sampled once in 3D, by derivative bounds;<br/>each use placed in its face's (u, v)"]
-  e --> c["per face: criteria (a metric, accept()),<br/>creases as constraints"]
-  c --> f["per face: constrained Delaunay triangulation<br/>in its developed plane, refined in the metric"]
-  f --> q{"segments wanted split?"}
-  q -->|"yes (48 rounds at most)"| sp["split those edges in 3D,<br/>for every face using them"]
-  sp --> f
-  q -->|"no"| r["retries: a stretch-capped meshing of faces far over their patch;<br/>uses fitted again at their tolerance"]
-  r --> ab["area balance; thin facets held to the angle<br/>(each followed by more rounds)"]
-  ab --> rep["repairs: turned triangles flipped or collapsed;<br/>needles collapsed"]
-  rep --> j["checks: point cap, deviation, edges off the surface,<br/>facing, folded fans -> ok, kept with a defect, or failed"]
-  j --> out["output: float32 minus the origin, surface normals,<br/>edges, loose curves and points, diagnostics"]
-</script>
 
 ![How a part is meshed](diagrams/how-a-part-is-meshed.svg)
 

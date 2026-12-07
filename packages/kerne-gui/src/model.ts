@@ -31,7 +31,7 @@
 // detail nodes (made again when a mesh arrives) and can be set before the mesh is there.
 //
 // Reveal: while any node has `reveal: true` (`revealing`), what doesn't resolve to revealed is a ghost: its faces drawn
-// at Rendering's Reveal alpha, only their nearest layer (the scene graph's twins, render.ts's RevealPass), its edges,
+// at Settings' Reveal alpha, only their nearest layer (the scene graph's twins, render.ts's RevealPass), its edges,
 // curves and points not drawn; what's revealed draws as it would.
 
 import * as THREE from 'three';
@@ -106,7 +106,7 @@ export interface ViewNode {
 /**
  * A node's own appearance, each slot inherited by the nodes below it that don't set it: hidden (true) or shown (false);
  * opacity: `transparent` true at `alpha` (0 to 1), false the file's own opacity (first `alpha` alone, 1 meaning the
- * file's); and its triangles' edges drawn (true) or not (false), where Rendering's Triangle edges decides when nothing
+ * file's); and its triangles' edges drawn (true) or not (false), where View's Triangle edges decides when nothing
  * sets it. Absent: inherited.
  */
 export interface AppearanceOverride {
@@ -142,7 +142,7 @@ export interface Looks {
 
 /**
  * What a node draws with, its overrides resolved: hidden or not, an opacity (absent: the file's), and its triangles'
- * edges on or off (absent: as Rendering's Triangle edges says).
+ * edges on or off (absent: as View's Triangle edges says).
  */
 export interface Look { hidden: boolean; alpha?: number; triangleEdges?: boolean; reveal?: boolean }
 
@@ -619,7 +619,7 @@ export class NodeModel {
     this.applyAll();
   }
 
-  /** Whether any node sets triangle edges (else Rendering's Triangle edges alone decides: triangle-edges.ts). */
+  /** Whether any node sets triangle edges (else View's Triangle edges alone decides: triangle-edges.ts). */
   hasTriangleEdges(): boolean {
     return this.nodes.some((n) => n.override?.triangleEdges !== undefined ||
       [...n.detailOverrides?.values() ?? []].some((o) => o.triangleEdges !== undefined));

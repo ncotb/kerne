@@ -11,11 +11,17 @@
 /** Positions closer than this, in world millimetres, are one vertex (1 um: 6 decimal places of a file in metres). */
 export const EDGE_GRID_MM = 0.001;
 
-/** Edges kept where the faces meet at more than this, in degrees (cadrender's). */
-export const EDGE_ANGLE = 10;
+/** Edges kept where the faces meet at more than this, in degrees. */
+export const EDGE_ANGLE = 30;
 
 /**
- * How edges are found (Mesh edge detection..., remembered in the browser; every load's own finding too): the angle
+ * Which parts Mesh edge detection's Detect works on: those with edges detected already, those with no edges from the
+ * file (their mesh's own: those with edges detected among them, as a load detects them there), or every part.
+ */
+export type DetectOn = 'detected' | 'bare' | 'all';
+
+/**
+ * How edges are found (Mesh edge detection..., kept for the page; every load's own finding too): the angle
  * the faces meet at past which an edge is kept (degrees), and the weld tolerance (world millimetres: positions on the
  * same grid point of that step are one vertex).
  */
@@ -29,18 +35,6 @@ export function detectionProblem(d: EdgeDetection): string {
   if (!Number.isFinite(d.angle) || d.angle < 0 || d.angle > 180) return 'the angle must be between 0 and 180 degrees';
   if (!Number.isFinite(d.grid) || d.grid <= 0) return 'the weld tolerance must be more than 0 mm';
   return '';
-}
-
-/** A stored detection (JSON), or the defaults where it's missing, malformed or unusable. */
-export function detectionFrom(stored: string | null | undefined): EdgeDetection {
-  if (!stored) return { ...DEFAULT_DETECTION };
-  try {
-    const j = JSON.parse(stored) as Partial<EdgeDetection>;
-    const d = { angle: Number(j.angle), grid: Number(j.grid) };
-    return detectionProblem(d) ? { ...DEFAULT_DETECTION } : d;
-  } catch {
-    return { ...DEFAULT_DETECTION };
-  }
 }
 
 /**

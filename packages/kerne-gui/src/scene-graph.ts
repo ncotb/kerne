@@ -215,7 +215,7 @@ export class SceneGraph implements Looks {
 
   /**
    * A placement's B-rep vertices as dots (vertex-points.ts: drawn on the VERTICES layer, which the Viewer shows with
-   * Rendering's Vertices), in place of any it had; an item each (items.ts), by its id. Picked while shown.
+   * View's Render vertices), in place of any it had; an item each (items.ts), by its id. Picked while shown.
    */
   private addVertices(part: number, obj: THREE.Object3D): void {
     for (const old of obj.children.filter((c) => c.name === 'vertices')) obj.remove(old);
@@ -328,6 +328,12 @@ export class SceneGraph implements Looks {
    * placement of its mesh as a line object of their own (DETECTED_EDGES, beside any B-rep edges), in place of any
    * detected before. Nothing if the part has no mesh with triangles now. Returns the objects they were added to.
    */
+  /** Whether a part has edges detected from its triangles (setFoundEdges). */
+  hasFoundEdges(part: number): boolean {
+    return this.meshed.get(part)?.objects.some(({ obj }) => obj.children.some((c) => c.name === DETECTED_EDGES))
+      ?? false;
+  }
+
   setFoundEdges(part: number, positions: Float32Array): THREE.Object3D[] {
     const meshed = this.meshed.get(part);
     if (!meshed) return [];
