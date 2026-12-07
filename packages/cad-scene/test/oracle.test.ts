@@ -119,7 +119,9 @@ test('faces meshed short of or over their area are errors, by the measures, the 
   const errors = diagnostics.filter((d) => d.severity === 'error');
   // (The corner pulled out in face 24's mesh alone opens the mesh there too.)
   assert.deepEqual(errors, [{ severity: 'error', message: 'not a closed, oriented manifold over its closed shells: '
-    + '4 mesh edges (4 used once); faces #24, #21, #25', source: { format: 'step', id: 7 } }, { severity: 'error',
+    + '4 mesh edges (4 used once); faces #24, #21, #25', code: 'mesh.notManifold', data: { open: 4, misoriented: 0,
+    nonManifold: 0, vertices: 0, faces: [24, 21, 25], edges: [] }, source: { format: 'step', id: 7 } }, {
+    severity: 'error',
     message: '1 face meshed short of or over its measured area: #24', source: { format: 'step', id: 7 } }]);
   // Measures from the source (an export's) judge the mesh too; this run measures nothing.
   const t = fake();

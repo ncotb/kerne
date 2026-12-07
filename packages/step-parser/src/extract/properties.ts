@@ -59,7 +59,7 @@ export function extractValidationProperties(r: Reader, units: Units): Validation
         if (r.is(item, 'CARTESIAN_POINT')) {
           const c = numbersOf(r.attr(item, 'coordinates'));
           if (!c || c.length !== 3) { r.warn('validation point without three coordinates', item); continue; }
-          if (lengthUnit === undefined) r.warn('validation point in a representation without a length unit', item);
+          if (lengthUnit === undefined) r.warnCoded('step.noLengthUnit', { what: 'validationPoint' }, item);
           const f = lengthUnit ?? 1;
           v.point = [c[0]! * f, c[1]! * f, c[2]! * f];
         } else if (r.is(item, 'MEASURE_REPRESENTATION_ITEM')) {

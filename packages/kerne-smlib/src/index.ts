@@ -3,7 +3,7 @@
 // each part's B-rep model, heals it and meshes it; our wrapper is AGPL-3.0-only, as the module is as a whole.
 
 import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
-import { edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { coded, edgeAngle, openEdgesError, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 interface SmlibModule {
   HEAPU8: Uint8Array;
@@ -255,7 +255,7 @@ export class SmlibTessellator implements Tessellator {
     // (The faces the builder left out among them: a face without triangles is a failure, whatever the cause, which
     // the builder's warnings say.)
     const failures = Number(diag.failures ?? 0) + Number(diag.leftOut ?? 0);
-    if (failures) diagnostics.push({ severity: 'error', message: `${failures} faces failed to mesh` });
+    if (failures) diagnostics.push(coded('error', 'mesh.facesFailed', { count: failures, faces: [] }));
     if (diag.retried) {
       diagnostics.push({ severity: 'info', message: `${String(diag.retried)} faces meshed badly in their shells, `
         + `meshed again alone, unhealed, healed, with shorter edges or larger (${String(diag.improved)} `
@@ -266,8 +266,7 @@ export class SmlibTessellator implements Tessellator {
         + 'on themselves removed' });
     }
     if (diag.unjoined) {
-      diagnostics.push({ severity: 'error', message: `${String(diag.unjoined)} edges along which the meshes of the `
-        + "faces they join don't meet: the mesh is open there" });
+      diagnostics.push(openEdgesError(Number(diag.unjoined)));
     }
     if (diag.tessError) diagnostics.push({ severity: 'warning', message: `SMLib: ${String(diag.tessError)}` });
     // (SMLib's own times, for corpus_checks/smlib_occt.ts.)

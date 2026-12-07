@@ -12,8 +12,18 @@ import {
 
 export interface BrepDiagnostic {
   severity: 'error' | 'warning';
+  /** For people; logic tests `code` and reads `data`, never this. */
   message: string;
+  /** What it says, for code (as cad-scene's codes.ts); none for diagnostics no logic reads. */
+  code?: BrepDiagnosticCode;
+  /** The code's data. */
+  data?: BrepDiagnosticData[BrepDiagnosticCode];
 }
+
+/** Each code's data (`brep.`): a code is added with the first consumer that needs a fact from a diagnostic. */
+export interface BrepDiagnosticData {}
+
+export type BrepDiagnosticCode = keyof BrepDiagnosticData;
 
 /** At most this many diagnostics, then one saying how many more. */
 export const MAX_DIAGNOSTICS = 1000;

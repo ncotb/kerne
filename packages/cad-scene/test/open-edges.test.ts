@@ -72,7 +72,8 @@ test('open edges: -0 and 0 are one position; a polyline segment from a point to 
 test('open edges: the error, its count read back, and the diagnostic from the model or its bytes', () => {
   const d = cube().finish();
   const r = quads(d, { face: 21, corner: 0, by: [0, 0, 1e-3] });
-  assert.deepEqual(openEdgesDiagnostic(d, r), { severity: 'error', message: openEdgesMessage(2) });
+  assert.deepEqual(openEdgesDiagnostic(d, r), { severity: 'error', message: openEdgesMessage(2),
+    code: 'mesh.openEdges', data: { count: 2, edges: openEdges(d, r).open } });
   assert.deepEqual(openEdgesDiagnostic(new Uint8Array(d.buffer), r), openEdgesDiagnostic(d, r));
   assert.equal(openEdgesDiagnostic(d, quads(d)), undefined);
   assert.equal(openEdgesCount([{ severity: 'error', message: openEdgesMessage(7) },

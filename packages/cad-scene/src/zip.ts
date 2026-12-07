@@ -13,7 +13,7 @@
 
 import type { BrepData } from '@ncotb/cad-brep';
 import { joinEdges, type Joined } from './join.ts';
-import { edgeUsers, openEdges, openEdgesCount, openEdgesMessage } from './open-edges.ts';
+import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
 import { recordSewn } from './records.ts';
 import type { Diagnostic } from './scene.ts';
@@ -557,7 +557,7 @@ export function zipJoin(d: BrepData, r: TessellationResult, deflection: number, 
   if (!z.zipped.length) return { result: many.length ? { ...r, diagnostics: [...r.diagnostics, ...many] } : r, joined };
   const diagnostics: Diagnostic[] = [{ severity: 'info', message: zippedMessage(z.zipped.length, z.faces) }, ...many,
     ...r.diagnostics.filter((x) => !openEdgesCount([x]))];
-  if (z.open.length) diagnostics.push({ severity: 'error', message: openEdgesMessage(z.open.length) });
+  if (z.open.length) diagnostics.push(openEdgesError(z.open));
   const out = { ...z.result, diagnostics };
   return { result: out.records ? { ...out, records: recordSewn(out.records, d, z.open, true) } : out };
 }

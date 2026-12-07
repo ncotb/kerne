@@ -12,6 +12,7 @@
 // part, as CAD systems and 3MF show them; `leafParts`, which every importer ends with).
 
 import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
+import type { DiagnosticCode, DiagnosticData } from './codes.ts';
 import type { FaceRecords } from './tessellator.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
@@ -30,8 +31,13 @@ export type PropertyValue = string | number | boolean | null | PropertyValue[] |
 
 export interface Diagnostic {
   severity: 'error' | 'warning' | 'info';
+  /** For people; logic tests `code` and reads `data` (codes.ts), never this. */
   message: string;
   source?: SourceId;
+  /** What it says, for code (codes.ts); none for diagnostics no logic reads. */
+  code?: DiagnosticCode;
+  /** The code's data (DiagnosticData; `hasCode` narrows it). */
+  data?: DiagnosticData[DiagnosticCode];
 }
 
 export interface Scene {

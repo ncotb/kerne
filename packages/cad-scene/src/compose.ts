@@ -3,8 +3,8 @@
 // composite is to be joined (joinResult) before it's used.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { failedMessage } from './fill.ts';
-import { edgeUsers, openEdges, openEdgesCount, openEdgesMessage } from './open-edges.ts';
+import { failedError } from './fill.ts';
+import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { composeRecords } from './records.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
@@ -78,9 +78,9 @@ export function composeResults(d: BrepData, a: TessellationResult, b: Tessellati
     && (/^\d+ faces failed to mesh/.test(x.message) || openEdgesCount([x]))));
   const meshed = new Set(outFaces.filter((f) => f.count > 0).map((f) => f.entityId));
   const failed = [...new Set(d.face.id)].filter((id) => id && !meshed.has(id)).sort((x, y) => x - y);
-  if (failed.length) kept.push({ severity: 'error', message: failedMessage(failed) });
-  const open = openEdges(d, out).open.length;
-  if (open) kept.push({ severity: 'error', message: openEdgesMessage(open) });
+  if (failed.length) kept.push(failedError(failed));
+  const open = openEdges(d, out).open;
+  if (open.length) kept.push(openEdgesError(open));
   out.diagnostics = kept;
   return out;
 }
