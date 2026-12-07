@@ -85,8 +85,40 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     }
     return byKey;
   };
+  // The triangles at a vertex, so an edge's moves check only the triangles they touch (going through the whole part
+  // for each edge is its size times its open edges: hours on a large part). Each vertex's faces (a face's vertices
+  // only grow: a fan keeps its triangle's corners and adds new points), and each face's triangles by corner, in order
+  // (made when first needed, again after its triangles change).
+  let facesOf: Map<number, number[]> | undefined;
+  const faceUsers = () => {
+    if (!facesOf) {
+      facesOf = new Map();
+      for (const [f, t] of tris) for (const i of new Set(t)) (facesOf.get(i) ?? facesOf.set(i, []).get(i)!).push(f);
+    }
+    return facesOf;
+  };
+  const byCorner = new Map<number, Map<number, number[]>>();
+  const cornersOf = (f: number) => {
+    let m = byCorner.get(f);
+    if (!m) {
+      m = new Map();
+      const t = tris.get(f)!;
+      for (let k = 0; k < t.length; k += 3) for (let j = 0; j < 3; j++) {
+        const i = t[k + j]!, ks = m.get(i) ?? m.set(i, []).get(i)!;
+        if (ks[ks.length - 1] !== k) ks.push(k);
+      }
+      byCorner.set(f, m);
+    }
+    return m;
+  };
   let edges = r.edges.map((e) => ({ ...e })), edgePoints: number[][] = r.edges.map((e) =>
     Array.from(r.edgePositions!.subarray(3 * e.start, 3 * (e.start + e.count))));
+  // Each edge's polylines with points, by id; those a join makes one dropped at the end (so the offsets hold).
+  const polylinesOf = new Map<number, number[]>(), dropped = new Set<number>();
+  edges.forEach((e, k) => {
+    if (e.entityId !== null && e.count > 0) (polylinesOf.get(e.entityId) ?? polylinesOf.set(e.entityId, [])
+      .get(e.entityId)!).push(k);
+  });
   const joined: number[] = [];
 
   for (const id of open) {
@@ -95,7 +127,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     // The edge's polylines chained into one, end to end within the deflection (reversed as needed); unchainable
     // ones aren't joined.
     // (Its polylines with points: a backend gives one of none for an edge it couldn't draw.)
-    const mine = edges.flatMap((e, k) => (e.entityId === id && e.count > 0 ? [k] : []));
+    const mine = polylinesOf.get(id) ?? [];
     if (!mine.length) { skipped.set(id, 'no polyline'); continue; }
     const pts = (k: number): V3[] => { const a = edgePoints[k]!, out: V3[] = [];
       for (let i = 0; i + 2 < a.length; i += 3) out.push([a[i]!, a[i + 1]!, a[i + 2]!]); return out; };
@@ -123,15 +155,34 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     interface Seg { a: number; b: number; ta: number; tb: number }
     const paths: { face: number; segs: Seg[] }[] = [];
     let ok = true;
-    for (const f of faces) {
+    // (A path's points are within the deflection of the polyline, so in its box grown by the deflection: a face's
+    // boundary there, every mesh edge with an end in the box, is all a path can take, each point's neighbours as on
+    // the whole boundary, found by comparing numbers rather than keying every mesh edge of a large face for each of
+    // its edges. A walk cut short by the box's boundary's size, as long as its points, is done again on the whole.)
+    const lo = [0, 1, 2].map((c) => Math.min(...P.map((p) => p[c]!)) - tol);
+    const hi = [0, 1, 2].map((c) => Math.max(...P.map((p) => p[c]!)) + tol);
+    const near = (i: number) => {
+      const x = positions[3 * i]!, y = positions[3 * i + 1]!, z = positions[3 * i + 2]!;
+      return x >= lo[0]! && x <= hi[0]! && y >= lo[1]! && y <= hi[1]! && z >= lo[2]! && z <= hi[2]!;
+    };
+    const walk = (f: number, whole: boolean): { segs: Seg[]; why: string; cut: boolean } => {
       const t = tris.get(f)!;
       const count = new Map<string, { n: number; a: number; b: number }>();
-      for (let k = 0; k < t.length; k += 3) for (let j = 0; j < 3; j++) {
-        const a = t[k + j]!, b = t[k + (j + 1) % 3]!, ka = key(a), kb = key(b);
-        if (ka === kb) continue;
-        const e = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-        const c = count.get(e);
-        if (c) c.n++; else count.set(e, { n: 1, a, b });
+      const inside = [true, true, true];
+      for (let k = 0; k < t.length; k += 3) {
+        if (!whole) {
+          let m = 0;
+          for (let j = 0; j < 3; j++) m += +(inside[j] = near(t[k + j]!));
+          if (!m) continue;
+        }
+        for (let j = 0; j < 3; j++) {
+          if (!inside[j] && !inside[(j + 1) % 3]) continue;
+          const a = t[k + j]!, b = t[k + (j + 1) % 3]!, ka = key(a), kb = key(b);
+          if (ka === kb) continue;
+          const e = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+          const c = count.get(e);
+          if (c) c.n++; else count.set(e, { n: 1, a, b });
+        }
       }
       // The face's boundary (mesh edges one of its triangles has) as a graph on positions: at each point its
       // neighbours, with the vertex indices at this end (a) and the other (b).
@@ -154,14 +205,14 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         return best;
       };
       const from = nearest(P[0]!), to = nearest(P[P.length - 1]!);
-      let segs: Seg[] = [];
+      let segs: Seg[] = [], cut = false;
       let why = !from || !to || from.d > tol || to.d > tol ? 'a face\'s corner off the edge\'s end' : '';
       if (!why) {
         let best: Seg[] | undefined;
         for (const first of nbrs.get(from!.k)!) {
           const path: Seg[] = [];
-          let prev = from!.k, step = first, t = 0, gone = false;
-          for (let n = 0; n <= nbrs.size; n++) {
+          let prev = from!.k, step = first, t = 0, gone = false, n = 0;
+          for (; n <= nbrs.size; n++) {
             const pr = project(P, cum, at(step.b));
             if (pr.d > tol) { gone = true; break; }
             const tb = step.k === to!.k ? L : pr.t;
@@ -175,6 +226,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
             step = on.length === 1 ? on[0]! : on.reduce((m, x) => (project(P, cum, at(x.b)).d
               < project(P, cum, at(m.b)).d ? x : m));
           }
+          if (n > nbrs.size) cut = true;
           if (gone || path[path.length - 1]?.b === undefined || key(path[path.length - 1]!.b) !== to!.k) continue;
           if (!best || path.length < best.length
             || (path.length === best.length && project(P, cum, at(path[0]!.b)).t < project(P, cum, at(best[0]!.b)).t)) {
@@ -184,8 +236,13 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         if (best) segs = best;
         else why = 'a face\'s boundary leaves the edge';
       }
-      if (why) { skipped.set(id, why); culprits.set(id, f); ok = false; break; }
-      paths.push({ face: f, segs });
+      return { segs, why, cut };
+    };
+    for (const f of faces) {
+      let w = walk(f, false);
+      if (w.cut) w = walk(f, true);
+      if (w.why) { skipped.set(id, w.why); culprits.set(id, f); ok = false; break; }
+      paths.push({ face: f, segs: w.segs });
     }
     if (!ok) continue;
     // Each face's corners moved onto the edge's ends where within JOIN_CORNER of them.
@@ -247,11 +304,14 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
       if (apart) return 'the faces\' corners apart by more than the snap distance';
       // The plan: points moved onto their cluster's (by their positions before any move), and each face's segments
       // split at the clusters between their ends.
+      // (Each point's cluster: the first with it.)
+      const clusterOf = new Map<string, (typeof clusters)[number]>();
+      for (const c of clusters) for (const m of c.members) if (!clusterOf.has(`${m}`)) clusterOf.set(`${m}`, c);
       const moves = new Map<string, V3>();
       for (const { segs } of paths) {
         const ends = [segs[0]!.a, ...segs.map((x) => x.b)];
         for (const i of ends) {
-          const p = ppos(i), c = clusters.find((x) => has(x, p))!;
+          const p = ppos(i), c = clusterOf.get(`${p}`)!;
           if (c.p[0] !== at(i)[0] || c.p[1] !== at(i)[1] || c.p[2] !== at(i)[2]) moves.set(key(i), c.p);
         }
       }
@@ -266,7 +326,8 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
           const inner = clusters.slice(ca + 1, cb).map((c) => c.p);
           // The triangle with this boundary segment, and its winding along it.
           let tri = -1, forward = true, c = -1;
-          for (let k = 0; k < t.length && tri < 0; k += 3) for (let j = 0; j < 3; j++) {
+          // (The first in the face with it: of the triangles at its first end, in order.)
+          for (const k of cornersOf(face).get(s.a) ?? []) for (let j = 0; j < 3 && tri < 0; j++) {
             const x = t[k + j]!, y = t[k + (j + 1) % 3]!;
             if ((x === s.a && y === s.b) || (x === s.b && y === s.a)) {
               tri = k; forward = x === s.a; c = t[k + (j + 2) % 3]!; break;
@@ -289,16 +350,16 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
       }
       // Nor any triangle a moved point is a corner of (in any face: a corner's position moves everywhere it is).
       if (!flips && moves.size) {
-        for (const t of tris.values()) {
-          for (let k = 0; k < t.length && !flips; k += 3) {
-            const c3 = [t[k]!, t[k + 1]!, t[k + 2]!];
-            if (!c3.some((i) => moves.has(key(i)))) continue;
+        const vs = vertices(), users = faceUsers();
+        check: for (const k of moves.keys()) for (const i of vs.get(k) ?? []) for (const f of users.get(i) ?? []) {
+          const t = tris.get(f)!;
+          for (const o of cornersOf(f).get(i) ?? []) {
+            const c3 = [t[o]!, t[o + 1]!, t[o + 2]!];
             const n0 = cross(sub(at(c3[1]!), at(c3[0]!)), sub(at(c3[2]!), at(c3[0]!)));
             const n1 = cross(sub(moved(c3[1]!), moved(c3[0]!)), sub(moved(c3[2]!), moved(c3[0]!)));
             // (Turned over; one made of no area, as points merged within the snap distance make, is dropped later.)
-            if (dot(n0, n1) < 0) flips = true;
+            if (dot(n0, n1) < 0) { flips = true; break check; }
           }
-          if (flips) break;
         }
       }
       // (Two splits in one triangle, a corner on the edge twice: not joined.)
@@ -311,14 +372,16 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     if (typeof done === 'string') { skipped.set(id, done); continue; }
     const { clusters, moves, fans } = done;
     // Applied: moves everywhere the point is, then the fans (each new point a new vertex at the cluster's point).
+    // (Each move's vertices taken before any moves: a point moved onto another's old position moves once and stays
+    // indexed.)
     if (moves.size) {
-      const vs = vertices();
-      for (const [k, p] of moves) for (const i of vs.get(k) ?? []) {
+      const vs = vertices(), moving = [...moves].map(([k, p]) => [p, vs.get(k) ?? []] as const);
+      for (const k of moves.keys()) vs.delete(k);
+      for (const [p, is] of moving) for (const i of is) {
         positions.set(p, 3 * i);
         const nk = key(i);
         (vs.get(nk) ?? vs.set(nk, []).get(nk)!).push(i);
       }
-      for (const k of moves.keys()) vs.delete(k);
     }
     // (Fans replace their triangles from the last in each face, so earlier offsets stay right.)
     fans.sort((x, y) => x.face - y.face || y.tri - x.tri);
@@ -333,20 +396,22 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         // (A new point's normal: its segment's first end's.)
         if (normals) normals.set(normals.subarray(3 * old[0]!, 3 * old[0]! + 3), 3 * used);
         if (byKey) { const k = key(used); (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(used); }
+        facesOf?.set(used, [face]);
         flat.push(used++);
       }
       t.splice(tri, 3, ...flat);
+      byCorner.delete(face);
     }
     // The edge's polylines one: the joined points.
     const first = mine[0]!;
     edgePoints[first] = clusters.flatMap((c) => c.p);
     edges[first] = { ...edges[first]!, count: clusters.length };
-    const drop = new Set(mine.slice(1));
-    edges = edges.filter((_, k) => !drop.has(k));
-    edgePoints = edgePoints.filter((_, k) => !drop.has(k));
+    for (const k of mine.slice(1)) dropped.add(k);
     joined.push(id);
   }
   if (!joined.length) return { result: r, joined, open, skipped, culprits };
+  edges = edges.filter((_, k) => !dropped.has(k));
+  edgePoints = edgePoints.filter((_, k) => !dropped.has(k));
   // Rebuilt: each face's triangles at its first range (its later ranges dropped), the edges' polylines in order.
   const indices: number[] = [], outFaces: TessellationResult['faces'] = [], seen = new Set<number>();
   for (const f of r.faces) {
