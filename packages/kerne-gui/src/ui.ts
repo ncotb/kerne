@@ -47,14 +47,15 @@ import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride,
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
-import type { EdgeDetection } from './edges.ts';
+import type { DetectOn, EdgeDetection } from './edges.ts';
 import { compact } from './compact.ts';
 import { closeMenu, showMenu } from './context-menu.ts';
 import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
 import { askScreenshot } from './screenshot-dialog.ts';
 import { showLink } from './link-dialog.ts';
-import { canCaptureTab, captureTab, encode, freeArea, modelRect, redrawWindow, snapped, type Rect }
-  from './screenshot.ts';
+import { canCaptureTab, captureTab, encode, freeArea, heightFor, modelRect, modelShot, redrawWindow, snapped,
+  type Rect } from './screenshot.ts';
+import { filesOf, type FileHandle } from './file-handles.ts';
 
 /** What the browser check reaches through `globalThis.ui`. */
 export interface Ui {
@@ -149,9 +150,10 @@ export interface Ui {
   setEdgeDetection(d: EdgeDetection): void;
   /**
    * Mesh edge detection's Detect: edges detected again on every part with triangles, or (`selectionOnly`) the
-   * selection's parts; what it did, or why it didn't.
+   * selection's parts, those of them `on` says (by default those with no edges from the file); what it did, or why it
+   * didn't.
    */
-  detectEdges(d: EdgeDetection, selectionOnly: boolean): Promise<EdgeRun>;
+  detectEdges(d: EdgeDetection, selectionOnly: boolean, on?: DetectOn): Promise<EdgeRun>;
   /** No model to open at start: says how to open one. */
   empty(): void;
   /** Says something in the status line. */
@@ -205,7 +207,7 @@ export type UiEvent =
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
   /** A run of Mesh edge detection, as it begins; `done` with what it did. */
-  | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; done: Promise<EdgeRun> }
+  | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on: DetectOn; done: Promise<EdgeRun> }
   /** About's Mesh again pressed (or `Ui.meshAgain` called). */
   | { type: 'meshAgain' };
 
@@ -249,25 +251,18 @@ type Control = { domElement: HTMLElement };
 /** lil-gui's insides that ordering its children needs: they're laid out in the order they're added. */
 type Ordered = GUI & { $children: HTMLElement };
 
-/** Moves `moved`, a folder's controls, to its top: on the page and in its lists. */
-function moveToTop(folder: GUI, moved: readonly Control[]): void {
-  (folder as Ordered).$children.prepend(...moved.map((c) => c.domElement));
-  for (const list of [folder.controllers, folder.children] as unknown[][]) {
-    list.splice(0, list.length, ...moved, ...list.filter((x) => !(moved as unknown[]).includes(x)));
-  }
+/** Lays out a folder's children, controls and folders mixed, in `order`: every one of them (else a caller's bug). */
+function layOut(folder: GUI, order: readonly (Control | GUI)[]): void {
+  const all = folder.children as unknown[];
+  if (order.length !== all.length || !order.every((c) => all.includes(c))) throw new Error('layOut: not every child');
+  const box = (folder as Ordered).$children;
+  for (const c of order) box.append(c.domElement);
+  const folders = order.filter((c): c is GUI => c instanceof GUI);
+  (folder.controllers as unknown[]).splice(0, folder.controllers.length, ...order.filter((c) => !(c instanceof GUI)));
+  folder.folders.splice(0, folder.folders.length, ...folders);
+  all.splice(0, all.length, ...order);
 }
 
-/** Lays out a GUI's children: `controls`, then `folders`, then `last`, every one of them (else a caller's bug). */
-function arrange(gui: GUI, controls: readonly Control[], folders: readonly GUI[], last: Control): void {
-  if (controls.length + 1 !== gui.controllers.length || folders.length !== gui.folders.length) {
-    throw new Error('arrange: not every child given');
-  }
-  const box = (gui as Ordered).$children;
-  for (const c of [...controls, ...folders, last]) box.append(c.domElement);
-  (gui.controllers as unknown[]).splice(0, gui.controllers.length, ...controls, last);
-  gui.folders.splice(0, gui.folders.length, ...folders);
-  (gui.children as unknown[]).splice(0, gui.children.length, ...controls, ...folders, last);
-}
 
 export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLElement, detailsElement: HTMLElement):
   Ui {
@@ -421,11 +416,22 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Screenshot...: what to take (screenshot-dialog.ts), where to save it asked while the dialog's click still lets
   // the page open the save dialog, then taken (the dialog gone) and written. Tab capture asks the browser first, so
   // it's taken first; if the save dialog then needs a click of its own, a second dialog asks for one.
+  // Widths in device pixels: the model's at the canvas's resolution (its pixels read one to one at full size), the
+  // window's at the screen's.
+  const viewRect = (): Rect => {
+    const r = viewer.renderer.domElement.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  };
+  const canvasScale = () => viewer.renderer.domElement.width / viewRect().width;
   const screenshot = async () => {
     const model = viewer.model;
     if (!model) return;
-    const box = modelBox();
-    const choice = await askScreenshot({ model: box, window: { width: window.innerWidth, height: window.innerHeight },
+    const box = modelBox(), view = viewRect(), k = canvasScale(), dpr = window.devicePixelRatio || 1;
+    const win = { width: Math.round(window.innerWidth * dpr), height: Math.round(window.innerHeight * dpr) };
+    const choice = await askScreenshot({
+      model: box && { width: Math.round(box.width * k), height: Math.round(box.height * k),
+        max: Math.floor(view.width * k), heightAt: (w) => modelShot(box, view, k, w).height },
+      window: { ...win, max: win.width, heightAt: (w) => heightFor(w, win) },
       tab: canCaptureTab() });
     if (!choice) return;
     const ext = choice.format === 'png' ? '.png' : '.jpg';
@@ -453,7 +459,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         if (choice.what === 'model') {
           const now = modelBox();
           if (!now) throw new Error('the model is out of view');
-          image = viewer.viewImage(now, choice.width, { transparent: choice.transparent && choice.format === 'png' });
+          const shot = modelShot(now, viewRect(), canvasScale(), choice.width);
+          image = viewer.viewImage(shot.crop, shot.width, { transparent: choice.transparent &&
+            choice.format === 'png' });
         } else image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot(), choice.width);
       }
       const bg = getComputedStyle(document.documentElement).getPropertyValue('--view-bg').trim() || '#404040';
@@ -729,10 +737,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // lets the page open the save dialog), then made in the model worker (export-model.ts) and written; a .gltf with its
   // buffer beside it asks again for the .bin.
   exportControl = file.add({ export: () => exportFile() }, 'export').name('Export...').disable();
-  screenshotControl = file.add({ shot: () => screenshot() }, 'shot').name('Screenshot...').disable();
-  file.add({ link: () => linkDialog() }, 'link').name('Link to this view...');
 
+  // View: the tree's checkboxes, what's drawn, the view's own buttons, the zooms, then Section and Look Along an
+  // Axis (laid out at the end, layOut, once all are made).
   const view = gui.addFolder('View');
+  screenshotControl = view.add({ shot: () => screenshot() }, 'shot').name('Screenshot...').disable();
+  const linkControl = view.add({ link: () => linkDialog() }, 'link').name('Link to this view...');
   const zoomAll = view.add({ all: () => viewer.zoomAll() }, 'all').name('Zoom all');
   // Enabled while something is selected.
   const zoomSelected = view.add({ zoom: () => ui.zoomSelected() }, 'zoom').name('Zoom selected').disable();
@@ -797,7 +807,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // One button, saying which way it goes (as the page is now).
   const full = { toggle: () => void (document.fullscreenElement ? document.exitFullscreen().catch(() => {})
     : document.documentElement.requestFullscreen().catch((e: Error) => say(e.message, true))) };
-  const fullControl = file.add(full, 'toggle').name('Enter fullscreen');
+  const fullControl = view.add(full, 'toggle').name('Enter fullscreen');
   const fullscreen = () => {
     fullControl.name(document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
     // Disabled where the page can't go full screen (iPhone, some embedded browsers).
@@ -822,7 +832,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Section planes: the sliders span the model's box (with a margin); planes that are off start at its middle. A new
   // model starts with the defaults, every plane off (resetPlanes).
   const cut = viewer.sections.get();
-  const sectionFolder = gui.addFolder('Section');
+  const sectionFolder = view.addFolder('Section');
   const sliders = new Map<string, { min(v: number): unknown; max(v: number): unknown; updateDisplay(): unknown }>();
   const recut = () => viewer.setSections(cut);
   for (const a of AXES) {
@@ -855,7 +865,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     recut();
   };
 
-  const rendering = gui.addFolder('Rendering');
   const look = viewer.render;
   // (The selection's colour is the Highlighter's, made below.)
   let recolour = () => {};
@@ -872,10 +881,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     viewer.setRender(look);
   };
   const smaaControl = sgui.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
-  rendering.add(look, 'edges').name('Edges').onChange(restyle);
+  const edgesControl = view.add(look, 'edges').name('Render edges').onChange(restyle);
   // The B-rep vertices, in the edges' colour, a little wider than them (vertex-points.ts).
-  const verticesControl = rendering.add(look, 'vertices').name('Vertices').onChange(restyle);
-  const triangleEdges = rendering.add(look, 'triangleEdges', { Off: 'off', Selected: 'selected', All: 'all' })
+  const verticesControl = view.add(look, 'vertices').name('Render vertices').onChange(restyle);
+  const triangleEdges = view.add(look, 'triangleEdges', { Off: 'off', Selected: 'selected', All: 'all' })
     .name('Triangle edges').onChange(restyle);
   // Mesh edge detection... (edge-dialog.ts): its values kept for this page, every load's detection too.
   // The scene parts a selection covers: a selected node's part, every part below a selected assembly.
@@ -896,12 +905,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     edgeValuesShown(d);
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
-  const runDetection = async (d: EdgeDetection, selectionOnly: boolean): Promise<EdgeRun> => {
+  const runDetection = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun> => {
     if (!viewer.model) return { text: 'No model open.', error: true };
     if (viewer.loading) return { text: 'Still loading: detect once it\'s meshed.', error: true };
     const parts = selectionOnly ? partsOf(selected) : undefined;
     if (parts && !parts.length) return { text: 'Nothing selected.', error: true };
-    const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`));
+    const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on);
     if (r.stopped) return { text: `Stopped after ${r.parts} parts (another run, or another model).` };
     const text = `Detected ${r.segments.toLocaleString()} edge segments on ${r.parts.toLocaleString()} ` +
       `${r.parts === 1 ? 'part' : 'parts'}.`;
@@ -909,13 +918,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     return { text };
   };
   // (Shown in the panel and recorded as it begins, so what's selected meanwhile comes after it in a recording.)
-  const detectEdges = (d: EdgeDetection, selectionOnly: boolean) => {
-    const done = runDetection({ ...d }, selectionOnly);
-    edgeRunShown(d, selectionOnly, done);
-    hooks.onEvent?.({ type: 'detect', detection: { ...d }, selectionOnly, done });
+  const detectEdges = (d: EdgeDetection, selectionOnly: boolean, on: DetectOn = 'bare') => {
+    const done = runDetection({ ...d }, selectionOnly, on);
+    edgeRunShown(d, selectionOnly, on, done);
+    hooks.onEvent?.({ type: 'detect', detection: { ...d }, selectionOnly, on, done });
     return done;
   };
-  rendering.add({ detect: () => showEdgeDetection({
+  const detectControl = view.add({ detect: () => showEdgeDetection({
     values: () => ({ ...viewer.edgeDetection }),
     remember: setEdgeDetection,
     run: detectEdges,
@@ -1225,6 +1234,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
       { label: many('Make transparent', targets.length), action: () => opacityRecorded(targets, transparency.opacity) },
       { label: many('Restore opacity', targets.length), action: () => opacityRecorded(targets, undefined) },
+      // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
+      ...(!header && nodes.hasChildren(id) ? [
+        { label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
+        { label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
       ...(pick ? [{ label: 'Pick...', divider: true, action: pick }] : []),
       { label: 'Select parent', divider: !pick, action: () => ui.selectParent(targets) },
       { label: 'Select children', action: () => ui.selectChildren(targets) },
@@ -1613,7 +1626,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     setMeshing: (m) => assign(knownBackends(m)),
     setRender: (r) => {
       Object.assign(look, r);
-      for (const c of [...rendering.controllersRecursive(), ...sgui.controllersRecursive()]) c.updateDisplay();
+      for (const c of [edgesControl, verticesControl, triangleEdges, ...sgui.controllersRecursive()]) c.updateDisplay();
       edgeWidth.show(look.edgeStyle === 'fat');
       restyle();
     },
@@ -1720,8 +1733,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     revealControl.enable(any || !!viewer.nodes?.revealing);
   };
   selectionControls();
-  // The tree panel's controls, in View: its checkboxes at the top, its buttons after the zooms (made here, once what
-  // they drive exists).
+  // The tree panel's checkboxes, at the top of View (made here, once what they drive exists; Expand all and Collapse
+  // all are its menu's, on a node's subtree).
   openControl = view.add(tree, 'open').name('Show the tree').onChange((open: boolean) => {
     setOpen(open);
     if (!open && viewer.nodes) tree.closedByHand = true;
@@ -1732,14 +1745,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // (What the view highlights may now have its own row.)
       hover();
     });
-  view.add({ expand: () => panel?.expandAll() }, 'expand').name('Expand all');
-  view.add({ collapse: () => panel?.collapseAll() }, 'collapse').name('Collapse all');
-  // (Its two checkboxes first, above the zooms.)
-  moveToTop(view, [openControl, detailControl] as unknown as Control[]);
-  // Expand all and Collapse all after Zoom selected (added after the views' folder, they'd be laid out below it).
-  for (const c of view.controllers.slice(-2)) view.folders[0]!.domElement.before(c.domElement);
+  layOut(view, [openControl, detailControl, edgesControl, verticesControl, triangleEdges, detectControl,
+    screenshotControl, linkControl, fullControl, zoomAll, zoomSelected,
+    sectionFolder, views] as unknown as (Control | GUI)[]);
 
-  // Settings' controls above its folders: the page's, the input's, what's shown, then the folders, then Reset.
+  // Settings' controls above its folders: the page's, the input's, what's shown, then the folders.
   const layoutControl = sgui.add(modes, 'layout', { Auto: 'auto', Narrow: 'narrow', Wide: 'wide' }).name('Layout')
     .onChange(applyModes);
   const touchControl = sgui.add(modes, 'touch', { Auto: 'auto', On: 'on', Off: 'off' }).name('Touch behaviours')
@@ -1755,10 +1765,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     sgui.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
     sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onChange(applyTaps)];
   const detailsControl = sgui.add(selection, 'details').name('Selected details').onChange(describe);
-  const resetControl = sgui.add({ reset: () => resetSettings() }, 'reset').name('Reset to defaults');
-  arrange(sgui, [themeControl, deviceControl, layoutControl, touchControl,
-    hintsControl, axesControl, cubeControl, motionControl, ...tapControls, detailsControl, smaaControl],
-  [sectionLook, appearances, lighting, occlusion, step], resetControl);
+  layOut(sgui, [themeControl, deviceControl, layoutControl, touchControl, hintsControl, axesControl, cubeControl,
+    motionControl, ...tapControls, detailsControl, smaaControl, sectionLook, appearances, lighting, occlusion,
+    step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.
@@ -1794,7 +1803,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       quiet = false;
     }
   };
-  // Reset to defaults: every setting as it was built, nothing remembered.
+  // Defaults: every setting as it was built, nothing remembered.
   const resetSettings = () => {
     setAll((path) => defaults.get(path));
     writeSettings({});
@@ -1812,13 +1821,28 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // when opened.
   if (isNarrow()) gui.close();
   for (const f of [...gui.foldersRecursive(), ...sgui.foldersRecursive()]) f.close();
-  // The Settings dialog: the settings' lil-gui in a box that scrolls.
+  // A button pressed by the user (a real click) folds the controls away, its work done; other controls leave them open,
+  // as do the menus and replays that press buttons (their clicks aren't the user's; the keys close them themselves).
+  gui.domElement.addEventListener('click', (e) => {
+    if (e.isTrusted && gui.controllersRecursive().some((c) => (c as { $button?: HTMLElement }).$button?.contains(
+      e.target as Node))) gui.close();
+  });
+  // The Settings dialog: the settings' lil-gui in a box that scrolls; Defaults beside Close, asking first (a modal over
+  // it), the dialog left open.
   const showSettings = async () => {
     const box = document.createElement('div');
     box.className = 'cv-settings-box';
     box.append(sgui.domElement);
+    const askDefaults = async () => {
+      const { button } = await showDialog({ title: 'Defaults',
+        body: ['Set every setting back to its default and forget the ones you changed?'],
+        // (Cancel the default, Enter's: what it does can't be undone.)
+        buttons: [{ label: 'Set defaults', value: 'defaults' }, { label: 'Cancel', value: 'cancel', primary: true }] });
+      if (button === 'defaults') resetSettings();
+    };
     await showDialog({ title: 'Settings', body: [], content: box,
-      buttons: [{ label: 'Close', value: 'close', primary: true }] });
+      buttons: [{ label: 'Defaults', value: 'defaults', action: () => void askDefaults() },
+        { label: 'Close', value: 'close', primary: true }] });
   };
 
   // The keyboard shortcuts (shortcuts.ts): each presses its control, or sets it and finishes the change, as a click
@@ -1868,6 +1892,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const s = shortcutOf(e);
     if (!s) return;
     e.preventDefault();
+    // A key that presses a button folds the controls away, as the button pressed by the user does (above); one that
+    // sets a control (t, e, g) or none (c) leaves them.
+    if (['zoom', 'view', 'hide', 'show', 'selectNone', 'reveal'].includes(s.type)) gui.close();
     if (s.type === 'zoom') press(selected.length ? zoomSelected : zoomAll);
     else if (s.type === 'view') pressView(s.view, s.shift);
     else if (s.type === 'hide') press(hideControl);
@@ -1886,11 +1913,26 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     else set(triangleEdges, nextTriangleEdges(look.triangleEdges, selected.length > 0));
   });
 
-  // Dropped files, anywhere on the page.
+  // Dropped files, anywhere on the page: read from their handles where the browser gives them (file-handles.ts: opened
+  // again after a reload), asked for while the drop is handled (the data is gone after), else as dropped.
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
-    void openFiles([...e.dataTransfer?.files ?? []]);
+    const dropped = [...e.dataTransfer?.files ?? []];
+    const items = [...e.dataTransfer?.items ?? []].filter((i) => i.kind === 'file') as (DataTransferItem &
+      { getAsFileSystemHandle?(): Promise<FileSystemHandle | null> })[];
+    const asked = items.length === dropped.length && items.every((i) => i.getAsFileSystemHandle)
+      ? items.map((i) => i.getAsFileSystemHandle!()) : undefined;
+    void (async () => {
+      let files = dropped;
+      try {
+        const hs = asked && await Promise.all(asked);
+        if (hs?.every((h) => h?.kind === 'file')) files = await filesOf(hs as FileHandle[]);
+      } catch {
+        // (As dropped.)
+      }
+      await openFiles(files);
+    })();
   });
 
   // Opening ?model= at start is the automation layer's (automation.ts), which then applies the view in the address.

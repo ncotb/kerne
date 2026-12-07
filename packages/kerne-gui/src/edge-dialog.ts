@@ -1,13 +1,14 @@
-// Mesh edge detection... (Rendering): edges detected again from the meshes' triangles (edges.ts), in a panel that
+// Mesh edge detection... (View): edges detected again from the meshes' triangles (edges.ts), in a panel that
 // floats over the page without blocking it (the 3D view, the tree and the selection still work), dragged by its title,
-// closed by its x (not Escape: dialog.ts). The angle past which an edge is kept and the weld tolerance (both remembered in the
-// browser and used by every later load's own detection: ui.ts), Selection only (the selection's parts, else every
-// part with triangles), Detect, and Defaults; what a run did said below. One at a time: asked for again while open,
-// it's brought forward as it is. Values set and runs made elsewhere (a replay: ui.ts) show in it too, while it's open.
+// closed by its x (not Escape: dialog.ts). The angle past which an edge is kept and the weld tolerance (both kept for
+// the page and used by every later load's own detection: ui.ts), which parts (those with detected edges, those with
+// no edges from the file, the default, or all: DetectOn), Selection only (of those, the selection's), Detect, and
+// Defaults; what a run did said below. One at a time: asked for again while open, it's brought forward as it is.
+// Values set and runs made elsewhere (a replay: ui.ts) show in it too, while it's open.
 
 import { coarse } from './input-modes.ts';
 import { draggable } from './dialog.ts';
-import { DEFAULT_DETECTION, detectionProblem, type EdgeDetection } from './edges.ts';
+import { DEFAULT_DETECTION, detectionProblem, type DetectOn, type EdgeDetection } from './edges.ts';
 
 /** What the panel works with. */
 export interface EdgeDetectionBinding {
@@ -16,14 +17,14 @@ export interface EdgeDetectionBinding {
   /** Valid values the user has set (Defaults too): remembered, for later loads. */
   remember(d: EdgeDetection): void;
   /** A run (shown here through edgeRunShown); resolves with what it did, or why it didn't (`error`). */
-  run(d: EdgeDetection, selectionOnly: boolean): Promise<EdgeRun>;
+  run(d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun>;
 }
 
 /** What a run did, in words, or why it didn't (`error`). */
 export interface EdgeRun { text: string; error?: boolean }
 
 let panel: { focus(): void; close(): void; values(d: EdgeDetection): void;
-  run(d: EdgeDetection, selectionOnly: boolean, done: Promise<EdgeRun>): void } | undefined;
+  run(d: EdgeDetection, selectionOnly: boolean, on: DetectOn, done: Promise<EdgeRun>): void } | undefined;
 
 /** Shows the panel (brought forward, as it is, if it's open). */
 export function showEdgeDetection(b: EdgeDetectionBinding): void {
@@ -39,10 +40,17 @@ export function edgeValuesShown(d: EdgeDetection): void {
   panel?.values(d);
 }
 
-/** A run under way, shown in the panel if it's open: its values, Selection only, then what it did. */
-export function edgeRunShown(d: EdgeDetection, selectionOnly: boolean, done: Promise<EdgeRun>): void {
-  panel?.run(d, selectionOnly, done);
+/** A run under way, shown in the panel if it's open: its values, which parts, Selection only, then what it did. */
+export function edgeRunShown(d: EdgeDetection, selectionOnly: boolean, on: DetectOn, done: Promise<EdgeRun>): void {
+  panel?.run(d, selectionOnly, on, done);
 }
+
+/** The parts pulldown's choices, by what they're called. */
+export const DETECT_ON_NAMES: Readonly<Record<DetectOn, string>> = {
+  detected: 'Only on parts with detected mesh edges',
+  bare: 'Only on parts with no edges from file',
+  all: 'All parts',
+};
 
 /** Whether the panel is open. */
 export function edgeDetectionOpen(): boolean {
@@ -79,11 +87,17 @@ function makePanel(b: EdgeDetectionBinding): NonNullable<typeof panel> {
   const intro = Object.assign(document.createElement('p'), { className: 'note', textContent: 'An edge is drawn '
     + 'where the triangles on either side meet at more than the angle, or where it has one triangle; positions '
     + 'within the weld tolerance are one vertex. Edges detected go to each part\'s "detected mesh edges", beside its '
-    + 'B-rep edges; later loads detect with these values too.' });
+    + 'B-rep edges; later loads detect with these values too, on the parts with no edges from the file.' });
+  const which = document.createElement('label');
+  which.textContent = 'Parts';
+  const parts = Object.assign(document.createElement('select'), { name: 'on', className: 'wide' });
+  for (const [v, name] of Object.entries(DETECT_ON_NAMES)) parts.add(new Option(name, v));
+  parts.value = 'bare';
+  which.append(parts);
   const only = document.createElement('label');
   only.className = 'check';
   const selection = Object.assign(document.createElement('input'), { type: 'checkbox', name: 'selection' });
-  only.append(selection, document.createTextNode('Selection only (its parts)'));
+  only.append(selection, document.createTextNode('Selection only (of those, its parts)'));
   const said = Object.assign(document.createElement('p'), { className: 'note result', hidden: true });
   const buttons = document.createElement('div');
   buttons.className = 'buttons';
@@ -95,7 +109,7 @@ function makePanel(b: EdgeDetectionBinding): NonNullable<typeof panel> {
   };
   const detect = button('Detect', true);
   const defaults = button('Defaults');
-  dialog.append(title, intro, angle.l, grid.l, only, buttons, said);
+  dialog.append(title, intro, angle.l, grid.l, which, only, buttons, said);
   document.body.append(dialog);
 
   const show = (d: EdgeDetection) => {
@@ -126,14 +140,15 @@ function makePanel(b: EdgeDetectionBinding): NonNullable<typeof panel> {
     const d = read(), p = detectionProblem(d);
     // (Remembered already: a field's change comes before the click, as the field loses the focus.)
     if (p) return say(`Not detected: ${p}.`, true);
-    await b.run(d, selection.checked).catch(() => undefined);
+    await b.run(d, selection.checked, parts.value as DetectOn).catch(() => undefined);
   });
   // (Runs end in the order they began: a later one stops an earlier, so the last said is the last run's.)
   let runs = 0;
-  const run = async (d: EdgeDetection, selectionOnly: boolean, done: Promise<EdgeRun>) => {
+  const run = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn, done: Promise<EdgeRun>) => {
     const k = ++runs;
     show(d);
     selection.checked = selectionOnly;
+    parts.value = on;
     detect.disabled = true;
     say('Detecting...');
     try {
@@ -153,7 +168,7 @@ function makePanel(b: EdgeDetectionBinding): NonNullable<typeof panel> {
       const now = read();
       if (now.angle !== d.angle || now.grid !== d.grid) show(d);
     },
-    run: (d, selectionOnly, done) => void run(d, selectionOnly, done),
+    run: (d, selectionOnly, on, done) => void run(d, selectionOnly, on, done),
     focus: () => {
       if (coarse()) dialog.focus({ preventScroll: true });
       else angle.input.focus();

@@ -1,7 +1,7 @@
 // Override Appearance... (the tree's context menu, tree-panel.ts): one node's appearance override, in a panel that
 // floats over the page without blocking it (the 3D view and the tree still work), dragged by its title, closed by its x
 // (not Escape: dialog.ts). Visibility (Inherit, Hide, Show), Opacity (Inherit, Transparent, Default: the file's own) with a slider
-// and a box for the alpha, Triangle edges (Inherit, On, Off; Rendering's Triangle edges deciding where nothing sets
+// and a box for the alpha, Triangle edges (Inherit, On, Off; View's Triangle edges deciding where nothing sets
 // them), and Reveal (Inherit, Reveal, None: model.ts's Reveal). The alpha takes input only while Opacity is
 // Transparent; otherwise it shows the alpha the node draws with (inherited, or the file's), and switching to
 // Transparent starts from that. Every change takes effect at once (the
