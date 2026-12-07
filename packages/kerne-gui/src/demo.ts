@@ -1,4 +1,4 @@
-// The demo models, offered in Load URL...: the mcad-step dataset (scripts/mcad-step.ts; its catalog.json and
+// The demo models, offered in Load Demo or URL...: the mcad-step dataset (scripts/mcad-step.ts; its catalog.json and
 // pictures scripts/mcad-catalog.ts's), its catalog fetched when the dialog opens (past the browser's cache: the
 // service worker never caches it), a row per model: its picture, title, author and license, its size, parts and
 // triangles at the meshing profile in use; a model in several files (one per AP) with a chooser for which. Choosing a
@@ -141,25 +141,27 @@ export function demoPicker(url: string, profile: string): HTMLElement {
   const list = document.createElement('div');
   list.className = 'demo-list';
   list.setAttribute('role', 'listbox');
-  list.hidden = true;
+  // (Shown, at its full height, while the catalog comes: the dialog opens at the size it keeps once the rows are in,
+  // rather than growing a moment later. Hidden when there's nothing to list.)
   box.append(said, list);
   const field = () => box.closest('form')?.querySelector<HTMLInputElement>('input[type="text"]');
   void fetchCatalog(url).then((models) => {
     if (!models.length) {
       said.textContent = 'There are no demo models.';
+      list.hidden = true;
       return;
     }
-    said.textContent = `Demo models (${models.length}), or a URL below:`;
+    said.textContent = `Demo models (${models.length}):`;
     for (const m of models) list.append(demoRow(m, url, profile, (fileUrl, load) => {
       for (const r of list.children) r.setAttribute('aria-selected', 'false');
       const f = field();
       if (f) f.value = fileUrl;
       if (load) f?.form?.requestSubmit(f.form.querySelector<HTMLButtonElement>('button.primary'));
     }));
-    list.hidden = false;
   }, (e: Error) => {
     said.textContent = `Could not fetch the demo models: ${e.message}.`;
     said.className = 'failed';
+    list.hidden = true;
   });
   return box;
 }

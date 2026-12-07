@@ -1,0 +1,10 @@
+flowchart TD
+  bytes --> scan["scan.ts: pass 1"]
+  scan --> index["InstanceIndex"]
+  index --> decode["decode.ts, strings.ts: pass 2"]
+  index --> file["file.ts: StepFile"]
+  file --> write["write.ts: Part 21"]
+  file --> json["json.ts: raw JSON, NDJSON"]
+  file --> subset["subset.ts: subsets"]
+  file --> bind["bind.ts: StepModel"]
+  bind --> extract["extract/: semantics"]

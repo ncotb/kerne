@@ -281,6 +281,8 @@ interface PageOptions {
   phone?: boolean;
   /** Device pixels per CSS pixel, at 1200 x 800 CSS pixels. */
   scale?: number;
+  /** The window's size in CSS pixels, set before the page loads. */
+  size?: { width: number; height: number };
   /** Driven from here after `after` (with the tab's session and `after`'s value); its value is the report's `then`. */
   then?: (sessionId: string, after: unknown) => Promise<unknown>;
   /** Run in the page before any of its own scripts. */
@@ -295,6 +297,13 @@ interface PageOptions {
   healDefault?: boolean;
   /** The page focused, as a tab in front is (headless Chrome's tabs aren't). */
   focus?: boolean;
+  /** The settings remembered by an earlier page kept (else the page starts with none: FRESH_SETTINGS). */
+  keepSettings?: boolean;
+  /**
+   * Selected details off, remembered before the page loads: the details box at the view's top left takes the pointer,
+   * which a check pointing there for something else would hit.
+   */
+  noDetails?: boolean;
 }
 
 /**
@@ -315,6 +324,13 @@ const SETTLED = `globalThis.settled = async () => {
   await globalThis.cadViewer?.idle?.();
 };`;
 
+const FRESH_SETTINGS = `try {
+  if (location.protocol.startsWith('http') && !sessionStorage.getItem('cv-check-page')) {
+    sessionStorage.setItem('cv-check-page', '1');
+    localStorage.removeItem('kerne-gui.settings');
+  }
+} catch {}`;
+
 async function page(query: string, after?: string, opts: PageOptions = {}): Promise<Record<string, unknown>> {
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string };
@@ -325,11 +341,21 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
   }
   if (opts.scale) await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800,
     deviceScaleFactor: opts.scale, mobile: false }, sessionId);
+  if (opts.size) await send('Emulation.setDeviceMetricsOverride', { ...opts.size, deviceScaleFactor: 1, mobile: false },
+    sessionId);
   if (opts.light || opts.dark) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme',
     value: opts.light ? 'light' : 'dark' }] }, sessionId);
   if (opts.focus) await send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
   await send('Page.enable', {}, sessionId);
   await send('Page.addScriptToEvaluateOnNewDocument', { source: SETTLED }, sessionId);
+  // Each page starts with no settings remembered (the browser's pages share its storage, and checks change settings),
+  // but keeps what it set over its own reloads (a tab's session storage marks the first load).
+  if (!opts.keepSettings) await send('Page.addScriptToEvaluateOnNewDocument', { source: FRESH_SETTINGS }, sessionId);
+  if (opts.noDetails) {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('kerne-gui.settings',
+      JSON.stringify({ ...JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'), 'Selected details': false }));
+    } catch {}` }, sessionId);
+  }
   if (opts.first) await send('Page.addScriptToEvaluateOnNewDocument', { source: opts.first }, sessionId);
   // Thin edges unless the check asks: fat ones cost several times as much in software rendering (SwiftShader), which
   // the timing checks would feel (the fat edges check asks for them).
@@ -446,7 +472,8 @@ for (const extra of process.env.EXTRA?.split(',') ?? []) {
 // its `healing` class) while it's still to heal, meshing's (a triangle's) after; an assembly's while it holds such a
 // part, healing's while any is still to heal; never the top node's (compared once the rows have caught up: two frames
 // with nothing done); none once it's done. The status line's spinner healing's while it says healing, meshing's while
-// it says meshing.
+// it says meshing. While the load heals, the status line counts both, and parts are meshed before healing ends
+// (`healed 3/12, meshed 2/12 parts`: each part meshed once it's healed).
 await check('tree spinners', async () => {
   const r = await page('?check', `(async () => {
     const v = globalThis.viewer;
@@ -460,8 +487,8 @@ await check('tree spinners', async () => {
     };
     const watch = async (run, again) => {
       const out = { compared: 0, busy: 0, healingRows: 0, meshingRows: 0, mixed: 0, wrong: [], titled: 0, icons: [],
-        statusWrong: [], statusLoading: 0, statusHealing: 0, statusMeshing: 0 };
-      let done = false, healEnded = false;
+        statusWrong: [], statusLoading: 0, statusHealing: 0, statusMeshing: 0, overlap: 0, texts: [] };
+      let done = false, healSeen = false;
       // (Each part's mesh as Mesh again starts: replaced once it's meshed again.)
       const before = again ? new Map([...v.graph.meshed].map(([i, m]) => [i, m.mesh])) : undefined;
       const waiting = (i) => before ? v.graph?.meshed.get(i)?.mesh === before.get(i) : !v.graph?.meshed.has(i);
@@ -471,14 +498,17 @@ await check('tree spinners', async () => {
         await frame();
         await frame();
         // (The plain spinner while the file is read, through "meshed 0 of" as its scene comes, until healing
-        // begins; healing's until every part is healed; meshing's after, and throughout Mesh again.)
+        // begins; healing's while it says "healed 3/12, meshed 2/12"; meshing's after, and throughout Mesh again.)
         const text = status.textContent;
         const has = status.classList.contains('healing') ? 'healing' : status.classList.contains('meshing')
           ? 'meshing' : 'loading';
-        const healed = /: healed (\\d+) of (\\d+)/.exec(text), meshed = /: meshed (\\d+) of/.exec(text);
-        if (healed && healed[1] === healed[2] || meshed && +meshed[1] > 0) healEnded = true;
-        const want = /: (healed \\d+ of|healing)/.test(text) ? healEnded ? 'meshing' : 'healing'
-          : meshed ? again || healEnded ? 'meshing' : 'loading' : /: importing/.test(text) ? 'loading' : undefined;
+        const both = /: healed (\\d+)\\/(\\d+), meshed (\\d+)\\/(\\d+) parts/.exec(text);
+        const meshed = /: meshed (\\d+) of/.exec(text);
+        if (both) healSeen = true;
+        if (both && +both[3] > 0 && +both[1] < +both[2]) out.overlap++;
+        if (out.texts.length < 400 && out.texts.at(-1) !== text) out.texts.push(text);
+        const want = both ? 'healing' : meshed ? again || healSeen ? 'meshing' : 'loading'
+          : /: importing/.test(text) ? 'loading' : undefined;
         if (want !== undefined) {
           out[want === 'healing' ? 'statusHealing' : want === 'meshing' ? 'statusMeshing' : 'statusLoading']++;
           if (has !== want) out.statusWrong.push(text + ': ' + has);
@@ -522,12 +552,12 @@ await check('tree spinners', async () => {
       return out;
     };
     const load = await watch(() => ui.openUrl('/content/bicycle.stp'));
-    const again = ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again');
-    const remesh = await watch(() => again.getValue().call(again.object), true);
+    const remesh = await watch(() => ui.meshAgain(), true);
     return { load, remesh };
   })()`) as { after: Record<string, { compared: number; busy: number; healingRows: number; meshingRows: number;
     mixed: number; wrong: unknown[]; titled: number; icons: [string, boolean, boolean][]; statusWrong: string[];
-    statusLoading: number; statusHealing: number; statusMeshing: number; after: number }> };
+    statusLoading: number; statusHealing: number; statusMeshing: number; overlap: number; texts: string[];
+    after: number }> };
   const j = JSON.stringify(r.after);
   for (const k of ['load', 'remesh']) {
     const a = r.after[k]!;
@@ -543,6 +573,8 @@ await check('tree spinners', async () => {
     && r.after.remesh!.healingRows === 0,
     `healing's spinners while the load heals: ${j}`);
   expect(r.after.load!.mixed > 0, `each part's healing spinner gone as it's healed, meshing's in its place: ${j}`);
+  expect(r.after.load!.overlap > 0 && r.after.remesh!.overlap === 0,
+    `the load's parts meshed while others heal, both counted: ${j}`);
   return undefined;
 });
 // Replacing a model while it's meshing: the bicycle's meshing is cancelled once it has begun (its load ends at
@@ -793,7 +825,7 @@ await check('zoom at the cursor', async () => {
     // (Whole pixels, as the mouse events give them.)
     return { over: [Math.round(c.left + (q.x + 1) / 2 * c.width), Math.round(c.top + (1 - q.y) / 2 * c.height)],
       empty: [Math.round(c.left + 30), Math.round(c.top + 30)] };
-  })()`, { scale: 1, then: async (sid, at) => {
+  })()`, { noDetails: true, scale: 1, then: async (sid, at) => {
     const { over, empty } = at as { over: number[]; empty: number[] };
     const wheel = async (x: number, y: number, n: number) => {
       for (let k = 0; k < n; k++) await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0,
@@ -939,7 +971,8 @@ await check('edges off the page', async () => {
   const a = r.after;
   console.log(`edges off the page: petc-controller's GLB ${Math.round(a.ms)} ms, ${a.segments} edge segments, ` +
     `longest task ${Math.round(a.longest)} ms`);
-  expect(a.parts > 0 && a.withEdges === a.parts && a.segments > 50000, `edges not found: ${JSON.stringify(a)}`);
+  // (About 22k segments at the default angle, 30 degrees.)
+  expect(a.parts > 0 && a.withEdges === a.parts && a.segments > 15000, `edges not found: ${JSON.stringify(a)}`);
   // What the load is doing, said all along: importing (a file under 1 MB without its size), then edges found,
   // counted.
   expect(a.statuses.some((t) => /^petc\.glb: importing\.\.\.$/.test(t)) &&
@@ -976,7 +1009,7 @@ await check('import phases', async () => {
 // control's value and back to the file's.
 await check('hide others and transparency', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
-    const m = ui.panel().model, button = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const m = ui.panel().model, button = (name) => ui.controls().find((c) => c._name === name);
     const parts = () => m.nodes.filter((n) => n.kind === 'part');
     const shown = () => parts().filter((n) => !m.hiddenInTree(n.id)).map((n) => n.id);
     const nut = parts().find((n) => partOf(n) === 'nut');
@@ -1135,7 +1168,7 @@ await check('override appearance', async () => {
     const childDefault = c.read();
     c.change(c.visibility, 'show');
     c.change(c.edges, 'on');
-    // Drawn, Rendering's Triangle edges off: the child's placements' meshes only.
+    // Drawn, View's Triangle edges off: the child's placements' meshes only.
     await cadViewer.idle();
     const te = viewer.triangleEdges.group;
     const wires = te.visible ? te.children.filter((w) => w.visible).length : 0;
@@ -1205,8 +1238,8 @@ await check('override appearance', async () => {
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
   expect(JSON.stringify(ownItems(a.items as string[])) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance..."]' && !!a.closed,
-    `the menu: ${j}`);
+      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity","Expand all",' +
+      '"Collapse all"]' && !!a.closed, `the menu (an assembly's: its subtree's folding too): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
     first.disabled && first.value === '1' && first.options.includes('Inherit') &&
@@ -1234,7 +1267,8 @@ await check('override appearance', async () => {
   // (The child has an override of its own by then.)
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
     '["Hide","Show","Reveal","Hide others",' +
-        '"Show others","Show all","Override Appearance...","Remove Appearance Override"]',
+        '"Show others","Show all","Override Appearance...","Remove Appearance Override",' +
+        '"Make transparent","Restore opacity"]',
     `a long press: ${j}`);
   // Recorded once each change was made (the box's input not, its change yes), Hide and Show selected as buttons.
   expect(a.rec.events.filter((e) => e.type === 'appearance').length === 7, `recorded: ${JSON.stringify(
@@ -1283,7 +1317,7 @@ await check('tree menu others and selected', async () => {
       const st = cadViewer.state();
       return { items, hidden: [...st.hidden].sort(), shown: [...st.shown].sort() };
     };
-    const control = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const control = (name) => ui.controls().find((c) => c._name === name);
     // What Selection's buttons do from no overrides, with those ids selected.
     const button = (ids, name) => {
       control('Show all').$button.click();
@@ -1360,14 +1394,14 @@ await check('tree menu others and selected', async () => {
 // first; Hide others, Show others and Show all taking every reveal away. Drawn: what's revealed as it is, the rest
 // (ghosts) blending only their nearest layer at Reveal alpha: at 0.5, each pixel the even mix (in linear colour) of the
 // revealed drawn alone (the rest hidden) and the nearest ghost drawn opaque (Reveal alpha 1), with ambient occlusion
-// and without; no caps for a ghost. Override Appearance's Reveal pulldown; Reveal alpha in Rendering; in a link;
+// and without; no caps for a ghost. Override Appearance's Reveal pulldown; Reveal alpha in Settings; in a link;
 // recorded and replayed.
 await check('reveal', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const m = ui.panel().model;
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
-    const control = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const control = (name) => ui.controls().find((c) => c._name === name);
     ui.panel().setExpanded(m.nodes.filter((n) => n.kind === 'assembly').map((n) => n.id));
     await frame();
     const rod = m.nodes.find((n) => n.name.startsWith('rod')).id;
@@ -1505,7 +1539,7 @@ await check('reveal', async () => {
       ui.panel().onContextMenu(rod, 100, 100);
       const items = [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      const c = ui.gui.controllersRecursive().find((x) => x.object === ui && x.property === 'revealSelected');
+      const c = ui.controls().find((x) => x.object === ui && x.property === 'revealSelected');
       return [items.find((x) => /^(Reveal selected|Exit reveal)$/.test(x)) ?? null, c._name, c.$name.textContent];
     };
     ui.setOverride(asm, { reveal: true });
@@ -1553,6 +1587,8 @@ await check('reveal', async () => {
         isPrimary: true, pointerType: 'mouse', clientX: spot.x, clientY: spot.y, ...o }));
       out.faceClicks = [];
       for (let k = 0; k < 4; k++) {
+        // (Further apart than a double click's.)
+        if (k) await new Promise((res) => setTimeout(res, 500));
         send('pointerdown', { button: 0, buttons: 1 });
         send('pointerup', { button: 0, buttons: 0 });
         await cadViewer.idle();
@@ -1571,7 +1607,7 @@ await check('reveal', async () => {
     out.rec = cadViewer.record(false);
     // Another model, nothing revealed in it: Reveal selected again.
     await cadViewer.load('/content/as1.glb');
-    out.newModel = ui.gui.controllersRecursive().find((x) => x.object === ui && x.property === 'revealSelected')._name;
+    out.newModel = ui.controls().find((x) => x.object === ui && x.property === 'revealSelected')._name;
     return out;
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined, final: undefined });
@@ -1686,25 +1722,27 @@ await check('tree menu hide and show', async () => {
   const a = r.after;
   const j = JSON.stringify({ ...a, rec: undefined });
   expect(JSON.stringify(ownItems(a.plain!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance..."]' && !a.plain!.open &&
+      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]' && !a.plain!.open &&
     JSON.stringify(a.plain!.own) === '{"hidden":true}' && a.plain!.hidden && !a.plain!.drawn, `Hide: ${j}`);
   expect(JSON.stringify(ownItems(a.shown!.items)) ===
     '["Hide","Show","Reveal","Hide others",' +
-        '"Show others","Show all","Override Appearance...","Remove Appearance Override"]' &&
+        '"Show others","Show all","Override Appearance...","Remove Appearance Override",' +
+        '"Make transparent","Restore opacity"]' &&
     JSON.stringify(a.shown!.own) === '{"hidden":false}' && !a.shown!.hidden && a.shown!.drawn, `Show: ${j}`);
   expect(JSON.stringify(a.hidden!.own) === '{"transparent":true,"alpha":0.5,"triangleEdges":true,"hidden":true}' &&
     a.hidden!.panel === 'hide', `Hide keeping the rest, the panel following: ${j}`);
   expect(a.removed!.own === null && !a.removed!.hidden && a.removed!.drawn && a.removed!.panel === 'inherit',
     `removed: ${j}`);
   expect(JSON.stringify(ownItems(a.after!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance..."]',
+      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]',
     `no Remove without: ${j}`);
   type Several = { items: string[]; open: boolean; owns: unknown[]; selected: number[]; focused: number };
   const mu = a.multi as unknown as { hide: Several; show: Several; remove: Several; outside: Several; opened: Several;
     panel: string; name: string; p: number[] };
   // (How many, on several: Remove's those with an override, one of the two at first.)
   const all = '["Hide 2","Show 2","Reveal 2","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Remove Appearance Override 1"]';
+      '"Show others","Show all","Override Appearance...","Remove Appearance Override 1",' +
+      '"Make transparent 2","Restore opacity 2"]';
   const both = JSON.stringify(mu.p.slice(0, 2));
   expect(JSON.stringify(ownItems(mu.hide.items)) === all && JSON.stringify(mu.hide.owns) ===
     '[{"hidden":true},{"transparent":true,"alpha":0.5,"hidden":true},null]' && JSON.stringify(mu.hide.selected) ===
@@ -1714,10 +1752,11 @@ await check('tree menu hide and show', async () => {
   expect(mu.panel === `Override Appearance: ${mu.name}`, `Override Appearance... on the one clicked: ${j}`);
   expect(JSON.stringify(ownItems(mu.remove.items)) === '["Hide 2","Show 2","Reveal 2","Hide others",' +
       '"Show others","Show all","Override Appearance...",' +
-    '"Remove Appearance Override 2"]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
+    '"Remove Appearance Override 2",' +
+    '"Make transparent 2","Restore opacity 2"]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
     `Remove on the selection: ${j}`);
   expect(JSON.stringify(ownItems(mu.outside.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance..."]' &&
+      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
   // The focus (the outlined row) moved to each row right-clicked, the selection kept.
@@ -1735,6 +1774,172 @@ await check('tree menu hide and show', async () => {
   })()`) as { after: { divergences: string[]; overrides: unknown } };
   expect(replayed.after.divergences.length === 0 && JSON.stringify(replayed.after.overrides) ===
     JSON.stringify(a.overrides), `replayed: ${JSON.stringify(replayed.after)} ${j}`);
+  return undefined;
+});
+// The menus' Make transparent and Restore opacity (the tree's row, the view's pick): at Selection's Transparency's
+// Opacity, on the node, or on the selection when the node is in it with others; recorded as the overrides changed,
+// so a replay in another page sets them again.
+await check('menu transparency', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const m = viewer.nodes;
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const [p1, p2, p3] = m.nodes.filter((n) => n.kind === 'part').map((n) => n.id);
+    ui.panel().setExpanded(m.nodes.filter((n) => n.kind === 'assembly').map((n) => n.id));
+    await frame();
+    const menu = async (id, choose) => {
+      const row = [...document.querySelectorAll('#tree .tree-row')].find((x) => +x.dataset.id === id);
+      const b = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
+        clientY: b.top + 5 }));
+      [...document.querySelectorAll('.cv-menu button')].find((x) => x.textContent === choose).click();
+      await frame();
+      return [p1, p2, p3].map((p) => m.ownOverride(p) ?? null);
+    };
+    cadViewer.record(true);
+    const one = await menu(p1, 'Make transparent');
+    ui.controls().find((c) => c._name === 'Opacity').setValue(0.6);
+    cadViewer.select([m.pathOf(p2), m.pathOf(p3)]);
+    const two = await menu(p2, 'Make transparent 2');
+    const restored = await menu(p3, 'Restore opacity 2');
+    const rec = cadViewer.record(false);
+    return { one, two, restored, rec, end: [p1, p2, p3].map((p) => m.pathOf(p)) };
+  })()`) as { after: { one: unknown[]; two: unknown[]; restored: unknown[]; rec: unknown; end: string[] } };
+  const a = r.after;
+  const replayed = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const report = await cadViewer.replay(${JSON.stringify(a.rec)});
+    return { divergences: report.divergences, owns: ${JSON.stringify(a.end)}.map((p) =>
+      viewer.nodes.ownOverride(viewer.nodes.find(p)) ?? null) };
+  })()`) as { after: { divergences: string[]; owns: unknown[] } };
+  const j = JSON.stringify({ ...a, rec: undefined, replayed: replayed.after });
+  const t = (alpha: number) => ({ transparent: true, alpha });
+  expect(JSON.stringify(a.one) === JSON.stringify([t(0.3), null, null]), `on the node, at the Opacity: ${j}`);
+  expect(JSON.stringify(a.two) === JSON.stringify([t(0.3), t(0.6), t(0.6)]), `on the selection, at the new Opacity: ${
+    j}`);
+  expect(JSON.stringify(a.restored) === JSON.stringify([t(0.3), null, null]), `restored on the selection: ${j}`);
+  expect(replayed.after.divergences.length === 0 && JSON.stringify(replayed.after.owns) ===
+    JSON.stringify(a.restored), `replayed: ${j}`);
+  return undefined;
+});
+// A context menu taller than the window: within it, scrolling to its last item, its header kept at the top; a wheel
+// over it doesn't close it, one elsewhere does. In a window it fits, no scrolling.
+await check('menu scrolls', async () => {
+  const see = async (size?: { width: number; height: number }) => (await page(
+    `?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const canvas = viewer.renderer.domElement, rect = canvas.getBoundingClientRect();
+    let spot;
+    for (let i = 9; i > 0 && !spot; i--) for (let j = 9; j > 0 && !spot; j--) {
+      if (cadViewer.pickAt(i / 10, j / 10)?.path) spot = { x: rect.left + i / 10 * rect.width,
+        y: rect.top + j / 10 * rect.height };
+    }
+    if (!spot) return { spot: null };
+    const send = (type, o) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1,
+      isPrimary: true, pointerType: 'mouse', clientX: spot.x, clientY: spot.y, ...o }));
+    send('pointerdown', { button: 2, buttons: 2 });
+    send('pointerup', { button: 2, buttons: 0 });
+    await frame();
+    const menu = document.querySelector('.cv-menu'), h = menu?.querySelector('.cv-menu-header');
+    if (!menu || !h) return { spot, menu: !!menu };
+    const box = () => { const r = menu.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+    const out = { spot, inner: innerHeight, box: box(), scrolls: menu.scrollHeight > menu.clientHeight };
+    const last = [...menu.querySelectorAll('button')].at(-1);
+    last.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
+    out.wheelInside = !!document.querySelector('.cv-menu');
+    menu.scrollTop = menu.scrollHeight;
+    await frame();
+    const lr = last.getBoundingClientRect(), hr = h.getBoundingClientRect(), mr = menu.getBoundingClientRect();
+    out.scrolled = menu.scrollTop;
+    out.last = { top: lr.top - mr.top, bottom: mr.bottom - lr.bottom,
+      seen: document.elementFromPoint(lr.left + 10, (lr.top + lr.bottom) / 2) === last };
+    out.header = { top: hr.top - mr.top, seen: document.elementFromPoint(hr.left + 10, (hr.top + hr.bottom) / 2)
+      ?.closest('.cv-menu-header') === h };
+    canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
+    out.wheelOutside = !document.querySelector('.cv-menu');
+    return out;
+  })()`, size ? { size } : {})).after as Record<string, any>;
+  const small = await see({ width: 900, height: 200 }), big = await see({ width: 1200, height: 1000 });
+  const j = JSON.stringify({ small, big });
+  expect(small.box && small.box.top >= 0 && small.box.bottom <= small.inner + 0.5 && small.scrolls,
+    `in a short window, within it and scrolling: ${j}`);
+  expect(small.wheelInside && small.wheelOutside, `a wheel over it keeps it, elsewhere closes it: ${j}`);
+  expect(small.scrolled > 0 && small.last.seen && small.last.bottom >= 0, `its last item reached: ${j}`);
+  expect(small.header.seen && Math.abs(small.header.top - 1) < 0.5, `its header kept at the top: ${j}`);
+  expect(big.box && !big.scrolls && big.scrolled === 0, `in a tall window, no scrolling: ${j}`);
+  return undefined;
+});
+// The tree menu's Expand all and Collapse all: only on a node with rows below it (not a part without the tree's detail),
+// not in the view's menu; each on that node's subtree alone (not the selection's), the rest of the tree's folding
+// left as it was.
+await check('tree menu expand and collapse', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const m = viewer.nodes, p = ui.panel();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const items = () => [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
+    const close = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    // Every assembly at or below a node (the parts have no rows below them without the detail).
+    const below = (id) => { const n = m.nodes[id]; return n.kind === 'assembly' && n.children?.length
+      ? [id, ...n.children.flatMap(below)] : []; };
+    const root = m.roots[0];
+    // Two sibling assemblies, the first the one with the most assemblies in it; and a part.
+    const subs = m.nodes[root].children.filter((c) => below(c).length).sort((x, y) => below(y).length -
+      below(x).length);
+    const [a, b] = subs;
+    const part = m.nodes.find((n) => n.kind === 'part').id;
+    const sorted = () => p.expanded().sort((x, y) => x - y).join();
+    const want = (ids) => [...new Set(ids)].sort((x, y) => x - y).join();
+    const menu = async (id, choose) => {
+      p.onContextMenu(id, 100, 100);
+      const got = items();
+      if (choose) [...document.querySelectorAll('.cv-menu button')].find((x) => x.textContent === choose).click();
+      else close();
+      await frame();
+      return got.filter((t) => /^(Expand|Collapse) all$/.test(t));
+    };
+    p.setExpanded([root]);
+    // (b selected with a: the menu's on a alone.)
+    ui.select([a, b]);
+    await frame();
+    const out = { subs: subs.length, sizes: [below(a).length, below(b).length] };
+    out.partItems = await menu(part);
+    out.items = await menu(a);
+    await menu(a, 'Expand all');
+    out.expanded = { got: sorted(), want: want([root, ...below(a)]) };
+    await menu(b, 'Expand all');
+    await menu(a, 'Collapse all');
+    out.collapsed = { got: sorted(), want: want([root, ...below(b)]) };
+    // The view's menu: none.
+    const canvas = viewer.renderer.domElement, rect = canvas.getBoundingClientRect();
+    let spot;
+    for (let i = 9; i > 0 && !spot; i--) for (let j = 9; j > 0 && !spot; j--) {
+      if (cadViewer.pickAt(i / 10, j / 10)?.path) spot = { x: rect.left + i / 10 * rect.width,
+        y: rect.top + j / 10 * rect.height };
+    }
+    ui.selection.level = 'assembly';
+    const send = (type, o) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1,
+      isPrimary: true, pointerType: 'mouse', clientX: spot.x, clientY: spot.y, ...o }));
+    send('pointerdown', { button: 2, buttons: 2 });
+    send('pointerup', { button: 2, buttons: 0 });
+    await frame();
+    out.viewMenu = { open: !!document.querySelector('.cv-menu-header'),
+      items: items().filter((t) => /^(Expand|Collapse) all$/.test(t)) };
+    close();
+    return out;
+  })()`) as { after: Record<string, any> };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.subs >= 2 && a.sizes[0] >= 2 && a.sizes[1] >= 1, `the fixture: sibling assemblies with assemblies: ${j}`);
+  expect(a.partItems.length === 0 && a.items.join() === 'Expand all,Collapse all',
+    `on a node with rows below it only: ${j}`);
+  expect(a.expanded.got === a.expanded.want, `Expand all: that node's subtree, the rest as it was: ${j}`);
+  expect(a.collapsed.got === a.collapsed.want, `Collapse all: that node's subtree, the rest as it was: ${j}`);
+  expect(a.viewMenu.open && a.viewMenu.items.length === 0, `not in the view's menu: ${j}`);
   return undefined;
 });
 // The view's context menu and the tree's focus: a right-click on a part (the mouse unmoved) opens the tree's menu for
@@ -1922,7 +2127,7 @@ await check('pick list', async () => {
     ui.panel().onContextMenu(spot.ids[0], 100, 100);
     out.treeMenu = items().map((i) => i.text);
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    // The colours the list's rows take: Rendering's (not the page's defaults).
+    // The colours the list's rows take: Settings' (not the page's defaults).
     ui.setRender({ highlightColor: '#1f3fff', alertColor: '#20a040' });
     await frame();
     // Pixels in the highlight's colour, drawn with nothing highlighted (the view's own blues, before the list).
@@ -2207,7 +2412,7 @@ await check('tree detail folded', async () => {
     await cadViewer.idle();
     const m = viewer.nodes, p = ui.panel();
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 20)));
-    const control = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const control = (name) => ui.controls().find((c) => c._name === name);
     p.expandAll();
     await frame();
     const kinds = () => p.expanded().map((id) => m.nodes[id].kind);
@@ -2388,6 +2593,20 @@ await check('tree cursor drag', async () => {
     await drag(all.x, all.ys[3]!, all.ys[3]!);
     out.clicked = await evaluate(sessionId, look);
     await evaluate(sessionId, 'ui.select([])');
+    // A click on the cursor's row's expander: folds it, and again unfolds it (no drag started there: its pointer
+    // captured by the row, the click would go to the row).
+    const expander = `(() => { const f = document.querySelector('#tree .tree-row.focused');
+      const e = f.querySelector('.tree-expander'), b = e.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, open: e.classList.contains('open'),
+        id: +f.dataset.id }; })()`;
+    type Exp = { x: number; y: number; open: boolean; id: number };
+    const e0 = await evaluate(sessionId, expander) as Exp;
+    await drag(e0.x, e0.y, e0.y);
+    await evaluate(sessionId, 'new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)))');
+    const e1 = await evaluate(sessionId, expander) as Exp;
+    await drag(e1.x, e1.y, e1.y);
+    await evaluate(sessionId, 'new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)))');
+    out.expander = [e0, e1, await evaluate(sessionId, expander)];
     // Past the tree's bottom (made shorter, room below it), held there: the rows scroll, the cursor following.
     const short = await evaluate(sessionId, `(document.getElementById('tree').style.bottom = '300px', ${look})`) as
       Look;
@@ -2418,9 +2637,12 @@ await check('tree cursor drag', async () => {
     const spots = await evaluate(sessionId, `(() => {
       const b = viewer.renderer.domElement.getBoundingClientRect(), m = viewer.nodes;
       let part;
-      for (let i = 2; i < 10 && !part; i++) for (let k = 2; k < 10 && !part; k++) {
+      // (From the bottom right, where the view itself is under the pointer: the details, at its top left, shown as
+      // the cursor moves, take it.)
+      for (let i = 9; i > 1 && !part; i--) for (let k = 9; k > 1 && !part; k--) {
         const path = cadViewer.pickAt(i / 10, k / 10)?.path;
-        if (path) part = { x: b.left + i / 10 * b.width, y: b.top + k / 10 * b.height, id: m.find(path) };
+        const x = b.left + i / 10 * b.width, y = b.top + k / 10 * b.height;
+        if (path && document.elementFromPoint(x, y) === viewer.renderer.domElement) part = { x, y, id: m.find(path) };
       }
       return { empty: [b.right - 3, b.bottom - 3], part };
     })()`) as { empty: [number, number]; part?: { x: number; y: number; id: number } };
@@ -2498,6 +2720,9 @@ await check('tree cursor drag', async () => {
     JSON.stringify(a.other)}`);
   expect(JSON.stringify(a.clicked.selected) === JSON.stringify([a.want3]), `a click on the cursor's row: ${
     JSON.stringify(a.clicked)}`);
+  const [e0, e1, e2] = a.expander as { open: boolean; id: number }[];
+  expect(e0!.open && !e1!.open && e2!.open && e0!.id === a.want3 && e1!.id === a.want3,
+    `a click on the cursor's row's expander: folded, then unfolded: ${JSON.stringify(a.expander)}`);
   const held = a.held as Look;
   // (Still scrolling: the cursor's row by its node, the outline drawn a frame behind.)
   const heldAt = +(Object.entries(held.ids).find(([, id]) => id === held.cursor)?.[0] ?? -1);
@@ -2631,7 +2856,7 @@ await check('dialog drag', async () => {
     // A modal one: About, dragged too.
     const aboutBefore = await evaluate(sid, `(async () => { document.querySelector('dialog.cv-dialog button.close')
       .click();
-      ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
+      ui.controls().find((c) => c._name === 'About...').$button.click();
       await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
       return ${title}; })()`) as number[];
     await drag([aboutBefore[0]! + 30, (aboutBefore[1]! + aboutBefore[3]!) / 2], [40, 20]);
@@ -2648,6 +2873,361 @@ await check('dialog drag', async () => {
   expect(t.far[2]! >= 40 - 1e-6 && t.far[1]! >= -1e-6 && t.far[0]! <= t.win[0]! && t.far[3]! <= t.win[1]!,
     `the title kept in the window: ${j}`);
   expect(by(t.aboutBefore, t.aboutMoved, 40, 20), `About dragged: ${j}`);
+  return undefined;
+});
+// A double click (real mouse input) or a double tap (real touch, on a phone): on the model, the point under it made
+// the orbit centre, drawn at the free width's centre (no pan), the view's height halved, the direction kept; off the
+// model, Zoom all (from the same direction, where it went before); either way the selection as it was before (the
+// first click's pick undone, the second none), empty or holding the part clicked. Not a double: clicks too far apart in
+// time (a pick each: the part into the selection, then out), or in place (8 pixels for a mouse; a finger's 20 pixels
+// apart still is one). Recorded: the first click's pick, its undoing (a selection replay makes), the camera where the
+// flight ends.
+// The page's clock held still over each pair of clicks (performance.now, which the viewer times taps by), moved on
+// between the slow pair: under load the protocol's events arrive half a second apart.
+await check('double tap', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  type S = { position: number[]; target: number[]; up: number[]; height: number; pan?: number[] };
+  type Seen = { cam: S; sel: number; hit?: number[]; right?: number[] };
+  // A point on the model with another 20 pixels right of it also on it, away from the view's centre; one off it, in
+  // the view's upper part (the gnomon is at the lower left); both where the view itself is under the pointer (not the
+  // status line, which takes it).
+  const find = `(async () => {
+    const real = performance.now.bind(performance);
+    performance.now = () => globalThis.heldAt ?? real();
+    await cadViewer.idle();
+    // (No details: shown once something is hovered or selected, at the top and on a phone nearly the view's width, they
+    // take the pointer there.)
+    ui.controls().find((c) => c._name === 'Selected details').setValue(false);
+    viewer.zoomAll();
+    const b = viewer.renderer.domElement.getBoundingClientRect();
+    let on, off;
+    const view = (x, y) => document.elementFromPoint(x, y) === viewer.renderer.domElement;
+    for (let i = 3; i < 8 && !on; i++) for (let k = 3; k < 8 && !on; k++) {
+      const x = b.left + i / 10 * b.width, y = b.top + k / 10 * b.height;
+      if (Math.hypot(x - b.left - b.width / 2, y - b.top - b.height / 2) > 30 && viewer.pickAt(x, y) &&
+        viewer.pickAt(x + 20, y) && view(x, y) && view(x + 20, y)) on = [x, y];
+    }
+    for (let i = 1; i < 10 && !off; i++) {
+      const x = b.left + i / 10 * b.width, y = b.top + 0.08 * b.height;
+      if (!viewer.pickAt(x, y) && view(x, y)) off = [x, y];
+    }
+    return { on, off };
+  })()`;
+  const run = async (phone: boolean) => (await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0`,
+    find, { ...(phone ? { phone: true } : { scale: 1 }), then: async (sid, found) => {
+      const { on, off } = found as { on: number[]; off: number[] };
+      // (What's under the point, and under the one 20 pixels right of it.)
+      const seen = async () => await evaluate(sid, `(() => { const h = viewer.pickAt(${on[0]}, ${on[1]}),
+        r = viewer.pickAt(${on[0]! + 20}, ${on[1]});
+        return { cam: viewer.cameraState(), sel: ui.selected().length, hit: h?.point.toArray(),
+          right: r?.point.toArray() }; })()`) as Seen;
+      const click = async ([x, y]: number[], count = 1) => {
+        if (phone) {
+          await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] }, sid);
+          await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sid);
+        } else {
+          for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y,
+            button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: count }, sid);
+        }
+      };
+      const settle = (ms = 50) => evaluate(sid, `new Promise((res) => setTimeout(res, ${ms}))`);
+      const hold = (on: boolean) => evaluate(sid, `globalThis.heldAt = ${on ? 'performance.now()' : 'undefined'}`);
+      const double = async (a: number[], b = a) => {
+        await hold(true);
+        await click(a);
+        await click(b, 2);
+        await hold(false);
+        await settle();
+      };
+      const start = await seen();
+      await double(on);
+      const zoomed = await seen();
+      await double(off);
+      const all = await seen();
+      await hold(true);
+      await click(on);
+      const slowFirst = await seen();
+      await evaluate(sid, 'globalThis.heldAt += 500');
+      await click(on);
+      await hold(false);
+      // (Past the time held, so the clock doesn't go back: the next click as long after this one.)
+      await settle(1000);
+      const slow = await seen();
+      await double(on, [on[0]! + 20, on[1]!]);
+      const apart = await seen();
+      await evaluate(sid, 'viewer.zoomAll()');
+      // Recorded: a flight of a second, the camera event its end; the part clicked selected before.
+      await click(on);
+      await settle(1000);
+      const before = await seen();
+      await evaluate(sid, 'viewer.flightMs = 1000, cadViewer.record(true), true');
+      await double(on);
+      const flying = await seen();
+      await settle(1300);
+      const landed = await seen();
+      const events = await evaluate(sid, `(globalThis.rec = cadViewer.record(false)).events.filter((e) =>
+        e.type === 'camera' || e.type === 'pick' || e.type === 'select' && e.source === 'double')`) as
+        { type: string; camera?: S; paths?: string[] }[];
+      // Replayed (the selection emptied first): the pick, its undoing, the camera; the part selected again.
+      const replayed = await evaluate(sid, `(async () => { ui.select([]); viewer.flightMs = 0;
+        const r = await cadViewer.replay(globalThis.rec); await cadViewer.idle();
+        return { divergences: r.divergences, sel: ui.selected().length, cam: viewer.cameraState() }; })()`) as
+        { divergences: string[]; sel: number; cam: S };
+      // A triple click: a double, then a pick (the first and the third picks, recorded), not zoomed again.
+      await evaluate(sid, 'viewer.flightMs = 0, viewer.zoomAll(), cadViewer.record(true), true');
+      const triStart = await seen();
+      await hold(true);
+      await click(on);
+      await click(on, 2);
+      await click(on, 3);
+      await hold(false);
+      await settle();
+      const triple = await seen();
+      const triPicks = await evaluate(sid, `cadViewer.record(false).events.filter((e) => e.type === 'pick')
+        .length`) as number;
+      // Zooming in at a point (the API, without input) is recorded too.
+      const api = await evaluate(sid, `(() => { viewer.zoomAll(); cadViewer.record(true);
+        viewer.zoomInAt(new viewer.camera.position.constructor(90, 75, 38));
+        return { cam: viewer.cameraState(), events: cadViewer.record(false).events.filter((e) => e.type === 'camera') };
+      })()`) as { cam: S; events: { camera: S }[] };
+      // Waiting for a double (Selection's Wait for double tap, its Limit ms 1500): a single click picks only once the
+      // limit has passed; a double picks nothing, even after; clicks 1000 ms apart (by the page's clock) a double.
+      await evaluate(sid, `(() => { const c = (n) => ui.controls().find((x) => x._name === n);
+        c('Wait for double tap').setValue(true);
+        c('Limit ms').setValue(1500);
+        c('Limit ms')._callOnFinishChange();
+        viewer.flightMs = 0;
+        viewer.zoomAll();
+        return [viewer.waitForDouble, viewer.doubleTapMs]; })()`);
+      // (Past the limit since the clicks before.)
+      await settle(2000);
+      const waitStart = await seen();
+      await click(on);
+      await settle(300);
+      const waiting = await seen();
+      await settle(1500);
+      const waited = await seen();
+      await evaluate(sid, 'viewer.zoomAll()');
+      await settle(2000);
+      const doubleStart = await seen();
+      await double(on);
+      await settle(1700);
+      const waitDouble = await seen();
+      await evaluate(sid, 'viewer.zoomAll()');
+      await settle(2000);
+      const longStart = await seen();
+      await hold(true);
+      await click(on);
+      await evaluate(sid, 'globalThis.heldAt += 1000');
+      await click(on, 2);
+      await hold(false);
+      await settle(1700);
+      const long = await seen();
+      return { replayed, triStart, triple, triPicks, api, waitStart, waiting, waited, doubleStart, waitDouble,
+        longStart, long, start, zoomed, all, slowFirst, slow, apart, before, flying, landed, events };
+    } }) as { then: Record<string, unknown> }).then as { replayed: { divergences: string[]; sel: number; cam: S };
+    waitStart: Seen; waiting: Seen; waited: Seen; doubleStart: Seen; waitDouble: Seen; longStart: Seen; long: Seen;
+    triStart: Seen; triple: Seen; triPicks: number;
+    api: { cam: S; events: { camera: S }[] }; start: Seen; zoomed: Seen; all: Seen; slowFirst: Seen;
+    slow: Seen;
+    apart: Seen; before: Seen; flying: Seen; landed: Seen; events: { type: string; camera?: S; paths?: string[] }[] };
+  const near = (p: number[], q: number[], tol: number) => p.every((c, k) => Math.abs(c - q[k]!) <= tol);
+  const back = (s: S) => s.position.map((c, k) => c - s.target[k]!);
+  const same = (p: S, q: S) => near(p.position, q.position, 1e-6 * q.height) && near(p.target, q.target,
+    1e-6 * q.height) && near(p.up, q.up, 1e-9) && Math.abs(p.height - q.height) <= 1e-9 * q.height;
+  // In on the point (the second click's: `hit`, or `right`): the orbit centre there, no pan, half the height, the same
+  // direction.
+  const zoomedIn = (from: Seen, to: Seen, at = from.hit) => !!at && near(to.cam.target, at, 1e-6 * from.cam.height) &&
+    !to.cam.pan && Math.abs(to.cam.height - from.cam.height / 2) <= 1e-9 * from.cam.height &&
+    near(back(to.cam), back(from.cam), 1e-6 * from.cam.height) && near(to.cam.up, from.cam.up, 1e-9);
+  for (const phone of [false, true]) {
+    const a = await run(phone);
+    const j = JSON.stringify(a);
+    const what = phone ? 'a double tap' : 'a double click';
+    expect(a.start.sel === 0 && zoomedIn(a.start, a.zoomed) && a.zoomed.sel === 0,
+      `${what} on the model: in on its point, nothing selected: ${j}`);
+    expect(same(a.all.cam, a.start.cam) && a.all.sel === 0, `${what} off the model: zoom all: ${j}`);
+    expect(a.slowFirst.sel === 1 && a.slow.sel === 0 && Math.abs(a.slow.cam.height - a.all.cam.height) <=
+      1e-9 * a.all.cam.height, `two clicks too far apart in time: picks: ${j}`);
+    expect(phone ? zoomedIn(a.slow, a.apart, a.slow.right) : Math.abs(a.apart.cam.height - a.slow.cam.height) <=
+      1e-9 * a.slow.cam.height,
+      `${what} 20 pixels apart: ${phone ? 'one' : 'not one'}: ${j}`);
+    // (The controls tell of each click as a drag that moved nothing: a camera event each.)
+    const cams = a.events.filter((e) => e.type === 'camera');
+    expect(!same(a.flying.cam, a.landed.cam) && zoomedIn(a.before, a.landed) && same(cams.at(-1)!.camera!,
+      a.landed.cam) && a.events.filter((e) => e.type === 'pick').length === 1 && a.before.sel === 1 &&
+      a.landed.sel === 1 && a.events.filter((e) => e.type === 'select').map((e) => e.paths!.length).join() === '1',
+    `recorded: one pick, its undoing, and the camera where the flight ends; the part still selected: ${j}`);
+    expect(!a.replayed.divergences.length && a.replayed.sel === 1 && same(a.replayed.cam, a.landed.cam),
+      `replayed: ${j}`);
+    expect(zoomedIn(a.triStart, a.triple) && a.triPicks === 2, `a triple click: a double, a pick: ${j}`);
+    expect(a.waiting.sel === a.waitStart.sel && a.waited.sel !== a.waitStart.sel &&
+      Math.abs(a.waited.cam.height - a.waitStart.cam.height) <= 1e-9 * a.waitStart.cam.height,
+    `waiting for a double: a single click picks once the limit has passed: ${j}`);
+    expect(zoomedIn(a.doubleStart, a.waitDouble) && a.waitDouble.sel === a.doubleStart.sel,
+      `waiting for a double: a double picks nothing: ${j}`);
+    expect(zoomedIn(a.longStart, a.long) && a.long.sel === a.longStart.sel, `the limit, 1500 ms: ${j}`);
+    expect(a.api.events.length === 1 && same(a.api.events[0]!.camera, a.api.cam) &&
+      near(a.api.cam.target, [90, 75, 38], 1e-9), `zoomInAt recorded: ${j}`);
+  }
+  return undefined;
+});
+// A finger's touches marked where they were (tap-mark.ts), on a phone, by real touch input: a tap (magenta), one that
+// slipped (cyan: moved past a tap's 5 pixels, within SLIPPED_TAP_PX), a long press (orange); none for a drag of the
+// view or two fingers; each at its point, full size at first, shrinking, gone after TAP_MARK_MS. And the view cube's
+// faces, each tappable whole by a finger (no edges or corners for a finger): from two directions, so all six faces
+// show, a tap at each face's points nearest its outline (and its middle) turns the view to look along that face.
+await check('tap marks and cube faces', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  type Mark = { kind: string; x: number; y: number; ms: string; colour: string; size: number };
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0&gnomon=1&cube=1`, `(async () => {
+    await cadViewer.idle();
+    // Every mark added, as it's added.
+    globalThis.marks = [];
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) {
+      if (!n.classList?.contains('cv-tap-mark')) continue;
+      const s = getComputedStyle(n);
+      marks.push({ kind: n.className.replace('cv-tap-mark', '').trim(), x: parseFloat(n.style.left),
+        y: parseFloat(n.style.top), ms: s.animationDuration, colour: s.backgroundColor,
+        size: Math.round(n.getBoundingClientRect().width) });
+    } }).observe(document.body, { childList: true });
+    const b = viewer.renderer.domElement.getBoundingClientRect();
+    // A point with nothing under it, in the view's upper part (away from the gnomon and the controls).
+    let empty;
+    for (let i = 2; i < 8 && !empty; i++) {
+      const x = b.left + i / 10 * b.width, y = b.top + 0.2 * b.height;
+      if (!viewer.pickAt(x, y)) empty = [x, y];
+    }
+    return empty;
+  })()`, { phone: true, then: async (sid, empty) => {
+    const [x, y] = empty as [number, number];
+    const touch = (type: string, points: number[][]) => send('Input.dispatchTouchEvent', { type,
+      touchPoints: points.map(([px, py], id) => ({ x: px, y: py, id })) }, sid);
+    const wait = (ms: number) => evaluate(sid, `new Promise((res) => setTimeout(res, ${ms}))`);
+    const marks = async () => await evaluate(sid, 'globalThis.marks') as Mark[];
+    // A tap; one that slipped 15 pixels; a drag of 80; two fingers.
+    await touch('touchStart', [[x, y]]);
+    await touch('touchEnd', []);
+    await wait(100);
+    const tapped = await marks();
+    const shown = await evaluate(sid, `(() => { const m = document.querySelector('.cv-tap-mark');
+      return m ? document.body.contains(m) : false; })()`) as boolean;
+    await touch('touchStart', [[x + 40, y]]);
+    await touch('touchMove', [[x + 50, y]]);
+    await touch('touchMove', [[x + 55, y]]);
+    await touch('touchEnd', []);
+    await touch('touchStart', [[x, y + 40]]);
+    for (let k = 1; k <= 8; k++) await touch('touchMove', [[x + 10 * k, y + 40]]);
+    await touch('touchEnd', []);
+    await touch('touchStart', [[x, y + 80], [x + 60, y + 80]]);
+    await touch('touchEnd', []);
+    await wait(100);
+    const slipped = await marks();
+    // All gone after their time.
+    await wait(2600);
+    const left = await evaluate(sid, `document.querySelectorAll('.cv-tap-mark').length`) as number;
+    // The cube: from the iso and from its opposite (below, behind, left), a tap at each face's points.
+    const faces = await evaluate(sid, `(async () => {
+      const out = [];
+      const t = viewer.cameraState(), d = Math.hypot(...t.position.map((c, k) => c - t.target[k]));
+      for (const dir of [[1, -1, 1], [-1, 1, -1]]) {
+        const n = Math.hypot(...dir);
+        const pose = { ...t, position: t.target.map((c, k) => c + dir[k] / n * d), up: [0, 0, 1], pan: undefined };
+        viewer.setCamera(pose);
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        const b = viewer.gnomonBox.getBoundingClientRect();
+        // What a finger hits at each pixel; a face's points with the same face all round (inside its outline).
+        const at = new Map();
+        for (let y = Math.floor(b.top); y <= b.bottom; y++) for (let x = Math.floor(b.left); x <= b.right; x++) {
+          const h = viewer.gnomonTarget(x, y, true);
+          if (h) at.set(x + ',' + y, typeof h === 'object' ? h.cube.join() : h);
+        }
+        const by = new Map();
+        for (const [k, f] of at) {
+          const [x, y] = k.split(',').map(Number);
+          if ([[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => at.get((x + dx) + ',' + (y + dy)) === f)) {
+            by.set(f, [...by.get(f) ?? [], [x, y]]);
+          }
+        }
+        for (const [f, ps] of by) {
+          const mid = ps.reduce((s, p) => [s[0] + p[0] / ps.length, s[1] + p[1] / ps.length], [0, 0]);
+          const far = [(p) => p[0], (p) => -p[0], (p) => p[1], (p) => -p[1], (p) => p[0] + p[1], (p) => p[0] - p[1],
+            (p) => -p[0] + p[1], (p) => -p[0] - p[1]].map((g) => ps.reduce((a, p) => g(p) > g(a) ? p : a));
+          const near = ps.reduce((a, p) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) <
+            Math.hypot(a[0] - mid[0], a[1] - mid[1]) ? p : a);
+          out.push({ pose, face: f, points: [near, ...far], count: ps.length });
+        }
+      }
+      return out;
+    })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
+    const results: { face: string; at: number[]; back: number[] }[] = [];
+    for (const f of faces) for (const p of f.points) {
+      await evaluate(sid, `(async () => { viewer.setCamera(${JSON.stringify(f.pose)});
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))); })()`);
+      await touch('touchStart', [p]);
+      await touch('touchEnd', []);
+      const back = await evaluate(sid, `(async () => { await cadViewer.idle();
+        const s = viewer.cameraState(), v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v);
+        return v.map((c) => c / n); })()`) as number[];
+      results.push({ face: f.face, at: p, back });
+    }
+    // Settings' Tap mark ms, then Tap marks off.
+    const control = (name: string, v: unknown) => evaluate(sid, `(() => {
+      const c = ui.controls().find((x) => x._name === ${JSON.stringify(name)});
+      c.setValue(${JSON.stringify(v)}); c._callOnFinishChange(); return true; })()`);
+    await control('Tap mark ms', 1500);
+    await touch('touchStart', [[x, y]]);
+    await touch('touchEnd', []);
+    await wait(100);
+    const slower = (await marks()).at(-1);
+    await control('Tap marks', false);
+    const before = (await marks()).length;
+    await touch('touchStart', [[x, y]]);
+    await touch('touchEnd', []);
+    await wait(100);
+    const off = (await marks()).length;
+    // Remembered in this browser (as the last change left them).
+    const s = JSON.parse(await evaluate(sid, `localStorage.getItem('kerne-gui.settings')`) as string) as
+      Record<string, unknown>;
+    const stored = { marks: s['Tap marks'], markMs: s['Tap mark ms'] } as { marks: boolean; markMs: number };
+    await control('Tap marks', true);
+    // A long press last (its menu then open).
+    await touch('touchStart', [[x, y + 120]]);
+    await wait(900);
+    await touch('touchEnd', []);
+    await wait(100);
+    const held = (await marks()).at(-1);
+    return { tapped, shown, slipped, left, faces: faces.map((f) => ({ face: f.face, count: f.count })), results,
+      held, slower, off, before, stored };
+  } }) as { then: { tapped: Mark[]; shown: boolean; slipped: Mark[]; left: number;
+    faces: { face: string; count: number }[]; results: { face: string; at: number[]; back: number[] }[];
+    held?: Mark; slower?: Mark; off: number; before: number; stored: { marks: boolean; markMs: number } } };
+  const a = r.then;
+  const j = JSON.stringify(a);
+  const [x, y] = [a.tapped[0]?.x ?? NaN, a.tapped[0]?.y ?? NaN];
+  // (The colours written here: index.html's.)
+  expect(a.tapped.length === 1 && a.tapped[0]!.kind === 'tap' && a.tapped[0]!.ms === '0.5s' &&
+    a.tapped[0]!.size === 5 &&
+    a.tapped[0]!.colour === 'rgb(255, 45, 212)' && a.shown, `a tap marked: ${j}`);
+  expect(a.slipped.length === 2 && a.slipped[1]!.kind === 'moved' && a.slipped[1]!.x === x + 55 &&
+    a.slipped[1]!.y === y && a.slipped[1]!.colour === 'rgb(0, 229, 255)',
+  `a slipped tap marked where it ended; a drag and two fingers not: ${j}`);
+  expect(a.left === 0, `the marks gone after their time: ${j}`);
+  expect(a.held?.kind === 'held' && a.held.x === x && a.held.y === y + 120 && a.held.colour === 'rgb(255, 140, 0)',
+    `a long press marked: ${j}`);
+  expect(a.slower?.kind === 'tap' && a.slower.ms === '1.5s' && a.off === a.before && a.stored.marks === false &&
+    a.stored.markMs === 1500,
+    `View's Tap mark ms and Tap marks: ${j}`);
+  // Six faces, three from each side, each turning the view to look along it from every point tapped.
+  const all = new Set(a.faces.map((f) => f.face));
+  expect(all.size === 6 && [...all].every((f) => /^-?[01],-?[01],-?[01]$/.test(f)), `six faces, a finger: ${j}`);
+  const wrong = a.results.filter((t) => {
+    const n = t.face.split(',').map(Number);
+    return n.reduce((s, c, k) => s + c * t.back[k]!, 0) < 0.9999;
+  });
+  expect(a.results.length === 6 * 9 && !wrong.length, `taps on the faces: ${JSON.stringify(wrong)} of ${j}`);
   return undefined;
 });
 // The page's clock stood in for (performance.now, which flights and frames read), each step drawing a frame at a
@@ -2788,7 +3368,7 @@ await check('fit beside the tree', async () => {
         hi: px(s.center.clone().addScaledVector(right, s.radius)), target, height: c.height,
         top: c.top + (1 - s.center.clone().project(cam).y) / 2 * c.height };
     };
-    const tree = ui.gui.controllersRecursive().find((c) => c._name === 'Show the tree');
+    const tree = ui.controls().find((c) => c._name === 'Show the tree');
     const showTree = async (on) => {
       tree.setValue(on);
       await new Promise((r) => setTimeout(r, 600));
@@ -3390,7 +3970,7 @@ await check('problems dialog', async () => {
         .size };
     out.closed = auto ? await close(auto) : true;
     // About's link: the same dialog, over About.
-    ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
+    ui.controls().find((c) => c._name === 'About...').$button.click();
     await new Promise((r) => setTimeout(r, 100));
     const about = dialogs()[0];
     const link = [...about.querySelectorAll('a')].find((a) => a.textContent === 'errors/warnings');
@@ -3555,12 +4135,12 @@ await check('model ownership', async () => {
     await cadViewer.idle();
     out.arrivals = reset();
     out.loaded = held();
-    const button = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const button = (name) => ui.controls().find((c) => c._name === name);
     // Mesh again: lent, and back part by part; in place (the same scene graph: not the file loaded again, which would
     // hand every model over afresh).
     const before = graph();
     let again = viewer.nextLoad();
-    button('Mesh again').$button.click();
+    void ui.meshAgain();
     await until(() => viewer.nextLoad() !== again);
     await ui.opened();
     await cadViewer.idle();
@@ -3570,10 +4150,10 @@ await check('model ownership', async () => {
     holding = true;
     again = viewer.nextLoad();
     const t0 = performance.now();
-    button('Mesh again').$button.click();
+    void ui.meshAgain();
     await until(() => kept.filter((e) => e.data.type === 'mesh').length >= 2);
     out.stale = kept.filter((e) => e.data.type === 'mesh').length;
-    button('Mesh again').$button.click();
+    void ui.meshAgain();
     // (Released once the second has begun: the first's run is over, its listener gone.)
     await until(() => viewer.nextLoad() > again + 1);
     await new Promise((res) => setTimeout(res, 50));
@@ -3822,10 +4402,10 @@ await check('operation notices', async () => {
     await ui.openUrl('/content/as1.stp');
     await cadViewer.idle();
     out.cleanLoad = none();
-    const button = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const button = (name) => ui.controls().find((c) => c._name === name);
     const meshAgain = async () => {
       const again = viewer.nextLoad();
-      button('Mesh again').$button.click();
+      void ui.meshAgain();
       await until(() => viewer.nextLoad() !== again, 'Mesh again to start');
       await ui.opened();
       await cadViewer.idle();
@@ -3889,7 +4469,8 @@ await check('operation notices', async () => {
   })()`, { first }) as { after: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   const a = r.after, j = JSON.stringify(a);
   expect(!a.error, `the page: ${a.error}`);
-  expect(a.notOpened?.error && a.notOpened.title === 'Could not open /content/no-such-model.stp', `not opened: ${j}`);
+  expect(a.notOpened?.error && a.notOpened.title === 'Could not open no-such-model.stp' &&
+    a.notOpened.text.includes('/content/no-such-model.stp'), `not opened: by its name, the URL in the message: ${j}`);
   expect(a.cleanLoad, `no dialog for a clean load: ${j}`);
   expect(/; 1 selected not found again$/.test(a.lostStatus) && a.lost?.title === 'as1.stp: not found again'
     && a.lost.rows.length === 1 && /^selected: as1\/.+/.test(a.lost.rows[0]), `not found again: ${j}`);
@@ -3935,7 +4516,7 @@ await check('step ids', async () => {
     const detailBefore = cadViewer.state().tree.detail;
     // (Every branch folded first: the selection must unfold what it needs.)
     ui.panel().collapseAll();
-    ui.gui.controllersRecursive().find((c) => c._name === 'Select by ID...').$button.click();
+    ui.controls().find((c) => c._name === 'Select by ID...').$button.click();
     await new Promise((r) => setTimeout(r, 100));
     const d = document.querySelector('dialog.cv-dialog');
     d.querySelector('textarea').value = '  #' + partId + '\\n' + face + ' bogus 999999 ';
@@ -4016,7 +4597,7 @@ await check('selection buttons in the tree', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const m = viewer.nodes;
-    const press = (name) => ui.gui.controllersRecursive().find((c) => c._name === name).$button.click();
+    const press = (name) => ui.controls().find((c) => c._name === name).$button.click();
     const look = async () => {
       for (let i = 0; i < 2; i++) await new Promise((res) => requestAnimationFrame(res));
       const s = new Set(ui.selected()), open = new Set(ui.panel().expanded());
@@ -4046,7 +4627,7 @@ await check('selection buttons in the tree', async () => {
     ui.select([part]);
     press('Select children');
     out.kept = JSON.stringify(ui.selected()) === JSON.stringify([part]) && !m.hasDetail();
-    const detail = ui.gui.controllersRecursive().find((c) => c._name === 'Faces, edges, curves, vertices');
+    const detail = ui.controls().find((c) => c._name === 'Faces, edges, curves, vertices');
     detail.setValue(true);
     detail._callOnFinishChange();
     press('Select children'); out.detail = await look();
@@ -4055,7 +4636,7 @@ await check('selection buttons in the tree', async () => {
     press('Select children');
     out.items = [...new Set(ui.selected().map((id) => m.nodes[id].kind))].sort();
     press('Select none'); out.none = await look();
-    const greyed = () => SELECTION_ONLY.filter((n) => ui.gui.controllersRecursive().find((c) => c._name === n)
+    const greyed = () => SELECTION_ONLY.filter((n) => ui.controls().find((c) => c._name === n)
       ._disabled);
     const menuGreyed = async (id) => {
       ui.panel().scrollToRow(id, 0);
@@ -4076,7 +4657,7 @@ await check('selection buttons in the tree', async () => {
     ui.select([]);
     // (Revealing: Exit reveal, Reveal selected's name then, works with nothing selected.)
     ui.setOverride(part, { reveal: true });
-    out.exitReveal = ui.gui.controllersRecursive().find((c) => c._name === 'Exit reveal')?._disabled;
+    out.exitReveal = ui.controls().find((c) => c._name === 'Exit reveal')?._disabled;
     out.menuExitReveal = (await menuGreyed(m.roots[0])).includes('Exit reveal');
     ui.setOverride(part, {});
     // The menu: on a row not selected, Select parent selects that row's parent; Select children, its children.
@@ -4139,7 +4720,7 @@ const WITHOUT_FALLBACK = `(async () => {
   await cadViewer.ready; await cadViewer.idle();
   ui.setMeshing({ fallback: 'none' });
   const before = viewer.nextLoad();
-  ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again').$button.click();
+  void ui.meshAgain();
   for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
     await new Promise((r) => setTimeout(r, 100)); }
   await cadViewer.idle();
@@ -4150,7 +4731,7 @@ await check('failed faces', async () => {
     await viewer.clearCache();
     ui.setMeshing({ timeout: 0.001 });
     const before = viewer.nextLoad();
-    ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again').$button.click();
+    void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100)); }
     await cadViewer.idle();
@@ -4192,8 +4773,8 @@ await check('failed faces', async () => {
       return { id, root: m.nodes[id].parent < 0, got: x.classList.contains('failed'), want: m.nodes[id].parent >= 0 &&
         under(id).some((k) => m.nodes[k].kind === 'part' && m.failure(k) !== undefined) }; });
     // The Alert colour; any node alerted (its lines: a part's edges, curves and outlines), then none but the failed.
-    // (Rendering's controls: Alert colour; no Depth offset, its setting 0.)
-    const controls = ui.gui.controllersRecursive();
+    // (Settings' controls: Alert colour; no Depth offset, its setting 0.)
+    const controls = ui.controls();
     controls.find((c) => c._name === 'Alert colour').setValue('#00c000');
     out.green = viewer.alerts.line.color.getHex() === 0x00c000 && viewer.alerts.dots.color.getHex() === 0x00c000 &&
       !controls.some((c) => /^Depth offset/.test(c._name)) && viewer.render.depthOffset === 0;
@@ -4310,7 +4891,7 @@ await check('meshing timeout', async () => {
     await cadViewer.ready; await cadViewer.idle();
     const again = async () => {
       const before = viewer.nextLoad();
-      ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again').$button.click();
+      void ui.meshAgain();
       for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
         await new Promise((r) => setTimeout(r, 100));
       }
@@ -4319,7 +4900,7 @@ await check('meshing timeout', async () => {
       return { parts: m.parts, timedOut: m.diagnostics.filter((d) => /timed out/.test(d.message)).length,
         timeout: m.meshedWith.timeout };
     };
-    const control = ui.gui.controllersRecursive().find((c) => c._name.startsWith('Timeout'));
+    const control = ui.controls().find((c) => c._name.startsWith('Timeout'));
     // (The cache emptied first: it answers with the meshes made at startup, and pages share it.)
     await viewer.clearCache();
     control.setValue(0.001);
@@ -4355,7 +4936,7 @@ await check('tessellated STEP', async () => {
     await cadViewer.ready; await cadViewer.idle();
     const again = async () => {
       const before = viewer.nextLoad();
-      ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again').$button.click();
+      void ui.meshAgain();
       for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
         await new Promise((r) => setTimeout(r, 100));
       }
@@ -4363,7 +4944,7 @@ await check('tessellated STEP', async () => {
       return { parts: viewer.model.parts, triangles: viewer.stats().triangles };
     };
     const first = { parts: viewer.model.parts, triangles: viewer.stats().triangles };
-    const control = (name) => ui.gui.controllersRecursive().find((c) => c._name.startsWith(name));
+    const control = (name) => ui.controls().find((c) => c._name.startsWith(name));
     await viewer.clearCache();
     control('Timeout').setValue(0.001);
     const failed = await again();
@@ -4588,10 +5169,10 @@ await check('phone', async () => {
     for (let k = 1; k <= 4; k++) await touch('touchMove', opened.x + 15 * k);
     await touch('touchEnd');
     const dragged = await evaluate(sessionId, widths) as W;
-    // Screenshot...'s model width with the tree over the view: starting right of the tree.
+    // Screenshot...'s model width with the tree over the view: starting right of the tree, in device pixels.
     const shotWidth = await evaluate(sessionId, `(async () => {
       const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
-      const shot = ui.gui.controllersRecursive().find((c) => c._name === 'Screenshot...');
+      const shot = ui.controls().find((c) => c._name === 'Screenshot...');
       const done = shot.getValue().call(shot.object);
       let d;
       for (let i = 0; i < 100 && !(d = document.querySelector('dialog.cv-dialog')); i++) await frame();
@@ -4602,10 +5183,11 @@ await check('phone', async () => {
       const side = document.getElementById('side').getBoundingClientRect().right;
       const g = ui.gui.domElement.getBoundingClientRect().left;
       const left = Math.max(cv.left, side, c.x - c.r), right = Math.min(cv.right, g > left ? g : cv.right, c.x + c.r);
-      return { w, what, side, from: c.x - c.r, expected: Math.round(right) - Math.round(left) };
+      // (In device pixels: the canvas's.)
+      const k = viewer.renderer.domElement.width / cv.width;
+      return { w, what, side, from: c.x - c.r, expected: Math.round((Math.round(right) - Math.round(left)) * k) };
     })()`) as { w: number; what: string; side: number; from: number; expected: number };
     // A width set where it fit (as before turning the phone upright): capped at 40 pixels from the window's edge.
-    // (The remembered width forgotten again: later pages share this browser's storage.)
     const wide = await evaluate(sessionId, `(document.documentElement.style.setProperty('--side', '500px'),
       localStorage.removeItem('kerne-gui.side'), document.getElementById('side').getBoundingClientRect().width)`) as
       number;
@@ -4648,7 +5230,7 @@ await check('phone', async () => {
   const t = r.then!;
   expect(t.opened.side === 141 && t.opened.handle === 24 && t.opened.saved === null, `the tree opened on a phone: ${
     JSON.stringify(t)}`);
-  expect(t.dragged.side === 201 && t.dragged.saved === '200', `the tree's tab dragged by a finger: ${
+  expect(t.dragged.side === 201 && t.dragged.saved === null, `the tree's tab dragged by a finger: ${
     JSON.stringify(t)}`);
   expect(t.wide === 390 - 40 + 1, `a width too wide for the window, capped (and its border): ${JSON.stringify(t)}`);
   return undefined;
@@ -4659,24 +5241,184 @@ await check('phone', async () => {
 // on, all expanded but one assembly) and the row at its top (scrolled partway), and meshes anew; meshed again
 // once more with the selected node not coming back (simulated: its path not found), the status line says so (the
 // hidden one's override stays on its node, meshed again in place).
-// The device (a desktop here, headless Chrome): detected so, meshed medium; the Device control overrides it (a tablet:
-// coarse), remembered across pages, and Auto clears that; the Profile control sets the deflections (both angles),
-// which, moved, make it custom (the Edge angle too, leaving the faces' angle); Defaults goes back to the device's
-// profile.
+// File's Settings...: a modal with the settings' own lil-gui in a box that scrolls. The deflections taken only with
+// the Custom profile. What the user sets there is remembered (only what's away from its default) and set again in a
+// new page (a reload), the address's settings and a replay's not; a profile other than Custom over remembered
+// deflections; a value that doesn't fit its control (an unknown choice, out of range) left at its default. Layout,
+// Touch behaviours and Shortcut hints set the page's classes. Defaults, beside Close, asks first, Cancel the default:
+// Cancel changes nothing; Set defaults sets every one back and forgets them, the Settings dialog left open.
+await check('settings', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  const look = `({ theme: ui.controls().find((c) => c._name === 'Theme').getValue(),
+    profile: viewer.settings.profile, mm: viewer.settings.linearDeflection, heal: viewer.settings.heal,
+    deflectionOff: ui.controls().find((c) => c._name === 'Deflection (mm)')._disabled,
+    markMs: viewer.tapMarkMs, smaa: viewer.render.smaa,
+    classes: ['cv-narrow', 'cv-coarse', 'cv-hints'].filter((k) => document.documentElement.classList.contains(k)),
+    stored: JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}') })`;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const c = (name) => ui.controls().find((x) => x._name === name);
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const out = { start: ${look} };
+    // The dialog.
+    void ui.showSettings();
+    await frame();
+    const d = document.querySelector('dialog.cv-dialog');
+    const box = d?.querySelector('.cv-settings-box');
+    out.dialog = { title: d?.querySelector('h2').textContent, inBox: !!box?.contains(ui.settings.domElement),
+      scrolls: box ? getComputedStyle(box).overflowY : null, inside: !!box && box.getBoundingClientRect().right
+        <= d.getBoundingClientRect().right + 0.5 };
+    // Set as the user would (each change finished), the address's healing by the API.
+    for (const [name, v] of [['Theme', 'dark'], ['Profile', 'custom'], ['Deflection (mm)', 0.07], ['Tap mark ms', 1200],
+      ['Antialiasing (SMAA)', false], ['Layout', 'narrow'], ['Touch behaviours', 'on'], ['Shortcut hints', 'off']]) {
+      c(name).setValue(v);
+      c(name)._callOnFinishChange();
+    }
+    ui.setMeshing({ heal: true });
+    out.set = ${look};
+    d.querySelector('button[value=close]').click();
+    await frame();
+    out.closed = !document.querySelector('dialog.cv-dialog');
+    // A replay setting one: not remembered.
+    await cadViewer.replay({ format: 'kerne-gui-recording', version: 1, started: '', userAgent: '', page: '',
+      window: { width: 1, height: 1, scale: 1 }, view: { width: 1, height: 1 }, events: [
+        { t: 0, type: 'control', path: 'Settings/Lighting/Shininess', value: 77 }] });
+    out.replayed = { shininess: viewer.render.shininess,
+      ${'stored: JSON.parse(localStorage.getItem(\'kerne-gui.settings\'))'} };
+    return out;
+  })()`, { then: async (sid) => {
+    const out: Record<string, unknown> = {};
+    await send('Page.reload', {}, sid);
+    await new Promise((res) => setTimeout(res, 1500));
+    out.reloaded = await evaluate(sid, `cadViewer.ready.then(() => ${look})`);
+    // Remembered otherwise: a profile not Custom with deflections (the profile's taken), values that don't fit.
+    await evaluate(sid, `localStorage.setItem('kerne-gui.settings', JSON.stringify({ 'B-Rep Meshing/Profile': 'fine',
+      'B-Rep Meshing/Deflection (mm)': 0.07, Theme: 'blue', 'Tap mark ms': 99999, 'Antialiasing (SMAA)': 'no' }))`);
+    await send('Page.reload', {}, sid);
+    await new Promise((res) => setTimeout(res, 1500));
+    out.odd = await evaluate(sid, `cadViewer.ready.then(() => ${look})`);
+    // Defaults, cancelled, then confirmed.
+    out.reset = await evaluate(sid, `cadViewer.ready.then(async () => {
+      const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+      ui.controls().find((x) => x._name === 'Theme').setValue('light');
+      void ui.showSettings();
+      await frame();
+      const settings = document.querySelector('dialog.cv-dialog');
+      const row = [...settings.querySelectorAll(':scope > form > .buttons button')].map((b) => b.textContent);
+      const ask = async (choice) => {
+        settings.querySelector('button[value=defaults]').click();
+        await frame();
+        const d = [...document.querySelectorAll('dialog.cv-dialog[open]')].at(-1);
+        const seen = { title: d.querySelector('h2').textContent, buttons: [...d.querySelectorAll('.buttons button')]
+          .map((b) => b.textContent), over: d !== settings,
+          focused: document.activeElement?.value ?? null };
+        d.querySelector('button[value=' + choice + ']').click();
+        await frame();
+        return { ...seen, gone: !d.isConnected, settingsOpen: settings.open, after: ${look} };
+      };
+      const cancelled = await ask('cancel'), confirmed = await ask('defaults');
+      settings.querySelector('button[value=close]').click();
+      await frame();
+      return { row, cancelled, confirmed, ...confirmed.after }; })`);
+    return out;
+  } }) as { after: Record<string, any>; then: Record<string, any> };
+  const a = r.after, t = r.then, j = JSON.stringify({ a, t });
+  const s0 = a.start;
+  expect(s0.theme === 'auto' && s0.profile === 'medium' && s0.deflectionOff && !s0.heal && s0.smaa &&
+    s0.classes.join() === 'cv-hints' && Object.keys(s0.stored).length === 0, `at first: ${j}`);
+  expect(a.dialog.title === 'Settings' && a.dialog.inBox && a.dialog.scrolls === 'auto' && a.dialog.inside &&
+    a.closed, `the dialog: ${j}`);
+  expect(a.set.profile === 'custom' && !a.set.deflectionOff && a.set.mm === 0.07 && a.set.markMs === 1200 &&
+    !a.set.smaa && a.set.classes.join() === 'cv-narrow,cv-coarse' && a.set.heal, `set: ${j}`);
+  expect(JSON.stringify(a.set.stored) === JSON.stringify({ Theme: 'dark', Layout: 'narrow', 'Touch behaviours': 'on',
+    'Shortcut hints': 'off', 'Tap mark ms': 1200, 'Antialiasing (SMAA)': false, 'B-Rep Meshing/Profile': 'custom',
+    'B-Rep Meshing/Deflection (mm)': 0.07 }), `remembered: what the user set, not the address's healing: ${j}`);
+  expect(a.replayed.shininess === 77 && JSON.stringify(a.replayed.stored) === JSON.stringify(a.set.stored),
+    `a replay's setting not remembered: ${j}`);
+  const re = t.reloaded;
+  expect(re.theme === 'dark' && re.profile === 'custom' && re.mm === 0.07 && re.markMs === 1200 && !re.smaa &&
+    re.classes.join() === 'cv-narrow,cv-coarse' && !re.heal, `set again in a new page: ${j}`);
+  expect(t.odd.profile === 'fine' && t.odd.mm === 0.05 && t.odd.deflectionOff && t.odd.theme === 'auto' &&
+    t.odd.markMs === 500 && t.odd.smaa, `the profile over its deflections; values that don't fit left out: ${j}`);
+  const c = t.reset.cancelled, d = t.reset.confirmed;
+  expect(t.reset.row.join() === 'Close,Defaults' && c.title === 'Defaults' && c.over && c.gone && c.settingsOpen &&
+    c.buttons.join() === 'Cancel,Set defaults' &&
+    c.focused === 'cancel' && c.after.theme === 'light' && c.after.profile === 'fine',
+    `Defaults beside Close (drawn after it: row-reverse), asking first, Cancel the default; cancelled, nothing ` +
+    `changed: ${j}`);
+  expect(d.gone && d.settingsOpen && t.reset.theme === 'auto' && t.reset.profile === 'medium' && t.reset.mm === 0.1 &&
+    t.reset.smaa && t.reset.classes.join() === 'cv-hints' && Object.keys(t.reset.stored).length === 0,
+    `confirmed: every setting back, nothing remembered, Settings still open: ${j}`);
+  return undefined;
+});
+// About's Mesh again (with a model open: it closes About and meshes again, recorded as About/Mesh again, which replays,
+// as an older recording's B-Rep Meshing/Mesh again does) and Clear mesh cache (About left open, the button saying so).
+await check('about buttons', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const about = async () => {
+      ui.controls().find((c) => c._name === 'About...').$button.click();
+      await frame();
+      const d = document.querySelector('dialog.cv-dialog');
+      return { d, buttons: [...d.querySelectorAll('.buttons button, button[value]')].map((b) => b.textContent) };
+    };
+    let a = await about();
+    const button = (t) => [...a.d.querySelectorAll('button')].find((b) => b.textContent === t);
+    const buttons = a.buttons;
+    button('Clear mesh cache').click();
+    for (let i = 0; i < 100 && button('Mesh cache cleared') === undefined; i++) await frame();
+    const cleared = { label: !!button('Mesh cache cleared'), open: a.d.open, said: document.getElementById('status')
+      .textContent };
+    cadViewer.record(true);
+    const load = viewer.nextLoad();
+    button('Mesh again').click();
+    await frame();
+    const closed = !document.querySelector('dialog.cv-dialog');
+    for (let t = 0; t < 600 && viewer.nextLoad() === load; t++) await new Promise((res) => setTimeout(res, 50));
+    await ui.opened();
+    await cadViewer.idle();
+    const rec = cadViewer.record(false);
+    const paths = rec.events.filter((e) => e.type === 'control').map((e) => e.path);
+    const replay = async (path) => {
+      const before = viewer.nextLoad();
+      const report = await cadViewer.replay({ ...rec, events: rec.events.map((e) => e.type === 'control'
+        ? { ...e, path } : e) });
+      return { divergences: report.divergences, meshed: viewer.nextLoad() !== before };
+    };
+    return { buttons, cleared, closed, paths, now: await replay('About/Mesh again'),
+      old: await replay('B-Rep Meshing/Mesh again') };
+  })()`) as { after: Record<string, any> };
+  const a = r.after, j = JSON.stringify(a);
+  expect(['Mesh again', 'Clear mesh cache', 'Close'].every((b) => a.buttons.includes(b)), `its buttons: ${j}`);
+  expect(a.cleared.label && a.cleared.open && a.cleared.said === 'mesh cache cleared', `Clear mesh cache: ${j}`);
+  expect(a.closed && a.paths.join() === 'About/Mesh again', `Mesh again: About closed, recorded: ${j}`);
+  expect(a.now.divergences.length === 0 && a.now.meshed && a.old.divergences.length === 0 && a.old.meshed,
+    `replayed, as older recordings' too: ${j}`);
+  return undefined;
+});
+// The device (a desktop here, headless Chrome): detected so, meshed medium; Settings' Device overrides it (a tablet:
+// coarse, thin edge lines), remembered across pages, and Auto clears that (a desktop's fat edge lines); the Profile
+// control sets the deflections (both angles), which, moved, make it custom (the Edge angle too, leaving the faces'
+// angle); Defaults goes back to the device's profile.
 await check('device', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
-    const c = (name) => ui.gui.controllersRecursive().find((x) => x._name === name);
+    const c = (name) => ui.controls().find((x) => x._name === name);
     const now = () => ({ ...cadViewer.state().device, mm: viewer.settings.linearDeflection,
       deg: Math.round(viewer.settings.angularDeflection * 1e6) / 1e6,
       edge: Math.round(viewer.settings.edgeAngularDeflection * 1e6) / 1e6,
-      stored: localStorage.getItem('kerne-gui.device'),
+      stored: JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}').Device ?? null,
+      edges: viewer.render.edgeStyle,
       auto: c('Device').$select.options[0].text,
       workers: viewer.model?.meshing?.workers, triangles: viewer.stats()?.triangles });
     const start = now();
     c('Device').setValue('tablet');
     // Meshed again as a tablet: at most 3 workers (a new pool).
     const model = viewer.nextLoad();
-    c('Mesh again').getValue().call(c('Mesh again').object);
+    void ui.meshAgain();
     for (let t = 0; t < 600 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -4690,7 +5432,7 @@ await check('device', async () => {
     const edge = now();
     // Meshed so: the edges' angle in meshedWith and in the page's link.
     const before = viewer.nextLoad();
-    c('Mesh again').getValue().call(c('Mesh again').object);
+    void ui.meshAgain();
     for (let t = 0; t < 600 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -4700,7 +5442,7 @@ await check('device', async () => {
     // The faces' angle set alone: the edges' angle in effect kept (the angles are independent).
     ui.setMeshing({ profile: 'custom', angularDeflection: 22 });
     const alone = now();
-    c('Defaults').getValue().call(c('Defaults').object);
+    c('Defaults').$button.click();
     const defaults = now();
     return { start, tablet, fine, custom, edge, meshed, alone, defaults };
   })()`, { then: async (sessionId) => {
@@ -4711,10 +5453,11 @@ await check('device', async () => {
     await new Promise((res) => setTimeout(res, 1500));
     return evaluate(`(async () => {
       await cadViewer.ready;
-      const c = (name) => ui.gui.controllersRecursive().find((x) => x._name === name);
+      const c = (name) => ui.controls().find((x) => x._name === name);
       const again = { ...cadViewer.state().device, choice: c('Device').getValue() };
       c('Device').setValue('auto');
-      return { again, auto: { ...cadViewer.state().device, stored: localStorage.getItem('kerne-gui.device') } };
+      return { again, auto: { ...cadViewer.state().device, edges: viewer.render.edgeStyle,
+        stored: JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}').Device ?? null } };
     })()`);
   } }) as { after: Record<string, Record<string, unknown>>; then: Record<string, Record<string, unknown>> };
   const { start, tablet, fine, custom, edge, meshed, alone, defaults } = r.after;
@@ -4723,7 +5466,7 @@ await check('device', async () => {
     start!.mm === 0.1 && start!.deg === 15 && start!.edge === 7.5 && start!.stored === null && start!.auto === 'Auto (desktop)' &&
     start!.triangles === triangles, `a desktop, medium: ${j}`);
   expect(tablet!.used === 'tablet' && tablet!.profile === 'coarse' && tablet!.mm === 0.2 && tablet!.deg === 30 &&
-    tablet!.edge === 15 && tablet!.stored === 'tablet', `overridden as a tablet: ${j}`);
+    tablet!.edge === 15 && tablet!.stored === 'tablet' && tablet!.edges === 'thin', `overridden as a tablet: ${j}`);
   expect((start!.workers as number) > 3 && (tablet!.workers as number) <= 3 && tablet!.triangles === coarseTriangles,
     `meshed again as a tablet: ${j}`);
   expect(fine!.profile === 'fine' && fine!.mm === 0.05 && fine!.deg === 7.5 && fine!.edge === 3.75, `fine: ${j}`);
@@ -4735,16 +5478,17 @@ await check('device', async () => {
   expect(defaults!.profile === 'coarse' && defaults!.mm === 0.2 && defaults!.edge === 15, `the tablet's defaults: ${j}`);
   const { again, auto } = r.then;
   expect(again!.used === 'tablet' && again!.detected === 'desktop' && again!.choice === 'tablet' &&
-    auto!.used === 'desktop' && auto!.profile === 'medium' && auto!.stored === null, `remembered, then auto: ${j}`);
+    auto!.used === 'desktop' && auto!.profile === 'medium' && auto!.stored === null && auto!.edges === 'fat',
+  `remembered, then auto (a desktop's fat edge lines): ${j}`);
   return undefined;
 });
 await check('mesh again', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
-    const folders = ui.gui.foldersRecursive();
+    const folders = ui.folders();
     const allClosed = folders.length > 0 && folders.every((f) => f._closed);
-    const zoom = ui.gui.foldersRecursive().find((f) => f._title === 'View').controllers
+    const zoom = ui.folders().find((f) => f._title === 'View').controllers
       .find((c) => c._name === 'Zoom selected');
-    const button = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const button = (name) => ui.controls().find((c) => c._name === name);
     const disabledEmpty = zoom._disabled;
     const meshing = viewer.model.meshing;
     const pageTessellation = 'tessellation' in viewer || 'importInWorker' in viewer;
@@ -4785,7 +5529,7 @@ await check('mesh again', async () => {
     viewer.settings.cache = false;
     viewer.settings.profile = 'custom';
     viewer.settings.linearDeflection = 1;
-    button('Mesh again').$button.click();
+    void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -4804,7 +5548,7 @@ await check('mesh again', async () => {
     proto.find = function (p) { return lostPaths.includes(p) ? undefined : find.call(this, p); };
     const again = viewer.nextLoad();
     try {
-      button('Mesh again').$button.click();
+      void ui.meshAgain();
       for (let t = 0; t < 1200 && (viewer.nextLoad() === again || !viewer.model?.meshing); t++) {
         await new Promise((r) => setTimeout(r, 100));
       }
@@ -4822,7 +5566,7 @@ await check('mesh again', async () => {
     ui.select([face.id]);
     const faceModel = viewer.nextLoad();
     viewer.settings.linearDeflection = 0.5;
-    button('Mesh again').$button.click();
+    void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === faceModel || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -4884,7 +5628,7 @@ await check('heal B-reps', async () => {
     .map((d) => d.message.split(':')[0]).sort())()`;
   const again = `(async () => {
     const model = viewer.nextLoad();
-    ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again').$button.click();
+    void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -4893,8 +5637,8 @@ await check('heal B-reps', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check`, `(async () => {
     await cadViewer.idle();
     const said = ${healingSaid}, triangles = viewer.stats().triangles;
-    const heal = ui.gui.controllersRecursive().find((c) => c._name === 'Heal B-reps');
-    const folder = ui.gui.foldersRecursive().find((f) => f._title === 'Healing fixes');
+    const heal = ui.controls().find((c) => c._name === 'Heal B-reps');
+    const folder = ui.folders().find((f) => f._title === 'Healing fixes');
     const fixes = folder.controllers.map((c) => c._name);
     const meshedWith = viewer.model.meshedWith, parts = viewer.model.parts;
     heal.setValue(false);
@@ -4952,11 +5696,10 @@ await check('re-heal in place', async () => {
     const warned = [], warn = console.warn;
     console.warn = (...a) => { warned.push(String(a[0])); warn(...a); };
     const open = () => document.querySelector('dialog.cv-dialog[open]');
-    const button = ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again');
-    const heal = ui.gui.controllersRecursive().find((c) => c._name === 'Heal B-reps');
+    const heal = ui.controls().find((c) => c._name === 'Heal B-reps');
     // Pressed (asked or not, within a second: a dialog open then would be the question); then its work done.
     const press = async () => {
-      const done = button.getValue().call(button.object);
+      const done = ui.meshAgain();
       let asked = false;
       for (let t = 0; t < 20 && !asked; t++) asked = !!open(), await new Promise((res) => setTimeout(res, 50));
       await done;
@@ -5002,12 +5745,13 @@ await check('re-heal in place', async () => {
   // Recorded (unticked, Mesh again; ticked, Mesh again) and replayed in another page (heal=1): the same end.
   const rec = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check`, `(async () => {
     await cadViewer.idle();
-    const button = ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again');
     cadViewer.record(true);
-    // (Clicked as a user does: a change by setValue isn't a recorded one.)
+    // (Clicked as a user does, in Settings, open: a change by setValue isn't a recorded one, and a checkbox not on the
+    // page takes no click.)
+    void ui.showSettings();
     for (let k = 0; k < 2; k++) {
-      ui.gui.controllersRecursive().find((c) => c._name === 'Heal B-reps').$input.click();
-      button.$button.click();
+      ui.controls().find((c) => c._name === 'Heal B-reps').$input.click();
+      void ui.meshAgain();
       await new Promise((res) => setTimeout(res, 200));
       await ui.opened();
       await cadViewer.idle();
@@ -5016,7 +5760,8 @@ await check('re-heal in place', async () => {
     return { rec: r, events: r.events.filter((e) => e.type === 'control').map((e) => /Mesh again/.test(e.path)
       ? 'press' : e.path + '=' + e.value), triangles: viewer.stats().triangles };
   })()`) as { after: { rec: unknown; events: string[]; triangles: number } };
-  expect(rec.after.events.join() === 'B-Rep Meshing/Heal B-reps=false,press,B-Rep Meshing/Heal B-reps=true,press',
+  expect(rec.after.events.join() === 'Settings/B-Rep Meshing/Heal B-reps=false,press,' +
+    'Settings/B-Rep Meshing/Heal B-reps=true,press',
     `recorded: ${JSON.stringify(rec.after.events)}`);
   const played = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check`, `(async () => {
     await cadViewer.idle();
@@ -5057,8 +5802,7 @@ await check('reload changed file', async () => {
     const statuses = [], st = document.getElementById('status');
     new MutationObserver(() => statuses.push(st.textContent)).observe(st, { childList: true, characterData: true,
       subtree: true });
-    const button = ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again');
-    await button.getValue().call(button.object);
+    await ui.meshAgain();
     await cadViewer.idle();
     return { fetched, size0, size: ui.source().size, same: viewer.graph === graph0, status: statuses.join(' | '),
       triangles: viewer.stats().triangles, target: viewer.controls.target.toArray(),
@@ -5083,7 +5827,7 @@ await check('heal pcurveMissing', async () => {
   const load = (query: string) => page(`?url=${encodeURIComponent('/content/bare-edges.stp')}&heal=1${query}&check`,
     `(async () => {
     await cadViewer.idle();
-    const box = (f) => ui.gui.controllersRecursive().find((c) => c._name === f)?.getValue();
+    const box = (f) => ui.controls().find((c) => c._name === f)?.getValue();
     const made = (fix) => viewer.model.diagnostics.map((d) => new RegExp('^' + fix + ': (\\\\d+) p-curves made')
       .exec(d.message)).filter(Boolean).map((m) => Number(m[1]));
     const fixes = ${JSON.stringify(FIXES)}, w = viewer.model.meshedWith;
@@ -5131,7 +5875,7 @@ await check('tess-kerne', async () => {
   const [plain, none] = [await placedTriangles(), await placedTriangles(0)];
   const again = `(async () => {
     const model = viewer.nextLoad();
-    ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again').$button.click();
+    void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -5142,7 +5886,7 @@ await check('tess-kerne', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&backend=kerne&fallback=none&check`,
     `(async () => {
     await cadViewer.idle();
-    const folder = ui.gui.foldersRecursive().find((f) => f._title === 'tess-kerne');
+    const folder = ui.folders().find((f) => f._title === 'tess-kerne');
     const debug = folder.foldersRecursive().find((f) => f._title === 'Debugging');
     const first = { triangles: viewer.stats().triangles, parts: viewer.model.parts, meshing: viewer.model.meshing,
       meshedWith: viewer.model.meshedWith, closed: folder._closed, debugClosed: debug._closed,
@@ -5236,7 +5980,7 @@ await check('tess-kerne', async () => {
 await check('meshing target', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
-    const control = (path) => ui.gui.controllersRecursive().find((c) => c._name === path.split('/').pop()
+    const control = (path) => ui.controls().find((c) => c._name === path.split('/').pop()
       && c.parent._title === path.split('/')[0]);
     const t = control('B-Rep Meshing/Target');
     const under = (name) => viewer.model.diagnostics.filter((d) => d.message.includes('under the ' + name + ' target'))
@@ -5247,7 +5991,7 @@ await check('meshing target', async () => {
     // (Chosen and pressed as a user does: a change by setValue isn't a recorded one.)
     t.$select.selectedIndex = 2;
     t.$select.dispatchEvent(new Event('change'));
-    control('B-Rep Meshing/Mesh again').$button.click();
+    void ui.meshAgain();
     await new Promise((res) => setTimeout(res, 200));
     await ui.opened();
     await cadViewer.idle();
@@ -5266,7 +6010,7 @@ await check('meshing target', async () => {
   `rendering by default: ${j}`);
   expect(a.after.meshedWith === 'analysis' && a.after.analysis > 0 && a.after.rendering === 0,
     `analysis, meshed again: ${j}`);
-  expect(a.events.includes('B-Rep Meshing/Target="analysis"'), `recorded: ${j}`);
+  expect(a.events.includes('Settings/B-Rep Meshing/Target="analysis"'), `recorded: ${j}`);
   const q = await page(`?url=${encodeURIComponent('/content/as1.stp')}&target=manufacturing&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     return { target: viewer.settings.target, meshedWith: viewer.model.meshedWith.target };
@@ -5282,16 +6026,16 @@ await check('meshing target', async () => {
     `a bad target=: ${JSON.stringify(bad)}`);
   return undefined;
 });
-// The fallback's tidying of a part (FallbackTessellator's tidier: tessellation.ts's poolTidier) runs as cad-scene's
-// tidyJob in the pool's workers (tess-worker.ts): a part with a face from SMLib meshed, nothing saying the tidier
-// failed (which would have tidied it on the model worker instead, the same mesh).
+// A part's tidying (FallbackTessellator's and tessellateScene's tidier: poolTidier, in tessellation.ts and
+// model-load.ts) runs as cad-scene's tidyJob in the pool's workers (tess-worker.ts): a part with a face from SMLib
+// meshed, no error from tidying (a tidy job that fails there fails the part; where the job ran isn't seen here).
 await check('fallback tidied in the pool', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/fallback-face.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const d = viewer.model.diagnostics;
     return { parts: viewer.model.parts, fallback: d.filter((x) => /meshed by the fallback backend \\(smlib\\)/
       .test(x.message)).length,
-      failed: d.filter((x) => x.message.includes('its tidier failed')).map((x) => x.message) };
+      failed: d.filter((x) => x.message.includes('tidying')).map((x) => x.message) };
   })()`) as { after: { parts: { total: number; failed: number }; fallback: number; failed: string[] } };
   const a = r.after;
   expect(a.parts.total === 1 && a.parts.failed === 0 && a.fallback > 0 && a.failed.length === 0,
@@ -5327,24 +6071,24 @@ await check('defect edges', async () => {
     `rendering: a warning, nothing drawn or marked: ${j}`);
   return undefined;
 });
-// File's Link to this view... (link-dialog.ts): a modal with Include device defaults (off by default, remembered in
-// this browser), the link in a one-line box that can be selected and scrolls sideways, and Copy (the clipboard
-// stubbed), the dialog left open. Off, a link leaves out what is the device's default (a desktop's medium profile and
-// fat edges; a phone's link says its thin edges, which aren't the desktop's, but not its coarse profile); on, profile=
-// and edgeStyle= are always in it, a custom profile by its deflections; the box follows the option. Not in View any
-// more. (Pages share the browser's storage: left off at the end, as the other checks expect.)
+// View's Link to this view... (link-dialog.ts): a modal with Include device defaults (off at first, kept for the page,
+// not remembered across pages), the link in a one-line box that can be selected and scrolls sideways, and Copy (the
+// clipboard stubbed), the dialog left open. Off, a link leaves out what is the device's default (a desktop's medium
+// profile and fat edges; a phone's link says its thin edges, which aren't the desktop's, but not its coarse profile);
+// on, profile= and edgeStyle= are always in it, a custom profile by its deflections; the box follows the option. Not in
+// View any more.
 await check('link to this view', async () => {
   const look = `(async () => {
     await cadViewer.idle();
     let copied;
     navigator.clipboard.writeText = async (t) => { copied = t; };
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
-    const control = (path) => ui.gui.controllersRecursive().find((c) => c.parent._title + '/' + c._name === path);
+    const control = (path) => ui.controls().find((c) => c.parent._title + '/' + c._name === path);
     const inView = ['Copy link to this view', 'Include device defaults'].filter((n) =>
-      ui.gui.controllersRecursive().some((c) => c._name === n));
+      ui.controls().some((c) => c._name === n));
     // The dialog opened, its parts.
     const open = async () => {
-      const b = control('File/Link to this view...');
+      const b = control('View/Link to this view...');
       b.$button.click();
       await frame();
       const d = document.querySelector('dialog.cv-dialog');
@@ -5359,8 +6103,7 @@ await check('link to this view', async () => {
       title: o.d.querySelector('h2').textContent, readOnly: o.text.readOnly, wrap: o.text.wrap };
     o.box.click();
     await frame();
-    const toggled = { stored: localStorage.getItem('kerne-gui.linkDeviceDefaults'), link: said(o.text.value),
-      same: o.text.value === ui.link() };
+    const toggled = { link: said(o.text.value), same: o.text.value === ui.link() };
     o.copy.click();
     for (let i = 0; i < 50 && (copied === undefined || o.copy.textContent === 'Copy'); i++) await frame();
     const copy = { copied: copied === o.text.value, label: o.copy.textContent, open: o.d.open };
@@ -5373,47 +6116,49 @@ await check('link to this view', async () => {
     o.d.querySelector('button[value=close]').click();
     await frame();
     ui.setMeshing({ profile: 'custom', linearDeflection: 0.05 });
-    await (async () => { const b = control('B-Rep Meshing/Mesh again');
-      await b.getValue().call(b.object); await cadViewer.idle(); })();
+    await (async () => { await ui.meshAgain(); await cadViewer.idle(); })();
     o = await open();
     const custom = said(o.text.value);
+    // Kept for the page: still on; then off.
+    const kept = o.box.checked;
+    o.box.click();
+    await frame();
+    const off = said(o.text.value);
     o.d.querySelector('button[value=close]').click();
     await frame();
-    return { before, toggled, copy, long, custom, inView, closed: !document.querySelector('dialog.cv-dialog'),
-      device: viewer.device };
+    return { before, toggled, copy, long, custom, kept, off, inView,
+      closed: !document.querySelector('dialog.cv-dialog'), device: viewer.device };
   })()`;
   type Said = { profile: string | null; linear: string | null; edgeStyle: string | null };
   type Got = { before: { checked: boolean; link: Said; same: boolean; title: string; readOnly: boolean;
-    wrap: string }; toggled: { stored: string | null; link: Said; same: boolean };
+    wrap: string }; toggled: { link: Said; same: boolean }; kept: boolean; off: Said;
     copy: { copied: boolean; label: string; open: boolean };
     long: { scrolls: boolean; line: boolean; selected: boolean; inside: boolean }; custom: Said; inView: string[];
     closed: boolean; device: string };
   // (As it is: the check's pages otherwise ask for thin edges.)
   const url = `?url=${encodeURIComponent('/content/as1.stp')}&check`;
-  // Off, then turned on.
+  // Off, then turned on, kept on, then off.
   const a = (await page(url, look, { asIs: true }) as { after: Got }).after;
-  // Remembered on in a new page, then turned off.
+  // A new page: off again (not remembered).
   const b = (await page(url, look, { asIs: true }) as { after: Got }).after;
-  // A phone: on, then off.
-  const pOn = (await page(url, `(async () => { localStorage.setItem('kerne-gui.linkDeviceDefaults', '1');
-    return 0; })()`, { phone: true, asIs: true }), (await page(url, look, { phone: true, asIs: true }) as
-    { after: Got }).after);
+  // A phone: off, then on.
+  const pOn = (await page(url, look, { phone: true, asIs: true }) as { after: Got }).after;
   const j = JSON.stringify({ a, b, pOn });
   expect(a.before.title === 'Link to this view' && a.before.readOnly && a.before.wrap === 'off' && a.before.same
-    && a.inView.length === 0 && a.closed, `File's Link to this view...: the link, read only, one line: ${j}`);
+    && a.inView.length === 0 && a.closed, `View's Link to this view...: the link, read only, one line: ${j}`);
   expect(!a.before.checked && a.before.link.profile === null && a.before.link.edgeStyle === null,
     `off by default: the desktop's defaults left out: ${j}`);
-  expect(a.toggled.stored === '1' && a.toggled.link.profile === 'medium' && a.toggled.link.edgeStyle === 'fat'
-    && a.toggled.same, `on: spelled out, remembered, the box following: ${j}`);
+  expect(a.toggled.link.profile === 'medium' && a.toggled.link.edgeStyle === 'fat' && a.toggled.same,
+    `on: spelled out, the box following: ${j}`);
   expect(a.copy.copied && a.copy.label === 'Copied' && a.copy.open, `Copy: the link copied, the dialog open: ${j}`);
   expect([a, pOn].every((x) => x.long.scrolls && x.long.line && x.long.selected && x.long.inside),
     `a long link: scrolling sideways, the line whole, all selected on focus, inside the dialog: ${j}`);
   expect(a.custom.profile === null && a.custom.linear === '0.05', `on, custom: its deflections: ${j}`);
-  expect(b.before.checked && b.before.link.profile === 'medium' && b.toggled.stored === '0'
-    && b.toggled.link.profile === null && b.toggled.link.edgeStyle === null, `remembered on; off again: ${j}`);
-  expect(pOn.device === 'phone' && pOn.before.checked && pOn.before.link.profile === 'coarse'
-    && pOn.before.link.edgeStyle === 'thin' && pOn.toggled.link.profile === null && pOn.toggled.link.edgeStyle
-    === 'thin', `a phone: coarse and thin on; off, its thin edges (not the desktop's) only: ${j}`);
+  expect(a.kept && a.off.profile === null && a.off.edgeStyle === null, `kept on for the page; off again: ${j}`);
+  expect(!b.before.checked && b.before.link.profile === null, `a new page: off (not remembered): ${j}`);
+  expect(pOn.device === 'phone' && !pOn.before.checked && pOn.before.link.profile === null
+    && pOn.before.link.edgeStyle === 'thin' && pOn.toggled.link.profile === 'coarse' && pOn.toggled.link.edgeStyle
+    === 'thin', `a phone: off, its thin edges (not the desktop's) only; on, coarse and thin: ${j}`);
   return undefined;
 });
 // Going to a face from the address, and why it failed: conical-surface with kerne alone at a deflection of 1.2e-6 mm
@@ -5490,7 +6235,7 @@ await check('go to a face', async () => {
 await check('mesh again in place', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
-    const c = (name) => ui.gui.controllersRecursive().find((x) => x._name === name);
+    const c = (name) => ui.controls().find((x) => x._name === name);
     const statuses = [];
     const onStatus = viewer.onStatus;
     viewer.onStatus = (s) => { statuses.push(s); onStatus?.(s); };
@@ -5501,7 +6246,7 @@ await check('mesh again in place', async () => {
       statuses.length = 0;
       least = Infinity;
       const before = viewer.nextLoad();
-      c('Mesh again').$button.click();
+      void ui.meshAgain();
       for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
         await new Promise((r) => setTimeout(r, 100));
       }
@@ -5538,7 +6283,7 @@ await check('mesh again in place', async () => {
 // triangle edges) and every line object, the same after meshing at another deflection, and the state's overrides too.
 await check('overrides after mesh again', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
-    const button = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const button = (name) => ui.controls().find((c) => c._name === name);
     ui.setTree({ open: true, detail: true });
     let m = viewer.nodes;
     const under = (id, a) => {
@@ -5625,7 +6370,7 @@ await check('overrides after mesh again', async () => {
     viewer.settings.cache = false;
     viewer.settings.profile = 'custom';
     viewer.settings.linearDeflection = 1;
-    button('Mesh again').$button.click();
+    void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -5665,7 +6410,7 @@ await check('overrides after mesh again', async () => {
     before!.drawn[k])} then ${JSON.stringify(after!.drawn[k])}`).join('; ')}`);
   return undefined;
 });
-// Triangle edges (Rendering): all, a wireframe mesh per drawn mesh, sharing its geometry, outside the model (the node
+// Triangle edges (View): all, a wireframe mesh per drawn mesh, sharing its geometry, outside the model (the node
 // model, statistics and picking unchanged), a hidden part's and a hidden face's edges not drawn, and they show on
 // screen; selected, only the selection's: a part's whole meshes, a face's triangles alone, following the selection.
 await check('triangle edges', async () => {
@@ -5841,7 +6586,7 @@ await check('multi-select', async () => {
     await cadViewer.idle();
     const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     const p = ui.panel(), m = p.model;
-    const control = ui.gui.controllersRecursive().find((c) => c.property === 'multi' && c.object === ui.selection);
+    const control = ui.controls().find((c) => c.property === 'multi' && c.object === ui.selection);
     const named = control?._name, on = control?.getValue();
     const rows = () => [...document.querySelectorAll('.tree-row')].filter((r) => r.style.display !== 'none');
     p.expandAll();
@@ -5945,19 +6690,18 @@ await check('multi-select', async () => {
     `off: the row, the span, the pick alone: ${j}`);
   return undefined;
 });
-// Mesh edge detection... (Rendering): a panel that doesn't block the page, starting from the defaults; Selection only
+// Mesh edge detection... (View): a panel that doesn't block the page, starting from the defaults; Selection only
 // with nothing selected said; with a part selected, only that part's placements get detected edges, beside their
 // B-rep edges (kept), the tree's "detected mesh edges" right after the edges group; unchecked, every part; a smaller
-// angle (5 degrees, remembered in the browser as it's changed) more segments (as1's cylinders' facets meet at under
-// 10); a later GLB without edges detected with the remembered values (more segments than with the defaults);
-// Defaults back to them; Escape doesn't close it, its x does.
+// angle (5 degrees, kept for the page as it's changed) more segments (as1's cylinders' facets meet at under 10); a
+// later GLB without edges detected with the kept values (more segments than with the defaults); Defaults back to
+// them; Escape doesn't close it, its x does; a new page starts from the defaults (not remembered).
 await check('mesh edge detection', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
-    localStorage.removeItem('kerne-gui.edgeDetection');
     await cadViewer.ready;
     await cadViewer.idle();
     const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-    const control = ui.gui.controllersRecursive().find((c) => c._name === 'Mesh edge detection...');
+    const control = ui.controls().find((c) => c._name === 'Mesh edge detection...');
     const folder = control?.parent._title;
     control.$button.click();
     await frame();
@@ -5975,8 +6719,12 @@ await check('mesh edge detection', async () => {
     const detectedObjects = () => { let n = 0, segs = 0; viewer.display.traverse((o) => {
       if (o.name === 'detectedEdges') { n++; segs += o.geometry.index.count / 2; } }); return { n, segs }; };
     const brepEdges = () => { let n = 0; viewer.display.traverse((o) => { if (o.name === 'edges') n++; }); return n; };
+    const on = d.querySelector('select[name=on]');
     const out = { folder, open: d.open, modal: d.matches(':modal'), angle: input('angle').value,
-      grid: input('grid').value, brep: brepEdges() };
+      grid: input('grid').value, brep: brepEdges(), on: on.value, choices: [...on.options].map((o) => o.text) };
+    // Only the parts with no edges from the file (the default): none here, every part with B-rep edges; then all.
+    out.bare = await run();
+    on.value = 'all';
     // (The tree's detail made before any run: a run makes it again.)
     ui.panel().model.setDetail(true);
     ui.panel().model.children(ui.panel().model.nodes.find((n) => n.kind === 'part').id);
@@ -6001,28 +6749,32 @@ await check('mesh edge detection', async () => {
     const second = viewer.detectEdges([part.object.userData.part], { angle: 10, grid: 0.001 });
     out.superseded = [await first, await second];
     out.all = { text: await run(), ...detectedObjects(), brep: brepEdges() };
+    // Only those with detected edges: every part now.
+    on.value = 'detected';
+    out.detected = await run();
+    on.value = 'all';
     input('angle').value = '5';
     input('angle').dispatchEvent(new Event('change'));
-    out.stored = localStorage.getItem('kerne-gui.edgeDetection');
+    out.stored = JSON.stringify(viewer.edgeDetection);
     out.wide = { text: await run(), ...detectedObjects() };
     // Not a number: said, not remembered.
     input('grid').value = '-1';
     input('grid').dispatchEvent(new Event('change'));
-    out.bad = { said: result(), stored: localStorage.getItem('kerne-gui.edgeDetection') };
+    out.bad = { said: result(), stored: JSON.stringify(viewer.edgeDetection) };
     input('grid').value = '0.001';
     input('grid').dispatchEvent(new Event('change'));
     return out;
   })()`, { asIs: true, then: async (sessionId) => {
     const evaluate = async (expression: string) => ((await send('Runtime.evaluate', { expression,
       returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
-    // The GLB without edges in this page (the values remembered), then with the defaults.
+    // The GLB without edges in this page (the values kept), then with the defaults.
     const glb = (reset: boolean) => evaluate(`(async () => {
       ${reset ? `document.querySelector('dialog.edge-detection button:not(.close):not(.primary)').click();` : ''}
       await ui.openUrl('/content/as1-noedges.glb');
       await cadViewer.idle();
       await new Promise((r) => setTimeout(r, 300));
       await cadViewer.idle();
-      return { segments: viewer.stats().segments, stored: localStorage.getItem('kerne-gui.edgeDetection') };
+      return { segments: viewer.stats().segments, stored: JSON.stringify(viewer.edgeDetection) };
     })()`);
     const remembered = await glb(false), reset = await glb(true);
     const closed = await evaluate(`(async () => {
@@ -6033,7 +6785,6 @@ await check('mesh edge detection', async () => {
       const kept = !!document.querySelector('dialog.edge-detection');
       d.querySelector('button.close').click();
       await new Promise((r) => setTimeout(r, 50));
-      localStorage.removeItem('kerne-gui.edgeDetection');
       return { values: v, kept, gone: !document.querySelector('dialog.edge-detection') };
     })()`);
     return { remembered, reset, closed };
@@ -6043,8 +6794,13 @@ await check('mesh edge detection', async () => {
     stored: string | null }; reset: { segments: number; stored: string | null }; closed: { values: string[];
     kept: boolean; gone: boolean } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
-  expect(a.folder === 'Rendering' && a.open === true && a.modal === false && a.angle === '10' && a.grid === '0.001',
+  expect(a.folder === 'View' && a.open === true && a.modal === false && a.angle === '30' && a.grid === '0.001',
     `the panel, not modal, from the defaults: ${j}`);
+  expect(a.on === 'bare' && JSON.stringify(a.choices) === JSON.stringify(['Only on parts with detected mesh edges',
+    'Only on parts with no edges from file', 'All parts']), `its parts, those with no edges from file at first: ${j}`);
+  expect(a.bare === 'Detected 0 edge segments on 0 parts.', `none with no edges from the file: ${j}`);
+  expect(String(a.detected).endsWith(a.all.text.slice(a.all.text.indexOf(' on '))),
+    `those with detected edges: every part, after a run on all: ${j}`);
   expect(a.none === 'Nothing selected.', `selection only, nothing selected: ${j}`);
   expect(/^Detected [\d,]+ edge segments on 1 part\.$/.test(a.one.text) && a.one.objects === a.one.placements
     && a.one.brep === a.brep, `selection only: that part's placements, B-rep edges kept: ${j}`);
@@ -6057,32 +6813,32 @@ await check('mesh edge detection', async () => {
   expect(sup[0]!.stopped === true && !sup[1]!.stopped && sup[1]!.parts === 1, `a run stopped by a later one: ${j}`);
   expect(String(a.assembly).endsWith(a.all.text.slice(a.all.text.indexOf(' on '))), `an assembly: its parts: ${j}`);
   expect(JSON.parse(String(a.stored)).angle === 5 && a.wide.segs > a.all.segs && a.wide.n === a.all.n,
-    `a smaller angle remembered, more segments: ${j}`);
+    `a smaller angle kept, more segments: ${j}`);
   expect(/^Not remembered: the weld tolerance/.test(a.bad.said) && JSON.parse(String(a.bad.stored)).grid === 0.001,
-    `a bad value said, not remembered: ${j}`);
+    `a bad value said, not kept: ${j}`);
   expect(t.reset.segments > 0 && t.remembered.segments > t.reset.segments
-    && JSON.parse(String(t.reset.stored)).angle === 10, `a later load detects with the remembered values: ${j}`);
-  expect(t.closed.values.join() === '10,0.001' && t.closed.kept && t.closed.gone,
+    && JSON.parse(String(t.reset.stored)).angle === 30, `a later load detects with the kept values: ${j}`);
+  expect(t.closed.values.join() === '30,0.001' && t.closed.kept && t.closed.gone,
     `Defaults; Escape leaving it open, its x closing it: ${j}`);
-  // A new page: the values read back from the browser at start, its load detecting with them.
-  const segmentsWith = async (stored?: string) => ((await page(`?url=${encodeURIComponent('/content/as1-noedges.glb')}`
-    + '&check', `cadViewer.idle().then(() => ({ s: viewer.stats().segments, d: viewer.edgeDetection }))`,
-  { asIs: true, first: stored ? `localStorage.setItem('kerne-gui.edgeDetection', '${stored}');`
-    : `localStorage.removeItem('kerne-gui.edgeDetection');` })) as { after: { s: number; d: unknown } }).after;
-  const stored = await segmentsWith('{"angle":5,"grid":0.001}'), plain = await segmentsWith();
-  expect(JSON.stringify(stored.d) === '{"angle":5,"grid":0.001}' && stored.s > plain.s && plain.s > 0,
-    `a new page: the values remembered, used: ${JSON.stringify({ stored, plain })}`);
-  await page('?check', `(localStorage.removeItem('kerne-gui.edgeDetection'), 0)`);
+  // A new page: the defaults (nothing remembered), its load detecting with them.
+  const fresh = (await page(`?url=${encodeURIComponent('/content/as1-noedges.glb')}&check`,
+    `cadViewer.idle().then(() => ({ s: viewer.stats().segments, d: viewer.edgeDetection }))`, { asIs: true }) as
+    { after: { s: number; d: unknown } }).after;
+  expect(JSON.stringify(fresh.d) === '{"angle":30,"grid":0.001}' && fresh.s > 0 && fresh.s === t.reset.segments,
+    `a new page: the defaults: ${JSON.stringify(fresh)}`);
   return undefined;
 });
 // Mesh edge detection recorded and replayed: the values set (each change, Defaults) and each Detect (its values,
-// Selection only, and what it said once done), the states' values; replayed in another page whose browser remembers
-// other values: the first state's set before the load (a GLB without edges detected as recorded), each run made
+// Selection only, and what it said once done), the states' values; replayed in another page with other values set:
+// the first state's set before the load (a GLB without edges detected as recorded), each run made
 // again with the same outcome, the panel showing them, the end's values the same; a run that said otherwise, and
 // values at the end otherwise, reported.
 await check('mesh edge detection recorded', async () => {
-  const r = await page(`?url=${encodeURIComponent('/content/as1-noedges.glb')}&check`, `(async () => {
+  // (The page's values 5 degrees before the load, so the recording's first state has them.)
+  const r = await page('?check', `(async () => {
     await cadViewer.ready;
+    ui.setEdgeDetection({ angle: 5, grid: 0.001 });
+    await ui.openUrl('/content/as1-noedges.glb');
     await cadViewer.idle();
     const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     const detected = () => { let segs = 0; viewer.display.traverse((o) => {
@@ -6092,7 +6848,7 @@ await check('mesh edge detection recorded', async () => {
     cadViewer.record(true);
     out.rec0 = cadViewer.record(false);
     cadViewer.record(true);
-    ui.gui.controllersRecursive().find((c) => c._name === 'Mesh edge detection...').$button.click();
+    ui.controls().find((c) => c._name === 'Mesh edge detection...').$button.click();
     await frame();
     const d = document.querySelector('dialog.edge-detection');
     const input = (n) => d.querySelector('input[name=' + n + ']');
@@ -6117,23 +6873,22 @@ await check('mesh edge detection recorded', async () => {
     out.segments = detected();
     button('Defaults').click();
     out.rec = cadViewer.record(false);
-    localStorage.removeItem('kerne-gui.edgeDetection');
     return out;
-  })()`, { asIs: true, first: `localStorage.setItem('kerne-gui.edgeDetection', '{"angle":5,"grid":0.001}');` }) as
+  })()`, { asIs: true }) as
     { after: { loaded: number; one: string; all: string; segments: number; rec0: { events: Record<string,
       unknown>[] }; rec: { events: Record<string, unknown>[] } } };
   const a = r.after;
   const ours = a.rec.events.filter((e) => e.type === 'detection' || e.type === 'detect')
     .map(({ t: _, ...e }) => e);
   const want = [{ type: 'detection', detection: { angle: 20, grid: 0.001 } },
-    { type: 'detect', detection: { angle: 20, grid: 0.001 }, selectionOnly: false, result: a.all },
+    { type: 'detect', detection: { angle: 20, grid: 0.001 }, selectionOnly: false, on: 'bare', result: a.all },
     { type: 'detection', detection: { angle: 5, grid: 0.001 } },
-    { type: 'detect', detection: { angle: 5, grid: 0.001 }, selectionOnly: true, result: a.one },
-    { type: 'detection', detection: { angle: 10, grid: 0.001 } }];
+    { type: 'detect', detection: { angle: 5, grid: 0.001 }, selectionOnly: true, on: 'bare', result: a.one },
+    { type: 'detection', detection: { angle: 30, grid: 0.001 } }];
   const states = a.rec.events.filter((e) => e.type === 'state').map((e) => (e.state as { edgeDetection: unknown })
     .edgeDetection);
   expect(JSON.stringify(ours) === JSON.stringify(want) && /on 1 part\.$/.test(a.one) && /on [2-9]\d* parts\.$/
-    .test(a.all) && JSON.stringify(states) === '[{"angle":5,"grid":0.001},{"angle":10,"grid":0.001}]',
+    .test(a.all) && JSON.stringify(states) === '[{"angle":5,"grid":0.001},{"angle":30,"grid":0.001}]',
   `recorded: ${JSON.stringify({ ours, want, states })}`);
   const tampered = structuredClone(a.rec);
   const last = tampered.events.findLast((e) => e.type === 'detect')!;
@@ -6143,6 +6898,7 @@ await check('mesh edge detection recorded', async () => {
   ended.events.splice(ended.events.findLastIndex((e) => e.type === 'detection'), 1);
   const replayed = await page('?check', `(async () => {
     await cadViewer.ready;
+    ui.setEdgeDetection({ angle: 45, grid: 0.001 });
     const detected = () => { let segs = 0; viewer.display.traverse((o) => {
       if (o.name === 'detectedEdges') segs += o.geometry.index.count / 2; }); return segs; };
     const first = await cadViewer.replay(${JSON.stringify(a.rec0)});
@@ -6150,14 +6906,13 @@ await check('mesh edge detection recorded', async () => {
     const report = await cadViewer.replay(${JSON.stringify(a.rec)});
     const d = document.querySelector('dialog.edge-detection');
     const out = { loaded, divergences: report.divergences, steps: report.steps, applied: report.applied,
-      segments: detected(), stored: localStorage.getItem('kerne-gui.edgeDetection'),
+      segments: detected(), stored: JSON.stringify(viewer.edgeDetection),
       panel: d && { angle: d.querySelector('input[name=angle]').value, said: d.querySelector('p.result').textContent,
         only: d.querySelector('input[name=selection]').checked } };
     out.tampered = (await cadViewer.replay(${JSON.stringify(tampered)})).divergences;
     out.ended = (await cadViewer.replay(${JSON.stringify(ended)})).divergences;
-    localStorage.removeItem('kerne-gui.edgeDetection');
     return out;
-  })()`, { asIs: true, first: `localStorage.setItem('kerne-gui.edgeDetection', '{"angle":30,"grid":0.001}');` }) as
+  })()`, { asIs: true }) as
     { after: { loaded: { divergences: string[]; segments: number; d: unknown }; divergences: string[];
       steps: number; applied: number; segments: number; stored: string | null; panel: { angle: string; said: string;
       only: boolean } | null; tampered: string[]; ended: string[] } };
@@ -6166,15 +6921,15 @@ await check('mesh edge detection recorded', async () => {
   expect(b.loaded.divergences.length === 0 && b.loaded.segments === a.loaded && a.loaded > 0
     && JSON.stringify(b.loaded.d) === '{"angle":5,"grid":0.001}', `the first state's values before the load: ${j}`);
   expect(b.divergences.length === 0 && b.applied === b.steps && b.segments === a.segments
-    && b.stored === '{"angle":10,"grid":0.001}', `replayed as recorded, the values remembered: ${j}`);
-  expect(b.panel?.angle === '10' && b.panel.said === a.one && b.panel.only === true, `the panel follows: ${j}`);
+    && b.stored === '{"angle":30,"grid":0.001}', `replayed as recorded, the values kept: ${j}`);
+  expect(b.panel?.angle === '30' && b.panel.said === a.one && b.panel.only === true, `the panel follows: ${j}`);
   expect(b.tampered.length === 1 && b.tampered[0]!.includes(`${a.one}, recorded Detected 1 edge segments`),
     `a run that said otherwise: ${j}`);
   expect(b.ended.length === 1 && b.ended[0]!.startsWith('the end: edgeDetection is {"angle":5'),
     `the end's values otherwise: ${j}`);
   return undefined;
 });
-// Look Along an Axis with Fit (first in its folder, on by default) and View's Look and fit (three steps by default):
+// Look Along an Axis with Fit (first in its folder, on by default) and Settings' Look and fit (three steps by default):
 // a view fits the selection, else the model, as it turns, ending where zoom selected (zoom all) from that direction
 // would; in steps, frame by frame, a zoom out alone (the view's centre and direction kept, the height growing), an
 // orbit alone (the height kept), a zoom in alone; all at once, frames turning and zooming together. Fit off: the turn
@@ -6186,8 +6941,8 @@ await check('look along an axis and fit', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&gnomon=1`, `(async () => {
     await cadViewer.ready;
     await cadViewer.idle();
-    const ctl = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
-    const folder = ui.gui.foldersRecursive().find((f) => f._title === 'Look Along an Axis');
+    const ctl = (name) => ui.controls().find((c) => c._name === name);
+    const folder = ui.folders().find((f) => f._title === 'Look Along an Axis');
     const out = { order: folder.controllers.map((c) => c._name), fit: ctl('Fit').getValue(),
       motion: ctl('Look and fit').getValue(), motionIn: ctl('Look and fit').parent._title,
       options: [...ctl('Look and fit').$select.options].map((o) => o.textContent) };
@@ -6318,7 +7073,7 @@ await check('look along an axis and fit', async () => {
   const s3 = 1 / Math.sqrt(3);
   expect(a.order.join() === 'Fit,Front,Back,Left,Right,Top,Bottom,Iso (top, front, right),Iso (top, right, back),' +
     'Iso (top, back, left),Iso (top, left, front)' && a.fit === true &&
-    a.motion === 'steps' && a.motionIn === 'View' && a.options.join() === 'Sequential,Simultaneous',
+    a.motion === 'steps' && a.motionIn === 'Settings' && a.options.join() === 'Sequential,Simultaneous',
   `the controls: ${j}`);
   expect(a.steps.said === 'zoz' && a.steps.outKept && a.steps.outFrames > 1 && a.steps.fitted && a.steps.gnomonStill &&
     near(a.steps.dir, [0, -1, 0]), `three steps: out, orbit, in, ending as zoom selected: ${j}`);
@@ -6336,7 +7091,7 @@ await check('look along an axis and fit', async () => {
     Record<string, unknown>) => `${e.path}${e.value === undefined ? '' : '=' + e.value}${e.shift ? ' shift' : ''}`);
   const states = a.rec.events.filter((e: Record<string, unknown>) => e.type === 'state').map((e:
     Record<string, any>) => e.state.views);
-  expect(controls.join('|') === 'View/Look Along an Axis/Front|View/Look and fit=together|' +
+  expect(controls.join('|') === 'View/Look Along an Axis/Front|Settings/Look and fit=together|' +
     'View/Look Along an Axis/Top|View/Look Along an Axis/Iso (top, right, back) shift' && JSON.stringify(states) ===
     '[{"fit":true,"motion":"steps"},{"fit":true,"motion":"together"}]',
   `recorded: ${JSON.stringify({ controls, states })}`);
@@ -6376,8 +7131,8 @@ await check('look along an axis and fit', async () => {
     await cadViewer.idle();
     viewer.setView('front', { instant: true });
     const asked = viewer.gnomonView('iso');
-    ui.gui.controllersRecursive().find((c) => c._name === 'Fit').setValue(false);
-    ui.gui.controllersRecursive().find((c) => c._name === 'Iso (top, front, right)').$button.click();
+    ui.controls().find((c) => c._name === 'Fit').setValue(false);
+    ui.controls().find((c) => c._name === 'Iso (top, front, right)').$button.click();
     const s = viewer.cameraState();
     const d = s.position.map((x, i) => x - s.target[i]), n = Math.hypot(...d);
     return { asked, dir: d.map((x) => x / n), up: s.up };
@@ -6476,12 +7231,12 @@ await check('keyboard shortcuts', async () => {
     const part = viewer.nodes.nodes.find((n) => n.kind === 'part');
     const path = viewer.nodes.pathOf(part.id);
     const hidden = () => cadViewer.state().hidden.includes(path);
-    const control = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const control = (name) => ui.controls().find((c) => c._name === name);
     // (Their folders open, to be measured.)
-    for (const f of ui.gui.foldersRecursive()) {
-      if (['View', 'Look Along an Axis', 'Rendering', 'Tree', 'Selection'].includes(f._title)) f.open();
+    for (const f of ui.folders()) {
+      if (['View', 'Look Along an Axis', 'Tree', 'Selection'].includes(f._title)) f.open();
     }
-    out.hints = ui.gui.controllersRecursive().flatMap((c) => {
+    out.hints = ui.controls().flatMap((c) => {
       const k = c.$name.querySelector('.cv-key');
       // (A mouse here: shown, whatever keyboard was seen.)
       return k ? [[c._name, k.textContent, +getComputedStyle(k).opacity < 1 && getComputedStyle(k).display !== 'none'
@@ -6583,16 +7338,36 @@ await check('keyboard shortcuts', async () => {
     `e: the detail level, the tree's detail and Vertices, or back to parts: ${j}`);
   expect(a.ignored.every((x) => !x) && a.ignoredCalls.length === 0,
     `none in a text field, with a modifier, repeated, or unbound: ${j}`);
-  expect(a.hints.map((h) => h.slice(0, 2).join(' ')).join() === 'Zoom all f,Zoom selected f,Front 1,Back 2,Left 3,'
+  expect(a.hints.map((h) => h.slice(0, 2).join(' ')).join() === 'Show the tree t,Faces, edges, curves, vertices e,'
+    + 'Render vertices e,Triangle edges g,Zoom all f,Zoom selected f,Front 1,Back 2,Left 3,'
     + 'Right 4,Top 5,Bottom 6,Iso (top, front, right) 7,Iso (top, right, back) 8,Iso (top, back, left) 9,'
-    + 'Iso (top, left, front) 0,Show the tree t,Faces, edges, curves, vertices e,Pick e,'
-    + 'Select none Space,Hide selected h,Show selected s,Reveal selected r,Vertices e,Triangle edges g'
+    + 'Iso (top, left, front) 0,Pick e,'
+    + 'Select none Space,Hide selected h,Show selected s,Reveal selected r'
     && a.hints.every((h) => h[2] && h[3] && h[4]), `each control's key shown, greyed, after its name (whole): ${j}`);
   expect(a.recorded.join('|') === 'View/Look Along an Axis/Front|View/Look Along an Axis/Front shift|'
-    + 'Tree/Show the tree=false|Tree/Show the tree=true|'
-    + 'Rendering/Triangle edges=all|Rendering/Triangle edges=off|Selection/Pick=detail|'
-    + 'Tree/Faces, edges, curves, vertices=true|Rendering/Vertices=true|Selection/Pick=part|'
-    + 'Tree/Faces, edges, curves, vertices=false|Rendering/Vertices=false', `recorded as their controls: ${j}`);
+    + 'View/Show the tree=false|View/Show the tree=true|'
+    + 'View/Triangle edges=all|View/Triangle edges=off|Selection/Pick=detail|'
+    + 'View/Faces, edges, curves, vertices=true|View/Render vertices=true|Selection/Pick=part|'
+    + 'View/Faces, edges, curves, vertices=false|View/Render vertices=false', `recorded as their controls: ${j}`);
+  return undefined;
+});
+// The focus as Settings opens: on a touch screen the dialog itself (iOS opens a focused <select>'s picker, so focusing
+// Theme popped its list open), elsewhere Theme, its first control (the keyboard changes it at once).
+await check('settings focus on touch screens', async () => {
+  const look = `(async () => {
+    await cadViewer.ready;
+    void ui.showSettings();
+    await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const d = document.querySelector('dialog.cv-dialog'), f = document.activeElement;
+    const out = { dialog: f === d, select: f?.tagName === 'SELECT' && f.closest('dialog') === d };
+    d.querySelector('button[value=close]').click();
+    return out;
+  })()`;
+  const onPhone = (await page('?check', look, { phone: true })).after as { dialog: boolean; select: boolean };
+  const onDesk = (await page('?check', look)).after as { dialog: boolean; select: boolean };
+  const j = JSON.stringify({ onPhone, onDesk });
+  expect(onPhone.dialog && !onPhone.select, `on a phone the dialog has the focus, not Theme: ${j}`);
+  expect(!onDesk.dialog && onDesk.select, `on a desktop Theme has it: ${j}`);
   return undefined;
 });
 // The keys' hints on a touch screen with no mouse or trackpad (an emulated phone): hidden, until a key is pressed
@@ -6600,7 +7375,7 @@ await check('keyboard shortcuts', async () => {
 // the next page (remembered in the browser); a key typed in a text field doesn't count. (Other checks' keys forgotten
 // first: they're in the same browser.)
 await check('key hints on touch screens', async () => {
-  const shown = `(() => getComputedStyle(ui.gui.controllersRecursive().find((c) => c._name === 'Zoom all')
+  const shown = `(() => getComputedStyle(ui.controls().find((c) => c._name === 'Zoom all')
     .$name.querySelector('.cv-key')).display !== 'none')()`;
   const key = (on: string) => `${on}.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }))`;
   const first = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
@@ -6628,19 +7403,20 @@ await check('key hints on touch screens', async () => {
   expect(a.after && a.remembered === '1' && next.after.shown, `a key elsewhere: shown, and remembered: ${j}`);
   return undefined;
 });
-// The controls' folders: File has Link to this view..., one fullscreen button and Theme before About...; View its
-// zooms, Axes and the views alone; Selection, after picking and selecting, Details, hiding and showing, transparency;
-// Rendering ends with Custom background and its picker. The fullscreen button says which way it goes: pressed (as a
-// user's gesture), the page full screen and the button Exit fullscreen; pressed again, back, Enter fullscreen.
-// Every pulldown's every choice shown whole in it (lil-gui's display wraps a choice too wide out of sight: Pick's
-// "Face, edge, curve, vertex" lost "vertex"), each control's name whole too, on a desktop and on a phone.
+// The controls' folders: File opening, saving and exporting, About... and Settings...; View the tree's checkboxes,
+// what's drawn, Screenshot..., Link to this view... and one fullscreen button, the zooms, Section and the views;
+// Selection, picking and selecting, hiding and showing, transparency; no Rendering; Settings its controls, then its
+// folders. The fullscreen button says which way it goes: pressed (as a user's gesture), the page full screen and the button Exit fullscreen; pressed again,
+// back, Enter fullscreen. Every pulldown's every choice shown whole in it (lil-gui's display wraps a choice too wide
+// out of sight: Pick's "Face, edge, curve, vertex" lost "vertex"), each control's name whole too, on a desktop and on a
+// phone.
 await check('pulldowns fit', async () => {
   const look = `(async () => {
     await cadViewer.ready;
-    for (const f of ui.gui.foldersRecursive()) f.open();
+    for (const f of ui.folders()) f.open();
     await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const out = [];
-    for (const c of ui.gui.controllersRecursive()) {
+    for (const c of ui.controls()) {
       if (!c.$select || !c.$display || c.domElement.offsetParent === null) continue;
       const was = c.$display.textContent;
       for (const o of c.$select.options) {
@@ -6663,27 +7439,27 @@ await check('control folders', async () => {
     .result.value;
   const press = `(async () => {
     const before = !!document.fullscreenElement;
-    ui.gui.controllersRecursive().find((c) => c.parent._title === 'File' && /fullscreen$/.test(c._name)).$button
+    ui.controls().find((c) => c.parent._title === 'View' && /fullscreen$/.test(c._name)).$button
       .click();
     for (let i = 0; i < 100 && !!document.fullscreenElement === before; i++) await new Promise((r) => setTimeout(r, 20));
     // (Its label changes on fullscreenchange, which comes at the next frame: later under load.)
-    const label = () => ui.gui.controllersRecursive().find((c) => c.parent._title === 'File' &&
+    const label = () => ui.controls().find((c) => c.parent._title === 'View' &&
       /fullscreen$/.test(c._name))._name;
     const want = document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen';
     for (let i = 0; i < 100 && label() !== want; i++) await new Promise((r) => setTimeout(r, 20));
-    const b = ui.gui.controllersRecursive().find((c) => c.parent._title === 'File' && /fullscreen$/.test(c._name));
+    const b = ui.controls().find((c) => c.parent._title === 'View' && /fullscreen$/.test(c._name));
     return { full: !!document.fullscreenElement, label: b._name, shown: b.$name.textContent };
   })()`;
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;
     await cadViewer.idle();
-    const folder = (t) => ui.gui.foldersRecursive().find((f) => f._title === t).controllers.map((c) => c._name);
-    const b = ui.gui.controllersRecursive().find((c) => c._name === 'Enter fullscreen');
-    const sel = ui.gui.foldersRecursive().find((f) => f._title === 'Selection');
-    const t = ui.gui.foldersRecursive().find((f) => f._title === 'Transparency');
+    const folder = (t) => ui.folders().find((f) => f._title === t).controllers.map((c) => c._name);
+    const b = ui.controls().find((c) => c._name === 'Enter fullscreen');
+    const sel = ui.folders().find((f) => f._title === 'Selection');
+    const t = ui.folders().find((f) => f._title === 'Transparency');
     // Older recordings: Details, and the opacity controls before their folder, replayed as the controls now. (A part
     // selected: the opacity buttons are greyed with nothing selected, a press of one then doing nothing.)
-    const control = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const control = (name) => ui.controls().find((c) => c._name === name);
     ui.select([viewer.nodes.nodes.find((n) => n.kind === 'part').id]);
     cadViewer.record(true);
     control('Selected details').setValue(false);
@@ -6695,47 +7471,69 @@ await check('control folders', async () => {
     const rec = cadViewer.record(false);
     const paths = rec.events.filter((e) => e.type === 'control').map((e) => e.path);
     for (const e of rec.events) {
-      if (e.type === 'control') e.path = e.path.replace('Selected details', 'Details').replace('Transparency/', '');
+      if (e.type === 'control') {
+        e.path = e.path.replace('Settings/Selected details', 'Selection/Details').replace('Transparency/', '');
+      }
     }
     control('Selected details').setValue(true);
     control('Opacity').setValue(0.6);
     const old = await cadViewer.replay(rec);
     const replayed = [control('Selected details').getValue(), control('Opacity').getValue()];
-    return { file: folder('File'), view: folder('View'), selection: folder('Selection'),
+    // (View's as laid out on the page.)
+    const v = ui.folders().find((f) => f._title === 'View');
+    const laidOut = [...v.domElement.querySelector('.children').children].map((el) =>
+      v.controllers.find((c) => c.domElement === el)?._name ?? v.folders.find((f) => f.domElement === el)?._title);
+    return { file: folder('File'), view: laidOut, selection: folder('Selection'),
       transparency: { list: t.controllers.map((c) => c._name), closed: t._closed, parent: t.parent === sel,
         last: sel.children.at(-1) === t }, paths, old: { divergences: old.divergences, applied: old.applied,
         steps: old.steps }, replayed,
-      rendering: ui.gui.foldersRecursive().find((f) => f._title === 'Rendering').children.map((c) => c._title
-        ? [c._title, c._closed, c.controllers.map((x) => x._name)] : c._name), enabled: !!b && !b._disabled && document.fullscreenEnabled };
+      rendering: ui.folders().some((f) => f._title === 'Rendering'),
+      settings: [...ui.settings.domElement.querySelector('.children').children].map((el) => {
+        const f = ui.settings.folders.find((x) => x.domElement === el);
+        if (f) return [f._title, f._closed, f.controllers.map((x) => x._name + (x._disabled ? ' (off)' : ''))];
+        return ui.settings.controllers.find((x) => x.domElement === el)._name;
+      }), enabled: !!b && !b._disabled && document.fullscreenEnabled };
   })()`, { then: async (sessionId) => {
     const on = await evaluate(sessionId, press);
     const off = await evaluate(sessionId, press);
     return { on, off };
-  } }) as { after: { file: string[]; view: string[]; selection: string[]; rendering: unknown[]; enabled: boolean;
+  } }) as { after: { file: string[]; view: string[]; selection: string[]; rendering: boolean; settings: unknown[];
+    enabled: boolean;
     transparency: { list: string[]; closed: boolean; parent: boolean; last: boolean }; paths: string[];
     old: { divergences: string[]; applied: number; steps: number }; replayed: unknown[] };
     then: { on: { full: boolean; label: string; shown: string }; off: { full: boolean; label: string;
       shown: string } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
-  expect(a.file.join() === 'Open file...,Load URL...,Save original...,Export...,Screenshot...,Link to this view...,'
-    + 'Enter fullscreen,About...,Theme', `File: ${j}`);
-  expect(a.view.join() === 'Zoom all,Zoom selected,Axes,Cube,Look and fit',
-    `View: its zooms, Axes, Cube and Look and fit (and the views' folder): ${j}`);
-  expect(a.selection.join() === 'Pick,Multi-select,All instances,Selected details,Select parent,Select children,' +
+  expect(a.file.join() === 'Open file...,Load Demo or URL...,Save original...,Export...,About...,Settings...',
+    `File: ${j}`);
+  expect(a.view.join() === 'Show the tree,Faces, edges, curves, vertices,Render edges,Render vertices,' +
+    'Triangle edges,Mesh edge detection...,Screenshot...,Link to this view...,Enter fullscreen,Zoom all,' +
+    'Zoom selected,Section,Look Along an Axis', `View: the tree's checkboxes, what's drawn, the view's buttons, ` +
+    `the zooms, Section, the views: ${j}`);
+  expect(a.selection.join() === 'Pick,Multi-select,All instances,Select parent,Select children,' +
     'Select none,Select all,Invert selection,Select by ID...,Hide selected,Show selected,Reveal selected,' +
     'Hide others,Show others,Show all', `Selection: ${j}`);
   expect(a.transparency.list.join() === 'Opacity,Make transparent,Restore opacity' && a.transparency.closed &&
     a.transparency.parent && a.transparency.last, `Selection's Transparency, last, folded: ${j}`);
-  expect(a.paths.join() === 'Selection/Selected details,Selection/Transparency/Opacity,' +
+  expect(a.paths.join() === 'Settings/Selected details,Selection/Transparency/Opacity,' +
     'Selection/Transparency/Make transparent,Selection/Transparency/Restore opacity' &&
     a.old.divergences.length === 0 && a.old.applied === a.old.steps && a.replayed.join() === 'false,0.3',
   `older recordings' Details and opacity controls replayed: ${j}`);
-  expect(JSON.stringify(a.rendering) === JSON.stringify(['Antialiasing (SMAA)', 'Edges', 'Vertices', 'Triangle edges',
-    'Mesh edge detection...', ['Appearances', true, ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha',
-      'Selection colour', 'Alert colour', 'Custom background', 'Background', 'Edge lines', 'Edge width (pixels)']],
+  expect(!a.rendering, `no Rendering: ${j}`);
+  // (Laid out on the page: its controls, then its folders; the deflections greyed but with
+  // Custom.)
+  expect(JSON.stringify(a.settings) === JSON.stringify(['Theme', 'Device', 'Layout', 'Touch behaviours',
+    'Shortcut hints', 'Axes', 'Cube', 'Look and fit', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms',
+    'Selected details', 'Antialiasing (SMAA)',
+    ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)']],
+    ['Appearances', true, ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour',
+      'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)']],
     ['Lighting', true, ['Shininess', 'Specular', 'Ambient light', 'Headlight', 'Reset lighting to defaults']],
-    ['Ambient Occlusion', true, ['Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']]]),
-  `Rendering: its controls, then Appearances, Lighting and Ambient Occlusion, folded: ${j}`);
+    ['Ambient Occlusion', true, ['Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']],
+    ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
+      'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Timeout (s, 0: none)', 'Cache (IndexedDB)',
+      'Heal B-reps', 'Defaults']]]),
+    `Settings: its controls, then Section, Appearances, Lighting, Ambient Occlusion and B-Rep Meshing, folded: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
     && !t.off.full && t.off.label === 'Enter fullscreen' && t.off.shown === 'Enter fullscreen',
     `one fullscreen button, saying which way it goes: ${j}`);
@@ -6748,7 +7546,7 @@ await check('no model', async () => {
 });
 // The controls flush right. A new model: the tree panel closed with no model, open once one loads, and kept closed
 // for later models once closed by hand; section planes back to their defaults (all off) for each model, the controls
-// too.
+// too, but how they're drawn (Caps on closed parts: a setting) kept.
 await check('new model', async () => {
   const r = await page('?check', `(async () => {
     const closed = () => document.body.classList.contains('tree-closed');
@@ -6765,13 +7563,14 @@ await check('new model', async () => {
     const byHand = closed();
     control('Cut along X').click();
     control('Flip Y').click();
-    control('Caps on closed parts').click();
+    // (A setting, in Settings: not on the page.)
+    const caps = ui.controls().find((c) => c._name === 'Caps on closed parts');
+    caps.setValue(false);
     const cutting = viewer.sections.get();
     await load('as1-noedges.glb');
     const s = viewer.sections.get();
-    const reset = !s.x.on && !s.y.on && !s.z.on && !s.x.flip && !s.y.flip && s.caps &&
-      viewer.renderer.clippingPlanes.length === 0 && !control('Cut along X').checked && !control('Flip Y').checked &&
-      control('Caps on closed parts').checked;
+    const reset = !s.x.on && !s.y.on && !s.z.on && !s.x.flip && !s.y.flip && !s.caps && !caps.getValue() &&
+      viewer.renderer.clippingPlanes.length === 0 && !control('Cut along X').checked && !control('Flip Y').checked;
     return { flush, empty, loaded, byHand, again: closed(), cutting: cutting.x.on && cutting.y.flip && !cutting.caps,
       reset };
   })()`) as { after: { flush: boolean; empty: boolean; loaded: boolean; byHand: boolean; again: boolean;
@@ -6781,7 +7580,7 @@ await check('new model', async () => {
   return undefined;
 });
 // The tree panel's width: its handle dragged 100 pixels right (real mouse events) widens the panel and narrows the
-// view by as much, and is remembered; a double click goes back to the default (300 pixels), forgotten.
+// view by as much, for this page (not remembered); a double click goes back to the default (300 pixels).
 await check('tree width', async () => {
   const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
@@ -6818,17 +7617,141 @@ await check('tree width', async () => {
   const near = (a: number, b: number) => Math.abs(a - b) <= 1.5;
   // The panel's box is --side plus its 1-pixel border.
   expect(before.side === 301 && before.saved === null, `before: ${j}`);
-  expect(dragged.side === 401 && near(dragged.view, before.view - 100) && dragged.saved === '400',
+  expect(dragged.side === 401 && near(dragged.view, before.view - 100) && dragged.saved === null,
     `dragged: ${j}`);
   expect(reset.side === 301 && near(reset.view, before.view) && reset.saved === null, `reset: ${j}`);
   return undefined;
 });
-// The tree panel's tab, at the middle of its right edge (real mouse events): a click closes the panel, eased (the
-// width shrinking over several frames, never past its ends), to 0 (no border, the tree hidden, the view the window's
-// width), the tab still there at the window's edge, its chevron turned and its tooltip saying it opens; a click opens
-// it again at the width it had. Dragged narrower than 24 pixels it closes, the open width kept; dragged open from
-// closed, it opens at that width, remembered. A press on the strip doesn't toggle. The API (as links) opens and closes
-// it at once, as does a click when reduced motion is preferred.
+// With no model, the status line ends by pointing to the demo models; a URL loading is named by its file, not its
+// URL (a demo's is long); a failure's message gives the URL.
+await check('status with no model and loading', async () => {
+  const r = await page('?check', `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const empty = document.getElementById('status').textContent;
+    const said = [];
+    const was = ui.onEvent;
+    ui.onEvent = (e) => { if (e.type === 'status') said.push(e.text); was?.(e); };
+    const url = new URL('/content/as1.glb', location.href).href;
+    await ui.openUrl(url + '?x=1');
+    await cadViewer.idle();
+    await ui.openUrl(new URL('/content/no%20such.glb', location.href).href);
+    ui.onEvent = was;
+    return { empty, said, url };
+  })()`);
+  const a = r.after as { empty: string; said: string[]; url: string };
+  const j = JSON.stringify(a);
+  expect(a.empty.endsWith('or try a demo model: File, Load Demo or URL...'), `no model: ${j}`);
+  expect(a.said.includes('loading as1.glb...') && a.said.includes('loading no such.glb...') &&
+    !a.said.some((t) => t.startsWith('loading') && t.includes('http')), `loading, by the file's name: ${j}`);
+  expect(a.said.some((t) => t.startsWith('no such.glb: ') && t.includes('/content/no%20such.glb')),
+    `a failure, with its URL: ${j}`);
+  return undefined;
+});
+// The details' x, at their top left (a real click): the details dismissed (faded, the view under them again), while the
+// pointer moves over the view and the same selection is described again; back once what they say changes (another part
+// selected). Their text is the details' alone (the x's glyph is the style's).
+await check('details close', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  const look = `(() => {
+    const d = document.getElementById('details'), b = d.querySelector('.close').getBoundingClientRect();
+    const x = b.left + b.width / 2, y = b.top + b.height / 2;
+    return { faded: d.classList.contains('faded'), text: d.textContent, x, y,
+      under: document.elementFromPoint(x, y)?.tagName }; })()`;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    ui.select([viewer.nodes.nodes.filter((n) => n.kind === 'part')[0].id]);
+    return ${look};
+  })()`, { then: async (sid, after) => {
+    const { x, y } = after as { x: number; y: number };
+    const mouse = (type: string, extra: object = {}) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left',
+      ...extra }, sid);
+    await mouse('mouseMoved', { button: 'none' });
+    await mouse('mousePressed', { buttons: 1, clickCount: 1 });
+    await mouse('mouseReleased', { clickCount: 1 });
+    const closed = await evaluate(sid, look);
+    // Described again, the same: still dismissed.
+    const same = await evaluate(sid, `(() => { ui.select(ui.selected()); return ${look}; })()`);
+    await new Promise((res) => setTimeout(res, 700));
+    const later = await evaluate(sid, look);
+    const changed = await evaluate(sid, `(() => {
+      ui.select([viewer.nodes.nodes.filter((n) => n.kind === 'part')[1].id]); return ${look}; })()`);
+    return { closed, same, later, changed };
+  } }) as { after: Record<string, any>; then: Record<string, any> };
+  const a = r.after, t = r.then, j = JSON.stringify({ a, t });
+  expect(!a.faded && /^Selected/.test(a.text) && a.under === 'BUTTON', `shown, its text the details' alone: ${j}`);
+  expect(t.closed.faded && t.same.faded && t.later.faded && t.later.under === 'CANVAS',
+    `dismissed, the view under it: ${j}`);
+  expect(!t.changed.faded && t.changed.text !== a.text, `back once it changes: ${j}`);
+  return undefined;
+});
+// The controls fold away when the user presses a button (a real click: Zoom all) or a key that presses one (f: zoom
+// all), but not for a checkbox (Show the tree) or a key that sets one (t).
+await check('controls close on a button', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  const at = (name: string) => `(() => { ui.gui.open(); ui.folders().find((f) => f._title === 'View').open();
+    const el = ui.controls().find((c) => c._name === ${JSON.stringify(name)}).domElement
+      .querySelector('button, input').getBoundingClientRect();
+    return [el.left + el.width / 2, el.top + el.height / 2]; })()`;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `cadViewer.ready.then(() => 0)`,
+    { then: async (sid) => {
+      const click = async (name: string) => {
+        const [x, y] = await evaluate(sid, at(name)) as [number, number];
+        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y,
+          button: 'left', clickCount: 1, ...(type === 'mousePressed' ? { buttons: 1 } : {}) }, sid);
+        await new Promise((res) => setTimeout(res, 100));
+        return evaluate(sid, 'ui.gui._closed');
+      };
+      const checkbox = await click('Show the tree');
+      const button = await click('Zoom all');
+      const key = async (k: string) => {
+        await evaluate(sid, at('Zoom all'));
+        for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k,
+          code: `Key${k.toUpperCase()}`, text: type === 'keyDown' ? k : undefined }, sid);
+        await new Promise((res) => setTimeout(res, 100));
+        return evaluate(sid, 'ui.gui._closed');
+      };
+      return { checkbox, button, setting: await key('t'), pressing: await key('f') };
+    } }) as { then: { checkbox: boolean; button: boolean; setting: boolean; pressing: boolean } };
+  const j = JSON.stringify(r.then);
+  expect(r.then.checkbox === false && r.then.button === true && r.then.setting === false && r.then.pressing === true,
+    `a checkbox and its key leave them open, a button and its key close them: ${j}`);
+  return undefined;
+});
+// The tree panel starts closed, as the page is first drawn (every frame's width sampled from the document's start):
+// with no model it stays so; a model on a wide screen opens it, once, and it doesn't close again.
+await check('tree starts closed', async () => {
+  const first = `globalThis.sideSeen = [];
+    const sample = () => {
+      const s = document.getElementById('side');
+      if (s) sideSeen.push([Math.round(s.getBoundingClientRect().width), document.body.classList.contains('tree-closed')]);
+      if (sideSeen.length < 2000) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);`;
+  const look = `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    await new Promise((r) => setTimeout(r, 300));
+    // (Runs of the same state, in order.)
+    return sideSeen.filter((x, i) => i === 0 || x.join() !== sideSeen[i - 1].join()).map((x) => x.join(':'));
+  })()`;
+  const none = (await page('?check', look, { first })).after as string[];
+  const model = (await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, look, { first })).after as string[];
+  const j = JSON.stringify({ none, model });
+  expect(none.length === 1 && none[0] === '0:true', `no model, closed throughout: ${j}`);
+  expect(model[0] === '0:true' && model.length === 2 && /^30\d:false$/.test(model[1]!),
+    `a model, closed then opened at once: ${j}`);
+  return undefined;
+});
+// The tree panel's tab, at the middle of its right edge (real mouse events): a click closes the panel, eased (the width
+// shrinking over several frames, never past its ends), to 0 (no border, the tree hidden, the view the window's width),
+// the tab still there at the window's edge, its chevron turned and its tooltip saying it opens; a click opens it again
+// at the width it had. Dragged narrower than 24 pixels it closes, the open width kept; dragged open from closed, it
+// opens at that width (not remembered). A press on the strip doesn't toggle. The API (as links) opens and closes it at
+// once, as does a click when reduced motion is preferred.
 await check('tree tab', async () => {
   const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
@@ -6903,7 +7826,6 @@ await check('tree tab', async () => {
       sessionId);
     await click(dragged.tab.x, dragged.tab.y);
     const reduced = await evaluate(sessionId, `document.body.classList.contains('tree-closed')`) as boolean;
-    // (The remembered width forgotten: later pages share this browser's storage.)
     await evaluate(sessionId, `localStorage.removeItem('kerne-gui.side')`);
     return { open, frames, shut, reopened, pressed, narrowed, dragged, api, reduced };
   } }) as { then: { open: Look; frames: number[]; shut: Look; reopened: Look; pressed: Look; narrowed: Look;
@@ -6925,7 +7847,7 @@ await check('tree tab', async () => {
   expect(t.pressed.side === 361 && t.pressed.open === true, `a press on the strip: nothing: ${j}`);
   expect(t.narrowed.closed && t.narrowed.side === 0 && t.narrowed.open === false && t.narrowed.saved === null,
     `dragged under 24 pixels: closed, the width kept: ${j}`);
-  expect(!t.dragged.closed && t.dragged.open === true && t.dragged.side === 151 && t.dragged.saved === '150',
+  expect(!t.dragged.closed && t.dragged.open === true && t.dragged.side === 151 && t.dragged.saved === null,
     `dragged open: ${j}`);
   expect(t.api === 0, `the API's at once: ${j}`);
   expect(t.reduced, `reduced motion: at once: ${j}`);
@@ -7029,7 +7951,7 @@ await check('status kept while loading', async () => {
       // (Its classes alone: a load not through the controls has no busy spinner once Mesh again's ends.)
       if (/importing/.test(text)) reading.push(kind().split(' ')[0]);
     };
-    ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again').$button.click();
+    void ui.meshAgain();
     await wait(30);
     out.meshingThen = viewer.loading;
     await viewer.load({ name: 'as1.stp', bytes });
@@ -7072,7 +7994,7 @@ await check('auto hide and select all', async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const status = document.getElementById('status'), details = document.getElementById('details');
     const faded = (el) => el.classList.contains('faded');
-    const button = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const button = (name) => ui.controls().find((c) => c._name === name);
     const out = { statusAtFirst: faded(status) };
     ui.say('one');
     await wait(4000);
@@ -7160,12 +8082,96 @@ await check('auto hide and select all', async () => {
     JSON.stringify(a.detailParents) === JSON.stringify(a.shownPaths), `detail: ${j}`);
   return undefined;
 });
+// The status line's and the details' text selectable (real mouse events): a drag across the status selects its text
+// and a double click on the details a word, the view under them neither turned nor picked nor zoomed; neither fades
+// while the pointer is over it or text in it is selected, and fades 5 s after both end; faded, a click there reaches
+// the view.
+await check('status and details selectable', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    // (Nothing selected: the details fade as the status does; with a selection they stay.)
+    const parts = viewer.nodes.nodes.filter((n) => n.kind === 'part');
+    ui.select([parts[0].id]);
+    ui.select([]);
+    ui.say('status text to copy');
+    const box = (id) => {
+      const b = document.getElementById(id).getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+    };
+    return { status: box('status'), details: box('details'),
+      style: ['status', 'details'].map((id) => getComputedStyle(document.getElementById(id)).userSelect) };
+  })()`, { then: async (sessionId, after) => {
+    const { status, details } = after as Record<'status' | 'details', { left: number; right: number; top: number;
+      bottom: number }>;
+    const mouse = (type: string, x: number, y: number, extra: object = {}) => send('Input.dispatchMouseEvent',
+      { type, x, y, button: 'left', ...extra }, sessionId);
+    const look = (more = '') => evaluate(sessionId, `(() => {
+      const st = document.getElementById('status'), de = document.getElementById('details');
+      return { text: String(document.getSelection()), camera: viewer.camera.position.toArray().join(),
+        target: viewer.controls.target.toArray().join(), selected: [...ui.selected()],
+        status: st.classList.contains('faded'), details: de.classList.contains('faded')${more} };
+    })()`) as Promise<{ text: string; camera: string; target: string; selected: number[]; status: boolean;
+      details: boolean; under?: string }>;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const before = await look();
+    // A drag across the status line, inside it (from 12 pixels in: the tree panel's handle overlaps the view's edge);
+    // the pointer left over it, the selection then cleared.
+    const y = (status.top + status.bottom) / 2;
+    await mouse('mouseMoved', status.left + 12, y, { button: 'none' });
+    await mouse('mousePressed', status.left + 12, y, { buttons: 1, clickCount: 1 });
+    for (let k = 1; k <= 5; k++) await mouse('mouseMoved', status.left + 12 + (status.right - status.left - 14) * k / 5,
+      y, { buttons: 1 });
+    await mouse('mouseReleased', status.right - 2, y, { clickCount: 1 });
+    const dragged = await look();
+    await evaluate(sessionId, 'document.getSelection().removeAllRanges()');
+    // Past the first 5 s: the status kept by the pointer alone; the details, unused, faded.
+    await wait(6000);
+    const hovered = await look();
+    // The details shown again, a double click on their first word, the pointer moved off both.
+    await evaluate(sessionId, `ui.select([viewer.nodes.nodes.filter((n) => n.kind === 'part')[1].id]); ui.select([])`);
+    // (Past the x at their top left.)
+    const dx = details.left + 60, dy = (details.top + details.bottom) / 2;
+    await mouse('mouseMoved', dx, dy, { button: 'none' });
+    for (const n of [1, 2]) {
+      await mouse('mousePressed', dx, dy, { buttons: 1, clickCount: n });
+      await mouse('mouseReleased', dx, dy, { clickCount: n });
+    }
+    await wait(600);
+    const word = await look();
+    await mouse('mouseMoved', details.right + 100, details.bottom + 100, { button: 'none' });
+    // (Up to 10 s: a timer re-armed while in use runs 5 s more.)
+    await wait(10600);
+    const selected = await look();
+    await evaluate(sessionId, 'document.getSelection().removeAllRanges()');
+    await wait(10600);
+    const cleared = await look(`, under: document.elementFromPoint(${dx}, ${dy})?.tagName`);
+    return { before, dragged, hovered, word, selected, cleared };
+  } }) as { after: { style: string[] }; then: Record<string, { text: string; camera: string; target: string;
+    selected: number[]; status: boolean; details: boolean; under?: string }> };
+  const { before, dragged, hovered, word, selected, cleared } = r.then as Record<string,
+    NonNullable<typeof r.then[string]>>;
+  const j = JSON.stringify(r);
+  expect(r.after.style.join() === 'text,text', `selectable: ${j}`);
+  expect(dragged!.text.includes('text to copy'), `the status's text selected by a drag: ${j}`);
+  expect(/^\w+$/.test(word!.text.trim()), `a word of the details selected by a double click: ${j}`);
+  expect(dragged!.camera === before!.camera && dragged!.target === before!.target &&
+    JSON.stringify(dragged!.selected) === JSON.stringify(before!.selected), `the drag left the view: ${j}`);
+  expect(word!.camera === before!.camera && word!.target === before!.target && word!.selected.length === 0,
+    `the double click left the view: ${j}`);
+  expect(!hovered!.status && hovered!.details, `the status kept under the pointer, the details faded: ${j}`);
+  expect(selected!.status && !selected!.details, `the details kept while selected, the status faded: ${j}`);
+  expect(cleared!.details && cleared!.under === 'CANVAS', `the details faded, the view under them: ${j}`);
+  return undefined;
+});
 // About... (File): the authors, Marsette Vona first; the license; the repository's link; in a build, licenses.md's,
 // which is there; no links to PDFs; no model open, or the model's file, objects and triangles.
 await check('about', async () => {
   const about = (query: string) => page(query, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
-    ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
+    ui.controls().find((c) => c._name === 'About...').$button.click();
     const d = await new Promise((res) => { const f = () => { const e = document.querySelector('dialog.cv-dialog[open]');
       if (e) res(e); else setTimeout(f, 50); }; f(); });
     // (Links that act in the page, as Client details, apart.)
@@ -7177,10 +8183,11 @@ await check('about', async () => {
     const text = [...d.querySelectorAll(':is(h2, p, table, .buttons):not([hidden])')].map((e) => e.textContent)
       .join('');
     const rows = [...d.querySelectorAll('tr')].map((r) => [...r.cells].map((c) => c.textContent));
-    d.querySelector('.buttons button').click();
-    await new Promise((res) => setTimeout(res, 100));
+    d.querySelector('.buttons button[value=close]').click();
+    // (Removed on its close event, which comes later: later still on a loaded machine.)
+    for (let t = 0; t < 40 && d.isConnected; t++) await new Promise((res) => setTimeout(res, 50));
     return { title: d.querySelector('h2').textContent, text, links, status, closed: !d.isConnected, rows,
-      triangles: viewer.stats()?.triangles, folders: ui.gui.foldersRecursive().map((f) => f._title) };
+      triangles: viewer.stats()?.triangles, folders: ui.folders().map((f) => f._title) };
   })()`) as Promise<{ after: { title: string; text: string; links: { href: string; target: string; rel: string }[];
     status?: number; closed: boolean;
     rows: string[][]; triangles?: number; folders: string[] } }>;
@@ -7192,7 +8199,7 @@ await check('about', async () => {
     m.rows[2]?.join() === `Triangles,${m.triangles!.toLocaleString()}` && m.triangles! > 0, `as1 open: ${j}`);
   expect(a.title === 'kerne' && /By Marsette Vona and Claude \(Anthropic\)\./.test(a.text) &&
     /AGPL-3\.0-only/.test(a.text) && /LGPL-2\.1/.test(a.text) &&
-    /the demo models \(Load URL\.\.\.\) each under its own/.test(a.text), `the text: ${j}`);
+    /the demo models \(Load Demo or URL\.\.\.\) each under its own/.test(a.text), `the text: ${j}`);
   expect(a.links.some((l) => l.href === 'https://github.com/ncotb/kerne') &&
     a.links.every((l) => l.target === '_blank' && l.rel === 'noopener'), `the links: ${j}`);
   expect(base === '/' ? a.status === undefined : a.status === 200, `licenses.md (a build's only): ${j}`);
@@ -7212,7 +8219,7 @@ await check('client details', async () => {
     const frame = () => new Promise((res) => setTimeout(res, 50));
     const open = async () => { for (let t = 0; t < 100; t++) { const all = document.querySelectorAll(
       'dialog.cv-dialog[open]'); if (all.length) return all[all.length - 1]; await frame(); } };
-    ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
+    ui.controls().find((c) => c._name === 'About...').$button.click();
     const about = await open();
     [...about.querySelectorAll('a')].find((a) => a.textContent === 'Client details').click();
     await frame();
@@ -7276,7 +8283,7 @@ await check('model details', async () => {
     await cadViewer.ready; await cadViewer.idle();
     window.wait = async (f) => { for (let t = 0; t < 400; t++) { const v = f(); if (v) return v;
       await new Promise((res) => setTimeout(res, 25)); } };
-    ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
+    ui.controls().find((c) => c._name === 'About...').$button.click();
     const about = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
     const file = [...about.querySelectorAll('tr')].find((r) => r.cells[0].textContent === 'File')?.cells[1]
       .textContent;
@@ -7422,7 +8429,7 @@ await check('transforms', async () => {
     };
     const mirrored = await near('nut_1'), plain = await near('nut_2');
     // Model Details.
-    ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
+    ui.controls().find((c) => c._name === 'About...').$button.click();
     const about = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
     [...about.querySelectorAll('a')].find((a) => a.textContent === 'details').click();
     const d = await wait(() => [...document.querySelectorAll('dialog.cv-dialog[open]')].find((e) => e !== about));
@@ -7432,7 +8439,7 @@ await check('transforms', async () => {
     about.close();
     await new Promise((res) => setTimeout(res, 50));
     // The export dialog, for each format.
-    ui.gui.controllersRecursive().find((c) => c._name === 'Export...').$button.click();
+    ui.controls().find((c) => c._name === 'Export...').$button.click();
     const e = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
     const format = e.querySelector('select[data-key=format]');
     const warned = {};
@@ -7457,11 +8464,13 @@ await check('transforms', async () => {
   expect(Object.values(a.warned).every((w) => w === null), `the export dialog: ${j}`);
   return undefined;
 });
-// Load URL...'s demo models (demo.ts), from a stand-in for the dataset (?demos=, so the check needs no network): the
-// catalog fetched each time, past the cache; a row per model, its picture, title, author and license, and figures
-// from the catalog (the profile's triangles); a model in two files with a chooser, AP242 first; a row clicked or its
-// format chosen fills the URL field, a double-click loads it; Cancel loads nothing; a catalog that can't be fetched
-// is said, the field still there; a demo link of old (?model=demo/<file>) loads the dataset's model.
+// Load Demo or URL...'s demo models (demo.ts), from a stand-in for the dataset (?demos=, so the check needs no
+// network): the URL field at the top under the title, no label of its own but for screen readers, and not focused (a
+// phone's keyboard would come up), the Load button is; the catalog fetched each time, past the cache; a row per model,
+// its picture, title, author and license, and figures from the catalog (the profile's triangles); a model in two files
+// with a chooser, AP242 first; a row clicked or its format chosen fills the URL field, a double-click loads it; Cancel
+// loads nothing; a catalog that can't be fetched is said, the field still there; a demo link of old
+// (?model=demo/<file>) loads the dataset's model.
 await check('demo models', async () => {
   const mcad = path.join(content, 'mcad');
   fs.mkdirSync(path.join(mcad, 'models'), { recursive: true });
@@ -7491,15 +8500,27 @@ await check('demo models', async () => {
     let broken;
     window.fetch = (u, o) => { fetched.push({ url: String(u), cache: o?.cache });
       return broken ? broken() : realFetch(u, o); };
+    const size = (d) => { const r = d.getBoundingClientRect(); return [r.width, r.height]; };
     const open = async () => {
-      ui.gui.controllersRecursive().find((c) => c._name === 'Load URL...').$button.click();
+      ui.controls().find((c) => c._name === 'Load Demo or URL...').$button.click();
+      // (Its size as it opens, the catalog not yet fetched: the same once the rows are in.)
+      const opened = size(document.querySelector('dialog.cv-dialog[open]'));
+      const fetching = document.querySelector('dialog.cv-dialog[open] .demos p').textContent;
+      const listAtOpen = document.querySelector('dialog.cv-dialog[open] .demo-list').getBoundingClientRect().height /
+        Math.min(innerHeight / 2, 420);
       const d = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
       const said = () => d.querySelector('.demos p').textContent;
       await wait(() => !said().startsWith('Fetching'), 10000);
+      await new Promise((res) => requestAnimationFrame(res));
+      const filled = size(d);
       const field = d.querySelector('input[type="text"]');
       const rows = [...d.querySelectorAll('.demo')];
-      return { d, said, field, rows, title: d.querySelector('h2').textContent,
-        listHidden: d.querySelector('.demo-list').hidden };
+      const form = d.querySelector('form');
+      return { d, said, field, rows, title: d.querySelector('h2').textContent, opened, filled, fetching, listAtOpen,
+        listHidden: d.querySelector('.demo-list').hidden,
+        layout: { second: form.children[1] === field?.closest('label'), label: field?.closest('label')?.textContent,
+          aria: field?.getAttribute('aria-label'), focused: document.activeElement === field,
+          primaryFocused: document.activeElement === d.querySelector('.buttons button.primary') } };
     };
     const first = await open();
     const described = first.rows.map((row) => ({ title: row.querySelector('.demo-title').textContent,
@@ -7531,10 +8552,14 @@ await check('demo models', async () => {
     missing.d.querySelector('.buttons button:not(.primary)').click();
     window.fetch = realFetch;
     const catalogs = fetched.filter((f) => f.url.endsWith('${demos}'));
-    return { title: first.title, said: first.said(), described, clicked, chosen, loaded: !!loaded,
+    return { title: first.title, said: first.said(), layout: first.layout, opened: first.opened,
+      filled: first.filled, fetching: first.fetching, listAtOpen: first.listAtOpen,
+      described, clicked, chosen, loaded: !!loaded,
       url: cadViewer.state().model?.url, againRows: again.rows.length, modelFetches, missingSaid,
       catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
-  })()`) as { after: { title: string; said: string; described: { title: string; who: string; figures: string;
+  })()`) as { after: { title: string; said: string; opened: number[]; filled: number[]; fetching: string;
+    listAtOpen: number; layout: { second: boolean; label: string; aria: string;
+    focused: boolean; primaryFocused: boolean }; described: { title: string; who: string; figures: string;
     img: string; formats: string[]; format?: string }[]; clicked: { value: string; selected: string[] };
     chosen: { value: string; selected: string[]; figures: string }; loaded: boolean; url?: string; againRows: number;
     modelFetches: number; missingSaid: { said: string; failed: boolean; hidden: boolean; field: boolean;
@@ -7542,7 +8567,13 @@ await check('demo models', async () => {
   const a = r.after;
   const j = JSON.stringify(a);
   const at = (rel: string) => `http://localhost:${port}/content/mcad/${rel}`;
-  expect(a.title === 'Load URL' && a.said === 'Demo models (2), or a URL below:', `the dialog: ${j}`);
+  expect(a.title === 'Load Demo or URL' && a.said === 'Demo models (2):', `the dialog: ${j}`);
+  // (The list's box at its full height from the start, as a share of index.html's min(50vh, 420px).)
+  expect(a.fetching === 'Fetching the demo models...' && Math.abs(a.listAtOpen - 1) < 0.01 &&
+    a.opened.every((v, k) => Math.abs(v - a.filled[k]!) < 0.5),
+    `the dialog's size as it opens kept once the list is in: ${j}`);
+  expect(a.layout.second && a.layout.label === '' && a.layout.aria === 'URL' && !a.layout.focused &&
+    a.layout.primaryFocused, `the URL field at the top, unlabelled, not focused: ${j}`);
   // (The figures written here independently: 12.3k, 1,234 triangles as 1.2k, 2 x 100 mm.)
   expect(a.described.length === 2 && a.described[0]!.title === 'Nut and bolt' &&
     a.described[0]!.who === 'Ann B \u00b7 CC BY-SA 4.0' &&
@@ -7570,7 +8601,7 @@ await check('demo models', async () => {
     `an old demo link: ${JSON.stringify(old.after)}`);
   return undefined;
 });
-// The theme (View's Theme): auto (the default) follows the system's preference as it changes; light and dark hold
+// The theme (Settings' Theme): auto (the default) follows the system's preference as it changes; light and dark hold
 // whatever it is. The page's colours (the tree panel's, lil-gui's), the browser's toolbar colour and the 3D view's
 // background follow, drawn at once; a choice is remembered, so a new page starts with it (index.html's inline
 // script), and auto forgets it.
@@ -7583,19 +8614,20 @@ await check('theme', async () => {
     panel: getComputedStyle(document.getElementById('side')).backgroundColor,
     gui: getComputedStyle(document.querySelector('.lil-gui.root')).backgroundColor,
     bar: document.querySelector('meta[name="theme-color"]').content,
-    view: viewer.scene.background.getHex(), saved: localStorage.getItem('kerne-gui.theme'),
-    control: ui.gui.controllersRecursive().find((c) => c._name === 'Theme').getValue(),
+    view: viewer.scene.background.getHex(),
+    saved: JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}').Theme ?? null,
+    control: ui.controls().find((c) => c._name === 'Theme').getValue(),
     systemLight: matchMedia('(prefers-color-scheme: light)').matches })`;
   const later = `new Promise((r) => setTimeout(r, 200)).then(() => ${look})`;
   // (Drawn again at once: the frames drawn after the change counted.)
   const set = (choice: string) => `(async () => { await cadViewer.idle();
     let drawn = 0; const draw = viewer.draw; viewer.draw = function () { drawn++; return draw.call(this); };
-    ui.gui.controllersRecursive().find((c) => c._name === 'Theme').setValue('${choice}');
+    ui.controls().find((c) => c._name === 'Theme').setValue('${choice}');
     await cadViewer.idle(); viewer.draw = draw; return { ...${look}, drawn }; })()`;
   type Look = { theme: string; panel: string; gui: string; bar: string; view: number; saved: string | null;
     control: string; systemLight: boolean; drawn?: number };
   const first = await page('?check', `(async () => { await cadViewer.ready;
-    localStorage.removeItem('kerne-gui.theme'); return ${look}; })()`, { then: async (sid, fresh) => {
+    return ${look}; })()`, { then: async (sid, fresh) => {
     const out: Record<string, unknown> = {};
     await system(sid, false);
     out.autoDark = await evaluate(sid, later);
@@ -7614,7 +8646,8 @@ await check('theme', async () => {
   const early = `document.addEventListener('readystatechange', () => { if (document.readyState === 'interactive')
     window.earlyTheme = document.documentElement.dataset.theme ?? 'dark'; });`;
   const again = await page('?check', `(async () => { await cadViewer.ready; return { early: window.earlyTheme,
-    reloaded: ${look}, auto: await ${set('auto')} }; })()`, { first: early }) as { after: { early: string;
+    reloaded: ${look}, auto: await ${set('auto')} }; })()`, { first: early, keepSettings: true }) as { after: {
+    early: string;
     reloaded: Look; auto: Look } };
   // A new page, nothing remembered, the system emulated light: light before the modules run.
   const fresh = await page('?check', `(async () => { await cadViewer.ready; return window.earlyTheme; })()`, {
@@ -7641,16 +8674,18 @@ await check('theme', async () => {
   expect(as(a, a.systemLight ? 'light' : 'dark') && a.control === 'auto' && a.saved === null, `auto again: ${j}`);
   return undefined;
 });
-// Rendering's Custom background: off, the theme's; on, the picker's colour (drawn, and the page's --view-bg behind the
-// view), the picker enabled only then; remembered, so a new page starts with it from its first paint (index.html's
-// inline script); off again, the theme's. (Turned off and forgotten at the end: pages share the profile.)
+// Settings' Appearances' Custom background: off, the theme's; on, the picker's colour (drawn, and the page's --view-bg
+// behind the view), the picker enabled only then; remembered, so a new page starts with it from its first paint
+// (index.html's inline script); off again, the theme's. (Turned off and forgotten at the end: pages share the profile.)
 await check('custom background', async () => {
   const look = `({ view: viewer.scene.background.getHex(),
     css: getComputedStyle(document.documentElement).getPropertyValue('--view-bg').trim(),
     theme: document.documentElement.dataset.theme ?? 'dark',
-    picker: !ui.gui.controllersRecursive().find((c) => c._name === 'Background')._disabled,
-    saved: localStorage.getItem('kerne-gui.background') })`;
-  const control = (name: string, v: unknown) => `ui.gui.controllersRecursive().find((c) => c._name === '${name}')
+    picker: !ui.controls().find((c) => c._name === 'Background')._disabled,
+    saved: (({ 'Appearances/Custom background': on, 'Appearances/Background': color }) =>
+      JSON.stringify({ on, color }))(
+      JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}')) })`;
+  const control = (name: string, v: unknown) => `ui.controls().find((c) => c._name === '${name}')
     .setValue(${JSON.stringify(v)})`;
   const r = await page('?check', `(async () => { await cadViewer.ready; await cadViewer.idle();
     const off = ${look};
@@ -7664,8 +8699,9 @@ await check('custom background', async () => {
   const again = await page('?check', `(async () => { await cadViewer.ready; await cadViewer.idle();
     const kept = { ...${look}, early: window.earlyBg };
     ${control('Custom background', false)}; await cadViewer.idle(); const off = ${look};
-    localStorage.removeItem('kerne-gui.background');
-    return { kept, off }; })()`, { first: early }) as { after: { kept: Look & { early: string }; off: Look } };
+    localStorage.removeItem('kerne-gui.settings');
+    return { kept, off }; })()`, { first: early, keepSettings: true }) as
+    { after: { kept: Look & { early: string }; off: Look } };
   const j = JSON.stringify({ ...r.after, ...again.after });
   const themes: Record<string, number> = { dark: 0x404040, light: 0xffffff };
   const { off, pickedOff, on, changed } = r.after as Record<string, Look>;
@@ -7712,7 +8748,7 @@ await check('version', async () => {
   const r = await page('?check', `(async () => {
     await cadViewer.ready;
     const title = document.querySelector('.lil-gui.root > .title').textContent;
-    ui.gui.controllersRecursive().find((c) => c._name === 'About...').$button.click();
+    ui.controls().find((c) => c._name === 'About...').$button.click();
     const d = await new Promise((res) => { const f = () => { const e = document.querySelector('dialog.cv-dialog[open]');
       if (e) res(e); else setTimeout(f, 50); }; f(); });
     const about = d.textContent;
@@ -7723,7 +8759,7 @@ await check('version', async () => {
     `wanted ${want}: ${JSON.stringify(r.after)}`);
   return undefined;
 });
-// Fat edges (Rendering's Edge lines, the default on desktops): a Wireframe per edge object, outside the model, drawn
+// Fat edges (Settings' Edge lines, the default on desktops): a Wireframe per edge object, outside the model, drawn
 // instead of the thin lines, which stay on their layer for picking; wider than thin ones on screen, and as wide as
 // asked; a selection's tint and a part's hiding followed; none with edges off; the width control only for fat ones.
 await check('fat edges', async () => {
@@ -7763,9 +8799,9 @@ await check('fat edges', async () => {
     out.wide = (set({ edgeWidth: 6 }), dark());
     out.thin = (set({ edgeStyle: 'thin', edgeWidth: 1.5 }), dark());
     out.thinShown = viewer.fatEdges.group.visible;
-    out.widthHidden = ui.gui.controllersRecursive().find((c) => c._name === 'Edge width (pixels)')._hidden;
+    out.widthHidden = ui.controls().find((c) => c._name === 'Edge width (pixels)')._hidden;
     set({ edgeStyle: 'fat' });
-    out.widthShown = !ui.gui.controllersRecursive().find((c) => c._name === 'Edge width (pixels)')._hidden;
+    out.widthShown = !ui.controls().find((c) => c._name === 'Edge width (pixels)')._hidden;
     // A part selected: its edges' fat lines in the tint its thin lines have.
     const part = viewer.nodes.nodes.find((n) => n.kind === 'part');
     ui.select([part.id]);
@@ -7849,7 +8885,7 @@ await check('view hover in the tree', async () => {
     ui.setPickLevel('detail');
     out.noDetail = { ...await hoverAt(), detail: m.hasDetail() };
     // With it (Tree's control), the part unfolded: the row of what's picked there.
-    ui.gui.controllersRecursive().find((c) => c._name === 'Faces, edges, curves, vertices').setValue(true);
+    ui.controls().find((c) => c._name === 'Faces, edges, curves, vertices').setValue(true);
     p.expandAll();
     // (Its row scrolled into view: only the rows in view are drawn.)
     ui.select([]);
@@ -8058,7 +9094,7 @@ await check('hover highlights', async () => {
     scan();
     globalThis.first = globalThis.base;
     return { spot, edge };
-  })()`, { then: async (sessionId, after) => {
+  })()`, { noDetails: true, then: async (sessionId, after) => {
     const a = after as { spot?: [number, number]; edge?: [number, number] };
     const ev = async (expression: string) => ((await send('Runtime.evaluate', { expression, returnByValue: true,
       awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
@@ -8286,7 +9322,7 @@ await check('hover highlights', async () => {
   return undefined;
 });
 
-// Vertices (Rendering's Vertices, vertex-points.ts): off by default; on, a disc at each B-rep vertex of each placement
+// Vertices (View's Render vertices, vertex-points.ts): off by default; on, a disc at each B-rep vertex of each placement
 // (its model's vertex table, placed by the placement's group, projected here), round and as wide as asked: thin edges'
 // 1 device pixel plus 2 CSS pixels, fat ones' width 1.5 times but at least 3 CSS pixels more (measured across a disc
 // with edges off, by how much it darkens each pixel), each whole where it's seen (the faces at a corner not cutting
@@ -8294,7 +9330,7 @@ await check('hover highlights', async () => {
 await check('vertices', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&ao=0&smaa=0&edgeStyle=fat`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
-    const control = ui.gui.controllersRecursive().find((c) => c._name === 'Vertices');
+    const control = ui.controls().find((c) => c._name === 'Render vertices');
     const out = { byDefault: viewer.render.vertices, control: control?.parent._title, checked: control?.getValue() };
     viewer.setBackground(0xffffff);
     const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement;
@@ -8418,8 +9454,8 @@ await check('vertices', async () => {
     return out;
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify(a);
-  expect(a.byDefault === false && a.control === 'Rendering' && a.checked === false && a.drawnOff === false,
-    `off by default, its control in Rendering: ${j}`);
+  expect(a.byDefault === false && a.control === 'View' && a.checked === false && a.drawnOff === false,
+    `off by default, its control in View: ${j}`);
   expect(a.checkedOn === true && a.count === a.vertices && a.vertices > 50, `a disc for each vertex placed: ${j}`);
   expect(a.unhidden === a.inView && a.inView > 50 && a.lit > 20, `drawn at the vertices: ${j}`);
   // (Within half a pixel of what's asked.)
@@ -8461,7 +9497,7 @@ await check('edges and vertices in the tree', async () => {
         })) };
     })();
     ui.select([]);
-    const control = ui.gui.controllersRecursive().find((c) => c._name === 'Faces, edges, curves, vertices');
+    const control = ui.controls().find((c) => c._name === 'Faces, edges, curves, vertices');
     control.setValue(true);
     control._callOnFinishChange();
     viewer.setBackground(0xffffff);
@@ -8697,10 +9733,14 @@ await check('geometry in the tree and details', async () => {
 // never in pictures of the model alone; a GLB's own axes (Y up).
 await check('axes gnomon', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&gnomon=1`, `(async () => {
-    await cadViewer.ready; await cadViewer.idle();
+    await cadViewer.ready; await settled();
     const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement;
     const dpr = canvas.width / canvas.clientWidth;
-    const frames = async () => { for (let f = 0; f < 3; f++) await new Promise((res) => requestAnimationFrame(res)); };
+    // (Settled first: under load the view's resize can reach the camera frames late.)
+    const frames = async () => {
+      await settled();
+      for (let f = 0; f < 3; f++) await new Promise((res) => requestAnimationFrame(res));
+    };
     const kind = (r, g, b) => r > 180 && g < 120 && b < 120 ? 0 : g > 140 && r < 110 && b < 110 ? 1
       : b > 200 && r < 140 && g < 180 ? 2 : -1;
     // The axes' colours in the whole canvas, as device pixels from its bottom left: each colour's count and centroid in
@@ -8712,7 +9752,8 @@ await check('axes gnomon', async () => {
       viewer.showGnomon = was;
       // (The box's corners lie outside the gnomon's sphere: as they'd be without it, nothing cleared there.)
       const kept = on.corners.every((c, i) => c === off.corners[i]);
-      return { axes: on.axes, box: on.box, outside: on.outside - off.outside, kept };
+      return { axes: on.axes, box: on.box, outside: on.outside - off.outside, kept, colours: on.colours,
+        canvas: [canvas.width, canvas.height, dpr] };
     };
     const drawn = () => {
       viewer.draw();
@@ -8724,17 +9765,22 @@ await check('axes gnomon', async () => {
         y1: (cr.bottom - g.top) * dpr };
       const out = [0, 1, 2].map(() => ({ n: 0, x: 0, y: 0 }));
       let outside = 0;
+      // (The box's colours counted, for a failure's message: what was read there.)
+      const seen = new Map();
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const i = 4 * (y * w + x), k = kind(px[i], px[i + 1], px[i + 2]);
+        const i = 4 * (y * w + x), inBox = !(x < box.x0 || x >= box.x1 || y < box.y0 || y >= box.y1);
+        if (inBox) { const c = px[i] + ',' + px[i + 1] + ',' + px[i + 2]; seen.set(c, (seen.get(c) ?? 0) + 1); }
+        const k = kind(px[i], px[i + 1], px[i + 2]);
         if (k < 0) continue;
-        if (x < box.x0 || x >= box.x1 || y < box.y0 || y >= box.y1) { outside++; continue; }
+        if (!inBox) { outside++; continue; }
         out[k].n++; out[k].x += x; out[k].y += y;
       }
+      const colours = [...seen].sort((p, q) => q[1] - p[1]).slice(0, 12).map(([c, n]) => c + ' x' + n);
       for (const o of out) if (o.n) { o.x /= o.n; o.y /= o.n; }
       const corners = [[box.x0 + 2, box.y0 + 2], [box.x1 - 3, box.y0 + 2], [box.x0 + 2, box.y1 - 3],
         [box.x1 - 3, box.y1 - 3]].map(([x, y]) => { const i = 4 * (Math.round(y) * w + Math.round(x));
         return px.slice(i, i + 3).join(); });
-      return { axes: out, outside, box, corners };
+      return { axes: out, outside, box, corners, colours };
     };
     // The world's axes on the screen as the main camera shows them (right, up).
     const screen = () => {
@@ -8817,10 +9863,10 @@ await check('axes gnomon', async () => {
       for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128 && kind(d[i], d[i + 1], d[i + 2]) >= 0) out.picture++;
     }
     // View's Axes off.
-    ui.gui.controllersRecursive().find((c) => c._name === 'Axes').setValue(false);
+    ui.controls().find((c) => c._name === 'Axes').setValue(false);
     await frames();
     out.off = drawn();
-    ui.gui.controllersRecursive().find((c) => c._name === 'Axes').setValue(true);
+    ui.controls().find((c) => c._name === 'Axes').setValue(true);
     out.glb = await glbView();
     return out;
   })()`) as { after: Record<string, { axes: { n: number; x: number; y: number }[]; outside: number;
@@ -9052,7 +10098,7 @@ await check('axes gnomon in flight', async () => {
 // ring and on the cross's arms past the dot's reach; back (y at the viewer), a ringed dot: green on the ring and at the
 // centre, nothing where the cross's arm would be; inside the ring, the background (the other axes' lines hidden);
 // iso, none. Green measured as its excess over red and blue.
-// The gnomon antialiased as the view is (Rendering's SMAA), on a screen of one device pixel per CSS pixel: with SMAA
+// The gnomon antialiased as the view is (Settings' SMAA), on a screen of one device pixel per CSS pixel: with SMAA
 // on,
 // its edges smoothed (pixels at them differ from SMAA off), its colours where it's one colour all round the same as
 // without (the raw sRGB numbers drawn into the texture; SMAA changes only edges, a letter's too), and nothing of the
@@ -9238,7 +10284,7 @@ await check('axes gnomon beside the phone tree', async () => {
       return { left: g.left, side: s.right, open: !document.body.classList.contains('tree-closed'),
         drawn: viewer.gnomonDrawn ? c.left + viewer.gnomonDrawn.x : null };
     };
-    const set = (open) => (ui.gui.controllersRecursive().find((c) => c._name === 'Show the tree').setValue(open),
+    const set = (open) => (ui.controls().find((c) => c._name === 'Show the tree').setValue(open),
       cadViewer.idle());
     const out = {};
     await set(false); out.closed = await at();
@@ -9274,7 +10320,7 @@ await check('view cube', async () => {
     await cadViewer.idle();
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const g = viewer.gnomon, canvas = viewer.renderer.domElement;
-    const control = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const control = (name) => ui.controls().find((c) => c._name === name);
     // A view from a direction (the world's, the file's here), Z up as seen.
     const cubeLookOf = (d) => {
       const n = Math.hypot(...d), dir = d.map((x) => x / n), up = [0, 0, 1].map((x, i) => x - dir[2] * dir[i]);
@@ -9539,8 +10585,8 @@ await check('view cube', async () => {
       out.fill = { got: [0, 1, 2].map((i) => withCube[4 * (y * w + x) + i]), want: [0, 2, 4].map((i) =>
         parseInt(want.slice(i, i + 2), 16)) };
     }
-    const stored = () => ({ cube: localStorage.getItem('kerne-gui.cube'),
-      axes: localStorage.getItem('kerne-gui.gnomon') });
+    const stored = () => (({ Cube: cube, Axes: axes }) => ({ cube: cube ?? null, axes: axes ?? null }))(
+      JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'));
     const storedBefore = stored();
     control('Cube').setValue(false);
     out.stored = { before: storedBefore, after: stored() };
@@ -9603,7 +10649,7 @@ await check('view cube', async () => {
     near(a.shifted.target, a.before.target, 1e-3), `shifted: not fitted: ${j}`);
   expect(a.drawnPixels > 100 && a.offClick, `Cube off: not drawn, not clicked: ${j}`);
   expect(a.fill.got.every((v: number, i: number) => Math.abs(v - a.fill.want[i]) <= 3), `a face's fill: ${j}`);
-  expect(a.stored.after.cube === '0' && a.stored.after.axes === a.stored.before.axes, `Cube remembered: ${j}`);
+  expect(a.stored.after.cube === false && a.stored.after.axes === a.stored.before.axes, `Cube remembered: ${j}`);
   const events = (a.rec.events as { type: string; path?: string; shift?: boolean }[]);
   expect(events.some((e) => e.type === 'control' && e.path === 'View/Look Along an Axis/Front') &&
     events.filter((e) => e.type === 'look').length === 6 && events.filter((e) => e.type === 'look' && e.shift)
@@ -9612,7 +10658,7 @@ await check('view cube', async () => {
   // they fight for depth and the lines come out dashed): their pixels darker than the faces' all along them, from
   // oblique views (SMAA off).
   const edges = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&gnomon=1&cube=1`, `(async () => {
-    await cadViewer.ready; await cadViewer.idle();
+    await cadViewer.ready; await settled();
     ui.setRender({ smaa: false });
     const g = viewer.gnomon, canvas = viewer.renderer.domElement, gl = viewer.renderer.getContext();
     const V = viewer.camera.position.constructor;
@@ -9620,7 +10666,8 @@ await check('view cube', async () => {
     for (const d of [[1, -0.3, 0.45], [0.6, -1, 0.35], [1, -1, 1]]) {
       const l = Math.hypot(...d), dir = d.map((x) => x / l), up = [0, 0, 1].map((x, i) => x - dir[2] * dir[i]);
       viewer.setView({ dir, up }, { instant: true });
-      await cadViewer.idle();
+      // (Settled: under load the view's resize can reach the camera frames late.)
+      await settled();
       viewer.draw();
       const n = g.cube.children[0].geometry.parameters.width, box = viewer.gnomonDrawn, k = canvas.width /
         canvas.clientWidth;
@@ -9631,16 +10678,21 @@ await check('view cube', async () => {
         return [Math.round((box.x + (p.x + 1) / 2 * box.width) * k), Math.round((box.y + (p.y + 1) / 2 *
         box.height) * k)]; };
       gl.readPixels(...project([0.7, 0, 0.3]), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, face);
+      // (Each point's grey level, its R + G + B, for a failure's message: what was read there.)
+      const along = [];
       for (let i = 0; i < 40; i++) {
         const px = new Uint8Array(4);
         gl.readPixels(...project([1, 0, 0.15 + 0.7 * i / 39]), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        along.push(px[0] + px[1] + px[2]);
         if (px[0] + px[1] + px[2] < face[0] + face[1] + face[2] - 60) dark++;
       }
-      out.push(dark);
+      out.push({ dark, face: [...face], along, from: project([1, 0, 0.15]), to: project([1, 0, 0.85]), box,
+        canvas: [canvas.width, canvas.height, k] });
     }
     return out;
-  })()`, { scale: 2 }) as { after: number[] };
-  expect(edges.after.every((d) => d >= 38), `edges drawn whole over their faces: ${JSON.stringify(edges.after)}`);
+  })()`, { scale: 2 }) as { after: { dark: number }[] };
+  expect(edges.after.every((d) => d.dark >= 38), `edges drawn whole over their faces (each view's face pixel and ` +
+    `its edge's 40 points' R + G + B): ${JSON.stringify(edges.after)}`);
   const replayed = await page('?check', `(async () => {
     await cadViewer.ready;
     // (The looks counted: the camera events after them set the same camera.)
@@ -9666,7 +10718,7 @@ await check('gnomon menu', async () => {
     await cadViewer.idle();
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const g = viewer.gnomon, canvas = viewer.renderer.domElement, c = canvas.getBoundingClientRect();
-    const control = (name) => ui.gui.controllersRecursive().find((x) => x._name === name);
+    const control = (name) => ui.controls().find((x) => x._name === name);
     const send = (type, p, o = {}) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1,
       isPrimary: true, pointerType: 'mouse', clientX: p.x, clientY: p.y, ...o }));
     const menu = () => [...document.querySelectorAll('.cv-menu button')].map((b) => ({ text: b.textContent,
@@ -9744,7 +10796,7 @@ await check('gnomon menu', async () => {
   expect(!!a.model && a.model.items[0]?.text === 'Hide' && a.model.header, `the model's own menu: ${j}`);
   return undefined;
 });
-// The lights and specular (Rendering): the ambient light's and the headlight's intensities and every Phong face's
+// The lights and specular (Settings): the ambient light's and the headlight's intensities and every Phong face's
 // specular follow the settings; a model loaded after takes them too. (The address as it is: rendering settings in it
 // would be applied again after the load, and hide what the meshes were made with.)
 await check('lights and specular', async () => {
@@ -9780,7 +10832,7 @@ await check('lights and specular', async () => {
     const loaded = look();
     // Reset lighting to defaults: those four back, nothing else (the edges' width, set too, kept); the sliders show it.
     ui.setRender({ ...viewer.render, shininess: 80, edgeWidth: 3 });
-    const control = (name) => ui.gui.controllersRecursive().find((c) => c._name === name);
+    const control = (name) => ui.controls().find((c) => c._name === name);
     control('Reset lighting to defaults').$button.click();
     const reset = { ...look(), shininess: viewer.render.shininess, edgeWidth: viewer.render.edgeWidth,
       shown: ['Shininess', 'Specular', 'Ambient light', 'Headlight'].map((n) => parseFloat(control(n).$input.value)) };
@@ -9965,7 +11017,7 @@ await check('snapshot: meshing and hidden faces', async () => {
     // Meshed again coarse (not what a fresh page would mesh with), the controls then changed again.
     ui.setMeshing({ profile: 'coarse', linearDeflection: 0.2, angularDeflection: 30, cache: false });
     const before = viewer.nextLoad();
-    ui.gui.controllersRecursive().find((c) => c._name === 'Mesh again').$button.click();
+    void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -10022,7 +11074,7 @@ await check('snapshot: meshing and hidden faces', async () => {
     await cadViewer.idle();
     const st = cadViewer.state();
     // The controls show it.
-    const shown = ui.gui.controllersRecursive().find((c) => c._name === 'Deflection (mm)').$input.value;
+    const shown = ui.controls().find((c) => c._name === 'Deflection (mm)').$input.value;
     const tampered = await cadViewer.replay(${JSON.stringify(tampered)});
     await cadViewer.replay(${JSON.stringify(older)});
     await cadViewer.idle();
@@ -10100,9 +11152,8 @@ await check('automation', async () => {
     const problems = cadViewer.apply({ view: 'top', cut: { x: { at: 50, flip: true } }, render: { ao: false },
       hidden: [parts[3]], selected: [face] });
     await cadViewer.idle();
-    // The controls follow.
-    const control = (name) => [...document.querySelectorAll('.lil-gui .controller')]
-      .find((c) => c.textContent.includes(name)).querySelector('input').checked;
+    // The controls follow (shown so: their checkboxes; Settings' too, though the dialog isn't open).
+    const control = (name) => ui.controls().find((c) => c._name === name).$input.checked;
     const controls = [control('Cut along X'), control('Flip X'), control('Ambient occlusion')];
     return { controls, version: cadViewer.version, count: nodes.length, unique: new Set(nodes.map((n) => n.path)).size,
       parts, missing, selected, hidden, shown, pick, shot: shot.slice(0, 30), shotLength: shot.length, problems,
@@ -10138,6 +11189,139 @@ await check('automation', async () => {
     `linked camera: ${JSON.stringify([b.camera, sa.camera])}`);
   expect(JSON.stringify([b.cut, b.render.ao, b.hidden, b.selected, b.tree]) === JSON.stringify([sa.cut,
     sa.render.ao, sa.hidden, sa.selected, sa.tree]), `linked state: ${JSON.stringify([b, sa])}`);
+  return undefined;
+});
+// A local file opened from a handle (file-handles.ts; the picker stood in for by one of the origin's private file
+// system's, a real FileSystemFileHandle): after a reload opened again with no dialog, and again after another (its
+// handle kept again); where the browser must ask (queryPermission stood in for: prompt), a dialog whose Open asks it
+// (requestPermission, once) and opens the file; refused (denied), or the file gone, the dialog to open it again.
+await check('local file reopened after a reload', async () => {
+  type Seen = { model?: string; kept: string | null; dialog: { title?: string; text?: string; buttons: string[] } |
+    null };
+  // (Waits for the model, or for a dialog: the reopen begins once the start is done.)
+  const seen = `(async () => {
+    await cadViewer.ready;
+    let d;
+    for (let t = 0; t < 150; t++) {
+      d = [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.open);
+      if (d || viewer.model) break;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    await cadViewer.idle();
+    return { model: viewer.model?.name, kept: sessionStorage.getItem('kerne-gui.localFile'), dialog: d ? {
+      title: d.querySelector('h2 span')?.textContent, text: d.querySelector('p')?.textContent,
+      buttons: [...d.querySelectorAll('button')].map((b) => b.textContent) } : null };
+  })()`;
+  // How the browser answers (set in session storage, read by queryPermission and requestPermission stood in for).
+  const stub = `(() => {
+    const P = globalThis.FileSystemHandle?.prototype;
+    if (!P) return;
+    const mode = () => sessionStorage.getItem('check-permission');
+    const query = P.queryPermission;
+    globalThis.permissionAsked = 0;
+    P.queryPermission = function (o) {
+      return mode() === 'prompt' ? Promise.resolve(globalThis.permissionAsked ? 'granted' : 'prompt')
+        : mode() === 'denied' ? Promise.resolve('denied') : query.call(this, o);
+    };
+    P.requestPermission = function () { globalThis.permissionAsked++; return Promise.resolve('granted'); };
+  })();`;
+  const r = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const root = await navigator.storage.getDirectory();
+    const h = await root.getFileHandle('local.glb', { create: true });
+    const w = await h.createWritable();
+    await w.write(await (await fetch('/content/as1.glb')).arrayBuffer());
+    await w.close();
+    window.showOpenFilePicker = async () => [h];
+    const open = ui.controls().find((c) => c.parent._title === 'File' && c._name === 'Open file...');
+    await open.getValue().call(open.object);
+    await cadViewer.idle();
+    const out = { model: viewer.model?.name, kept: sessionStorage.getItem('kerne-gui.localFile') };
+    setTimeout(() => ui.reload(), 0);
+    return out;
+  })()`, { first: stub, then: async (sessionId) => {
+    const evaluate = async (expression: string) => {
+      const e = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId) as
+        { result: { value: unknown }; exceptionDetails?: { exception?: { description?: string }; text: string } };
+      if (e.exceptionDetails) throw new Error(e.exceptionDetails.exception?.description ?? e.exceptionDetails.text);
+      return e.result.value;
+    };
+    const reloaded = async () => {
+      await new Promise((res) => setTimeout(res, 1500));
+      for (let t = 0; t < 100 && !await evaluate('!!globalThis.cadViewer && !!document.body.dataset.report'); t++) {
+        await new Promise((res) => setTimeout(res, 100));
+      }
+      return evaluate(seen) as Promise<Seen>;
+    };
+    const reload = (before = '') => evaluate(`(${before}, setTimeout(() => ui.reload(), 0), true)`);
+    const once = await reloaded();
+    await reload('0');
+    const twice = await reloaded();
+    // The browser asking: the dialog's Open asks it, then the file opens.
+    await reload(`sessionStorage.setItem('check-permission', 'prompt')`);
+    const asking = await reloaded();
+    const opened = await evaluate(`(async () => {
+      const d = [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.open);
+      [...d.querySelectorAll('button')].find((b) => b.textContent === 'Open').click();
+      for (let t = 0; t < 150 && !viewer.model; t++) await new Promise((res) => setTimeout(res, 20));
+      await cadViewer.idle();
+      return { model: viewer.model?.name, asked: globalThis.permissionAsked, open: !!document.querySelector(
+        'dialog.cv-dialog[open]') };
+    })()`) as { model?: string; asked: number; open: boolean };
+    // Granted, but the file gone: the dialog to open it again.
+    await evaluate(`(async () => {
+      sessionStorage.removeItem('check-permission');
+      await (await navigator.storage.getDirectory()).removeEntry('local.glb');
+      return true;
+    })()`);
+    await reload('0');
+    const gone = await reloaded();
+    // Refused (the file opened from a handle again first): the same.
+    await evaluate(`(async () => {
+      document.querySelector('dialog.cv-dialog[open] button.close')?.click();
+      const h = await (await navigator.storage.getDirectory()).getFileHandle('local.glb', { create: true });
+      const w = await h.createWritable();
+      await w.write(await (await fetch('/content/as1.glb')).arrayBuffer());
+      await w.close();
+      window.showOpenFilePicker = async () => [h];
+      const open = ui.controls().find((c) => c.parent._title === 'File' && c._name === 'Open file...');
+      await open.getValue().call(open.object);
+      await cadViewer.idle();
+      return true;
+    })()`);
+    await reload(`sessionStorage.setItem('check-permission', 'denied')`);
+    const denied = await reloaded();
+    return { once, twice, asking, opened, gone, denied };
+  } }) as { after: { model?: string; kept: string | null }; then: { once: Seen; twice: Seen; asking: Seen;
+    opened: { model?: string; asked: number; open: boolean }; gone: Seen; denied: Seen } };
+  const a = r.after, t = r.then, j = JSON.stringify({ a, t });
+  expect(a.model === 'local.glb' && a.kept === 'local.glb', `opened from the picker's handle: ${j}`);
+  expect(t.once.model === 'local.glb' && !t.once.dialog && t.once.kept === 'local.glb' && t.twice.model ===
+    'local.glb' && !t.twice.dialog, `reloaded: opened again with no dialog, twice: ${j}`);
+  expect(t.asking.model === undefined && t.asking.dialog?.title === 'Open the file again' &&
+    JSON.stringify(t.asking.dialog.buttons) === '["\u00D7","Open","Cancel"]' &&
+    /the browser asks before the page reads it again/i.test(t.asking.dialog.text ?? '') &&
+    t.opened.model === 'local.glb' && t.opened.asked === 1 && !t.opened.open,
+    `the browser asking: Open asks it once, then opens the file: ${j}`);
+  for (const k of ['gone', 'denied'] as const) {
+    expect(t[k].model === undefined && JSON.stringify(t[k].dialog?.buttons) === '["\u00D7","Open file...","Cancel"]',
+      `${k === 'gone' ? 'the file gone' : 'refused'}: the dialog to open it again: ${j}`);
+  }
+  return undefined;
+});
+// A file dropped on the page opens (a synthetic drop's items give no handle: the files as dropped).
+await check('drop a file', async () => {
+  const r = (await page('?check', `(async () => {
+    await cadViewer.ready;
+    const bytes = await (await fetch('/content/as1.glb')).arrayBuffer();
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'dropped.glb'));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    for (let t = 0; t < 150 && !viewer.model; t++) await new Promise((res) => setTimeout(res, 20));
+    await cadViewer.idle();
+    return { model: viewer.model?.name, kept: sessionStorage.getItem('kerne-gui.localFile') };
+  })()`)).after as { model?: string; kept: string | null };
+  expect(r.model === 'dropped.glb' && r.kept === 'dropped.glb', `dropped, opened: ${JSON.stringify(r)}`);
   return undefined;
 });
 // The address follows the model opened (automation.ts): at start the address's own model, its view and options left as
@@ -10180,11 +11364,15 @@ await check('address follows the model', async () => {
     const afterLocal = await reloaded();
     // The dialog: its text and buttons; Open file... presses File's (its function stood in for: no file picker here).
     const reminder = await evaluate(`(async () => {
-      const d = [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.open);
+      // (Shown once the start is done.)
+      let d;
+      for (let t = 0; t < 100 && !(d = [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.open)); t++) {
+        await new Promise((res) => setTimeout(res, 20));
+      }
       if (!d) return null;
       const out = { modal: d.matches(':modal'), title: d.querySelector('h2 span')?.textContent,
         text: d.querySelector('p')?.textContent, buttons: [...d.querySelectorAll('button')].map((b) => b.textContent) };
-      const c = ui.gui.controllersRecursive().find((x) => x.parent._title === 'File' && x._name === 'Open file...');
+      const c = ui.controls().find((x) => x.parent._title === 'File' && x._name === 'Open file...');
       const was = c.object.open;
       let pressed = 0;
       c.object.open = () => { pressed++; };
@@ -10231,8 +11419,8 @@ await check('address follows the model', async () => {
     && afterUrl.camera!.every((v, k) => Math.abs(v - url.camera![k]!) < 1e-4), `reloaded: the model, its view: ${j}`);
   return undefined;
 });
-// ?model= reads its value as Load URL... reads what's typed (sources.ts): a relative path within the content root
-// (content/ beside the page), a path on the server or a URL; refused paths (leaving the root, empty, with empty or
+// ?model= reads its value as Load Demo or URL... reads what's typed (sources.ts): a relative path within the content
+// root (content/ beside the page), a path on the server or a URL; refused paths (leaving the root, empty, with empty or
 // `.` segments) said in the status line; ?url= the same, for older links, and model winning when both are given. Copy
 // link names a model by model=, by its path in the content root where it's below it.
 await check('content paths', async () => {
@@ -10282,7 +11470,7 @@ await check('content paths', async () => {
     };
     const load = async (typed) => {
       ui.say('');
-      [...document.querySelectorAll('.lil-gui .controller')].find((c) => c.textContent.trim() === 'Load URL...')
+      [...document.querySelectorAll('.lil-gui .controller')].find((c) => c.textContent.trim() === 'Load Demo or URL...')
         .querySelector('button').click();
       const d = await until(() => document.querySelector('dialog.cv-dialog[open]'), 'the dialog');
       d.querySelector('input').value = typed;
@@ -10304,7 +11492,7 @@ await check('content paths', async () => {
     `http://localhost:${port}/content/as1.glb`, `a server path: ${j}`);
   expect(a.absolute?.model === 'as1-noedges.glb', `a URL: ${j}`);
   expect(a.bad?.model === 'as1-noedges.glb' && /not a URL, nor a path within the content root/.test(a.bad.status),
-    `refused in Load URL...: ${j}`);
+    `refused in Load Demo or URL...: ${j}`);
   return undefined;
 });
 await check('deterministic', async () => {
@@ -10410,10 +11598,13 @@ await check('recording', async () => {
     // Two points on two parts, from the view's top left.
     const rect = viewer.renderer.domElement.getBoundingClientRect();
     const spots = [];
-    for (let gy = 1; gy < 20 && spots.length < 2; gy++) for (let gx = 1; gx < 20 && spots.length < 2; gx++) {
+    // (From the bottom: the details, at the top left, show once something is hovered or selected, and take the
+    // pointer.)
+    for (let gy = 19; gy > 0 && spots.length < 2; gy--) for (let gx = 1; gx < 20 && spots.length < 2; gx++) {
       const p = cadViewer.pickAt(gx / 20, gy / 20);
-      if (p && !spots.some((s) => s.path === p.path)) spots.push({ path: p.path, x: rect.left + gx / 20 * rect.width,
-        y: rect.top + gy / 20 * rect.height });
+      const x = rect.left + gx / 20 * rect.width, y = rect.top + gy / 20 * rect.height;
+      if (p && !spots.some((s) => s.path === p.path) && document.elementFromPoint(x, y) === viewer.renderer.domElement
+        && y > rect.top + rect.height / 3) spots.push({ path: p.path, x, y });
     }
     // Away from the controls' panel, which lies over the view's right side.
     return { spots, left: rect.left, top: rect.top,
@@ -10480,14 +11671,14 @@ await check('recording', async () => {
     kinds('camera').length >= 2, `drag, wheel, camera: ${j}`);
   const picks = kinds('pick');
   expect(picks.length === 2 && picks.every((e) => typeof e.path === 'string' && e.x! > 0), `picks: ${j}`);
-  expect(ev.some((e) => e.type === 'control' && e.path === 'Section/Cut along X' && e.value === true) &&
+  expect(ev.some((e) => e.type === 'control' && e.path === 'View/Section/Cut along X' && e.value === true) &&
     ev.some((e) => e.type === 'control' && e.path === 'View/Zoom all' && e.value === undefined), `controls: ${j}`);
   // Replayed in a fresh page: nothing diverges (picks land where they did, the end state is the same).
   const replayed = await page('?check', `cadViewer.ready.then(() => cadViewer.replay(${JSON.stringify(recording)}))`) as
     { after: { applied: number; divergences: string[] } };
   expect(replayed.after.divergences.length === 0 && replayed.after.applied > 5,
     `replay: ${JSON.stringify(replayed.after)}`);
-  // Replayed where the tree panel was dragged wider (remembered in this browser): the recording's width (the
+  // Replayed where the tree panel was dragged wider: the recording's width (the
   // default) is put back, so the view is as wide and nothing diverges (cnc-box, 2026-10-25: 262 pixels recorded,
   // replayed at 300).
   const widened = await page('?check', `cadViewer.ready.then(() => {
@@ -10582,7 +11773,7 @@ await check('recording', async () => {
 // Replay recording... in the page: only the recording is picked (the picker stubbed here); its model is taken as it is
 // if the one open has its hash, else a dialog asks for it (Open file..., Open URL..., the recorded URL filled in); a
 // file with another hash isn't loaded, an error dialog says both hashes, and the replay stops. And the File folder's
-// Load URL... asks in a dialog (no URL field among the controls).
+// Load Demo or URL... asks in a dialog (no URL field among the controls).
 await check('replay dialogs', async () => {
   const r = await page('?check', `(async () => {
     await cadViewer.ready;
@@ -10674,9 +11865,9 @@ await check('replay dialogs', async () => {
     picks.push([other]);
     control('Replay recording...').querySelector('button').click();
     out.notRecording = await answer('Close');
-    // File: no URL field; Load URL... asks.
+    // File: no URL field; Load Demo or URL... asks.
     out.urlField = !!control('URL');
-    control('Load URL...').querySelector('button').click();
+    control('Load Demo or URL...').querySelector('button').click();
     out.loadUrl = await answer('Load', '/content/as1-noedges.glb');
     await until(() => cadViewer.state().model?.name === 'as1-noedges.glb', 'the URL loaded');
     return out;
@@ -10699,7 +11890,7 @@ await check('replay dialogs', async () => {
     `a URL's size and hash recorded: ${j}`);
   expect(/\/content\/as1\.glb$/.test(a.filled?.input) && asRecorded(a.filledEnd), `the URL filled in: ${j}`);
   expect(a.notRecording?.error && a.notRecording.title === 'Not a recording', `not a recording: ${j}`);
-  expect(a.urlField === false && a.loadUrl?.title === 'Load URL', `Load URL...: ${j}`);
+  expect(a.urlField === false && a.loadUrl?.title === 'Load Demo or URL', `Load Demo or URL...: ${j}`);
   return undefined;
 });
 // Replaying in real time (the page's Replay recording...): a recording made here (two control changes 500 ms apart,
@@ -10725,8 +11916,8 @@ await check('replay in real time', async () => {
     const rec = { format: 'kerne-gui-recording', version: 1, started: new Date().toISOString(), userAgent: '',
       page: location.href, window: { width: innerWidth, height: innerHeight, scale: 1 },
       view: { width: rect.width, height: rect.height }, events: [
-        { t: 100, type: 'control', path: 'Rendering/Edges', value: false },
-        { t: 600, type: 'control', path: 'Rendering/Edges', value: true },
+        { t: 100, type: 'control', path: 'View/Render edges', value: false },
+        { t: 600, type: 'control', path: 'View/Render edges', value: true },
         p(1600, 'down'), p(2000, 'move', 40), { t: 2400, type: 'camera', camera: to }, p(2400, 'up', 80),
         { t: 8000, type: 'control', path: 'Rendering/Ambient occlusion', value: false },
         { t: 8100, type: 'control', path: 'B-Rep Meshing/Mesh again' },
@@ -10736,13 +11927,13 @@ await check('replay in real time', async () => {
     // What happened when: control changes, the camera and the pointer each frame, the meshing done.
     const log = [];
     const shown = [];
-    ui.gui.onChange(({ controller, value }) => {
+    for (const g of [ui.gui, ui.settings]) g.onChange(({ controller, value }) => {
       log.push([performance.now(), 'control', controller._name, value]);
       // The recording's controls (not those the viewer sets itself).
       if (rec.events.some((e) => e.path?.endsWith('/' + controller._name))) shown.push(!controller.parent._closed &&
         controller.domElement.classList.contains('replay-flash'));
     });
-    const folders = () => ui.gui.foldersRecursive().map((f) => f._closed).join();
+    const folders = () => ui.folders().map((f) => f._closed).join();
     const foldersBefore = folders();
     let watching = true;
     const load = viewer.nextLoad();
@@ -10781,7 +11972,7 @@ await check('replay in real time', async () => {
   const at = (name: string, value?: unknown) => a.log.find((l) => l[1] === 'control' && l[2] === name &&
     (value === undefined || l[3] === value))?.[0];
   const rel = (t: number | undefined) => t === undefined ? NaN : Math.round(t - a.t0);
-  const times = { edgesOff: rel(at('Edges', false)), edgesOn: rel(at('Edges', true)), ao: rel(at('Ambient occlusion')),
+  const times = { edgesOff: rel(at('Render edges', false)), edgesOn: rel(at('Render edges', true)), ao: rel(at('Ambient occlusion')),
     meshed: rel(a.meshed), smaa: rel(at('Antialiasing (SMAA)')), shininess: rel(at('Shininess')), end: rel(a.end) };
   const j = JSON.stringify({ times, report: a.report, stopped: a.stopped, after: a.after });
   console.log(`replay in real time: ${j}`);
@@ -10821,8 +12012,8 @@ await check('not a model', async () => {
   return undefined;
 });
 // Opening that fails: an error modal saying why, besides the status line: a file not found (404), one that isn't a
-// model, a server that can't be reached, a typed address that's neither a URL nor a content path (Load URL...); none in
-// the plain ?check pages.
+// model, a server that can't be reached, a typed address that's neither a URL nor a content path (Load Demo or
+// URL...); none in the plain ?check pages.
 await check('open errors', async () => {
   const dialog = `(async () => { await cadViewer.ready; await cadViewer.idle();
     for (let t = 0; t < 50 && !document.querySelector('dialog.cv-dialog'); t++) {
@@ -10840,7 +12031,7 @@ await check('open errors', async () => {
   const unreachable = await at('http://127.0.0.1:9/model.glb');
   const quiet = await at('/content/nothing.glb', 'check');
   const typed = (await page('?check=dialogs', `(async () => { await cadViewer.ready;
-    ui.gui.controllersRecursive().find((c) => c._name === 'Load URL...').$button.click();
+    ui.controls().find((c) => c._name === 'Load Demo or URL...').$button.click();
     for (let t = 0; t < 50 && !document.querySelector('dialog.cv-dialog input'); t++) {
       await new Promise((r) => setTimeout(r, 100)); }
     const ask = document.querySelector('dialog.cv-dialog');
@@ -10857,20 +12048,20 @@ await check('open errors', async () => {
   expect(!!typed?.error && /not a URL, nor a path within the content root/.test(typed.text), `a bad address: ${j}`);
   return undefined;
 });
-// Screenshot..., between Export... and Link to this view...: disabled with no model; the model alone at its default
-// width, the
-// square of its sphere's circle within the view between the tree and the controls (worked out here from the camera),
-// and at twice that, the height in proportion, its pixels the view's there; with a transparent background (over the
+// Screenshot..., in View between Mesh edge detection... and Link to this view...: disabled with no model; the model at
+// its default width, the square of its sphere's circle within the view between the tree and the controls (worked out
+// here from the camera), and at twice that (or the view's width), as wide and as tall as the dialog said; with a transparent background (over the
 // view's, the opaque image again); JPEG (no transparency offered); the whole window redrawn, as wide as
 // the window, the controls' pixels in it and the view's; the browser's tab capture where headless Chrome gives one; the
 // choices remembered; Cancel saving nothing; the model out of view: only the window offered.
 await check('screenshot', async () => {
   const r = await page(`?check`, `(async () => {
     await cadViewer.ready;
-    const all = ui.gui.controllersRecursive();
+    const all = ui.controls();
     const shot = all.find((c) => c._name === 'Screenshot...');
     const names = all.map((c) => c._name);
-    const order = [names.indexOf('Export...'), names.indexOf('Screenshot...'), names.indexOf('Link to this view...')];
+    const order = [names.indexOf('Mesh edge detection...'), names.indexOf('Screenshot...'),
+      names.indexOf('Link to this view...')];
     const before = shot._disabled;
     await ui.openUrl('/content/as1.stp');
     await cadViewer.idle();
@@ -11046,7 +12237,7 @@ await check('screenshot', async () => {
     file: undefined }, tab: { ...a.tab, file: undefined } });
   const near = (p: number[], q: number[], d: number) => p.slice(0, 3).every((v, k) => Math.abs(v - q[k]!) <= d);
   expect(a.order[0] >= 0 && a.order[1] === a.order[0] + 1 && a.order[2] === a.order[1] + 1 && a.before === true &&
-    a.after === false, `between Export... and Link to this view..., enabled with a model: ${j}`);
+    a.after === false, `between Mesh edge detection... and Link to this view..., enabled with a model: ${j}`);
   const m = a.model;
   expect(m.shown.what === 'model' && Math.abs(m.shown.width - a.expected.width) <= 1 && m.file.name === 'as1.png' &&
     m.image.width === m.shown.width && Math.abs(m.image.height - a.expected.height) <= 1 &&
@@ -11056,13 +12247,15 @@ await check('screenshot', async () => {
   expect(a.clearShown && c.size[0] === c.size[2] && c.size[1] === c.size[3] && c.none > c.pixels / 20 &&
     c.full > c.pixels / 20 && c.off <= c.pixels / 500 && a.bg[0] === a.bg[1] && a.twice.shown.clearAtOpen === true, `a transparent background (over the view's, the `
     + `opaque image again): ${JSON.stringify(c)} ${JSON.stringify(a.bg)}`);
-  const t = a.twice;
-  expect(t.image.width === 2 * m.image.width && Math.abs(t.image.height - 2 * m.image.height) <= 1,
-    `twice as wide, in proportion: ${t.image.width} x ${t.image.height}`);
+  const t = a.twice, said = /^Height: (\d+) pixels/.exec(t.shown.height);
+  expect(t.image.width > m.image.width && t.image.width <= 2 * m.image.width && !!said &&
+    t.image.height === +said[1]!, `wider: as wide and tall as the dialog said: ${t.image.width} x ` +
+    `${t.image.height}, ${t.shown.height}`);
   expect(a.jpeg.name === 'as1.jpg' && a.jpeg.accept.includes('.jpg') && JSON.stringify(a.jpeg.image.magic) ===
     '[255,216]' && a.jpeg.image.width === m.image.width && !a.jpeg.transparentShown, `JPEG: ${j}`);
   const w = a.win;
   const gui = (w.guiColour.match(/\d+/g) ?? []).map(Number);
+  // (One device pixel a CSS pixel here: 'screenshot device pixels' checks two.)
   expect(w.shown.width === w.inner[0] && w.image.width === w.inner[0] && w.image.height === w.inner[1],
     `the whole window, as wide: ${j}`);
   expect(near(w.image.px[0], gui, 12) && near(w.image.px[1], w.view[0], 24), `the window's controls and view: ${j}`);
@@ -11075,6 +12268,69 @@ await check('screenshot', async () => {
     'tab'), `remembered (the last saved: the tab capture's choices): ${j}`);
   expect(a.cancelled === 0, `cancelled, nothing saved: ${j}`);
   expect(a.away.what === 'window' && !a.away.modelOffered, `out of view, only the window: ${j}`);
+  return undefined;
+});
+// Screenshot... at two device pixels a CSS pixel: widths in device pixels, the model's at the canvas's resolution, the
+// window's at the screen's; Full size back to them after a width is typed, per what's shown; a width past the most
+// clamped (the window's; the model's, the view's it's read from); the model wider than its box: the image as wide as
+// asked, one view pixel each (its centre's pixel the view's at the crop's centre), more of the view around it.
+await check('screenshot device pixels', async () => {
+  const r = (await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    viewer.flightMs = 0;
+    // (Small, so there's room around it.)
+    viewer.zoomAll();
+    await cadViewer.idle();
+    const cam = viewer.cameraState();
+    viewer.setCamera({ ...cam, height: 3 * cam.height });
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    let bytes;
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({
+      write: async (d) => { bytes = new Uint8Array(await d.arrayBuffer()); }, close: async () => {} }) });
+    const shot = ui.controls().find((c) => c._name === 'Screenshot...');
+    const done = shot.getValue().call(shot.object);
+    const d = await waitFor(() => document.querySelector('dialog.cv-dialog select')?.closest('dialog'));
+    const [, what] = d.querySelectorAll('select');
+    const width = d.querySelector('input[type=number]'), full = d.querySelector('button.full-size');
+    const note = () => d.querySelector('p.note').textContent;
+    const type = (v) => { width.value = String(v); width.dispatchEvent(new Event('input'));
+      width.dispatchEvent(new Event('change')); return +width.value; };
+    const show = (v) => { what.value = v; what.dispatchEvent(new Event('change')); return +width.value; };
+    const cv = viewer.renderer.domElement, rc = cv.getBoundingClientRect();
+    const out = { dpr: devicePixelRatio, canvas: [cv.width, rc.width], inner: innerWidth,
+      label: what.options[0].textContent, fullText: full?.textContent };
+    out.model = show('model');
+    out.typed = type(123);
+    full.click();
+    out.back = +width.value;
+    out.window = show('window');
+    out.windowClamped = type(99999);
+    full.click();
+    out.windowBack = +width.value;
+    out.model2 = show('model');
+    out.modelClamped = type(99999);
+    out.wider = type(Math.min(out.model * 2, Math.floor(rc.width * cv.width / rc.width)));
+    out.note = note();
+    d.querySelector('button.primary').click();
+    await done;
+    const bm = await createImageBitmap(new Blob([bytes]));
+    out.image = [bm.width, bm.height];
+    return out;
+  })()`, { scale: 2 })).after as Record<string, any>;
+  const j = JSON.stringify(r), k = r.canvas[0] / r.canvas[1];
+  expect(r.dpr === 2 && k === 2 && r.label === 'The model (its bounding box)' && r.fullText === 'Full size',
+    `two device pixels a CSS pixel; the choices' names: ${j}`);
+  expect(r.model > 0 && r.model % 2 === 0 && r.typed === 123 && r.back === r.model && r.model2 === r.model,
+    `the model at full size, in device pixels (its CSS box twice); Full size back to it: ${j}`);
+  expect(r.window === 2 * r.inner && r.windowClamped === r.window && r.windowBack === r.window,
+    `the window in device pixels, clamped to it, Full size back to it: ${j}`);
+  expect(r.modelClamped === r.canvas[0] && r.modelClamped <= r.window, `the model's clamped to the view's: ${j}`);
+  const said = /^Height: (\d+) pixels/.exec(r.note);
+  expect(r.wider > r.model && r.image[0] === r.wider && !!said && r.image[1] === +said[1]! &&
+    /more of the view around it/.test(r.note), `wider than its box: as wide as asked, as the dialog said: ${j}`);
   return undefined;
 });
 // File's Save...: disabled with no model; the save dialog (File System Access, stubbed) suggested the file's name (a
@@ -11222,7 +12478,7 @@ await check('update badge', async () => {
       reload.click();
       ui.reload = own;
       found.reloads = reloads;
-      d.querySelector('.buttons button').click();
+      d.querySelector('.buttons button[value=close]').click();
       return { away: ${JSON.stringify(away)}, behind: ${JSON.stringify(behind)}, shown, about, downSeen, same, down,
         hang, lost, found, at: [...at] };
     })()`);
@@ -11280,7 +12536,7 @@ await check('update badge', async () => {
 await check('export', async () => {
   const r = await page(`?check`, `(async () => {
     await cadViewer.ready;
-    const exp = ui.gui.controllersRecursive().find((c) => c._name === 'Export...');
+    const exp = ui.controls().find((c) => c._name === 'Export...');
     const before = exp._disabled;
     await ui.openUrl('/content/as1.stp');
     await cadViewer.idle();
@@ -11455,7 +12711,7 @@ await check('export: the worker lost', async () => {
       subtree: true });
     window.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async () => {},
       close: async () => {} }) });
-    const exp = ui.gui.controllersRecursive().find((c) => c._name === 'Export...');
+    const exp = ui.controls().find((c) => c._name === 'Export...');
     const done = exp.getValue().call(exp.object);
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     let d;
@@ -11493,7 +12749,7 @@ await check('export: the worker lost', async () => {
 await check('save', async () => {
   const r = await page(`?check`, `(async () => {
     await cadViewer.ready;
-    const save = ui.gui.controllersRecursive().find((c) => c._name === 'Save original...');
+    const save = ui.controls().find((c) => c._name === 'Save original...');
     const before = save._disabled;
     await ui.openUrl('/content/as1.stp');
     await cadViewer.idle();
@@ -11544,7 +12800,7 @@ await check('save', async () => {
 await check('save a file changed or gone', async () => {
   const r = await page(`?check`, `(async () => {
     await cadViewer.ready;
-    const save = ui.gui.controllersRecursive().find((c) => c._name === 'Save original...');
+    const save = ui.controls().find((c) => c._name === 'Save original...');
     const open = () => document.querySelector('dialog.cv-dialog[open]');
     let written;
     window.showSaveFilePicker = async () => ({ createWritable: async () => ({

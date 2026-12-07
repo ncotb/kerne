@@ -1,11 +1,14 @@
-// A result tidied before it's judged (FallbackTessellator's): a composite's faces from the fallback zipped where the
-// join would leave them open (zipJoin), joined (joinResult), its sliver faces filled (fillResult) and its solids'
-// shells facing into the material turned over (orientResult). On a large part that takes seconds, which on the thread
-// that hands parts out holds every worker up: a Tidier runs it elsewhere (poolTidier: a pool's workers, tidyJob).
+// A result tidied (FallbackTessellator's before it's judged, tessellateScene's own after): a composite's faces from the
+// fallback zipped where the join would leave them open (zipJoin), joined (joinResult), its sliver faces filled
+// (fillResult) and its solids' shells facing into the material turned over (orientResult). Its time grows with the
+// part's, seconds on a large one, so with a pool it runs in the pool's workers under the pool's limits (a Tidier:
+// poolTidier, tidyJob), and a part whose tidying fails or times out there fails; nothing tidies it on the calling
+// thread instead. Without a pool, it runs on the calling thread.
 
 import { openBrep, type BrepData } from '@ncotb/cad-brep';
+import { composeResults } from './compose.ts';
 import { fillResult } from './fill.ts';
-import { joinResult } from './join.ts';
+import { joinEdges, joinResult } from './join.ts';
 import { orientResult } from './orient.ts';
 import type { TessellationResult, WorkMeter } from './tessellator.ts';
 import { zipJoin } from './zip.ts';
@@ -23,6 +26,14 @@ export interface TidyOptions {
   taken?: readonly number[];
   /** orientResult's `healed`: where the part's healing oriented its shells, the backend whose mesh is turned. */
   healed?: { backend: string };
+  /** Also the join's report on the tidied result (joinEdges on it): its edges still open, and their culprits. */
+  report?: boolean;
+}
+
+/** A tidied result, and the join's report on it where asked (TidyOptions.report). */
+export interface Tidied {
+  result: TessellationResult;
+  joined?: { open: number[]; culprits: [number, number][] };
 }
 
 /** `r` tidied, for model `d`. */
@@ -33,31 +44,66 @@ export function tidyResult(d: BrepData, r: TessellationResult, o: TidyOptions): 
   return o.orient ? orientResult(d, f, o.deflection, o.healed) : f;
 }
 
-/** What a Tidier is given: the part's model (its buffer, as a request's `data`), the result, how. */
+/**
+ * What a Tidier is given: the part's model (its buffer, as a request's `data`), the result, how; `compose`: the
+ * result is first composed (composeResults) with `with`'s meshes of `faces`.
+ */
 export interface TidyRequest {
   model: Uint8Array;
   result: TessellationResult;
   options: TidyOptions;
-}
-
-/** Tidies a result somewhere (tidyResult's work, the same output), telling `meter` its time in a worker. */
-export type Tidier = (req: TidyRequest, meter?: WorkMeter) => Promise<TessellationResult>;
-
-/** tidyResult as a pool's job (tess-workers' `run`): the request's model opened in the worker. */
-export function tidyJob(req: TidyRequest): TessellationResult {
-  return tidyResult(openBrep(req.model), req.result, req.options);
-}
-
-/** What poolTidier needs of a pool: tess-workers' PoolTessellator.run. */
-export interface TidyRunner {
-  run<T>(job: { module: string; export: string }, input: unknown, opts?: { meter?: WorkMeter }): Promise<T>;
+  compose?: { with: TessellationResult; faces: number[] };
 }
 
 /**
- * A Tidier running tidyJob in `pool`'s workers; `module` the specifier the workers import cad-scene by (a URL, or the
- * key a bundled worker entry gives it).
+ * Tidies a result somewhere (tidyJob's work, the same output), telling `meter` its time in a worker; rejects where
+ * it fails or times out there (the part then failed: never tidied elsewhere instead).
+ */
+export type Tidier = (req: TidyRequest, meter?: WorkMeter) => Promise<Tidied>;
+
+/** A tidy request done here, on model `d` (tidyJob opens it). */
+export function tidyHere(d: BrepData, req: TidyRequest): Tidied {
+  const r = req.compose ? composeResults(d, req.result, req.compose.with, new Set(req.compose.faces)) : req.result;
+  const result = tidyResult(d, r, req.options);
+  if (!req.options.report) return { result };
+  const j = joinEdges(d, result, req.options.deflection);
+  return { result, joined: { open: j.open, culprits: [...j.culprits] } };
+}
+
+/** tidyHere as a pool's job (tess-workers' `run`): the request's model opened in the worker. */
+export function tidyJob(req: TidyRequest): Tidied {
+  return tidyHere(openBrep(req.model), req);
+}
+
+/** What poolTidier needs of a pool: tess-workers' PoolTessellator, its `run` and its limits. */
+export interface TidyRunner {
+  run<T>(job: { module: string; export: string }, input: unknown,
+    opts?: { meter?: WorkMeter; timeoutMs?: number; cpuTimeoutMs?: number }): Promise<T>;
+  /** Its requests' limits (ms, 0 none), which a tidy runs under too. */
+  readonly timeoutMs?: number;
+  readonly cpuTimeoutMs?: number;
+}
+
+/** The steps a tidy request takes, for its errors: `tidying (join, fill, orient)`. */
+export function tidyingOf(req: TidyRequest): string {
+  const o = req.options;
+  const steps = [req.compose && 'compose', o.zip && o.taken && 'zip', o.join && 'join', o.fill && 'fill',
+    o.orient && 'orient', o.report && 'report'].filter(Boolean);
+  return `tidying (${steps.join(', ')})`;
+}
+
+/**
+ * A Tidier running tidyJob in `pool`'s workers under the pool's limits; `module` the specifier the workers import
+ * cad-scene by (a URL, or the key a bundled worker entry gives it). Its errors name the tidying, as a backend's
+ * timeout names the tessellation (`tidying (join, fill, orient) timed out after 900000 ms of CPU time`).
  */
 export function poolTidier(pool: TidyRunner, module: string): Tidier {
   const job = { module, export: 'tidyJob' };
-  return (req, meter) => pool.run<TessellationResult>(job, req, meter ? { meter } : {});
+  return (req, meter) => pool.run<Tidied>(job, req, { ...(meter ? { meter } : {}),
+    ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}), ...(pool.cpuTimeoutMs ? { cpuTimeoutMs:
+    pool.cpuTimeoutMs } : {}) }).catch((e: unknown) => {
+    const m = e instanceof Error ? e.message : String(e), what = tidyingOf(req);
+    throw new Error(m.startsWith('job tidyJob ') ? `${what} ${m.slice('job tidyJob '.length)}`
+      : `${what} failed: ${m}`);
+  });
 }

@@ -12,20 +12,6 @@ The rules cad-heal is built on, each with its main alternatives and why they wer
 
 ## Healing again
 
-<script type="text/x-mermaid">
-flowchart TD
-  M["model and analysis given"] --> H{"analysis has a healing row?"}
-  H -->|"no"| RUN["run the fixes on the model as given"]
-  H -->|"yes"| S{"same fixes, fit tolerance, HEAL_VERSION?"}
-  S -->|"yes"| SAME["model and analysis given back, nothing said"]
-  S -->|"no"| T{"analysis has a source table?"}
-  T -->|"yes"| SRC["start from the source model kept there"]
-  T -->|"no"| PUT["put back givenPcurve, givenRange, givenTolerance; turn back turned faces and shells; drop healing's curve rows"]
-  SRC --> RUN
-  PUT --> RUN
-  RUN --> OUT["healed model, its analysis: the source's values carried over, the new healing row"]
-</script>
-
 ![Healing again](diagrams/healing-again.svg)
 
 - **Configurable per consumer, and idempotent (decided).** What healing makes depends on who consumes it (a mesher at some deflection, possibly finer than the fine profile; B-rep operations wanting every p-curve), so its choices are options, not constants: each fix, and `pcurveFitTolerance`. Healing again starts from the model in memory and the provenance in its analysis: with the same fixes, fit tolerance and `HEAL_VERSION` the model and analysis are given back, nothing said; otherwise the source's p-curves, ranges and tolerances go back (or the `source` model is taken whole), turned faces and shells are turned back, and the new options' fixes run as on the source, so heal(heal(m, A), B) = heal(m, B) byte for byte, model, analysis and diagnostics (`test/reheal.test.ts`; `corpus_checks/heal_again.ts` over the corpus). Healing off on a healed model puts its source back and keeps an analysis of the healing row alone. Alternatives: a copy of each healed part's model as imported (a second buffer per part); undo records per fix.
@@ -71,26 +57,6 @@ Each rule here is measured against the part's own tolerance (its stated uncertai
 - **A loop pinched within its tolerance (the user's decision): the mesher's, not healing's.** Two edges of one loop coming within their tolerance of each other away from their ends are left as they are; tess-kerne tolerates a boundary touching itself within the tolerance. Two consecutive edges that leave their shared vertex tangent and come back to within a fraction of the tolerance without crossing are this case too, not coincidentEdges' (which merges only in a loop that truly crosses or overlaps itself): neither the face API's self-intersection test nor the fix's crossing search finds them, while a finely sampled boundary crosses there. Alternatives: splitting the loop at the touch, with one shared vertex, into two faces (built and dropped: it reached none of the corpus's cases, the loops not closing in (u, v) or the halves still crossing themselves, and cost tens of seconds a part); one face with two outer loops (not valid STEP).
 
 ## Orientation
-
-<script type="text/x-mermaid">
-flowchart TD
-  BA["face bounds (loopSense), faces with an edge a neighbour uses the same way: loops reversed or face turned, by the neighbours"] --> L
-  L["loops: a shell using an edge twice the same way: the fewer faces turned whole"] --> F["faces: loops against the sense (the oracle's flag), neighbours agreeing"]
-  F --> W{"loops' 3D winding confirms?"}
-  W -->|"yes"| FLIP["sense flipped to the loops'"]
-  W -->|"refuses or can't tell"| NOTE["left, with a note"]
-  FLIP --> BB["face bounds (loopSense), faces the oracle flags"]
-  NOTE --> BB
-  BB --> SH["shells: each solid's closed shell"]
-  SH --> V["exact signed volume"]
-  SH --> C["point classification, two rays"]
-  V --> R{"reconciled"}
-  C --> R
-  R -->|"agree, or one unsure"| N{"nesting: out for an outer shell, in for a void"}
-  R -->|"disagree"| LEFT["left as built, a warning"]
-  N -->|"faces the wrong way"| TURN["shell turned: senses flipped, loops reversed"]
-  N -->|"right, or nesting unknown"| KEEP["left"]
-</script>
 
 ![Orientation](diagrams/orientation.svg)
 

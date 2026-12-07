@@ -4,12 +4,13 @@
 // its File (read from disk again when needed), a URL fetched again, each checked against the SHA-256 it had when it
 // loaded (readAgain). No file system handles are stored. Models
 // below the content root (content/ beside the page: the dev server's /content/, and the demo models in a deployment)
-// can be named by their path within it: a relative path in `?model=` and in Load URL..., which read what they're given
-// alike (typedUrl).
+// can be named by their path within it: a relative path in `?model=` and in Load Demo or URL..., which read what
+// they're given alike (typedUrl).
 
 import { sha256 } from '@ncotb/cad-scene';
 import { formatOf, type Format } from './formats.ts';
 import type { ModelInput } from './model-load.ts';
+import { filesOf, type FileHandle } from './file-handles.ts';
 
 /**
  * A model's file: where it's read from (a local File, or a URL), its size and SHA-256 as it loaded, and where the files
@@ -64,8 +65,8 @@ export function contentPath(url: string): string | undefined {
 }
 
 /**
- * What `?model=` and Load URL... load for what they're given: a URL (`https://...`, `//host/...`) or a path on the
- * page's server (`/content/...`) as it is, a relative path within the content root; undefined if it's neither.
+ * What `?model=` and Load Demo or URL... load for what they're given: a URL (`https://...`, `//host/...`) or a path on
+ * the page's server (`/content/...`) as it is, a relative path within the content root; undefined if it's neither.
  */
 export function typedUrl(typed: string): string | undefined {
   if (/^[a-z][a-z0-9+.-]*:/i.test(typed) || typed.startsWith('/')) return typed;
@@ -75,6 +76,16 @@ export function typedUrl(typed: string): string | undefined {
 export async function fromUrl(url: string): Promise<Source> {
   const { name, bytes, url: abs } = await fetchBytes(url);
   return { name, bytes, size: bytes.byteLength, sha256: await hashOf(bytes), url: abs };
+}
+
+/** A URL's file name, for messages: its path's last segment, decoded (else the URL as given). */
+export function urlName(url: string): string {
+  try {
+    const abs = new URL(url, document.baseURI);
+    return decodeURIComponent(abs.pathname.split('/').pop() ?? '') || abs.href;
+  } catch {
+    return url;
+  }
 }
 
 /** A URL's bytes, its name (the path's last segment) and its absolute URL; throws, saying why, if it can't be had. */
@@ -90,8 +101,7 @@ async function fetchBytes(url: string): Promise<{ name: string; bytes: ArrayBuff
   }
   if (!r.ok) throw new Error(`${r.status === 404 ? 'not found' : 'the server refused it'} (${r.status} ` +
     `${r.statusText}): ${abs}`);
-  const name = decodeURIComponent(new URL(abs).pathname.split('/').pop() || abs);
-  return { name, bytes: await r.arrayBuffer(), url: abs };
+  return { name: urlName(abs), bytes: await r.arrayBuffer(), url: abs };
 }
 
 /**
@@ -206,14 +216,17 @@ export async function saveFile(name: string, bytes: ArrayBuffer): Promise<'saved
   return t.how;
 }
 
-interface PickerWindow { showOpenFilePicker?(o: { multiple: boolean }): Promise<{ getFile(): Promise<File> }[]> }
+interface PickerWindow { showOpenFilePicker?(o: { multiple: boolean }): Promise<FileHandle[]> }
 
-/** Asks for local files: the browser's file picker, several allowed (a .gltf with its .bin). Empty if cancelled. */
+/**
+ * Asks for local files: the browser's file picker, several allowed (a .gltf with its .bin). Empty if cancelled. Each
+ * file's handle noted where the picker gives one (file-handles.ts: opened again after a reload).
+ */
 export async function pickFiles(): Promise<File[]> {
   const w = window as PickerWindow;
   if (w.showOpenFilePicker && window.isSecureContext) {
     try {
-      return await Promise.all((await w.showOpenFilePicker({ multiple: true })).map((h) => h.getFile()));
+      return await filesOf(await w.showOpenFilePicker({ multiple: true }));
     } catch (e) {
       if ((e as Error).name === 'AbortError') return [];
       throw e;

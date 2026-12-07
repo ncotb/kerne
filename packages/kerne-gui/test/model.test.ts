@@ -287,7 +287,7 @@ test('triangle edges: inherited, a face\'s own; the placement\'s look on its gro
   assert.deepEqual(meshes[0]!.parent!.userData.triangleEdges, { whole: true });
   assert.deepEqual(meshes[1]!.parent!.userData.triangleEdges, { whole: false, faces: new Map([[7, true]]) });
   assert.deepEqual(meshes[2]!.parent!.userData.triangleEdges, {});
-  // Drawn with Rendering's Triangle edges off: the first placement whole, the second's face 7 alone, the third none;
+  // Drawn with View's Triangle edges off: the first placement whole, the second's face 7 alone, the third none;
   // with All, the third too (nothing sets it), the second still its face 7 only.
   const edges = new TriangleEdges();
   graph.root.updateWorldMatrix(true, true);

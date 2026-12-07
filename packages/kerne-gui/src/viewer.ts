@@ -41,7 +41,7 @@ import { dotPixels, setDotSize, vertexDiameter, type DiscMaterial } from './vert
 import { LONG_PRESS_MS } from './context-menu.ts';
 import { matte, scaledCanvas, type Circle, type Rect } from './screenshot.ts';
 import type { FromModelWorker, ToModelWorker } from './model-worker.ts';
-import { DEFAULT_DETECTION, type EdgeDetection } from './edges.ts';
+import { DEFAULT_DETECTION, type DetectOn, type EdgeDetection } from './edges.ts';
 import type { EdgeAnswer, EdgeRequest } from './edge-worker.ts';
 import type { Meshing, ModelEvent, ModelInput } from './model-load.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
@@ -51,8 +51,10 @@ import type { ExportRequest } from './export-formats.ts';
 import type { ImportProgress } from '@ncotb/step-import';
 import { capCeilingOf, clearCache, defaultSettings, deflectionsOf, wantedOf, workerCount, type TessellationSettings }
   from './tessellation.ts';
-import { classifyDevice, DEVICE_PROFILES, deviceOverride, deviceSignals, type DeviceClass } from './device.ts';
+import { touchUi } from './input-modes.ts';
+import { classifyDevice, DEVICE_PROFILES, deviceSignals, type DeviceClass } from './device.ts';
 import { axisView, Gnomon, sameTurn, type GnomonTarget } from './gnomon.ts';
+import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -128,6 +130,20 @@ export function meshedWithOf(s: TessellationSettings): MeshedWith {
 
 /** How long zoom all, zoom selected and the views take to get there, in milliseconds. */
 export const FLIGHT_MS = 1000;
+
+/**
+ * A double click or tap: a second click or tap within this many milliseconds of the first (by default:
+ * Viewer.doubleTapMs), and within DOUBLE_TAP_PX of it (a finger's, DOUBLE_TAP_TOUCH_PX: fingers land less exactly).
+ */
+export const DOUBLE_TAP_MS = 400;
+export const DOUBLE_TAP_PX = 8;
+export const DOUBLE_TAP_TOUCH_PX = 30;
+
+/** A finger's tap that moved more than a tap may but at most this far (CSS pixels) is marked as one that slipped. */
+export const SLIPPED_TAP_PX = 30;
+
+/** How much a double click or tap on the model zooms in (the view's height divided by it). */
+export const DOUBLE_TAP_ZOOM = 2;
 
 /** Wheel events further apart than this begin a new zoom gesture (a new orbit centre at the cursor). */
 export const ZOOM_GESTURE_MS = 300;
@@ -250,6 +266,8 @@ export class Viewer {
   private pendingVersion = 0;
   /** The scene's parts healing is still to heal (the tree's healing spinners: NodeModel.loadingPhase), by index. */
   private readonly unhealed = new Set<number>();
+  /** How many parts the healing under way heals (the status line's healed count: this less those still to heal). */
+  private healTotal = 0;
   /** A load's settings heal: its parts' rows healing's from the scene, before healing names them. */
   private healExpected = false;
   private phase: 'loading' | 'healing' | 'meshing' = 'loading';
@@ -259,6 +277,16 @@ export class Viewer {
    */
   get loadPhase(): 'loading' | 'healing' | 'meshing' {
     return this.phase;
+  }
+
+  /**
+   * The status line's count while parts are healed and meshed at once: `healed 119/121, meshed 37/121 parts` (`, 2
+   * failed`); undefined once healing has ended (or none began).
+   */
+  private healingCount(meshed: { done: number; total: number; failed: number }): string | undefined {
+    if (this.phase !== 'healing' || !this.healTotal) return undefined;
+    return `healed ${this.healTotal - this.unhealed.size}/${this.healTotal}, meshed ${meshed.done}/${meshed.total} `
+      + `parts${meshed.failed ? `, ${meshed.failed} failed` : ''}`;
   }
   /** The load whose scene is shown whole (every part added): what Mesh again meshes in place. */
   private shown = 0;
@@ -354,8 +382,8 @@ export class Viewer {
   /** The rendering settings; apply changes with setRender. */
   /** The device's class as detected (device.ts). */
   readonly detectedDevice: DeviceClass = classifyDevice(deviceSignals());
-  /** The class used: detected, or the user's choice; it caps the workers (from the next load). */
-  device: DeviceClass = deviceOverride() ?? this.detectedDevice;
+  /** The class used: detected, or Settings' Device (ui.ts); it caps the workers (from the next load). */
+  device: DeviceClass = this.detectedDevice;
   /** The meshing settings: the device's profile at first. */
   settings: TessellationSettings = defaultSettings(DEVICE_PROFILES[this.device]);
   /**
@@ -373,7 +401,6 @@ export class Viewer {
   onMeshes?: () => void;
   /** `loadPhase` changed (the status line's spinner). Not onMeshes: nothing meshed has changed. */
   onPhase?: () => void;
-  /** A click or tap that didn't move the view: what's under it (or nothing), and the keys held. */
   /** A click or tap on the view (where, in client coordinates), and what's under it. */
   onPick?: (hit: Pick | undefined, keys: { add: boolean; clientX: number; clientY: number }) => void;
   /**
@@ -381,6 +408,23 @@ export class Viewer {
    * under it (or nothing), and where (client coordinates).
    */
   onContextPick?: (hit: Pick | undefined, at: { clientX: number; clientY: number }) => void;
+  /**
+   * A double click or tap on the view (not the gnomon), and what's under it: its second click is this, not another
+   * onPick (the first was one). Unset, the second click is a pick too.
+   */
+  onDoubleTap?: (hit: Pick | undefined, at: { clientX: number; clientY: number; firstPicked: boolean }) => void;
+  /** A double click's or tap's limit: its second within this many milliseconds of its first. */
+  doubleTapMs = DOUBLE_TAP_MS;
+  /**
+   * Whether a single click or tap picks only once doubleTapMs has passed without a second, so a double picks nothing;
+   * else at once, a double's first click a pick too (onDoubleTap's `firstPicked`).
+   */
+  waitForDouble = false;
+  /** A pick waiting for doubleTapMs to pass (waitForDouble). */
+  private pendingPick?: ReturnType<typeof setTimeout>;
+  /** Whether a finger's touches are marked where they end (tap-mark.ts), and for how long (ms). */
+  tapMarks = true;
+  tapMarkMs = TAP_MARK_MS;
   /** Whether a world point is cut away (by the section planes): not pickable. */
   clipped?: (p: THREE.Vector3) => boolean;
 
@@ -470,6 +514,8 @@ export class Viewer {
     const canvas = this.renderer.domElement;
     const down = new Map<number, { x: number; y: number; t: number }>();
     let many = false;
+    // The last click or tap on the view that was a pick, for a double's second (taken once: a third starts anew).
+    let lastTap: { x: number; y: number; t: number } | undefined;
     let press: { timer: ReturnType<typeof setTimeout>; id: number; fired: boolean } | undefined;
     const stopPress = () => {
       if (press) clearTimeout(press.timer);
@@ -487,6 +533,7 @@ export class Viewer {
         const { clientX: x, clientY: y } = e;
         press = { id: e.pointerId, fired: false, timer: setTimeout(() => {
           if (press) press.fired = true;
+          this.tapMark(x, y, 'held');
           contextPick(x, y, true);
         }, LONG_PRESS_MS) };
       }
@@ -504,11 +551,20 @@ export class Viewer {
       if (!down.size) many = false;
       const pressed = press?.id === e.pointerId && press.fired;
       if (press?.id === e.pointerId) stopPress();
-      if (!d || !single || pressed || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
+      if (!d || !single || pressed) return;
+      // (A finger's adaptations as Touch behaviours says: input-modes.ts.)
+      const finger = touchUi(e.pointerType), moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+      if (moved > 5) {
+        // (A finger's tap that slipped, marked; a drag of the view, not.)
+        if (finger && moved <= SLIPPED_TAP_PX) this.tapMark(e.clientX, e.clientY, 'moved');
+        return;
+      }
       if (e.button === 2 && e.pointerType === 'mouse') return contextPick(e.clientX, e.clientY, false);
       if (e.button > 0 || performance.now() - d.t > 600) return;
+      // A tap that registered, marked where it was (tap-mark.ts: a finger hides what it touches).
+      if (finger) this.tapMark(e.clientX, e.clientY);
       // On the gnomon: its view (or nothing, if the view is that already), not a pick.
-      const target = this.gnomonTarget(e.clientX, e.clientY, e.pointerType === 'touch');
+      const target = this.gnomonTarget(e.clientX, e.clientY, finger);
       if (target) {
         const view = this.gnomonView(target);
         if (view) {
@@ -522,8 +578,28 @@ export class Viewer {
         }
         return;
       }
-      this.onPick?.(this.pickAt(e.clientX, e.clientY), { add: e.ctrlKey || e.metaKey || e.shiftKey,
-        clientX: e.clientX, clientY: e.clientY });
+      const now = performance.now();
+      if (this.onDoubleTap && lastTap && now - lastTap.t <= this.doubleTapMs &&
+        Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <= (finger ? DOUBLE_TAP_TOUCH_PX : DOUBLE_TAP_PX)) {
+        lastTap = undefined;
+        // (Its first click's pick, if it still waits, never made.)
+        const firstPicked = this.pendingPick === undefined;
+        clearTimeout(this.pendingPick);
+        this.pendingPick = undefined;
+        return this.onDoubleTap(this.pickAt(e.clientX, e.clientY), { clientX: e.clientX, clientY: e.clientY,
+          firstPicked });
+      }
+      lastTap = { x: e.clientX, y: e.clientY, t: now };
+      // (What's under it now, picked now or once the wait is over.)
+      const hit = this.pickAt(e.clientX, e.clientY);
+      const keys = { add: e.ctrlKey || e.metaKey || e.shiftKey, clientX: e.clientX, clientY: e.clientY };
+      clearTimeout(this.pendingPick);
+      this.pendingPick = undefined;
+      if (!this.waitForDouble || !this.onDoubleTap) return this.onPick?.(hit, keys);
+      this.pendingPick = setTimeout(() => {
+        this.pendingPick = undefined;
+        this.onPick?.(hit, keys);
+      }, this.doubleTapMs);
     });
     canvas.addEventListener('pointercancel', (e) => {
       down.delete(e.pointerId);
@@ -864,7 +940,7 @@ export class Viewer {
       if (fat) this.camera.layers.enable(EDGES);
     }
     const box = gnomon && this.showGnomon && this.root ? this.gnomonViewport() : undefined;
-    // (Antialiased as the view is: Rendering's SMAA.)
+    // (Antialiased as the view is: Settings' SMAA.)
     if (box) this.gnomon.draw(this.renderer, this.camera, box, this.scene.background as THREE.Color, {
       now: performance.now(), ...(flight ? { flight: { id: flight, to: flight.turn, s: progress } } : {}) },
     this.render.smaa);
@@ -1468,19 +1544,21 @@ export class Viewer {
   }
 
   /**
-   * Edges detected again from the triangles of these parts (scene indices; every part with triangles if none given)
-   * as `d` says, in the edge worker, part by part: each part's in place of any detected before, beside its B-rep
+   * Edges detected again from the triangles of these parts (scene indices; every part with triangles if none given),
+   * those of them `on` says (edges.ts's DetectOn: by default every one), as `d` says, in the edge worker, part by part: each part's in place of any detected before, beside its B-rep
    * edges (the tree's detected mesh edges). `onProgress` after each part. Stops (`stopped`) once another run starts
    * or another model is shown; a part meshed again meanwhile is skipped (its new mesh's edges are as it came).
    */
   async detectEdges(parts: readonly number[] | undefined, d: EdgeDetection,
-    onProgress?: (done: number, total: number) => void): Promise<{ parts: number; segments: number;
-      stopped?: boolean }> {
+    onProgress?: (done: number, total: number) => void, on: DetectOn = 'all'): Promise<{ parts: number;
+      segments: number; stopped?: boolean }> {
     const graph = this.graph;
     const run = ++this.edgeRun;
     if (!graph) return { parts: 0, segments: 0 };
     const list = [...new Set(parts ?? graph.meshes.keys())].filter((p) =>
-      (graph.meshes.get(p)?.indices.length ?? 0) > 0 && graph.placements.has(p));
+      (graph.meshes.get(p)?.indices.length ?? 0) > 0 && graph.placements.has(p) && (on === 'all' ||
+        // (No edges from the file: its mesh has none of its own, as model-load.ts's needsEdges.)
+        (on === 'detected' ? graph.hasFoundEdges(p) : !graph.meshes.get(p)!.edges?.length)));
     let done = 0, segments = 0;
     for (const p of list) {
       const mesh = graph.meshes.get(p)!;
@@ -1563,6 +1641,8 @@ export class Viewer {
     const edges = { total: 0, done: 0 };
     const progress = () => {
       const p = model!.parts!;
+      const both = this.healingCount(p);
+      if (both) return void this.onStatus?.(`${src.name}: ${both}`);
       const meshing = p.total && p.done < p.total ? `meshed ${p.done} of ${p.total} parts${p.failed ? `, ${p.failed} ` +
         'failed' : ''}` : '';
       const finding = edges.done < edges.total ? `found edges for ${edges.done} of ${edges.total} parts` : '';
@@ -1579,17 +1659,14 @@ export class Viewer {
         ...Object.values(input.resources ?? {}).map((r) => r.buffer as ArrayBuffer)])) {
         if (gen !== this.generation) return;
         if (ev.type === 'healing' || ev.type === 'healed') {
+          // (Healing comes after the scene, its parts meshed as they're healed.)
           this.healed(ev);
-          // (Said as healing begins: its progress comes only as parts are healed.)
-          if (ev.type === 'healing' && ev.parts.length) {
-            this.onStatus?.(`${src.name}: ${importPhase({ phase: 'healing', done: 0, total: ev.parts.length })}...`);
-          }
+          if (model) progress();
           continue;
         }
         if (ev.type === 'importing') {
-          // STEP's phases (a large file said only "importing" for seconds), and healing's after the scene.
-          this.onStatus?.(ev.progress.phase === 'healing' && model ? `${src.name}: ${importPhase(ev.progress)}...`
-            : `${importing}: ${importPhase(ev.progress)}...`);
+          // STEP's phases (a large file said only "importing" for seconds).
+          this.onStatus?.(`${importing}: ${importPhase(ev.progress)}...`);
           continue;
         }
         if (ev.type === 'scene') {
@@ -1724,8 +1801,8 @@ export class Viewer {
     model.diagnostics = [...graph.scene.diagnostics];
     delete model.meshing;
     this.moved = true;
-    const status = () => this.onStatus?.(`${model.name}: meshing again: meshed ${parts.done} of ${parts.total} parts`
-      + (parts.failed ? `, ${parts.failed} failed` : ''));
+    const status = () => this.onStatus?.(`${model.name}: meshing again: ${this.healingCount(parts) ?? `meshed `
+      + `${parts.done} of ${parts.total} parts${parts.failed ? `, ${parts.failed} failed` : ''}`}`);
     status();
     let ended: Extract<ModelEvent, { type: 'done' }> | undefined;
     this.meshing = true;
@@ -1739,14 +1816,9 @@ export class Viewer {
       for await (const ev of this.events(gen, msg, models.flatMap(([, b]) => partModelBuffers(b)))) {
         if (gen !== this.generation) return true;
         if (ev.type === 'healing' || ev.type === 'healed') {
+          // (Healing again, with other settings: its parts meshed as they're healed.)
           this.healed(ev);
-          if (ev.type === 'healing' && ev.parts.length) {
-            this.onStatus?.(`${model.name}: meshing again: ${importPhase({ phase: 'healing', done: 0,
-              total: ev.parts.length })}...`);
-          }
-        } else if (ev.type === 'importing') {
-          // Healing again, with other settings.
-          this.onStatus?.(`${model.name}: meshing again: ${importPhase(ev.progress)}...`);
+          status();
         } else if (ev.type === 'mesh') {
           parts.done++;
           const mesh = ev.mesh, part = graph.scene.parts[ev.part]!;
@@ -1821,11 +1893,12 @@ export class Viewer {
   }
 
   /**
-   * Healing's news (model-load.ts): the parts still to heal as it begins (healing), none as it ends (meshing next); a
-   * part healed.
+   * Healing's news (model-load.ts): the parts still to heal as it begins (healing; parts meshed meanwhile, each once
+   * it's healed), none as it ends (meshing what's left); a part healed.
    */
   private healed(ev: Extract<ModelEvent, { type: 'healing' | 'healed' }>): void {
     if (ev.type === 'healing') {
+      if (ev.parts.length) this.healTotal = ev.parts.length;
       this.setUnhealed(ev.parts);
       this.setPhase(ev.parts.length ? 'healing' : 'meshing');
     } else if (this.unhealed.delete(ev.part)) {
@@ -1889,6 +1962,9 @@ export class Viewer {
   }
 
   private clear(): void {
+    // (A pick waiting to be made is of the model going.)
+    clearTimeout(this.pendingPick);
+    this.pendingPick = undefined;
     if (this.root) {
       this.display.remove(this.root);
       dispose(this.root);
@@ -1964,6 +2040,30 @@ export class Viewer {
   zoomTo(sphere: THREE.Sphere): void {
     if (sphere.isEmpty()) return this.zoomAll();
     this.fly(fitCamera(this.cameraState(), sphere, this.fitAspect()));
+  }
+
+  /**
+   * Flies to a world point, drawn at the free width's centre (no pan) and made the orbit centre, the view's height
+   * divided by `factor`, from the current direction (a double click or tap on the model). Told to the controls' `end`
+   * listeners (the recorder's camera event, which takes the flight's destination: cameraGoal).
+   */
+  zoomInAt(point: THREE.Vector3, factor = DOUBLE_TAP_ZOOM): void {
+    const s = this.cameraState();
+    const back = new THREE.Vector3().fromArray(s.position).sub(new THREE.Vector3().fromArray(s.target));
+    this.moved = true;
+    this.fly({ position: point.clone().add(back).toArray(), target: point.toArray(), up: s.up,
+      height: s.height / factor });
+    this.controls.dispatchEvent({ type: 'end' });
+  }
+
+  /** Marks a finger's touch where it ended (tap-mark.ts), if tapMarks. */
+  private tapMark(clientX: number, clientY: number, kind?: TapKind): void {
+    if (this.tapMarks) showTapMark(clientX, clientY, kind, this.tapMarkMs);
+  }
+
+  /** Where the camera is going: a flight's destination, else where it is (cameraState). */
+  cameraGoal(): CameraState {
+    return this.flight ? { ...this.flight.to } : this.cameraState();
   }
 
   /** Fits the model's sphere in the viewport, from the current direction. */

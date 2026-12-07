@@ -1,0 +1,15 @@
+flowchart TD
+  imp["an importer (step-import, ...)<br/>a cad-brep model per part"] --> heal["cad-heal (optional)<br/>the healed model and its analysis"]
+  imp --> ts
+  heal --> ts["cad-scene's tessellateScene<br/>a request per part, the target's limits"]
+  ts --> fb["cad-scene's FallbackTessellator<br/>judges, chooses per face, joins"]
+  fb --> cache["tess-cache's CachedTessellator<br/>one per backend"]
+  cache --> pool["tess-workers' WorkerTessellator<br/>a pool, time and CPU limits"]
+  pool --> kt["KerneTessellator<br/>(src/index.ts), in each worker"]
+  kt --> wasm["dist/tess_kerne.wasm<br/>tess_kerne_api.cpp -> PartMesher"]
+  geom["cad-geom's C++<br/>(compiled in)"] --> wasm
+  kt --> oracle["the thread's area oracle<br/>(cad-oracle, through cad-scene's oracleMeasures)"]
+  wasm --> res["TessellationResult<br/>mesh, edges, loose items, diagnostics, reported checks"]
+  oracle --> res
+  fb -->|"faces in error, parts failed"| smlib["the fallback: kerne-smlib<br/>(or kerne-occt)"]
+  res --> fb

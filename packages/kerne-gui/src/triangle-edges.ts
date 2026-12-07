@@ -1,4 +1,4 @@
-// Triangles' edges over the faces, for inspecting the tessellation (Rendering's Triangle edges): off, for the selection
+// Triangles' edges over the faces, for inspecting the tessellation (View's Triangle edges): off, for the selection
 // only, or for everything. They live in a group of their own outside the model, so picking, the node model, statistics
 // and section caps never see them: a mesh per drawn mesh of the model (or of the selection), sharing its geometry,
 // drawn by three.js as wireframe; a selected face's edges a geometry of its triangles alone, sharing the mesh's

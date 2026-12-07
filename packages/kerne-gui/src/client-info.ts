@@ -5,7 +5,8 @@
 // recording has always carried, says only the browser and OS).
 
 import type * as THREE from 'three';
-import { classifyDevice, deviceOverride, deviceSignals, type DeviceClass } from './device.ts';
+import { classifyDevice, DEVICE_CLASSES, deviceSignals, type DeviceClass } from './device.ts';
+import { readSettings } from './settings-store.ts';
 import { showDialog } from './dialog.ts';
 import { VERSION } from './version.ts';
 
@@ -98,7 +99,9 @@ function webglOf(renderer: THREE.WebGLRenderer): WebGlInfo | undefined {
 /** This client's details now: `renderer` the view's (its WebGL), `inUse` the device class the viewer uses. */
 export function clientInfo(renderer?: THREE.WebGLRenderer, inUse?: DeviceClass): ClientInfo {
   const signals = deviceSignals();
-  const chosen = deviceOverride();
+  // (Settings' Device, as remembered.)
+  const d = readSettings()['Device'];
+  const chosen = DEVICE_CLASSES.includes(d as DeviceClass) ? d as DeviceClass : undefined;
   const nav = navigator as Navigator & { deviceMemory?: number };
   const gamut = ['rec2020', 'p3', 'srgb'].find((g) => media(`(color-gamut: ${g})`)) ?? 'unknown';
   return {

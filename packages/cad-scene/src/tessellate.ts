@@ -15,12 +15,11 @@ import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene } from
 import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
 import { ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
-import { fillResult } from './fill.ts';
-import { joinResult } from './join.ts';
 import { faceRecords } from './records.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, type FaceClass, resolveTarget, type Target,
   type TargetName } from './targets.ts';
-import { orientResult, shellsOriented } from './orient.ts';
+import { shellsOriented } from './orient.ts';
+import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 import { partMeter, spanOf } from './work.ts';
 import { describeWires, missingWires, noneMissing } from './wires.ts';
@@ -124,6 +123,12 @@ export interface TessellateOptions {
    * faceTolerance: the largest of the face's, its edges' and their vertices'). Default true.
    */
   fillTolerance?: boolean;
+  /**
+   * Where each part's join, fill and orientation run (a Tidier, tidy.ts: poolTidier, in a pool's workers under its
+   * limits): there, a part whose tidying fails or times out fails, an error saying so, and is never tidied on this
+   * thread instead. Without one, on this thread. The same output either way.
+   */
+  tidier?: Tidier;
   /** Called after each part, in the order parts finish, for progress reporting. */
   onPart?: (part: number, mesh: Mesh | undefined, done: number, total: number) => void;
   /**
@@ -475,10 +480,14 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       // (A tessellator that didn't measure them, run on this thread: measured here, before the join.)
       if (records && !r.records) r = { ...r, records: faceRecords({ linearDeflection,
         ...(minAngle !== undefined ? { minAngle } : {}) }, r, brep.model) };
-      if (join) r = joinResult(brep.model, r, linearDeflection);
-      if (fill) r = fillResult(brep.model, r, linearDeflection, { byTolerance: opts.fillTolerance ?? true });
-      if (opts.orient ?? true) r = orientResult(brep.model, r, linearDeflection, shellsOriented(brep.analysis)
-        ? { backend: r.backend ?? backend } : undefined);
+      // Joined, filled and oriented: by the tidier where there is one (its failure the part's, caught below).
+      if (join || fill || (opts.orient ?? true)) {
+        const tr: TidyRequest = { model: new Uint8Array(brep.model.buffer), result: r, options: {
+          deflection: linearDeflection, zip: false, join, fill, fillTolerance: opts.fillTolerance ?? true,
+          orient: opts.orient ?? true,
+          ...(shellsOriented(brep.analysis) ? { healed: { backend: r.backend ?? backend } } : {}) } };
+        r = (opts.tidier ? await opts.tidier(tr, meter) : tidyHere(brep.model, tr)).result;
+      }
       if ((join || fill) && !opts.edges) { r = { ...r }; delete r.edges; delete r.edgePositions; }
       by = r.backend ?? backend;
       if (records) recordsOf[k] = r.records;

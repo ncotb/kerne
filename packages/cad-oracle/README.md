@@ -26,19 +26,6 @@ cad-oracle measures a part's B-rep model (cad-brep's buffer, millimetres) by int
 
 It is C++ on cad-geom's interrogation core (compiled in, not called across modules), with a TypeScript layer over its WebAssembly module. It shares cad-geom with tess-kerne but never tess-kerne's code: a check that shares the code under test is blind to its bugs.
 
-<script type="text/x-mermaid">
-flowchart TD
-  brep["cad-brep: the part's model buffer (and its analysis buffer)"] --> oracle
-  geom["cad-geom: evaluation, inversion, projection, the face API (libcadgeom.a, compiled in)"] --> oracle
-  oracle["cad-oracle: lengths, areas, moments, fluxes, rays"]
-  oracle --> workers["tess-workers: areaOracle set as cad-scene's area oracle (setAreaOracle)"]
-  workers --> judge["cad-scene: judging meshes (faceFailures, the fallback, Part.measures)"]
-  judge --> users["stepconv, the viewer's face measures"]
-  oracle --> heal["cad-heal: measures kept in the analysis, shellVolumes, RayShellSide, nesting (orientShells)"]
-  oracle --> checks["corpus checks: oracle_corpus, classify_corpus, heal_effect"]
-  tk["tess-kerne: its projections of bare coedges"] -.->|"OracleOptions.projections"| oracle
-</script>
-
 ![What it is](diagrams/what-it-is.svg)
 
 ## Usage
@@ -141,24 +128,6 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 `STATUS`, `METHOD`, `FLAGS` and `flagsOf`, `MAX_MOMENT_DEGREE`; types `Estimate`, `FaceMeasure`, `OracleFlag`, `Method`, `Status`, `Moment`, `PointClass`, `FaceSide`, `Vec3`, `OracleModule`, `OracleInitOptions`, `OracleOptions`.
 
 ## How a face's area is computed
-
-<script type="text/x-mermaid">
-flowchart TD
-  F["face(f)"] --> K{"surface kind"}
-  K -->|"plane, cylinder, cone, sphere, torus"| C["closed engine (closed.h, area_closed.cpp): Green's theorem, H closed form, edges' 3D curves mapped by the closed-form inverse"]
-  K -->|"extrusion, revolution"| S["swept engine (swept.h, area_swept.cpp): H closed in the profile, over the face API's loops"]
-  K -->|"B-spline, offset, rectangular trim"| R{"refuseRelative and boundary past it?"}
-  R -->|yes| X["area NaN, not integrated"]
-  R -->|no| FF["free-form engine (free.h, free.cpp): H numeric, the inner integral (inner.h) along the direction that isn't periodic, bands where the surface isn't sound (cells)"]
-  K -->|"other"| U["unsupported"]
-  C --> Q["each loop piece: adaptive Gauss-Kronrod per span (quad.h), errors summed"]
-  S --> Q
-  FF --> Q
-  Q --> M["sign: orientation flag, modulo the whole surface where known so (sphere, torus, two poles, winds)"]
-  M --> FL["floor: error at least 1e-7 of the value (kFaceRelFloor)"]
-  FL --> B["boundary: p-curve deviations and vertex gaps x edge lengths, added to the error"]
-  B --> T["trusted(m, relative)"]
-</script>
 
 ![How a face's area is computed](diagrams/how-a-face-s-area-is-computed.svg)
 

@@ -1,0 +1,17 @@
+flowchart TD
+  BA["face bounds (loopSense), faces with an edge a neighbour uses the same way: loops reversed or face turned, by the neighbours"] --> L
+  L["loops: a shell using an edge twice the same way: the fewer faces turned whole"] --> F["faces: loops against the sense (the oracle's flag), neighbours agreeing"]
+  F --> W{"loops' 3D winding confirms?"}
+  W -->|"yes"| FLIP["sense flipped to the loops'"]
+  W -->|"refuses or can't tell"| NOTE["left, with a note"]
+  FLIP --> BB["face bounds (loopSense), faces the oracle flags"]
+  NOTE --> BB
+  BB --> SH["shells: each solid's closed shell"]
+  SH --> V["exact signed volume"]
+  SH --> C["point classification, two rays"]
+  V --> R{"reconciled"}
+  C --> R
+  R -->|"agree, or one unsure"| N{"nesting: out for an outer shell, in for a void"}
+  R -->|"disagree"| LEFT["left as built, a warning"]
+  N -->|"faces the wrong way"| TURN["shell turned: senses flipped, loops reversed"]
+  N -->|"right, or nesting unknown"| KEEP["left"]

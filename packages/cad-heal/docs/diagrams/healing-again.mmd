@@ -1,0 +1,11 @@
+flowchart TD
+  M["model and analysis given"] --> H{"analysis has a healing row?"}
+  H -->|"no"| RUN["run the fixes on the model as given"]
+  H -->|"yes"| S{"same fixes, fit tolerance, HEAL_VERSION?"}
+  S -->|"yes"| SAME["model and analysis given back, nothing said"]
+  S -->|"no"| T{"analysis has a source table?"}
+  T -->|"yes"| SRC["start from the source model kept there"]
+  T -->|"no"| PUT["put back givenPcurve, givenRange, givenTolerance; turn back turned faces and shells; drop healing's curve rows"]
+  SRC --> RUN
+  PUT --> RUN
+  RUN --> OUT["healed model, its analysis: the source's values carried over, the new healing row"]

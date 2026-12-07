@@ -1,0 +1,13 @@
+flowchart TD
+  m["the part's model (and analysis)"] --> s["surfaces as they close in fact;<br/>poles and their rings, one reach per pole"]
+  s --> e["edges sampled once in 3D, by derivative bounds;<br/>each use placed in its face's (u, v)"]
+  e --> c["per face: criteria (a metric, accept()),<br/>creases as constraints"]
+  c --> f["per face: constrained Delaunay triangulation<br/>in its developed plane, refined in the metric"]
+  f --> q{"segments wanted split?"}
+  q -->|"yes (48 rounds at most)"| sp["split those edges in 3D,<br/>for every face using them"]
+  sp --> f
+  q -->|"no"| r["retries: a stretch-capped meshing of faces far over their patch;<br/>uses fitted again at their tolerance"]
+  r --> ab["area balance; thin facets held to the angle<br/>(each followed by more rounds)"]
+  ab --> rep["repairs: turned triangles flipped or collapsed;<br/>needles collapsed"]
+  rep --> j["checks: point cap, deviation, edges off the surface,<br/>facing, folded fans -> ok, kept with a defect, or failed"]
+  j --> out["output: float32 minus the origin, surface normals,<br/>edges, loose curves and points, diagnostics"]

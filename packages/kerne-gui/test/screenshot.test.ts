@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freeArea, heightFor, matte, modelRect, snapped } from '../src/screenshot.ts';
+import { freeArea, heightFor, matte, modelRect, modelShot, snapped } from '../src/screenshot.ts';
 
 const view = { left: 300, top: 0, width: 900, height: 800 };
 
@@ -28,6 +28,25 @@ test("the model's box: its circle's square within the free area; none when out o
   assert.deepEqual(modelRect({ x: 900, y: 50, r: 100 }, free), { left: 800, top: 0, width: 155, height: 150 });
   assert.equal(modelRect({ x: 100, y: 400, r: 100 }, free), undefined);
   assert.equal(modelRect({ x: 600, y: 400, r: 0.2 }, free), undefined);
+});
+
+test("the model's image: its box scaled down, or wider, more of the view around it, within the view", () => {
+  // Two device pixels a CSS pixel; the box 200 x 100 CSS pixels, so 400 x 200 at full size.
+  const k = 2, box = { left: 500, top: 300, width: 200, height: 100 };
+  assert.deepEqual(modelShot(box, view, k, 400), { crop: box, width: 400, height: 200 });
+  assert.deepEqual(modelShot(box, view, k, 200), { crop: box, width: 200, height: 100 });
+  // Twice as wide: twice the box about its centre (600, 350), read one to one.
+  assert.deepEqual(modelShot(box, view, k, 800), { crop: { left: 400, top: 250, width: 400, height: 200 },
+    width: 800, height: 400 });
+  // At the view's left edge: grown, then shifted right to stay within it.
+  assert.deepEqual(modelShot({ ...box, left: 300 }, view, k, 800).crop, { left: 300, top: 250, width: 400,
+    height: 200 });
+  // Taller than the view when grown: cut to its height, the image with it.
+  assert.deepEqual(modelShot({ left: 500, top: 100, width: 200, height: 500 }, view, k, 800),
+    { crop: { left: 400, top: 0, width: 400, height: 800 }, width: 800, height: 1600 });
+  // The view's whole width.
+  assert.deepEqual(modelShot(box, view, k, 1800), { crop: { left: 300, top: 125, width: 900, height: 450 },
+    width: 1800, height: 900 });
 });
 
 test('whole pixels, and the height in proportion', () => {

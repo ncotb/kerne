@@ -18,8 +18,9 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs,
-  partFeed, tessellateScene, type Deflections, type Diagnostic, type ExportView, type LengthUnitName,
-  type Scene, type TargetName, type Tessellator, workTimes, type WorkTimes } from '@ncotb/cad-scene';
+  partFeed, tessellateScene, classifyAll, CRITERIA, type Criterion, type Deflections, type Lod, type Diagnostic,
+  type ExportView, type LengthUnitName,
+  type Scene, type TargetName, type Tessellator, type Tidier, workTimes, type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
 import { threejsChunks } from '@ncotb/threejs-export';
@@ -286,6 +287,9 @@ ${PROFILE_LINES}
   -v, --verbose            the summary lists every error, warning and note, not the first 20 errors and warnings,
                            and says the time per part in a worker
   -q, --quiet              no summary on standard error
+      --summary-json <file>
+                           also write the summary as JSON to this file (the counts, times, failing parts and faces
+                           withheld by criterion: StepconvSummary), with --quiet too
   -h, --help               show this help
 `;
 
@@ -312,7 +316,7 @@ function fixList(flag: string, text: string | undefined): HealFix[] | string {
   return [...new Set(names.flatMap((n) => fixesNamed(n)))];
 }
 
-export async function stepconv(argv: string[], io: Io): Promise<number> {
+export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {}): Promise<number> {
   let args;
   try {
     args = parseArgs({
@@ -363,6 +367,7 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
         'describe-target': { type: 'string' },
         verbose: { type: 'boolean', short: 'v', default: false },
         quiet: { type: 'boolean', short: 'q', default: false },
+        'summary-json': { type: 'string' },
         help: { type: 'boolean', short: 'h', default: false },
       },
     });
@@ -537,8 +542,9 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
   const timeoutMs = o.timeout !== undefined ? timeout * 1000 : targetTimeoutMs(target);
   // Each backend's cache, by its name; one store for both.
   const cached = new Map<string, CachedTessellator>();
-  // The first backend's pool, which heals too, and tidies FallbackTessellator's results.
+  // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
   let pool: WorkerTessellator | undefined;
+  let tidier: Tidier | undefined;
   if (meshing) try {
     const store = o.cache === undefined ? undefined : new FileStore({ dir: o.cache, maxBytes: cacheMb * 2 ** 20 });
     const make = async (name: string, b: { module: string; export: string }): Promise<Tessellator> => {
@@ -565,11 +571,10 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
       return t;
     };
     tess = await make(o.backend, backend);
-    // (Results tidied in the primary's pool, so a large part's tidy doesn't hold up the others' dispatch.)
-    if (fallback) {
-      tess = new FallbackTessellator(tess, await make(fallbackName, fallback),
-        pool ? { tidier: poolTidier(pool, import.meta.resolve('@ncotb/cad-scene')) } : {});
-    }
+    // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
+    // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
+    if (pool) tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
+    if (fallback) tess = new FallbackTessellator(tess, await make(fallbackName, fallback), tidier ? { tidier } : {});
     await tess.init();
   } catch (e) {
     io.stderr.write(`stepconv: can't start the ${o.backend}${fallback ? ` or ${fallbackName}` : ''} backend: `
@@ -614,6 +619,7 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
   const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
     concurrency: Math.max(1, workers), ...(target ? { target } : {}), ...(feed ? { ready: feed } : {}),
+    ...(tidier ? { tidier } : {}),
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();
@@ -646,6 +652,15 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
   const wanted = { ...deflections, ...(asked !== undefined ? { minAngle: asked } : {}),
     ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'] };
   const failing = target ? failingParts(scene, meshes, target.name, deflections, asked) : [];
+  // The summary: as data (StepconvSummary, to --summary-json and onSummary) and as text from it on standard error.
+  const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
+    const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
+      deflections, diagnostics, failing, ...(target ? { target: target.name } : {}),
+      ...(asked !== undefined ? { minAngle: asked } : {}) });
+    opts.onSummary?.(data);
+    if (o['summary-json'] !== undefined) fs.writeFileSync(o['summary-json'], `${JSON.stringify(data, null, 2)}\n`);
+    if (!o.quiet) io.stderr.write(summaryText(data, diagnostics, o.verbose, o['keep-failing'], pool?.timeoutMs));
+  };
   if (failing.length && !o['exclude-failing']) {
     const n = failing.length;
     diagnostics.unshift({ severity: 'error', message: `${n} ${n === 1 ? 'part fails' : 'parts fail'} the `
@@ -655,8 +670,7 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
       + (n > 10 ? ', ...' : '') });
     abandon();
     // (The summary's placed parts and triangles those the output would have had.)
-    if (!o.quiet) io.stderr.write(summary(scene, meshes.size, exportView(scene, wanted), diagnostics, times, 0,
-      cached, deflections, o.verbose, healing, o['keep-failing'], pool?.timeoutMs, work));
+    report(4, meshes.size, exportView(scene, wanted), 0);
     return 4;
   }
   for (const i of failing) scene.parts[i]!.lods = [];
@@ -691,13 +705,11 @@ export async function stepconv(argv: string[], io: Io): Promise<number> {
   }
   lap('export');
 
-  if (!o.quiet) {
-    io.stderr.write(summary(scene, meshing ? meshes.size : undefined, view, diagnostics, times, written, cached,
-      deflections, o.verbose, healing, o['keep-failing'], pool?.timeoutMs, work));
-  }
   const failed = scene.parts.filter((p, i) => p.brep && !meshes.has(i)).length + failing.filter((i) =>
     meshes.has(i)).length;
-  return o.strict && failed ? 3 : 0;
+  const code = o.strict && failed ? 3 : 0;
+  report(code, meshing ? meshes.size : undefined, view, written);
+  return code;
 }
 
 /**
@@ -712,62 +724,172 @@ export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>,
   scene.parts.forEach((part, i) => {
     if (!part.brep) return;
     if (!meshes.has(i)) { out.push(i); return; }
-    const lod = part.lods.find((l) => l.from === 'tessellated' && l.target === target
-      && l.linearDeflection === d.linearDeflection && l.angularDeflection === d.angularDeflection
-      && l.edgeAngularDeflection === edgeAngle(d) && l.minAngle === minAngle);
+    const lod = levelOf(part, target, d, minAngle);
     if (lod?.withheld?.length || (manifold && lod?.mesh.defectFaces?.length)) out.push(i);
   });
   return out;
 }
 
+/** stepconv's options beyond its arguments, for callers in the same process. */
+export interface StepconvOptions {
+  /** Told the run's summary as data, as --summary-json writes it (whatever --quiet). */
+  onSummary?: (s: StepconvSummary) => void;
+}
+
 /**
- * The run's summary; `meshed` undefined when nothing was (STEP output); `timeoutMs` the backend's pool's time per part
- * (--verbose says it; absent: no pool); `work` healing's and meshing's times by part, which overlap: with both, their
- * wall time together, then each one's parts' time (in workers, without their waits) and its share.
+ * A run's summary as data (--summary-json, StepconvOptions.onSummary): what its text says, for programs to read rather
+ * than parse. Parts by index into the scene, with their source's id where they have one; times in milliseconds.
  */
-function summary(scene: Scene, meshed: number | undefined, view: ExportView, diagnostics: readonly Diagnostic[],
-  times: Record<string, number>, written: number, cached: ReadonlyMap<string, CachedTessellator>,
-  deflections: Deflections, verbose: boolean, healed: boolean, keptFailing = false, timeoutMs?: number,
-  work?: WorkTimes): string {
+export interface StepconvSummary {
+  /** The exit code. */
+  exit: number;
+  parts: { total: number; brep: number;
+    /** B-rep parts tessellated; absent when nothing was (STEP output without --step-meshes). */
+    tessellated?: number;
+    /** Placed in the output (or, with nothing written for failing the target, that it would have had). */
+    placed: number;
+    /** B-rep parts without a mesh (tessellation failed). */
+    failed: PartRef[];
+    /** Under a target, the parts failing it (failingParts): left out with --exclude-failing, else nothing written. */
+    failing: PartRef[] };
+  triangles: number;
+  bytesWritten: number;
+  /** The meshing profile (custom where the deflections are no profile's), the deflections, the target. */
+  profile: string;
+  deflections: Deflections;
+  target?: string;
+  healed: boolean;
+  /**
+   * import, export; meshed, `tessellate` (healing's wall time in it: they overlap) and `work` (each phase's parts'
+   * time, cad-scene's workTimes); not meshed, `heal` where healed.
+   */
+  times: { import: number; heal?: number; tessellate?: number; export?: number; work?: WorkTimes };
+  /** Each mesh cache's counts (its name where there are several). */
+  caches: { name: string; hits: number; failureHits: number; misses: number; errors: number }[];
+  diagnostics: { errors: number; warnings: number; notes: number };
+  /**
+   * Under a target: the faces withheld (in error under it), and how many are in error by each criterion (a face
+   * counted under each).
+   */
+  withheld?: { faces: number; byCriterion: Partial<Record<Criterion, number>> };
+}
+
+/** A part in the summary: its index in the scene, and its source's id (a STEP part's representation). */
+export interface PartRef { part: number; id?: number | string }
+
+/** The summary's facts, from the run. */
+export function summaryOf(scene: Scene, r: { exit: number; meshed: number | undefined;
+  meshes: ReadonlyMap<number, unknown>; view: ExportView;
+  written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
+  cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
+  failing: readonly number[]; target?: string; minAngle?: number }): StepconvSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
   const walk = (n: ExportView['roots'][number]) => {
-    for (const p of n.parts) { placed++; triangles += view.looks[p.look]!.indices.length / 3; }
+    for (const p of n.parts) { placed++; triangles += r.view.looks[p.look]!.indices.length / 3; }
     n.children.forEach(walk);
   };
   // (The scene's root parts too: a file of one part has nothing else.)
-  walk({ parts: view.parts, children: view.roots } as unknown as ExportView['roots'][number]);
-  const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
-  let text: string;
-  if (meshed === undefined) {
-    text = `${scene.parts.length} parts (${brep} brep parts, not tessellated), ${[...partInstances(scene)].length} `
-      + `placed; ${(written / 1e6).toFixed(1)} MB written\n`
-      + `import ${s(times.import!)}, ${healed ? `healing ${s(times.heal!)}, ` : ''}export ${s(times.export!)}\n`;
-  } else {
-    text = `${scene.parts.length} parts (${meshed} of ${brep} brep parts tessellated), ${placed} placed; `
-      + `${triangles} triangles; `
-      + `${(written / 1e6).toFixed(1)} MB written\n`;
-    const meshing = `${meshProfileOf(deflections) ?? 'custom'}: ${describe(deflections)}`;
-    text += `import ${s(times.import!)}, ${healed ? 'healing and ' : ''}tessellation `
-      + `${s(times.tessellate!)} (${meshing}), `
-      + `export ${s(times.export!)}\n`;
-    if (healed && work) {
-      const pc = (x: number) => `${Math.round(100 * x)}%`;
-      text += `by part: healing ${s(work.healMs)} (${pc(work.healShare)}), tessellation ${s(work.meshMs)} `
-        + `(${pc(1 - work.healShare)})\n`;
+  walk({ parts: r.view.parts, children: r.view.roots } as unknown as ExportView['roots'][number]);
+  const ref = (i: number): PartRef => {
+    const id = scene.parts[i]!.sources[0]?.id;
+    return { part: i, ...(id !== undefined ? { id } : {}) };
+  };
+  const count = (sev: Diagnostic['severity']) => r.diagnostics.filter((d) => d.severity === sev).length;
+  const t = r.times, meshed = r.meshed !== undefined;
+  // (Not meshed (STEP output), the scene's placements: the view has no meshes to place.)
+  if (!meshed) placed = [...partInstances(scene)].length;
+  return {
+    exit: r.exit,
+    parts: { total: scene.parts.length, brep, ...(meshed ? { tessellated: r.meshed } : {}), placed,
+      failed: meshed ? scene.parts.flatMap((p, i) => (p.brep && !r.meshes.has(i) ? [ref(i)] : [])) : [],
+      failing: r.failing.map(ref) },
+    triangles,
+    bytesWritten: r.written,
+    profile: meshProfileOf(r.deflections) ?? 'custom',
+    deflections: r.deflections,
+    ...(r.target ? { target: r.target } : {}),
+    healed: r.healed,
+    times: { import: t.import!, ...(meshed ? { tessellate: t.tessellate! } : r.healed ? { heal: t.heal! } : {}),
+      ...(r.exit === 4 ? {} : { export: t.export! }), ...(meshed && r.healed && r.work ? { work: r.work } : {}) },
+    caches: [...r.cached].map(([name, c]) => {
+      const s = c.stats();
+      return { name, hits: s.hits, failureHits: s.failureHits, misses: s.misses, errors: s.errors };
+    }),
+    diagnostics: { errors: count('error'), warnings: count('warning'), notes: count('info') },
+    ...(r.target ? { withheld: withheldOf(scene, r.target, r.deflections, r.minAngle) } : {}),
+  };
+}
+
+/** The level a part was meshed at for these deflections, smallest angle and target (failingParts', the summary's). */
+function levelOf(part: Scene['parts'][number], target: string, d: Deflections, minAngle?: number): Lod | undefined {
+  return part.lods.find((l) => l.from === 'tessellated' && l.target === target
+    && l.linearDeflection === d.linearDeflection && l.angularDeflection === d.angularDeflection
+    && l.edgeAngularDeflection === edgeAngle(d) && l.minAngle === minAngle);
+}
+
+/**
+ * The faces withheld under the target (each level's Lod.withheld), and how many are in error by each criterion: their
+ * records classed again as the target's judge classed them (cad-scene's classifyAll, at the level's deflections).
+ */
+function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
+  StepconvSummary['withheld']> {
+  const t = TARGETS[target as TargetName]!;
+  const by: Partial<Record<Criterion, number>> = {};
+  let faces = 0;
+  for (const part of scene.parts) {
+    const lod = levelOf(part, target, d, minAngle);
+    if (!lod?.withheld?.length || !lod.records) continue;
+    const withheld = new Set(lod.withheld);
+    faces += withheld.size;
+    const { faces: classed } = classifyAll(lod.records, t, { linearDeflection: lod.linearDeflection!,
+      angularDeflection: lod.angularDeflection! });
+    for (const f of classed) {
+      if (!withheld.has(f.entityId)) continue;
+      for (const x of CRITERIA) if (f.criteria[x].class === 'error') by[x] = (by[x] ?? 0) + 1;
     }
   }
-  for (const [name, t] of cached) {
-    const c = t.stats();
-    text += `cache${cached.size > 1 ? ` (${name})` : ''}: ${c.hits} hits (${c.failureHits} failures), ${c.misses} `
-      + `misses${c.errors ? `, ${c.errors} errors` : ''}\n`;
+  return { faces, byCriterion: by };
+}
+
+/**
+ * The run's summary as text, from its data: `tessellated` absent when nothing was (STEP output); `timeoutMs` the
+ * backend's pool's time per part (--verbose says it; absent: no pool); with healing and meshing, their wall time
+ * together, then each one's parts' time (in workers, without their waits) and its share.
+ */
+function summaryText(d: StepconvSummary, diagnostics: readonly Diagnostic[], verbose: boolean, keptFailing = false,
+  timeoutMs?: number): string {
+  const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  const p = d.parts, t = d.times;
+  let text: string;
+  if (p.tessellated === undefined) {
+    text = `${p.total} parts (${p.brep} brep parts, not tessellated), ${p.placed} `
+      + `placed; ${(d.bytesWritten / 1e6).toFixed(1)} MB written\n`
+      + `import ${s(t.import)}, ${d.healed ? `healing ${s(t.heal!)}, ` : ''}export ${s(t.export ?? 0)}\n`;
+  } else {
+    text = `${p.total} parts (${p.tessellated} of ${p.brep} brep parts tessellated), ${p.placed} placed; `
+      + `${d.triangles} triangles; `
+      + `${(d.bytesWritten / 1e6).toFixed(1)} MB written\n`;
+    const meshing = `${d.profile}: ${describe(d.deflections)}`;
+    text += `import ${s(t.import)}, ${d.healed ? 'healing and ' : ''}tessellation `
+      + `${s(t.tessellate!)} (${meshing}), `
+      + `export ${s(t.export ?? 0)}\n`;
+    if (t.work) {
+      const pc = (x: number) => `${Math.round(100 * x)}%`;
+      text += `by part: healing ${s(t.work.healMs)} (${pc(t.work.healShare)}), tessellation ${s(t.work.meshMs)} `
+        + `(${pc(1 - t.work.healShare)})\n`;
+    }
+  }
+  for (const c of d.caches) {
+    text += `cache${d.caches.length > 1 ? ` (${c.name})` : ''}: ${c.hits} hits (${c.failureHits} failures), `
+      + `${c.misses} misses${c.errors ? `, ${c.errors} errors` : ''}\n`;
   }
   if (keptFailing) text += 'debugging (--keep-failing): kerne kept the faces it would fail for their mesh\n';
   if (verbose && timeoutMs !== undefined) {
     text += `time per part in a worker: ${timeoutMs > 0 ? `${timeoutMs / 1000} s` : 'none'}\n`;
   }
-  const count = (sev: Diagnostic['severity']) => diagnostics.filter((d) => d.severity === sev).length;
-  text += `${count('error')} errors, ${count('warning')} warnings, ${count('info')} notes\n`;
+  const n = d.diagnostics;
+  text += `${n.errors} errors, ${n.warnings} warnings, ${n.notes} notes\n`;
   return text + listed(diagnostics, verbose);
 }
 

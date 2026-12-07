@@ -20,23 +20,6 @@ This README is the package's documentation for its users: what healing is for, e
 
 Files carry defects their CAD systems tolerate: p-curves off their edges or missing, tolerances smaller than the gaps they cover, stray B-spline poles, edges running within their tolerance of each other, vertices standing for two points, loops left open at a pole, shells facing into their material. Healing is a pass on each part's B-rep model (cad-brep's format) that makes a healed model and puts it in the scene in place of the imported one, so every consumer (the tessellators, cad-oracle's measures, the exporters, later B-rep operations) sees the same repairs. Each fix has its diagnostic and its opt-out; healing off leaves every model exactly as imported. What healing derived, and the source's values it replaced, go in the model's analysis buffer, so a healed model can be healed again with other options as if from its source.
 
-<script type="text/x-mermaid">
-flowchart TD
-  CLI["kerne-cli: stepconv"] --> SI["step-import: importStep"]
-  GUI["kerne-gui: load, heal again"] --> SI
-  GUI --> HS
-  SI -->|"healImported, at its end"| HS["cad-heal: healScene"]
-  HS -->|"one part at a time"| HP["cad-heal: healPart"]
-  HS -->|"poolHealer: healJob in workers"| TW["tess-workers: worker pool"]
-  TW --> HP
-  HP -->|"face API, projections, traces"| GEOM["cad-geom"]
-  HP -->|"face measures, volumes, rays, nesting"| OR["cad-oracle"]
-  HP -->|"healed model and its analysis"| BR["cad-brep: model buffer and analysis buffer"]
-  BR --> SC["cad-scene: Part.brep.model, .analysis"]
-  SC --> TS["tessellateScene: tess-kerne, kerne-smlib, kerne-occt; judging reads the analysis"]
-  SC --> EX["exporters: STEP, glTF, three.js, 3MF"]
-</script>
-
 ![What healing is for](diagrams/what-healing-is-for.svg)
 
 ## When it runs
@@ -49,25 +32,6 @@ flowchart TD
 ## The pass
 
 `healPart` runs the fixes turned on in this order (`HEAL_FIXES` lists them in the analysis's bit order, which isn't the run order):
-
-<script type="text/x-mermaid">
-flowchart TD
-  IN["model, options, its analysis if healed before"] --> BACK{"healed before?"}
-  BACK -->|"same fixes, fit, HEAL_VERSION"| SAME["given back as it is, nothing said"]
-  BACK -->|"other options"| SRC["start from the source: its values put back, or its source model"]
-  BACK -->|"no"| SP
-  SRC --> SP["strayPole: 3D curves"]
-  SP --> TOP1["segmentJoin, vertexSplit, poleClose, shortEdgeCollapse, sliverCollapse, loopSense: rows or senses change"]
-  TOP1 --> TIGHT["pcurveTight"]
-  TIGHT --> CURVES["the curves' fixes, one walk over every coedge: pcurveMissingOn*, pcurveReparam, pcurveReplace, pcurveEnds, edgeTolerance, vertexTolerance; p-curves kept on their domain"]
-  CURVES --> COMPACT1["unreferenced curve rows dropped"]
-  COMPACT1 --> TOP2["coincidentEdges, trimOvershoot, vertexOnEdge"]
-  TOP2 --> SETTLE["ends measured again where those acted"]
-  SETTLE --> OS["orientShells: loops, faces, shells"]
-  OS --> LS["looseSide"]
-  LS --> JM["every face measured as judging measures it"]
-  JM --> AN["the analysis written; healed model, analysis, diagnostics returned"]
-</script>
 
 ![The pass](diagrams/the-pass.svg)
 

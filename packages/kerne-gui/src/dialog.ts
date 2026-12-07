@@ -5,6 +5,8 @@
 // (about.ts), or controls of the caller's own. Dragged by the title (to see what's under it), kept with its title in
 // the window. Styled in index.html (.cv-dialog).
 
+import { coarse } from './input-modes.ts';
+
 export interface DialogButton {
   label: string;
   /** What the dialog resolves to when it's pressed. */
@@ -35,7 +37,14 @@ export interface DialogOptions {
   /** A text field (its value is what `showDialog` resolves to with, as `input`), for `askUrl`. */
   input?: { label: string; value?: string; placeholder?: string;
     /** Several lines (a textarea: pasted lines kept; ctrl/cmd-Enter presses the primary button), for Select by ID. */
-    lines?: number };
+    lines?: number;
+    /**
+     * Right under the title, which names it (its label then only for screen readers): kept in sight on a phone, whose
+     * keyboard covers the dialog's lower part.
+     */
+    top?: boolean;
+    /** Not focused when the dialog opens (the primary button is): a phone's keyboard comes up only when it's tapped. */
+    noFocus?: boolean };
 }
 
 export interface DialogResult {
@@ -64,6 +73,9 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
   } else title.textContent = o.title;
   form.append(title);
   draggable(dialog, title);
+  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+  const fieldLabel = o.input && document.createElement('label');
+  if (o.input?.top) form.append(fieldLabel!);
   for (const part of o.body) {
     if (part instanceof HTMLElement) {
       form.append(part);
@@ -113,10 +125,9 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
     form.append(box);
   }
   if (o.content) form.append(o.content);
-  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   if (o.input) {
-    const label = document.createElement('label');
-    label.textContent = o.input.label;
+    const label = fieldLabel!;
+    if (!o.input.top) label.textContent = o.input.label;
     if (o.input.lines) {
       const area = document.createElement('textarea');
       area.rows = o.input.lines;
@@ -136,8 +147,9 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
     field.placeholder = o.input.placeholder ?? '';
     field.spellcheck = false;
     field.autocomplete = 'off';
+    if (o.input.top) field.setAttribute('aria-label', o.input.label);
     label.append(field);
-    form.append(label);
+    if (!o.input.top) form.append(label);
   }
   const buttons = document.createElement('div');
   buttons.className = 'buttons';
@@ -164,9 +176,18 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
       resolve({ ...(dialog.returnValue ? { button: dialog.returnValue } : {}),
         ...(field ? { input: field.value.trim() } : {}) });
     });
+    // On a touch screen the content's first control isn't focused: iOS opens a <select>'s picker whenever it's
+    // focused (Settings' Theme popped its list open), so the dialog itself takes the focus.
+    const control = o.content?.querySelector<HTMLElement>('select, input');
+    const own = control && coarse() && !(o.input && !o.input.noFocus);
+    const first: HTMLElement | null = own ? dialog : (o.input?.noFocus ? undefined : field) ?? control ??
+      buttons.querySelector<HTMLButtonElement>('button.primary');
+    if (own) dialog.tabIndex = -1;
+    // (Marked autofocus, so showModal focuses it rather than the first field: focusing that first would bring up a
+    // phone's keyboard or picker even if focus moved on at once.)
+    if (first) first.autofocus = true;
     dialog.showModal();
-    (field ?? o.content?.querySelector<HTMLElement>('select, input') ??
-      buttons.querySelector<HTMLButtonElement>('button.primary'))?.focus();
+    first?.focus({ preventScroll: true });
   });
 }
 
@@ -231,11 +252,14 @@ export function showBusy(title: string, text: string): () => void {
 
 /** Asks for a URL to load (typed or pasted); undefined if cancelled or left empty. */
 export async function askUrl(o: { title?: string; body?: DialogOptions['body']; value?: string;
-  /** Above the field: demo.ts's picker, which fills it. */
+  /** Below the field: demo.ts's picker, which fills it. */
   content?: HTMLElement } = {}): Promise<string | undefined> {
-  const r = await showDialog({ title: o.title ?? 'Load URL', body: o.body ?? [], ...(o.content ? { content: o.content }
-    : {}),
-    input: { label: 'URL', value: o.value, placeholder: 'https://..., or a path within the content root' },
+  const r = await showDialog({ title: o.title ?? 'Load Demo or URL', body: o.body ?? [],
+    ...(o.content ? { content: o.content } : {}),
+    // (At the top, unfocused: on a phone it stays above the keyboard, which comes up only when it's tapped, as most
+    // will choose a demo model instead.)
+    input: { label: 'URL', value: o.value, placeholder: 'https://..., or a path within the content root', top: true,
+      noFocus: true },
     buttons: [{ label: 'Load', value: 'load', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   return r.button === 'load' && r.input ? r.input : undefined;
 }

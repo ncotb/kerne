@@ -67,7 +67,7 @@ Each name below is exported by the package; the sections after say what each doe
 - **Walking it:** `instances(scene)`, `partInstances(scene)`, `placedName(scene, ref)`; `addLod(part, lod)`, `chooseLod(part, wanted)`.
 - **What importers run:** `leafParts(scene)` and `isLeaf(component)`; `rigidPlacements(scene)`, `rigidPart`, `stretchMesh`, `stretchWords`, `describeStretched(scene)`, `transformKinds`, `describeTransforms`; `dropEmptyAssemblies(scene)` and `dropEmptyComponents(scene)`; `dropSourceDegenerate(scene)`; `boundScene(scene)`, `boxMeshes`, `meshBox(mesh)`, `sceneBounds(scene)`, `boxesSphere`, `around`, `grow`; `scaleMesh`, `scalePart`; `sceneFromTree(tree)` with `TreeNode`, `TreeMesh`, `TreeMaterial`, `isOurTree`; `authorOf`, `AUTHOR_PLACEHOLDERS`, `propertiesFrom`.
 - **The tessellator interface:** `Tessellator`, `TessellatorInfo`, `TessellationRequest`, `TessellationResult`, `TessellationProgress`, `PayloadFormat`, `FaceRecords`; `TessellationError`, `failedPart(result)` ([Backends](#backends-the-tessellator-interface)).
-- **Tessellation and its options:** `tessellateScene(scene, tessellator, opts)`, `toMesh(result)`; `MESH_PROFILES`, `MESH_PROFILE_NAMES`, `DEFAULT_MESH_PROFILE`, `meshDeflections(opts)`, `meshProfileOf(deflections)`, `edgeAngle(d)`, `EDGE_ANGLE_RATIO`; `dispatchOrder`; the fallback `FallbackTessellator(primary, fallback, opts)`, `judgeResult`, `compareVerdicts`, `badFaces`, `pastLimits`, `composeResults(model, a, b, faces)`, `setDeviationJudge`; where results are tidied `tidyResult`, `tidyJob`, `poolTidier`; the targets `TARGETS`, `TARGET_NAMES`, `resolveTarget`, `describeTarget`, `classify`, `classifyAll`, `chooseFace`, `compareFaces`, `wantsFallback`, `CRITERIA`, `H_FLOOR`, `H_MULTIPLE`; the records `faceRecords`, `RECORDS_VERSION`, `DEFAULT_MIN_ANGLE`, `recordsJson`, `recordsFromJson`.
+- **Tessellation and its options:** `tessellateScene(scene, tessellator, opts)`, `toMesh(result)`; `MESH_PROFILES`, `MESH_PROFILE_NAMES`, `DEFAULT_MESH_PROFILE`, `meshDeflections(opts)`, `meshProfileOf(deflections)`, `edgeAngle(d)`, `EDGE_ANGLE_RATIO`; `dispatchOrder`; the fallback `FallbackTessellator(primary, fallback, opts)`, `judgeResult`, `compareVerdicts`, `badFaces`, `pastLimits`, `composeResults(model, a, b, faces)`, `setDeviationJudge`; where results are tidied `tidyResult`, `tidyHere`, `tidyJob`, `poolTidier`, `tidyingOf`; the targets `TARGETS`, `TARGET_NAMES`, `resolveTarget`, `describeTarget`, `classify`, `classifyAll`, `chooseFace`, `compareFaces`, `wantsFallback`, `CRITERIA`, `H_FLOOR`, `H_MULTIPLE`; the records `faceRecords`, `RECORDS_VERSION`, `DEFAULT_MIN_ANGLE`, `recordsJson`, `recordsFromJson`.
 - **Mesh repairs and judging:** the exact join `joinEdges(model, result, deflection)`, `joinResult`, `JOIN_SNAP`, `JOIN_CORNER`; the seam zip `zipFaces`, `zipResult`, `ZIP_WIDTH`, `ZIP_SPLIT_CORNERS`; the sliver fill `fillFaces(model, result, deflection)`, `fillResult`, `FILL_WIDTH`, `faceTolerance`; orientation `wrongShells(model, result, deflection)`, `orientResult`, `turnedMessage`, `orientShells(mesh)`; `dropDegenerate(mesh)`, `weld(positions)`, `manifoldProblems(positions, triangles)`; open edges `openEdges(model, result)`, `openEdgesDiagnostic`, `openEdgesMessage`, `openEdgesCount`, `edgeUsers(model)`; closed shells `shellDefects(model, mesh)`, `shellsManifold`, `notManifoldDiagnostic`; faces against their areas `faceFailures(mesh, opts)`, `MISSING_FRACTION`, `EXCESS_FRACTION`, `BOUNDARY_SLACK`, `MAX_PLAUSIBLE_AREA`.
 - **The area oracle:** `modelFaceArea(model, faceRow, opts)`, `trustedArea`, `oracleAreas(model)`, `oracleMeasures(model)`, `setAreaOracle`, `areaOracle`, `TS_AREA_ORACLE`, `ORACLE_RELATIVE`, `ORACLE_DENSITY`, `ORACLE_DISAGREE`, `ORACLE_REPLACE`, `OFF_SURFACE`.
 - **Exporting:** `exportView(scene, opts)`, `pruneView(view)`; `viewDifferences(a, b, opts)`; our extras' JSON `sceneJson`, `partExtras`, `measuresJson` and `measuresFrom`, `levelJson` and `levelFrom`, `placementJson` and `placementFrom`, `boundsJson` and `boundsFrom`, `unitFrom`; `standardMetadata(properties)`; `drain` and `paced` (work in steps, for exporters that pause).
@@ -77,24 +77,6 @@ Each name below is exported by the package; the sections after say what each doe
 ## The scene model
 
 The types are in `src/scene.ts`. A scene is a tree of **components** (product and assembly definitions), each stored once and placed by any number of **occurrences**; the leaves are **part references**, each placing a **part**, which holds geometry. Materials, layers and overrides are tables the rest refer to by index.
-
-<script type="text/x-mermaid">
-flowchart TD
-  scene["Scene (millimetres)"] --> roots["roots: Occurrence[]"]
-  scene --> rootParts["rootParts: PartRef[]"]
-  scene --> comps["components: Component[]"]
-  scene --> parts["parts: Part[]"]
-  scene --> tables["materials, layers, overrides"]
-  scene --> meta["properties, diagnostics,<br/>bounds, sourceUnit, fileAxes"]
-  roots -->|"component (index)"| comps
-  comps -->|"children: Occurrence[]"| comps
-  comps -->|"parts: PartRef[]"| refs["PartRef<br/>transform, material, visible, product"]
-  rootParts --> refs
-  refs -->|"part (index)"| parts
-  parts --> brep["brep: Brep<br/>model (cad-brep), analysis"]
-  parts --> lods["lods: Lod[]<br/>a Mesh each, finest first"]
-  parts --> measures["measures: by face id"]
-</script>
 
 ![The scene model](diagrams/the-scene-model.svg)
 
@@ -329,21 +311,6 @@ STEP's parts get their B-rep models (and source levels where the file has AP242 
 
 ### Reading
 
-<script type="text/x-mermaid">
-flowchart TD
-  step["file.stp or .stpZ"] --> si["step-import, through step-parser:<br/>scanned, bound to its schema,<br/>products and placements read"]
-  si --> heal["healed (cad-heal)"]
-  heal --> scene
-  gltf["file.glb, .gltf and .bin"] --> gi["gltf-import: glTF-Transform,<br/>Draco, meshopt decoded"]
-  json["file.json (three.js)"] --> ti["threejs-import"]
-  gi & ti --> tree["a neutral tree:<br/>TreeNode, TreeMesh"]
-  tmf["file.3mf"] --> mi["3mf-import: zip and XML<br/>read in pieces"]
-  mi -- "our extras" --> tree
-  mi -- "other files" --> scene
-  tree --> sft["sceneFromTree"]
-  sft --> scene["the scene"]
-</script>
-
 ![Reading](diagrams/reading.svg)
 
 - **STEP** (`step-import`, through `step-parser`'s layers: the bytes scanned once into an index, bound to the `FILE_SCHEMA`'s dictionary, then products, occurrences and placements, units, styles, layers and properties read) builds the scene directly: components placed by occurrences, parts (one per shape representation, each with its B-rep model, the geometry and topology parsed into one buffer, and an origin), materials resolved from styles, layers, overrides, names and properties; then it heals the parts' models (cad-heal, on by default). Its parts have no meshes until they're tessellated, but where the file has AP242 tessellated geometry, a level from it.
@@ -391,15 +358,6 @@ Lost in every mesh format: the B-rep model (the chosen level's mesh is written, 
 A kernel backend works on one part at a time: the interface is per part, the part's B-rep model its payload. Tessellation is the only kernel operation today (`src/tessellator.ts`); the interface is to grow with the others (healing runs through cad-heal's own jobs for now). tess-kerne (`@ncotb/tess-kerne`), kerne-smlib and kerne-occt implement it; tess-workers runs any of them in a pool of workers with a timeout, tess-cache in front of one keeps its results, and `FallbackTessellator` combines two.
 
 ### The stack: fallback, cache, pool and backend
-
-<script type="text/x-mermaid">
-flowchart TD
-  ts["tessellateScene"] -->|"a request per brep part"| fb["FallbackTessellator<br/>(optional)"]
-  fb -->|"the primary, then the fallback<br/>if the primary's result fails"| cache["CachedTessellator<br/>(tess-cache), one per backend"]
-  cache -->|miss| pool["WorkerTessellator<br/>(tess-workers)"]
-  pool --> backend["KerneTessellator, SmlibTessellator<br/>or OcctTessellator, in each worker"]
-  backend --> result["TessellationResult"]
-</script>
 
 ![The stack: fallback, cache, pool and backend](diagrams/the-stack-fallback-cache-pool-and-backend.svg)
 
@@ -480,7 +438,7 @@ The deflections come from a meshing profile (`MESH_PROFILES`, the one place they
 
 `profile` names one; `linearDeflection`, `angularDeflection` and `edgeAngularDeflection`, as in the example, replace the profile's values, any of them; the two angles are independent, so an `angularDeflection` given alone keeps the profile's edges' angle (only deflections with no edges' angle at all, such as a backend's request made without a profile, get edges at half the faces' angle: `EDGE_ANGLE_RATIO`, `edgeAngle(d)`). `meshDeflections(opts)` gives the result, `meshProfileOf(deflections)` the profile they match, if any. `minAngle` and `target` add the shape limits. `memoryBudget` (bytes) goes with every part's request to a backend that counts it: tess-kerne lowers a face's point cap to fit what the part holds and its meshing takes, with a warning naming the faces (its default WebAssembly's 4 GB less half a GB; lower on phones).
 
-The options, each on by default unless said: `edges` (keep B-rep edges in the meshes; off), `measures` (ask for faces' measures where the part has none, kept as `Part.measures`), `oracle` (the area oracle's areas in the measures where the backend's are off), `records` (each face's triage record with the level; off, on with a target), `target` (judge by a target, withholding faces in error; none), `join`, `fill` and `fillTolerance` (the repairs), `orient` (turn shells that face into the material), `dropDegenerate`, `manifold` (the closed-shell check), `outlines` (outlines of faces that fail; off), `order`.
+The options, each on by default unless said: `edges` (keep B-rep edges in the meshes; off), `measures` (ask for faces' measures where the part has none, kept as `Part.measures`), `oracle` (the area oracle's areas in the measures where the backend's are off), `records` (each face's triage record with the level; off, on with a target), `target` (judge by a target, withholding faces in error; none), `join`, `fill` and `fillTolerance` (the repairs), `orient` (turn shells that face into the material), `tidier` (where the join, fill and orientation run: a pool's workers, a part whose cleanup fails there failing; none, this thread: "Where results are tidied"), `dropDegenerate`, `manifold` (the closed-shell check), `outlines` (outlines of faces that fail; off), `order`.
 
 - **Levels:** each mesh is added to its part's levels (`from: 'tessellated'`, deflections in millimetres and radians, the backend's name and version, its target and withheld faces), replacing one from the same backend and settings (equal to 1e-9 relative); a part that fails loses such a level. Vertices aren't merged.
 - **The order parts go out in** (`dispatchOrder`, `PartOrder`; `tessellateScene`'s and cad-heal's `healScene`'s `order`): `'file'` (the default), `'largest'` (the largest model, its buffer's bytes, first; ties in file order), or `'cached'` (the parts a caching tessellator `holds` first, in file order, then the rest largest first; the viewer's). The meshes, healed models and diagnostics are the same either way; only when each arrives changes.
@@ -513,7 +471,7 @@ The options, each on by default unless said: `edges` (keep B-rep edges in the me
 - **The per-face fallback** (on by default, `perFace: false` the whole-part rule alone): where the primary's joined result fails, its faces meshed wrongly (`badFaces`) and the faces its join named for the edges it couldn't close (`culprits`) are taken from the fallback's joined result where the fallback meshes them right (`composeResults(model, a, b, faces)`: their triangles, measures, and the polylines of edges only they use), and the composite zipped, joined, filled and judged. It's kept where better than the primary's and at least as good as the fallback's whole mesh, with a warning per face taken (`face #12 meshed by the fallback backend (smlib), since ...`). A face the primary kept past its limits (`defects`, `pastLimits`) is a candidate too, the fallback's mesh of it taken only where it's matched at every edge once joined, and, with `judgeDeviation` (off by default), within the deflection by the thread's deviation judge (`setDeviationJudge`: cad-geom's `meshDeviationJudge`); else the primary's stays, its defect said.
 - **By target** (`TessellationRequest.target`, `tessellateScene`'s `target`; stepconv's default for mesh formats): the choice is triage's instead ([Targets](#targets-judging-meshes-and-the-fallback-triage)). The rules above hold for requests without a target.
 - **Wireframe curves and points** the chosen result lacks are taken from the fallback's (the one made for the faces, else asked for them alone), with a warning each; where the fallback meshed all of a part, one warning for the part.
-- **Where results are tidied** (`tidier`; `tidyResult`, `tidyJob`, `poolTidier`): each result's zip, join, fill and orientation run on the calling thread by default, or in a pool's workers through a `Tidier` (`poolTidier(pool, module)`; `stepconv` tidies in the primary's pool), the output byte for byte the same either way; where the tidier fails (its worker lost), on the calling thread with a warning. On a large part a tidy takes seconds, which on the thread that dispatches parts holds every worker idle. The join's and the zip's nearest points on a polyline go through a tree of its segments' boxes (`nearest.ts`), the scan's answer exactly.
+- **Where results are tidied** (`tidier`, FallbackTessellator's and `tessellateScene`'s; `tidyResult`, `tidyHere`, `tidyJob`, `poolTidier`, `tidyingOf`): each result's zip, join, fill and orientation, the per-face composite (`composeResults`) and the join's report on it (its edges still open, their culprits) run in a pool's workers through a `Tidier` (`poolTidier(pool, module)`, under the pool's `timeoutMs` and `cpuTimeoutMs`; `stepconv` tidies in the primary's pool), or on the calling thread where none is given (no pool); the output byte for byte the same either way. A tidy that fails or times out in the pool fails the part, as a backend's failure does: an error naming its steps (`tessellation failed: tidying (join, fill, orient) timed out after 900000 ms of CPU time`), no mesh, never tidied on the calling thread instead nor kept untidied. On a large part a tidy takes seconds, which on the thread that dispatches parts holds every worker idle. The join's and the zip's nearest points on a polyline go through a tree of its segments' boxes (`nearest.ts`), the scan's answer exactly.
 - **`holds(req)`** is the primary's (tess-cache's `CachedTessellator.holds`), for `order: 'cached'`.
 
 ## The area oracle
@@ -528,7 +486,7 @@ An area and a perimeter for a face from the model's own geometry alone, independ
 
 ## Targets: judging meshes and the fallback (triage)
 
-What follows is backend-neutral: cad-scene judges and chooses among meshes whoever made them, so it applies to kerne-smlib's and kerne-occt's results as much as to tess-kerne's. Its code is here (`targets.ts`, `records.ts`, `fallback.ts`, `tessellate.ts`), with cad-oracle's judge (`judge.ts`, the area oracle) and kerne-cli's `stepconv --target`. What users see of it is its profile, the **target**: rendering, manufacturing or analysis (the viewer's B-Rep Meshing Target pulldown, `stepconv --target`).
+What follows is backend-neutral: cad-scene judges and chooses among meshes whoever made them, so it applies to kerne-smlib's and kerne-occt's results as much as to tess-kerne's. Its code is here (`targets.ts`, `records.ts`, `fallback.ts`, `tessellate.ts`), with cad-oracle's judge (`judge.ts`, the area oracle) and kerne-cli's `stepconv --target`. What users see of it is its profile, the **target**: rendering, manufacturing or analysis (the viewer's Target pulldown in Settings' B-Rep Meshing, `stepconv --target`).
 
 ### The rules
 
@@ -583,20 +541,6 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 Rendering is for interactive viewing (the viewer's default), collision meshes and offline rendering; manufacturing for slicers (3MF) and mesh booleans (such as Manifold); analysis for simulation (CFD, FEA), where the smallest angle and the longest edge matter. The targets are data, cad-scene's `TARGETS`; `stepconv --describe-target <name>` prints one's levels, each true limit's formula, its meshing limits and when it asks the fallback.
 
 ### Choosing a mesh
-
-<script type="text/x-mermaid">
-flowchart TD
-  p["the primary's result (tess-kerne by default):<br/>joined, filled, oriented, its records classed under the target"] --> fail{"the part failed<br/>(an error, no triangles)?"}
-  fail -->|"yes"| whole["the fallback's whole result,<br/>where it has triangles"]
-  fail -->|"no"| want{"faces the trigger names?<br/>(in error; under analysis, missing any true limit)"}
-  want -->|"none"| keep["the primary's mesh"]
-  want -->|"some"| fbk["the fallback (SMLib by default) meshes the part"]
-  fbk --> choose["per named face (chooseFace):<br/>1. a mesh meeting every true limit (the primary's first)<br/>2. else one with warnings, no errors<br/>3. else both warned: criterion by criterion, class then value<br/>4. else both in error: the primary's"]
-  choose --> compose["the faces taken composed into the primary's:<br/>seam zip, exact join; a face in error once composed put back"]
-  compose --> wh["tessellateScene: a face in error under the target withheld<br/>(no triangles), each bad face a diagnostic"]
-  keep --> wh
-  whole --> wh
-</script>
 
 ![Choosing a mesh](diagrams/choosing-a-mesh.svg)
 
