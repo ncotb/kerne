@@ -33,6 +33,8 @@ test('isStep: what replay acts on, and what it keeps only for reading', () => {
     { type: 'control', path: 'View/Screenshot...' }, { type: 'control', path: 'View/Link to this view...' },
     { type: 'control', path: 'View/Enter fullscreen' }, { type: 'control', path: 'View/Exit fullscreen' },
     { type: 'control', path: 'View/Enter full screen' }, { type: 'control', path: 'File/Screenshot...' },
+    // (Older recordings' tree folding, which recordings don't otherwise keep.)
+    { type: 'control', path: 'View/Expand all' }, { type: 'control', path: 'Tree/Collapse all' },
     { type: 'select', source: 'pick', paths: [] }, { type: 'select', source: 'api', paths: [] },
     { type: 'status', text: '', error: false }, { type: 'pointer' }, { type: 'wheel' }, { type: 'resize' }].map(ev);
   assert.deepEqual(steps.map(isStep), steps.map(() => true));

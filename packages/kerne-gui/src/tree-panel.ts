@@ -298,12 +298,14 @@ export class TreePanel {
     this.view.redraw();
   }
 
-  expandAll(): void {
-    this.view.expandAll();
+  /** Expands every node, or (`from`) that node's subtree, the rest left as they are. */
+  expandAll(from?: number): void {
+    this.view.expandAll(from === undefined ? undefined : String(from));
   }
 
-  collapseAll(): void {
-    this.view.collapseAll();
+  /** Collapses every node, or (`from`) that node's subtree, the rest left as they are. */
+  collapseAll(from?: number): void {
+    this.view.collapseAll(from === undefined ? undefined : String(from));
   }
 
   dispose(): void {

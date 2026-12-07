@@ -724,8 +724,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // buffer beside it asks again for the .bin.
   exportControl = file.add({ export: () => exportFile() }, 'export').name('Export...').disable();
 
-  // View: the tree's checkboxes, what's drawn, the view's own buttons, the zooms, the tree's buttons, then Section and
-  // Look Along an Axis (laid out at the end, layOut, once all are made).
+  // View: the tree's checkboxes, what's drawn, the view's own buttons, the zooms, then Section and Look Along an
+  // Axis (laid out at the end, layOut, once all are made).
   const view = gui.addFolder('View');
   screenshotControl = view.add({ shot: () => screenshot() }, 'shot').name('Screenshot...').disable();
   const linkControl = view.add({ link: () => linkDialog() }, 'link').name('Link to this view...');
@@ -1220,6 +1220,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
       { label: many('Make transparent', targets.length), action: () => opacityRecorded(targets, transparency.opacity) },
       { label: many('Restore opacity', targets.length), action: () => opacityRecorded(targets, undefined) },
+      // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
+      ...(!header && nodes.hasChildren(id) ? [
+        { label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
+        { label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
       ...(pick ? [{ label: 'Pick...', divider: true, action: pick }] : []),
       { label: 'Select parent', divider: !pick, action: () => ui.selectParent(targets) },
       { label: 'Select children', action: () => ui.selectChildren(targets) },
@@ -1715,8 +1719,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     revealControl.enable(any || !!viewer.nodes?.revealing);
   };
   selectionControls();
-  // The tree panel's controls, in View: its checkboxes at the top, its buttons after the zooms (made here, once what
-  // they drive exists).
+  // The tree panel's checkboxes, at the top of View (made here, once what they drive exists; Expand all and Collapse
+  // all are its menu's, on a node's subtree).
   openControl = view.add(tree, 'open').name('Show the tree').onChange((open: boolean) => {
     setOpen(open);
     if (!open && viewer.nodes) tree.closedByHand = true;
@@ -1727,13 +1731,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // (What the view highlights may now have its own row.)
       hover();
     });
-  const expandControl = view.add({ expand: () => panel?.expandAll() }, 'expand').name('Expand all');
-  const collapseControl = view.add({ collapse: () => panel?.collapseAll() }, 'collapse').name('Collapse all');
   layOut(view, [openControl, detailControl, edgesControl, verticesControl, triangleEdges, detectControl,
-    screenshotControl, linkControl, fullControl, zoomAll, zoomSelected, expandControl, collapseControl,
+    screenshotControl, linkControl, fullControl, zoomAll, zoomSelected,
     sectionFolder, views] as unknown as (Control | GUI)[]);
 
-  // Settings' controls above its folders: the page's, the input's, what's shown, then the folders, then Reset.
+  // Settings' controls above its folders: the page's, the input's, what's shown, then the folders.
   const layoutControl = sgui.add(modes, 'layout', { Auto: 'auto', Narrow: 'narrow', Wide: 'wide' }).name('Layout')
     .onChange(applyModes);
   const touchControl = sgui.add(modes, 'touch', { Auto: 'auto', On: 'on', Off: 'off' }).name('Touch behaviours')

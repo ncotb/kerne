@@ -1230,8 +1230,8 @@ await check('override appearance', async () => {
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
   expect(JSON.stringify(ownItems(a.items as string[])) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]' && !!a.closed,
-    `the menu: ${j}`);
+      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity","Expand all",' +
+      '"Collapse all"]' && !!a.closed, `the menu (an assembly's: its subtree's folding too): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
     first.disabled && first.value === '1' && first.options.includes('Inherit') &&
@@ -1863,6 +1863,75 @@ await check('menu scrolls', async () => {
   expect(small.scrolled > 0 && small.last.seen && small.last.bottom >= 0, `its last item reached: ${j}`);
   expect(small.header.seen && Math.abs(small.header.top - 1) < 0.5, `its header kept at the top: ${j}`);
   expect(big.box && !big.scrolls && big.scrolled === 0, `in a tall window, no scrolling: ${j}`);
+  return undefined;
+});
+// The tree menu's Expand all and Collapse all: only on a node with rows below it (not a part without the tree's detail),
+// not in the view's menu; each on that node's subtree alone (not the selection's), the rest of the tree's folding
+// left as it was.
+await check('tree menu expand and collapse', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const m = viewer.nodes, p = ui.panel();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const items = () => [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
+    const close = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    // Every assembly at or below a node (the parts have no rows below them without the detail).
+    const below = (id) => { const n = m.nodes[id]; return n.kind === 'assembly' && n.children?.length
+      ? [id, ...n.children.flatMap(below)] : []; };
+    const root = m.roots[0];
+    // Two sibling assemblies, the first the one with the most assemblies in it; and a part.
+    const subs = m.nodes[root].children.filter((c) => below(c).length).sort((x, y) => below(y).length -
+      below(x).length);
+    const [a, b] = subs;
+    const part = m.nodes.find((n) => n.kind === 'part').id;
+    const sorted = () => p.expanded().sort((x, y) => x - y).join();
+    const want = (ids) => [...new Set(ids)].sort((x, y) => x - y).join();
+    const menu = async (id, choose) => {
+      p.onContextMenu(id, 100, 100);
+      const got = items();
+      if (choose) [...document.querySelectorAll('.cv-menu button')].find((x) => x.textContent === choose).click();
+      else close();
+      await frame();
+      return got.filter((t) => /^(Expand|Collapse) all$/.test(t));
+    };
+    p.setExpanded([root]);
+    // (b selected with a: the menu's on a alone.)
+    ui.select([a, b]);
+    await frame();
+    const out = { subs: subs.length, sizes: [below(a).length, below(b).length] };
+    out.partItems = await menu(part);
+    out.items = await menu(a);
+    await menu(a, 'Expand all');
+    out.expanded = { got: sorted(), want: want([root, ...below(a)]) };
+    await menu(b, 'Expand all');
+    await menu(a, 'Collapse all');
+    out.collapsed = { got: sorted(), want: want([root, ...below(b)]) };
+    // The view's menu: none.
+    const canvas = viewer.renderer.domElement, rect = canvas.getBoundingClientRect();
+    let spot;
+    for (let i = 9; i > 0 && !spot; i--) for (let j = 9; j > 0 && !spot; j--) {
+      if (cadViewer.pickAt(i / 10, j / 10)?.path) spot = { x: rect.left + i / 10 * rect.width,
+        y: rect.top + j / 10 * rect.height };
+    }
+    ui.selection.level = 'assembly';
+    const send = (type, o) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1,
+      isPrimary: true, pointerType: 'mouse', clientX: spot.x, clientY: spot.y, ...o }));
+    send('pointerdown', { button: 2, buttons: 2 });
+    send('pointerup', { button: 2, buttons: 0 });
+    await frame();
+    out.viewMenu = { open: !!document.querySelector('.cv-menu-header'),
+      items: items().filter((t) => /^(Expand|Collapse) all$/.test(t)) };
+    close();
+    return out;
+  })()`) as { after: Record<string, any> };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.subs >= 2 && a.sizes[0] >= 2 && a.sizes[1] >= 1, `the fixture: sibling assemblies with assemblies: ${j}`);
+  expect(a.partItems.length === 0 && a.items.join() === 'Expand all,Collapse all',
+    `on a node with rows below it only: ${j}`);
+  expect(a.expanded.got === a.expanded.want, `Expand all: that node's subtree, the rest as it was: ${j}`);
+  expect(a.collapsed.got === a.collapsed.want, `Collapse all: that node's subtree, the rest as it was: ${j}`);
+  expect(a.viewMenu.open && a.viewMenu.items.length === 0, `not in the view's menu: ${j}`);
   return undefined;
 });
 // The view's context menu and the tree's focus: a right-click on a part (the mouse unmoved) opens the tree's menu for
@@ -7306,10 +7375,9 @@ await check('key hints on touch screens', async () => {
   return undefined;
 });
 // The controls' folders: File opening, saving and exporting, About... and Settings...; View the tree's checkboxes,
-// what's drawn, Screenshot..., Link to this view... and one fullscreen button, the zooms, the tree's buttons, Section
-// and the views; Selection, picking and selecting, hiding and showing, transparency; no Rendering; Settings its
-// controls, then its folders. The fullscreen button says
-// which way it goes: pressed (as a user's gesture), the page full screen and the button Exit fullscreen; pressed again,
+// what's drawn, Screenshot..., Link to this view... and one fullscreen button, the zooms, Section and the views;
+// Selection, picking and selecting, hiding and showing, transparency; no Rendering; Settings its controls, then its
+// folders. The fullscreen button says which way it goes: pressed (as a user's gesture), the page full screen and the button Exit fullscreen; pressed again,
 // back, Enter fullscreen. Every pulldown's every choice shown whole in it (lil-gui's display wraps a choice too wide
 // out of sight: Pick's "Face, edge, curve, vertex" lost "vertex"), each control's name whole too, on a desktop and on a
 // phone.
@@ -7411,8 +7479,8 @@ await check('control folders', async () => {
     `File: ${j}`);
   expect(a.view.join() === 'Show the tree,Faces, edges, curves, vertices,Render edges,Render vertices,' +
     'Triangle edges,Mesh edge detection...,Screenshot...,Link to this view...,Enter fullscreen,Zoom all,' +
-    'Zoom selected,Expand all,Collapse all,Section,Look Along an Axis', `View: the tree's checkboxes, what's drawn, ` +
-    `the view's buttons, the zooms, the tree's buttons, Section, the views: ${j}`);
+    'Zoom selected,Section,Look Along an Axis', `View: the tree's checkboxes, what's drawn, the view's buttons, ` +
+    `the zooms, Section, the views: ${j}`);
   expect(a.selection.join() === 'Pick,Multi-select,All instances,Select parent,Select children,' +
     'Select none,Select all,Invert selection,Select by ID...,Hide selected,Show selected,Reveal selected,' +
     'Hide others,Show others,Show all', `Selection: ${j}`);

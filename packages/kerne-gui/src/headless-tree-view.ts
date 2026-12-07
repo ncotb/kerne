@@ -460,21 +460,27 @@ export class HeadlessTreeView implements TreeView {
     this.schedule();
   }
 
-  expandAll(): void {
-    const ids: string[] = [];
+  expandAll(from?: string): void {
+    const ids = from === undefined ? [] : this.tree.getState().expandedItems ?? [];
     const visit = (id: string) => {
       if (!this.opts.data.hasChildren(id)) return;
       ids.push(id);
       for (const c of this.opts.data.children(id)) visit(c);
     };
-    for (const r of this.opts.data.roots()) visit(r);
-    this.tree.applySubStateUpdate('expandedItems', ids);
+    for (const r of from === undefined ? this.opts.data.roots() : [from]) visit(r);
+    this.tree.applySubStateUpdate('expandedItems', [...new Set(ids)]);
     this.tree.rebuildTree();
     this.schedule();
   }
 
-  collapseAll(): void {
-    this.tree.applySubStateUpdate('expandedItems', []);
+  collapseAll(from?: string): void {
+    // (A node is in the subtree where `from` is it or among its ancestors.)
+    const under = (id: string) => {
+      for (let p: string | undefined = id; p !== undefined; p = this.opts.data.parent(p)) if (p === from) return true;
+      return false;
+    };
+    this.tree.applySubStateUpdate('expandedItems', from === undefined ? []
+      : (this.tree.getState().expandedItems ?? []).filter((id) => !under(id)));
     this.tree.rebuildTree();
     this.schedule();
   }
