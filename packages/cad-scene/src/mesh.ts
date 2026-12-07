@@ -46,7 +46,12 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
   const out: number[] = [];
   for (let v = 0; v < n; v++) {
     const x = key(3 * v), y = key(3 * v + 1), z = key(3 * v + 2);
-    let slot = (Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca77) ^ Math.imul(z, 0xc2b2ae3d)) & (size - 1);
+    // (The high bits mixed into the low ones the slot takes: a product's low bits are only its factor's, and round
+    // coordinates' low mantissa bits are all zero, which put a grid's vertices in a few slots, quadratic to probe.)
+    let h = Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca77) ^ Math.imul(z, 0xc2b2ae3d);
+    h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+    h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+    let slot = (h ^ (h >>> 16)) & (size - 1);
     for (;;) {
       const w = table[slot]!;
       if (w < 0) {
