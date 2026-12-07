@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { BrepBuilder, brepFromJson, brepToJson, CURVE_KIND, ITEM_KIND, LOOP_KIND, openBrep, rowCount
   } from '@ncotb/cad-brep';
 import type { Curve } from '@ncotb/cad-brep';
+import { coded } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -152,8 +153,10 @@ test('the native route: a part with a kind not built yet fails with an error and
     const r = await native.tessellate(request(new Uint8Array(b.finish().buffer)));
     assert.equal(r.indices.length, 0);
     assert.deepEqual(r.faces, []);
-    assert.deepEqual(r.diagnostics.filter((d) => d.severity === 'error').map((d) => d.message),
-      ['native builder: not built yet: a composite curve']);
+    assert.deepEqual(r.diagnostics.filter((d) => d.severity === 'error'), [coded('error', 'mesh.partFailed',
+      { backend: 'native builder', kind: 'builder', reason: 'not built yet: a composite curve' })]);
+    assert.equal(r.diagnostics.find((d) => d.severity === 'error')!.message,
+      'native builder: not built yet: a composite curve');
   });
 
 test('the native route: ids above 2^31 come back as they are (u32), a face or edge without one as null', { skip },

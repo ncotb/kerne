@@ -50,7 +50,13 @@ interface SmlibModule {
 const KINDS: EdgeKind[] = ['shared', 'seam', 'free', 'degenerate'];
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 10;
+const ADAPTER = 11;
+
+/**
+ * A whole part's failure (mesh.partFailed's kind) by the wrapper's return code (native/smlib_tess.cpp): the builder's
+ * refusal, or a throw (out of memory among them; the reason says which).
+ */
+export const FAILURE_KINDS: Readonly<Record<number, string>> = { [-3]: 'exception', [-5]: 'builder' };
 
 /** The upstream source the module is built from (third_party/pull.sh). */
 const SOURCE = 'SMLib (usd-brep 1.0.1, 3fd5b95)';
@@ -196,8 +202,8 @@ export class SmlibTessellator implements Tessellator {
       { severity: 'warning', message: `SMLib builder: ${w}` });
     if (rc !== 0) {
       m._smlib_free();
-      diagnostics.push({ severity: 'error', message: rc === -5 ? `SMLib builder: ${String(diag.error)}`
-        : `SMLib: ${String(diag.error)}` });
+      diagnostics.push(coded('error', 'mesh.partFailed', { backend: rc === -5 ? 'SMLib builder' : 'SMLib',
+        kind: FAILURE_KINDS[rc] ?? `rc ${rc}`, reason: String(diag.error) }));
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice(p >>> 2, (p >>> 2) + n);

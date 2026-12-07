@@ -10,7 +10,7 @@ import { BrepBuilder, brepFromJson, brepToJson, curveEvaluatorOf, decode, rowCou
   from '@ncotb/cad-brep';
 import { importStep } from '@ncotb/step-import';
 import type { BrepData, BrepJson } from '@ncotb/cad-brep';
-import { failedPart, hasCode } from '@ncotb/cad-scene';
+import { coded, failedPart, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 import { box, MODELS } from '../../cad-brep/test/models.ts';
 import { SmlibTessellator } from '../src/index.ts';
@@ -420,7 +420,8 @@ test('what the builder leaves out is warned of, the rest meshed; other formats a
   await assert.rejects(t.tessellate({ ...request(MODELS.cube().finish()), format: 'step' }), /format 'step'/);
   // Bytes that aren't a model: an error, nothing meshed.
   const bad = await t.tessellate({ ...request(MODELS.cube().finish()), data: new Uint8Array(64) });
-  assert.ok(bad.diagnostics.some((d) => d.severity === 'error'));
+  assert.deepEqual(bad.diagnostics, [coded('error', 'mesh.partFailed', { backend: 'SMLib builder', kind: 'builder',
+    reason: 'not a cad-brep buffer of this version' })]);
   assert.equal(bad.indices.length, 0);
 });
 
@@ -769,7 +770,7 @@ test('a small face on a huge torus (its turns fitted to the face), and a strip t
     const r = await mesh(torusPatch(...strip), 0.1);
     const a = areas(r).get(1)!.area, want = torusArea(...strip);
     assert.ok(a > 0.97 * want && a < 1.1 * want, `the strip: ${a} for ${want}`);
-    assert.ok(r.diagnostics.some((x) => /or larger \(1 better so\)/.test(x.message)));
+    assert.equal(r.smlib!.improved, 1);
     await sameScaled('the strip', torusPatch(...strip), 0.1);
   });
 
