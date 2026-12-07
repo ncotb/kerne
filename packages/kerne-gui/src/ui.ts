@@ -55,6 +55,7 @@ import { askScreenshot } from './screenshot-dialog.ts';
 import { showLink } from './link-dialog.ts';
 import { canCaptureTab, captureTab, encode, freeArea, heightFor, modelRect, modelShot, redrawWindow, snapped,
   type Rect } from './screenshot.ts';
+import { filesOf, type FileHandle } from './file-handles.ts';
 
 /** What the browser check reaches through `globalThis.ui`. */
 export interface Ui {
@@ -1912,11 +1913,26 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     else set(triangleEdges, nextTriangleEdges(look.triangleEdges, selected.length > 0));
   });
 
-  // Dropped files, anywhere on the page.
+  // Dropped files, anywhere on the page: read from their handles where the browser gives them (file-handles.ts: opened
+  // again after a reload), asked for while the drop is handled (the data is gone after), else as dropped.
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
-    void openFiles([...e.dataTransfer?.files ?? []]);
+    const dropped = [...e.dataTransfer?.files ?? []];
+    const items = [...e.dataTransfer?.items ?? []].filter((i) => i.kind === 'file') as (DataTransferItem &
+      { getAsFileSystemHandle?(): Promise<FileSystemHandle | null> })[];
+    const asked = items.length === dropped.length && items.every((i) => i.getAsFileSystemHandle)
+      ? items.map((i) => i.getAsFileSystemHandle!()) : undefined;
+    void (async () => {
+      let files = dropped;
+      try {
+        const hs = asked && await Promise.all(asked);
+        if (hs?.every((h) => h?.kind === 'file')) files = await filesOf(hs as FileHandle[]);
+      } catch {
+        // (As dropped.)
+      }
+      await openFiles(files);
+    })();
   });
 
   // Opening ?model= at start is the automation layer's (automation.ts), which then applies the view in the address.

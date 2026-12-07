@@ -28,6 +28,8 @@ npm run viewer -- stop
 
 The dev server serves a **content root**, by default the repository's `test_corpus/`, at `/content/`: `open` takes a file below it (`--content-root <dir>` to serve another directory; stop the server first if it is running with another). `start` and `open` also take `--port <n>`, `--lan` and `--https self|mkcert` (see [Phones, Tablets and https](#phones-tablets-and-https)). The server's process and URL are in `packages/kerne-gui/.run/server.json`, its output in `.run/server.log`.
 
+**Reloading with a local file open**: in Chrome and Edge the page opens the file again by itself (or after one click, where the browser asks first); in Safari and Firefox, which don't let a page keep its access to a file, it asks you to open the file again.
+
 **Settings** (File's **Settings...**) holds the settings in one place: the theme, the device and how the page adapts to it (layout, touch behaviours, shortcut hints), the axes and the view cube, how views fit, tap marks and double taps, the selection's details, antialiasing, how sections are drawn, appearances, lighting, ambient occlusion, and B-rep meshing (the profile; the deflections, taken only with the Custom profile; the backends, the target, healing). They're the only things the viewer remembers in your browser, and only those you change; the dialog's **Defaults** button, after asking, sets them all back and forgets them. A link's or a recording's settings apply to that page without being remembered. **About...** has **Mesh again** (the model meshed again with the settings as they are now) and **Clear mesh cache** (the meshes kept in the browser, which loads of the same model with the same settings reuse).
 
 ## Keyboard shortcuts

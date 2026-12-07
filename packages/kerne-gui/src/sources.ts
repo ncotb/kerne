@@ -10,6 +10,7 @@
 import { sha256 } from '@ncotb/cad-scene';
 import { formatOf, type Format } from './formats.ts';
 import type { ModelInput } from './model-load.ts';
+import { filesOf, type FileHandle } from './file-handles.ts';
 
 /**
  * A model's file: where it's read from (a local File, or a URL), its size and SHA-256 as it loaded, and where the files
@@ -215,14 +216,17 @@ export async function saveFile(name: string, bytes: ArrayBuffer): Promise<'saved
   return t.how;
 }
 
-interface PickerWindow { showOpenFilePicker?(o: { multiple: boolean }): Promise<{ getFile(): Promise<File> }[]> }
+interface PickerWindow { showOpenFilePicker?(o: { multiple: boolean }): Promise<FileHandle[]> }
 
-/** Asks for local files: the browser's file picker, several allowed (a .gltf with its .bin). Empty if cancelled. */
+/**
+ * Asks for local files: the browser's file picker, several allowed (a .gltf with its .bin). Empty if cancelled. Each
+ * file's handle noted where the picker gives one (file-handles.ts: opened again after a reload).
+ */
 export async function pickFiles(): Promise<File[]> {
   const w = window as PickerWindow;
   if (w.showOpenFilePicker && window.isSecureContext) {
     try {
-      return await Promise.all((await w.showOpenFilePicker({ multiple: true })).map((h) => h.getFile()));
+      return await filesOf(await w.showOpenFilePicker({ multiple: true }));
     } catch (e) {
       if ((e as Error).name === 'AbortError') return [];
       throw e;

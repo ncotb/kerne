@@ -11148,6 +11148,139 @@ await check('automation', async () => {
     sa.render.ao, sa.hidden, sa.selected, sa.tree]), `linked state: ${JSON.stringify([b, sa])}`);
   return undefined;
 });
+// A local file opened from a handle (file-handles.ts; the picker stood in for by one of the origin's private file
+// system's, a real FileSystemFileHandle): after a reload opened again with no dialog, and again after another (its
+// handle kept again); where the browser must ask (queryPermission stood in for: prompt), a dialog whose Open asks it
+// (requestPermission, once) and opens the file; refused (denied), or the file gone, the dialog to open it again.
+await check('local file reopened after a reload', async () => {
+  type Seen = { model?: string; kept: string | null; dialog: { title?: string; text?: string; buttons: string[] } |
+    null };
+  // (Waits for the model, or for a dialog: the reopen begins once the start is done.)
+  const seen = `(async () => {
+    await cadViewer.ready;
+    let d;
+    for (let t = 0; t < 150; t++) {
+      d = [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.open);
+      if (d || viewer.model) break;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    await cadViewer.idle();
+    return { model: viewer.model?.name, kept: sessionStorage.getItem('kerne-gui.localFile'), dialog: d ? {
+      title: d.querySelector('h2 span')?.textContent, text: d.querySelector('p')?.textContent,
+      buttons: [...d.querySelectorAll('button')].map((b) => b.textContent) } : null };
+  })()`;
+  // How the browser answers (set in session storage, read by queryPermission and requestPermission stood in for).
+  const stub = `(() => {
+    const P = globalThis.FileSystemHandle?.prototype;
+    if (!P) return;
+    const mode = () => sessionStorage.getItem('check-permission');
+    const query = P.queryPermission;
+    globalThis.permissionAsked = 0;
+    P.queryPermission = function (o) {
+      return mode() === 'prompt' ? Promise.resolve(globalThis.permissionAsked ? 'granted' : 'prompt')
+        : mode() === 'denied' ? Promise.resolve('denied') : query.call(this, o);
+    };
+    P.requestPermission = function () { globalThis.permissionAsked++; return Promise.resolve('granted'); };
+  })();`;
+  const r = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const root = await navigator.storage.getDirectory();
+    const h = await root.getFileHandle('local.glb', { create: true });
+    const w = await h.createWritable();
+    await w.write(await (await fetch('/content/as1.glb')).arrayBuffer());
+    await w.close();
+    window.showOpenFilePicker = async () => [h];
+    const open = ui.controls().find((c) => c.parent._title === 'File' && c._name === 'Open file...');
+    await open.getValue().call(open.object);
+    await cadViewer.idle();
+    const out = { model: viewer.model?.name, kept: sessionStorage.getItem('kerne-gui.localFile') };
+    setTimeout(() => ui.reload(), 0);
+    return out;
+  })()`, { first: stub, then: async (sessionId) => {
+    const evaluate = async (expression: string) => {
+      const e = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId) as
+        { result: { value: unknown }; exceptionDetails?: { exception?: { description?: string }; text: string } };
+      if (e.exceptionDetails) throw new Error(e.exceptionDetails.exception?.description ?? e.exceptionDetails.text);
+      return e.result.value;
+    };
+    const reloaded = async () => {
+      await new Promise((res) => setTimeout(res, 1500));
+      for (let t = 0; t < 100 && !await evaluate('!!globalThis.cadViewer && !!document.body.dataset.report'); t++) {
+        await new Promise((res) => setTimeout(res, 100));
+      }
+      return evaluate(seen) as Promise<Seen>;
+    };
+    const reload = (before = '') => evaluate(`(${before}, setTimeout(() => ui.reload(), 0), true)`);
+    const once = await reloaded();
+    await reload('0');
+    const twice = await reloaded();
+    // The browser asking: the dialog's Open asks it, then the file opens.
+    await reload(`sessionStorage.setItem('check-permission', 'prompt')`);
+    const asking = await reloaded();
+    const opened = await evaluate(`(async () => {
+      const d = [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.open);
+      [...d.querySelectorAll('button')].find((b) => b.textContent === 'Open').click();
+      for (let t = 0; t < 150 && !viewer.model; t++) await new Promise((res) => setTimeout(res, 20));
+      await cadViewer.idle();
+      return { model: viewer.model?.name, asked: globalThis.permissionAsked, open: !!document.querySelector(
+        'dialog.cv-dialog[open]') };
+    })()`) as { model?: string; asked: number; open: boolean };
+    // Granted, but the file gone: the dialog to open it again.
+    await evaluate(`(async () => {
+      sessionStorage.removeItem('check-permission');
+      await (await navigator.storage.getDirectory()).removeEntry('local.glb');
+      return true;
+    })()`);
+    await reload('0');
+    const gone = await reloaded();
+    // Refused (the file opened from a handle again first): the same.
+    await evaluate(`(async () => {
+      document.querySelector('dialog.cv-dialog[open] button.close')?.click();
+      const h = await (await navigator.storage.getDirectory()).getFileHandle('local.glb', { create: true });
+      const w = await h.createWritable();
+      await w.write(await (await fetch('/content/as1.glb')).arrayBuffer());
+      await w.close();
+      window.showOpenFilePicker = async () => [h];
+      const open = ui.controls().find((c) => c.parent._title === 'File' && c._name === 'Open file...');
+      await open.getValue().call(open.object);
+      await cadViewer.idle();
+      return true;
+    })()`);
+    await reload(`sessionStorage.setItem('check-permission', 'denied')`);
+    const denied = await reloaded();
+    return { once, twice, asking, opened, gone, denied };
+  } }) as { after: { model?: string; kept: string | null }; then: { once: Seen; twice: Seen; asking: Seen;
+    opened: { model?: string; asked: number; open: boolean }; gone: Seen; denied: Seen } };
+  const a = r.after, t = r.then, j = JSON.stringify({ a, t });
+  expect(a.model === 'local.glb' && a.kept === 'local.glb', `opened from the picker's handle: ${j}`);
+  expect(t.once.model === 'local.glb' && !t.once.dialog && t.once.kept === 'local.glb' && t.twice.model ===
+    'local.glb' && !t.twice.dialog, `reloaded: opened again with no dialog, twice: ${j}`);
+  expect(t.asking.model === undefined && t.asking.dialog?.title === 'Open the file again' &&
+    JSON.stringify(t.asking.dialog.buttons) === '["\u00D7","Open","Cancel"]' &&
+    /the browser asks before the page reads it again/i.test(t.asking.dialog.text ?? '') &&
+    t.opened.model === 'local.glb' && t.opened.asked === 1 && !t.opened.open,
+    `the browser asking: Open asks it once, then opens the file: ${j}`);
+  for (const k of ['gone', 'denied'] as const) {
+    expect(t[k].model === undefined && JSON.stringify(t[k].dialog?.buttons) === '["\u00D7","Open file...","Cancel"]',
+      `${k === 'gone' ? 'the file gone' : 'refused'}: the dialog to open it again: ${j}`);
+  }
+  return undefined;
+});
+// A file dropped on the page opens (a synthetic drop's items give no handle: the files as dropped).
+await check('drop a file', async () => {
+  const r = (await page('?check', `(async () => {
+    await cadViewer.ready;
+    const bytes = await (await fetch('/content/as1.glb')).arrayBuffer();
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], 'dropped.glb'));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    for (let t = 0; t < 150 && !viewer.model; t++) await new Promise((res) => setTimeout(res, 20));
+    await cadViewer.idle();
+    return { model: viewer.model?.name, kept: sessionStorage.getItem('kerne-gui.localFile') };
+  })()`)).after as { model?: string; kept: string | null };
+  expect(r.model === 'dropped.glb' && r.kept === 'dropped.glb', `dropped, opened: ${JSON.stringify(r)}`);
+  return undefined;
+});
 // The address follows the model opened (automation.ts): at start the address's own model, its view and options left as
 // they are; a local file opened (as1.glb's bytes as local.glb): no model=, the view gone, the page's options kept,
 // and after About's Reload (ui.reload) no model, a dialog saying to open local.glb again, its Open file... pressing
@@ -11188,7 +11321,11 @@ await check('address follows the model', async () => {
     const afterLocal = await reloaded();
     // The dialog: its text and buttons; Open file... presses File's (its function stood in for: no file picker here).
     const reminder = await evaluate(`(async () => {
-      const d = [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.open);
+      // (Shown once the start is done.)
+      let d;
+      for (let t = 0; t < 100 && !(d = [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.open)); t++) {
+        await new Promise((res) => setTimeout(res, 20));
+      }
       if (!d) return null;
       const out = { modal: d.matches(':modal'), title: d.querySelector('h2 span')?.textContent,
         text: d.querySelector('p')?.textContent, buttons: [...d.querySelectorAll('button')].map((b) => b.textContent) };
