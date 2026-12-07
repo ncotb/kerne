@@ -7344,6 +7344,25 @@ await check('keyboard shortcuts', async () => {
     + 'View/Faces, edges, curves, vertices=false|View/Render vertices=false', `recorded as their controls: ${j}`);
   return undefined;
 });
+// The focus as Settings opens: on a touch screen the dialog itself (iOS opens a focused <select>'s picker, so focusing
+// Theme popped its list open), elsewhere Theme, its first control (the keyboard changes it at once).
+await check('settings focus on touch screens', async () => {
+  const look = `(async () => {
+    await cadViewer.ready;
+    void ui.showSettings();
+    await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const d = document.querySelector('dialog.cv-dialog'), f = document.activeElement;
+    const out = { dialog: f === d, select: f?.tagName === 'SELECT' && f.closest('dialog') === d };
+    d.querySelector('button[value=close]').click();
+    return out;
+  })()`;
+  const onPhone = (await page('?check', look, { phone: true })).after as { dialog: boolean; select: boolean };
+  const onDesk = (await page('?check', look)).after as { dialog: boolean; select: boolean };
+  const j = JSON.stringify({ onPhone, onDesk });
+  expect(onPhone.dialog && !onPhone.select, `on a phone the dialog has the focus, not Theme: ${j}`);
+  expect(!onDesk.dialog && onDesk.select, `on a desktop Theme has it: ${j}`);
+  return undefined;
+});
 // The keys' hints on a touch screen with no mouse or trackpad (an emulated phone): hidden, until a key is pressed
 // outside a text field (a physical keyboard: an on-screen one shows only for a text field), then shown, and still in
 // the next page (remembered in the browser); a key typed in a text field doesn't count. (Other checks' keys forgotten
@@ -9707,10 +9726,14 @@ await check('geometry in the tree and details', async () => {
 // never in pictures of the model alone; a GLB's own axes (Y up).
 await check('axes gnomon', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&gnomon=1`, `(async () => {
-    await cadViewer.ready; await cadViewer.idle();
+    await cadViewer.ready; await settled();
     const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement;
     const dpr = canvas.width / canvas.clientWidth;
-    const frames = async () => { for (let f = 0; f < 3; f++) await new Promise((res) => requestAnimationFrame(res)); };
+    // (Settled first: under load the view's resize can reach the camera frames late.)
+    const frames = async () => {
+      await settled();
+      for (let f = 0; f < 3; f++) await new Promise((res) => requestAnimationFrame(res));
+    };
     const kind = (r, g, b) => r > 180 && g < 120 && b < 120 ? 0 : g > 140 && r < 110 && b < 110 ? 1
       : b > 200 && r < 140 && g < 180 ? 2 : -1;
     // The axes' colours in the whole canvas, as device pixels from its bottom left: each colour's count and centroid in
@@ -9722,7 +9745,8 @@ await check('axes gnomon', async () => {
       viewer.showGnomon = was;
       // (The box's corners lie outside the gnomon's sphere: as they'd be without it, nothing cleared there.)
       const kept = on.corners.every((c, i) => c === off.corners[i]);
-      return { axes: on.axes, box: on.box, outside: on.outside - off.outside, kept };
+      return { axes: on.axes, box: on.box, outside: on.outside - off.outside, kept, colours: on.colours,
+        canvas: [canvas.width, canvas.height, dpr] };
     };
     const drawn = () => {
       viewer.draw();
@@ -9734,17 +9758,22 @@ await check('axes gnomon', async () => {
         y1: (cr.bottom - g.top) * dpr };
       const out = [0, 1, 2].map(() => ({ n: 0, x: 0, y: 0 }));
       let outside = 0;
+      // (The box's colours counted, for a failure's message: what was read there.)
+      const seen = new Map();
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const i = 4 * (y * w + x), k = kind(px[i], px[i + 1], px[i + 2]);
+        const i = 4 * (y * w + x), inBox = !(x < box.x0 || x >= box.x1 || y < box.y0 || y >= box.y1);
+        if (inBox) { const c = px[i] + ',' + px[i + 1] + ',' + px[i + 2]; seen.set(c, (seen.get(c) ?? 0) + 1); }
+        const k = kind(px[i], px[i + 1], px[i + 2]);
         if (k < 0) continue;
-        if (x < box.x0 || x >= box.x1 || y < box.y0 || y >= box.y1) { outside++; continue; }
+        if (!inBox) { outside++; continue; }
         out[k].n++; out[k].x += x; out[k].y += y;
       }
+      const colours = [...seen].sort((p, q) => q[1] - p[1]).slice(0, 12).map(([c, n]) => c + ' x' + n);
       for (const o of out) if (o.n) { o.x /= o.n; o.y /= o.n; }
       const corners = [[box.x0 + 2, box.y0 + 2], [box.x1 - 3, box.y0 + 2], [box.x0 + 2, box.y1 - 3],
         [box.x1 - 3, box.y1 - 3]].map(([x, y]) => { const i = 4 * (Math.round(y) * w + Math.round(x));
         return px.slice(i, i + 3).join(); });
-      return { axes: out, outside, box, corners };
+      return { axes: out, outside, box, corners, colours };
     };
     // The world's axes on the screen as the main camera shows them (right, up).
     const screen = () => {
@@ -10622,7 +10651,7 @@ await check('view cube', async () => {
   // they fight for depth and the lines come out dashed): their pixels darker than the faces' all along them, from
   // oblique views (SMAA off).
   const edges = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&gnomon=1&cube=1`, `(async () => {
-    await cadViewer.ready; await cadViewer.idle();
+    await cadViewer.ready; await settled();
     ui.setRender({ smaa: false });
     const g = viewer.gnomon, canvas = viewer.renderer.domElement, gl = viewer.renderer.getContext();
     const V = viewer.camera.position.constructor;
@@ -10630,7 +10659,8 @@ await check('view cube', async () => {
     for (const d of [[1, -0.3, 0.45], [0.6, -1, 0.35], [1, -1, 1]]) {
       const l = Math.hypot(...d), dir = d.map((x) => x / l), up = [0, 0, 1].map((x, i) => x - dir[2] * dir[i]);
       viewer.setView({ dir, up }, { instant: true });
-      await cadViewer.idle();
+      // (Settled: under load the view's resize can reach the camera frames late.)
+      await settled();
       viewer.draw();
       const n = g.cube.children[0].geometry.parameters.width, box = viewer.gnomonDrawn, k = canvas.width /
         canvas.clientWidth;
@@ -10641,16 +10671,21 @@ await check('view cube', async () => {
         return [Math.round((box.x + (p.x + 1) / 2 * box.width) * k), Math.round((box.y + (p.y + 1) / 2 *
         box.height) * k)]; };
       gl.readPixels(...project([0.7, 0, 0.3]), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, face);
+      // (Each point's grey level, its R + G + B, for a failure's message: what was read there.)
+      const along = [];
       for (let i = 0; i < 40; i++) {
         const px = new Uint8Array(4);
         gl.readPixels(...project([1, 0, 0.15 + 0.7 * i / 39]), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        along.push(px[0] + px[1] + px[2]);
         if (px[0] + px[1] + px[2] < face[0] + face[1] + face[2] - 60) dark++;
       }
-      out.push(dark);
+      out.push({ dark, face: [...face], along, from: project([1, 0, 0.15]), to: project([1, 0, 0.85]), box,
+        canvas: [canvas.width, canvas.height, k] });
     }
     return out;
-  })()`, { scale: 2 }) as { after: number[] };
-  expect(edges.after.every((d) => d >= 38), `edges drawn whole over their faces: ${JSON.stringify(edges.after)}`);
+  })()`, { scale: 2 }) as { after: { dark: number }[] };
+  expect(edges.after.every((d) => d.dark >= 38), `edges drawn whole over their faces (each view's face pixel and ` +
+    `its edge's 40 points' R + G + B): ${JSON.stringify(edges.after)}`);
   const replayed = await page('?check', `(async () => {
     await cadViewer.ready;
     // (The looks counted: the camera events after them set the same camera.)
