@@ -964,7 +964,8 @@ await check('edges off the page', async () => {
   const a = r.after;
   console.log(`edges off the page: petc-controller's GLB ${Math.round(a.ms)} ms, ${a.segments} edge segments, ` +
     `longest task ${Math.round(a.longest)} ms`);
-  expect(a.parts > 0 && a.withEdges === a.parts && a.segments > 50000, `edges not found: ${JSON.stringify(a)}`);
+  // (About 22k segments at the default angle, 30 degrees.)
+  expect(a.parts > 0 && a.withEdges === a.parts && a.segments > 15000, `edges not found: ${JSON.stringify(a)}`);
   // What the load is doing, said all along: importing (a file under 1 MB without its size), then edges found,
   // counted.
   expect(a.statuses.some((t) => /^petc\.glb: importing\.\.\.$/.test(t)) &&
