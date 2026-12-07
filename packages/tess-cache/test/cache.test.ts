@@ -39,6 +39,9 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     // A face kept with a defect (tess-kerne's keepDefects), and the backend a chooser named.
     r.defects = [{ entityId: 12, pastLimits: true, what: '3 triangles turned' }];
     r.backend = 'a 1, with 1 face by b 1';
+    // A backend's account of its run (kerne-smlib's).
+    r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, folded: 4, unjoined: 5,
+      times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
   }
   return r;
 };
@@ -58,6 +61,7 @@ test('a result survives encoding, with or without normals, edges, curves and poi
     assert.equal('outlines' in resultOf(back) && 'outlinePositions' in resultOf(back), full);
     assert.equal('oracle' in resultOf(back), full);
     assert.equal('defects' in resultOf(back) && 'backend' in resultOf(back), full);
+    assert.equal('smlib' in resultOf(back), full);
     resultOf(back).positions[0] = 99;
     assert.equal(resultOf(decodeEntry(bytes)).positions[0], 0);
     // Decoding works on a view into a larger buffer, at any offset.

@@ -10,7 +10,7 @@ import { BrepBuilder, brepFromJson, brepToJson, curveEvaluatorOf, decode, rowCou
   from '@ncotb/cad-brep';
 import { importStep } from '@ncotb/step-import';
 import type { BrepData, BrepJson } from '@ncotb/cad-brep';
-import { failedPart } from '@ncotb/cad-scene';
+import { failedPart, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 import { box, MODELS } from '../../cad-brep/test/models.ts';
 import { SmlibTessellator } from '../src/index.ts';
@@ -523,14 +523,15 @@ test('a real part (trj3_s1-id-203.stp): a face healing spoils, meshed again alon
     const part = scene.parts.find((p) => p.sources[0]!.id === 569)!;
     const t = await backend();
     const r = await t.tessellate({ ...request(part.brep!.model, 0.1), origin: part.origin });
-    assert.ok(r.diagnostics.some((d) => /meshed again alone, .* or larger \([1-9]\d* better so\)/
-      .test(d.message)));
+    // (Three faces meshed again alone, two of them better so.)
+    assert.deepEqual([r.smlib!.retried, r.smlib!.improved], [3, 2]);
+    assert.ok(r.diagnostics.some((d) => hasCode(d, 'smlib.retried') && d.data.retried === 3 && d.data.improved === 2));
     // Joined to its neighbours but along two edges, #4742 and #4792, where SMLib puts a corner of their other face
     // (#5003, a B-spline) 1.7 mm off the model's vertex however it is built: those an error, counted alike.
     // (There SMLib folds #5003 back on itself, two triangles on the same three points wound opposite ways: removed.)
     assert.deepEqual(soundness(part.brep!.model, r),
       { open: [4742, 4792], said: 2, repeated: 0, stray: 0, unjudged: 0, folded: 2 });
-    assert.ok(r.diagnostics.some((d) => d.severity === 'error' && /^2 edges along which/.test(d.message)));
+    assert.ok(r.diagnostics.some((d) => d.severity === 'error' && hasCode(d, 'mesh.openEdges') && d.data.count === 2));
     // Every face's mesh then within what faceFailures allows of its exact area (3% short, 10% over, or the
     // deflection times the perimeter).
     const a = areas(r), d = 0.1;
@@ -828,8 +829,9 @@ async function sameScaled(name: string, d: BrepData, lin = 0.01): Promise<void> 
   const want = await (await backend()).tessellate(request(d, lin));
   for (const scale of [32, 1024]) {
     const what = `${name} x ${scale}`, got = await (await scaledBackend(scale)).tessellate(request(d, lin));
-    assert.deepEqual(got.diagnostics.map((x) => x.message.replace(/\d+ faces meshed badly.*/, '')),
-      want.diagnostics.map((x) => x.message.replace(/\d+ faces meshed badly.*/, '')), what);
+    // (Which faces need the retry may change with the scale: its diagnostic left out.)
+    const said = (r: TessellationResult) => r.diagnostics.filter((x) => !hasCode(x, 'smlib.retried'));
+    assert.deepEqual(said(got), said(want), what);
     const byArea = (r: TessellationResult): (readonly [number | string, number])[] => {
       const all = [...areas(r)].map(([id, f]) => [id, f.area] as const);
       return [...all.filter((x) => typeof x[0] === 'number').sort((x, y) => (x[0] as number) - (y[0] as number)),
@@ -933,12 +935,10 @@ test('real faces that mesh only another way: alone unhealed, alone healed, 1024 
       const t = heal && scale === 1 ? await backend() : new SmlibTessellator({ heal, scale });
       await t.init();
       const r = await t.tessellate(request(d, 0.1));
-      const again = /^(\d+) faces meshed badly.*\((\d+) better so\)$/.exec(r.diagnostics.find((x) =>
-        x.severity === 'info')?.message ?? '');
       return { tris: r.indices.length / 3, area: areas(r).get(id)?.area, exact: r.measures![0]?.area,
         box: extent(r.positions),
-        again: again ? [Number(again[1]), Number(again[2])] : [0, 0], lin: 0.1,
-        failed: r.diagnostics.some((x) => /failed to mesh/.test(x.message)) };
+        again: [r.smlib!.retried, r.smlib!.improved], lin: 0.1,
+        failed: r.diagnostics.some((x) => hasCode(x, 'mesh.facesFailed')) };
     };
     // A face smaller than the deflection squared that its healed sheet leaves without a mesh: meshed alone, unhealed.
     const tiny = await face('bug24383_224013.stp', 11, 12066);
@@ -1010,8 +1010,8 @@ function openEdges(d: BrepData, r: TessellationResult): number[] {
  * repeated (which would hide a face emitted twice).
  */
 function soundness(d: BrepData, r: TessellationResult) {
-  const said = Number(/^(\d+) edges along/.exec(r.diagnostics.find((x) => x.severity === 'error')?.message ?? '')?.[1]
-    ?? 0);
+  const said = r.diagnostics.find((x) => hasCode(x, 'mesh.openEdges'))?.data.count ?? 0;
+  assert.equal(said, r.smlib!.unjoined);
   const P = (p: Float32Array, i: number) => `${p[3 * i]},${p[3 * i + 1]},${p[3 * i + 2]}`;
   let repeated = 0;
   const sides = new Set<string>();
@@ -1039,8 +1039,7 @@ function soundness(d: BrepData, r: TessellationResult) {
   }
   const unjudged = [...users].filter(([id, us]) => us.size >= 2 && [...us].every((f) => meshed.has(f))
     && !drawn.has(id)).length;
-  const folded = Number(/^(\d+) triangles SMLib made twice/.exec(r.diagnostics.find((x) => /made twice/
-    .test(x.message))?.message ?? '')?.[1] ?? 0);
+  const folded = r.smlib!.folded;
   return { open: openEdges(d, r), said, repeated, stray, unjudged, folded };
 }
 
@@ -1082,13 +1081,13 @@ test('a face meshed again alone meets its neighbours exactly: shared edges with 
     // faces: its latitude edges' points and theirs made one set, so no mesh edge along them is one triangle's alone.
     const args = [56, 2, 0, 0.54, [Math.PI - 1, Math.PI - 0.125, Math.PI + 0.125, Math.PI + 1]] as const;
     const d = torusBands(...args), r = await mesh(d, 0.1);
-    assert.ok(r.diagnostics.some((x) => /^[1-3] faces meshed badly .*\([1-3] better so\)$/.test(x.message)),
-      JSON.stringify(r.diagnostics));
+    assert.ok(r.smlib!.retried >= 1 && r.smlib!.retried <= 3 && r.smlib!.improved >= 1 && r.smlib!.improved <= 3,
+      JSON.stringify(r.smlib));
     assert.ok(!r.diagnostics.some((x) => x.severity !== 'info'), JSON.stringify(r.diagnostics));
     assert.deepEqual(soundness(d, r), { open: [], said: 0, repeated: 0, stray: 0, unjudged: 0, folded: 0 });
     // Mirrored (x to -x) by the item's transform: the triangles wound the other way round, the same joins.
     const m = torusBands(...args, [-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]), rm = await mesh(m, 0.1);
-    assert.ok(rm.diagnostics.some((x) => /^[1-3] faces meshed badly/.test(x.message)));
+    assert.ok(rm.smlib!.retried >= 1 && rm.smlib!.retried <= 3, JSON.stringify(rm.smlib));
     assert.deepEqual(soundness(m, rm), { open: [], said: 0, repeated: 0, stray: 0, unjudged: 0, folded: 0 });
     assert.equal(sides(m, rm).against, 0);
     // Each face in a shell of its own (one SMLib B-rep each): joined along the edges the shells share, with the strip
@@ -1140,7 +1139,7 @@ test('real parts joined exactly: corners moved and triangles split along shared 
     // A face meshed again alone whose corners SMLib puts elsewhere than its neighbours' (moved to theirs), on edges
     // where both sides' triangles are split, among them triangles with two sides on the edge: watertight.
     const joined = await part('trj3_s1-tc-214.stp', 2536);
-    assert.ok(joined.r.diagnostics.some((x) => /^1 faces meshed badly .*\(1 better so\)$/.test(x.message)));
+    assert.deepEqual([joined.r.smlib!.retried, joined.r.smlib!.improved], [1, 1]);
     assert.deepEqual(soundness(joined.d, joined.r), { open: [], said: 0, repeated: 0, stray: 0, unjudged: 0,
       folded: 0 });
     assert.equal(sides(joined.d, joined.r).against, 0);
@@ -1246,8 +1245,10 @@ test('faces the builder leaves out are counted among the faces that failed to me
     const ids = [...p.brep!.model.face.id].filter((x) => x);
     const meshed = new Set(r.faces.filter((f) => f.count > 0).map((f) => f.entityId));
     assert.equal(ids.filter((id) => !meshed.has(id)).length, 4);
-    assert.deepEqual(r.diagnostics.filter((d) => d.severity !== 'info').map((d) => [d.severity, d.message]),
-      [['warning', 'SMLib builder: edges without a 3D curve (faces left out)'], ['error', '4 faces failed to mesh']]);
+    assert.deepEqual(r.diagnostics.filter((d) => d.severity !== 'info').map((d) => [d.severity, d.code ?? d.message]),
+      [['warning', 'SMLib builder: edges without a 3D curve (faces left out)'], ['error', 'mesh.facesFailed']]);
+    assert.ok(r.diagnostics.some((d) => hasCode(d, 'mesh.facesFailed') && d.data.count === 4));
+    assert.deepEqual([r.smlib!.leftOut, r.smlib!.failures], [4, 0]);
   });
 
 test('a face that fails to mesh is an error; the part, meshed but for it, not failed',
@@ -1257,7 +1258,7 @@ test('a face that fails to mesh is an error; the part, meshed but for it, not fa
       { heal: { heal: false } });
     const p = scene.parts.find((x) => x.sources[0]!.id === 11)!;
     const r = await (await backend()).tessellate({ ...request(p.brep!.model, 0.1), origin: p.origin });
-    const failed = r.diagnostics.find((d) => /^\d+ faces failed to mesh$/.test(d.message));
+    const failed = r.diagnostics.find((d) => hasCode(d, 'mesh.facesFailed'));
     assert.equal(failed?.severity, 'error', JSON.stringify(r.diagnostics));
     assert.ok(r.indices.length > 0 && !failedPart(r));
   });
@@ -1304,5 +1305,24 @@ test('the wrapper gives SMLib the edges\' angle (edgeAngle), not the faces\': th
 
 test('the wrong module for the glue (OCCT\'s): instantiation fails, and init rejects', { skip }, async () => {
   const occt = path.join(import.meta.dirname, '../../kerne-occt/dist/kerne_occt.wasm');
-  if (fs.existsSync(occt)) await assert.rejects(new SmlibTessellator().init({ wasm: fs.readFileSync(occt) }));
+  if (fs.existsSync(occt)) {
+    await assert.rejects(new SmlibTessellator().init({ wasm: fs.readFileSync(occt) }), WebAssembly.LinkError);
+  }
 });
+
+test('result.smlib: SMLib\'s counts, 0 where nothing happened; its times only with the times option', { skip },
+  async () => {
+    const r = await (await backend()).tessellate(request(MODELS.cube().finish()));
+    assert.deepEqual(r.smlib, { failures: 0, leftOut: 0, retried: 0, improved: 0, folded: 0, unjoined: 0 });
+    assert.ok(!r.diagnostics.some((d) => d.code), JSON.stringify(r.diagnostics));
+    const t = new SmlibTessellator();
+    await t.init({ times: true });
+    const timed = await t.tessellate(request(MODELS.cube().finish()));
+    const { times, ...counts } = timed.smlib!;
+    assert.deepEqual(counts, r.smlib);
+    assert.deepEqual(Object.keys(times!), ['buildMs', 'tessellateMs', 'measuresMs']);
+    assert.ok(Object.values(times!).every((x) => Number.isFinite(x) && x >= 0), JSON.stringify(times));
+    assert.deepEqual({ ...timed, smlib: r.smlib }, r);
+    // Each its own clock's reading (in fractions of a ms: three alike would be one read thrice).
+    assert.equal(new Set(Object.values(times!)).size, 3, JSON.stringify(times));
+  });

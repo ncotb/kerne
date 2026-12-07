@@ -45,9 +45,13 @@ export interface DiagnosticData {
   'mesh.causes': { causes: FaceCause[] };
   /** Each face kept with defects (tess-kerne's keepDefects). */
   'mesh.keptDefects': { defects: FaceDefect[] };
+  /** Faces SMLib meshed badly in their shells, meshed again alone, `improved` of them better so (kerne-smlib). */
+  'smlib.retried': { retried: number; improved: number };
+  /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
+  'smlib.folded': { count: number };
 }
 
-/** A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects). */
+/** A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own). */
 export type DiagnosticCode = keyof DiagnosticData;
 
 /** The opening words of mesh.causes' message: "<status>: <cause> <n> (#id, ...)" entries follow, joined by "; ". */
@@ -107,6 +111,9 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   },
   'mesh.keptDefects': ({ defects }) => `${KEPT_HEAD}${defects.length} (`
     + `${defects.map((k) => `#${k.entityId} (${k.what})`).join(', ')})`,
+  'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
+    + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
+  'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
 };
 
 /** `code`'s message for `data`. */

@@ -30,6 +30,10 @@ test('codes: each builder\'s message from its data', () => {
     edges: [{ kind: 'misoriented', uses: [[2, 1], [3, 1]], on: [9] }] }),
   'not a closed, oriented manifold over its closed shells: 1 mesh edge (1 used twice the same way: on edge #9, by #2 '
     + 'and #3) and 1 vertex whose triangles aren\'t one fan; faces #2');
+  assert.equal(messageOf('smlib.retried', { retried: 3, improved: 2 }), '3 faces meshed badly in their shells, meshed '
+    + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
+  assert.equal(messageOf('smlib.folded', { count: 4 }),
+    '4 triangles SMLib made twice or folded back on themselves removed');
   assert.equal(namedIds([]), '');
 });
 
@@ -47,5 +51,5 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   assert.deepEqual(openEdgesError(3).data, { count: 3 });
   // Every code has a builder.
   assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['mesh.causes', 'mesh.facesFailed', 'mesh.keptDefects',
-    'mesh.notManifold', 'mesh.openEdges']);
+    'mesh.notManifold', 'mesh.openEdges', 'smlib.folded', 'smlib.retried']);
 });

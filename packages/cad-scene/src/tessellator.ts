@@ -209,6 +209,22 @@ export interface FaceRecords {
   filled: Uint8Array;
 }
 
+/** kerne-smlib's counts of its run (TessellationResult.smlib), each 0 where nothing happened. */
+export interface SmlibStats {
+  /** Faces SMLib meshed without triangles, and faces the builder left out (its warnings say why). */
+  failures: number;
+  leftOut: number;
+  /** Faces meshed badly in their shells and meshed again alone (the retry), and those of them better so. */
+  retried: number;
+  improved: number;
+  /** Triangles SMLib made twice or folded back on themselves, removed. */
+  folded: number;
+  /** Model edges along which the meshes of the faces they join don't meet. */
+  unjoined: number;
+  /** SMLib's own times in milliseconds (building, meshing, measuring), with the `times` init option. */
+  times?: { buildMs: number; tessellateMs: number; measuresMs: number };
+}
+
 export interface TessellationResult {
   /** The origin that was subtracted (echoed from the request). */
   origin: Vec3;
@@ -248,6 +264,11 @@ export interface TessellationResult {
     expected: number }[];
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
+  /**
+   * SMLib's account of its own run (kerne-smlib's results), for tallies; a composed result keeps its primary's, so it
+   * describes that backend's run, not the composed mesh.
+   */
+  smlib?: SmlibStats;
   /**
    * With a target, FallbackTessellator's faces kept as the primary's though the fallback (`by`) meshed them, for the
    * withheld message: each with the criteria the fallback's mesh of it is in error by (both in error; or put back, in
