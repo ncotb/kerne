@@ -7,8 +7,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, rowCount } from '@ncotb/cad-brep';
-import { exportView, identity, multiply, partInstances, placedName, scaling, viewDifferences, type Component, type Lod,
-  type Mat4, type Part, type Scene } from '@ncotb/cad-scene';
+import { exportView, identity, multiply, NotRigidError, partInstances, placedName, scaling, viewDifferences,
+  type Component, type Lod, type Mat4, type Part, type Scene } from '@ncotb/cad-scene';
+
+/** A NotRigidError naming `where`. */
+const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
+  && (where === undefined || e.where === where);
 import { formatReal as real, openModel, parseStep } from '@ncotb/step-parser';
 import { box } from '../../cad-brep/test/models.ts';
 import { importStep } from '../../step-import/src/index.ts';
@@ -185,9 +189,9 @@ test('a placement that mirrors or scales: refused, nothing written', () => {
   const m = identity();
   m[0] = -1;
   s.components[0]!.children[0]!.transform = m;
-  assert.throws(() => exportStep(s), /component 0 \(top\), child 0: a transform that isn't a rotation/);
+  assert.throws(() => exportStep(s), notRigid('component 0 (top), child 0'));
   m[0] = 2;
-  assert.throws(() => exportStep(s), /isn't a rotation and a translation/);
+  assert.throws(() => exportStep(s), notRigid('component 0 (top), child 0'));
 });
 
 /** The assembly with colours: the block red with one face blue, the plate half transparent and hidden everywhere. */

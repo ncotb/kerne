@@ -2,7 +2,8 @@
 // tessellation, a worker runs jobs: a module's exported function on structured-clonable input (cad-heal's healJob,
 // healing a part ahead of its meshing), named like a backend.
 
-import type { TessellationProgress, TessellationRequest, TessellationResult, TessellatorInfo } from '@ncotb/cad-scene';
+import type { PoolErrorCode, TessellationProgress, TessellationRequest, TessellationResult, TessellatorInfo } from
+  '@ncotb/cad-scene';
 
 /** The backend a worker loads: a module (an absolute URL, or a specifier the worker can import) and the name of the
  *  Tessellator class it exports, constructed without arguments; `options` go to its `init`. */
@@ -38,8 +39,11 @@ export type FromWorker =
   /** Job `id`'s output, and where it is meanwhile (`cpuMs` as a request's). */
   | { type: 'output'; id: number; output: unknown }
   | { type: 'jobProgress'; id: number; message: string; cpuMs?: number }
-  /** `part`: the part's failure (a TessellationError, with its `timeoutMs`, or a WASM trap), not the worker's. */
-  | { type: 'error'; id: number; message: string; part: boolean; timeoutMs?: number };
+  /**
+   * `code`: 'trap' (a WASM trap), or a TessellationError's own (with its `timeoutMs`): the part's failure; else
+   * 'jobFailed', the job or request threw.
+   */
+  | { type: 'error'; id: number; message: string; code: PoolErrorCode; timeoutMs?: number };
 
 /** One worker, as the pool sees it. */
 export interface WorkerHandle {

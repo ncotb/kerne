@@ -84,7 +84,7 @@ Returns a `HealedPart`: `model` (the healed model, or the one given where nothin
 
 - No fix on and no analysis: the model back unchanged, no analysis, nothing said.
 - Given a healed model's analysis (its `healing` row): healed by these same fixes, fit tolerance and `HEAL_VERSION` already, the model and analysis come back as they are, nothing said; else healing starts from the source's values the analysis keeps (or its source model, where a fix changed the rows), so the result is what healing the source with these options gives, byte for byte, but for strayPole's moved poles, which stay moved, said in a warning in its diagnostic's place ("strayPole: N stray poles moved by an earlier healing kept"). With healing off, a healed model is put back as its source, its analysis the healing row alone.
-- Throws (a caller's bug): an analysis of another model (its hash isn't the model's: cad-brep's `BrepFormatError`), or an unknown fix name in `opts.fixes`. Problems in the model are diagnostics, never throws.
+- Throws (a caller's bug): an analysis of another model (its hash isn't the model's: cad-brep's `BrepFormatError`, code `'otherModel'`), or an unknown fix name in `opts.fixes` (an `UnknownFixError`, its `fix`). Problems in the model are diagnostics, never throws.
 
 ### `healScene(scene, opts?, module?): Promise<void>`
 
@@ -99,7 +99,7 @@ Heals every part with a B-rep model in place: `part.brep.model` replaced where i
 
 Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): from when a worker took its job to its end (a `PartHealer` is given the part's `WorkMeter` as its third argument; `poolHealer` passes it to the pool, which tells it), or the call's time when healed here.
 
-`progress` (from `HealOptions`) is told `part i of n` as each part starts, then `part i of n: <where>` from within it. Healing on this thread throws what `healPart` throws; a part a `healer` fails on (its worker crashed, or past its time limit) keeps its model as it was, with a warning "healing failed (...): the model as imported".
+`progress` (from `HealOptions`) is told `part i of n` as each part starts, then `part i of n: <where>` from within it. Healing on this thread throws what `healPart` throws; a part a `healer` fails on (its worker crashed, or past its time limit) keeps its model as it was, with a warning "healing failed (...): the model as imported", or for a time limit (tess-workers' `PoolError` code `'timeout'` or `'cpuTimeout'`) "healing timed out after N ms [of CPU time] (last: ...): the model as imported". A pool disposed under it (`'disposed'`) stops healing instead of failing the part: `healScene` throws the signal's reason where `signal` stopped it, else that error.
 
 ### `HealOptions` (`@ncotb/cad-heal/options`)
 

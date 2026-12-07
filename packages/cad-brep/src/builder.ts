@@ -7,7 +7,7 @@
 import { canonical } from './canonical.ts';
 import { clampCurve, clampSurface } from './clamp.ts';
 import { acrossJunction, curveEvaluator, surfaceEvaluator } from './geometry.ts';
-import { writeColumns } from './columns.ts';
+import { NotAddedError, writeColumns } from './columns.ts';
 import { Copier, type Draw } from './copy.ts';
 import { COLUMNS, type BrepData, MODEL_LAYOUT, openBrep, rowCount } from './data.ts';
 import * as dec from './decode.ts';
@@ -143,7 +143,8 @@ export class BrepBuilder {
   private check(table: TableName, i: number | undefined, what: string) {
     if (i === undefined) return;
     if (!Number.isInteger(i) || i < 0 || i >= this.added(table)) {
-      throw new RangeError(`${what}: ${table} ${i} not added yet (${this.added(table)} so far)`);
+      throw new NotAddedError(`${what}: ${table} ${i} not added yet (${this.added(table)} so far)`, table, i,
+        this.added(table));
     }
   }
 
@@ -396,7 +397,8 @@ export class BrepBuilder {
       if (it.point.length !== 3) throw new RangeError(`${what}: a point of ${it.point.length} numbers, not 3`);
     } else if (it.kind === 'instance') {
       if (!Number.isInteger(it.ref) || it.ref < 0 || it.ref >= this.items.length) {
-        throw new RangeError(`${what}: item ${it.ref} not added yet (${this.items.length} so far)`);
+        throw new NotAddedError(`${what}: item ${it.ref} not added yet (${this.items.length} so far)`, 'item', it.ref,
+          this.items.length);
       }
     } else {
       this.check(it.kind, it.ref, what);

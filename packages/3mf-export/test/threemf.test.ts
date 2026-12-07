@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
-import { exportView, identity, leafParts, type Mat4, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { exportView, identity, leafParts, type Mat4, type Mesh, NotRigidError, type Scene } from '@ncotb/cad-scene';
+
+/** A NotRigidError naming `where`. */
+const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
+  && (where === undefined || e.where === where);
 import { float32Text, threemf, threemfAsync, transformText, xmlText, type ThreeMfOptions } from '../src/index.ts';
 import { OBJECT_TYPE, read3mf, type Read3mf } from './read3mf.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
@@ -376,8 +380,8 @@ test('a scene with a placement that isn\'t rigid: refused, sync and async', asyn
   const s = scene();
   const view = viewOf(s, meshes());
   s.components[0]!.children[1]!.transform[0] = -1;
-  assert.throws(() => threemf(s, view), /component 0 \(asm\), child 1: a transform that isn't a rotation/);
-  await assert.rejects(threemfAsync(s, view, async () => {}), /isn't a rotation and a translation/);
+  assert.throws(() => threemf(s, view), notRigid('component 0 (asm), child 1'));
+  await assert.rejects(threemfAsync(s, view, async () => {}), notRigid('component 0 (asm), child 1'));
 });
 
 test('placed products (leafParts): the object\'s part number its product\'s; in the assembly form, a named one '
