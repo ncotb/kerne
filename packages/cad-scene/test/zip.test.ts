@@ -5,12 +5,15 @@ import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, openBrep } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { composeResults, edgeUsers, FallbackTessellator, joinEdges, joinResult, manyFacesGap, manyFacesMessage,
-  openEdges, openEdgesError, openEdgesMessage, oracleMeasures, partMeter, TARGETS, type TessellationRequest,
-  type TessellationResult, type Tessellator, tidyJob, type TidyRequest, type WorkMeter, ZIP_WIDTH, zipFaces, zipJoin,
-  zippedMessage, zipResult } from '../src/index.ts';
+import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator, hasCode, joinEdges, joinResult,
+  manyFacesGap, manyFacesMessage, openEdges, openEdgesError, openEdgesMessage, oracleMeasures, partMeter, TARGETS,
+  type TessellationRequest, type TessellationResult, type Tessellator, tidyJob, type TidyRequest, type WorkMeter,
+  ZIP_WIDTH, zipFaces, zipJoin, zipResult } from '../src/index.ts';
 
 const D = 0.1;
+/** Whether `x` is the note for `n` model edges zipped, `faces` made again. */
+const zipped = (x: Diagnostic, n: number, faces: number[]) => hasCode(x, 'mesh.zipped') && x.data.edges.length === n
+  && x.data.faces.join() === faces.join();
 const DATA = path.join(import.meta.dirname, 'data');
 
 /** The edge ids of a face (by id), as its loop uses them. */
@@ -113,7 +116,9 @@ for (const [name, open, narrow] of [['zip-lmp1-172433', [509666, 509667, 509668,
     assert.deepEqual(zipFaces(d, r, D, taken).result, z.result);
     // zipResult: the note, the open-edge error gone.
     const zr = zipResult(d, r, D, taken);
-    assert.deepEqual(zr.diagnostics, [{ severity: 'info', message: zippedMessage(open.length, [face!]) },
+    // (The edges in the zip's order: `z`'s sorted above.)
+    const order = zipFaces(d, r, D, taken).zipped;
+    assert.deepEqual(zr.diagnostics, [coded('info', 'mesh.zipped', { edges: order, faces: [face!] }),
       ...(others.length ? [{ severity: 'error', message: openEdgesMessage(others.length), code: 'mesh.openEdges',
         data: { count: others.length, edges: others } }] : [])]);
     // A neighbour's copy of a point of an open edge's polyline moved: past the width, its mesh not on the polyline,
@@ -364,7 +369,7 @@ test('zip: a face with an open edge of three or more faces not zipped, the edge 
   const zj = zipJoin(d, ro, D, new Set([21]));
   assert.deepEqual(zj.result.diagnostics, [...ro.diagnostics, { severity: 'info', message: '1 open edge of three or '
     + 'more faces not zipped (not a manifold in the model: left to the join): #11 (its 2 polylines up to 0.200 '
-    + 'apart)' }]);
+    + 'apart)', code: 'mesh.manyFaces', data: { edges: z.manyFaces } }]);
   assert.deepEqual([zj.result.positions, zj.result.indices], [r.positions, r.indices]);
   assert.deepEqual(zj.joined, joinEdges(d, ro, D));
   // (Two such edges, each face's: named in order.)
@@ -624,7 +629,7 @@ test('the fallback zips its composite: a face the primary failed taken from the 
     angularDeflection: 0.5, edges: true };
   const on = await new FallbackTessellator(backend(d, primary), backend(d, cornerOff(d, 0.8))).tessellate(req);
   assert.deepEqual(openEdges(d, on).open, []);
-  assert.ok(on.diagnostics.some((x) => x.message === zippedMessage(2, [21])), JSON.stringify(on.diagnostics));
+  assert.ok(on.diagnostics.some((x) => zipped(x, 2, [21])), JSON.stringify(on.diagnostics));
   assert.ok(!on.diagnostics.some((x) => x.severity === 'error'));
   const off = await new FallbackTessellator(backend(d, primary), backend(d, cornerOff(d, 0.8)), { zip: false })
     .tessellate(req);
@@ -648,7 +653,7 @@ test('the fallback\'s tidier: results tidied by it (as a worker would, its input
     const tidier = async (q: TidyRequest) => { asked.push(q); return structuredClone(tidyJob(structuredClone(q))); };
     const there = await new FallbackTessellator(backend(d, primary), backend(d, fb), { tidier }).tessellate(req);
     assert.deepEqual(there, here, `target ${target?.name}`);
-    assert.ok(here.diagnostics.some((x) => x.message === zippedMessage(2, [21])), JSON.stringify(here.diagnostics));
+    assert.ok(here.diagnostics.some((x) => zipped(x, 2, [21])), JSON.stringify(here.diagnostics));
     // (Each backend's result, then without a target the join's report on the primary's, then the composite with
     // face 21 from the fallback, composed there.)
     assert.deepEqual(asked.map((q) => [q.compose?.faces, !!q.options.report, q.options.join]), target
@@ -662,7 +667,7 @@ test('the fallback\'s tidier: results tidied by it (as a worker would, its input
       ...(q.options.report ? { joined: { open: [], culprits: [] as [number, number][] } } : {}) });
     const as = await new FallbackTessellator(backend(d, primary), backend(d, fb), { tidier: same })
       .tessellate(req);
-    assert.ok(!as.diagnostics.some((x) => x.message === zippedMessage(2, [21])));
+    assert.ok(!as.diagnostics.some((x) => zipped(x, 2, [21])));
     // (One that fails: the request fails with its error, the part not tidied here instead.)
     const failing = async () => { throw new Error('tidying (join, fill, orient) failed: worker lost'); };
     await assert.rejects(new FallbackTessellator(backend(d, primary), backend(d, fb), { tidier: failing })
@@ -715,7 +720,7 @@ test('the fallback zips its composite under a target: the face the primary faile
   const on = await new FallbackTessellator(backend(d, primary), backend(d, fb)).tessellate(req);
   assert.equal(on.backend, 'fake 1, with 1 face by fake 1');
   assert.deepEqual(openEdges(d, on).open, []);
-  assert.ok(on.diagnostics.some((x) => x.message === zippedMessage(2, [21])), JSON.stringify(on.diagnostics));
+  assert.ok(on.diagnostics.some((x) => zipped(x, 2, [21])), JSON.stringify(on.diagnostics));
   const off = await new FallbackTessellator(backend(d, primary), backend(d, fb), { zip: false }).tessellate(req);
   assert.equal(openEdges(d, off).open.length, 2);
 });
@@ -779,7 +784,7 @@ test('the fallback\'s per-face composite judged by its edges as tidied: a face t
       .tessellate(req);
     assert.match(r.backend ?? '', /with 1 face by/, JSON.stringify(r.diagnostics));
     assert.deepEqual(openEdges(d, r).open, []);
-    assert.ok(r.diagnostics.some((x) => x.message === zippedMessage(2, [21])), JSON.stringify(r.diagnostics));
+    assert.ok(r.diagnostics.some((x) => zipped(x, 2, [21])), JSON.stringify(r.diagnostics));
   }
 });
 
@@ -803,7 +808,7 @@ test('the fallback zips a face from the fallback before the join: the edges the 
     angularDeflection: 0.5, edges: true };
   const on = await new FallbackTessellator(backend(d, primary), backend(d, fb)).tessellate(req);
   assert.deepEqual(openEdges(d, on).open, []);
-  assert.ok(on.diagnostics.some((x) => x.message === zippedMessage(4, [21])), JSON.stringify(on.diagnostics));
+  assert.ok(on.diagnostics.some((x) => zipped(x, 4, [21])), JSON.stringify(on.diagnostics));
 });
 
 test('zip: LMP1\'s 172427 as the fallback composes it (before the join), its face from SMLib zipped then joined: '

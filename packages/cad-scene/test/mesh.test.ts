@@ -194,9 +194,9 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     { linearDeflection: 0.1, angularDeflection: 0.5, onPart: (_p, m) => seen.push(m!) });
   assert.deepEqual(r.diagnostics, [
     { severity: 'warning', message: '2 closed shells turned over (inside out, and inside no other shell)',
-      source: { format: 'step', id: 10 } },
+      code: 'mesh.shellsTurned', data: { count: 2 }, source: { format: 'step', id: 10 } },
     { severity: 'info', message: '1 degenerate triangle dropped (two corners at one position)',
-      source: { format: 'step', id: 11 } },
+      code: 'mesh.degenerate', data: { count: 1 }, source: { format: 'step', id: 11 } },
   ]);
   assert.deepEqual(Array.from(r.meshes.get(1)!.indices), Array.from(box.indices));
   assert.deepEqual(problems(r.meshes.get(0)!), []);

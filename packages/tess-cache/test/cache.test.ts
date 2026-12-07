@@ -107,22 +107,22 @@ test('keys are the same where crypto.subtle is missing (insecure contexts), and 
     assert.equal(await cacheKey(info, req), k);
     assert.deepEqual(await keyPrefix(info), p);
   } finally { Object.defineProperty(globalThis, 'crypto', own); }
-  const prefix = createHash('sha256').update(JSON.stringify([8, 'fake', '1'])).digest('hex').slice(0, 12);
-  assert.equal(p.version, `F8_fake_${prefix}_`);
-  assert.equal(FORMAT_TAG, 'F8_');
+  const prefix = createHash('sha256').update(JSON.stringify([9, 'fake', '1'])).digest('hex').slice(0, 12);
+  assert.equal(p.version, `F9_fake_${prefix}_`);
+  assert.equal(FORMAT_TAG, 'F9_');
 });
 
 test('the key changes with the backend, every request option and the payload, and only with them', async () => {
   const k = await cacheKey(info, req);
-  assert.match(k, /^F8_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
+  assert.match(k, /^F9_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
   const p = await keyPrefix(info);
-  assert.equal(p.backend, 'F8_fake_');
+  assert.equal(p.backend, 'F9_fake_');
   assert.ok(k.startsWith(p.version) && p.version.startsWith(p.backend));
-  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F8_fake_');
+  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F9_fake_');
   assert.notEqual((await keyPrefix({ ...info, version: '2' })).version, p.version);
-  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F8_occt-8-1-x-y_');
-  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F8_-_');
-  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F8_${'a'.repeat(32)}_`);
+  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F9_occt-8-1-x-y_');
+  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F9_-_');
+  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F9_${'a'.repeat(32)}_`);
   assert.equal(await cacheKey({ ...info }, { ...req, data: new Uint8Array([1, 2, 3]) }), k);
   // Nor do edges and measures (an entry records whether its request asked for them).
   assert.equal(await cacheKey(info, { ...req, measures: true }), k);
@@ -380,12 +380,12 @@ test('a store holding an older format\'s entries is cleared on first use, once; 
     }
   });
 
-test('an entry stored under format 7\'s key (diagnostics without codes) is never served: the store is cleared, the '
-  + 'backend asked', async () => {
+test('an entry stored under format 8\'s key (diagnostics without the target\'s, the fallback\'s and the mesh '
+  + 'notes\' codes) is never served: the store is cleared, the backend asked', async () => {
     const store = new MemoryStore();
     const fake = new Fake();
     const now = await cacheKey(fake.info, r0());
-    const old = now.replace(/^F8_/, 'F7_');
+    const old = now.replace(/^F9_/, 'F8_');
     assert.notEqual(old, now);
     // (A well-formed entry, so only its key keeps it from being read.)
     await store.set(old, encodeEntry({ at: 1, result: result(true), edges: true, measures: true }));

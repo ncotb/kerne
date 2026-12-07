@@ -183,7 +183,8 @@ test('fallback: a part the primary fails is the fallback\'s where it has fewer p
   assert.equal(b.seen.length, 1);
   assert.deepEqual(b.seen[0], { ...request({ edges: true }), measures: true });
   assert.deepEqual(r.diagnostics, [{ severity: 'warning', message: 'meshed by the fallback backend (b), since a\'s '
-    + 'mesh had problems: 1 face without triangles' }, { severity: 'info', message: 'b meshed' }]);
+    + 'mesh had problems: 1 face without triangles', code: 'fallback.part', data: { primary: 'a', fallback: 'b',
+    problems: '1 face without triangles' } }, { severity: 'info', message: 'b meshed' }]);
   assert.equal(r.faces.find((f) => f.entityId === 23)!.count, 6);
 });
 
@@ -226,8 +227,9 @@ test('fallback: both with problems: the better kind by kind, a tie the primary\'
   const both = await t.tessellate(request());
   assert.equal(both.indices.length, 0);
   assert.equal(both.backend, 'a 1');
-  assert.deepEqual(both.diagnostics, [{ severity: 'error', message: 'tessellation failed: first' },
-    { severity: 'error', message: 'the fallback backend (b) failed too: second' }]);
+  assert.deepEqual(both.diagnostics, [{ severity: 'error', message: 'tessellation failed: first',
+    code: 'tessellation.failed', data: { error: 'first' } }, { severity: 'error', message: 'the fallback backend (b) '
+    + 'failed too: second', code: 'fallback.failedToo', data: { fallback: 'b', error: 'second' } }]);
 });
 
 test('fallback: info joins both; timeout the primary\'s; dispose both; tessellateScene names who meshed', async () => {
@@ -286,7 +288,8 @@ test('per face: a face the primary leaves out is the fallback\'s alone, the rest
   const r = await t.tessellate(request());
   assert.equal(r.backend, 'a 1, with 1 face by b 1');
   assert.deepEqual(r.diagnostics, [{ severity: 'warning', message: 'face #23 meshed by the fallback backend (b), '
-    + 'since a\'s mesh had problems: 1 face without triangles' }, { severity: 'info', message: 'a meshed' }]);
+    + 'since a\'s mesh had problems: 1 face without triangles', code: 'fallback.face', data: { face: 23, primary: 'a',
+    fallback: 'b', problems: '1 face without triangles' } }, { severity: 'info', message: 'a meshed' }]);
   assert.ok(judgeResult(r, model, 0.01).ok);
   // Two faces: a warning each, naming it.
   const two = await new FallbackTessellator(fake('a', () => withoutFace(withoutFace(sound(), 23), 25)),

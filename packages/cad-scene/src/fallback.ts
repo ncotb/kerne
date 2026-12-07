@@ -5,6 +5,7 @@
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
 import { type FaceArea, oracleAreas } from './area-oracle.ts';
 import { chordBulge, newBulgeCache } from './bulge.ts';
+import { coded } from './codes.ts';
 import { deviationJudge } from './deviation.ts';
 import { failedPart } from './errors.ts';
 import { isFailedError } from './fill.ts';
@@ -18,7 +19,7 @@ import { edgeUsers, openEdgesCount } from './open-edges.ts';
 import { notManifoldMessage, reported, shellDefects, shellsManifold } from './manifold.ts';
 import type { Diagnostic } from './scene.ts';
 import { faceUses } from './tessellate.ts';
-import { addWires, describeWires, missingWires, noneMissing } from './wires.ts';
+import { addWires, missingWires, noneMissing } from './wires.ts';
 import type { TessellationProgress, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from
   './tessellator.ts';
 
@@ -265,16 +266,17 @@ export class FallbackTessellator implements Tessellator {
       || !!model && modelFaces(model) === 0;
     const notes: Diagnostic[] = [];
     if (facesAll && wiresAll && (held.whole || faces.length || !noneMissing(added))) {
-      const why = [held.why ? `since ${p}'s mesh had problems: ${held.why}` : '',
-        noneMissing(added) ? '' : `${describeWires(added)} left out of ${p}'s result`].filter(Boolean).join('; ');
-      notes.push({ severity: 'warning', message: `meshed by the fallback backend (${f}), ${why}` });
+      notes.push(coded('warning', 'fallback.part', { primary: p, fallback: f, ...(held.why ? { problems: held.why }
+        : {}), ...(noneMissing(added) ? {} : { wires: added }) }));
     } else {
-      for (const x of faces) notes.push({ severity: 'warning', message: `face #${x} meshed by the fallback backend `
-        + `(${f}), since ${p}'s mesh had problems: ${held.why}${held.note ?? ''}` });
-      for (const x of added.curves) notes.push({ severity: 'warning', message: `wireframe curve #${x} meshed by the `
-        + `fallback backend (${f}), which ${p}'s result left out` });
-      for (const x of added.points) notes.push({ severity: 'warning', message: `point #${x} meshed by the fallback `
-        + `backend (${f}), which ${p}'s result left out` });
+      for (const x of faces) {
+        notes.push(coded('warning', 'fallback.face', { face: x, primary: p, fallback: f, problems: held.why ?? '',
+          ...(held.note ? { note: held.note } : {}) }));
+      }
+      for (const x of added.curves) notes.push(coded('warning', 'fallback.wire', { kind: 'curve', id: x, primary: p,
+        fallback: f }));
+      for (const x of added.points) notes.push(coded('warning', 'fallback.wire', { kind: 'point', id: x, primary: p,
+        fallback: f }));
     }
     return notes.length ? { ...result, diagnostics: [...notes, ...result.diagnostics] } : result;
   }
@@ -395,8 +397,8 @@ export class FallbackTessellator implements Tessellator {
     }
     // (Both threw, as a primary's timeout then the fallback's: no mesh, both errors said.)
     if (a instanceof Error) return this.finish(this.bothFailed(req, a, b as Error), this.primary, req, []);
-    return this.finish(a, this.primary, req, [{ severity: 'info', message: `the fallback backend (${f}) did no `
-      + `better than ${p} (${vb.problems.join('; ')}), so ${p}'s mesh is kept` }]);
+    return this.finish(a, this.primary, req, [coded('info', 'fallback.noBetter', { primary: p, fallback: f,
+      problems: vb.problems.join('; ') })]);
   }
 
   /**
@@ -438,8 +440,7 @@ export class FallbackTessellator implements Tessellator {
       if (!(b instanceof Error) && (a instanceof Error || !failedPart(b))) return this.finish({ ...b, meshedBy: {
         primary: p, fallback: f, faces: b.faces.filter((x) => x.count > 0 && x.entityId !== null)
           .map((x) => x.entityId!).filter((x, i, all) => all.indexOf(x) === i).sort((x, y) => x - y) } },
-      this.fallback, req, [{ severity: 'warning', message: `meshed by the fallback backend (${f}), since ${p}'s mesh `
-        + `had problems: ${why}` }]);
+      this.fallback, req, [coded('warning', 'fallback.part', { primary: p, fallback: f, problems: why })]);
       if (a instanceof Error) return this.finish(this.bothFailed(req, a, b as Error), this.primary, req, []);
       return this.finish({ ...a, meshedBy: mine }, this.primary, req, []);
     }
@@ -452,8 +453,8 @@ export class FallbackTessellator implements Tessellator {
       meshedBy: { primary: p, fallback: f, faces: taken },
       ...(fallbackErrors.size ? { fallbackErrors: { by: f, faces: [...fallbackErrors].sort(([x], [y]) => x - y)
         .map(([entityId, criteria]) => ({ entityId, criteria })) } } : {}) });
-    const kept = () => this.finish(noted(ra), this.primary, req, [{ severity: 'info', message: `the fallback backend `
-      + `(${f}) did no better than ${p} under the ${target.name} target (${why}), so ${p}'s mesh is kept` }]);
+    const kept = () => this.finish(noted(ra), this.primary, req, [coded('info', 'fallback.noBetter', { primary: p,
+      fallback: f, problems: why, target: target.name })]);
     if (b instanceof Error || failedPart(b)) return kept();
     const rb = b;
     const ca = classes(ra), cb = classes(rb);
@@ -479,12 +480,11 @@ export class FallbackTessellator implements Tessellator {
       }
     }
     if (!c) return kept();
-    const n = taken.length, ids = taken.slice(0, 10).map((x) => `#${x}`).join(', ') + (n > 10 ? ', ...' : '');
+    const n = taken.length;
     const backend = `${described(this.primary.info)}, with ${n} ${n === 1 ? 'face' : 'faces'} by `
       + described(this.fallback.info);
-    return this.finish(noted({ ...c, backend }, taken), this.primary, req, [{ severity: 'warning', message: `${n} `
-      + `${n === 1 ? 'face' : 'faces'} meshed by the fallback backend (${f}) under the ${target.name} target, since `
-      + `${p}'s mesh had problems: ${why}: ${ids}` }]);
+    return this.finish(noted({ ...c, backend }, taken), this.primary, req, [coded('warning', 'fallback.faces', {
+      primary: p, fallback: f, target: target.name, problems: why, faces: taken })]);
   }
 
   /**
@@ -493,8 +493,8 @@ export class FallbackTessellator implements Tessellator {
    */
   private bothFailed(req: TessellationRequest, a: Error, b: Error): TessellationResult {
     return { origin: req.origin ?? [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
-      diagnostics: [{ severity: 'error', message: `tessellation failed: ${a.message}` }, { severity: 'error',
-        message: `the fallback backend (${this.fallback.info.name}) failed too: ${b.message}` }] };
+      diagnostics: [coded('error', 'tessellation.failed', { error: a.message }), coded('error', 'fallback.failedToo',
+        { fallback: this.fallback.info.name, error: b.message })] };
   }
 
   /** The result as the request asked for it, saying who made it, with `notes` first. */

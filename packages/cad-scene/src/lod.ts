@@ -1,7 +1,8 @@
 // A part's levels of detail (the package's README.md): adding one, and choosing the one
 // the viewer and the exporters use until they can switch levels themselves.
 
-import { degenerateMessage, dropDegenerate } from './mesh.ts';
+import { coded } from './codes.ts';
+import { dropDegenerate } from './mesh.ts';
 import type { Lod, Mesh, Part, Scene } from './scene.ts';
 
 /**
@@ -89,7 +90,7 @@ export function dropSourceDegenerate(scene: Scene): number {
     if (!n) continue;
     total += n;
     const source = part.sources[0];
-    scene.diagnostics.push({ severity: 'info', message: degenerateMessage(n), ...(source ? { source } : {}) });
+    scene.diagnostics.push({ ...coded('info', 'mesh.degenerate', { count: n }), ...(source ? { source } : {}) });
   }
   return total;
 }

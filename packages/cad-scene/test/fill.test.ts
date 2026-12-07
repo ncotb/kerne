@@ -21,6 +21,8 @@ const side = (() => {
   return o.find((m) => Math.abs(m.area - 0.05) < 1e-9)!.entityId;
 })();
 const failed = coded('error', 'mesh.facesFailed', { count: 1, faces: [] });
+/** The note for `faces` filled, `wide` of them by their tolerance. */
+const filled = (faces: number[], wide: number[] = []) => coded('warning', 'mesh.filled', { faces, wide, folded: [] });
 const without = (r: TessellationResult, id: number) => ({ ...r, faces: r.faces.map((f) => (f.entityId === id
   ? { ...f, count: 0 } : f)), oracle: oracleMeasures(d), diagnostics: [failed] });
 
@@ -56,7 +58,7 @@ test('fill: a sliver no backend meshed made of triangles between its rim\'s poin
   assert.deepEqual([filledRange.start, filledRange.start + filledRange.count], [r.indices.length,
     f.result.indices.length]);
   // fillResult: the backend's error for it replaced by a warning naming it; nothing else.
-  assert.deepEqual(fillResult(d, r, 0.1).diagnostics, [{ severity: 'warning', message: filledMessage([side]) }]);
+  assert.deepEqual(fillResult(d, r, 0.1).diagnostics, [filled([side])]);
   // Wound the other way round in the result it comes from, the fill too (still against its neighbours).
   const flipped = { ...r, indices: Uint32Array.from(r.indices, (_, k) => r.indices[k - (k % 3) + [0, 2, 1][k % 3]!]!) };
   const g = fillFaces(d, flipped, 0.1);
@@ -110,7 +112,7 @@ test('fill: normals for the new points; the faces left still said to have failed
   // Two faces out, one the wide top (not filled): the error for it left.
   const top = oracleMeasures(d).find((m) => Math.abs(m.area - 1) < 1e-9)!.entityId;
   const two = { ...r, faces: r.faces.map((x) => (x.entityId === top ? { ...x, count: 0 } : x)) };
-  assert.deepEqual(fillResult(d, two, 0.1).diagnostics, [{ severity: 'warning', message: filledMessage([side]) },
+  assert.deepEqual(fillResult(d, two, 0.1).diagnostics, [filled([side]),
     { severity: 'error', message: `1 faces failed to mesh: #${top}`, code: 'mesh.facesFailed',
       data: { count: 1, faces: [top] } }]);
 });
@@ -257,7 +259,7 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   const f = fillFaces(m, r, D);
   assert.deepEqual([f.filled, f.byTolerance], [[side], [side]]);
   assert.ok(closedOriented(f.result));
-  assert.deepEqual(fillResult(m, r, D).diagnostics, [{ severity: 'warning', message: filledMessage([side], [side]) }]);
+  assert.deepEqual(fillResult(m, r, D).diagnostics, [filled([side], [side])]);
   assert.match(filledMessage([side], [side]), new RegExp(`or than its tolerance: #${side}\\): #${side}$`));
   assert.equal(fillFaces(m, r, D, { byTolerance: false }).skipped.get(side), 'wider than the deflection');
   // Narrower than the deflection too: filled, not by its tolerance.

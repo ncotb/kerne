@@ -5,6 +5,7 @@
 // other units.
 
 import type { Measures, Mesh, Part } from './scene.ts';
+import { messageOf } from './codes.ts';
 
 /** A mesh scaled by `k` (millimetres per its unit): positions, origin and box; normals as they are. */
 export function scaleMesh(mesh: Mesh, k: number): Mesh {
@@ -111,8 +112,7 @@ export function manifoldProblems(positions: Float32Array, triangles: Uint32Array
 export const INSIDE_OUT = 'inside out (negative volume)';
 
 /** The diagnostic's message for `n` triangles dropped by dropDegenerate. */
-export const degenerateMessage = (n: number) =>
-  `${n} degenerate ${n === 1 ? 'triangle' : 'triangles'} dropped (two corners at one position)`;
+export const degenerateMessage = (n: number) => messageOf('mesh.degenerate', { count: n });
 
 /**
  * How a face failed to mesh (the package's README.md): `failed`, no triangles for a face with something to mesh;
