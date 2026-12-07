@@ -1,4 +1,4 @@
-// Fat edges (Rendering's Edges, Thin or Fat, and Edge width): three.js's Wireframe, LineSegmentsGeometry and
+// Fat edges (Settings' Edge lines, Thin or Fat, and Edge width): three.js's Wireframe, LineSegmentsGeometry and
 // LineMaterial, lines a given number of pixels wide, where WebGL's own lines are one device pixel. They live in a group
 // of their own outside the model, as triangle edges do: a Wireframe per edge object of the model (B-rep edges, or edges
 // found from the triangles: LineSegments on the EDGES layer), its segments its source's, made once per geometry. Before

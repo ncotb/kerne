@@ -215,7 +215,7 @@ export class SceneGraph implements Looks {
 
   /**
    * A placement's B-rep vertices as dots (vertex-points.ts: drawn on the VERTICES layer, which the Viewer shows with
-   * Rendering's Vertices), in place of any it had; an item each (items.ts), by its id. Picked while shown.
+   * View's Render vertices), in place of any it had; an item each (items.ts), by its id. Picked while shown.
    */
   private addVertices(part: number, obj: THREE.Object3D): void {
     for (const old of obj.children.filter((c) => c.name === 'vertices')) obj.remove(old);

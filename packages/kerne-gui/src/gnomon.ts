@@ -15,7 +15,7 @@
 // #gnomon box holds every layout the labels can take (GNOMON_EXTENT, checked over sampled turns by the unit test), so
 // nothing leaves it as the gnomon turns.
 //
-// Antialiasing as the view's (Rendering's SMAA): with it on, the gnomon is drawn over a copy of the canvas's pixels
+// Antialiasing as the view's (Settings' SMAA): with it on, the gnomon is drawn over a copy of the canvas's pixels
 // under its box (copyFramebufferToTexture), that smoothed by an SMAA pass of its own, and only the pixels the gnomon
 // touched (its own or SMAA's blend into them: alpha above 0, the copy's being 0) put back, so what's under it isn't
 // smoothed twice. Rendering into a texture writes linear values, the canvas sRGB ones: there the colours are set as
@@ -519,7 +519,7 @@ export class Gnomon {
   pointer?: Point2;
   /** The view cube's part a click at `pointer` takes (its signs), highlighted, as last drawn; undefined, none. */
   lit?: [number, number, number];
-  /** The highlight's colour (Rendering's Highlight colour). */
+  /** The highlight's colour (Settings' Highlight colour). */
   readonly highlight = new THREE.Color(0xffff00);
   /** The highlighted edge's or corner's lines, and the part they're for (its signs joined). */
   private mark?: { line: LineSegments2; key: string };
@@ -672,7 +672,7 @@ export class Gnomon {
    * bottom left, as setViewport takes them; Gnomon.size), the sphere's centre at GNOMON_EXTENT's left and down; the
    * labels' backings a shade off `background`, the view's. `motion`: the time, and the flight in progress (its
    * identity, its destination's turn, and how far it has come, smoothstepped as the camera is). `smaa`: antialiased as
-   * the view is with Rendering's SMAA (drawSmoothed), where the box lies within the canvas.
+   * the view is with Settings' SMAA (drawSmoothed), where the box lies within the canvas.
    */
   draw(renderer: THREE.WebGLRenderer, view: THREE.Camera, box: { x: number; y: number; width: number;
     height: number }, background: THREE.Color, motion: { now: number; flight?: { id: object;

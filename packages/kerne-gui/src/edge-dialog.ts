@@ -1,4 +1,4 @@
-// Mesh edge detection... (Rendering): edges detected again from the meshes' triangles (edges.ts), in a panel that
+// Mesh edge detection... (View): edges detected again from the meshes' triangles (edges.ts), in a panel that
 // floats over the page without blocking it (the 3D view, the tree and the selection still work), dragged by its title,
 // closed by its x (not Escape: dialog.ts). The angle past which an edge is kept and the weld tolerance (both kept for
 // the page and used by every later load's own detection: ui.ts), which parts (those with detected edges, those with

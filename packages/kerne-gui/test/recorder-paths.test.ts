@@ -28,8 +28,13 @@ test("older recordings' control paths: where each control is now", () => {
     // Elsewhere.
     ['B-Rep Meshing/Mesh again', MESH_AGAIN], ['Tree/Show the tree', 'View/Show the tree'],
     ['Tree/Expand all', 'View/Expand all'], ['Selection/Opacity', 'Selection/Transparency/Opacity'],
+    ['Section/Cut along X', 'View/Section/Cut along X'], ['Section/Flip Z', 'View/Section/Flip Z'],
+    ['Rendering/Edges', 'View/Render edges'], ['Rendering/Vertices', 'View/Render vertices'],
+    ['Rendering/Triangle edges', 'View/Triangle edges'],
+    ['Rendering/Mesh edge detection...', 'View/Mesh edge detection...'],
     // Where they were.
-    ['Section/Cut along X', 'Section/Cut along X'], ['Rendering/Edges', 'Rendering/Edges'],
+    ['View/Section/Cut along X', 'View/Section/Cut along X'], ['View/Render edges', 'View/Render edges'],
+    ['File/Export...', 'File/Export...'],
     ['Selection/Pick', 'Selection/Pick'], ['Settings/Theme', 'Settings/Theme'],
   ];
   for (const [old, now] of cases) assert.equal(legacyPath(old), now, old);

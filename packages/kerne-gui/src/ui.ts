@@ -250,12 +250,16 @@ type Control = { domElement: HTMLElement };
 /** lil-gui's insides that ordering its children needs: they're laid out in the order they're added. */
 type Ordered = GUI & { $children: HTMLElement };
 
-/** Moves `moved`, a folder's controls, to its top: on the page and in its lists. */
-function moveToTop(folder: GUI, moved: readonly Control[]): void {
-  (folder as Ordered).$children.prepend(...moved.map((c) => c.domElement));
-  for (const list of [folder.controllers, folder.children] as unknown[][]) {
-    list.splice(0, list.length, ...moved, ...list.filter((x) => !(moved as unknown[]).includes(x)));
-  }
+/** Lays out a folder's children, controls and folders mixed, in `order`: every one of them (else a caller's bug). */
+function layOut(folder: GUI, order: readonly (Control | GUI)[]): void {
+  const all = folder.children as unknown[];
+  if (order.length !== all.length || !order.every((c) => all.includes(c))) throw new Error('layOut: not every child');
+  const box = (folder as Ordered).$children;
+  for (const c of order) box.append(c.domElement);
+  const folders = order.filter((c): c is GUI => c instanceof GUI);
+  (folder.controllers as unknown[]).splice(0, folder.controllers.length, ...order.filter((c) => !(c instanceof GUI)));
+  folder.folders.splice(0, folder.folders.length, ...folders);
+  all.splice(0, all.length, ...order);
 }
 
 /** Lays out a GUI's children: `controls`, then `folders`, then `last`, every one of them (else a caller's bug). */
@@ -730,10 +734,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // lets the page open the save dialog), then made in the model worker (export-model.ts) and written; a .gltf with its
   // buffer beside it asks again for the .bin.
   exportControl = file.add({ export: () => exportFile() }, 'export').name('Export...').disable();
-  screenshotControl = file.add({ shot: () => screenshot() }, 'shot').name('Screenshot...').disable();
-  file.add({ link: () => linkDialog() }, 'link').name('Link to this view...');
 
+  // View: the tree's checkboxes, what's drawn, the view's own buttons, the zooms, the tree's buttons, then Section and
+  // Look Along an Axis (laid out at the end, layOut, once all are made).
   const view = gui.addFolder('View');
+  screenshotControl = view.add({ shot: () => screenshot() }, 'shot').name('Screenshot...').disable();
+  const linkControl = view.add({ link: () => linkDialog() }, 'link').name('Link to this view...');
   const zoomAll = view.add({ all: () => viewer.zoomAll() }, 'all').name('Zoom all');
   // Enabled while something is selected.
   const zoomSelected = view.add({ zoom: () => ui.zoomSelected() }, 'zoom').name('Zoom selected').disable();
@@ -798,7 +804,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // One button, saying which way it goes (as the page is now).
   const full = { toggle: () => void (document.fullscreenElement ? document.exitFullscreen().catch(() => {})
     : document.documentElement.requestFullscreen().catch((e: Error) => say(e.message, true))) };
-  const fullControl = file.add(full, 'toggle').name('Enter fullscreen');
+  const fullControl = view.add(full, 'toggle').name('Enter fullscreen');
   const fullscreen = () => {
     fullControl.name(document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen');
     // Disabled where the page can't go full screen (iPhone, some embedded browsers).
@@ -823,7 +829,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Section planes: the sliders span the model's box (with a margin); planes that are off start at its middle. A new
   // model starts with the defaults, every plane off (resetPlanes).
   const cut = viewer.sections.get();
-  const sectionFolder = gui.addFolder('Section');
+  const sectionFolder = view.addFolder('Section');
   const sliders = new Map<string, { min(v: number): unknown; max(v: number): unknown; updateDisplay(): unknown }>();
   const recut = () => viewer.setSections(cut);
   for (const a of AXES) {
@@ -856,7 +862,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     recut();
   };
 
-  const rendering = gui.addFolder('Rendering');
   const look = viewer.render;
   // (The selection's colour is the Highlighter's, made below.)
   let recolour = () => {};
@@ -873,10 +878,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     viewer.setRender(look);
   };
   const smaaControl = sgui.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
-  rendering.add(look, 'edges').name('Edges').onChange(restyle);
+  const edgesControl = view.add(look, 'edges').name('Render edges').onChange(restyle);
   // The B-rep vertices, in the edges' colour, a little wider than them (vertex-points.ts).
-  const verticesControl = rendering.add(look, 'vertices').name('Vertices').onChange(restyle);
-  const triangleEdges = rendering.add(look, 'triangleEdges', { Off: 'off', Selected: 'selected', All: 'all' })
+  const verticesControl = view.add(look, 'vertices').name('Render vertices').onChange(restyle);
+  const triangleEdges = view.add(look, 'triangleEdges', { Off: 'off', Selected: 'selected', All: 'all' })
     .name('Triangle edges').onChange(restyle);
   // Mesh edge detection... (edge-dialog.ts): its values kept for this page, every load's detection too.
   // The scene parts a selection covers: a selected node's part, every part below a selected assembly.
@@ -916,7 +921,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hooks.onEvent?.({ type: 'detect', detection: { ...d }, selectionOnly, on, done });
     return done;
   };
-  rendering.add({ detect: () => showEdgeDetection({
+  const detectControl = view.add({ detect: () => showEdgeDetection({
     values: () => ({ ...viewer.edgeDetection }),
     remember: setEdgeDetection,
     run: detectEdges,
@@ -1614,7 +1619,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     setMeshing: (m) => assign(knownBackends(m)),
     setRender: (r) => {
       Object.assign(look, r);
-      for (const c of [...rendering.controllersRecursive(), ...sgui.controllersRecursive()]) c.updateDisplay();
+      for (const c of [edgesControl, verticesControl, triangleEdges, ...sgui.controllersRecursive()]) c.updateDisplay();
       edgeWidth.show(look.edgeStyle === 'fat');
       restyle();
     },
@@ -1733,12 +1738,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // (What the view highlights may now have its own row.)
       hover();
     });
-  view.add({ expand: () => panel?.expandAll() }, 'expand').name('Expand all');
-  view.add({ collapse: () => panel?.collapseAll() }, 'collapse').name('Collapse all');
-  // (Its two checkboxes first, above the zooms.)
-  moveToTop(view, [openControl, detailControl] as unknown as Control[]);
-  // Expand all and Collapse all after Zoom selected (added after the views' folder, they'd be laid out below it).
-  for (const c of view.controllers.slice(-2)) view.folders[0]!.domElement.before(c.domElement);
+  const expandControl = view.add({ expand: () => panel?.expandAll() }, 'expand').name('Expand all');
+  const collapseControl = view.add({ collapse: () => panel?.collapseAll() }, 'collapse').name('Collapse all');
+  layOut(view, [openControl, detailControl, edgesControl, verticesControl, triangleEdges, detectControl,
+    screenshotControl, linkControl, fullControl, zoomAll, zoomSelected, expandControl, collapseControl,
+    sectionFolder, views] as unknown as (Control | GUI)[]);
 
   // Settings' controls above its folders: the page's, the input's, what's shown, then the folders, then Reset.
   const layoutControl = sgui.add(modes, 'layout', { Auto: 'auto', Narrow: 'narrow', Wide: 'wide' }).name('Layout')

@@ -1,4 +1,4 @@
-// Screenshots (File's Screenshot...): the model alone, or the whole window with its controls, as PNG or JPEG, at a
+// Screenshots (View's Screenshot...): the model alone, or the whole window with its controls, as PNG or JPEG, at a
 // width in CSS pixels (the height in proportion). The model alone is the 3D view cropped to the on-screen box of the
 // model's sphere, where that's visible between the tree panel and the controls. The whole window is redrawn from the
 // page's elements by modern-screenshot, or taken from the browser's tab capture (getDisplayMedia) where it has one.

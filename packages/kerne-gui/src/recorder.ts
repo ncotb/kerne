@@ -137,7 +137,7 @@ interface Controller {
 }
 
 /**
- * A control's path: its folders' titles below the top, then its name (`Section/Cut along X`); a setting's from
+ * A control's path: its folders' titles below the top, then its name (`View/Section/Cut along X`); a setting's from
  * `Settings` (ui.ts's own lil-gui: `Settings/B-Rep Meshing/Profile`).
  */
 export function controlPath(c: Controller): string {
@@ -582,6 +582,9 @@ const MOVED: Readonly<Record<string, string>> = {
     .map((n) => [`Section/${n}`, `Settings/Section/${n}`])),
   'B-Rep Meshing/Angle (degrees)': 'Settings/B-Rep Meshing/Surface angle (degrees)',
   'B-Rep Meshing/Mesh again': MESH_AGAIN,
+  // (Into View.)
+  'Rendering/Edges': 'View/Render edges',
+  'Rendering/Vertices': 'View/Render vertices',
 };
 
 /** Folders moved whole: an older path's start, and now. */
@@ -589,6 +592,8 @@ const FOLDERS_MOVED: readonly [RegExp, string][] = [
   [/^Rendering\/(Appearances|Lighting|Ambient Occlusion)\//, 'Settings/$1/'],
   [/^B-Rep Meshing\//, 'Settings/B-Rep Meshing/'],
   [/^Tree\//, 'View/'],
+  [/^Rendering\/(Triangle edges|Mesh edge detection\.\.\.)$/, 'View/$1'],
+  [/^Section\//, 'View/Section/'],
 ];
 
 /**
