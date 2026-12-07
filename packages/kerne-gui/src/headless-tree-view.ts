@@ -185,7 +185,7 @@ export class HeadlessTreeView implements TreeView {
       this.hoverAt(true);
     });
     new ResizeObserver(() => this.schedule()).observe(this.scroller);
-    this.undrag = cursorDrag({ scroller: this.scroller, rowHeight: opts.rowHeight,
+    this.undrag = cursorDrag({ scroller: this.scroller, rowHeight: opts.rowHeight, exclude: '.tree-expander',
       isCursor: (row) => row.classList.contains('focused'), count: () => this.tree.getItems().length,
       moveTo: (i) => {
         this.tree.getItems()[i]?.setFocused();

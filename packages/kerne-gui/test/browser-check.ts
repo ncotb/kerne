@@ -2463,6 +2463,20 @@ await check('tree cursor drag', async () => {
     await drag(all.x, all.ys[3]!, all.ys[3]!);
     out.clicked = await evaluate(sessionId, look);
     await evaluate(sessionId, 'ui.select([])');
+    // A click on the cursor's row's expander: folds it, and again unfolds it (no drag started there: its pointer
+    // captured by the row, the click would go to the row).
+    const expander = `(() => { const f = document.querySelector('#tree .tree-row.focused');
+      const e = f.querySelector('.tree-expander'), b = e.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2, open: e.classList.contains('open'),
+        id: +f.dataset.id }; })()`;
+    type Exp = { x: number; y: number; open: boolean; id: number };
+    const e0 = await evaluate(sessionId, expander) as Exp;
+    await drag(e0.x, e0.y, e0.y);
+    await evaluate(sessionId, 'new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)))');
+    const e1 = await evaluate(sessionId, expander) as Exp;
+    await drag(e1.x, e1.y, e1.y);
+    await evaluate(sessionId, 'new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)))');
+    out.expander = [e0, e1, await evaluate(sessionId, expander)];
     // Past the tree's bottom (made shorter, room below it), held there: the rows scroll, the cursor following.
     const short = await evaluate(sessionId, `(document.getElementById('tree').style.bottom = '300px', ${look})`) as
       Look;
@@ -2576,6 +2590,9 @@ await check('tree cursor drag', async () => {
     JSON.stringify(a.other)}`);
   expect(JSON.stringify(a.clicked.selected) === JSON.stringify([a.want3]), `a click on the cursor's row: ${
     JSON.stringify(a.clicked)}`);
+  const [e0, e1, e2] = a.expander as { open: boolean; id: number }[];
+  expect(e0!.open && !e1!.open && e2!.open && e0!.id === a.want3 && e1!.id === a.want3,
+    `a click on the cursor's row's expander: folded, then unfolded: ${JSON.stringify(a.expander)}`);
   const held = a.held as Look;
   // (Still scrolling: the cursor's row by its node, the outline drawn a frame behind.)
   const heldAt = +(Object.entries(held.ids).find(([, id]) => id === held.cursor)?.[0] ?? -1);
