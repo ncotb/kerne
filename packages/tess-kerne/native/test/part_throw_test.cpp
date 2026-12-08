@@ -14,6 +14,9 @@ extern "C" {
 int tc_tessellate(const uint8_t* data, int size, double linear, double angular, double ox, double oy, double oz,
   int wantEdges);
 const char* tc_diag();
+namespace tesskerne {
+std::string jsonString(const std::string& x);
+}
 int tc_num_vertices();
 int tc_num_indices();
 }
@@ -124,6 +127,7 @@ int throwEach(const char* name, bool clean) {
         "its meshing stopped by an exception (planted; ";
       CHECK(F.cause.rfind(want, 0) == 0);
       CHECK(F.cause.find("its cap ") != std::string::npos);
+      CHECK(F.code == (what == 0 ? FaceCause::outOfMemory : FaceCause::exception));
       CHECK(F.points.empty() && F.normals.empty() && F.triangles.empty() && F.rejected.empty());
       for (int g = 0; g < m.faces(); g++)
         if (g != f) CHECK(same(got.faces[g], reference.faces[g]));
@@ -164,6 +168,7 @@ TEST_CASE("a face whose cap memoryBudget lowered keeps it said when its meshing 
     const FaceMesh& F = pm.face(0);
     CHECK(F.status == cadgeom::Status::noConvergence);
     CHECK(F.cause.rfind("out of memory meshing it (", 0) == 0);
+    CHECK(F.code == FaceCause::outOfMemory);
     CHECK_EQ(F.cap, 1000.0);
     CHECK(F.capBeforeMemory > F.cap);
   }
@@ -190,9 +195,53 @@ TEST_CASE("tc_tessellate: the part's meshing throwing past its faces' catch (its
   // (In WebAssembly with the memory in use: "out of memory meshing the part (... GiB of WebAssembly's 4 in use)".)
   const std::string diag = tc_diag();
   CHECK(diag.rfind("{\"error\":\"out of memory meshing the part", 0) == 0);
-  CHECK(diag.find("mesh it at a lower stretch cap, or defeature it\"}") != std::string::npos);
+  CHECK(diag.find("mesh it at a lower stretch cap, or defeature it\",\"errorKind\":\"outOfMemory\"}")
+    != std::string::npos);
   CHECK_EQ(tc_num_vertices(), 0);
   CHECK_EQ(tc_tessellate(data, size, 0.05, 0.2, 0, 0, 0, 0), 0);
   CHECK_EQ(tc_num_vertices(), vertices);
   CHECK_EQ(tc_num_indices(), indices);
+}
+
+TEST_CASE("a cause as JSON (tc_diag's failedCause, which can hold an exception's own message): quotes, backslashes and "
+  "control characters escaped, the rest as it is") {
+  CHECK_EQ(jsonString("its meshing stopped by an exception (a \"b\" \\c\n\x01; its cap 5 triangles)"),
+    std::string("\"its meshing stopped by an exception (a \\\"b\\\" \\\\c\\u000a\\u0001; its cap 5 triangles)\""));
+  CHECK_EQ(jsonString(""), std::string("\"\""));
+}
+
+
+TEST_CASE("each cause kind's name (causeName, what the API gives and consumers match): its own, distinct, and the "
+  "names consumers match by as they are") {
+  std::set<std::string> names;
+  for (int k = 0; k <= static_cast<int>(FaceCause::noTriangles); k++)
+    names.insert(causeName(static_cast<FaceCause>(k)));
+  CHECK_EQ(names.size(), static_cast<size_t>(FaceCause::noTriangles) + 1);
+  CHECK_EQ(std::string(causeName(FaceCause::none)), std::string("none"));
+  CHECK_EQ(std::string(causeName(FaceCause::outOfMemory)), std::string("outOfMemory"));
+  CHECK_EQ(std::string(causeName(FaceCause::exception)), std::string("exception"));
+  CHECK_EQ(std::string(causeName(FaceCause::edgeOffSurface)), std::string("edgeOffSurface"));
+  CHECK_EQ(std::string(causeName(FaceCause::boundaryCrossing)), std::string("boundaryCrossing"));
+  CHECK_EQ(std::string(causeName(FaceCause::capped)), std::string("capped"));
+  CHECK_EQ(std::string(causeName(FaceCause::noLoopsNoExtent)), std::string("noLoopsNoExtent"));
+  CHECK_EQ(std::string(causeName(FaceCause::offSurfacePastLimit)), std::string("offSurfacePastLimit"));
+  CHECK_EQ(std::string(causeName(FaceCause::noTriangles)), std::string("noTriangles"));
+}
+
+TEST_CASE("the kinds the mesher decides by (failedForBoundary: not retried at the capped stretch; failedForCrossing: "
+  "its uses fitted again at their edges' tolerance), each kind on its side") {
+  // (Written out, not taken from the code: a boundary that isn't a domain in (u, v), or isn't sampled, or whose
+  // seam's side is unsettled, isn't mended by another metric; only a boundary crossing itself, or through a point,
+  // is by uses fitted closer.)
+  const std::set<FaceCause> boundary{FaceCause::boundaryCoincident, FaceCause::boundaryThroughPoint,
+    FaceCause::boundaryCrossing, FaceCause::boundaryNotDomain, FaceCause::noBoundaryPoints,
+    FaceCause::edgeNotSampled, FaceCause::seamSideUnsettled};
+  const std::set<FaceCause> crossing{FaceCause::boundaryCrossing, FaceCause::boundaryThroughPoint};
+  for (int k = 0; k <= static_cast<int>(FaceCause::noTriangles); k++) {
+    const FaceCause c = static_cast<FaceCause>(k);
+    if (failedForBoundary(c) != boundary.count(c) || failedForCrossing(c) != crossing.count(c))
+      std::printf("  %s: boundary %d, crossing %d\n", causeName(c), failedForBoundary(c), failedForCrossing(c));
+    CHECK_EQ(failedForBoundary(c), boundary.count(c) == 1);
+    CHECK_EQ(failedForCrossing(c), crossing.count(c) == 1);
+  }
 }

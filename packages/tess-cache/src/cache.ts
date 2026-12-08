@@ -106,7 +106,7 @@ export type CacheEntry =
   | { at: number; thrown: { message: string; timeoutMs?: number } };
 
 type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'curves' | 'pointIds'
-  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics'>> & {
+  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'kerne'>> & {
   at: number;
   /** What a result's request asked for. */
   asked?: { edges: boolean; measures: boolean; records?: number };
@@ -138,6 +138,7 @@ export function encodeEntry(e: CacheEntry): Uint8Array {
       r.outlines ? { outlines: r.outlines } : {}, r.measures ? { measures: r.measures } : {},
       r.oracle ? { oracle: r.oracle } : {}, r.defects ? { defects: r.defects } : {},
       r.backend !== undefined ? { backend: r.backend } : {}, r.reported ? { reported: r.reported } : {},
+      r.kerne ? { kerne: r.kerne } : {},
       r.records ? { records: recordsJson(r.records) } : {});
   }
   else if ('thrown' in e) header.thrown = e.thrown;
@@ -214,6 +215,7 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   if (header.defects) r.defects = header.defects;
   if (header.backend !== undefined) r.backend = header.backend;
   if (header.reported) r.reported = header.reported;
+  if (header.kerne) r.kerne = header.kerne;
   const records = header.records ? recordsFromJson(header.records) : undefined;
   if (records) r.records = records;
   return { at: header.at, result: r, edges: header.asked!.edges, measures: header.asked!.measures,

@@ -73,12 +73,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { MESH_PROFILES, type Part } from '../packages/cad-scene/src/index.ts';
+import { coded, MESH_PROFILES, type Part } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { type RequestTimes, WorkerTessellator } from '../packages/tess-workers/src/node.ts';
-import { BEYOND_REPAIR, beyondRepair, CAUSES_HEAD, failedCauses, keptDefects } from './kerne_causes.ts';
-import { INSERTED_HEAD, INSERTED_KINDS, ROUNDS_HEAD } from '../packages/tess-kerne/src/index.ts';
+import { BEYOND_REPAIR, beyondRepair, failedCauses, keptDefects } from './kerne_causes.ts';
+import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
 import { corpusFiles, plantedPart, repoDir, shortName } from './corpus.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
@@ -227,9 +227,10 @@ function plant(o: Record<Backend, TessellationResult | Error>, faces: number):
     const id = emptyFirst('kerne');
     if (id === undefined) return undefined;
     const r = o.kerne as TessellationResult;
-    // (Two entries, the planted one second, as tess-kerne joins them, with a cause holding a colon and digits.)
-    o.kerne = { ...r, diagnostics: [...r.diagnostics, { severity: 'info', message: `${CAUSES_HEAD}unknown: other 2 `
-      + `(#999999999, #999999998); planted: cause 3 1 (#${id})` }] };
+    // (Three entries, the planted one last, its cause holding digits.)
+    o.kerne = { ...r, diagnostics: [...r.diagnostics, coded('info', 'mesh.causes', { causes: [
+      { face: 999999999, status: 'unknown', cause: 'other' }, { face: 999999998, status: 'unknown', cause: 'other' },
+      { face: id, status: 'planted', cause: 'cause 3' }] })] };
     return { expect: 'planted: cause 3', face: id };
   }
   if (PLANT === 'beyond') {
@@ -237,8 +238,8 @@ function plant(o: Record<Backend, TessellationResult | Error>, faces: number):
     if (id === undefined) return undefined;
     const r = o.kerne as TessellationResult;
     const [status, cause] = [...BEYOND_REPAIR][0]!.split(': ');
-    o.kerne = { ...r, diagnostics: [...r.diagnostics, { severity: 'info', message: `${CAUSES_HEAD}${status}: `
-      + `${cause} 1 (#${id})` }] };
+    o.kerne = { ...r, diagnostics: [...r.diagnostics, coded('info', 'mesh.causes', { causes: [
+      { face: id, status: status!, cause: cause! }] })] };
     return { expect: BEYOND, face: id };
   }
   if (PLANT === 'survey') return plantSurvey(o);
@@ -246,15 +247,10 @@ function plant(o: Record<Backend, TessellationResult | Error>, faces: number):
     // Ours's insertions said with a million more by size, the last kind's count moved to the front.
     const r = o.kerne;
     if (r instanceof Error) return undefined;
-    const k = r.diagnostics.findIndex((x) => x.message.startsWith(INSERTED_HEAD));
-    if (k < 0) return undefined;
-    const n = r.diagnostics[k]!.message.slice(INSERTED_HEAD.length).split(', ')
-      .map((x) => Number(x.slice(x.lastIndexOf(' ') + 1)));
-    n[0]! += 1e6;
-    const diagnostics = [...r.diagnostics];
-    diagnostics[k] = { ...diagnostics[k]!, message: INSERTED_HEAD + INSERTED_KINDS.map((x, i) => `${x} ${n[i]}`)
-      .join(', ') };
-    o.kerne = { ...r, diagnostics };
+    if (!r.kerne?.inserted) return undefined;
+    const first = INSERTED_KINDS[0]!;
+    o.kerne = { ...r, kerne: { ...r.kerne, inserted: { ...r.kerne.inserted,
+      [first]: r.kerne.inserted[first]! + 1e6 } } };
     return { expect: 'insertions: a million more by size' };
   }
   return undefined;
@@ -556,10 +552,10 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
         if (x.severity === 'warning') bump(T.warnings, generic(x.message));
       }
       if (INSERTIONS) {
-        const said = ours.result.diagnostics.find((x) => x.message.startsWith(INSERTED_HEAD));
+        const said = ours.result.kerne?.inserted;
         if (!said) T.insertedUnsaid++;
-        else said.message.slice(INSERTED_HEAD.length).split(', ').forEach((x, k) => {
-          const n = Number(x.slice(x.lastIndexOf(' ') + 1));
+        else INSERTED_KINDS.forEach((x, k) => {
+          const n = said[x] ?? 0;
           T.inserted[k]! += n;
           if (planted && PLANT === 'insertions' && k === 0 && n >= 1e6) insertionPlantSeen = true;
         });
@@ -585,13 +581,12 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
     }
     if (ROUNDS && rows) {
       // Its rounds as said, or (over CPU_MS) at least the last its progress named; its faces still wanting splits.
-      const said = ours.result?.diagnostics.find((x) => x.message.startsWith(ROUNDS_HEAD));
+      const said = ours.result?.kerne?.rounds;
       const seen = ours.status === OVER ? Number(/split round (\d+)/.exec(ours.why)?.[1] ?? 0) : undefined;
-      const n = said ? Number(said.message.slice(ROUNDS_HEAD.length)) : seen;
+      const n = said ?? seen;
       if (n === undefined) T.roundsUnsaid++;
       else T.rounds[seen !== undefined ? 3 : n >= ROUND_CAP ? 0 : n >= MANY_ROUNDS ? 1 : 2]!++;
-      const unsplit = Number(/^(\d+) faces still wanting their edges split/.exec(ours.result?.diagnostics.find((x) =>
-        /still wanting their edges split/.test(x.message))?.message ?? '')?.[1] ?? 0);
+      const unsplit = ours.result?.kerne?.unsplit.length ?? 0;
       const failed = rows - ours.meshed.size, cpuMs = times?.cpuMs;
       const triangles = ours.result ? ours.result.indices.length / 3 : 0;
       const rounds = n === undefined ? '' : seen !== undefined ? `>=${n}` : String(n);

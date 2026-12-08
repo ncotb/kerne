@@ -37,8 +37,14 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     r.outlinePositions = new Float32Array([2, 2, 2, 3, 3, 3]);
     r.outlines = [{ entityId: 13, start: 0, count: 2 }];
     // A face kept with a defect (tess-kerne's keepDefects), and the backend a chooser named.
-    r.defects = [{ entityId: 12, pastLimits: true, what: '3 triangles turned' }];
+    r.defects = [{ entityId: 12, pastLimits: true, what: '3 triangles turned', turned: 3, deviation: 0, capped: false,
+      offSurface: { kind: 'vertex', id: 4, distance: 0.25 } }];
     r.backend = 'a 1, with 1 face by b 1';
+    // tess-kerne's account of its run.
+    r.kerne = { failedFaces: [{ entityId: 13, status: 'invalidModel', kind: 'boundaryCrossing', cause: 'x; y' }],
+      unsplit: [12], capped: [], unsettled: [], sampled: [12], splitsDropped: [{ entityId: 12, count: 2 }],
+      refused: { faces: [12], triangles: 3, poleSlivers: 1, by: { deviationSampled: 3 } },
+      projections: { within: 1, past: 0, byInversion: 0 }, loosened: [], rounds: 2, expected: [12, 5, 4] };
   }
   return r;
 };
@@ -57,7 +63,7 @@ test('a result survives encoding, with or without normals, edges, curves and poi
     assert.equal('curves' in resultOf(back) && 'points' in resultOf(back), full);
     assert.equal('outlines' in resultOf(back) && 'outlinePositions' in resultOf(back), full);
     assert.equal('oracle' in resultOf(back), full);
-    assert.equal('defects' in resultOf(back) && 'backend' in resultOf(back), full);
+    assert.equal('defects' in resultOf(back) && 'backend' in resultOf(back) && 'kerne' in resultOf(back), full);
     resultOf(back).positions[0] = 99;
     assert.equal(resultOf(decodeEntry(bytes)).positions[0], 0);
     // Decoding works on a view into a larger buffer, at any offset.

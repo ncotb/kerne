@@ -83,6 +83,7 @@ TEST_CASE("a face left past its deflection, max(d, tol), measured to keepDeviati
         CHECK(ps.face(c.face).status == cadgeom::Status::noConvergence);
         CHECK(ps.face(c.face).triangles.empty());
         CHECK(ps.face(c.face).cause.find("past its deflection: at least ") != std::string::npos);
+        CHECK(ps.face(c.face).code == FaceCause::pastDeflection);
         CHECK(ps.face(c.face).worstDeviation > base);
       }
       // Its progress: the check's phase after every meshing report, for this face a report as it starts and one
@@ -163,6 +164,7 @@ TEST_CASE("keepDefects (the default): a face past its deflection kept within kee
     PartMesher failed(m, o);
     CHECK(failed.face(1).status == cadgeom::Status::noConvergence);
     CHECK(failed.face(1).cause.find("past its deflection") != std::string::npos);
+    CHECK(failed.face(1).code == FaceCause::pastDeflection);
     CHECK_EQ(failed.face(1).defectDeviation, 0);
     // A capped face (20 points), its mesh far past d: kept, past the limits; kept within them where they're wide.
     PartOptions c = options(1e-3, 0.26);
@@ -201,6 +203,7 @@ TEST_CASE("keepDefects (the default): a face past its deflection kept within kee
     PartMesher d(m, o);
     CHECK(d.face(0).status == cadgeom::Status::noConvergence);
     CHECK(d.face(0).cause.find("turned against its surface") != std::string::npos);
+    CHECK(d.face(0).code == FaceCause::turnedTriangles);
   }
 }
 
@@ -690,6 +693,7 @@ TEST_CASE("freezeCapped (the default): a face capped at two meshings in a row, r
   CHECK(strict.face(0).frozen);
   CHECK(strict.face(0).status == cadgeom::Status::noConvergence);
   CHECK(strict.face(0).cause.rfind("refinement stopped at its point cap, ", 0) == 0);
+  CHECK(strict.face(0).code == FaceCause::capped);
 }
 
 TEST_CASE("freezeCapped: a face frozen at its cap while its neighbour still splits their shared edge is meshed in no "
@@ -1052,4 +1056,24 @@ TEST_CASE("collapseNeedles (on by default): no face left more turned than off; r
     }
   }
   CHECK_EQ(seen, 1);
+}
+TEST_CASE("retryStretch: a face failed at its point cap (not a boundary failure, so retried) mended by the capped "
+  "stretch's fewer points: lanternBand5 capped at 1600 points, failing without the retry, ok with it") {
+  cadgeom::Model m = load("lanternBand5");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 0.26);
+  o.maxPointsPerFace = 1600;
+  o.failCapped = true;
+  o.keepDefects = false;
+  o.retryStretch = 0;
+  PartMesher plain(m, o);
+  CHECK(plain.face(0).status == cadgeom::Status::noConvergence);
+  CHECK(plain.face(0).code == FaceCause::capped);
+  CHECK(!failedForBoundary(plain.face(0).code));
+  o.retryStretch = 16;
+  PartMesher retried(m, o);
+  if (retried.face(0).status != cadgeom::Status::ok) std::printf("  retried: %s\n", retried.face(0).cause.c_str());
+  CHECK(retried.face(0).status == cadgeom::Status::ok);
+  CHECK(retried.face(0).code == FaceCause::none);
+  CHECK(retried.face(0).retried);
 }

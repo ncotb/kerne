@@ -12,13 +12,27 @@ export interface FaceCause {
   status: string;
   /** None where the backend gave none. */
   cause?: string;
+  /**
+   * The cause's kind, where the backend names one (tess-kerne's FaceCause: `boundaryCrossing`, `outOfMemory`, ...):
+   * what logic decides on, the cause's words being for people.
+   */
+  kind?: string;
 }
 
-/** A face kept with defects, as TessellationResult.defects holds it. */
+/**
+ * A face kept with defects, as TessellationResult.defects holds it: `what` in words; `pastLimits` where the defect is
+ * past the backend's own limits for keeping it; as numbers where the backend gives them (tess-kerne): its triangles
+ * turned against the surface, its deviation over max(d, tol) (a lower bound where past the limits), whether it's at
+ * its point cap, and the edge or vertex (by id) farthest off its surface and how far in mm.
+ */
 export interface FaceDefect {
   entityId: number;
   pastLimits: boolean;
   what: string;
+  turned?: number;
+  deviation?: number;
+  capped?: boolean;
+  offSurface?: { kind: 'edge' | 'vertex'; id: number; distance: number };
 }
 
 /** A mesh edge at a manifold defect: its kind, the faces using it with how often, the model edges it may lie on. */
