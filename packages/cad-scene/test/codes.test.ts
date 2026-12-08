@@ -55,8 +55,9 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   assert.deepEqual(failedError(twelve).data, { count: 12, faces: twelve });
   assert.deepEqual(openEdgesError(twelve).data, { count: 12, edges: twelve });
   assert.deepEqual(openEdgesError(3).data, { count: 3 });
-  // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts).
-  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !k.startsWith('heal.') && !k.startsWith('import.'))
+  // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts; the exporters':
+  // export-codes.test.ts).
+  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !/^(heal|import|export)\./.test(k))
     .sort(), ['build.warning', 'cache.cachedFailure', 'face.noTriangles', 'face.verdict', 'fallback.face',
     'fallback.faces', 'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',

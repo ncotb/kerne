@@ -40,7 +40,7 @@ for (const run of [1, 2]) {
 tess.dispose();
 ```
 
-Failures are cached too (failed parts' results, an error and no triangles, as cad-scene's `failedPart` says; and backend traps), timeouts not: how long a part takes depends on the machine and its load; `retryFailures: true` sends them to the backend again. The first time a cache sees a backend version, it deletes that backend's entries for other versions, which would never be read again (`keepOtherVersions: true` keeps them); other backends' entries are kept. A store's failures never fail a request: the backend answers instead, and `stats().errors` counts them. A miss costs nothing measurable, a hit about 0.4 ms.
+Failures are cached too (failed parts' results, an error and no triangles, as cad-scene's `failedPart` says; and backend traps), timeouts not: how long a part takes depends on the machine and its load; `retryFailures: true` sends them to the backend again. A cached failure comes back as the backend gave it, a failed part's result with a `cache.cachedFailure` note, a thrown one as a `TessellationError` with `cachedAt` (when it was stored). The cache's own errors are `CacheError`s, `code` `'notEntry'` (bytes that aren't an entry), `'truncated'` or `'badKey'` (a key a `FileStore` refuses). The first time a cache sees a backend version, it deletes that backend's entries for other versions, which would never be read again (`keepOtherVersions: true` keeps them); other backends' entries are kept. A store's failures never fail a request: the backend answers instead, and `stats().errors` counts them. A miss costs nothing measurable, a hit about 0.4 ms.
 
 ## How it keeps entries
 

@@ -51,19 +51,48 @@ export class TessellationError extends Error implements PoolErrorFields {
   readonly code: 'timeout' | 'cpuTimeout' | 'trap';
   readonly timeoutMs?: number;
   readonly lastProgress?: TessellationProgress;
+  /** Where a cache answered with this failure, stored before (tess-cache's): when it was cached (an ISO time). */
+  readonly cachedAt?: string;
 
-  constructor(message: string, code: 'timeout' | 'cpuTimeout' | 'trap', fields: Omit<PoolErrorFields, 'job'> = {}) {
+  constructor(message: string, code: 'timeout' | 'cpuTimeout' | 'trap',
+    fields: Omit<PoolErrorFields, 'job'> & { cachedAt?: string } = {}) {
     super(message);
     this.name = 'TessellationError';
     this.code = code;
     if (fields.timeoutMs !== undefined) this.timeoutMs = fields.timeoutMs;
     if (fields.lastProgress !== undefined) this.lastProgress = fields.lastProgress;
+    if (fields.cachedAt !== undefined) this.cachedAt = fields.cachedAt;
   }
 }
 
 /** Whether `e` is a PoolError or TessellationError with one of `codes`. */
 export const poolErrorIs = (e: unknown, ...codes: PoolErrorCode[]): e is PoolError | TessellationError =>
   (e instanceof PoolError || e instanceof TessellationError) && codes.includes(e.code);
+
+/** BackendError's kinds. */
+export type BackendErrorCode = 'notInitialized' | 'formatRefused' | 'needsVersion' | 'moduleLacks' | 'badOption';
+
+/**
+ * A tessellator used wrongly (a caller's bug, or the wrong module), by `code`: `notInitialized`, used before `init`;
+ * `formatRefused`, a request in a `format` it doesn't take; `needsVersion`, a compiled module given without a
+ * version; `moduleLacks`, a module `missing` the exports it needs; `badOption`, an init `option` of the wrong type.
+ */
+export class BackendError extends Error {
+  readonly code: BackendErrorCode;
+  readonly format?: string;
+  readonly missing?: string[];
+  readonly option?: string;
+
+  constructor(message: string, code: BackendErrorCode, data: { format?: string; missing?: string[]; option?: string }
+    = {}) {
+    super(message);
+    this.name = 'BackendError';
+    this.code = code;
+    if (data.format !== undefined) this.format = data.format;
+    if (data.missing !== undefined) this.missing = data.missing;
+    if (data.option !== undefined) this.option = data.option;
+  }
+}
 
 /**
  * A placement that isn't rigid (a rotation and a translation) where one must be: `where` names it (`root 0`,

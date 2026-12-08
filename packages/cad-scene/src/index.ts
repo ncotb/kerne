@@ -1,7 +1,8 @@
 export type * from './scene.ts';
 export type * from './tessellator.ts';
-export { failedPart, NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields,
-  TessellationError, thrownData } from './errors.ts';
+export { idsNamed, type Named, type NamedKind } from './named.ts';
+export { BackendError, type BackendErrorCode, failedPart, NotRigidError, PoolError, type PoolErrorCode, poolErrorIs,
+  type PoolErrorFields, TessellationError, thrownData } from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
@@ -24,6 +25,7 @@ export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, typ
   type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
   type NestedRepaired, type StyleByContext, type TessellatedProblem } from './import-codes.ts';
+export { EXPORT_MESSAGES, type ExportDiagnosticData, type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
 export { composeResults } from './compose.ts';

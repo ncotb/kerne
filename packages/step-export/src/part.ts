@@ -2,7 +2,8 @@
 // (OCCT) meshes. The header is fixed, so the same model gives the same bytes.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { type Diagnostic, makeHeader, type StepDocument, writeChunks, writeStep } from '@ncotb/step-parser';
+import type { CodedDiagnostic } from '@ncotb/cad-scene';
+import { makeHeader, type StepDocument, writeChunks, writeStep } from '@ncotb/step-parser';
 import { AP242_SCHEMA, largestId, stepGeometry, type StepGeometry } from './geometry.ts';
 
 export interface StepPart {
@@ -11,7 +12,7 @@ export interface StepPart {
   /** The file, in chunks, made as they are pulled; one pass. */
   chunks: Iterable<Uint8Array>;
   /** Complete once `chunks` has been read through. */
-  diagnostics: Diagnostic[];
+  diagnostics: CodedDiagnostic<'export.stepWrite'>[];
 }
 
 const header = makeHeader({ description: ['a B-rep model'], timeStamp: '', schemas: [AP242_SCHEMA],
@@ -29,7 +30,7 @@ export function stepPart(d: BrepData, opts: { unit?: number } = {}): StepPart {
  * the writer's) and `StepGeometry.sourceIds`.
  */
 export function stepPartBytes(d: BrepData, opts: { unit?: number } = {}): { data: Uint8Array; rootId: number;
-  diagnostics: Diagnostic[]; largest: number; sourceIds: Map<number, number> } {
+  diagnostics: CodedDiagnostic<'export.stepWrite'>[]; largest: number; sourceIds: Map<number, number> } {
   const g = stepGeometry(d, opts);
   const data = writeStep(document(g));
   return { data, rootId: g.rootId, diagnostics: g.diagnostics, largest: largestId(d), sourceIds: g.sourceIds };

@@ -6,8 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CHECK, coded, faceRecords, hasCode, openEdges, oracleMeasures, setAreaOracle, TARGETS,
-  type TessellationProgress, type TessellationResult } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode, openEdges, oracleMeasures,
+  setAreaOracle, TARGETS, type TessellationProgress, type TessellationResult } from '@ncotb/cad-scene';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { judgeByTarget } from '../../cad-scene/src/tessellate.ts';
 import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
@@ -61,7 +65,15 @@ test('info: the workspace version and the module\'s hash, AGPL-3.0-only, cad-bre
   assert.equal(t.info.license, 'AGPL-3.0-only');
   assert.equal(t.info.license, pkg.license);
   assert.deepEqual(t.info.formats, ['cad-brep']);
-  await assert.rejects(t.tessellate({ ...req('cube'), format: 'step' }), /isn't taken/);
+  await assert.rejects(t.tessellate({ ...req('cube'), format: 'step' }),
+    backendError('formatRefused', (e) => e.format === 'step'));
+  // Used before init (each entry), and a compiled module without a version: the caller's bugs.
+  const bare = new KerneTessellator();
+  await assert.rejects(bare.tessellate(req('cube')), backendError('notInitialized'));
+  assert.throws(() => bare.expectedCounts(req('cube')), backendError('notInitialized'));
+  assert.throws(() => bare.partSize(req('cube').data), backendError('notInitialized'));
+  const wasm = await WebAssembly.compile(fs.readFileSync(new URL('../dist/tess_kerne.wasm', import.meta.url)));
+  await assert.rejects(bare.init({ wasm }), backendError('needsVersion'));
 });
 
 test('measures: the area oracle\'s areas (this thread\'s oracleMeasures), none of its own; none unasked', { skip },
@@ -876,31 +888,44 @@ test('progress: each face as it starts, throttled to one report per 100 ms; a re
     }
     assert.deepEqual(got.map((p) => p.row), [0, 3, 5]);
     assert.equal(got[1]!.message, 'face #13 (row 3), first pass, 3 of 6 faces done');
-    assert.deepEqual({ ...got[2], message: undefined }, { message: undefined, faceId: 15, row: 5, round: 0,
-      facesDone: 5, facesTotal: 6 });
+    assert.deepEqual({ ...got[2], message: undefined }, { message: undefined, phase: 'meshing', faceId: 15, row: 5,
+      round: 0, facesDone: 5, facesTotal: 6 });
     report(3, 0, 7, 2, 1, 4);
     clock = 400;
     report(3, 0, 7, 2, 1, 4);
     assert.equal(got.at(-1)!.message, 'a face with no id (row 7), split round 2, 1 of 4 faces done');
     clock = 600;
     report(1, 0, -1, 0, 5, 40);
-    assert.deepEqual(got.at(-1), { message: 'sampling edges: an edge, 5 of 40 edges and uses done', round: 0 });
+    assert.deepEqual(got.at(-1), { message: 'sampling edges: an edge, 5 of 40 edges and uses done', phase: 'edges',
+      round: 0, edgesDone: 5, edgesTotal: 40 });
     clock = 800;
     report(1, 21, 3, 0, 30, 40);
     assert.deepEqual(got.at(-1), { message: 'sampling edges: a use on face #21 (row 3), 30 of 40 edges and uses done',
-      faceId: 21, row: 3, round: 0 });
+      phase: 'edges', faceId: 21, row: 3, round: 0, edgesDone: 30, edgesTotal: 40 });
     // The deviation check after the rounds (part.h's PartProgress::deviation), its face and the faces checked so far.
     clock = 1000;
     report(5, 21, 3, 2, 3, 6);
     assert.deepEqual(got.at(-1), { message: 'checking meshes\' deviation: face #21 (row 3), 3 of 6 faces done',
-      faceId: 21, row: 3, round: 2, facesDone: 3, facesTotal: 6 });
+      phase: 'deviation', faceId: 21, row: 3, round: 2, facesDone: 3, facesTotal: 6 });
+    // (The other phases: splitting, its spans; criteria and surfaces, by face.)
+    clock = 1200;
+    report(4, 0, -1, 1, 0, 57);
+    assert.deepEqual(got.at(-1), { message: 'split round 1: splitting 57 edge spans', phase: 'splitting', round: 1,
+      spans: 57 });
+    clock = 1400;
+    report(2, 21, 3, 0, 2, 6);
+    assert.deepEqual(got.at(-1), { message: 'criteria: face #21 (row 3), 2 of 6 done', phase: 'criteria', faceId: 21,
+      row: 3, round: 0, facesDone: 2, facesTotal: 6 });
+    clock = 1600;
+    report(0, 21, 3, 0, 1, 6);
+    assert.equal(got.at(-1)!.phase, 'surfaces');
     // Across a real part (the cube's 6 faces, quick: the first report only), its first phase on its first face.
     const t = await tessellator();
     const seen: TessellationProgress[] = [];
     const r = await t.tessellate(req('cube'), (p) => seen.push(p));
     assert.ok(r.indices.length > 0);
     assert.ok(seen.length >= 1);
-    assert.match(seen[0]!.message, /^making surfaces: face #\d+ \(row 0\), 0 of 6 done$/);
+    assert.deepEqual([seen[0]!.phase, seen[0]!.row, seen[0]!.facesDone, seen[0]!.facesTotal], ['surfaces', 0, 0, 6]);
     assert.equal(seen[0]!.faceId, r.faces[0]!.entityId);
   });
 
@@ -1463,7 +1488,8 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
     [['collapseNeedles', false], ['develop', false], ['minAngle', 0.1], ['stepOverTangles', false]]);
   await u.init({ countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true });
   assert.equal('meshOptions' in u.info, false);
-  await assert.rejects(u.init({ capFloor: [1] as unknown as number }), /init option capFloor isn't a boolean/);
+  await assert.rejects(u.init({ capFloor: [1] as unknown as number }),
+    backendError('badOption', (e) => e.option === 'capFloor'));
   assert.equal(memoryCappedMessage([3, 9], [200_000, 200_000], [1_500, 0], 2 ** 31), '2 faces whose point cap was '
     + 'lowered to fit the part\'s memory budget (2.00 GiB, memoryBudget), refined only to it: #3 (1,500 triangles, '
     + 'not 200,000), #9 (0 triangles, not 200,000). Defeature them, mesh at a lower stretch cap, or raise the budget '

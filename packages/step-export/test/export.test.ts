@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, rowCount } from '@ncotb/cad-brep';
-import { exportView, identity, multiply, NotRigidError, partInstances, placedName, scaling, viewDifferences,
+import { exportView, hasCode, identity, multiply, NotRigidError, partInstances, placedName, scaling, viewDifferences,
   type Component, type Lod, type Mat4, type Part, type Scene } from '@ncotb/cad-scene';
 
 /** A NotRigidError naming `where`. */
@@ -120,8 +120,12 @@ function assembly(): Scene {
 test('structure: products, placements as NAUOs with item-defined transformations in the assembly\'s unit, ids kept',
   async () => {
     const s = assembly();
-    const { text, diagnostics, back, bytes } = await roundTrip(s);
+    const { text, diagnostics, back, bytes, all } = await roundTrip(s);
     assert.deepEqual(diagnostics, []);
+    // The writer's notes on each part's model (its 12 edges' ranges), each naming its part, from the part's source.
+    assert.deepEqual(all.flatMap((d) => hasCode(d, 'export.stepWrite')
+      ? [[d.data.part, d.data.partName, d.data.problem, d.data.count, d.source?.id]] : []).sort(),
+    [[0, 'block', 'edgeRange', 12, 300], [1, 'plate', 'edgeRange', 12, 301]]);
     assert.match(text, new RegExp(`FILE_SCHEMA\\(\\('${AP242_SCHEMA.replace(/[{}]/g, '\\$&')}'\\)\\)`));
     assert.match(text, /APPLICATION_CONTEXT\('managed model based 3d engineering'\)/);
     // PRODUCT(id, name, description, contexts), its formation's version, the definition's id; source ids kept.
@@ -174,7 +178,7 @@ test('the top: roots and root parts as top products; moved, inside one assembly 
     sameLooks(s, plain.back);
     s.rootParts![0]!.transform = translate(5, 0, 0);
     const moved = await roundTrip(s);
-    assert.match(moved.all.map((d) => d.message).join('\n'), /top of the tree is moved/);
+    assert.ok(moved.all.some((d) => hasCode(d, 'export.topWrapped') && d.data.moved));
     assert.equal(moved.back.roots.length, 1);
     assert.equal(moved.back.components[moved.back.roots[0]!.component]!.name, 'scene.stp');
     sameLooks(s, moved.back);
@@ -374,7 +378,8 @@ test('AP214: its schema; a component\'s colour as overrides; mesh-only parts lef
   const { text, back, bytes, diagnostics } = await roundTrip(s, { schema: 'ap214' });
   assert.match(text, new RegExp(`FILE_SCHEMA\\(\\('${AP214_SCHEMA.replace(/[{}]/g, '\\$&')}'\\)\\)`));
   assert.match(text, /APPLICATION_PROTOCOL_DEFINITION\('international standard','automotive_design'/);
-  assert.match(diagnostics.map((d) => d.message).join('\n'), /part 2 \(mesh\).*AP214 has no tessellated geometry/);
+  assert.ok(diagnostics.some((d) => hasCode(d, 'export.partNotWritten') && d.data.part === 2 && d.data.name === 'mesh'
+    && d.data.ap214Mesh));
   assert.doesNotMatch(text, /TRIANGULATED_FACE/);
   assert.deepEqual(await bindProblems(bytes), []);
   // What the AP242 file shows, without the mesh part.
@@ -427,7 +432,7 @@ test('the unit written: the source\'s by default, else the one asked for; every 
   const t = assembly();
   t.sourceUnit = 25.400000000000002;
   assert.ok((await roundTrip(t)).text.includes("CONVERSION_BASED_UNIT('INCH'"));
-  assert.throws(() => exportStep(s, { unit: 0 }), /unit 0/);
+  assert.throws(() => exportStep(s, { unit: 0 }), (e) => e instanceof RangeError && /unit 0/.test(e.message));
 });
 
 test('a part whose every reference has the same colour: that colour as the part\'s style, no override', async () => {

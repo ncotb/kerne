@@ -187,7 +187,10 @@ await check('the caching tessellator over IndexedDB', async () => {
   const bad = { ...req, data: new Uint8Array([9]) };
   for (let i = 0; i < 2; i++) {
     try { await new CachedTessellator(failing, new IndexedDbStore({ name })).tessellate(bad);
-      throw new Error('resolved'); } catch (e) { expect(/unreachable/.test(e.message), e.message); }
+      throw new Error('resolved'); } catch (e) {
+      // (The trap as thrown, then from the cache: a TessellationError, its code trap, cachedAt set.)
+      expect(i === 0 ? e instanceof WebAssembly.RuntimeError
+        : e.name === 'TessellationError' && e.code === 'trap' && typeof e.cachedAt === 'string', e.message); }
   }
   expect(calls === 2, 'failure not cached, calls ' + calls);
   const s = new IndexedDbStore({ name });
