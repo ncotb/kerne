@@ -5,13 +5,13 @@
 // their natural extent. Faces sharing an edge share its points exactly, so the result is closed wherever the model
 // is. The module's C API is native/src/tess_kerne_api.cpp.
 
-import type { EdgeKind, KerneStats, TessellationProgress, TessellationRequest, TessellationResult, Tessellator,
-  TessellatorInfo } from '@ncotb/cad-scene';
+import type { EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest, TessellationResult,
+  Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
 import { coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 28;
+const API_VERSION = 29;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -586,11 +586,12 @@ export class KerneTessellator implements Tessellator {
     // Status), cause and its kind (edges.h's FaceCause by name).
     const failedIds = list('failed'), st = list('failedStatus'), causes = strings('failedCause');
     const kinds = strings('failedCode');
+    const figures = Array.isArray(diag.failedFigures) ? diag.failedFigures as KerneCauseFigures[] : [];
     const pc = list('projections'), by = list('refusedBy'), dropped = list('splitsDropped');
     const droppedCount = list('splitsDroppedCount'), inserted = list('inserted');
     const stats: KerneStats = {
       failedFaces: failedIds.map((entityId, i) => ({ entityId, status: STATUS[st[i] ?? -1] ?? 'unknown',
-        kind: kinds[i] ?? 'none', cause: causes[i] ?? 'cause not given' })),
+        kind: kinds[i] ?? 'none', cause: causes[i] ?? 'cause not given', ...figures[i] })),
       unsplit: list('unsplit'), capped: list('capped'), unsettled: list('unsettled'), sampled: list('sampled'),
       splitsDropped: dropped.map((entityId, i) => ({ entityId, count: droppedCount[i] ?? 0 })),
       refused: { faces: list('refused'), triangles: Number(diag.refusedTriangles ?? 0),

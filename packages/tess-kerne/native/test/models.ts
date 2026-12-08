@@ -1560,6 +1560,35 @@ export const lensPlane = (): BrepBuilder => {
 };
 export const wrongSense = (): BrepBuilder => square(false);
 export const zeroEdge = (): BrepBuilder => square(true);
+/**
+ * A square 3 on a side on z = 0 with zeroEdge's unit square, its edge of no length too, as a hole: the outer loop's
+ * points, so the face's criteria made, its boundary failed at the hole (an edge not sampled).
+ */
+export const zeroEdgeHole = (): BrepBuilder => {
+  const b = new BrepBuilder();
+  const loop = (c: number[][], zero: boolean) => {
+    const vs = c.map((point) => b.addVertex({ point }));
+    const coedges = c.map((p, j) => {
+      const q = c[(j + 1) % c.length]!;
+      const d = [q[0]! - p[0]!, q[1]! - p[1]!, 0], n = Math.hypot(d[0]!, d[1]!);
+      return { edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: [d[0]! / n, d[1]! / n, 0],
+        magnitude: 1 }), start: vs[j]!, end: vs[(j + 1) % c.length]!, sameSense: true }),
+        orientation: 'forward' as const };
+    });
+    if (zero) {
+      const extra = b.addVertex({ point: c[1]! });
+      coedges.splice(1, 0, { edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: c[1]!, direction: [1, 0, 0],
+        magnitude: 1 }), start: vs[1]!, end: extra, sameSense: true }), orientation: 'forward' as const });
+    }
+    return coedges;
+  };
+  const outer = loop([[-1, -1, 0], [2, -1, 0], [2, 2, 0], [-1, 2, 0]], false);
+  const hole = loop([[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]], true);
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'plane', position: AXIS }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: outer },
+      { kind: 'edge', bound: 'inner', sense: true, coedges: hole }] }));
+  return b;
+};
 
 /**
  * A bore as nist_ftc_10's has it: a cylinder of radius 5 (axis -z, xDir -x) with sense false between two circles
@@ -4109,6 +4138,12 @@ export const lmp1NeedleOrder = (): BrepBuilder => cut('lmp1-needle-order.cbr');
  */
 export const ribbonCut = (): BrepBuilder => cut('aquarium-ribbon.cbr');
 /**
+ * bug24383_224013 #11's face #10152, healed, cut alone: at the medium profile its first meshing fails, its boundary
+ * crossing itself in (u, v), and the split rounds mend it; retried at the capped stretch (were boundary failures
+ * retried), it ends failed so.
+ */
+export const retryBoundaryCut = (): BrepBuilder => cut('bug24383-retry-boundary.cbr');
+/**
  * LMP1 #173233's B-spline #1082378 with every face sharing an edge with it, healed: at the profiles' edge angle (7.5
  * degrees) two triangles turned as shipped at the boundary, each collapse of their corners leaving one of the
  * triangles it touches turned, so only collapseTurned's sweeps that take fewer turned mend them.
@@ -4361,7 +4396,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   sphereBeltEven: () => sphereBelt(3, 2, true), sphereBeltEvenInward: () => sphereBelt(3, 2, false),
   planeHoleOnly, cornerFoldTightAgainst, skewPatch, quarterDiscSkew: () => quarterDiscPatch(true),
   quarterDiscStraight: () => quarterDiscPatch(false), vanishingCornerPatch, seamPairPoleEdge, underToleranceCut,
-  curlCut, pinchCut, ribbonCut, looseEdgesCut, oneLooseEdgeCut, seamEdgePairCut, junctionCuspCut, junctionCuspReversed,
+  curlCut, pinchCut, ribbonCut, retryBoundaryCut, looseEdgesCut, oneLooseEdgeCut, seamEdgePairCut, junctionCuspCut,
+  junctionCuspReversed,
   junctionCuspFaceTolerance, looseFaceCut, crossingMendedLmp1, crossingMendedVw, lmp1Slivers, slitCut, poleLoopsCut,
   spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, widthStrip, widthCylinder,
   seamTurnOver,
@@ -4416,7 +4452,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   torusWide, offVertex, pcurveOnly: () => pcurveOnly(),
   pcurveOnlyWest: () => pcurveOnly(true), luneQuarter, luneOnSeam, luneOffPole, luneOffPoleBack,
   luneOffPoleC, luneOffPoleCBack, cap, splineEdge,
-  seamFlipped, polylineEdge, pcurveCircle, arcSegment, fold, twisted, wrongSense, zeroEdge, halfCylinderPcurves,
+  seamFlipped, polylineEdge, pcurveCircle, arcSegment, fold, twisted, wrongSense, zeroEdge, zeroEdgeHole,
+  halfCylinderPcurves,
   halfCylinderApart, halfCylinderBare, halfCylinderWest, arcBand, cuspPocket: cuspPocket_,
   cuspPocketMirrored, flowerHole, lobes,
   slitFromCorner, lunePinch, spindleApex: () => spindleCorner(0.005),

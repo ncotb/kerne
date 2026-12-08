@@ -85,6 +85,11 @@ TEST_CASE("a face left past its deflection, max(d, tol), measured to keepDeviati
         CHECK(ps.face(c.face).cause.find("past its deflection: at least ") != std::string::npos);
         CHECK(ps.face(c.face).code == FaceCause::pastDeflection);
         CHECK(ps.face(c.face).worstDeviation > base);
+        // (The multiple its cause states, as a number: its worst deviation over d.)
+        CHECK(std::fabs(ps.face(c.face).figures.deviation * strict.d.linear / ps.face(c.face).worstDeviation - 1) <
+          1e-12);
+        // (Without keepDefects, past max(d, tol) itself.)
+        CHECK(ps.face(c.face).figures.within >= strict.d.linear && ps.face(c.face).figures.deviationLimit == 1);
       }
       // Its progress: the check's phase after every meshing report, for this face a report as it starts and one
       // more every 64 triangles measured.
@@ -313,9 +318,10 @@ TEST_CASE("a face meshed with a triangle turned against its surface fails, said 
   const FaceMesh& f = failing.face(0);
   CHECK(f.status == cadgeom::Status::noConvergence);
   CHECK(f.triangles.empty());
-  int said = -1;
-  if (std::sscanf(f.cause.c_str(), "meshed with %d triangles turned against its surface", &said) != 1)
-    std::printf("  cause: %s\n", f.cause.c_str());
+  CHECK(f.code == FaceCause::turnedTriangles);
+  // (The count its cause states, FaceMesh::figures.)
+  const int said = f.figures.turned;
+  if (!(said > 0)) std::printf("  cause: %s\n", f.cause.c_str());
   CHECK(said > 0);
   o.failTurnedOver = false;
   PartMesher keeping(m, o);
@@ -694,6 +700,7 @@ TEST_CASE("freezeCapped (the default): a face capped at two meshings in a row, r
   CHECK(strict.face(0).status == cadgeom::Status::noConvergence);
   CHECK(strict.face(0).cause.rfind("refinement stopped at its point cap, ", 0) == 0);
   CHECK(strict.face(0).code == FaceCause::capped);
+  CHECK(strict.face(0).figures.cappedTriangles > 0 && strict.face(0).cap > 0);
 }
 
 TEST_CASE("freezeCapped: a face frozen at its cap while its neighbour still splits their shared edge is meshed in no "
@@ -1076,4 +1083,20 @@ TEST_CASE("retryStretch: a face failed at its point cap (not a boundary failure,
   CHECK(retried.face(0).status == cadgeom::Status::ok);
   CHECK(retried.face(0).code == FaceCause::none);
   CHECK(retried.face(0).retried);
+}
+TEST_CASE("retryStretch: a face failed by its boundary (crossing itself in (u, v)) not retried, the split rounds "
+  "mending it: retryBoundaryCut (bug24383_224013 #11's #10152) at the medium profile, meshed; were boundary failures "
+  "retried, it would end failed so") {
+  cadgeom::Model m = load("retryBoundaryCut");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartMesher pm(m, o);
+  const FaceMesh& fm = pm.face(0);
+  if (fm.status != cadgeom::Status::ok) std::printf("  retryBoundaryCut: %s\n", fm.cause.c_str());
+  CHECK(fm.status == cadgeom::Status::ok);
+  CHECK(fm.code == FaceCause::none);
+  CHECK(!fm.retried);
+  CHECK(fm.triangles.size() > 300);
+  CHECK(pm.rounds() > 1);
 }
