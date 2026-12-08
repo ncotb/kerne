@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { coded, type Diagnostic, DIAGNOSTIC_MESSAGES, type DiagnosticCode, failedError, FILL_SKIP_WORDS, hasCode,
-  JOIN_SKIP_WORDS, type MeshProblem, messageOf, namedIds, problemsWords, openEdgesError, zipSkipWords }
-  from '../src/index.ts';
+  INVARIANT_WORDS, InvariantError, JOIN_SKIP_WORDS, type MeshProblem, messageOf, namedIds, problemsWords,
+  openEdgesError, zipSkipWords } from '../src/index.ts';
 
 // Each code's message, word for word (the wording under test: nothing reads it back).
 test('codes: each builder\'s message from its data', () => {
@@ -201,4 +201,12 @@ test('skip reasons: each kind\'s words, a zip\'s band\'s with it', () => {
   assert.equal(zipSkipWords({ kind: 'bandNotZipped' }), 'its band not zipped ()');
   assert.equal(zipSkipWords({ kind: 'neitherZipped', band: 'ringFacesNoWay' }), 'neither its band (a ring whose band '
     + 'faces no way throughout) nor its loop (no triangle facing the face\'s way) zipped');
+});
+
+// InvariantError: no input reaches its guards (joinEdges' and zipFaces'), so its class, code and words alone.
+test('InvariantError: its code and id, its words', () => {
+  const e = new InvariantError('openEdgeNoPolyline', 9);
+  assert.deepEqual([e instanceof Error, e.name, e.code, e.id], [true, 'InvariantError', 'openEdgeNoPolyline', 9]);
+  assert.equal(e.message, 'invariant broken: an open edge (openEdges) without a polyline (#9)');
+  assert.equal(INVARIANT_WORDS.runNoPolyline, 'a zip run\'s coedge, open or free, without a polyline');
 });

@@ -14,6 +14,7 @@
 import type { BrepData } from '@ncotb/cad-brep';
 import { KeyIndex, pointKey } from './coincident.ts';
 import { coded, messageOf } from './codes.ts';
+import { InvariantError } from './errors.ts';
 import { joinEdges, type Joined } from './join.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { NearestPoints, nearestOnPolyline, WithinBoxes } from './nearest.ts';
@@ -38,7 +39,7 @@ const ZIP_BAND_WORDS: { readonly [B in ZipBand]: string } = { closedRun: 'a clos
 const ZIP_SKIP_WORDS = {
   manyFaces: 'an open edge of three or more faces',
   notSharedAlone: 'an open edge not shared with the other backend\'s face alone',
-  edgeNoPolyline: 'an edge without a polyline', polylinesUnchained: 'polylines that don\'t chain',
+  polylinesUnchained: 'polylines that don\'t chain',
   neighbourOffPolyline: 'its neighbour\'s mesh not on the polyline',
   boundaryOffPolylines: 'its boundary off the polylines by more than the width',
   noBoundaryAlongOpen: 'no boundary along an open edge',
@@ -267,7 +268,8 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         const run: Run = { uses: [], A: [], closed: all };
         for (let k = s, m = 0; m < n && on[k % n]; k++, m++) {
           const c = cs[k % n]!;
-          if (!c.P) { bad = 'edgeNoPolyline'; break; }
+          // (Open and free coedges have polylines.)
+          if (!c.P) throw new InvariantError('runNoPolyline', c.id);
           if (run.A.length && kp(run.A[run.A.length - 1]!) !== kp(c.P[0]!)) {
             bad = 'polylinesUnchained'; break;
           }

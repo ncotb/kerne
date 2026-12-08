@@ -81,6 +81,32 @@ export class NotRigidError extends RangeError {
   }
 }
 
+/** An invariant of this library's own code broken: which (`code`), and the entity it was broken at (`id`). */
+export type InvariantCode = keyof typeof INVARIANT_WORDS;
+
+/** Each InvariantCode's words, for people: nothing reads them back. */
+export const INVARIANT_WORDS = {
+  openEdgeFaces: 'an open edge (openEdges) without two faces with triangles',
+  openEdgeNoPolyline: 'an open edge (openEdges) without a polyline',
+  runNoPolyline: 'a zip run\'s coedge, open or free, without a polyline',
+} as const;
+
+/**
+ * A guard of what this library's own code ensures, broken: a bug here, not in the input (those are diagnostics).
+ * Thrown so a change that breaks the invariant fails loudly.
+ */
+export class InvariantError extends Error {
+  readonly code: InvariantCode;
+  readonly id: number;
+
+  constructor(code: InvariantCode, id: number) {
+    super(`invariant broken: ${INVARIANT_WORDS[code]} (#${id})`);
+    this.name = 'InvariantError';
+    this.code = code;
+    this.id = id;
+  }
+}
+
 /**
  * Whether a result is of a part that failed (its backend couldn't build or mesh it): an error and no triangles. Faces
  * that failed to mesh are errors too, in a result that still has the rest of the part's triangles.
