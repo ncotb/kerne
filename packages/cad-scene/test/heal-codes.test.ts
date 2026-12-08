@@ -138,6 +138,13 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.sliverRemoved', { face: 2, length: 10, width: 0.1, tolerance: 0.2, sides: [13, 16], ends: [15,
     17], moved: 0.1, grown: null }), 'sliverCollapse: face #2 removed (10.0 mm long, 0.10 mm wide at most, its '
     + 'tolerance 0.20 mm): edge #16 made #13, #15, #17 collapsed; edges\' ends moved up to 0.10 mm');
+  assert.equal(m('heal.flatPieceDropped', { faces: [473, 474], area: 392.4, volume: -0.0651, tolerance: 0.0508 }),
+    'flatPieceDrop: a detached piece of a shell whose faces lie on each other, facing opposite ways, within the '
+    + 'tolerance (0.051 mm), enclosing no volume (0.065 mm^3 over 392 mm^2), dropped: 2 faces (#473, #474)');
+  assert.equal(m('heal.flatPieceDropped', { faces: [0, ...Array.from({ length: 11 }, (_, k) => 10 + k)], area: 2,
+    volume: 0, tolerance: 0.01 }), 'flatPieceDrop: a detached piece of a shell whose faces lie on each other, '
+    + 'facing opposite ways, within the tolerance (0.010 mm), enclosing no volume (0.0 mm^3 over 2.00 mm^2), '
+    + 'dropped: 12 faces (one without an id, #10, #11, #12, #13, #14, #15, #16, #17, #18, 2 more)');
   assert.equal(m('heal.strayPoles', { moves: [{ curve: { id: 0, row: 0 }, pole: 1, out: 2020 }], size: 2, far: 1000,
     span: 0.0001 }), 'strayPole: 1 poles of 1 curves moved onto their neighbours\' common point (each over 1000 x '
     + 'the part\'s size of 2.00 mm outside it, acting on under 0.0001 of its curve\'s knot range; up to 2.02e+3 mm '

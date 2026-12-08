@@ -59,6 +59,14 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
       'presentation style by context whose context is not one occurrence\'s placement shape'],
     [{ kind: 'asOcct' }, 'presentation style by context read as its occurrence\'s style, as OCCT writes them'],
   ],
+  'import.emptyAssemblies': [[{ count: 1 }, 'an empty assembly (nothing drawn beneath) left out'],
+    [{ count: 3 }, '3 empty assemblies (nothing drawn beneath) left out']],
+  'import.stretchesBaked': [[{ placements: 4, parts: 2, components: 1 }, '4 placements mirrored, scaled or sheared: '
+    + 'their stretches baked into 2 copies of parts and 1 of components']],
+  'import.brepNotStretched': [[{}, 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its exact '
+    + 'geometry left out']],
+  'import.brepStretched': [[{ text: 'a torus turned', code: 'brep.x' }, 'a torus turned']],
+  'import.materialsMerged': [[{ part: 'p' }, 'part \'p\': several materials and no face ids; drawn in one']],
 };
 
 /** Each B-rep problem's words where they're its own (the rest: WORDS above). */

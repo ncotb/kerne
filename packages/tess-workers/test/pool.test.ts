@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BackendError, type BackendErrorCode, FallbackTessellator, failedPart, PoolError, type PoolErrorCode,
-  tessellateScene, TessellationError, type Scene, type TessellationRequest } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode, PoolError,
+  type PoolErrorCode, tessellateScene, TessellationError, type Scene, type TessellationRequest }
+  from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
 const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
@@ -539,8 +540,11 @@ test('a FallbackTessellator over two pools that both hang: each times out, and t
     const r = await t.tessellate(req(1));
     assert.ok(failedPart(r));
     assert.deepEqual(r.diagnostics.map((d) => d.severity), ['error', 'error']);
-    assert.match(r.diagnostics[0]!.message, /^tessellation failed: .*timed out after 200 ms/);
-    assert.match(r.diagnostics[1]!.message, /^the fallback backend \(fake\) failed too: .*timed out after 200 ms/);
+    const [first, second] = r.diagnostics;
+    assert.ok(hasCode(first!, 'tessellation.failed') && first.data.errorCode === 'timeout'
+      && first.data.timeoutMs === 200, JSON.stringify(first));
+    assert.ok(hasCode(second!, 'fallback.failedToo') && second.data.fallback === 'fake'
+      && second.data.errorCode === 'timeout' && second.data.timeoutMs === 200, JSON.stringify(second));
     // Through tessellateScene: no mesh, both errors on the part, nothing thrown.
     const step = { ...t, info: { ...t.info, formats: ['cad-brep' as const] },
       tessellate: (q: TessellationRequest) => t.tessellate({ ...q, format: 'step', data: new Uint8Array([1]) }) };
@@ -550,8 +554,10 @@ test('a FallbackTessellator over two pools that both hang: each times out, and t
     const s = await tessellateScene(scene, step as unknown as FallbackTessellator, { join: false, fill: false,
       orient: false, measures: false, manifold: false });
     assert.equal(s.meshes.size, 0);
-    assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.source?.id]), [['error', 5], ['error', 5]]);
-    assert.doesNotMatch(s.diagnostics.map((d) => d.message).join('\n'), /^tessellation failed: .*failed too/m);
+    // (The fallback's two errors as they were, not wrapped in a tessellation failure of tessellateScene's own.)
+    assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.source?.id, d.code]),
+      [['error', 5, 'tessellation.failed'], ['error', 5, 'fallback.failedToo']]);
+    assert.deepEqual(s.diagnostics.map((d) => d.data), r.diagnostics.map((d) => d.data));
   } finally {
     a.dispose();
     b.dispose();

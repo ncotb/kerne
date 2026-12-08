@@ -130,6 +130,22 @@ export interface ImportDiagnosticData {
   'import.tessellationClaimed': Record<string, never>;
   /** A style by context, by `kind`. */
   'import.styleByContext': { kind: StyleByContext };
+  /** Components with nothing drawn beneath them, `count` of them, left out (empty.ts). */
+  'import.emptyAssemblies': { count: number };
+  /**
+   * Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts
+   * and `components` of components (rigid.ts).
+   */
+  'import.stretchesBaked': { placements: number; parts: number; components: number };
+  /** A B-rep part placed sheared or scaled unevenly, which its model can't hold: its exact geometry left out. */
+  'import.brepNotStretched': Record<string, never>;
+  /**
+   * What scaling or mirroring a part's B-rep model said (cad-brep's transformBrep): its words, code and data, at its
+   * severity.
+   */
+  'import.brepStretched': { text: string; code: string; data?: unknown };
+  /** A part of `part`'s name with several materials and no face ids, drawn in one (sceneFromTree). */
+  'import.materialsMerged': { part: string };
 }
 
 /** A B-rep problem in words. */
@@ -200,4 +216,12 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.tessellationClaimed': () => 'a tessellation claimed by B-rep parts of two products; kept as a part of its '
       + 'own',
     'import.styleByContext': ({ kind }) => STYLE_BY_CONTEXT_WORDS[kind],
+    'import.emptyAssemblies': ({ count: n }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
+      + '(nothing drawn beneath) left out',
+    'import.stretchesBaked': ({ placements, parts, components }) => `${placements} placements mirrored, scaled or `
+      + `sheared: their stretches baked into ${parts} copies of parts and ${components} of components`,
+    'import.brepNotStretched': () => 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its '
+      + 'exact geometry left out',
+    'import.brepStretched': ({ text }) => text,
+    'import.materialsMerged': ({ part }) => `part '${part}': several materials and no face ids; drawn in one`,
   };

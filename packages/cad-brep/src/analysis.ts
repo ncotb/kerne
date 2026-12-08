@@ -52,13 +52,13 @@ export function openAnalysis(input: ArrayBuffer | Uint8Array): BrepAnalysis {
 export function writeAnalysis(rows: AnalysisRows): BrepAnalysis {
   const given = rows as Record<string, Record<string, ArrayLike<number>> | undefined>;
   for (const t of Object.keys(given)) {
-    if (!(t in ANALYSIS_TABLES)) throw new Error(`${t}: not an analysis table`);
+    if (!(t in ANALYSIS_TABLES)) throw new TypeError(`${t}: not an analysis table`);
   }
   const buffer = writeColumns(ANALYSIS_LAYOUT, (c) => {
     const table = given[c.table];
     if (!table) return [];
     const xs = table[c.column];
-    if (!xs) throw new Error(`${c.table}.${c.column} not given`);
+    if (!xs) throw new TypeError(`${c.table}.${c.column} not given`);
     return xs;
   });
   return openAnalysis(buffer);
@@ -80,19 +80,18 @@ export async function analysisFor(model: BrepData, analysis: BrepAnalysis | Arra
   const a = analysis instanceof ArrayBuffer || analysis instanceof Uint8Array ? openAnalysis(analysis) : analysis;
   const hash = await modelHash(model), said = a.analysis.model;
   if (hash.some((w, i) => w !== said[i])) {
-    throw new BrepFormatError('otherModel',
-      'an analysis of another model (its hash isn\'t the model buffer\'s SHA-256)');
+    throw new BrepFormatError('otherModel', {});
   }
   for (const t of PER_ENTITY) {
     const n = analysisRowCount(a, t), m = rowCount(model, t);
-    if (n !== 0 && n !== m) throw new BrepFormatError('analysisRows', `analysis ${t}: ${n} rows, the model's ${m}`);
+    if (n !== 0 && n !== m) throw new BrepFormatError('analysisRows', { table: t, rows: n, want: m });
   }
   // The trace rows: of the model's coedges, in increasing order, each once.
   const nc = rowCount(model, 'coedge');
   for (let i = 0, last = -1; i < a.trace.coedge.length; last = a.trace.coedge[i]!, i++) {
     const c = a.trace.coedge[i]!;
     if (!(c > last && c < nc)) {
-      throw new BrepFormatError('traceRows', `analysis trace row ${i}: coedge ${c} (${nc} coedges)`);
+      throw new BrepFormatError('traceRows', { row: i, coedge: c, coedges: nc });
     }
   }
   return a;
