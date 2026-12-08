@@ -286,15 +286,19 @@ export function orientShells(mesh: Mesh): { mesh: Mesh; turned: number } {
     parent[find(b)] = find(c);
   }
   interface Piece { triangles: number[]; volume: number; lo: number[]; hi: number[] }
-  const pieces = new Map<number, Piece>();
+  // (In the order of their first triangles; each root's piece, -1 for none: a mesh of loose triangles has as many
+  // pieces as triangles.)
+  const pieces: Piece[] = [], pieceOf = new Int32Array(nv).fill(-1);
   for (let t = 0; t < ix.length; t += 3) {
     const [a, b, c] = welded(t);
     if (a === b || b === c || c === a) continue;
     const root = find(a);
-    let piece = pieces.get(root);
-    if (!piece) pieces.set(root,
-      (piece = { triangles: [], volume: 0, lo: [Infinity, Infinity, Infinity],
-      hi: [-Infinity, -Infinity, -Infinity] }));
+    if (pieceOf[root]! < 0) {
+      pieceOf[root] = pieces.length;
+      pieces.push({ triangles: [], volume: 0, lo: [Infinity, Infinity, Infinity],
+        hi: [-Infinity, -Infinity, -Infinity] });
+    }
+    const piece = pieces[pieceOf[root]!]!;
     piece.triangles.push(a, b, c);
     piece.volume += triple(p, a, b, c);
     for (const v of [a, b, c]) for (let k = 0; k < 3; k++) {
@@ -302,41 +306,43 @@ export function orientShells(mesh: Mesh): { mesh: Mesh; turned: number } {
       piece.hi[k] = Math.max(piece.hi[k]!, p[3 * v + k]!);
     }
   }
-  const candidates = [...pieces].filter(([, piece]) => piece.volume < 0);
-  if (!candidates.length) return { mesh, turned: 0 };
-  const closed = new Map<number, boolean>();
-  const isClosed = (root: number) => {
-    let c = closed.get(root);
-    if (c === undefined) {
-      const problems = manifoldProblems(p, Uint32Array.from(pieces.get(root)!.triangles));
-      closed.set(root, (c = !problems.length || (problems.length === 1 && problems[0] === INSIDE_OUT)));
+  if (!pieces.some((piece) => piece.volume < 0)) return { mesh, turned: 0 };
+  // (Per piece: 0 not yet judged, 1 closed, 2 not.)
+  const closed = new Uint8Array(pieces.length);
+  const isClosed = (k: number) => {
+    if (!closed[k]) {
+      const problems = manifoldProblems(p, Uint32Array.from(pieces[k]!.triangles));
+      closed[k] = !problems.length || (problems.length === 1 && problems[0] === INSIDE_OUT) ? 1 : 2;
     }
-    return c;
+    return closed[k] === 1;
   };
-  const turn = new Set<number>();
-  for (const [root, piece] of candidates) {
-    if (!isClosed(root)) continue;
+  const turn = new Uint8Array(pieces.length);
+  let turned = 0;
+  for (let k = 0; k < pieces.length; k++) {
+    const piece = pieces[k]!;
+    if (!(piece.volume < 0) || !isClosed(k)) continue;
     const v = piece.triangles[0]!;
     const origin = [p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!];
     let enclosed = false;
-    for (const [other, q] of pieces) {
-      if (other === root) continue;
+    for (let other = 0; other < pieces.length; other++) {
+      const q = pieces[other]!;
+      if (other === k) continue;
       if (isClosed(other)) enclosed = RAYS.some((d) => crossings(p, q.triangles, origin, d) % 2 === 1);
       else enclosed = [0, 1, 2].every((k) => q.lo[k]! <= piece.lo[k]! && q.hi[k]! >= piece.hi[k]!);
       if (enclosed) break;
     }
-    if (!enclosed) turn.add(root);
+    if (!enclosed) turn[k] = 1, turned++;
   }
-  if (!turn.size) return { mesh, turned: 0 };
+  if (!turned) return { mesh, turned: 0 };
 
   const indices = Uint32Array.from(ix);
   const normals = mesh.normals ? Float32Array.from(mesh.normals) : undefined;
   // Per piece turned: whether its normals followed its winding (then they're turned too).
-  const agree = new Map<number, number>();
+  const agree = new Float64Array(pieces.length);
   const n = mesh.normals, q = mesh.positions;
   for (let t = 0; t < ix.length; t += 3) {
-    const root = find(remap[ix[t]!]!);
-    if (!turn.has(root)) continue;
+    const k = pieceOf[find(remap[ix[t]!]!)]!;
+    if (!turn[k]) continue;
     indices[t + 1] = ix[t + 2]!;
     indices[t + 2] = ix[t + 1]!;
     if (!n) continue;
@@ -346,21 +352,21 @@ export function orientShells(mesh: Mesh): { mesh: Mesh; turned: number } {
     const g = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
     let dot = 0;
     for (let k = 0; k < 3; k++) dot += g[k]! * (n[3 * a + k]! + n[3 * b + k]! + n[3 * c + k]!);
-    agree.set(root, (agree.get(root) ?? 0) + Math.sign(dot));
+    agree[k] = agree[k]! + Math.sign(dot);
   }
   if (normals) {
     const flipped = new Uint8Array(mesh.positions.length / 3);
     for (let t = 0; t < ix.length; t++) {
       const v = ix[t]!;
-      const root = find(remap[v]!);
-      if (!turn.has(root) || !((agree.get(root) ?? 0) > 0) || flipped[v]) continue;
+      const k = pieceOf[find(remap[v]!)]!;
+      if (!turn[k] || !(agree[k]! > 0) || flipped[v]) continue;
       flipped[v] = 1;
       for (let k = 0; k < 3; k++) normals[3 * v + k] = -normals[3 * v + k]!;
     }
   }
   const out: Mesh = { ...mesh, indices };
   if (normals) out.normals = normals;
-  return { mesh: out, turned: turn.size };
+  return { mesh: out, turned };
 }
 
 /** Six times the signed volume of the tetrahedron from the origin to a triangle. */

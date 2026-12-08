@@ -9,6 +9,7 @@
 // them. The edge's polylines become one, the joined points.
 
 import type { BrepData } from '@ncotb/cad-brep';
+import { Coincident, facesByVertex } from './coincident.ts';
 import { coded, messageOf } from './codes.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
@@ -84,11 +85,11 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     for (let k = f.start; k < f.start + f.count; k++) t.push(r.indices[k]!);
   }
   // Every vertex by its position, for moving a point everywhere it is (made when first needed).
-  let byKey: Map<string, number[]> | undefined;
+  let byKey: Coincident | undefined;
   const vertices = () => {
     if (!byKey) {
-      byKey = new Map();
-      for (let i = 0; i < used; i++) { const k = key(i); (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(i); }
+      byKey = new Coincident();
+      for (let i = 0; i < used; i++) byKey.add(i, positions[3 * i]!, positions[3 * i + 1]!, positions[3 * i + 2]!);
       visited += used;
     }
     return byKey;
@@ -97,16 +98,15 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
   // for each edge is its size times its open edges: hours on a large part). Each vertex's faces (a face's vertices
   // only grow: a fan keeps its triangle's corners and adds new points), and each face's triangles by corner, in order
   // (made when first needed, again after its triangles change).
-  let facesOf: Map<number, number[]> | undefined;
+  // (Each vertex's faces at from[i] to from[i + 1] in list; a vertex added since has only the face it was added to.)
+  let facesOf: { from: Uint32Array; list: Float64Array; added: number[] } | undefined;
   const faceUsers = () => {
     if (!facesOf) {
-      facesOf = new Map();
-      for (const [f, t] of tris) {
-        for (const i of new Set(t)) (facesOf.get(i) ?? facesOf.set(i, []).get(i)!).push(f);
-        visited += t.length / 3;
-      }
+      facesOf = { ...facesByVertex(tris, used), added: [] };
+      for (const t of tris.values()) visited += t.length / 3;
     }
-    return facesOf;
+    const { from, list, added } = facesOf, n = from.length - 1;
+    return (i: number): ArrayLike<number> => (i < n ? list.subarray(from[i]!, from[i + 1]!) : [added[i - n]!]);
   };
   const byCorner = new Map<number, Map<number, number[]>>();
   const cornersOf = (f: number) => {
@@ -320,15 +320,16 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
       // (Each point's cluster: the first with it.)
       const clusterOf = new Map<string, (typeof clusters)[number]>();
       for (const c of clusters) for (const m of c.members) if (!clusterOf.has(`${m}`)) clusterOf.set(`${m}`, c);
-      const moves = new Map<string, V3>();
+      // (By position: a vertex there, and where it goes.)
+      const moves = new Map<string, { v: number; p: V3 }>();
       for (const { segs } of paths) {
         const ends = [segs[0]!.a, ...segs.map((x) => x.b)];
         for (const i of ends) {
           const p = ppos(i), c = clusterOf.get(`${p}`)!;
-          if (c.p[0] !== at(i)[0] || c.p[1] !== at(i)[1] || c.p[2] !== at(i)[2]) moves.set(key(i), c.p);
+          if (c.p[0] !== at(i)[0] || c.p[1] !== at(i)[1] || c.p[2] !== at(i)[2]) moves.set(key(i), { v: i, p: c.p });
         }
       }
-      const moved = (i: number): V3 => moves.get(key(i)) ?? at(i);
+      const moved = (i: number): V3 => moves.get(key(i))?.p ?? at(i);
       const fans: { face: number; tri: number; fan: (number | V3)[][] }[] = [];
       let flips = false;
       for (const { face, segs } of paths) {
@@ -367,7 +368,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
       // Nor any triangle a moved point is a corner of (in any face: a corner's position moves everywhere it is).
       if (!flips && moves.size) {
         const vs = vertices(), users = faceUsers();
-        check: for (const k of moves.keys()) for (const i of vs.get(k) ?? []) for (const f of users.get(i) ?? []) {
+        check: for (const { v } of moves.values()) for (const i of vs.at(v)) for (const f of Array.from(users(i))) {
           const t = tris.get(f)!;
           for (const o of cornersOf(f).get(i) ?? []) {
             visited++;
@@ -392,12 +393,11 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     // (Each move's vertices taken before any moves: a point moved onto another's old position moves once and stays
     // indexed.)
     if (moves.size) {
-      const vs = vertices(), moving = [...moves].map(([k, p]) => [p, vs.get(k) ?? []] as const);
-      for (const k of moves.keys()) vs.delete(k);
+      const vs = vertices(), moving = [...moves.values()].map(({ v, p }) => [p, vs.at(v)] as const);
+      for (const { v } of moves.values()) vs.clear(v);
       for (const [p, is] of moving) for (const i of is) {
         positions.set(p, 3 * i);
-        const nk = key(i);
-        (vs.get(nk) ?? vs.set(nk, []).get(nk)!).push(i);
+        vs.add(i, p[0], p[1], p[2]);
       }
     }
     // (Fans replace their triangles from the last in each face, so earlier offsets stay right.)
@@ -412,8 +412,8 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         positions.set(p, 3 * used);
         // (A new point's normal: its segment's first end's.)
         if (normals) normals.set(normals.subarray(3 * old[0]!, 3 * old[0]! + 3), 3 * used);
-        if (byKey) { const k = key(used); (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(used); }
-        facesOf?.set(used, [face]);
+        byKey?.add(used, p[0], p[1], p[2]);
+        facesOf?.added.push(face);
         flat.push(used++);
       }
       // (Not splice's spread arguments: a fan's points are as many as the edge's samples.)

@@ -46,7 +46,8 @@ export function wrongShells(d: BrepData, r: Pick<TessellationResult, 'positions'
     const id = d.face.id[row]!;
     if (id) shellsOf.set(id, (shellsOf.get(id) ?? 0) + 1);
   }
-  const { remap } = weld(r.positions);
+  const { remap, positions: one } = weld(r.positions);
+  const vertices = one.length / 3;
   // The box of the triangles of a shell's faces (those with triangles).
   const boxOf = (s: number) => {
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -70,34 +71,52 @@ export function wrongShells(d: BrepData, r: Pick<TessellationResult, 'positions'
         const { lo, hi } = boxOf(s);
         if ([0, 1, 2].some((c) => lo[c]! < first.lo[c]! || hi[c]! > first.hi[c]!)) continue;
       }
-      // Closed and consistently wound: each mesh edge's uses one way less the other's zero.
-      const use = new Map<number, number>();
-      const n = r.positions.length / 3;
-      const step = (a: number, c: number) => {
-        if (a === c) return;
-        const k = a < c ? a * n + c : c * n + a;
-        use.set(k, (use.get(k) ?? 0) + (a < c ? 1 : -1));
-      };
-      let volume = 0, area = 0;
+      let volume = 0, area = 0, count = 0;
+      for (const id of ids) for (const f of tris.get(id)!) count += f.count;
+      const welded = new Uint32Array(count);
+      count = 0;
       // (About the first point, for precision.)
       const o = 3 * r.indices[tris.get(ids[0]!)![0]!.start]!;
       const p = (v: number, c: number) => r.positions[3 * v + c]! - r.positions[o + c]!;
       for (const id of ids) for (const f of tris.get(id)!) for (let k = f.start; k < f.start + f.count; k += 3) {
         const [i0, i1, i2] = [r.indices[k]!, r.indices[k + 1]!, r.indices[k + 2]!];
-        const [a, c, e] = [remap[i0]!, remap[i1]!, remap[i2]!];
-        step(a, c); step(c, e); step(e, a);
+        welded[count++] = remap[i0]!, welded[count++] = remap[i1]!, welded[count++] = remap[i2]!;
         const ax = p(i0, 0), ay = p(i0, 1), az = p(i0, 2), bx = p(i1, 0), by = p(i1, 1), bz = p(i1, 2);
         const cx = p(i2, 0), cy = p(i2, 1), cz = p(i2, 2);
         volume += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
         const ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
         area += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
       }
-      if ([...use.values()].some((x) => x !== 0)) continue;
+      if (!woundClosed(welded, vertices)) continue;
       if (Math.abs(volume) <= area * deflection) continue;
       if ((volume > 0) !== outer) out.push({ shell: s, id: d.shell.id[s] || null, volume });
     }
   }
   return out;
+}
+
+/**
+ * Whether each edge of `triangles` (vertex triples of `vertices` vertices; an edge from a vertex to itself ignored) is
+ * used as often one way as the other: a mesh closed and consistently wound.
+ */
+export function woundClosed(triangles: Uint32Array, vertices: number): boolean {
+  // Each use as (lower x vertices + higher) x 2 + direction, sorted so an edge's uses are adjacent: exact in a double
+  // below 2^53, so for fewer than 6.7e7 vertices (a Map holds at most 2^24 entries, a shell of a few million
+  // triangles).
+  const keys = new Float64Array(triangles.length);
+  let n = 0;
+  for (let t = 0; t + 2 < triangles.length; t += 3) for (let j = 0; j < 3; j++) {
+    const a = triangles[t + j]!, c = triangles[t + (j + 1) % 3]!;
+    if (a !== c) keys[n++] = a < c ? (a * vertices + c) * 2 : (c * vertices + a) * 2 + 1;
+  }
+  const used = keys.subarray(0, n).sort();
+  for (let i = 0; i < n;) {
+    const edge = Math.floor(used[i]! / 2);
+    let balance = 0;
+    for (; i < n && Math.floor(used[i]! / 2) === edge; i++) balance += used[i]! % 2 ? -1 : 1;
+    if (balance) return false;
+  }
+  return true;
 }
 
 /** The warning for shells turned over (`turned` not empty). */
@@ -138,17 +157,19 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   // Vertices used by faces turned and by others: copied for the turned ones.
   const n = r.positions.length / 3, by = new Uint8Array(n);
   for (const f of r.faces) for (let k = f.start; k < f.start + f.count; k++) by[r.indices[k]!]! |= flip(f) ? 1 : 2;
-  const copy = new Map<number, number>();
-  for (let v = 0; v < n; v++) if (by[v] === 3) copy.set(v, n + copy.size);
-  const positions = new Float32Array(3 * (n + copy.size));
+  // (Each vertex's copy, 0 for none: copies come after the n vertices.)
+  const copy = new Uint32Array(n);
+  let m = n;
+  for (let v = 0; v < n; v++) if (by[v] === 3) copy[v] = m++;
+  const positions = new Float32Array(3 * m);
   positions.set(r.positions);
   const normals = r.normals ? new Float32Array(positions.length) : undefined;
   if (normals) normals.set(r.normals!);
-  for (const [v, w] of copy) for (let c = 0; c < 3; c++) {
+  for (let v = 0; v < n; v++) if (copy[v]) for (let c = 0, w = copy[v]!; c < 3; c++) {
     positions[3 * w + c] = r.positions[3 * v + c]!;
     if (normals) normals[3 * w + c] = r.normals![3 * v + c]!;
   }
-  if (normals) for (let v = 0; v < n + copy.size; v++) {
+  if (normals) for (let v = 0; v < m; v++) {
     if (v < n ? by[v] !== 1 : false) continue;
     for (let c = 0; c < 3; c++) normals[3 * v + c] = -normals[3 * v + c]!;
   }
@@ -159,7 +180,7 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
       const i1 = indices[k + 1]!;
       indices[k + 1] = indices[k + 2]!;
       indices[k + 2] = i1;
-      for (let j = 0; j < 3; j++) indices[k + j] = copy.get(indices[k + j]!) ?? indices[k + j]!;
+      for (let j = 0; j < 3; j++) indices[k + j] = copy[indices[k + j]!] || indices[k + j]!;
     }
   }
   const note = coded('warning', 'mesh.turned', { shells: turned.map((t) => t.id),
