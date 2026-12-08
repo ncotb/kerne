@@ -16,7 +16,7 @@ import { KeyIndex, pointKey } from './coincident.ts';
 import { coded, messageOf } from './codes.ts';
 import { joinEdges, type Joined } from './join.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
-import { nearestOnPolyline } from './nearest.ts';
+import { NearestPoints, nearestOnPolyline } from './nearest.ts';
 import { recordSewn } from './records.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
@@ -98,9 +98,11 @@ type Corner = V3 | number;
  * (that edge's polyline's points) or within the width of a run, every point of a run within the width of the face's
  * old boundary along it, every point of its dropped triangles within the width of the new ones, the new triangles
  * facing as its vertex normals (else the old triangles) say, its mesh then an oriented manifold whose boundary is only
- * its edges' polylines'. A result without edge polylines comes back as it is.
+ * its edges' polylines'. A result without edge polylines comes back as it is. `work`, where given, counts the old
+ * points and triangles (and their trees' nodes) looked at for which way new triangles face.
  */
-export function zipFaces(d: BrepData, r: TessellationResult, deflection: number, faces: ReadonlySet<number>): Zipped {
+export function zipFaces(d: BrepData, r: TessellationResult, deflection: number, faces: ReadonlySet<number>,
+  work?: { visited: number }): Zipped {
   const skipped = new Map<number, string>(), many = new Map<number, { edge: number; polylines: number; gap: number }>();
   const manyFaces = () => [...many.values()].sort((a, b) => a.edge - b.edge);
   const none = (open: number[]): Zipped => ({ result: r, zipped: [], faces: [], open, skipped,
@@ -300,7 +302,17 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     // point's), else the old triangle nearest it.
     const olds: number[] = [], oldSeen = new KeyIndex(1);
     for (const v of t) if (oldSeen.get(v) < 0) oldSeen.add(v), olds.push(v);
-    const nearOld = (p: V3) => olds.reduce((m, q) => (dist(at(q), p) < dist(at(m), p) ? q : m));
+    // (The nearest old point, and old triangle by their centres, the first of equal distances; the first point where
+    // its own distance isn't a number, the first triangle where none is a number below infinity.)
+    let oldTree: NearestPoints | undefined, centreTree: NearestPoints | undefined;
+    const nearOld = (p: V3) => {
+      const first = dist(at(olds[0]!), p);
+      if (first !== first) return olds[0]!;
+      oldTree ??= new NearestPoints(olds.map(at));
+      const i = oldTree.nearest(p);
+      if (work) work.visited += oldTree.visited, oldTree.visited = 0;
+      return olds[i < 0 ? 0 : i]!;
+    };
     const refOf = (c: readonly Corner[]): V3 => {
       if (normals) {
         const n: V3 = [0, 0, 0];
@@ -311,12 +323,12 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         return n;
       }
       const p = c.map(pos), g: V3 = [0, 1, 2].map((x) => (p[0]![x]! + p[1]![x]! + p[2]![x]!) / 3) as V3;
-      let best = 0, bd = Infinity;
-      for (let k = 0; k < t.length; k += 3) {
-        const q = [0, 1, 2].map((x) => at(t[k + x]!));
-        const dg = dist(g, [0, 1, 2].map((x) => (q[0]![x]! + q[1]![x]! + q[2]![x]!) / 3) as V3);
-        if (dg < bd) { bd = dg; best = k; }
-      }
+      centreTree ??= new NearestPoints(Array.from({ length: t.length / 3 }, (_, k) => {
+        const q = [0, 1, 2].map((x) => at(t[3 * k + x]!));
+        return [0, 1, 2].map((x) => (q[0]![x]! + q[1]![x]! + q[2]![x]!) / 3) as V3;
+      }));
+      const i = centreTree.nearest(g), best = 3 * Math.max(0, i);
+      if (work) work.visited += centreTree.visited, centreTree.visited = 0;
       const q = [0, 1, 2].map((x) => at(t[best + x]!));
       return cross(sub(q[1]!, q[0]!), sub(q[2]!, q[0]!));
     };

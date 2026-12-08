@@ -355,6 +355,24 @@ test('zip: a face of one loop all open, curled past where its farthest point fro
   for (let start = 0; start < 5; start++) check(curledStrip(300, 5, [0.9], start), `tapered, from ${start}`, false);
 });
 
+test('zip: the old point or triangle nearest each new point or triangle found in a tree, not among them all (its work '
+  + 'grows with the face, not with its square), with or without vertex normals', () => {
+  for (const normals of [false, true]) {
+    const work = (sweep: number) => {
+      const { d, r, ids } = curledStrip(sweep), w = { visited: 0 };
+      if (normals) r.normals = Float32Array.from({ length: r.positions.length }, (_, k) => (k % 3 === 2 ? 1 : 0));
+      const z = zipFaces(d, r, D, new Set([21]), w);
+      assert.deepEqual([[...z.zipped].sort((x, y) => x - y), z.skipped.size], [ids, 0]);
+      assert.deepEqual(faceMesh(z.result, 21, [0, 0, 1]).turned, 0);
+      return w.visited;
+    };
+    // Four times the sweep (short of its curl, split at its farthest point either way): four times the points and
+    // triangles; a scan of all of them for each is sixteen.
+    const w1 = work(40), w4 = work(160);
+    assert.ok(w1 > 0 && w4 < 8 * w1, `${normals}: ${w1} ${w4}`);
+  }
+});
+
 test('zip: a face with an open edge of three or more faces not zipped, the edge and its polylines\' gap named in '
   + 'zipJoin\'s note (the result\'s mesh as it was, the join made of it kept)', () => {
   const { d, r } = curledStrip(120, 0, [], 0, 0.2);
