@@ -237,10 +237,23 @@ struct GivenPcurveCounts {
   int used = 0, offTolerance = 0;
 };
 
-/** A sample whose local foot failed, found by the global search instead: its use, edge parameter, distance, why. */
+/**
+ * Why a sample's local foot failed (TraceFallback::kind): notConverged, the local step didn't converge; footStuck, the
+ * foot didn't move while its point did; footFarther, the foot farther from the surface than the sample before;
+ * footJumped, the foot jumped along the surface. Consumers read the kind, never the words.
+ */
+enum class FallbackKind : uint8_t { notConverged, footStuck, footFarther, footJumped };
+/** A kind's name ("notConverged", ...), as the API gives it. */
+const char* fallbackName(FallbackKind k);
+
+/**
+ * A sample whose local foot failed, found by the global search instead: its use, edge parameter, distance, why (its
+ * kind, and in words).
+ */
 struct TraceFallback {
   int32_t coedge;
   double t, distance;
+  FallbackKind kind;
   const char* why;
 };
 

@@ -17,15 +17,14 @@ const dist = path.join(import.meta.dirname, '..', 'dist', 'tess_kerne.wasm');
 const skip = fs.existsSync(dist) ? false : 'tess-kerne\'s module not built (run packages/tess-kerne/build.sh module)';
 
 /**
- * The mesher's faces with a loop against the sense (its diagnostic's ids), and the face API's verdicts per face id of
- * those on periodic surfaces the mesher meshed.
+ * The mesher's faces with a loop against the sense (result.kerne's againstSense), and the face API's verdicts per face
+ * id of those on periodic surfaces the mesher meshed.
  */
 async function both(t: KerneTessellator, gm: Awaited<ReturnType<typeof initGeom>>, model: BrepBuilder) {
   const buffer = model.finish().buffer;
   const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(buffer), linearDeflection: 0.01,
     angularDeflection: 0.26 });
-  const msg = r.diagnostics.find((x) => /loop against the face's sense/.test(x.message))?.message;
-  const mesher = new Set((msg?.match(/faces ([\d, ]+)$/)?.[1] ?? '').split(', ').filter(Boolean).map(Number));
+  const mesher = new Set(r.kerne!.againstSense);
   const failed = failedCauses(r), d = openBrep(new Uint8Array(buffer)), api = new Map<number, number[]>();
   using g = new Geometry(gm, new Uint8Array(buffer));
   for (let f = 0; f < rowCount(d, 'face'); f++) {

@@ -43,6 +43,13 @@ const char* causeName(FaceCause c) {
   return k < sizeof names / sizeof names[0] ? names[k] : "none";
 }
 
+const char* fallbackName(FallbackKind k) {
+  static const char* const names[] = {"notConverged", "footStuck", "footFarther", "footJumped"};
+  static_assert(sizeof names / sizeof names[0] == static_cast<size_t>(FallbackKind::footJumped) + 1);
+  const size_t i = static_cast<size_t>(k);
+  return i < sizeof names / sizeof names[0] ? names[i] : "notConverged";
+}
+
 using namespace cadgeom;
 
 std::unique_ptr<Surface> closedSurface(const Model& m, const Tolerances& tols, int face, Status& status) {
@@ -1639,6 +1646,7 @@ struct EdgeMesh::Impl {
         auto hit = C.inverted.find(t);
         SurfaceInversion si;
         const char* failed = nullptr;
+        FallbackKind failedKind = FallbackKind::notConverged;
         if (hit != C.inverted.end()) {
           si = hit->second;
         } else if (int p = poleAt(C.face, P); p >= 0) {
@@ -1661,17 +1669,18 @@ struct EdgeMesh::Impl {
             double d;
             const double step = norm(P - lastPoint);
             if (!localTrace(C.face, P, lastUv, foot, d)) {
-              failed = "the local step didn't converge";
+              failed = "the local step didn't converge", failedKind = FallbackKind::notConverged;
             } else if (step > 1e-9 * (1 + norm(P)) &&
               norm(surfaceAt(C.face, foot) - surfaceAt(C.face, lastUv)) <= 0.01 * step) {
               // (Stuck where it started while its point moved on: whatever the tolerance allows, a foot that didn't
               // follow, trj3_s1-al-214 #6704's at a C0 knot, a 1 mm tolerance keeping it.)
-              failed = "the local foot didn't move while its point did";
+              failed = "the local foot didn't move while its point did", failedKind = FallbackKind::footStuck;
             } else if (d > std::max({2 * lastDistance, tols.edge(m.coedgeEdge(c)), tol, 0.5 * step})) {
               failed = "the local foot farther from the surface than the sample before";
+              failedKind = FallbackKind::footFarther;
             } else if (norm(surfaceAt(C.face, foot) - surfaceAt(C.face, lastUv)) >
               2 * (step + lastDistance + d) + tol) {
-              failed = "the local foot jumped along the surface";
+              failed = "the local foot jumped along the surface", failedKind = FallbackKind::footJumped;
             } else {
               si.status = Status::ok, si.uv = foot, si.distance = d, si.foot = surfaceAt(C.face, foot);
               si.certainty = Certainty::unique;
@@ -1692,7 +1701,7 @@ struct EdgeMesh::Impl {
           if (!local) {
             si = invert(C.face, P, hinted ? &hint : nullptr);
             traces.global++;
-            if (failed) traceFallbacks.push_back({c, t, si.distance, failed});
+            if (failed) traceFallbacks.push_back({c, t, si.distance, failedKind, failed});
           }
         }
         if (hit == C.inverted.end()) C.inverted.emplace(t, si);
