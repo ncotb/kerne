@@ -3,7 +3,7 @@
 
 import type { Diagnostic, EdgeKind, TessellationRequest, TessellationResult, Tessellator,
   TessellatorInfo } from '@ncotb/cad-scene';
-import { coded, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, coded, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 import { builderWarnings, partFailed } from './builder.ts';
 
 export { builderWarnings, FAILURE_KINDS, partFailed } from './builder.ts';
@@ -173,8 +173,9 @@ export class OcctTessellator implements Tessellator {
   async init(opts: OcctInitOptions = {}): Promise<void> {
     if (this.m) return;
     const { glue, wasm, version } = opts;
-    if (wasm instanceof WebAssembly.Module && version === undefined) throw new TypeError(
-      'kerne-occt: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash');
+    if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
+      'kerne-occt: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
+      'needsVersion');
     const glueUrl = glue === undefined ? new URL('../dist/kerne_occt.mjs', import.meta.url).href : String(glue);
     const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as OcctFactory;
     let bytes: BufferSource | undefined;
@@ -204,8 +205,8 @@ export class OcctTessellator implements Tessellator {
     const missing = REQUIRED_EXPORTS.filter((k) => (this.m as unknown as Record<string, unknown>)[k] === undefined);
     if (missing.length) {
       this.m = undefined;
-      throw new Error(`kerne-occt: the module lacks ${missing.join(', ')}: is native/occt_tess.cpp linked in, with the `
-        + 'exports packages/kerne-occt/build.sh lists?');
+      throw new BackendError(`kerne-occt: the module lacks ${missing.join(', ')}: is native/occt_tess.cpp linked in, `
+        + 'with the exports packages/kerne-occt/build.sh lists?', 'moduleLacks', { missing });
     }
     // Our OCCT patches the module was built with, named unless the host names its build itself.
     const patches = this.m._occt_patches ? this.m.UTF8ToString(this.m._occt_patches()) : '';
@@ -213,8 +214,9 @@ export class OcctTessellator implements Tessellator {
     const name = version ?? ours + (patches ? ` + patches ${patches}` : '');
     if (this.route === 'native' && !this.m._occt_tessellate_model) {
       this.m = undefined;
-      throw new Error('kerne-occt: the native route needs a module with _occt_tessellate_model '
-        + "(a build since phase 7); route: 'step' reads STEP with an older one");
+      throw new BackendError('kerne-occt: the native route needs a module with _occt_tessellate_model '
+        + "(a build since phase 7); route: 'step' reads STEP with an older one", 'moduleLacks',
+        { missing: ['_occt_tessellate_model'] });
     }
     this.info.version = `${name}${id ? `, wasm ${id}` : ''}, adapter ${ADAPTER}`
       + (this.route === 'native' ? ', native builder' : '');
@@ -222,10 +224,11 @@ export class OcctTessellator implements Tessellator {
 
   async tessellate(req: TessellationRequest): Promise<TessellationResult> {
     const m = this.m;
-    if (!m) throw new Error('OcctTessellator: call init() first');
+    if (!m) throw new BackendError('OcctTessellator: call init() first', 'notInitialized');
     const native = req.format === 'cad-brep';
-    if (native ? this.route !== 'native' : req.format !== 'step') throw new Error(
-      `OcctTessellator: format '${req.format}' isn't taken by the ${this.route} route`);
+    if (native ? this.route !== 'native' : req.format !== 'step') throw new BackendError(
+      `OcctTessellator: format '${req.format}' isn't taken by the ${this.route} route`, 'formatRefused',
+      { format: req.format });
     const origin = req.origin ?? [0, 0, 0];
     const ptr = m._malloc(req.data.length);
     m.HEAPU8.set(req.data, ptr);

@@ -8,7 +8,7 @@
 import type { EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest, TessellationResult,
   Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
-import { coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
 const API_VERSION = 30;
@@ -196,7 +196,8 @@ function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number 
     const v = (opts as Record<string, unknown>)[k];
     if (NOT_MESH_OPTIONS.has(k) || v === undefined) continue;
     if (typeof v !== 'boolean' && typeof v !== 'number' && typeof v !== 'string') {
-      throw new TypeError(`tess-kerne: init option ${k} isn't a boolean, number or string`);
+      throw new BackendError(`tess-kerne: init option ${k} isn't a boolean, number or string`, 'badOption',
+        { option: k });
     }
     out[k] = v;
   }
@@ -464,8 +465,9 @@ export class KerneTessellator implements Tessellator {
     const meshOptions = meshOptionsOf(opts);
     if (Object.keys(meshOptions).length) this.info.meshOptions = meshOptions;
     else delete this.info.meshOptions;
-    if (wasm instanceof WebAssembly.Module && version === undefined) throw new TypeError(
-      'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash');
+    if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
+      'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
+      'needsVersion');
     const glueUrl = glue === undefined ? new URL('../dist/tess_kerne.mjs', import.meta.url).href : String(glue);
     const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as KerneFactory;
     let bytes: Uint8Array | undefined, module: WebAssembly.Module;
@@ -500,8 +502,11 @@ export class KerneTessellator implements Tessellator {
   async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void):
     Promise<TessellationResult> {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
-    if (req.format !== 'cad-brep') throw new Error(`KerneTessellator: format '${req.format}' isn't taken`);
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
+    if (req.format !== 'cad-brep') {
+      throw new BackendError(`KerneTessellator: format '${req.format}' isn't taken`, 'formatRefused',
+        { format: req.format });
+    }
     const origin = req.origin ?? [0, 0, 0];
     // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB.)
     const ptr = m._malloc(req.data.length) >>> 0;
@@ -863,7 +868,7 @@ export class KerneTessellator implements Tessellator {
     | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize'
     | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>): Map<number, number> {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
     const ptr = m._malloc(req.data.length) >>> 0;
     m.HEAPU8.set(req.data, ptr);
     const an = this.configure(req);
@@ -887,7 +892,7 @@ export class KerneTessellator implements Tessellator {
    */
   partSize(data: Uint8Array): number {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
     const ptr = m._malloc(data.length) >>> 0;
     m.HEAPU8.set(data, ptr);
     try {

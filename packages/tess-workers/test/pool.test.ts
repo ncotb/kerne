@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FallbackTessellator, failedPart, PoolError, type PoolErrorCode, tessellateScene, TessellationError, type Scene,
-  type TessellationRequest }
-  from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, FallbackTessellator, failedPart, PoolError, type PoolErrorCode,
+  tessellateScene, TessellationError, type Scene, type TessellationRequest } from '@ncotb/cad-scene';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +17,7 @@ const backend = { module: new URL('./fake-backend.ts', import.meta.url).href, ex
 const req = (...data: number[]): TessellationRequest => (
   { format: 'step', data: new Uint8Array(data), rootId: 7, origin: [1, 2, 3], linearDeflection: 0.1,
   angularDeflection: 0.5 });
-const instance = (r: { diagnostics: { message: string }[] }) => r.diagnostics[0]!.message;
+const instance = (r: { backend?: string }) => r.backend;
 /** A PoolError with `code` (and whatever else `and` asks). */
 const pooled = (code: PoolErrorCode, and: (e: PoolError) => boolean = () => true) => (e: unknown) =>
   e instanceof PoolError && e.code === code && and(e);
@@ -343,11 +346,10 @@ test('a backend error rejects the request and replaces the worker; requests queu
     const before = instance(await t.tessellate(req(0)));
     const [bad, good] = await Promise.allSettled([t.tessellate(req(2)), t.tessellate(req(0))]);
     assert.equal(bad.status, 'rejected');
-    assert.match((bad as PromiseRejectedResult).reason.message, /RuntimeError: unreachable/);
-    assert.ok(parts('trap')((bad as PromiseRejectedResult).reason));
+    assert.ok(parts('trap', (e) => /RuntimeError: unreachable/.test(e.message))((bad as PromiseRejectedResult).reason));
     assert.equal((bad as PromiseRejectedResult).reason.timeoutMs, undefined);
     assert.equal(good.status, 'fulfilled');
-    assert.notEqual(instance((good as PromiseFulfilledResult<{ diagnostics: { message: string }[] }>).value), before);
+    assert.notEqual(instance((good as PromiseFulfilledResult<{ backend?: string }>).value), before);
   } finally {
     t.dispose();
   }
@@ -418,8 +420,9 @@ test('a backend that fails to load rejects init, and so does a missing export', 
 
 test('dispose rejects pending requests; requests before init and after dispose are refused', async () => {
   const fresh = new WorkerTessellator({ backend });
-  await assert.rejects(fresh.tessellate(req(0)), /call init\(\) first/);
-  assert.throws(() => fresh.info, /call init\(\) first/);
+  await assert.rejects(fresh.tessellate(req(0)), backendError('notInitialized'));
+  assert.throws(() => fresh.info, backendError('notInitialized'));
+  await assert.rejects(fresh.run(job, { mode: 'echo', n: 1 }), backendError('notInitialized'));
   const t = await pool({ workers: 1, timeoutMs: 0 });
   const pending = [t.tessellate(req(1)), t.tessellate(req(0))];
   t.dispose();

@@ -5,6 +5,7 @@
 
 import { HEAL_MESSAGES, type HealDiagnosticData } from './heal-codes.ts';
 import { IMPORT_MESSAGES, type ImportDiagnosticData } from './import-codes.ts';
+import { EXPORT_MESSAGES, type ExportDiagnosticData } from './export-codes.ts';
 import { IDS_NAMED, namedIds } from './named-ids.ts';
 
 export { IDS_NAMED, namedIds };
@@ -71,7 +72,7 @@ export interface CriterionFaces {
 }
 
 /** Each code's data. Lists are whole (a message may name only the first few). */
-export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData {
+export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData, ExportDiagnosticData {
   /**
    * Faces that failed to mesh: `count` of them, `faces` the ids known (every one, or fewer where a backend only
    * counts, none where it gives no ids).
@@ -269,6 +270,7 @@ const listed = (ids: readonly (number | null)[], n = IDS_NAMED) => ids.slice(0, 
 export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => string } = {
   ...HEAL_MESSAGES,
   ...IMPORT_MESSAGES,
+  ...EXPORT_MESSAGES,
   'mesh.facesFailed': ({ count, faces }) => `${count} faces failed to mesh`
     + (faces.length ? `: ${namedIds(faces)}` : ''),
   'mesh.openEdges': ({ count }) => `${count} edges along which the meshes of the faces they join don't meet: the mesh `

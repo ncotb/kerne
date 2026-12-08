@@ -8,8 +8,12 @@ import { test } from 'node:test';
 import { BrepBuilder, brepFromJson, brepToJson, CURVE_KIND, ITEM_KIND, LOOP_KIND, openBrep, rowCount
   } from '@ncotb/cad-brep';
 import type { Curve } from '@ncotb/cad-brep';
-import { coded, hasCode } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, coded, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { WorkerTessellator } from '@ncotb/tess-workers';
@@ -170,8 +174,6 @@ test('the native route: a part with a kind not built yet fails with an error and
     assert.deepEqual(r.faces, []);
     assert.deepEqual(r.diagnostics.filter((d) => d.severity === 'error'), [coded('error', 'mesh.partFailed',
       { backend: 'native builder', kind: 'builder', reason: 'not built yet: a composite curve' })]);
-    assert.equal(r.diagnostics.find((d) => d.severity === 'error')!.message,
-      'native builder: not built yet: a composite curve');
   });
 
 test('the native route: ids above 2^31 come back as they are (u32), a face or edge without one as null', { skip },
@@ -229,8 +231,9 @@ test('the native route, the default: formats it doesn\'t take are caller bugs; t
     const step = new OcctTessellator({ route: 'step' });
     await step.init();
     const req = request(new Uint8Array(MODELS.cube().finish().buffer));
-    await assert.rejects(step.tessellate(req), /format 'cad-brep' isn't taken by the step route/);
-    await assert.rejects(native.tessellate({ ...req, format: 'iges' as 'step' }), /format 'iges'/);
+    await assert.rejects(step.tessellate(req), backendError('formatRefused', (e) => e.format === 'cad-brep'));
+    await assert.rejects(native.tessellate({ ...req, format: 'iges' as 'step' }),
+      backendError('formatRefused', (e) => e.format === 'iges'));
   });
 
 // Corpus files every part of which the native route builds, and their parts, with the kinds they bring: as1's solids;

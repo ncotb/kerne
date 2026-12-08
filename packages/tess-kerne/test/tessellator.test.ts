@@ -6,8 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { CHECK, coded, faceRecords, hasCode, openEdges, oracleMeasures, setAreaOracle, TARGETS,
-  type TessellationProgress, type TessellationResult } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode, openEdges, oracleMeasures,
+  setAreaOracle, TARGETS, type TessellationProgress, type TessellationResult } from '@ncotb/cad-scene';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { judgeByTarget } from '../../cad-scene/src/tessellate.ts';
 import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
@@ -61,7 +65,15 @@ test('info: the workspace version and the module\'s hash, AGPL-3.0-only, cad-bre
   assert.equal(t.info.license, 'AGPL-3.0-only');
   assert.equal(t.info.license, pkg.license);
   assert.deepEqual(t.info.formats, ['cad-brep']);
-  await assert.rejects(t.tessellate({ ...req('cube'), format: 'step' }), /isn't taken/);
+  await assert.rejects(t.tessellate({ ...req('cube'), format: 'step' }),
+    backendError('formatRefused', (e) => e.format === 'step'));
+  // Used before init (each entry), and a compiled module without a version: the caller's bugs.
+  const bare = new KerneTessellator();
+  await assert.rejects(bare.tessellate(req('cube')), backendError('notInitialized'));
+  assert.throws(() => bare.expectedCounts(req('cube')), backendError('notInitialized'));
+  assert.throws(() => bare.partSize(req('cube').data), backendError('notInitialized'));
+  const wasm = await WebAssembly.compile(fs.readFileSync(new URL('../dist/tess_kerne.wasm', import.meta.url)));
+  await assert.rejects(bare.init({ wasm }), backendError('needsVersion'));
 });
 
 test('measures: the area oracle\'s areas (this thread\'s oracleMeasures), none of its own; none unasked', { skip },
@@ -1476,7 +1488,8 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
     [['collapseNeedles', false], ['develop', false], ['minAngle', 0.1], ['stepOverTangles', false]]);
   await u.init({ countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true });
   assert.equal('meshOptions' in u.info, false);
-  await assert.rejects(u.init({ capFloor: [1] as unknown as number }), /init option capFloor isn't a boolean/);
+  await assert.rejects(u.init({ capFloor: [1] as unknown as number }),
+    backendError('badOption', (e) => e.option === 'capFloor'));
   assert.equal(memoryCappedMessage([3, 9], [200_000, 200_000], [1_500, 0], 2 ** 31), '2 faces whose point cap was '
     + 'lowered to fit the part\'s memory budget (2.00 GiB, memoryBudget), refined only to it: #3 (1,500 triangles, '
     + 'not 200,000), #9 (0 triangles, not 200,000). Defeature them, mesh at a lower stretch cap, or raise the budget '

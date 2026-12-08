@@ -175,16 +175,34 @@ export async function unpackEntry(bytes: Uint8Array): Promise<CacheEntry> {
 const through = async (bytes: Uint8Array, t: CompressionStream | DecompressionStream) => new Uint8Array(
   await new Response(new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(t)).arrayBuffer());
 
-/** The entry `encodeEntry` encoded, its arrays each in a buffer of its own. Throws if the bytes aren't one. */
+/**
+ * A cache's own error, by `code`: `notEntry`, bytes that aren't an entry; `truncated`, an entry cut short or
+ * lengthened; `badKey`, a key a store refuses (FileStore's). Consumers read the code, never the words.
+ */
+export class CacheError extends Error {
+  readonly code: 'notEntry' | 'truncated' | 'badKey';
+
+  constructor(message: string, code: 'notEntry' | 'truncated' | 'badKey') {
+    super(message);
+    this.name = 'CacheError';
+    this.code = code;
+  }
+}
+
+/**
+ * The entry `encodeEntry` encoded, its arrays each in a buffer of its own. Throws a CacheError if the bytes aren't
+ * one.
+ */
 export function decodeEntry(bytes: Uint8Array): CacheEntry {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < 8 || view.getUint32(0, true) !== MAGIC) throw new Error('not a cache entry');
+  if (bytes.length < 8 || view.getUint32(0, true) !== MAGIC) throw new CacheError('not a cache entry', 'notEntry');
   const jsonLength = view.getUint32(4, true);
-  if (8 + jsonLength > bytes.length) throw new Error('truncated cache entry');
+  if (8 + jsonLength > bytes.length) throw new CacheError('truncated cache entry', 'truncated');
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + jsonLength))) as Header;
   let offset = align(8 + jsonLength);
-  if (offset + header.n.reduce<number>((s, k) => s + 4 * Math.max(k ?? -1, 0), 0) !== bytes.length) throw new Error(
-    'truncated cache entry');
+  if (offset + header.n.reduce<number>((s, k) => s + 4 * Math.max(k ?? -1, 0), 0) !== bytes.length) {
+    throw new CacheError('truncated cache entry', 'truncated');
+  }
   if (header.thrown) return { at: header.at, thrown: header.thrown };
   const take = <T>(k: number, C: new (b: ArrayBuffer) => T): T | undefined => {
     if (k < 0) return undefined;
@@ -417,8 +435,8 @@ function answer(e: CacheEntry, req: TessellationRequest): TessellationResult {
   const when = new Date(e.at).toISOString();
   if ('thrown' in e) throw new TessellationError(
     `${e.thrown.message} (a cached failure from ${when}; retryFailures retries it)`,
-    e.thrown.timeoutMs === undefined ? 'trap' : 'timeout', e.thrown.timeoutMs === undefined ? {} : {
-      timeoutMs: e.thrown.timeoutMs });
+    e.thrown.timeoutMs === undefined ? 'trap' : 'timeout', e.thrown.timeoutMs === undefined ? { cachedAt: when } : {
+      timeoutMs: e.thrown.timeoutMs, cachedAt: when });
   let r = e.result;
   if (!req.edges && (r.edges || r.edgePositions)) {
     const { edges: _e, edgePositions: _p, ...rest } = r;

@@ -18,7 +18,8 @@ import {
   BODY_KIND, type BrepData, type Curve, curveEvaluator, decode, edgeParams, type Face, ITEM_KIND, LOOP_KIND,
   type Logical, type Placement, type Point, rowCount, type Surface, SURFACE_KIND,
 } from '@ncotb/cad-brep';
-import { type Diagnostic, type EntityRecord, type Instance, makeList, type Value } from '@ncotb/step-parser';
+import { coded, type CodedDiagnostic, type Diagnostic, type StepWriteProblem } from '@ncotb/cad-scene';
+import { type EntityRecord, type Instance, makeList, type Value } from '@ncotb/step-parser';
 
 export interface StepGeometry {
   /** The shape representation's id. */
@@ -26,7 +27,7 @@ export interface StepGeometry {
   /** The instances, made as they are pulled; one pass. */
   instances: Iterable<Instance>;
   /** What couldn't be written as the model has it; complete once `instances` has been read through. */
-  diagnostics: Diagnostic[];
+  diagnostics: CodedDiagnostic<'export.stepWrite'>[];
   /**
    * Each written face's id by its source id (the model's `face.id`), and each surface's (a geometric set's surfaces
    * are faces to a reader: step-import's); complete once `instances` is read.
@@ -126,8 +127,6 @@ const DERIVED: Value = { k: 'derived' };
 /** Divisors of a 2D curve's (u, v) coordinates: its surface's parameters in the written unit. */
 type Scale = readonly [number, number];
 const ONE: Scale = [1, 1];
-const UNEQUAL = 'a conic or offset p-curve on a surface whose parameters scale unequally to the unit written (left '
-  + 'out: no exact form)';
 const UNSET: Value = { k: 'unset' };
 const NAME = str();
 
@@ -248,14 +247,14 @@ function reachable(d: BrepData) {
 /** The model as STEP: a shape representation with its items. */
 export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepGeometry {
   const live = reachable(d);
-  const diagnostics: Diagnostic[] = [];
-  // Problems said once each, with a count and the first few source ids.
-  const problems = new Map<string, { n: number; ids: number[]; severity: Diagnostic['severity'] }>();
-  const note = (message: string, sourceId = NaN, severity: Diagnostic['severity'] = 'warning') => {
-    const x = problems.get(message) ?? { n: 0, ids: [], severity };
+  const diagnostics: CodedDiagnostic<'export.stepWrite'>[] = [];
+  // Problems said once each, in the order first met, with a count and their source ids.
+  const problems = new Map<StepWriteProblem, { n: number; ids: number[]; severity: Diagnostic['severity'] }>();
+  const note = (problem: StepWriteProblem, sourceId = NaN, severity: Diagnostic['severity'] = 'warning') => {
+    const x = problems.get(problem) ?? { n: 0, ids: [], severity };
     x.n++;
-    if (x.ids.length < 5 && !Number.isNaN(sourceId)) x.ids.push(sourceId);
-    problems.set(message, x);
+    if (!Number.isNaN(sourceId)) x.ids.push(sourceId);
+    problems.set(problem, x);
   };
 
   // Ids: the rows' own, unless taken; new ones after the largest.
@@ -479,7 +478,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
   /** A 2D curve's id as a p-curve on a surface, at the surface's scale; undefined where it can't be written (said). */
   const pcurveGeometry = (surface: number, curve: number) => {
     const id = curveAt(curve, scaleOf(surface));
-    if (id === undefined) note(UNEQUAL, d.curve.id[curve] || NaN);
+    if (id === undefined) note('unequalPcurve', d.curve.id[curve] || NaN);
     return id;
   };
   const pcurve = (surface: number, geometry: number) => {
@@ -525,12 +524,12 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
   const advancedEdge = new Uint8Array(rowCount(d, 'edge'));
   function writeEdge(k: number) {
     const e = decode.edge(d, k);
-    if (e.tolerance !== undefined) note('edge tolerances (not written: STEP has none per entity)', e.id, 'info');
+    if (e.tolerance !== undefined) note('edgeTolerance', e.id, 'info');
     if (!edgeCurve[k]) return;
-    if (e.range) note('edge parameter ranges (not written: STEP has none)', e.id, 'info');
+    if (e.range) note('edgeRange', e.id, 'info');
     // What the source lacks (a vertex, a curve it couldn't read) is written unset, as it had it.
     if (e.start === undefined || e.end === undefined) {
-      note('an edge without its start or end vertex (written unset)', e.id, 'warning');
+      note('edgeNoVertex', e.id, 'warning');
     }
     // In row order: a reader makes a seam's two rows in the order its SURFACE_CURVE lists them. Each with its written
     // geometry, those that can't be written in the unit left out.
@@ -540,7 +539,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
     let geometry: number;
     if (e.curve !== undefined) {
       if (pcs.length > 2) {
-        note('an edge with p-curves on more than two surfaces (the first two written)', e.id);
+        note('pcurvesMany', e.id);
         pcs = pcs.slice(0, 2);
       }
       if (!pcs.length) geometry = curveId(e.curve);
@@ -555,16 +554,16 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
     else if (pcs.length) {
       // P-curves on two faces and no 3D curve (the source's unreadable): a surface curve without its curve, its
       // p-curves the master representation.
-      note('an edge with p-curves and no 3D curve (written as a surface curve with its curve unset)', e.id);
+      note('pcurvesNo3d', e.id);
       if (pcs.length > 2) {
-        note('an edge with p-curves on more than two surfaces (the first two written)', e.id);
+        note('pcurvesMany', e.id);
         pcs = pcs.slice(0, 2);
       }
       const seam = pcs[0]![0] === pcs[1]![0];
       geometry = emit(fresh(), seam ? 'SEAM_CURVE' : 'SURFACE_CURVE', [NAME, UNSET,
         refs(pcs.map(([s, , g]) => pcurve(s, g))), enu('PCURVE_S1')]);
     } else {
-      note('an edge with neither a curve nor a p-curve (written unset)', e.id, 'warning');
+      note('edgeUnset', e.id, 'warning');
       geometry = -1;
     }
     const opt = (x: number | undefined) => x === undefined || x < 0 ? UNSET : ref(x);
@@ -605,20 +604,20 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
     if (d.item.kind[k] === ITEM_KIND.face) faceNeeds[d.item.ref[k]!]! |= FORWARD;
   }
   const orientation = (o: string, id: number | undefined, range?: [number, number]) => {
-    if (o === 'internal' || o === 'external') note(`${o} coedges (written as forward)`, id);
-    if (range) note('coedge parameter ranges (not written: STEP has none)', id, 'info');
+    if (o === 'internal' || o === 'external') note(o === 'internal' ? 'coedgeInternal' : 'coedgeExternal', id);
+    if (range) note('coedgeRange', id, 'info');
     return o !== 'reversed';
   };
   function writeFace(f: number) {
     const face = faces[f]!, s = face.surface;
-    if (face.tolerance !== undefined) note('face tolerances (not written: STEP has none per entity)', face.id, 'info');
+    if (face.tolerance !== undefined) note('faceTolerance', face.id, 'info');
     if (curveBounded[f]) {
-      if (faceNeeds[f]! & TURNED) note('a curve-bounded face used reversed (written as it is)', face.id);
+      if (faceNeeds[f]! & TURNED) note('faceTurned', face.id);
       writeCurveBounded(f);
       faceAs[2 * f] = faceAs[2 * f + 1] = faceId[f]!;
       return;
     }
-    if (!face.loops.length) note('a face without loops (written with none: STEP needs at least one)', face.id);
+    if (!face.loops.length) note('faceNoLoops', face.id);
     const loops = face.loops.map((l) => {
       if (l.kind === 'edge') {
         return emit(fresh(), 'EDGE_LOOP', [NAME, refs(l.coedges.map((c) => emit(own(c.id), 'ORIENTED_EDGE',
@@ -646,7 +645,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
       else {
         faceCopies.set(faceId[f]!, id);
         if (face.id !== undefined) sourceIds.set(id, face.id);
-        note('a face used both ways (written twice, turned over the second time, with new ids)', face.id, 'info');
+        note('faceBothWays', face.id, 'info');
       }
       first = false;
     }
@@ -657,12 +656,12 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
   /** A face whose boundaries are curves without vertices: a CURVE_BOUNDED_SURFACE of composite curve segments. */
   function writeCurveBounded(f: number) {
     const face = faces[f]!, s = face.surface;
-    if (!face.sameSense) note('a curve-bounded face against its surface\'s sense (written with it)', face.id);
+    if (!face.sameSense) note('faceAgainstSense', face.id);
     const implicitOuter = face.loops.some((l) => l.bound === 'inner');
     const boundaries: number[] = [];
     for (const l of face.loops) {
       if (l.kind !== 'edge') {
-        note('a curve-bounded face with a vertex loop (the loop left out)', face.id);
+        note('faceVertexLoop', face.id);
         continue;
       }
       const segments = l.coedges.map((c) => {
@@ -686,15 +685,14 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
             const at = (x: number): Value => list([{ k: 'typed', type: 'PARAMETER_VALUE', v: real(x) }]);
             c3 = emit(fresh(), 'TRIMMED_CURVE', [NAME, ref(c3), at(r[0]), at(r[1]), bool(e.sameSense),
               enu('PARAMETER')]);
-          } else note('a loose face\'s edge whose range can\'t be told (its segment written untrimmed)', e.id);
+          } else note('looseEdgeRange', e.id);
         }
         let parent: number;
         if (e.curve === undefined) parent = g === undefined ? -1 : pcurve(s, g);
         else if (g === undefined) parent = c3;
         else parent = emit(fresh(), 'SURFACE_CURVE', [NAME, ref(c3), refs([pcurve(s, g)]), enu('CURVE_3D')]);
         if (parent < 0) {
-          note('a curve-bounded face\'s boundary segment with neither a 3D curve nor a p-curve it can be written '
-            + 'with (written unset)', e.id);
+          note('segmentUnset', e.id);
           return emit(own(e.id), 'COMPOSITE_CURVE_SEGMENT', [enu('CONTINUOUS'), bool(sense), UNSET]);
         }
         return emit(own(e.id), 'COMPOSITE_CURVE_SEGMENT', [enu('CONTINUOUS'), bool(sense), ref(parent)]);
@@ -755,7 +753,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
     if (b.kind === 'solid') {
       const [outer, ...voids] = b.members;
       if (b.members.some((m) => shellKind[m.ref] !== 'closed')) {
-        note('a solid with a shell its edges don\'t close (written as a closed shell)', b.id);
+        note('shellOpen', b.id);
       }
       bodyIds[k] = [voids.length
         ? emit(id, 'BREP_WITH_VOIDS', [NAME, ref(shellUse(outer!, 'outer')),
@@ -818,7 +816,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
     const type = !bodies && sets ? curvesOnly ? 'GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION'
       : 'GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION'
       : bodies && !sets && solidsOnly ? 'ADVANCED_BREP_SHAPE_REPRESENTATION' : 'SHAPE_REPRESENTATION';
-    if (!items.length) note('a model with no items (an empty representation)');
+    if (!items.length) note('noItems');
     writeContext();
     emit(rootId, type, [str(opts.name ?? ''), refs(items), ref(contextId)]);
   }
@@ -844,7 +842,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
     for (let k = 0; k < rowCount(d, 'vertex'); k++) {
       if (!live.vertex[k]) continue;
       const v = decode.vertex(d, k);
-      if (v.tolerance !== undefined) note('vertex tolerances (not written: STEP has none per entity)', v.id, 'info');
+      if (v.tolerance !== undefined) note('vertexTolerance', v.id, 'info');
       vertexId[k] = emit(own(v.id), 'VERTEX_POINT', [NAME, ref(point(v.point))]);
       yield* flush();
     }
@@ -870,9 +868,8 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
     }
     writeRoot();
     yield* flush();
-    for (const [message, x] of problems) {
-      const ids = x.ids.length ? ` (#${x.ids.join(', #')}${x.n > x.ids.length ? ', ...' : ''})` : '';
-      diagnostics.push({ severity: x.severity, message: `${x.n === 1 ? '' : `${x.n} x `}${message}${ids}` });
+    for (const [problem, x] of problems) {
+      diagnostics.push(coded(x.severity, 'export.stepWrite', { problem, count: x.n, ids: x.ids }));
     }
   }
 
