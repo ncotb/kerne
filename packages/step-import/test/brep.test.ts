@@ -1,25 +1,32 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type BrepData, decode, rowCount, validateBrep } from '@ncotb/cad-brep';
+import { type BrepProblem, type Diagnostic, type DiagnosticData, hasCode, messageOf } from '@ncotb/cad-scene';
 import { openModel, parseStep, Reader } from '@ncotb/step-parser';
 import { foldKnots, implicitKnots, stepBrep, type StepBrepResult } from '../src/brep.ts';
 import { importStep } from '../src/index.ts';
 import { compareScaled } from './unit-oracle.ts';
-import { hasCode } from '@ncotb/cad-scene';
 
 const enc = new TextEncoder();
 const file = (data: string) => enc.encode(`ISO-10303-21;HEADER;FILE_NAME('t.stp','',(''),(''),'','','');`
   + `FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));ENDSEC;DATA;\n${data}\nENDSEC;END-ISO-10303-21;`);
 const DEG = Math.PI / 180;
 
-/** stepBrep over the given item ids of a DATA section, with its diagnostics. */
+/** stepBrep over the given item ids of a DATA section, with its diagnostics' data (import.brep's). */
 async function convert(data: string, ids: number[], angle = 1, opts: { repairNestedEdges?: boolean } = {}) {
   const model = await openModel(parseStep(file(data)));
   const r = new Reader(model);
-  const warnings: string[] = [];
-  const out = stepBrep(r, ids.map((id) => model.resolve(id)), { length: 1, angle, ...opts }, (m) => warnings.push(m));
+  const warnings: DiagnosticData['import.brep'][] = [];
+  const out = stepBrep(r, ids.map((id) => model.resolve(id)), { length: 1, angle, ...opts }, (m, _, x) => {
+    assert.equal(m, messageOf('import.brep', x));
+    warnings.push(x);
+  });
   return { ...out, warnings };
 }
+/** Whether `warnings` say `problem` (at `id` where given). */
+const says = (warnings: DiagnosticData['import.brep'][], problem: BrepProblem, id?: number) => warnings.some(
+  (w) => 'problem' in w && JSON.stringify(w.problem) === JSON.stringify(problem) && (id === undefined
+    || w.ids.includes(id)));
 const close = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]!) < 1e-12);
 
 // Geometry, in a file whose plane angle unit is the degree: trims on a circle, a cone's semi-angle, a rectangular
@@ -99,7 +106,7 @@ test('geometry: angles to radians, implicit and folded knots, rows shared, ids k
   assert.deepEqual([rt.basis, rt.uSense, rt.vSense], [0, true, false]);
   const torus = s(4);
   assert.ok(torus.kind === 'torus' && torus.minorRadius === 1 && torus.majorRadius === 5);
-  assert.ok(warnings.some((w) => /a negative radius \(read as its absolute value\) \(#16\)/.test(w)), `${warnings}`);
+  assert.ok(says(warnings, { kind: 'negativeRadius' }, 16), JSON.stringify(warnings));
   const qs = s(5);
   assert.ok(qs.kind === 'bspline');
   assert.deepEqual([qs.uKnots, qs.uMultiplicities, qs.vKnots, qs.vMultiplicities], [[0, 1], [2, 2], [0, 1], [3, 3]]);
@@ -407,7 +414,7 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   };
   assert.ok(close([u(cs[1]!), u(cs[3]!)], [2 * Math.PI, 0]), `${u(cs[1]!)} ${u(cs[3]!)}`);
   assert.equal(seams, 0);
-  assert.ok(!warnings.some((w) => /seam/.test(w)), `${warnings}`);
+  assert.ok(!warnings.some((w) => 'problem' in w && w.problem.kind === 'seams'), JSON.stringify(warnings));
 
   // The void: two shells, the second used reversed (its face turned over by the builder: facing into the void);
   // natural-bound spheres, each a closed shell.
@@ -422,7 +429,7 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   // said.
   assert.deepEqual(byId(154).loops.map((l) => [l.kind, l.bound]),
     [['vertex', 'outer'], ['vertex', 'outer'], ['vertex', 'inner']]);
-  assert.ok(warnings.some((w) => /more than one outer bound .*\(#154\)/.test(w)), `${warnings}`);
+  assert.ok(says(warnings, { kind: 'faceOuters' }, 154), JSON.stringify(warnings));
   // The faceted faces' corners vertices, shared: by the faces whose loops share a point, and with the VERTEX_POINT on
   // a point (#31 to #33 on #1, #21, #22), the first in the file of several (#165 and #166 on #161, used by nothing).
   // (Poly loops as edge loops of line edges, the builder's canonical form: a side shared where the corners are.)
@@ -438,8 +445,8 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   assert.equal(other.coedges[0]!.edge, poly.coedges[1]!.edge);
   assert.deepEqual([other.coedges[0]!.orientation, poly.coedges[1]!.orientation].sort(), ['forward', 'reversed']);
   assert.equal(faces.some((f) => f.id === 158), false);
-  assert.ok(warnings.some((w) => /a surface missing from the file/.test(w)), `${warnings}`);
-  assert.ok(warnings.some((w) => /a face whose surface can't be read \(left out\) \(#158\)/.test(w)), `${warnings}`);
+  assert.ok(says(warnings, { kind: 'missing', what: 'surface' }), JSON.stringify(warnings));
+  assert.ok(says(warnings, { kind: 'faceNoSurface' }, 158), JSON.stringify(warnings));
   // #159's three faces in two pieces (shells by topology): #154 alone (vertex loops on a plane: no edges, an
   // unbounded face, so open whatever the source says), the two faceted faces sharing a side (open).
   assert.deepEqual(solids.find((x) => x.id === 160)!.members.map((m) => decode.shell(d, m.ref)).map((sh) =>
@@ -478,8 +485,8 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   const circle = decode.curve(d, ls2.coedges[0]!.pcurve!);
   assert.ok(circle.kind === 'circle');
   assert.ok(close([...circle.position.origin, circle.radius], [20 * DEG, 30 * DEG, 10 * DEG]));
-  assert.ok(warnings.some((w) => /a p-curve among a representation's items .*\(#47\)/.test(w)), `${warnings}`);
-  assert.ok(warnings.some((w) => /a point that isn't 3D \(#42\)/.test(w)), `${warnings}`);
+  assert.ok(says(warnings, { kind: 'pcurveItem' }, 47), JSON.stringify(warnings));
+  assert.ok(says(warnings, { kind: 'pointNot3d' }, 42), JSON.stringify(warnings));
 });
 
 test('importStep builds models with the representation\'s units, and says what it can\'t read', async () => {
@@ -536,13 +543,32 @@ ${GEOMETRY.replace(/#(\d+)/g, (_, n) => `#${Number(n) + 1000}`)}
   assert.ok(near((curves.find((c) => c.kind === 'circle') as { radius: number }).radius, 20));
   const offsetCurve = curves.find((c) => c.kind === 'offset')!;
   assert.ok(offsetCurve.kind === 'offset' && near(offsetCurve.distance, 2.5));
-  assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && /^B-rep model: .*negative radius/.test(x.message)));
-  assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && /^B-rep model: an item not in the B-rep model/
-    .test(x.message)), JSON.stringify(scene.diagnostics));
-  // (Each coded import.brep, its words in its data.)
-  const brep = scene.diagnostics.filter((x) => x.message.startsWith('B-rep model: '));
-  assert.ok(brep.length >= 2 && brep.every((x) => x.code === 'import.brep'
-    && `B-rep model: ${(x.data as { text: string }).text}` === x.message), JSON.stringify(brep));
+  assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && problem(x)?.kind === 'negativeRadius'));
+  assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && problem(x)?.kind === 'itemNotInModel'),
+    JSON.stringify(scene.diagnostics));
+  // (Each import.brep's words made from its data.)
+  const brep = scene.diagnostics.filter((x) => hasCode(x, 'import.brep'));
+  assert.ok(brep.length >= 2 && brep.every((x) => hasCode(x, 'import.brep') && x.message === messageOf(x.code, x.data)),
+    JSON.stringify(brep));
+});
+
+/** An import.brep diagnostic's problem, where it says one. */
+const problem = (d: Diagnostic): BrepProblem | undefined => (hasCode(d, 'import.brep') && 'problem' in d.data
+  ? d.data.problem : undefined);
+
+test('problems said once each by their data: a count, the first five ids; unsupported and missing apart', async () => {
+  // Seven directions and a vector among the items, not in the model: one problem per type; the directions' first
+  // five ids named. A face whose surface is the first instance of the file, a direction; another's, none.
+  const dirs = [1, 2, 3, 4, 5, 6, 7].map((i) => `#${i}=DIRECTION('',(0.,0.,1.));`).join('\n');
+  const { warnings } = await convert(`${dirs}\n#8=VECTOR('',#1,1.);\n#9=FACE_SURFACE('',(),#1,.T.);\n`
+    + '#10=FACE_SURFACE(\'\',(),#99,.T.);', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(warnings, [
+    { problem: { kind: 'itemNotInModel', types: ['DIRECTION'] }, count: 7, ids: [1, 2, 3, 4, 5] },
+    { problem: { kind: 'itemNotInModel', types: ['VECTOR'] }, count: 1, ids: [8] },
+    { problem: { kind: 'unsupported', what: 'surface', types: ['DIRECTION'] }, count: 1, ids: [1] },
+    { problem: { kind: 'faceNoSurface' }, count: 2, ids: [9, 10] },
+    { problem: { kind: 'missing', what: 'surface' }, count: 1, ids: [] },
+  ]);
 });
 
 test('the result counts what it made', async () => {
@@ -676,10 +702,8 @@ test('a torus with a negative major radius: its absolute value, its faces turned
   assert.deepEqual(decode.surface(brep, brep.face.surface[0]!), { kind: 'torus', position: { origin: [0, 0, 0],
     axis: [0, 0, 1], xDir: [1, 0, 0] }, majorRadius: 5, minorRadius: 1, id: 5 });
   assert.equal(brep.coedge.pcurve[0], -1);
-  assert.deepEqual(warnings, [
-    'B-rep model: a torus with a negative major radius (read with its absolute value, its faces turned over) (#5)',
-    'B-rep model: a p-curve on a torus with a negative major radius (not read) (#20)',
-  ]);
+  assert.deepEqual(warnings, [{ problem: { kind: 'torusNegativeMajor' }, count: 1, ids: [5] },
+    { problem: { kind: 'pcurveOnTurnedTorus' }, count: 1, ids: [20] }]);
 });
 
 test('an instance #0 in the model gets no id (its ids are 1 to 2^32 - 1, 0 for none), an error; one it doesn\'t use '
@@ -863,14 +887,11 @@ test('in a file of another unit, every length is millimetres and nothing else ch
     rowCount(a, 'item')], [31, 12, 5, 3, 24]);
   // (The three curve-bounded faces carry every kind of p-curve as segments that don't make a closed boundary: left
   // as segments, said.)
-  const said = mm.diagnostics.filter((d) => d.severity !== 'info');
-  const from = (d: (typeof said)[number]) => hasCode(d, 'import.brep') ? d.data.from : undefined;
-  assert.deepEqual(said.map(from).filter((x) => x), [
+  const said = mm.diagnostics.filter((d) => d.severity !== 'info' && problem(d)?.kind !== 'torusNegativeMajor');
+  const from = (d: (typeof said)[number]) => hasCode(d, 'import.brep') && 'from' in d.data ? d.data.from : undefined;
+  assert.deepEqual(said.map((d) => from(d) ?? d.code), [
     { code: 'brep.faceSegmentNoEnds', data: { id: 350 } }, { code: 'brep.faceSegmentNoEnds', data: { id: 351 } },
     { code: 'brep.faceSegmentsApart', data: { id: 352 } }]);
-  // (The importer's own, without a code: only the tori's.)
-  assert.deepEqual(said.filter((d) => !from(d)).map((d) => d.message).filter((m) => !/negative major radius/.test(m)),
-    []);
   for (const [k, text] of [[10, ALL_KINDS.replace('.MILLI.', '.CENTI.')], [25.4, inch]] as const) {
     const scene = (await importStep(file(text), { heal: { heal: false } })).scene;
     const problems: string[] = [];
@@ -957,10 +978,8 @@ test('an oriented edge of an oriented edge where its loop doesn\'t chain: the on
     const loops = loopsOf(d);
     assert.deepEqual(loops.get(66), [[42, 'forward'], [43, 'forward'], [44, 'forward'], [45, 'forward']]);
     assert.deepEqual(loops.get(78), [[46, 'forward'], [47, 'forward'], [48, 'forward'], [43, 'reversed']]);
-    assert.equal(warnings.length, 2, warnings.join('\n'));
-    assert.match(warnings[0]!, /oriented edge #61's edge_element is an oriented edge \(#73; .*edge curve #43, /);
-    assert.match(warnings[0]!, /vertices #12 and #13, used in its place \(repairNestedEdges\)$/);
-    assert.match(warnings[1]!, /oriented edge #75's .*\(#63; .*edge curve #43, .*vertices #13 and #12/);
+    assert.deepEqual(warnings, [{ nestedRepaired: { edge: 61, element: 73, curve: 43, vertices: [12, 13] } },
+      { nestedRepaired: { edge: 75, element: 63, curve: 43, vertices: [13, 12] } }]);
     assert.deepEqual(validateBrep(d).filter((x) => x.severity === 'error'), []);
   });
 
@@ -975,10 +994,7 @@ test('nested oriented edges read as the file gives them: opted out, no single un
     for (const extra of ['#49=EDGE_CURVE(\'\',#13,#12,#32,.F.);', '#79=ORIENTED_EDGE(\'\',*,*,#43,.T.);']) {
       r = await convert(NESTED + extra, [66, 78]);
       assert.deepEqual(loopsOf(r.brep).get(66), asRead, extra);
-      assert.equal(r.warnings.length, 1, r.warnings.join('\n'));
-      assert.match(r.warnings[0]!, /^B-rep model: 2 x an oriented edge whose edge_element is an oriented edge /);
-      assert.match(r.warnings[0]!, /no single unused edge curve joining the gap \(read as the file gives it\) /);
-      assert.match(r.warnings[0]!, /\(#61, #75\)$/);
+      assert.deepEqual(r.warnings, [{ problem: { kind: 'nestedUnjoined' }, count: 2, ids: [61, 75] }]);
     }
     // A gap from a vertex to itself (#84 between #60, ending at #12, and #85, starting there): an unused closed edge
     // curve there (#83) isn't taken, its direction unknown.
@@ -987,7 +1003,8 @@ test('nested oriented edges read as the file gives them: opted out, no single un
       + '#86=EDGE_LOOP(\'\',(#60,#84,#85));\n'
       + '#87=FACE_OUTER_BOUND(\'\',#86,.T.);\n#88=ADVANCED_FACE(\'\',(#87),#51,.T.);', [88]);
     assert.deepEqual(loopsOf(r.brep).get(88), [[42, 'forward'], [47, 'forward'], [82, 'forward']]);
-    assert.deepEqual(r.warnings.filter((w) => /oriented edge/.test(w)), []);
+    assert.deepEqual(r.warnings.filter((w) => 'nestedRepaired' in w
+      || ('problem' in w && w.problem.kind === 'nestedUnjoined')), []);
     // A nested oriented edge whose loop chains there: read as it is, nothing said.
     r = await convert(NESTED.replace('#61=ORIENTED_EDGE(\'\',*,*,#73,.T.);', '#61=ORIENTED_EDGE(\'\',*,*,#79,.T.);\n'
       + '#79=ORIENTED_EDGE(\'\',*,*,#43,.T.);').replace('#75=ORIENTED_EDGE(\'\',*,*,#63,.F.);',
@@ -1009,7 +1026,8 @@ test('importStep passes repairNestedEdges on', async () => {
   const edgesOf = async (opts: { repairNestedEdges?: boolean }) => {
     const { scene } = await importStep(file(NESTED + shell), { heal: { heal: false }, ...opts });
     const d = scene.parts[0]!.brep!.model;
-    return [loopsOf(d).get(66)!.map((c) => c[0]), scene.diagnostics.filter((x) => /wr1/.test(x.message)).length];
+    return [loopsOf(d).get(66)!.map((c) => c[0]), scene.diagnostics.filter((x) => hasCode(x, 'import.brep')
+      && 'nestedRepaired' in x.data).length];
   };
   assert.deepEqual(await edgesOf({}), [[42, 43, 44, 45], 2]);
   assert.deepEqual(await edgesOf({ repairNestedEdges: false }), [[42, 47, 44, 45], 0]);

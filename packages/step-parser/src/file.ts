@@ -1,7 +1,7 @@
 // The parsed file: the pass-1 index plus lazy, on-demand decoding of instances and the header.
 
 import { decodeInstance, decodeList, decodeRecord } from './decode.ts';
-import { ParseError, type Diagnostic, type EntityRecord, type Instance, type Value } from './model.ts';
+import { ParseError, stepCoded, type Diagnostic, type EntityRecord, type Instance, type Value } from './model.ts';
 import { scan, type InstanceIndex, type Section } from './scan.ts';
 import { latin1 } from './strings.ts';
 
@@ -36,7 +36,7 @@ export class StepFile {
         header.push(decodeRecord(bytes, h.start, h.end, this.diagnostics));
       } catch (e) {
         if (!(e instanceof ParseError)) throw e;
-        this.diagnostics.push({ severity: 'error', message: `header entity: ${e.message}`, offset: e.offset });
+        this.diagnostics.push({ ...stepCoded('error', 'step.headerEntity', { error: e.message }), offset: e.offset });
       }
     }
     this.header = header;
@@ -52,18 +52,16 @@ export class StepFile {
         } catch (e) {
           if (!(e instanceof ParseError)) throw e;
           this.diagnostics.push(
-            { severity: 'warning', message: `DATA section parameters: ${e.message}`, offset: e.offset });
+            { ...stepCoded('warning', 'step.dataParameters', { error: e.message }), offset: e.offset });
         }
       }
       data.push(d);
     }
     this.dataSections = data;
-    if (data.length > 1) this.diagnostics.push(
-      { severity: 'info', message: `${data.length} DATA sections (edition 3)` });
+    if (data.length > 1) this.diagnostics.push(stepCoded('info', 'step.dataSections', { count: data.length }));
     for (const s of r.sections) {
       if (s.kind === 'anchor' || s.kind === 'reference' || s.kind === 'signature') {
-        this.diagnostics.push(
-          { severity: 'warning', message: `${s.kind.toUpperCase()} section ignored`, offset: s.start });
+        this.diagnostics.push({ ...stepCoded('warning', 'step.sectionIgnored', { section: s.kind }), offset: s.start });
       }
     }
   }

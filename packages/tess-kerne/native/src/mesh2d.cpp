@@ -294,18 +294,47 @@ Mesh2 mesh2Detailed(const Domain2& domain, const SizeField& field, const MeshOpt
   int steiner = 0;
   std::vector<int32_t> created;
   {
-    // The seeds in their given order, each where it lands from the last one's triangle; a heartbeat every 1024, the
-    // loop's only one. (The order is the mesh: insertion is Delaunay in each point's metric, and along a Morton
-    // curve, shorter walks, refinement then ran away on some anisotropic faces.)
+    // The seeds in their given order, each located from the last triangle made in its cell of a grid over the seeds
+    // (about 4 seeds a cell) or the nearest cell's within two, else from the last seed's; a heartbeat every 1024,
+    // the loop's only one. (The order is the mesh: insertion is Delaunay in each point's metric, and along a Morton
+    // curve, shorter walks, refinement then ran away on some anisotropic faces. Kept seeds come scattered, so from
+    // the last seed's each walk crossed the face.)
     int32_t hint = 0;
     uint32_t seeded = 0;
+    double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+    for (Vec2 q : domain.seeds)
+      if (std::isfinite(q.x) && std::isfinite(q.y))
+        x0 = std::fmin(x0, q.x), x1 = std::fmax(x1, q.x), y0 = std::fmin(y0, q.y), y1 = std::fmax(y1, q.y);
+    const bool grid = x1 > x0 && y1 > y0;
+    const int G = grid ? std::max(1, std::min(1024, static_cast<int>(std::sqrt(domain.seeds.size() / 4.0)))) : 0;
+    std::vector<int32_t> cellTri(static_cast<size_t>(G) * G, -1);
+    auto cellOf = [&](Vec2 q) {
+      const int i = std::clamp(static_cast<int>((q.x - x0) / (x1 - x0) * G), 0, G - 1);
+      const int j = std::clamp(static_cast<int>((q.y - y0) / (y1 - y0) * G), 0, G - 1);
+      return static_cast<size_t>(j) * G + i;
+    };
     for (Vec2 q : domain.seeds) {
       if (steiner >= options.maxPoints) break;
       if (options.onWork && (++seeded & 1023) == 0) options.onWork();
       if (!(std::isfinite(q.x) && std::isfinite(q.y))) continue;
+      if (grid) {
+        // Its cell's, else the nearest cell's within two (a cell's first seed, or its triangle since broken).
+        const size_t c = cellOf(q);
+        const int ci = static_cast<int>(c % G), cj = static_cast<int>(c / G);
+        bool found = false;
+        for (int r = 0; r <= 2 && !found; r++)
+          for (int dj = -r; dj <= r && !found; dj++)
+            for (int di = -r; di <= r && !found; di++) {
+              if (std::max(std::abs(di), std::abs(dj)) != r) continue;
+              const int i = ci + di, j = cj + dj;
+              if (i < 0 || j < 0 || i >= G || j >= G) continue;
+              const int32_t t = cellTri[static_cast<size_t>(j) * G + i];
+              if (t >= 0 && t < static_cast<int32_t>(T.tris().size()) && !T.tris()[t].dead) hint = t, found = true;
+            }
+      }
       if (hint >= static_cast<int32_t>(T.tris().size()) || T.tris()[hint].dead) hint = 0;
       while (T.tris()[hint].dead) hint++;
-      const int32_t at = T.locate(q, hint);
+      const int32_t at = T.locate(q, hint, &D.seedWalkSteps);
       const cdt::Tri& W = T.tris()[at];
       if (W.v[2] == kGhost || !W.inside) continue;
       Metric2 Mq = field.metric(q);
@@ -316,7 +345,10 @@ Mesh2 mesh2Detailed(const Domain2& domain, const SizeField& field, const MeshOpt
       ship(q);
       steiner++;
       D.inserted[10]++;
-      if (!created.empty()) hint = created[0];
+      if (!created.empty()) {
+        hint = created[0];
+        if (grid) cellTri[cellOf(q)] = created[0];
+      }
     }
   }
   for (int32_t t = 0; t < static_cast<int32_t>(T.tris().size()); t++) consider(t);

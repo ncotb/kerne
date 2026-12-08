@@ -52,23 +52,19 @@ const CASES: Case[] = [
   // mesher couldn't break: a corner of the mesher's own collapsed onto a neighbour (collapseTurned's general case).
   { file: 'third_party/gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp', part: 4779, faces: [1529, 1759],
     why: 'a turned needle\'s corner collapsed onto a neighbour' },
-  // (Meshed in (u, v), where the needles collapseTurned mends arise. #143 kept with 3 turned, past the limits: its
-  // neighbour #40's loop, merged by coincidentEdges, refines their shared edge #1124 more finely, and #143's ring
-  // segment is fixed, blocking its refinement.)
-  // (#139 kept with 1 turned, within the limits: the edges' finer samples beside its pole leave a needle
-  // collapseTurned can't mend.)
+  // (Meshed in (u, v), where the needles collapseTurned mends arise: #139 and #142 meshed clean; #143 kept with 1
+  // turned, within the limits, its ring segment fixed beside the shared edge #1124 its neighbour #40 refines.)
   { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [139, 142],
+    why: 'a turned needle\'s corner collapsed onto a neighbour', develop: false, area: [2.93, 3.02] },
+  { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [143],
     why: 'a turned needle\'s corner collapsed onto a neighbour', develop: false,
     kept: { turned: 1, area: [2.93, 3.02] } },
-  { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [143],
-    why: 'a turned needle\'s corner collapsed onto a neighbour', develop: false,
-    kept: { turned: 3, area: [2.9, 3.2], pastLimits: true } },
   // (In the developed plane #139's needles are slivers beside the ring's crossing on an edge 0.0046 mm off the
-  // surface, asking only the ring's segments split, which its pole's faces never do: kept within the limits.)
+  // surface, asking only the ring's segments split, which its pole's faces never do: meshed clean; #143 as above.)
   { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [139, 142],
-    why: 'slivers beside a pole ring\'s crossing, developed', kept: { turned: 2, area: [2.93, 3.02] } },
+    why: 'slivers beside a pole ring\'s crossing, developed', area: [2.93, 3.02] },
   { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [143],
-    why: 'slivers beside a pole ring\'s crossing, developed', kept: { turned: 3, area: [2.9, 3.2], pastLimits: true } },
+    why: 'slivers beside a pole ring\'s crossing, developed', kept: { turned: 1, area: [2.93, 3.02] } },
   { file: 'third_party/gkv311-opencascade-dataset/step/bug33398.step', part: 13688, faces: [76],
     why: 'a turned needle\'s corner collapsed onto a neighbour' },
   // Poles' fans folding once welded (PartOptions::failFoldedFans fails them), at an apex with a curve through it: a fan

@@ -522,7 +522,7 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push(coded('error', 'mesh.partFailed', { backend: 'tess-kerne', ...failedPart }));
       const kerne: KerneStats = { failedPart, failedFaces: [], unsplit: [], capped: [], unsettled: [], sampled: [],
         splitsDropped: [], refused: { faces: [], triangles: 0, poleSlivers: 0, by: {} },
-        projections: { within: 0, past: 0, byInversion: 0 }, loosened: [] };
+        projections: { within: 0, past: 0, byInversion: 0 }, loosened: [], fanned: [], stripped: [] };
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics, kerne };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice((p >>> 0) >>> 2, ((p >>> 0) >>> 2) + n);
@@ -598,7 +598,8 @@ export class KerneTessellator implements Tessellator {
         poleSlivers: Number(diag.poleSlivers ?? 0),
         by: Object.fromEntries(REFUSALS.map((k, i) => [k, by[i + 1] ?? 0] as const).filter(([, n]) => n)) },
       projections: { within: pc[0] ?? 0, past: pc[1] ?? 0, byInversion: pc[2] ?? 0 },
-      loosened: list('loosened'),
+      loosened: list('loosened'), fanned: list('fanned'),
+      stripped: list('stripped').map((entityId, k) => ({ entityId, width: list('strippedWidth')[k] ?? 0 })),
     };
     if (this.countInsertions && inserted.length === INSERTED_KINDS.length)
       stats.inserted = Object.fromEntries(INSERTED_KINDS.map((k, i) => [k, inserted[i]!]));

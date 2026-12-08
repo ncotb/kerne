@@ -177,7 +177,7 @@ std::pair<int32_t, int> Triangulation::findEdge(int32_t a, int32_t b) const {
   return {-1, -1};
 }
 
-int32_t Triangulation::locate(Vec2 p, int32_t hint) const {
+int32_t Triangulation::locate(Vec2 p, int32_t hint, size_t* steps) const {
   int32_t t = hint >= 0 && hint < static_cast<int32_t>(tris_.size()) && !tris_[hint].dead ? hint : last_;
   if (tris_[t].dead) {
     for (t = 0; tris_[t].dead; t++) {}
@@ -186,7 +186,8 @@ int32_t Triangulation::locate(Vec2 p, int32_t hint) const {
   uint32_t r = 0x9e3779b9u;
   // A remembering stochastic walk (Devillers, Pion and Teillaud): never straight back, edges tried from a varying
   // first one, so it ends in a constrained (not Delaunay) triangulation too.
-  for (size_t steps = 0; steps < 4 * tris_.size() + 16; steps++) {
+  for (size_t step = 0; step < 4 * tris_.size() + 16; step++) {
+    if (steps) ++*steps;
     const Tri& T = tris_[t];
     if (T.v[2] == kGhost) {
       // Outside the hull: done if p is beyond this hull edge, else back in across it.

@@ -127,7 +127,7 @@ export function extractProducts(r: Reader, units: Units): ProductStructure {
       partNumber: r.str(prod, 'id') ?? '', name: r.str(prod, 'name') ?? '',
       shapes: [], documents: [], children: [],
     };
-    if (prod < 0) r.warn('product definition without a product', p);
+    if (prod < 0) r.warn('step.product', { kind: 'noProduct' }, p);
     const desc = r.str(prod, 'description');
     if (desc && desc.trim()) product.description = desc;
     const version = r.str(formation, 'id');
@@ -155,7 +155,7 @@ export function extractProducts(r: Reader, units: Units): ProductStructure {
     const parent = index.get(definitionOf(p, 'relating_product_definition'));
     const child = index.get(definitionOf(p, 'related_product_definition'));
     if (parent === undefined || child === undefined) {
-      r.warn('assembly usage whose product definitions are missing', p);
+      r.warn('step.product', { kind: 'usageDefinitionsMissing' }, p);
       continue;
     }
     // Only occurrences in the structure; other usages (alternates, specified higher usage) are left out.
@@ -175,7 +175,7 @@ export function extractProducts(r: Reader, units: Units): ProductStructure {
   function definitionOf(usage: number, attr: string): number {
     const q = r.ref(usage, attr);
     if (!r.is(q, 'PRODUCT_DEFINITION_SHAPE')) return q;
-    r.warn(`${attr} is a product definition shape, not a product definition; using its definition`, usage);
+    r.warn('step.product', { kind: 'shapeForDefinition', attr }, usage);
     return r.ref(q, 'definition');
   }
 
@@ -228,9 +228,9 @@ export function extractProducts(r: Reader, units: Units): ProductStructure {
       for (const cdsr of r.referrers(pds, 'CONTEXT_DEPENDENT_SHAPE_REPRESENTATION', 'represented_product_relation')) {
         const rel = r.ref(cdsr, 'representation_relation');
         if (occ.source.cdsr !== undefined) {
-          r.warn('more than one placement for an occurrence; using the first', nauo); return; }
+          r.warn('step.product', { kind: 'placements' }, nauo); return; }
         occ.source.cdsr = r.id(cdsr);
-        if (rel < 0) { r.warn('context dependent shape representation without a relationship', cdsr); continue; }
+        if (rel < 0) { r.warn('step.product', { kind: 'cdsrNoRelationship' }, cdsr); continue; }
         occ.source.relationship = r.id(rel);
         placing.add(rel);
         const rep1 = r.ref(rel, 'rep_1'), rep2 = r.ref(rel, 'rep_2');
@@ -238,14 +238,14 @@ export function extractProducts(r: Reader, units: Units): ProductStructure {
         let swapped = false;
         if (!childShapes.has(rep1) && childShapes.has(rep2) && parentShapes.has(rep1)) swapped = true;
         else if (!(childShapes.has(rep1) && parentShapes.has(rep2))) {
-          r.warn('placement relationship whose representations are not the component\'s and the assembly\'s', rel);
+          r.warn('step.product', { kind: 'relationshipNotOccurrence' }, rel);
         }
-        if (swapped) r.warn('placement relationship with rep_1 and rep_2 swapped (rep_1 is the assembly)', rel, 'info');
+        if (swapped) r.warn('step.product', { kind: 'relationshipSwapped' }, rel, 'info');
         if (r.is(rel, 'REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION')) {
           const t = transformation(r, r.ref(rel, 'transformation_operator'), unitRatio(rep1, rep2), [rep1, rep2],
             keepItemOrder);
           const tt = t && (swapped ? invertAffine(t) : t);
-          if (!tt) { r.warn('occurrence placement could not be computed', rel); continue; }
+          if (!tt) { r.warn('step.product', { kind: 'placementFailed' }, rel); continue; }
           // Relative to the child's and parent's main representations, when rep_1/rep_2 are others in their sets.
           occ.transform = multiply(multiply(toMain(parentShapes, swapped ? rep1 : rep2), tt),
             fromMain(childShapes, swapped ? rep2 : rep1));
@@ -256,8 +256,7 @@ export function extractProducts(r: Reader, units: Units): ProductStructure {
           const mi = r.refs(asm, 'items').find(
             (q) => r.is(q, 'MAPPED_ITEM') && r.ref(r.ref(q, 'mapping_source'), 'mapped_representation') === comp);
           if (mi === undefined) {
-            r.warn('occurrence placed by a relationship without a transformation or a matching mapped item',
-            rel); continue; }
+            r.warn('step.product', { kind: 'noTransformationOrMappedItem' }, rel); continue; }
           const t = mappedItem(r, mi, (rep) => unitRatio(rep, asm));
           if (!t) continue;
           occ.source.mappedItem = r.id(mi);
@@ -386,7 +385,7 @@ export function productInstances(s: ProductStructure, r?: Reader): ProductInstan
     out.push({ product, path, transform });
     for (const o of s.products[product]!.children) {
       const occ = s.occurrences[o]!;
-      if (onPath.has(occ.child)) { r?.warn('cycle in the assembly structure', r.model.resolve(occ.id)); continue; }
+      if (onPath.has(occ.child)) { r?.warn('step.product', { kind: 'cycle' }, r.model.resolve(occ.id)); continue; }
       onPath.add(occ.child);
       visit(occ.child, [...path, o], occ.transform ? multiply(transform, occ.transform) : transform, onPath);
       onPath.delete(occ.child);

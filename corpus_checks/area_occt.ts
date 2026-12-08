@@ -20,8 +20,8 @@
 //                  area to match, so faceFailures with OCCT's measures sees nothing: each must be listed as undetected
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
-import { meshDeflections, BOUNDARY_SLACK, faceFailures, MISSING_FRACTION, tessellateScene, type FaceFailure, type Mesh,
-  type Scene } from '../packages/cad-scene/src/index.ts';
+import { meshDeflections, BOUNDARY_SLACK, faceFailures, hasCode, MISSING_FRACTION, tessellateScene, type FaceFailure,
+  type Mesh, type Scene } from '../packages/cad-scene/src/index.ts';
 import { parseStep, type Instance, type Semantics, type StepModel } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
@@ -131,7 +131,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const d of diagnostics) {
-      if (d.severity === 'error' && d.code === 'tessellation.failed') T.meshFailed.push(
+      if (d.severity === 'error' && hasCode(d, 'tessellation.failed')) T.meshFailed.push(
         `${name}${d.source ? ` #${d.source.id}` : ''}: ${d.message}`);
     }
     for (const [i, part] of scene.parts.entries()) {

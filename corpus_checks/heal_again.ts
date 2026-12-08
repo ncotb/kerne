@@ -17,7 +17,7 @@ import { ANALYSIS_TABLES, type BrepAnalysis, type BrepData, brepFromJson, brepTo
   TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
 import { init, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
-import { type Diagnostic, healFix } from '../packages/cad-scene/src/index.ts';
+import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
@@ -184,7 +184,7 @@ export const check: FileCheck<undefined, Result> = {
             if (said(twice.diagnostics, moved) !== said(b.diagnostics, moved)) why.push('the diagnostics');
             if (moved) {
               R.keptSaid++;
-              if (twice.diagnostics.filter((d) => d.code === 'heal.strayPoleKept').length !== 1) {
+              if (twice.diagnostics.filter((d) => hasCode(d, 'heal.strayPoleKept')).length !== 1) {
                 why.push('stray poles moved before not said kept');
               }
             }
