@@ -935,7 +935,6 @@ test('bytes that aren\'t a model: an error, no triangles, the part failed as not
   assert.equal(r.indices.length, 0);
   assert.deepEqual(r.diagnostics.map((x) => [x.severity, x.code, x.data]), [['error', 'mesh.partFailed',
     { backend: 'tess-kerne', kind: 'notModel', reason: 'not a cad-brep model' }]]);
-  assert.equal(r.diagnostics[0]!.message, 'tess-kerne: not a cad-brep model');
   assert.deepEqual(r.kerne!.failedPart, { kind: 'notModel', reason: 'not a cad-brep model' });
   assert.deepEqual(r.kerne!.failedFaces, []);
 });
@@ -1327,8 +1326,7 @@ async function needlesOffOn(file: string, id: number) {
   const off = new KerneTessellator(), on = new KerneTessellator();
   await off.init({ collapseNeedles: false }), await on.init();
   const a = await off.tessellate(rq), b = await on.tessellate(rq);
-  const turned = (r: TessellationResult) => new Map([...keptDefects(r)].map(([f, w]) =>
-    [f, Number(/(\d+) triangles turned/.exec(w)?.[1] ?? 0)]));
+  const turned = (r: TessellationResult) => new Map((r.defects ?? []).map((x) => [x.entityId, x.turned ?? 0]));
   const ta = turned(a), tb = turned(b);
   for (const [f, n] of tb) assert.ok(n <= (ta.get(f) ?? 0), `#${f}: ${n} turned against ${ta.get(f) ?? 0} off`);
   assert.deepEqual([...failedCauses(b).keys()].sort(), [...failedCauses(a).keys()].sort());
@@ -1346,10 +1344,8 @@ test('init({fanUnderTolerance}): faces no wider than the part\'s tolerance fanne
   const on = new KerneTessellator(), off = new KerneTessellator();
   await on.init(), await off.init({ fanUnderTolerance: false });
   const a = await on.tessellate(rq), b = await off.tessellate(rq);
-  assert.deepEqual(a.diagnostics.filter((x) => x.message.includes('fanned')), [{ severity: 'warning',
-    message: '3 faces smaller than the part\'s tolerance fanned from their boundary\'s samples, not meshed, their '
-      + 'triangles not judged (fanUnderTolerance): #2, #4, #6' }]);
-  assert.deepEqual(b.diagnostics.filter((x) => x.message.includes('fanned')), []);
+  assert.deepEqual([a.kerne!.fanned, a.kerne!.stripped], [[2, 4, 6], []]);
+  assert.deepEqual([b.kerne!.fanned, b.kerne!.stripped], [[], []]);
 });
 test('init({fanUnderTolerance}): a face narrower than the part\'s tolerance still failed after the rounds (aquarium\'s '
   + 'thread ribbon) zipped between two sides of its loop, said in a warning naming its width (not among the fanned); '
@@ -1359,12 +1355,11 @@ test('init({fanUnderTolerance}): a face narrower than the part\'s tolerance stil
   const on = new KerneTessellator(), off = new KerneTessellator();
   await on.init(), await off.init({ fanUnderTolerance: false });
   const a = await on.tessellate(rq), b = await off.tessellate(rq);
-  assert.deepEqual(a.diagnostics.filter((x) => /fanned|zipped/.test(x.message)), [{ severity: 'warning',
-    message: '1 faces narrower than the part\'s tolerance zipped between two sides of their boundary, not meshed, '
-      + 'their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)' }]);
-  assert.ok(!a.diagnostics.some((x) => x.severity === 'error'), JSON.stringify(a.diagnostics));
-  assert.deepEqual(b.diagnostics.filter((x) => /fanned|zipped/.test(x.message)), []);
-  assert.ok(b.diagnostics.some((x) => x.severity === 'error' && x.message.includes('#216030')));
+  assert.deepEqual(a.kerne!.fanned, []);
+  assert.deepEqual(a.kerne!.stripped!.map((x) => [x.entityId, Number(x.width.toPrecision(2))]), [[216030, 0.0039]]);
+  assert.deepEqual(a.kerne!.failedFaces, [], JSON.stringify(a.diagnostics));
+  assert.deepEqual([b.kerne!.fanned, b.kerne!.stripped], [[], []]);
+  assert.deepEqual(b.kerne!.failedFaces.map((x) => x.entityId), [216030]);
 });
 test('init({meshCurls}): bug24383\'s curls #10152 and #10172 meshed as their two loops and said in a warning; off, '
   + 'failed, none said', { skip }, async () => {

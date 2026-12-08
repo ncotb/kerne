@@ -283,6 +283,16 @@ export interface KerneStats {
   projections: { within: number; past: number; byInversion: number };
   /** Faces whose uses were fitted again at their edges' tolerance after their boundary crossed itself. */
   loosened: number[];
+  /**
+   * Faces no larger than the part's tolerance fanned from their boundary's samples, not meshed (fanUnderTolerance).
+   * Always given by tess-kerne; optional for results cached before it was.
+   */
+  fanned?: number[];
+  /**
+   * Faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed
+   * (fanUnderTolerance), each with its width (mm); as `fanned`, always given.
+   */
+  stripped?: { entityId: number; width: number }[];
   /** With countInsertions: the points inserted, by what queued their triangle (tess-kerne's INSERTED_KINDS). */
   inserted?: Record<string, number>;
   /** With countRounds: the part's rounds of splitting edges and meshing their faces again. */
