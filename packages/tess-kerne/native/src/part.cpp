@@ -26,6 +26,7 @@
 #include "cad_geom/surface.h"
 #include "mesh2d_impl.h"
 #include "develop.h"
+#include "deviation.h"
 #include "flip.h"
 #include "poles.h"
 #include "strip.h"
@@ -1739,25 +1740,11 @@ struct PartMesher::Impl {
 
   /**
    * Whether the flat triangle p (its corners' (u, v) uv) of face f is within max(d, the face's tolerance) of its
-   * surface at its barycentric lattice of order 4: each point's surface point at its lattice (u, v) first (an upper
-   * bound on its distance), inverted only where that isn't within. True where checkDeviation is off.
+   * surface (deviation.h's latticeWithin). True where checkDeviation is off.
    */
   bool deviationWithin(int f, const Vec3 p[3], const Vec2 uv[3]) const {
     if (!o.checkDeviation) return true;
-    const Surface& s = *surfaces[f];
-    const SurfaceDomain D = s.domain();
-    const double limit = std::fmax(o.d.linear, cadgeom::Tolerances(m).face(f));
-    for (int i = 0; i <= 4; i++)
-      for (int j = 0; i + j <= 4; j++) {
-        const double wa = i / 4.0, wb = j / 4.0, wc = (4 - i - j) / 4.0;
-        const Vec3 x = wa * p[0] + wb * p[1] + wc * p[2];
-        Vec2 q = wa * uv[0] + wb * uv[1] + wc * uv[2];
-        SurfacePoint sp;
-        if (s.eval(q.x, q.y, 0, sp) == Status::ok && norm(x - sp.p) <= limit) continue;
-        const SurfaceInversion inv = invertSurface(s, x, D.u, D.v, o.d.linear, &q, nullptr, true);
-        if (inv.status != Status::ok || inv.distance > limit) return false;
-      }
-    return true;
+    return latticeWithin(*surfaces[f], p, uv, std::fmax(o.d.linear, cadgeom::Tolerances(m).face(f)), o.d.linear);
   }
 
   /** Face f's triangle t removed: the last mesher triangle moved into its place, the fans after it shifted down. */

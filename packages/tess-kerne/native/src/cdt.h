@@ -86,8 +86,11 @@ public:
   size_t cavityConstraints(Vec2 p, int32_t t, std::vector<std::pair<int32_t, int32_t>>& out, const Map2& map = {})
     const;
 
-  /** A triangle holding p (inside or on it), walking from `hint`; a ghost triangle if p is outside the hull. */
-  int32_t locate(Vec2 p, int32_t hint) const;
+  /**
+   * A triangle holding p (inside or on it), walking from `hint`; a ghost triangle if p is outside the hull. `steps`,
+   * if given, has the triangles the walk stepped across added to it.
+   */
+  int32_t locate(Vec2 p, int32_t hint, size_t* steps = nullptr) const;
 
   /**
    * The first constrained edge (a point pair) the segment from `from`, inside or on triangle t, to `to` crosses or
