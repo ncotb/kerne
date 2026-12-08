@@ -160,7 +160,7 @@ test('join: an edge\'s polyline in pieces (either way round) made one; nothing o
   assert.equal(joinEdges(d, plain, D).result, plain);
   const bare = { ...r, edges: undefined, edgePositions: undefined };
   assert.deepEqual(joinEdges(d, bare, D),
-    { result: bare, joined: [], open: [], skipped: new Map(), culprits: new Map() });
+    { result: bare, joined: [], open: [], skipped: new Map(), culprits: new Map(), visited: 0 });
 });
 
 test('join: normals for the new points; a face in two ranges made one; faces without an id kept as they are', () => {
@@ -631,27 +631,21 @@ function boxes(n: number) {
   return { m, r };
 }
 
-test('join: its time grows with the part\'s size, not its size times its open edges (each edge\'s flip check takes '
+test('join: its work grows with the part\'s size, not its size times its open edges (each edge\'s flip check takes '
   + 'only the triangles at the points it moves)', () => {
-  const time = (n: number) => {
+  const work = (n: number) => {
     const { m, r } = boxes(n);
-    let best = Infinity, j: ReturnType<typeof joinEdges> | undefined;
-    for (let k = 0; k < 2; k++) {
-      const t0 = performance.now();
-      j = joinEdges(m, r, D);
-      best = Math.min(best, performance.now() - t0);
-    }
+    const j = joinEdges(m, r, D);
     assert.equal(openEdges(m, r).open.length, 2 * n);
-    assert.deepEqual([j!.joined.length, j!.open], [2 * n, []]);
+    assert.deepEqual([j.joined.length, j.open], [2 * n, []]);
     // (Every box's moved corner back on its edges' end.)
-    for (const f of j!.result.faces) if (f.entityId! % 100 === 21) {
-      const i = j!.result.indices[f.start]!, k = Math.floor(f.entityId! / 100);
-      assert.deepEqual(Array.from(j!.result.positions.subarray(3 * i, 3 * i + 3)), [2 * k, 0, 0]);
+    for (const f of j.result.faces) if (f.entityId! % 100 === 21) {
+      const i = j.result.indices[f.start]!, k = Math.floor(f.entityId! / 100);
+      assert.deepEqual(Array.from(j.result.positions.subarray(3 * i, 3 * i + 3)), [2 * k, 0, 0]);
     }
-    return best;
+    return j.visited;
   };
-  time(10);
-  // (Four times the boxes: about four times the time; checked through the whole part an edge at a time, sixteen.)
-  const t1 = time(40), t4 = time(160);
-  assert.ok(t4 < 9 * t1, `40 boxes ${t1.toFixed(1)} ms, 160 boxes ${t4.toFixed(1)} ms`);
+  // (Counted, not timed: on a loaded host the times of the linear and the quadratic are too close to tell apart.)
+  const w1 = work(40), w4 = work(160);
+  assert.ok(w4 <= 4.2 * w1, `40 boxes ${w1}, 160 boxes ${w4}`);
 });
