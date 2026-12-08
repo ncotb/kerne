@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coded, DIAGNOSTIC_MESSAGES, type DiagnosticCode, failedError, hasCode, messageOf, namedIds, openEdgesError }
-  from '../src/index.ts';
+import { coded, type Diagnostic, DIAGNOSTIC_MESSAGES, type DiagnosticCode, failedError, hasCode, messageOf, namedIds,
+  openEdgesError } from '../src/index.ts';
 
 // Each code's message, word for word (the wording under test: nothing reads it back).
 test('codes: each builder\'s message from its data', () => {
@@ -56,19 +56,22 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   assert.ok(hasCode(d, 'mesh.facesFailed') && !hasCode(d, 'mesh.openEdges'));
   assert.ok(!hasCode({ severity: 'error', message: '1 faces failed to mesh: #4' } as { code?: DiagnosticCode },
     'mesh.facesFailed'));
+  // A scene's diagnostic narrowed: its source still there to read (a type check: typecheck fails without it).
+  const placed: Diagnostic = { ...d, source: { format: 'step', id: 7 } };
+  assert.equal(hasCode(placed, 'mesh.facesFailed') ? placed.source?.id : undefined, 7);
   // Lists whole in the data, whatever the message names.
   const twelve = Array.from({ length: 12 }, (_, i) => 100 + i);
   assert.deepEqual(failedError(twelve).data, { count: 12, faces: twelve });
   assert.deepEqual(openEdgesError(twelve).data, { count: 12, edges: twelve });
   assert.deepEqual(openEdgesError(3).data, { count: 3 });
-  // Every code has a builder.
-  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['build.warning', 'cache.cachedFailure',
-    'face.noTriangles', 'face.verdict', 'fallback.face', 'fallback.faces', 'fallback.failedToo', 'fallback.noBetter',
-    'fallback.part', 'fallback.wire', 'import.brep', 'import.danglingRefs', 'import.noLengthUnit', 'import.step',
-    'import.styleContext', 'mesh.areaOff', 'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled',
-    'mesh.joined', 'mesh.keptDefects', 'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges',
-    'mesh.partFailed', 'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'smlib.folded',
-    'smlib.retried', 'target.summary', 'tessellation.failed']);
+  // Every code has a builder (healing's: heal-codes.test.ts).
+  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !k.startsWith('heal.')).sort(), ['build.warning',
+    'cache.cachedFailure', 'face.noTriangles', 'face.verdict', 'fallback.face', 'fallback.faces', 'fallback.failedToo',
+    'fallback.noBetter', 'fallback.part', 'fallback.wire', 'import.brep', 'import.danglingRefs', 'import.noLengthUnit',
+    'import.step', 'import.styleContext', 'mesh.areaOff', 'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed',
+    'mesh.filled', 'mesh.joined', 'mesh.keptDefects', 'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold',
+    'mesh.openEdges', 'mesh.partFailed', 'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped',
+    'smlib.folded', 'smlib.retried', 'target.summary', 'tessellation.failed']);
 });
 
 test('codes: the mesh notes\' and the tessellation\'s messages from their data', () => {

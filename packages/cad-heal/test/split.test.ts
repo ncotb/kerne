@@ -4,6 +4,8 @@ import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { AGREE, APART, splitVertices } from '../src/fix/split.ts';
+import { hasCode, healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -146,14 +148,14 @@ test('vertexSplit: a corner joined through another face\'s loop moves together',
 test('vertexSplit in healPart: its diagnostic, its switch, no tolerance grown for the gap, healing again', async () => {
   const d = apart({ h: 1.2 });
   const r = await healPart(d, {}, module);
-  const said = r.diagnostics.find((x) => x.message.startsWith('vertexSplit'))?.message;
-  assert.equal(said, 'vertexSplit: 1 vertex whose uses meet at points apart, each given a vertex of its own: #5 (a '
-    + 'vertex 1.20 mm from it at a tolerance of 1.00, for #13, #14)');
+  const said = dataOf(r.diagnostics.find((x) => healFix(x) === 'vertexSplit'), 'heal.vertexSplit');
+  assert.deepEqual(rounded(said), { split: [{ vertex: 5, added: 1, distance: 1.2, tolerance: 1, edges: [13, 14] }] });
   assert.ok(r.changed);
   assert.equal(r.model.vertex.id.length, d.vertex.id.length + 1);
-  assert.equal(r.diagnostics.find((x) => x.message.startsWith('tolerances grown')), undefined);
+  assert.equal(r.diagnostics.find((x) => (hasCode(x, 'heal.tolerancesGrown') && !x.data.afterTopology)
+    || (hasCode(x, 'heal.tolerancesGrownSmall') && !x.data.afterTopology)), undefined);
   const off = await healPart(d, { fixes: { vertexSplit: false } }, module);
-  assert.equal(off.diagnostics.find((x) => x.message.startsWith('vertexSplit')), undefined);
+  assert.equal(off.diagnostics.find((x) => healFix(x) === 'vertexSplit'), undefined);
   assert.equal(off.model.vertex.id.length, d.vertex.id.length);
   // (Without it, V's tolerance grown to cover the far corner.)
   assert.ok(off.model.vertex.tolerance[row(off.model.vertex.id, 5)]! >= 1.2, 'grown');

@@ -14,28 +14,20 @@ import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { WorkerTessellator } from '@ncotb/tess-workers';
 import { box, MODELS } from '../../cad-brep/test/models.ts';
-import { builderWarnings, OcctTessellator } from '../src/index.ts';
+import { OcctTessellator } from '../src/index.ts';
 
 /** A builder warning as a test expects it: its kind, the entity it's of and its id, its fields. */
 interface Warned { kind: string; entity: string; id: number; fields?: Record<string, string> }
 
-/**
- * The builder's warnings are `want`, in order: by their data, or from a module built before the kinds, by their text
- * being the words src/builder.ts gives them (so the table is checked against the module's own words).
- */
+/** The builder's warnings are `want`, in order. */
 function assertWarned(r: TessellationResult, want: Warned[], what?: string): void {
   const got = r.diagnostics.filter((d) => hasCode(d, 'build.warning'));
   assert.equal(got.length, want.length, `${what}: ${JSON.stringify(r.diagnostics)}`);
   got.forEach((d, i) => {
     const w = want[i]!;
     if (!hasCode(d, 'build.warning')) return;
-    if (d.data.kind === 'text') {
-      assert.equal(d.message, builderWarnings([{ kind: w.kind, entity: w.entity, ids: [w.id], ...w.fields }])[0]!
-        .message, what);
-    } else {
-      assert.deepEqual([d.data.kind, d.data.entity, d.data.ids, d.data.fields ?? {}], [w.kind, w.entity, [w.id],
-        w.fields ?? {}], what);
-    }
+    assert.deepEqual([d.data.kind, d.data.entity, d.data.ids, d.data.fields ?? {}], [w.kind, w.entity, [w.id],
+      w.fields ?? {}], what);
   });
 }
 
@@ -592,12 +584,9 @@ test('the native route, loops and edges as OCCT\'s STEP translator makes them: n
     }));
     assert.equal(tori.size, 4);
     const n = await native.tessellate({ ...request(data), origin: part.origin });
-    // No torus warned of (a module built before the kinds: no warning of the words they'd have).
-    const torusWords = builderWarnings([...tori.keys()].flatMap((id) => [{ kind: 'degenerateTorusAlone',
-      entity: 'face', ids: [id] }, { kind: 'vertexLoop', entity: 'face', ids: [id], on: 'torus' }]))
-      .map((d) => d.message);
+    // No torus warned of.
     assert.deepEqual(n.diagnostics.filter((d) => hasCode(d, 'build.warning') && (d.data.kind === 'degenerateTorusAlone'
-      || d.data.fields?.on === 'torus' || torusWords.includes(d.message))), []);
+      || d.data.fields?.on === 'torus')), []);
     for (const f of n.faces) {
       const t = tori.get(f.entityId ?? -1);
       if (!t) continue;

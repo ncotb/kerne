@@ -1,4 +1,4 @@
-// No tracked code line over 120 characters (docs/coding-rules.md, "Lines and indentation"): TypeScript and
+// No tracked code line over 120 characters (CLAUDE.md, "Lines and indentation"): TypeScript and
 // JavaScript, C++, shell, Python and Typst. Not checked: Markdown (a paragraph is one line), JSON (generated or data,
 // and a JSON string can't be folded), and the paths in SKIP, each with why. Data in template literals (test fixtures)
 // is exempt by the rule: a line inside one is skipped.

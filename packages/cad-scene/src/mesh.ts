@@ -47,8 +47,9 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
   while (size < 2 * n) size *= 2;
   const table = new Int32Array(size).fill(-1);
   const remap = new Uint32Array(n);
-  const out: number[] = [];
-  let probes = 0;
+  // (Typed: every vertex its own, three per corner, would pass a number[]'s limit on a large part.)
+  const out = new Float32Array(3 * n);
+  let count = 0, probes = 0;
   for (let v = 0; v < n; v++) {
     const x = key(3 * v), y = key(3 * v + 1), z = key(3 * v + 2);
     // (The high bits mixed into the low ones the slot takes: a product's low bits are only its factor's, and round
@@ -61,15 +62,16 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
       const w = table[slot]!;
       if (w < 0) {
         table[slot] = v;
-        remap[v] = out.length / 3;
-        out.push(positions[3 * v]! + 0, positions[3 * v + 1]! + 0, positions[3 * v + 2]! + 0);
+        remap[v] = count;
+        out[3 * count] = positions[3 * v]! + 0, out[3 * count + 1] = positions[3 * v + 1]! + 0;
+        out[3 * count + 2] = positions[3 * v + 2]! + 0, count++;
         break;
       }
       if (key(3 * w) === x && key(3 * w + 1) === y && key(3 * w + 2) === z) { remap[v] = remap[w]!; break; }
       slot = (slot + 1) & (size - 1), probes++;
     }
   }
-  return { remap, positions: Float32Array.from(out), probes };
+  return { remap, positions: out.slice(0, 3 * count), probes };
 }
 
 /**
@@ -265,9 +267,10 @@ const RAYS = [[0.5773, 0.5774, 0.5775], [-0.6123, 0.3521, 0.7081], [0.2281, -0.8
  * oriented with negative volume, and that no other piece encloses, so can't be a void's boundary. Its triangles'
  * winding is reversed, and its normals too if they followed the winding. A piece counts as enclosed if a ray from one
  * of its vertices crosses a closed piece an odd number of times in any of three directions, or if an open piece's
- * bounding box contains its own; those are left as they are. Returns the same mesh if nothing was turned.
+ * bounding box contains its own; those are left as they are. Returns the same mesh if nothing was turned. `work`, where
+ * given, counts the boxes and triangles the enclosure test looks at.
  */
-export function orientShells(mesh: Mesh): { mesh: Mesh; turned: number } {
+export function orientShells(mesh: Mesh, work?: { visited: number }): { mesh: Mesh; turned: number } {
   const ix = mesh.indices;
   if (!ix.length) return { mesh, turned: 0 };
   const { remap, positions: p } = weld(mesh.positions);
@@ -286,15 +289,19 @@ export function orientShells(mesh: Mesh): { mesh: Mesh; turned: number } {
     parent[find(b)] = find(c);
   }
   interface Piece { triangles: number[]; volume: number; lo: number[]; hi: number[] }
-  const pieces = new Map<number, Piece>();
+  // (In the order of their first triangles; each root's piece, -1 for none: a mesh of loose triangles has as many
+  // pieces as triangles.)
+  const pieces: Piece[] = [], pieceOf = new Int32Array(nv).fill(-1);
   for (let t = 0; t < ix.length; t += 3) {
     const [a, b, c] = welded(t);
     if (a === b || b === c || c === a) continue;
     const root = find(a);
-    let piece = pieces.get(root);
-    if (!piece) pieces.set(root,
-      (piece = { triangles: [], volume: 0, lo: [Infinity, Infinity, Infinity],
-      hi: [-Infinity, -Infinity, -Infinity] }));
+    if (pieceOf[root]! < 0) {
+      pieceOf[root] = pieces.length;
+      pieces.push({ triangles: [], volume: 0, lo: [Infinity, Infinity, Infinity],
+        hi: [-Infinity, -Infinity, -Infinity] });
+    }
+    const piece = pieces[pieceOf[root]!]!;
     piece.triangles.push(a, b, c);
     piece.volume += triple(p, a, b, c);
     for (const v of [a, b, c]) for (let k = 0; k < 3; k++) {
@@ -302,41 +309,54 @@ export function orientShells(mesh: Mesh): { mesh: Mesh; turned: number } {
       piece.hi[k] = Math.max(piece.hi[k]!, p[3 * v + k]!);
     }
   }
-  const candidates = [...pieces].filter(([, piece]) => piece.volume < 0);
-  if (!candidates.length) return { mesh, turned: 0 };
-  const closed = new Map<number, boolean>();
-  const isClosed = (root: number) => {
-    let c = closed.get(root);
-    if (c === undefined) {
-      const problems = manifoldProblems(p, Uint32Array.from(pieces.get(root)!.triangles));
-      closed.set(root, (c = !problems.length || (problems.length === 1 && problems[0] === INSIDE_OUT)));
+  if (!pieces.some((piece) => piece.volume < 0)) return { mesh, turned: 0 };
+  // (Per piece: 0 not yet judged, 1 closed, 2 not.)
+  const closed = new Uint8Array(pieces.length);
+  const isClosed = (k: number) => {
+    if (!closed[k]) {
+      const problems = manifoldProblems(p, Uint32Array.from(pieces[k]!.triangles));
+      closed[k] = !problems.length || (problems.length === 1 && problems[0] === INSIDE_OUT) ? 1 : 2;
     }
-    return c;
+    return closed[k] === 1;
   };
-  const turn = new Set<number>();
-  for (const [root, piece] of candidates) {
-    if (!isClosed(root)) continue;
+  const turn = new Uint8Array(pieces.length);
+  let turned = 0;
+  // The pieces that can enclose one, found in a tree of their boxes rather than among them all: those whose box a ray
+  // meets (every triangle a ray crosses is in it, the boxes grown by far more than rounding; and a box containing the
+  // piece's contains the ray's start).
+  let span = 0;
+  for (let k = 0; k < 3 * nv; k++) span = Math.max(span, Math.abs(p[k]!));
+  const tree = new BoxTree(pieces, 1e-6 * (span + 1));
+  const seen = new Int32Array(pieces.length).fill(-1);
+  for (let k = 0; k < pieces.length; k++) {
+    const piece = pieces[k]!;
+    if (!(piece.volume < 0) || !isClosed(k)) continue;
     const v = piece.triangles[0]!;
     const origin = [p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!];
+    const near: number[] = [], take = (o: number) => { if (o !== k && seen[o] !== k) seen[o] = k, near.push(o); };
+    for (const d of RAYS) tree.alongRay(origin, d, take);
+    near.sort((a, b) => a - b);
     let enclosed = false;
-    for (const [other, q] of pieces) {
-      if (other === root) continue;
+    for (const other of near) {
+      const q = pieces[other]!;
+      if (work) work.visited += q.triangles.length / 3;
       if (isClosed(other)) enclosed = RAYS.some((d) => crossings(p, q.triangles, origin, d) % 2 === 1);
       else enclosed = [0, 1, 2].every((k) => q.lo[k]! <= piece.lo[k]! && q.hi[k]! >= piece.hi[k]!);
       if (enclosed) break;
     }
-    if (!enclosed) turn.add(root);
+    if (!enclosed) turn[k] = 1, turned++;
   }
-  if (!turn.size) return { mesh, turned: 0 };
+  if (work) work.visited += tree.visited;
+  if (!turned) return { mesh, turned: 0 };
 
   const indices = Uint32Array.from(ix);
   const normals = mesh.normals ? Float32Array.from(mesh.normals) : undefined;
   // Per piece turned: whether its normals followed its winding (then they're turned too).
-  const agree = new Map<number, number>();
+  const agree = new Float64Array(pieces.length);
   const n = mesh.normals, q = mesh.positions;
   for (let t = 0; t < ix.length; t += 3) {
-    const root = find(remap[ix[t]!]!);
-    if (!turn.has(root)) continue;
+    const k = pieceOf[find(remap[ix[t]!]!)]!;
+    if (!turn[k]) continue;
     indices[t + 1] = ix[t + 2]!;
     indices[t + 2] = ix[t + 1]!;
     if (!n) continue;
@@ -346,21 +366,79 @@ export function orientShells(mesh: Mesh): { mesh: Mesh; turned: number } {
     const g = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
     let dot = 0;
     for (let k = 0; k < 3; k++) dot += g[k]! * (n[3 * a + k]! + n[3 * b + k]! + n[3 * c + k]!);
-    agree.set(root, (agree.get(root) ?? 0) + Math.sign(dot));
+    agree[k] = agree[k]! + Math.sign(dot);
   }
   if (normals) {
     const flipped = new Uint8Array(mesh.positions.length / 3);
     for (let t = 0; t < ix.length; t++) {
       const v = ix[t]!;
-      const root = find(remap[v]!);
-      if (!turn.has(root) || !((agree.get(root) ?? 0) > 0) || flipped[v]) continue;
+      const k = pieceOf[find(remap[v]!)]!;
+      if (!turn[k] || !(agree[k]! > 0) || flipped[v]) continue;
       flipped[v] = 1;
       for (let k = 0; k < 3; k++) normals[3 * v + k] = -normals[3 * v + k]!;
     }
   }
   const out: Mesh = { ...mesh, indices };
   if (normals) out.normals = normals;
-  return { mesh: out, turned: turn.size };
+  return { mesh: out, turned };
+}
+
+/**
+ * A tree of items' boxes (each node's box its children's; a leaf one item's), grown by `pad`: the items whose boxes
+ * a ray meets, without going through them all. `visited` counts the nodes looked at.
+ */
+class BoxTree {
+  private readonly box: Float64Array;
+  private readonly kids: Int32Array;
+  private readonly size: number;
+  visited = 0;
+
+  constructor(items: readonly { lo: number[]; hi: number[] }[], pad: number) {
+    const n = items.length;
+    this.size = n;
+    this.box = new Float64Array(6 * Math.max(1, 2 * n - 1));
+    // (Per node: its children, or -1 and the item's number for a leaf.)
+    this.kids = new Int32Array(2 * Math.max(1, 2 * n - 1));
+    let nodes = 0;
+    const build = (ids: number[]): number => {
+      const node = nodes++;
+      for (let c = 0; c < 3; c++) {
+        let lo = Infinity, hi = -Infinity;
+        for (const i of ids) lo = Math.min(lo, items[i]!.lo[c]!), hi = Math.max(hi, items[i]!.hi[c]!);
+        this.box[6 * node + c] = lo - pad, this.box[6 * node + 3 + c] = hi + pad;
+      }
+      if (ids.length === 1) { this.kids[2 * node] = -1, this.kids[2 * node + 1] = ids[0]!; return node; }
+      // (Split at the median of the boxes' centres along the axis they spread most.)
+      const mid = (i: number, c: number) => items[i]!.lo[c]! + items[i]!.hi[c]!;
+      let axis = 0, most = -1;
+      for (let c = 0; c < 3; c++) {
+        let lo = Infinity, hi = -Infinity;
+        for (const i of ids) lo = Math.min(lo, mid(i, c)), hi = Math.max(hi, mid(i, c));
+        if (hi - lo > most) most = hi - lo, axis = c;
+      }
+      const sorted = [...ids].sort((a, b) => mid(a, axis) - mid(b, axis) || a - b), half = sorted.length >> 1;
+      const left = build(sorted.slice(0, half)), right = build(sorted.slice(half));
+      this.kids[2 * node] = left, this.kids[2 * node + 1] = right;
+      return node;
+    };
+    if (n) build(Array.from({ length: n }, (_, i) => i));
+  }
+
+  /** Calls `take` with each item whose box the line from `o` along `d` (no component zero) meets ahead of `o`. */
+  alongRay(o: readonly number[], d: readonly number[], take: (item: number) => void): void {
+    const visit = (node: number) => {
+      this.visited++;
+      let t0 = 0, t1 = Infinity;
+      for (let c = 0; c < 3; c++) {
+        const a = (this.box[6 * node + c]! - o[c]!) / d[c]!, b = (this.box[6 * node + 3 + c]! - o[c]!) / d[c]!;
+        t0 = Math.max(t0, Math.min(a, b)), t1 = Math.min(t1, Math.max(a, b));
+      }
+      if (t0 > t1) return;
+      if (this.kids[2 * node] === -1) take(this.kids[2 * node + 1]!);
+      else visit(this.kids[2 * node]!), visit(this.kids[2 * node + 1]!);
+    };
+    if (this.size) visit(0);
+  }
 }
 
 /** Six times the signed volume of the tetrahedron from the origin to a triangle. */

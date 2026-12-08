@@ -14,6 +14,7 @@ import { ANALYSIS_TABLES, type BrepAnalysis, type BrepData, openAnalysis, rowCou
   '../packages/cad-brep/src/index.ts';
 import { init, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
+import { type Diagnostic, healFix } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
@@ -54,9 +55,9 @@ function differ(tables: Record<string, readonly (readonly [string, string, numbe
   }
   return out;
 }
-const said = (ds: { message: string }[], strayPoles = false) => ds.map((d) => d.message)
-  .filter((m) => !strayPoles || !m.startsWith('strayPole:')).join('\n');
-const KEPT = /^strayPole: \d+ stray poles moved by an earlier healing kept$/;
+/** What healing said, compared by its data; without strayPole's diagnostics where `strayPoles`. */
+const said = (ds: Diagnostic[], strayPoles = false) => ds.filter((d) => !strayPoles || healFix(d) !== 'strayPole')
+  .map((d) => JSON.stringify([d.severity, d.code, d.data, d.source])).join('\n');
 
 /** The curve rows from `from` on that no coedge references. */
 function unreferenced(m: BrepData, from: number): number {
@@ -137,7 +138,7 @@ export const check: FileCheck<undefined, Result> = {
             if (said(twice.diagnostics, moved) !== said(b.diagnostics, moved)) why.push('the diagnostics');
             if (moved) {
               R.keptSaid++;
-              if (twice.diagnostics.filter((d) => KEPT.test(d.message)).length !== 1) {
+              if (twice.diagnostics.filter((d) => d.code === 'heal.strayPoleKept').length !== 1) {
                 why.push('stray poles moved before not said kept');
               }
             }

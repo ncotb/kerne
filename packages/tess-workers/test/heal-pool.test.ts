@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import type { Scene } from '@ncotb/cad-scene';
+import { healFix, type Scene } from '@ncotb/cad-scene';
 import { healScene, type HealedPart, type HealSceneOptions, poolHealer } from '../../cad-heal/src/index.ts';
 import { healTestScene } from '../../cad-heal/test/scene.ts';
 import { WorkerTessellator } from '../src/node.ts';
@@ -33,7 +33,7 @@ for (const [what, opts] of [['the default fixes', {}], ['pcurveMissingOnElementa
     const s = healed(serial);
     assert.notEqual(s.parts[0]!.model, before.parts[0]!.model);
     assert.equal(s.parts[3]!.model, before.parts[3]!.model);
-    assert.ok(s.diagnostics.some((d) => /strayPole/.test(d.message)));
+    assert.ok(s.diagnostics.some((d) => healFix(d) === 'strayPole'));
     // Progress from inside the workers, after the part's name.
     assert.ok(said.includes('part 0 of 4: strayPole'), said.join('\n'));
   });
@@ -55,7 +55,9 @@ test('healScene: a healer elsewhere that fails leaves that part as imported with
   assert.equal(h.parts[0]!.model, before.parts[0]!.model);
   assert.equal(h.parts[0]!.analysis, undefined);
   assert.deepEqual(h.parts.slice(1), r.parts.slice(1));
-  assert.match(h.diagnostics[0]!.message, /^healing failed \(.*has no function 'noSuchJob'\): the model as imported$/);
+  const failed = h.diagnostics[0]!;
+  assert.deepEqual([failed.code, (failed.data as { pool?: string; job?: string }).pool,
+    (failed.data as { job?: string }).job], ['heal.failed', 'jobFailed', 'noSuchJob']);
   assert.deepEqual(h.diagnostics[0]!.source, { format: 'step', id: 100 });
   assert.deepEqual(h.diagnostics.slice(1), r.diagnostics.filter((d) => d.source?.id !== 100));
 });
@@ -77,6 +79,6 @@ test('healScene: a part past its time in a worker stays as imported, its warning
   assert.equal(h.parts[1]!.model, before.parts[1]!.model);
   const w = h.diagnostics.find((d) => d.source?.id === 101)!;
   assert.equal(w.severity, 'warning');
-  assert.equal(w.message, 'healing timed out after 300 ms (last: step 2): the model as imported');
+  assert.deepEqual([w.code, w.data], ['heal.failed', { timeoutMs: 300, cpu: false, last: 'step 2' }]);
   assert.notEqual(h.parts[0]!.model, before.parts[0]!.model);
 });

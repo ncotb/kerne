@@ -4,6 +4,8 @@ import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { closeAtPoles } from '../src/fix/close.ts';
+import { healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -65,8 +67,9 @@ function loopOf(d: BrepData, id: number): [number, number, number][] {
 test('poleClose: two half-caps open at a pole closed through it, sharing the pole\'s vertex and both lines', () => {
   const d = halfCaps();
   // (The validator sees each loop open: its one coedge ends where it doesn't start.)
-  assert.deepEqual(errors(d), ['loop 0: coedge 0 ends at vertex 1, the next starts at 0',
-    'loop 1: coedge 1 ends at vertex 0, the next starts at 1']);
+  assert.deepEqual(validateBrep(d).filter((x) => x.severity === 'error').map((x) => [x.code, x.data]),
+    [['brep.loopOpen', { loop: 0, coedge: 0, end: 1, start: 0 }], ['brep.loopOpen', { loop: 1, coedge: 1, end: 0,
+      start: 1 }]]);
   const r = closeAtPoles(module, d)!;
   assert.ok(r, 'found');
   assert.deepEqual(r.closed.map((c) => [c.face, c.edge]), [[1, 11], [2, 12]]);
@@ -144,10 +147,10 @@ test('poleClose: ends farther from the pole than the tolerance, and a loop alrea
 test('poleClose in healPart: its diagnostic, its switch, the lines\' tolerances measured, healing again', async () => {
   const d = halfCaps();
   const r = await healPart(d, {}, module);
-  const said = r.diagnostics.filter((x) => x.message.startsWith('poleClose'));
+  const said = r.diagnostics.filter((x) => healFix(x) === 'poleClose');
   assert.equal(said.length, 1);
   assert.equal(said[0]!.severity, 'warning');
-  assert.match(said[0]!.message, /^poleClose: 2 faces whose one loop was left open at a pole closed through it/);
+  assert.deepEqual(dataOf(said[0], 'heal.poleClose').closed.map((c) => [c.face, c.edge]), [[1, 11], [2, 12]]);
   assert.equal(loopOf(r.model, 1).length, 3);
   // The lines run off the sphere by its sagitta over them, within the tolerance: nothing to grow past 1 mm.
   for (let e = 0; e < r.model.edge.id.length; e++) {
@@ -155,7 +158,7 @@ test('poleClose in healPart: its diagnostic, its switch, the lines\' tolerances 
     assert.ok(!(t > 1), `edge row ${e}'s tolerance ${t}`);
   }
   const off = await healPart(d, { fixes: { poleClose: false } }, module);
-  assert.equal(off.diagnostics.find((x) => x.message.startsWith('poleClose')), undefined);
+  assert.equal(off.diagnostics.find((x) => healFix(x) === 'poleClose'), undefined);
   assert.equal(loopOf(off.model, 1).length, 1);
   const again = await healPart(r.model, {}, module, undefined, r.analysis);
   assert.equal(again.changed, false);

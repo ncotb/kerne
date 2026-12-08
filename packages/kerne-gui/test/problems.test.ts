@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Diagnostic } from '@ncotb/cad-scene';
-import { CAUSES_HEAD } from '@ncotb/tess-kerne/causes';
+import { coded, type Diagnostic } from '@ncotb/cad-scene';
 import { meshedByOf } from '../src/model-load.ts';
 import { cacheRunText, faceCausesOf, meshedByText, problemCounts, problemIds, problemRows, targetWarning } from
   '../src/problems.ts';
@@ -34,29 +33,30 @@ test('problem counts: errors then warnings, each only when there are some, singu
   assert.equal(problemCounts(d(0, 0)), '');
 });
 
-test('problem rows: a failed-faces error\'s causes on a line after its message, from its own part\'s by-cause '
-  + 'diagnostic, grouped by cause with their faces; other errors as they are; two columns always', () => {
+test('problem rows: a failed-faces error\'s causes on a line after its message, from its own part\'s mesh.causes, '
+  + 'grouped by cause with their faces; other errors as they are; two columns always', () => {
   const src = (id: number) => ({ format: 'step', id });
+  const cause = (face: number, status: string, words: string) => ({ face, status, cause: words });
   const d: Diagnostic[] = [
     { severity: 'error', message: 'part failed to build', source: src(9) },
-    { severity: 'error', message: '3 faces failed to mesh: #445, #446, #447', source: src(453) },
+    { ...coded('error', 'mesh.facesFailed', { count: 3, faces: [445, 446, 447] }), source: src(453) },
     { severity: 'error', message: 'part timed out', source: src(453) },
-    { severity: 'info', message: `${CAUSES_HEAD}noConvergence: meshed past its deflection 2 (#445, #447); singular: a `
-      + 'seam\'s side 1 (#446)', source: src(453) },
-    // Another part's causes, and an error of a part without any.
-    { severity: 'info', message: `${CAUSES_HEAD}invalidModel: x 1 (#12)`, source: src(11) },
-    { severity: 'error', message: '1 faces failed to mesh: #30', source: src(29) },
+    { ...coded('info', 'mesh.causes', { causes: [cause(445, 'noConvergence', 'meshed past its deflection'),
+      cause(446, 'singular', 'a seam\'s side'), cause(447, 'noConvergence', 'meshed past its deflection')] }),
+    source: src(453) },
+    // Another part's causes, an error of a part without any, and one in the same words without the code.
+    { ...coded('info', 'mesh.causes', { causes: [cause(12, 'invalidModel', 'x')] }), source: src(11) },
+    { ...coded('error', 'mesh.facesFailed', { count: 1, faces: [30] }), source: src(29) },
+    { severity: 'error', message: '1 faces failed to mesh: #12', source: src(11) },
   ];
-  assert.deepEqual(problemRows(d), [['error #9', 'part failed to build'],
-    ['error #453', '3 faces failed to mesh: #445, #446, #447\nnoConvergence: meshed past its deflection (#445, '
-      + '#447); singular: a seam\'s side (#446)'], ['error #453', 'part timed out'],
-    ['error #29', '1 faces failed to mesh: #30']]);
+  const m = (i: number) => d[i]!.message;
+  assert.deepEqual(problemRows(d), [['error #9', m(0)],
+    ['error #453', `${m(1)}\nnoConvergence: meshed past its deflection (#445, #447); singular: a seam's side (#446)`],
+    ['error #453', m(2)], ['error #29', m(5)], ['error #11', m(6)]]);
   // Without causes (another backend's failures): the messages alone.
-  assert.deepEqual(problemRows(d.filter((x) => x.severity === 'error')).map((r) => r[1]), [
-    'part failed to build', '3 faces failed to mesh: #445, #446, #447', 'part timed out',
-    '1 faces failed to mesh: #30']);
+  assert.deepEqual(problemRows(d.filter((x) => x.severity === 'error')).map((r) => r[1]), [0, 1, 2, 5, 6].map(m));
   assert.deepEqual([...faceCausesOf(d)], [[445, 'noConvergence: meshed past its deflection'],
-    [447, 'noConvergence: meshed past its deflection'], [446, 'singular: a seam\'s side'], [12, 'invalidModel: x']]);
+    [446, 'singular: a seam\'s side'], [447, 'noConvergence: meshed past its deflection'], [12, 'invalidModel: x']]);
 });
 
 test('the target\'s warnings: listed apart, not counted; the other warnings as before', () => {
@@ -80,21 +80,23 @@ test('the target\'s warnings: listed apart, not counted; the other warnings as b
   assert.equal(problemCounts(d.slice(0, 2)), '');
 });
 
-test('a failed face\'s cause: its backend\'s, else the target\'s error naming it (the face its source)', () => {
+test('a failed face\'s cause: its backend\'s, else the target\'s error on it, its message', () => {
   const src = (id: number) => ({ format: 'step', id });
+  const target = { name: 'rendering', minAngle: 0.1 };
+  const verdict = (face: number, error: boolean) => coded(error ? 'error' : 'warning', 'face.verdict',
+    { face, target, error, by: 'smlib', findings: [{ criterion: 'f' as const, value: 0.01, limit: 0.1 }] });
   const d: Diagnostic[] = [
-    { severity: 'info', message: `${CAUSES_HEAD}invalidModel: an edge not sampled 1 (#65)`, source: src(62) },
-    { severity: 'error', message: 'face #65: no triangles (tess-kerne\'s mesh, withheld, under the rendering target)',
-      source: src(65) },
-    { severity: 'error', message: 'face #70: folded (4 folds, 9 % of its mesh\'s area) (smlib\'s mesh, withheld, '
-      + 'under the rendering target)', source: src(70) },
-    // (Not the face's own source, nor an error: no cause.)
-    { severity: 'error', message: 'face #71: no triangles', source: src(62) },
-    { severity: 'warning', message: 'face #72: folded (tess-kerne\'s mesh, under the rendering target)',
-      source: src(72) },
+    { ...coded('info', 'mesh.causes', { causes: [{ face: 65, status: 'invalidModel', cause: 'an edge not sampled' }] }),
+      source: src(62) },
+    { ...coded('error', 'face.noTriangles', { face: 65, by: ['tess-kerne'], target }), source: src(65) },
+    { ...verdict(70, true), source: src(70) },
+    { ...coded('error', 'face.noTriangles', { face: 73, by: ['tess-kerne', 'smlib'], target }), source: src(73) },
+    // (A warning, and an error in the target's words without its code: no cause.)
+    { ...verdict(72, false), source: src(72) },
+    { severity: 'error', message: 'face #71: no triangles', source: src(71) },
   ];
-  assert.deepEqual([...faceCausesOf(d)], [[65, 'invalidModel: an edge not sampled'],
-    [70, 'folded (4 folds, 9 % of its mesh\'s area) (smlib\'s mesh, withheld, under the rendering target)']]);
+  assert.deepEqual([...faceCausesOf(d)], [[65, 'invalidModel: an edge not sampled'], [70, d[2]!.message],
+    [73, d[3]!.message]]);
 });
 
 test('whose meshes: by each mesh\'s backend, the primary\'s, the fallback\'s, or the primary\'s with its faces', () => {

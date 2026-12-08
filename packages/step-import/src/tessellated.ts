@@ -11,7 +11,7 @@
 // (StepToTopoDS_TranslateFace), so its meshes of these files face inward.
 
 import { listItems, math, placement, type Mat4, type Reader, type Value } from '@ncotb/step-parser';
-import type { EdgeKind, Mesh, Vec3 } from '@ncotb/cad-scene';
+import { type EdgeKind, IdMap, KeyIndex, type Mesh, pointKey, type Vec3 } from '@ncotb/cad-scene';
 
 /** Tessellated items this reader takes as they come (others make a representation go to a backend, as before). */
 const READABLE = ['TESSELLATED_SOLID', 'TESSELLATED_SHELL', 'TRIANGULATED_FACE', 'COMPLEX_TRIANGULATED_FACE',
@@ -133,7 +133,7 @@ export function readTessellated(r: Reader, items: number[], warn: (message: stri
       }
     }
     // Each index used becomes a vertex of the face's own, its normal the file's (one per index, or one for all).
-    const local = new Map<number, number>();
+    const local = new IdMap<number>();
     const f: FaceData = { entity: p, source: faceSource(p), positions: [], normals: [], triangles: [], shell };
     const vertex = (k: number): number | undefined => {
       let v = local.get(k);
@@ -290,29 +290,32 @@ export function readTessellated(r: Reader, items: number[], warn: (message: stri
   // shared where another face has the segment on its boundary too, free otherwise; chained into polylines.
   const edgeLines: { source: number | null; kind: EdgeKind; points: number[] }[] =
     fileEdges.filter((e) => e.points.length >= 6).map((e) => ({ source: e.source, kind: e.kind, points: e.points }));
-  const key = (P: number[], v: number) => `${P[v * 3]},${P[v * 3 + 1]},${P[v * 3 + 2]}`;
-  const boundary = new Map<string, { a: number[]; b: number[]; faces: number[] }>();
+  // (Points by number, the same where their coordinates are; segments by their points' numbers, either way round:
+  // a part's, or a one-face mesh's, past a Map's limit.)
+  const pointIds = new KeyIndex(6);
+  const key = (P: number[], v: number) => pointKey(pointIds, [P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!]);
+  const segOf = (x: KeyIndex, ka: number, kb: number) => (ka < kb ? x.add(ka, kb) : x.add(kb, ka));
+  const bounds = new KeyIndex(2), boundary: { a: number[]; b: number[]; faces: number[] }[] = [];
   faces.forEach((f, fi) => {
     if (shellsWithEdges.has(f.shell)) return;
-    const count = new Map<string, { a: number; b: number; n: number }>();
+    const counted = new KeyIndex(2), count: { a: number; b: number; n: number; k: [number, number] }[] = [];
     for (let t = 0; t < f.triangles.length; t += 3) for (let e = 0; e < 3; e++) {
       const a = f.triangles[t + e]!, b = f.triangles[t + (e + 1) % 3]!;
       const ka = key(f.positions, a), kb = key(f.positions, b);
       if (ka === kb) continue;
-      const k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-      const c = count.get(k);
-      if (c) c.n++; else count.set(k, { a, b, n: 1 });
+      const c = segOf(counted, ka, kb);
+      if (c < count.length) count[c]!.n++; else count.push({ a, b, n: 1, k: [ka, kb] });
     }
-    for (const [k, c] of count) {
+    for (const c of count) {
       if (c.n !== 1) continue;
       const pa = f.positions.slice(c.a * 3, c.a * 3 + 3), pb = f.positions.slice(c.b * 3, c.b * 3 + 3);
-      const s = boundary.get(k);
-      if (s) s.faces.push(fi); else boundary.set(k, { a: pa, b: pb, faces: [fi] });
+      const k = segOf(bounds, c.k[0], c.k[1]);
+      if (k < boundary.length) boundary[k]!.faces.push(fi); else boundary.push({ a: pa, b: pb, faces: [fi] });
     }
   });
   // Chain segments of one kind and one pair of faces into polylines.
   const groups = new Map<string, { kind: EdgeKind; segments: { a: number[]; b: number[] }[] }>();
-  for (const s of boundary.values()) {
+  for (const s of boundary) {
     const kind: EdgeKind = s.faces.length > 1 ? 'shared' : 'free';
     const g = `${kind}:${[...s.faces].sort((x, y) => x - y).join(',')}`;
     let group = groups.get(g);
@@ -355,10 +358,11 @@ export function readTessellated(r: Reader, items: number[], warn: (message: stri
 
 /** Segments joined end to end into polylines (flat xyz arrays), loops closed by repeating their first point. */
 function chain(segments: { a: number[]; b: number[] }[]): number[][] {
-  const k = (p: number[]) => `${p[0]},${p[1]},${p[2]}`;
-  const at = new Map<string, number[]>();
+  // (Points by number, the same where their coordinates are: past a Map's limit.)
+  const ids = new KeyIndex(6), k = (p: number[]) => pointKey(ids, [p[0]!, p[1]!, p[2]!]);
+  const at = new IdMap<number[]>();
   segments.forEach((s, i) => {
-    for (const p of [s.a, s.b]) { const l = at.get(k(p)); if (l) l.push(i); else at.set(k(p), [i]); }
+    for (const p of [s.a, s.b]) at.getOr(k(p), () => []).push(i);
   });
   const used = new Uint8Array(segments.length);
   const lines: number[][] = [];

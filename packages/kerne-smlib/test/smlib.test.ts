@@ -13,20 +13,16 @@ import type { BrepData, BrepJson } from '@ncotb/cad-brep';
 import { coded, failedPart, hasCode, namedIds } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 import { box, MODELS } from '../../cad-brep/test/models.ts';
-import { builderWarnings, SmlibTessellator } from '../src/index.ts';
+import { SmlibTessellator } from '../src/index.ts';
 
 const built = fs.existsSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm'));
 const corpus = path.resolve(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step');
 const skip = built ? false : 'kerne-smlib not built (run packages/kerne-smlib/build-smlib.sh, then build.sh)';
 
-/**
- * Whether the builder warned of `kind` with `left` and `fields`: by its data, or from a module built before the kinds,
- * by its text being the words src/builder.ts gives them (so the table is checked against the module's own words).
- */
+/** Whether the builder warned of `kind` with `left` and `fields`. */
 function warned(r: TessellationResult, kind: string, left: string, fields: Record<string, string | number> = {}) {
-  const words = builderWarnings([{ kind, left, ids: [], ...fields }])[0]!.message;
-  return r.diagnostics.some((d) => hasCode(d, 'build.warning') && (d.data.kind === 'text' ? d.message === words
-    : d.data.kind === kind && d.data.left === left && JSON.stringify(d.data.fields ?? {}) === JSON.stringify(fields)));
+  return r.diagnostics.some((d) => hasCode(d, 'build.warning') && d.data.kind === kind && d.data.left === left
+    && JSON.stringify(d.data.fields ?? {}) === JSON.stringify(fields));
 }
 const XY = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
 
@@ -543,7 +539,8 @@ test('a real part (trj3_s1-id-203.stp): a face healing spoils, meshed again alon
     // (There SMLib folds #5003 back on itself, two triangles on the same three points wound opposite ways: removed.)
     assert.deepEqual(soundness(part.brep!.model, r),
       { open: [4742, 4792], said: 2, repeated: 0, stray: 0, unjudged: 0, folded: 2 });
-    assert.ok(r.diagnostics.some((d) => d.severity === 'error' && hasCode(d, 'mesh.openEdges') && d.data.count === 2));
+    assert.deepEqual(r.diagnostics.filter((d) => hasCode(d, 'mesh.openEdges')).map((d) => [d.severity, d.data]),
+      [['error', { count: 2, edges: [4742, 4792] }]]);
     // Every face's mesh then within what faceFailures allows of its exact area (3% short, 10% over, or the
     // deflection times the perimeter).
     const a = areas(r), d = 0.1;
@@ -1257,21 +1254,17 @@ test('faces the builder leaves out are counted among the faces that failed to me
     const ids = [...p.brep!.model.face.id].filter((x) => x);
     const meshed = new Set(r.faces.filter((f) => f.count > 0).map((f) => f.entityId));
     assert.equal(ids.filter((id) => !meshed.has(id)).length, 4);
-    // The warning's kind and the faces' ids where the module gives them (one built before the kinds: its text).
+    // The warning's kind and the faces' ids.
     const left = ids.filter((id) => !meshed.has(id));
     const w = r.diagnostics.find((d) => hasCode(d, 'build.warning'))!;
     const failed = r.diagnostics.find((d) => hasCode(d, 'mesh.facesFailed'))!;
-    const byKind = hasCode(w, 'build.warning') && w.data.kind !== 'text';
     assert.deepEqual(r.diagnostics.filter((d) => d.severity !== 'info').map((d) => [d.severity, d.code, d.message]),
       [['warning', 'build.warning', 'SMLib builder: edges without a 3D curve (faces left out)'],
-        ['error', 'mesh.facesFailed', byKind ? `4 faces failed to mesh: ${namedIds(left)}`
-          : '4 faces failed to mesh']]);
+        ['error', 'mesh.facesFailed', `4 faces failed to mesh: ${namedIds(left)}`]]);
     assert.deepEqual([r.smlib!.leftOut, r.smlib!.failures], [4, 0]);
-    if (byKind) {
-      assert.deepEqual(w.data, { builder: 'SMLib builder', kind: 'edgeNoCurve', left: 'faces', ids: left,
-        reason: 'edges without a 3D curve (faces left out)' });
-      assert.deepEqual(failed.data, { count: 4, faces: left });
-    } else assert.deepEqual([(w.data as { kind: string }).kind, failed.data], ['text', { count: 4, faces: [] }]);
+    assert.deepEqual(w.data, { builder: 'SMLib builder', kind: 'edgeNoCurve', left: 'faces', ids: left,
+      reason: 'edges without a 3D curve (faces left out)' });
+    assert.deepEqual(failed.data, { count: 4, faces: left });
   });
 
 test('a face that fails to mesh is an error; the part, meshed but for it, not failed',
@@ -1284,6 +1277,11 @@ test('a face that fails to mesh is an error; the part, meshed but for it, not fa
     const failed = r.diagnostics.find((d) => hasCode(d, 'mesh.facesFailed'));
     assert.equal(failed?.severity, 'error', JSON.stringify(r.diagnostics));
     assert.ok(r.indices.length > 0 && !failedPart(r));
+    // Its ids those of the model's faces without triangles.
+    const meshed = new Set(r.faces.filter((f) => f.count > 0).map((f) => f.entityId));
+    const bare = [...p.brep!.model.face.id].filter((id) => id && !meshed.has(id));
+    assert.ok(bare.length > 0);
+    assert.deepEqual(hasCode(failed!, 'mesh.facesFailed') && failed.data, { count: bare.length, faces: bare });
   });
 
 /** Edge polylines that come back to a point they had (not the next: single precision makes repeats), by id. */

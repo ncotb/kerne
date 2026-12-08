@@ -25,8 +25,9 @@
 // Usage: CHILDREN=3 MESH_WORKERS=2 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
 //   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
-import { joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells } from
-  '../packages/cad-scene/src/index.ts';
+import {
+  hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells,
+} from '../packages/cad-scene/src/index.ts';
 import { analysisRowCount, openBrep, rowCount } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
@@ -139,7 +140,7 @@ export const check: FileCheck<undefined, Result> = {
       R.severity[d.severity] = (R.severity[d.severity] ?? 0) + 1;
       const where = `${name}${d.source ? ` ${JSON.stringify(d.source).slice(0, 80)}` : ''}`;
       add(R.messages, `${d.severity}: ${fold(d.message)}`, where);
-      if (/healing (failed|stopped)|timed out|CPU/.test(d.message)) R.capped++;
+      if (d.code === 'heal.failed') R.capped++;
       if (d.severity === 'error' && R.errorParts.length < EXAMPLES) {
         R.errorParts.push(`${where}: ${d.message.slice(0, 160)}`);
       }
