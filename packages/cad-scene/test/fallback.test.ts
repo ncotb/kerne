@@ -3,14 +3,17 @@ import { test } from 'node:test';
 import type { TessellatorInfo } from '../src/tessellator.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads, withPoint } from './meshes.ts';
-import { areaOracle, composeResults, failedError, FallbackTessellator, judgeResult, openEdgesError, openEdgesMessage,
-  oracleAreas, oracleMeasures, type Scene, setAreaOracle, setDeviationJudge, tessellateScene, type TessellationRequest,
-  type TessellationResult, type Tessellator, TS_AREA_ORACLE } from '../src/index.ts';
+import { areaOracle, coded, composeResults, failedError, FallbackTessellator, hasCode, judgeResult, type MeshProblem,
+  openEdgesError, openEdgesMessage, oracleAreas, oracleMeasures, PoolError, type Scene, setAreaOracle,
+  setDeviationJudge, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
+  TS_AREA_ORACLE } from '../src/index.ts';
 
 /** The whole-part rules alone (the per-face fallback off). */
 const whole = { perFace: false };
 
 const model = cube().finish();
+/** One face without triangles, meshed only in part, or over its area: a verdict's problem. */
+const faces = (how: 'failed' | 'partly' | 'excess'): MeshProblem => ({ kind: 'faces', how, count: 1 });
 const FACES = [21, 22, 23, 24, 25, 26];
 
 /** The cube's sound result: each face 2 triangles, measured at its true area 1 and perimeter 4. */
@@ -58,7 +61,7 @@ test('judge: a sound result passes; each problem is counted, ranked and said', (
   assert.deepEqual(ok, { ok: true, problems: [], rank: [0, 0, 0, 0, 0, 0, 0] });
   // A face without triangles (whether or not the backend said so: the model's face list tells).
   const gone = judgeResult(withoutFace(sound(), 23), model, 0.01);
-  assert.deepEqual(gone, { ok: false, problems: ['1 face without triangles'], rank: [0, 0, 1, 0, 0, 0, 0] });
+  assert.deepEqual(gone, { ok: false, problems: [faces('failed')], rank: [0, 0, 1, 0, 0, 0, 0] });
   const left = { ...sound(), faces: sound().faces.filter((f) => f.entityId !== 23) };
   assert.deepEqual(judgeResult(left, model, 0.01), gone);
   // Wrong by its measures (without the oracle: an empty one): short (partly) and over (excess); unverified (no valid
@@ -66,8 +69,8 @@ test('judge: a sound result passes; each problem is counted, ranked and said', (
   const measured = (area: number, valid = true) => ({ ...sound(), measures: sound().measures!.map((m) =>
     (m.entityId === 24 ? { ...m, area, valid } : m)) });
   const none = new Map();
-  assert.deepEqual(judgeResult(measured(2), model, 0.01, none).problems, ['1 face meshed only in part']);
-  assert.deepEqual(judgeResult(measured(0.5), model, 0.01, none).problems, ['1 face meshed over its area']);
+  assert.deepEqual(judgeResult(measured(2), model, 0.01, none).problems, [faces('partly')]);
+  assert.deepEqual(judgeResult(measured(0.5), model, 0.01, none).problems, [faces('excess')]);
   assert.ok(judgeResult(measured(0.5, false), model, 0.01, none).ok);
   // The oracle's areas (the cube's planes: 1 each) where it has them, over the measures: those wrong measures then
   // don't count, ...
@@ -98,39 +101,49 @@ test('judge: a sound result passes; each problem is counted, ranked and said', (
     (m.entityId === 24 ? { ...m, area: 2 } : m)) };
   // (Pulled out in face 24's mesh alone, the corner opens its two edges there, their copies in faces 21 and 25 left
   // as they were: not a closed manifold, told though the backend said nothing.)
-  const gap = 'not a closed, oriented manifold over its closed shells: 4 mesh edges (4 used once); faces #24, #21, #25';
-  assert.deepEqual(judgeResult(big, model, 0.01, none).problems, [gap]);
-  assert.deepEqual(judgeResult(big, model, 0.01).problems, ['1 face meshed over its area', gap]);
+  // (4 mesh edges open, used once, in faces 24, 21 and 25.)
+  const gap = (ps: MeshProblem[]) => ps.map((x) => (x.kind === 'notManifold' ? [x.shells.open, x.shells.misoriented,
+    x.shells.nonManifold, x.shells.vertices, x.shells.faces] : x));
+  assert.deepEqual(gap(judgeResult(big, model, 0.01, none).problems), [[4, 0, 0, 0, [24, 21, 25]]]);
+  assert.deepEqual(gap(judgeResult(big, model, 0.01).problems), [faces('excess'), [4, 0, 0, 0, [24, 21, 25]]]);
   // Open edges, from the backend's error, by its count; another error by its message, one each.
   const open = { ...sound(), diagnostics: [openEdgesError(3),
     { severity: 'error' as const, message: 'something else' },
     { severity: 'warning' as const, message: 'a warning' }] };
-  assert.deepEqual(judgeResult(open, model, 0.01), { ok: false, problems: ['open along 3 edges', 'something else'],
+  assert.deepEqual(judgeResult(open, model, 0.01), { ok: false, problems: [{ kind: 'open', count: 3 },
+    { kind: 'said', text: 'something else' }],
     rank: [0, 0, 0, 0, 3, 0, 1] });
   // "Faces failed to mesh" is counted by the faces, not again as an error.
   const said = { ...withoutFace(sound(), 23), diagnostics: [failedError([])] };
   assert.deepEqual(judgeResult(said, model, 0.01).rank, [0, 0, 1, 0, 0, 0, 0]);
   // A failed part, and a request that threw: worse than any count, the throw worst.
   const failed = judgeResult(failedPart(), model, 0.01);
-  assert.deepEqual(failed, { ok: false, problems: ['OCCT: it broke'], rank: [0, 1, 0, 0, 0, 0, 0] });
+  assert.deepEqual(failed, { ok: false, problems: [{ kind: 'said', text: 'OCCT: it broke' }],
+    rank: [0, 1, 0, 0, 0, 0, 0] });
+  // (A coded error carried with its code and data.)
+  const broke = coded('error', 'mesh.partFailed', { backend: 'b', kind: 'trap', reason: 'it broke' });
+  assert.deepEqual(judgeResult({ ...failedPart(), diagnostics: [broke] }, model, 0.01).problems, [{ kind: 'said',
+    text: broke.message, code: 'mesh.partFailed', data: { backend: 'b', kind: 'trap', reason: 'it broke' } }]);
   assert.deepEqual(judgeResult(new Error('timed out'), model, 0.01),
-    { ok: false, problems: ['failed: timed out'], rank: [1, 0, 0, 0, 0, 0, 0] });
+    { ok: false, problems: [{ kind: 'threw', error: 'timed out' }], rank: [1, 0, 0, 0, 0, 0, 0] });
+  // (A pool's timeout: its code and limit in the problem's data.)
+  assert.deepEqual(judgeResult(new PoolError('timed out', 'timeout', { timeoutMs: 200 }), model, 0.01).problems,
+    [{ kind: 'threw', error: 'timed out', errorCode: 'timeout', timeoutMs: 200 }]);
   // Without measures or the oracle's, only faces without triangles; without the model, only the result's own faces.
   assert.ok(judgeResult({ ...sound(), measures: undefined, oracle: undefined }, model, 0.01, new Map()).ok);
   assert.ok(judgeResult({ ...left, measures: undefined, oracle: undefined }, undefined, 0.01).ok);
   // With the model, its face list tells of a face the result lacks, though nothing measures it.
   assert.deepEqual(judgeResult({ ...left, measures: undefined, oracle: undefined }, model, 0.01, new Map()).problems,
-    ['1 face without triangles']);
+    [faces('failed')]);
   // (A measured face the result lacks fails, model or not; and one the oracle has.)
-  assert.deepEqual(judgeResult({ ...left, measures: undefined }, undefined, 0.01).problems,
-    ['1 face without triangles']);
-  assert.deepEqual(judgeResult(left, undefined, 0.01).problems, ['1 face without triangles']);
+  assert.deepEqual(judgeResult({ ...left, measures: undefined }, undefined, 0.01).problems, [faces('failed')]);
+  assert.deepEqual(judgeResult(left, undefined, 0.01).problems, [faces('failed')]);
 });
 
 test('judge: the oracle\'s areas given first, then the result\'s own (`oracle`), then made from the model', () => {
   // The result's oracle saying face 24 is 2 (as a backend's adapter would, wrongly): short, though the model's 1.
   const said = { ...sound(), oracle: [{ entityId: 24, area: 2, perimeter: 6 }] };
-  assert.deepEqual(judgeResult(said, model, 0.01).problems, ['1 face meshed only in part']);
+  assert.deepEqual(judgeResult(said, model, 0.01).problems, [faces('partly')]);
   // Given, it wins over the result's.
   assert.ok(judgeResult(said, model, 0.01, oracleAreas(model)).ok);
   // From bytes or the model, the same.
@@ -142,7 +155,7 @@ test('judge: a face several shells use is judged against its measures times its 
   // Face 21 meshed twice (in two shells) and measured once: sound if the model says two shells use it.
   const r = sound();
   const twice = { ...r, faces: [...r.faces, { ...r.faces[0]! }] };
-  assert.equal(judgeResult(twice, model, 0.01).problems[0], '1 face meshed over its area');
+  assert.deepEqual(judgeResult(twice, model, 0.01).problems[0], faces('excess'));
   const b = cube();
   const d = b.finish();
   const doubled = { ...d, faceUse: { ...d.faceUse, face: Int32Array.from([...d.faceUse.face, 0]) } };
@@ -182,9 +195,8 @@ test('fallback: a part the primary fails is the fallback\'s where it has fewer p
   assert.equal(r.backend, 'b 1');
   assert.equal(b.seen.length, 1);
   assert.deepEqual(b.seen[0], { ...request({ edges: true }), measures: true });
-  assert.deepEqual(r.diagnostics, [{ severity: 'warning', message: 'meshed by the fallback backend (b), since a\'s '
-    + 'mesh had problems: 1 face without triangles', code: 'fallback.part', data: { primary: 'a', fallback: 'b',
-    problems: '1 face without triangles' } }, { severity: 'info', message: 'b meshed' }]);
+  assert.deepEqual(r.diagnostics.map((d) => [d.severity, d.code ?? d.message, d.data]), [['warning', 'fallback.part',
+    { primary: 'a', fallback: 'b', problems: [faces('failed')] }], ['info', 'b meshed', undefined]]);
   assert.equal(r.faces.find((f) => f.entityId === 23)!.count, 6);
 });
 
@@ -218,8 +230,8 @@ test('fallback: both with problems: the better kind by kind, a tie the primary\'
     await t.init();
     const r = await t.tessellate(request());
     assert.equal(r.backend, want);
-    if (want === 'a 1') assert.match(r.diagnostics[0]!.message, /^the fallback backend \(b\) did no better than a \(/);
-    assert.equal(r.diagnostics[0]!.severity, want === 'a 1' ? 'info' : 'warning');
+    assert.deepEqual([r.diagnostics[0]!.severity, r.diagnostics[0]!.code], want === 'a 1'
+      ? ['info', 'fallback.noBetter'] : ['warning', 'fallback.part']);
   }
   // Both threw: a failed part (no triangles) with both errors, the primary's first; not an exception.
   const t = new FallbackTessellator(fake('a', () => new Error('first')), fake('b', () => new Error('second')));
@@ -227,9 +239,15 @@ test('fallback: both with problems: the better kind by kind, a tie the primary\'
   const both = await t.tessellate(request());
   assert.equal(both.indices.length, 0);
   assert.equal(both.backend, 'a 1');
-  assert.deepEqual(both.diagnostics, [{ severity: 'error', message: 'tessellation failed: first',
-    code: 'tessellation.failed', data: { error: 'first' } }, { severity: 'error', message: 'the fallback backend (b) '
-    + 'failed too: second', code: 'fallback.failedToo', data: { fallback: 'b', error: 'second' } }]);
+  assert.deepEqual(both.diagnostics.map((d) => [d.severity, d.code, d.data]), [['error', 'tessellation.failed',
+    { error: 'first' }], ['error', 'fallback.failedToo', { fallback: 'b', error: 'second' }]]);
+  // A pool's timeouts on both: each error's code and limit in its data.
+  const timeout = (ms: number) => () => new PoolError(`timed out after ${ms} ms`, 'timeout', { timeoutMs: ms });
+  const slow = new FallbackTessellator(fake('a', timeout(200)), fake('b', timeout(300)));
+  await slow.init();
+  assert.deepEqual((await slow.tessellate(request())).diagnostics.map((d) => d.data), [{ error: 'timed out after 200 '
+    + 'ms', errorCode: 'timeout', timeoutMs: 200 }, { fallback: 'b', error: 'timed out after 300 ms',
+    errorCode: 'timeout', timeoutMs: 300 }]);
 });
 
 test('fallback: info joins both; timeout the primary\'s; dispose both; tessellateScene names who meshed', async () => {
@@ -287,22 +305,23 @@ test('per face: a face the primary leaves out is the fallback\'s alone, the rest
   await t.init();
   const r = await t.tessellate(request());
   assert.equal(r.backend, 'a 1, with 1 face by b 1');
-  assert.deepEqual(r.diagnostics, [{ severity: 'warning', message: 'face #23 meshed by the fallback backend (b), '
-    + 'since a\'s mesh had problems: 1 face without triangles', code: 'fallback.face', data: { face: 23, primary: 'a',
-    fallback: 'b', problems: '1 face without triangles' } }, { severity: 'info', message: 'a meshed' }]);
+  assert.deepEqual(r.diagnostics.map((d) => [d.severity, d.code ?? d.message, d.data]), [['warning', 'fallback.face',
+    { face: 23, primary: 'a', fallback: 'b', problems: [faces('failed')] }], ['info', 'a meshed', undefined]]);
   assert.ok(judgeResult(r, model, 0.01).ok);
   // Two faces: a warning each, naming it.
   const two = await new FallbackTessellator(fake('a', () => withoutFace(withoutFace(sound(), 23), 25)),
     fake('b', sound)).tessellate(request());
   assert.equal(two.backend, 'a 1, with 2 faces by b 1');
-  assert.deepEqual(two.diagnostics.filter((d) => d.severity === 'warning').map((d) => d.message), [23, 25].map((x) =>
-    `face #${x} meshed by the fallback backend (b), since a's mesh had problems: 2 faces without triangles`));
+  const warned = (r: TessellationResult) => r.diagnostics.filter((d) => d.severity === 'warning')
+    .map((d) => [d.code, d.data]);
+  assert.deepEqual(warned(two), [23, 25].map((face) => ['fallback.face', { face, primary: 'a', fallback: 'b',
+    problems: [{ kind: 'faces', how: 'failed', count: 2 }] }]));
   // Every face the fallback's (the model has no curves or points): one warning, for the part.
   let none = sound();
   for (const x of [21, 22, 23, 24, 25, 26]) none = withoutFace(none, x);
   const all = await new FallbackTessellator(fake('a', () => none), fake('b', sound)).tessellate(request());
-  assert.deepEqual(all.diagnostics.filter((d) => d.severity === 'warning').map((d) => d.message),
-    ['meshed by the fallback backend (b), since a\'s mesh had problems: 6 faces without triangles']);
+  assert.deepEqual(warned(all), [['fallback.part', { primary: 'a', fallback: 'b',
+    problems: [{ kind: 'faces', how: 'failed', count: 6 }] }]]);
   // Face 23's triangles the fallback's (its vertices after the primary's), the others the primary's.
   const n = sound().positions.length / 3;
   for (const f of r.faces) {
@@ -377,9 +396,8 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
   assert.equal(c.edges!.length, 12);
   // Normals only where both have them; diagnostics the first's, its failed faces and open edges counted again.
   assert.equal(c.normals, undefined);
-  assert.deepEqual(c.diagnostics, [{ severity: 'warning', message: 'x' },
-    { severity: 'error', message: '1 faces failed to mesh: #24', code: 'mesh.facesFailed',
-      data: { count: 1, faces: [24] } }]);
+  assert.deepEqual(c.diagnostics.map((d) => [d.severity, d.code ?? d.message, d.data]), [['warning', 'x', undefined],
+    ['error', 'mesh.facesFailed', { count: 1, faces: [24] }]]);
   assert.equal(c.faces.reduce((n, f) => n + f.count, 0), c.indices.length);
 });
 
@@ -433,7 +451,7 @@ test('per face: a face the primary kept past its limits the fallback\'s where ma
     defects: [{ entityId: 23, pastLimits, what: '20 triangles turned' }] });
   const v = judgeResult(kept(), model, D);
   assert.deepEqual(v.rank, [0, 0, 0, 0, 0, 1, 0]);
-  assert.deepEqual(v.problems, ['1 face kept with a defect past the backend\'s limits']);
+  assert.deepEqual(v.problems, [{ kind: 'pastLimits', count: 1 }]);
   // Within its limits: no problem, the fallback not asked.
   assert.ok(judgeResult(kept(false), model, D).ok);
   const run = async (b: () => TessellationResult, pastLimits = true, judgeDeviation = true) => {
@@ -447,27 +465,31 @@ test('per face: a face the primary kept past its limits the fallback\'s where ma
     setDeviationJudge(undefined);
     const none = (await run(sound)).r;
     assert.equal(none.backend, 'a 1, with 1 face by b 1');
-    assert.match(none.diagnostics[0]!.message,
-      /^face #23 meshed by .* \(their deviation not judged, no deviation judge set: by area alone\)$/);
+    const face = (r: TessellationResult) => r.diagnostics.slice(0, 1).map((d) => hasCode(d, 'fallback.face')
+      && [d.data.face, d.data.problems.map((x) => x.kind), d.data.unjudged]);
+    assert.deepEqual(face(none), [[23, ['pastLimits'], true]]);
     assert.equal(none.defects, undefined);
     // The judge puts the fallback's face within d: taken, nothing more said.
     const seen: number[] = [];
     setDeviationJudge({ name: 'test', worst: (_m, _r, face) => { seen.push(face); return 0.5 * D; } });
     const near = (await run(sound)).r;
     assert.equal(near.backend, 'a 1, with 1 face by b 1');
-    assert.match(near.diagnostics[0]!.message, /^face #23 meshed by the fallback backend \(b\), since .*limits$/);
+    assert.deepEqual(face(near), [[23, ['pastLimits'], undefined]]);
     assert.deepEqual(seen, [23]);
     // Past d: the primary's kept, its defect said in `defects`; not the fallback's whole mesh either (a tie).
     setDeviationJudge({ name: 'test', worst: () => 2 * D });
     const far = (await run(sound)).r;
     assert.equal(far.backend, 'a 1');
     assert.deepEqual(far.defects, [{ entityId: 23, pastLimits: true, what: '20 triangles turned' }]);
+    // (Said: the fallback's mesh no better, its face 23 past d where a kept it past its limits.)
+    assert.deepEqual(far.diagnostics.flatMap((d) => (hasCode(d, 'fallback.noBetter') ? d.data.problems : [])),
+      [{ kind: 'pastDeflection', count: 1, primary: 'a' }]);
     // judgeDeviation off (the default): the judge not asked, the fallback's face taken, nothing said of it.
     seen.length = 0;
     setDeviationJudge({ name: 'test', worst: (_m, _r, face) => { seen.push(face); return 2 * D; } });
     const trusted = (await run(sound, true, false)).r;
     assert.equal(trusted.backend, 'a 1, with 1 face by b 1');
-    assert.match(trusted.diagnostics[0]!.message, /^face #23 meshed by the fallback backend \(b\), since .*limits$/);
+    assert.deepEqual(face(trusted), [[23, ['pastLimits'], undefined]]);
     assert.deepEqual(seen, []);
     // Within d but not matched: the fallback's face 23 lifted 0.05 off its plane whole (its area the same), so no
     // join closes its edges: put back; the fallback's whole mesh, open there, worse than a manifold defect.
@@ -486,7 +508,7 @@ test('per face: a face the primary kept past its limits the fallback\'s where ma
     await both.init();
     const mix = await both.tessellate(request());
     assert.equal(mix.backend, 'a 1, with 1 face by b 1');
-    assert.match(mix.diagnostics[0]!.message, /^face #22 meshed by the fallback backend/);
+    assert.deepEqual(face(mix).map((x) => x && x[0]), [22]);
     assert.deepEqual(mix.defects?.map((x) => x.entityId), [23]);
     // Kept within its limits: the primary's alone, the fallback not asked.
     const within = await run(sound, false);

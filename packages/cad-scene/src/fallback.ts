@@ -5,9 +5,9 @@
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
 import { type FaceArea, oracleAreas } from './area-oracle.ts';
 import { chordBulge, newBulgeCache } from './bulge.ts';
-import { coded } from './codes.ts';
+import { coded, type MeshProblem } from './codes.ts';
 import { deviationJudge } from './deviation.ts';
-import { failedPart } from './errors.ts';
+import { failedPart, thrownData } from './errors.ts';
 import { isFailedError } from './fill.ts';
 import { faceFailures } from './mesh.ts';
 import { faceRecords, shareExpected } from './records.ts';
@@ -16,7 +16,7 @@ import { chooseFace, classifyAll, CRITERIA, type Criterion, type FaceClasses, ty
 import { shellsOriented } from './orient.ts';
 import { type Tidied, type Tidier, tidyHere, type TidyOptions, type TidyRequest } from './tidy.ts';
 import { edgeUsers, openEdgesCount } from './open-edges.ts';
-import { notManifoldMessage, reported, shellDefects, shellsManifold } from './manifold.ts';
+import { notManifoldData, reported, shellDefects, shellsManifold } from './manifold.ts';
 import type { Diagnostic } from './scene.ts';
 import { faceUses } from './tessellate.ts';
 import { addWires, missingWires, noneMissing } from './wires.ts';
@@ -27,8 +27,8 @@ import type { TessellationProgress, TessellationRequest, TessellationResult, Tes
 export interface Verdict {
   /** Whether nothing is: the part needs no fallback. */
   ok: boolean;
-  /** What is, in words (empty when ok). */
-  problems: string[];
+  /** What is (empty when ok). */
+  problems: MeshProblem[];
   /**
    * How bad, to choose between two results (compareVerdicts), kind by kind, the worst kind first: whether the request
    * threw (or timed out), whether the part has no triangles, then the faces without triangles, the faces short of or
@@ -38,6 +38,13 @@ export interface Verdict {
    */
   rank: [number, number, number, number, number, number, number];
 }
+
+/** A thrown error as a problem. */
+const threw = (e: Error): MeshProblem => ({ kind: 'threw', ...thrownData(e) });
+
+/** A result's error diagnostic as a problem: its words, and its code and data where it has one. */
+const said = (d: Diagnostic): MeshProblem => ({ kind: 'said', text: d.message,
+  ...(d.code !== undefined ? { code: d.code, data: d.data } : {}) });
 
 /** Negative where `a` is the better (the lesser rank, kind by kind), positive where `b` is, 0 where they're alike. */
 export function compareVerdicts(a: Verdict, b: Verdict): number {
@@ -58,9 +65,9 @@ export function compareVerdicts(a: Verdict, b: Verdict): number {
  */
 export function judgeResult(r: TessellationResult | Error, model: BrepData | undefined, deflection: number,
   given?: ReadonlyMap<number, FaceArea>, analysis?: Uint8Array): Verdict {
-  if (r instanceof Error) return { ok: false, problems: [`failed: ${r.message}`], rank: [1, 0, 0, 0, 0, 0, 0] };
+  if (r instanceof Error) return { ok: false, problems: [threw(r)], rank: [1, 0, 0, 0, 0, 0, 0] };
   const errors = r.diagnostics.filter((d) => d.severity === 'error');
-  if (failedPart(r)) return { ok: false, problems: errors.map((d) => d.message), rank: [0, 1, 0, 0, 0, 0, 0] };
+  if (failedPart(r)) return { ok: false, problems: errors.map(said), rank: [0, 1, 0, 0, 0, 0, 0] };
   const kinds = { failed: 0, partly: 0, excess: 0 };
   const bad = badFaces(r, model, deflection, given, analysis);
   for (const k of bad.values()) kinds[k]++;
@@ -72,13 +79,14 @@ export function judgeResult(r: TessellationResult | Error, model: BrepData | und
   const defects = shells ? shells.open + shells.misoriented + shells.nonManifold + shells.vertices : 0;
   // (Faces that failed and open edges are counted above, whatever their errors say.)
   const others = errors.filter((d) => !isFailedError(d) && openEdgesCount([d]) === 0);
-  const problems: string[] = [];
-  for (const [k, n] of Object.entries(kinds)) if (n) problems.push(`${n} ${n === 1 ? 'face' : 'faces'} ${k === 'failed'
-    ? 'without triangles' : k === 'partly' ? 'meshed only in part' : `meshed over ${n === 1 ? 'its' : 'their'} area`}`);
-  if (past) problems.push(`${past} ${past === 1 ? 'face' : 'faces'} kept with a defect past the backend's limits`);
-  if (open) problems.push(`open along ${open} ${open === 1 ? 'edge' : 'edges'}`);
-  if (!manifold) problems.push(notManifoldMessage(shells!));
-  for (const d of others) problems.push(d.message);
+  const problems: MeshProblem[] = [];
+  for (const how of ['failed', 'partly', 'excess'] as const) {
+    if (kinds[how]) problems.push({ kind: 'faces', how, count: kinds[how] });
+  }
+  if (past) problems.push({ kind: 'pastLimits', count: past });
+  if (open) problems.push({ kind: 'open', count: open });
+  if (!manifold) problems.push({ kind: 'notManifold', shells: notManifoldData(shells!) });
+  for (const d of others) problems.push(said(d));
   return { ok: !problems.length, problems,
     rank: [0, 0, kinds.failed, kinds.partly + kinds.excess, open + defects, past, others.length] };
 }
@@ -136,9 +144,9 @@ interface Held {
   fallback?: Promise<TessellationResult | Error>;
   whole?: boolean;
   faces?: number[];
-  why?: string;
-  /** Said after `why` for the faces taken: how they were judged. */
-  note?: string;
+  why?: MeshProblem[];
+  /** For the faces taken: their deviation not judged (no deviation judge set). */
+  unjudged?: boolean;
 }
 
 /** How many faces a model has (by id; faces without one can't be told apart, and aren't counted). */
@@ -270,8 +278,8 @@ export class FallbackTessellator implements Tessellator {
         : {}), ...(noneMissing(added) ? {} : { wires: added }) }));
     } else {
       for (const x of faces) {
-        notes.push(coded('warning', 'fallback.face', { face: x, primary: p, fallback: f, problems: held.why ?? '',
-          ...(held.note ? { note: held.note } : {}) }));
+        notes.push(coded('warning', 'fallback.face', { face: x, primary: p, fallback: f, problems: held.why ?? [],
+          ...(held.unjudged ? { unjudged: true as const } : {}) }));
       }
       for (const x of added.curves) notes.push(coded('warning', 'fallback.wire', { kind: 'curve', id: x, primary: p,
         fallback: f }));
@@ -328,7 +336,7 @@ export class FallbackTessellator implements Tessellator {
       b = { ...b, records: shareExpected(rb, ra) };
     }
     const vb0 = judgeResult(b, model, req.linearDeflection, undefined, req.analysis);
-    const why = va.problems.join('; ');
+    const why = va.problems;
     const D = req.linearDeflection;
     // A face the primary kept past its limits: the fallback's mesh of it taken (per face, or with its whole mesh)
     // where, per face, it's matched at every edge of the face once joined (below), and with judgeDeviation within the
@@ -347,8 +355,8 @@ export class FallbackTessellator implements Tessellator {
       return judged.get(face)!;
     };
     const pastOff = [...past].filter((x) => !within(x)).length;
-    const vb: Verdict = pastOff ? { ...vb0, ok: false, problems: [...vb0.problems, `${pastOff} ${pastOff === 1
-      ? 'face' : 'faces'} past the deflection where ${p} kept one past its limits`],
+    const vb: Verdict = pastOff ? { ...vb0, ok: false, problems: [...vb0.problems, { kind: 'pastDeflection',
+      count: pastOff, primary: p }],
     rank: [vb0.rank[0], vb0.rank[1], vb0.rank[2], vb0.rank[3], vb0.rank[4], vb0.rank[5] + pastOff, vb0.rank[6]] } : vb0;
     // The per-face fallback: the primary's mesh with the faces it meshes wrongly, and those its open edges are left
     // open for, the fallback's where the fallback meshes them right; joined. Kept where better than both (than the
@@ -380,12 +388,11 @@ export class FallbackTessellator implements Tessellator {
         }
       }
       if (c) {
-        const note = !this.judgeDeviation || judge || !swapped.some((x) => past.has(x)) ? ''
-          : ' (their deviation not judged, no deviation judge set: by area alone)';
+        const unjudged = !!this.judgeDeviation && !judge && swapped.some((x) => past.has(x));
         const vc = judgeResult(c, model, D, undefined, req.analysis);
         if (compareVerdicts(vc, va) < 0 && compareVerdicts(vc, vb) <= 0) {
           const n = swapped.length;
-          Object.assign(held, { faces: swapped, why, note });
+          Object.assign(held, { faces: swapped, why, unjudged });
           return this.finish({ ...c, backend: `${described(this.primary.info)}, with ${n} ${n === 1 ? 'face' : 'faces'}`
             + ` by ${described(this.fallback.info)}` }, this.primary, req, []);
         }
@@ -398,7 +405,7 @@ export class FallbackTessellator implements Tessellator {
     // (Both threw, as a primary's timeout then the fallback's: no mesh, both errors said.)
     if (a instanceof Error) return this.finish(this.bothFailed(req, a, b as Error), this.primary, req, []);
     return this.finish(a, this.primary, req, [coded('info', 'fallback.noBetter', { primary: p, fallback: f,
-      problems: vb.problems.join('; ') })]);
+      problems: vb.problems })]);
   }
 
   /**
@@ -426,9 +433,8 @@ export class FallbackTessellator implements Tessellator {
     const mine = { primary: p, fallback: f, faces: [] };
     if (!aFailed && !wanting.length) return this.finish({ ...a as TessellationResult, meshedBy: mine }, this.primary,
       req, []);
-    const why = aFailed ? (a instanceof Error ? `failed: ${a.message}` : 'no triangles')
-      : `${wanting.length} ${wanting.length === 1 ? 'face' : 'faces'} ${target.fallbackOn === 'error' ? 'in error'
-        : 'missing a true limit'} under the ${target.name} target`;
+    const why: MeshProblem[] = [aFailed ? (a instanceof Error ? threw(a) : { kind: 'noTriangles' })
+      : { kind: 'target', count: wanting.length, on: target.fallbackOn, target: target.name }];
     let b = await (held.fallback = run(this.fallback));
     if (!(a instanceof Error) && !(b instanceof Error) && a.records && b.records) {
       const ra = a.records, rb = b.records;
@@ -493,8 +499,8 @@ export class FallbackTessellator implements Tessellator {
    */
   private bothFailed(req: TessellationRequest, a: Error, b: Error): TessellationResult {
     return { origin: req.origin ?? [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
-      diagnostics: [coded('error', 'tessellation.failed', { error: a.message }), coded('error', 'fallback.failedToo',
-        { fallback: this.fallback.info.name, error: b.message })] };
+      diagnostics: [coded('error', 'tessellation.failed', thrownData(a)), coded('error', 'fallback.failedToo',
+        { fallback: this.fallback.info.name, ...thrownData(b) })] };
   }
 
   /** The result as the request asked for it, saying who made it, with `notes` first. */

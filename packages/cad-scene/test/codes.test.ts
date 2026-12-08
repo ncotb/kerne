@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coded, type Diagnostic, DIAGNOSTIC_MESSAGES, type DiagnosticCode, failedError, hasCode, messageOf, namedIds,
+import { coded, type Diagnostic, DIAGNOSTIC_MESSAGES, type DiagnosticCode, failedError, hasCode, type MeshProblem,
+  messageOf, namedIds, problemsWords,
   openEdgesError } from '../src/index.ts';
 
 // Each code's message, word for word (the wording under test: nothing reads it back).
@@ -59,7 +60,8 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     .sort(), ['build.warning', 'cache.cachedFailure', 'face.noTriangles', 'face.verdict', 'fallback.face',
     'fallback.faces', 'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
-    'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.partFailed',
+    'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
+    'mesh.partFailed',
     'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped',
     'smlib.folded', 'smlib.retried', 'target.summary', 'tessellation.failed']);
 });
@@ -100,6 +102,9 @@ test('codes: the mesh notes\' and the tessellation\'s messages from their data',
   assert.equal(m('mesh.wiresMissing', { curves: [4], points: [5, 6], backend: 'b' }), '1 wireframe curve (#4) and 2 '
     + 'points (#5, #6) not meshed by b (left out of its result)');
   assert.equal(m('tessellation.failed', { error: 'e' }), 'tessellation failed: e');
+  assert.equal(m('tessellation.failed', { error: 'e', errorCode: 'timeout', timeoutMs: 200 }),
+    'tessellation failed: e');
+  assert.equal(m('mesh.outlineFailed', { error: 'e' }), 'outlining the faces that failed: e');
   assert.equal(m('build.warning', { builder: 'SMLib builder', kind: 'k', ids: [], reason: 'r' }), 'SMLib builder: r');
   assert.equal(m('mesh.partFailed', { backend: 'tess-kerne', kind: 'notModel', reason: 'no faces' }),
     'tess-kerne: no faces');
@@ -107,6 +112,8 @@ test('codes: the mesh notes\' and the tessellation\'s messages from their data',
 
 test('codes: the verdicts\' and the fallback\'s messages from their data', () => {
   const m = messageOf, target = { name: 'rendering', minAngle: Math.PI / 18 };
+  // (Problems as carried words: problemsWords's own words are pinned below.)
+  const x: MeshProblem[] = [{ kind: 'said', text: 'x' }];
   assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'c', value: 0.5,
     limit: 0.1 }, { criterion: 'a', value: 1 }, { criterion: 'b', value: 0.9, limit: 1, ratio: 0.1 }],
   fallback: { by: 'b', criteria: ['k', 'b'] } }), 'face #3: up to 0.5 mm off its surface, past 0.1; 1 edge not '
@@ -133,23 +140,52 @@ test('codes: the verdicts\' and the fallback\'s messages from their data', () =>
     warnings: [{ criterion: 'g', faces: [3] }, { criterion: 'k', faces: [3] }] }), '1 face warned of under the '
     + 'rendering target\'s limits (an edge longer than 10 % of the part\'s size 1: #3; meshed only by the sliver fill '
     + '1)');
-  assert.equal(m('fallback.part', { primary: 'a', fallback: 'b', problems: 'x', wires: { curves: [4], points: [] } }),
+  assert.equal(m('fallback.part', { primary: 'a', fallback: 'b', problems: x, wires: { curves: [4], points: [] } }),
     'meshed by the fallback backend (b), since a\'s mesh had problems: x; 1 wireframe curve (#4) left out of a\'s '
     + 'result');
   assert.equal(m('fallback.part', { primary: 'a', fallback: 'b', wires: { curves: [], points: [5] } }),
     'meshed by the fallback backend (b), 1 point (#5) left out of a\'s result');
-  assert.equal(m('fallback.faces', { primary: 'a', fallback: 'b', target: 'rendering', problems: 'x', faces: [1,
+  assert.equal(m('fallback.faces', { primary: 'a', fallback: 'b', target: 'rendering', problems: x, faces: [1,
     2] }), '2 faces meshed by the fallback backend (b) under the rendering target, since a\'s mesh had problems: x: '
     + '#1, #2');
-  assert.equal(m('fallback.face', { face: 3, primary: 'a', fallback: 'b', problems: 'x', note: ' (n)' }),
-    'face #3 meshed by the fallback backend (b), since a\'s mesh had problems: x (n)');
+  assert.equal(m('fallback.face', { face: 3, primary: 'a', fallback: 'b', problems: x }),
+    'face #3 meshed by the fallback backend (b), since a\'s mesh had problems: x');
+  assert.equal(m('fallback.face', { face: 3, primary: 'a', fallback: 'b', problems: x, unjudged: true }),
+    'face #3 meshed by the fallback backend (b), since a\'s mesh had problems: x (their deviation not judged, no '
+    + 'deviation judge set: by area alone)');
   assert.equal(m('fallback.wire', { kind: 'curve', id: 4, primary: 'a', fallback: 'b' }), 'wireframe curve #4 meshed '
     + 'by the fallback backend (b), which a\'s result left out');
   assert.equal(m('fallback.wire', { kind: 'point', id: 5, primary: 'a', fallback: 'b' }), 'point #5 meshed by the '
     + 'fallback backend (b), which a\'s result left out');
-  assert.equal(m('fallback.noBetter', { primary: 'a', fallback: 'b', problems: 'x' }), 'the fallback backend (b) did '
+  assert.equal(m('fallback.noBetter', { primary: 'a', fallback: 'b', problems: x }), 'the fallback backend (b) did '
     + 'no better than a (x), so a\'s mesh is kept');
-  assert.equal(m('fallback.noBetter', { primary: 'a', fallback: 'b', problems: 'x', target: 'rendering' }),
+  assert.equal(m('fallback.noBetter', { primary: 'a', fallback: 'b', problems: x, target: 'rendering' }),
     'the fallback backend (b) did no better than a under the rendering target (x), so a\'s mesh is kept');
   assert.equal(m('fallback.failedToo', { fallback: 'b', error: 'e' }), 'the fallback backend (b) failed too: e');
+});
+
+test('problemsWords: each kind of a mesh\'s problems in words, joined', () => {
+  const shells = { open: 2, misoriented: 0, nonManifold: 0, vertices: 0, faces: [21], edges: [] };
+  const cases: [MeshProblem, string][] = [
+    [{ kind: 'threw', error: 'boom', errorCode: 'timeout', timeoutMs: 5 }, 'failed: boom'],
+    [{ kind: 'noTriangles' }, 'no triangles'],
+    [{ kind: 'faces', how: 'failed', count: 1 }, '1 face without triangles'],
+    [{ kind: 'faces', how: 'failed', count: 2 }, '2 faces without triangles'],
+    [{ kind: 'faces', how: 'partly', count: 1 }, '1 face meshed only in part'],
+    [{ kind: 'faces', how: 'excess', count: 1 }, '1 face meshed over its area'],
+    [{ kind: 'faces', how: 'excess', count: 3 }, '3 faces meshed over their area'],
+    [{ kind: 'pastLimits', count: 1 }, '1 face kept with a defect past the backend\'s limits'],
+    [{ kind: 'open', count: 1 }, 'open along 1 edge'],
+    [{ kind: 'open', count: 4 }, 'open along 4 edges'],
+    [{ kind: 'notManifold', shells }, messageOf('mesh.notManifold', shells)],
+    [{ kind: 'pastDeflection', count: 2, primary: 'a' },
+      '2 faces past the deflection where a kept one past its limits'],
+    [{ kind: 'target', count: 1, on: 'error', target: 'rendering' }, '1 face in error under the rendering target'],
+    [{ kind: 'target', count: 2, on: 'warn', target: 'analysis' }, '2 faces missing a true limit under the analysis '
+      + 'target'],
+    [{ kind: 'said', text: 'it broke' }, 'it broke'],
+  ];
+  for (const [p, w] of cases) assert.equal(problemsWords([p]), w, p.kind);
+  assert.equal(problemsWords(cases.slice(1, 3).map(([p]) => p)), 'no triangles; 1 face without triangles');
+  assert.equal(problemsWords([]), '');
 });

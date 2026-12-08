@@ -133,7 +133,8 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
       properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { linearDeflection: 0.1 });
-  assert.deepEqual(out.diagnostics.map((x) => x.message), [filledMessage([side])]);
+  assert.deepEqual(out.diagnostics.map((x) => [x.code, x.data]), [['mesh.filled', { faces: [side], wide: [],
+    folded: [] }]]);
   assert.ok(s.parts[0]!.lods[0]!.mesh.faces.some((f) => f.source === side && f.count > 0));
   const off = await tessellateScene(scene(), backend(r), { linearDeflection: 0.1, fill: false });
   assert.ok(off.diagnostics.some((x) => x.code === 'mesh.facesFailed'));
@@ -270,7 +271,8 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
       properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: m } }] });
   const on = await tessellateScene(scene(), backend(rm), { linearDeflection: D });
-  assert.deepEqual(on.diagnostics.map((x) => x.message), [filledMessage([side], [side])]);
+  assert.deepEqual(on.diagnostics.map((x) => [x.code, x.data]), [['mesh.filled', { faces: [side], wide: [side],
+    folded: [] }]]);
   const off = await tessellateScene(scene(), backend(rm), { linearDeflection: D, fillTolerance: false });
   assert.ok(off.diagnostics.some((x) => x.code === 'mesh.facesFailed'));
   const req = { format: 'cad-brep' as const, data: new Uint8Array(m.buffer), linearDeflection: D,
@@ -311,7 +313,8 @@ test('fill: a sliver whose rim\'s sides cross filled, said turned over, only whe
   const m = tolerant('edge', 0.06);
   const f = fillFaces(m, bent, 0.02);
   assert.deepEqual([f.filled, f.byTolerance, f.folded], [[side], [side], [side]]);
-  assert.match(fillResult(m, bent, 0.02).diagnostics[0]!.message, new RegExp(`turned over: #${side}$`));
+  assert.deepEqual(fillResult(m, bent, 0.02).diagnostics.map((x) => [x.code, x.data]), [['mesh.filled',
+    { faces: [side], wide: [side], folded: [side] }]]);
   assert.match(filledMessage([1, 2], [2], [2]), new RegExp(/\(narrower than the deflection, or than its tolerance: #2\)/
     .source + `: #1, #2; its rim's sides crossing within its tolerance, a triangle of the fill turned over: #2$`));
   // (Straight, not folded.)

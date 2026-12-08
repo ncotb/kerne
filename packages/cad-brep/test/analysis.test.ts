@@ -154,15 +154,16 @@ test('writeAnalysis: a table left out is empty; values a column can\'t hold, mis
     // A typed array of another type is checked as a plain one.
     assert.throws(() => writeAnalysis({ analysis: { model: Int32Array.of(-1, 0, 0, 0, 0, 0, 0, 0),
       uncertainty: [1], measureRelTol: [NaN], measureProject: [0] } }), RangeError);
-    assert.throws(spoil((r) => { delete r.edge!.measured; }), /edge\.measured not given/);
-    assert.throws(spoil((r) => { r.facts = { x: [1] }; }), /facts: not an analysis table/);
+    const single = (e: unknown) => e instanceof BrepFormatError && e.code === 'single' && e.data.table === 'analysis';
+    assert.throws(spoil((r) => { delete r.edge!.measured; }), TypeError);
+    assert.throws(spoil((r) => { r.facts = { x: [1] }; }), TypeError);
     assert.throws(spoil((r) => { r.edge!.measured!.push(1); }), BrepFormatError);
     assert.throws(spoil((r) => { r.face!.uv!.pop(); }), BrepFormatError);
     assert.throws(spoil((r) => {
       const a = r.analysis!;
       a.uncertainty!.push(1), a.measureRelTol!.push(1), a.measureProject!.push(0), a.model!.push(...a.model!);
-    }), /not one analysis row/);
-    assert.throws(() => writeAnalysis({}), /not one analysis row/);
+    }), single);
+    assert.throws(() => writeAnalysis({}), single);
     // The pools' arrays are independent.
     assert.doesNotThrow(spoil((r) => { r.pool!.real!.push(1, 2, 3); }));
   });

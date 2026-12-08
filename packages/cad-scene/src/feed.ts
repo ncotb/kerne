@@ -24,7 +24,7 @@ export function partFeed(): PartFeed {
     w?.();
   };
   const closed = (what: string) => {
-    if (ended || failed) throw new Error(`partFeed: ${what} after the feed ended`);
+    if (ended || failed) throw new TypeError(`partFeed: ${what} after the feed ended`);
   };
   return {
     push: (part) => {
@@ -44,7 +44,7 @@ export function partFeed(): PartFeed {
       woken();
     },
     [Symbol.asyncIterator]: () => {
-      if (reading) throw new Error('partFeed: read twice');
+      if (reading) throw new TypeError('partFeed: read twice');
       reading = true;
       let k = 0;
       return {

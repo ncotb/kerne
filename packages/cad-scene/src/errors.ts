@@ -1,5 +1,6 @@
 // Errors a tessellator or a worker pool throws for a request or job, and how a result tells of a part that failed.
 
+import type { Thrown } from './codes.ts';
 import type { Mat4 } from './scene.ts';
 import type { TessellationProgress, TessellationResult } from './tessellator.ts';
 
@@ -86,3 +87,9 @@ export class NotRigidError extends RangeError {
  */
 export const failedPart = (r: Pick<TessellationResult, 'indices' | 'diagnostics'>) =>
   r.indices.length === 0 && r.diagnostics.some((d) => d.severity === 'error');
+
+/** An error a request threw as diagnostic data (codes.ts's Thrown): its message, and its code and limit if ours. */
+export function thrownData(e: Error): Thrown {
+  if (!(e instanceof PoolError || e instanceof TessellationError)) return { error: e.message };
+  return { error: e.message, errorCode: e.code, ...(e.timeoutMs !== undefined ? { timeoutMs: e.timeoutMs } : {}) };
+}
