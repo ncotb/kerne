@@ -54,5 +54,5 @@ The full record of what's summarized here (the surveys, every count) is in `git 
 
 ## Backlog
 
-- **Skip reasons no test reaches:** fixtures that make each of these kinds, each test asserting it: `joinEdges`' `cornersApartSnap`, `stillOpen`; `zipFaces`' `polylinesUnchained` where a closed run's polylines don't close (only an open run's, not meeting, is tested), `noBoundaryAlongOpen`, `bandNotZipped`, `neitherZipped`, `boundaryNotPolylines`.
+- **Skip reasons no test reaches:** fixtures that make each of these kinds, each test asserting it: `joinEdges`' `stillOpen`, and of `cornersApartSnap` (tested where a face's point finds no cluster) a face's path ending short of the last cluster, and one the retry without moving points onto the polyline rescues; `zipFaces`' `polylinesUnchained` where a closed run's polylines don't close (only an open run's, not meeting, is tested), `noBoundaryAlongOpen`, `bandNotZipped`, `neitherZipped`, `boundaryNotPolylines`.
 - **The zip's width at a point** (`zipFaces`'s `wAt`): the largest tolerance of a run's coedge ends within their tolerance of a point, by a scan of the run's ends for each point checked. A run has few ends, so it's left; a part whose seams run through many vertices would want the ends in a tree as the width check's boxes are.
