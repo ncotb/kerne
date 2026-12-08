@@ -150,9 +150,27 @@ export interface DiagnosticData {
   'smlib.retried': { retried: number; improved: number };
   /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
   'smlib.folded': { count: number };
+  /** References in a part's representation to instances the file doesn't define: their ids, all of them. */
+  'import.danglingRefs': { ids: number[] };
+  /** A part's representation without a length unit, read as millimetres. */
+  'import.noLengthUnit': Record<string, never>;
+  /** A context-dependent style whose context isn't a chain of occurrence placements (left out). */
+  'import.styleContext': Record<string, never>;
+  /**
+   * What reading a part's B-rep model said: `text` in words; `from`, the code and data of the diagnostic it carries
+   * where that has one (cad-brep's, step-parser's).
+   */
+  'import.brep': { text: string; from?: { code: string; data?: unknown } };
+  /** A STEP parser's diagnostic with a code (step-parser's StepDiagnosticCode), carried: its words, code and data. */
+  'import.step': { text: string; code: string; data?: unknown };
+  /** A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). */
+  'cache.cachedFailure': { at: string };
 }
 
-/** A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own). */
+/**
+ * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `import.`,
+ * an importer's; `cache.`, a mesh cache's).
+ */
 export type DiagnosticCode = keyof DiagnosticData;
 
 /** The opening words of mesh.causes' message: "<status>: <cause> <n> (#id, ...)" entries follow, joined by "; ". */
@@ -360,6 +378,13 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
     + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
   'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
+  'import.danglingRefs': ({ ids }) => `${ids.length === 1 ? '1 reference to an instance'
+    : `${ids.length} references to instances`} the file doesn't define: ${namedIds(ids)}`,
+  'import.noLengthUnit': () => 'representation without a length unit; read as millimetres',
+  'import.styleContext': () => 'context-dependent style whose context is not a chain of occurrence placements',
+  'import.brep': ({ text }) => `B-rep model: ${text}`,
+  'import.step': ({ text }) => text,
+  'cache.cachedFailure': ({ at }) => `a cached failure from ${at}; retryFailures retries it`,
 };
 
 /** `code`'s message for `data`. */

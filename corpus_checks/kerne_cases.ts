@@ -1,7 +1,7 @@
 // tess-kerne's cases from the corpus that a unit fixture doesn't reach: each a part of a file and its faces, meshed
 // (the medium profile, init's defaults) and checked to have none of them failed or kept with a defect (but as a case's
-// `kept` allows), nor any split its refinement asked for dropped (tess-kerne's warning naming the face: a segment no
-// edge, crease or ring has). A file missing from the corpus is skipped, said so. Usage: node --max-old-space-size=12000
+// `kept` allows), nor any split its refinement asked for dropped (result.kerne's splitsDropped: a segment no edge,
+// crease or ring has). A file missing from the corpus is skipped, said so. Usage: node --max-old-space-size=12000
 // corpus_checks/kerne_cases.ts
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import { MESH_PROFILES, type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KerneTessellator } from '../packages/tess-kerne/src/index.ts';
-import { failedCauses, keptDefects } from './kerne_causes.ts';
+import { defectsOf, failedCauses } from './kerne_causes.ts';
 
 // `needles`: also none of the faces' triangles past an aspect (its longest side over its altitude) of 1000.
 // `kept`: the faces may be kept with a defect instead (tess-kerne's keepDefects), within its limits (past them where
@@ -215,14 +215,13 @@ for (const [key, cases] of byFile) {
       origin: part.origin, ...MESH_PROFILES.medium });
     const failed = failedCauses(r), still = c.faces.filter((f) => failed.has(f)).map((f) => `#${f} ${failed.get(f)}`);
     // (A face kept with a defect, tess-kerne's keepDefects, is no case met: the case is for meshing it clean.)
-    const kept = keptDefects(r);
+    const kept = new Map(defectsOf(r).map((x) => [x.entityId, x] as const));
     for (const f of c.faces) {
       const k = kept.get(f);
       if (k === undefined) continue;
-      const turned = Number(/(\d+) triangles turned/.exec(k)?.[1] ?? 0);
-      const allowed = c.kept && (c.kept.pastLimits || !/past the limits/.test(k)) && turned <= c.kept.turned
-        && !/larger of d/.test(k);
-      if (!allowed) still.push(`#${f} kept with defects: ${k}`);
+      const allowed = c.kept && (c.kept.pastLimits || !k.pastLimits) && (k.turned ?? 0) <= c.kept.turned
+        && !((k.deviation ?? 0) > 0);
+      if (!allowed) still.push(`#${f} kept with defects: ${k.what}`);
     }
     if (c.kept) {
       for (const f of c.faces) {
@@ -240,8 +239,9 @@ for (const [key, cases] of byFile) {
           + `[${c.area.join(', ')}]`);
       }
     }
-    const drop = r.diagnostics?.find((d) => d.message.includes('split requests dropped'))?.message ?? '';
-    for (const f of c.faces) if (new RegExp(`#${f} \\(`).test(drop)) still.push(`#${f} split requests dropped`);
+    const dropped = new Set((r.kerne?.splitsDropped ?? []).map((x) => x.entityId));
+    if (!r.kerne) still.push('no stats (result.kerne)');
+    for (const f of c.faces) if (dropped.has(f)) still.push(`#${f} split requests dropped`);
     if (c.needles) {
       for (const f of c.faces) if (!failed.has(f) && needles(r, f)) still.push(`#${f} ${needles(r, f)} needles`);
     }

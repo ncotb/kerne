@@ -35,6 +35,18 @@ test('codes: each builder\'s message from its data', () => {
   assert.equal(messageOf('smlib.folded', { count: 4 }),
     '4 triangles SMLib made twice or folded back on themselves removed');
   assert.equal(namedIds([]), '');
+  assert.equal(messageOf('import.danglingRefs', { ids: [7] }),
+    '1 reference to an instance the file doesn\'t define: #7');
+  assert.equal(messageOf('import.danglingRefs', { ids: eleven }), '11 references to instances the file doesn\'t '
+    + 'define: #1, #2, #3, #4, #5, #6, #7, #8, #9, #10, ...');
+  assert.equal(messageOf('import.noLengthUnit', {}), 'representation without a length unit; read as millimetres');
+  assert.equal(messageOf('import.styleContext', {}),
+    'context-dependent style whose context is not a chain of occurrence placements');
+  assert.equal(messageOf('import.brep', { text: 'a seam', from: { code: 'step.x' } }), 'B-rep model: a seam');
+  assert.equal(messageOf('import.step', { text: 'reference beyond', code: 'step.referenceBeyond', data: {} }),
+    'reference beyond');
+  assert.equal(messageOf('cache.cachedFailure', { at: '2026-12-07T00:00:00.000Z' }),
+    'a cached failure from 2026-12-07T00:00:00.000Z; retryFailures retries it');
 });
 
 test('codes: coded gives the code, its data and the builder\'s message; hasCode tells the code', () => {
@@ -50,13 +62,13 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   assert.deepEqual(openEdgesError(twelve).data, { count: 12, edges: twelve });
   assert.deepEqual(openEdgesError(3).data, { count: 3 });
   // Every code has a builder.
-  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['build.warning', 'face.noTriangles', 'face.verdict',
-    'fallback.face', 'fallback.faces', 'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
-    'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
-    'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.partFailed',
-    'mesh.shellsTurned',
-    'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'smlib.folded', 'smlib.retried', 'target.summary',
-    'tessellation.failed']);
+  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['build.warning', 'cache.cachedFailure',
+    'face.noTriangles', 'face.verdict', 'fallback.face', 'fallback.faces', 'fallback.failedToo', 'fallback.noBetter',
+    'fallback.part', 'fallback.wire', 'import.brep', 'import.danglingRefs', 'import.noLengthUnit', 'import.step',
+    'import.styleContext', 'mesh.areaOff', 'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled',
+    'mesh.joined', 'mesh.keptDefects', 'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges',
+    'mesh.partFailed', 'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'smlib.folded',
+    'smlib.retried', 'target.summary', 'tessellation.failed']);
 });
 
 test('codes: the mesh notes\' and the tessellation\'s messages from their data', () => {

@@ -21,6 +21,7 @@ import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packa
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
+import { thrownClass } from './kerne_causes.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
@@ -260,7 +261,7 @@ export const check: FileCheck<undefined, Tallies> = {
       T.facesOcct += of.size;
       if (a.r instanceof Error) {
         const m = a.r.message;
-        const k: Status = /timed out/.test(m) ? 'timeout' : /exit|crash|terminated|memory/.test(m) ? 'crash' : 'error';
+        const c = thrownClass(a.r), k: Status = c === 'cpuTimeout' ? 'timeout' : c;
         T.status[k]++;
         T.facesMissing += of.size;
         note(`SMLib ${k}: ${m.replace(/\d+/g, 'N').slice(0, 120)}`, where);

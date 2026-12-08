@@ -131,7 +131,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const d of diagnostics) {
-      if (d.severity === 'error' && d.message.startsWith('tessellation failed')) T.meshFailed.push(
+      if (d.severity === 'error' && d.code === 'tessellation.failed') T.meshFailed.push(
         `${name}${d.source ? ` #${d.source.id}` : ''}: ${d.message}`);
     }
     for (const [i, part] of scene.parts.entries()) {

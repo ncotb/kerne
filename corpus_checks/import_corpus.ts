@@ -79,7 +79,7 @@ export const check: FileCheck<undefined, Result> = {
     for (const pi of partInstances(scene)) { t.partInstances++; if (!pi.visible) t.hidden++; }
     if ([...instances(scene)].length === 0 && scene.components.length) note('no instances', name);
     for (const d of scene.diagnostics) if (
-      d.message.startsWith('representation without a length unit') || d.message.startsWith('context-dependent')) note(
+      d.code === 'import.noLengthUnit' || d.code === 'import.styleContext') note(
       `diagnostic: ${d.message}`, `${name} #${d.source?.id}`);
     return R;
   },
