@@ -191,6 +191,7 @@ TEST_CASE("a face's notes as flags: a capped refinement is capped, not an unsett
     CHECK(ff.capped);
     CHECK(ff.cause.rfind("refinement stopped at its point cap, ", 0) == 0);
     CHECK(ff.code == FaceCause::capped);
+    CHECK(ff.figures.cappedTriangles > 0);
     CHECK(ff.triangles.empty());
     CHECK(ff.points.empty());
   }
@@ -1626,6 +1627,7 @@ TEST_CASE("a pole's fan that folds fails its face (failFoldedFans), said so; off
     CHECK(fm.status == cadgeom::Status::noConvergence);
     CHECK(fm.cause.find("a pole's fan folds over itself: ") != std::string::npos);
     CHECK(fm.code == FaceCause::poleFanFolded);
+    CHECK(fm.figures.foldedEdges > 0);
     CHECK(fm.triangles.empty());
     o.failFoldedFans = false;
     PartMesher kept(m, o);

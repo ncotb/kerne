@@ -1358,6 +1358,8 @@ struct PartMesher::Impl {
         "point inverted onto its surface), past %.3g x max(d, tol) = %.3g x %.3g mm", worst / o.d.linear,
         keepLimit / within, keepLimit / within, within);
       fm.status = Status::noConvergence;
+      fm.figures.deviation = worst / o.d.linear, fm.figures.deviationLimit = keepLimit / within;
+      fm.figures.within = within;
       fm.cause = failedFor(fm, why), fm.code = FaceCause::pastDeflection;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
       refused[f].clear();
@@ -2192,6 +2194,7 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "a pole's fan folds over itself: %d %s used twice the same way", folded,
         folded == 1 ? "edge" : "edges");
       fm.status = Status::noConvergence;
+      fm.figures.foldedEdges = folded;
       fm.cause = failedFor(fm, why), fm.code = FaceCause::poleFanFolded;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
@@ -2250,6 +2253,7 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "meshed with %d triangles turned against its surface (their facets against their "
         "corners' normals, refused and not mended)", against);
       fm.status = Status::noConvergence;
+      fm.figures.turned = against;
       fm.cause = failedFor(fm, why), fm.code = FaceCause::turnedTriangles;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
@@ -2283,13 +2287,15 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "kept with a defect, but %d %s used twice the same way or more than twice (a "
         "triangle wound backwards)", faults, faults == 1 ? "edge" : "edges");
       fm.status = Status::noConvergence;
+      fm.figures.windingFaults = faults;
       fm.cause = why, fm.code = FaceCause::windingFault;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
 
-  /** A capped face's cause: its cap, and how many triangles it stopped at. */
-  static std::string capCause(const FaceMesh& fm) {
+  /** A capped face's cause: its cap, and how many triangles it stopped at (FaceMesh::figures too). */
+  static std::string capCause(FaceMesh& fm) {
+    fm.figures.cappedTriangles = static_cast<double>(fm.triangles.size() / 3);
     char why[300];
     if (fm.capBeforeMemory > 0)
       std::snprintf(why, sizeof why, "refinement stopped at its point cap, %zu triangles (its cap %.0f, lowered from "
@@ -2301,7 +2307,7 @@ struct PartMesher::Impl {
     return why;
   }
   /** A failure's cause, led by the cap's where the face was kept past failCapped and so failed for another defect. */
-  static std::string failedFor(const FaceMesh& fm, const char* why) {
+  static std::string failedFor(FaceMesh& fm, const char* why) {
     return fm.defectCapped ? capCause(fm) + ", and " + why : std::string(why);
   }
 
@@ -2592,9 +2598,10 @@ struct PartMesher::Impl {
     thrown[f] = 1;
     char why[300];
     const bool oom = dynamic_cast<const std::bad_alloc*>(&e) != nullptr;
+    double gib = -1;
     if (oom) {
 #ifdef __EMSCRIPTEN__
-      const double gib = static_cast<double>(__builtin_wasm_memory_size(0)) * 65536 / (1 << 30);
+      gib = static_cast<double>(__builtin_wasm_memory_size(0)) * 65536 / (1 << 30);
       std::snprintf(why, sizeof why, "out of memory meshing it (%.2f GiB of WebAssembly's 4 in use; its cap %.0f "
         "triangles, its metric expecting %.0f): defeature it, or mesh it at a lower stretch cap", gib, cap, expected);
 #else
@@ -2608,6 +2615,7 @@ struct PartMesher::Impl {
     faces[f].status = Status::noConvergence;
     faces[f].cause = why, faces[f].code = oom ? FaceCause::outOfMemory : FaceCause::exception;
     faces[f].cap = cap, faces[f].capExpected = expected, faces[f].capBeforeMemory = before;
+    faces[f].figures.memoryGiB = gib;
   }
 
   /** Per model edge, the faces whose loops use it (shippedBeside's neighbours). */

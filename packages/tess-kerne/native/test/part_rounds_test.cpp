@@ -85,6 +85,11 @@ TEST_CASE("a face left past its deflection, max(d, tol), measured to keepDeviati
         CHECK(ps.face(c.face).cause.find("past its deflection: at least ") != std::string::npos);
         CHECK(ps.face(c.face).code == FaceCause::pastDeflection);
         CHECK(ps.face(c.face).worstDeviation > base);
+        // (The multiple its cause states, as a number: its worst deviation over d.)
+        CHECK(std::fabs(ps.face(c.face).figures.deviation * strict.d.linear / ps.face(c.face).worstDeviation - 1) <
+          1e-12);
+        // (Without keepDefects, past max(d, tol) itself.)
+        CHECK(ps.face(c.face).figures.within >= strict.d.linear && ps.face(c.face).figures.deviationLimit == 1);
       }
       // Its progress: the check's phase after every meshing report, for this face a report as it starts and one
       // more every 64 triangles measured.
@@ -313,9 +318,10 @@ TEST_CASE("a face meshed with a triangle turned against its surface fails, said 
   const FaceMesh& f = failing.face(0);
   CHECK(f.status == cadgeom::Status::noConvergence);
   CHECK(f.triangles.empty());
-  int said = -1;
-  if (std::sscanf(f.cause.c_str(), "meshed with %d triangles turned against its surface", &said) != 1)
-    std::printf("  cause: %s\n", f.cause.c_str());
+  CHECK(f.code == FaceCause::turnedTriangles);
+  // (The count its cause states, FaceMesh::figures.)
+  const int said = f.figures.turned;
+  if (!(said > 0)) std::printf("  cause: %s\n", f.cause.c_str());
   CHECK(said > 0);
   o.failTurnedOver = false;
   PartMesher keeping(m, o);
@@ -694,6 +700,7 @@ TEST_CASE("freezeCapped (the default): a face capped at two meshings in a row, r
   CHECK(strict.face(0).status == cadgeom::Status::noConvergence);
   CHECK(strict.face(0).cause.rfind("refinement stopped at its point cap, ", 0) == 0);
   CHECK(strict.face(0).code == FaceCause::capped);
+  CHECK(strict.face(0).figures.cappedTriangles > 0 && strict.face(0).cap > 0);
 }
 
 TEST_CASE("freezeCapped: a face frozen at its cap while its neighbour still splits their shared edge is meshed in no "
