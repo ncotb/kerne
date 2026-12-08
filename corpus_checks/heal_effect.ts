@@ -25,8 +25,9 @@
 // Usage: CHILDREN=3 MESH_WORKERS=2 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
 //   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
-import { hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells } from
-  '../packages/cad-scene/src/index.ts';
+import {
+  hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells,
+} from '../packages/cad-scene/src/index.ts';
 import { analysisRowCount, openBrep, rowCount } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';

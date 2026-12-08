@@ -39,8 +39,8 @@ test('heal codes: each builder\'s message from its data', () => {
       true), grow('edge', 4, 100, 300, ['pcurveEnds']), grow('edge', 5, 290, 310, ['edgeTolerance'])], factor: 1.1,
   errorRatio: 5, sizeShare: 0.01, size: 900, growers }), 'tolerances grown: 4 edges and 1 vertex (edgeTolerance 3 '
     + 'edges, vertexTolerance 1 vertex, pcurveEnds 1 edge and 1 vertex), each to 1.1 times what\'s measured; 2 errors '
-    + '(past 5 x its starting tolerance and 0.01 x the part\'s size of 900 mm), the worst 30.0 x its starting tolerance '
-    + '(vertex #3: 1.00 mm to 30.0 mm); the largest growth 200 mm (edge #4)');
+    + '(past 5 x its starting tolerance and 0.01 x the part\'s size of 900 mm), the worst 30.0 x its starting '
+    + 'tolerance (vertex #3: 1.00 mm to 30.0 mm); the largest growth 200 mm (edge #4)');
   // No errors: the largest ratio, then the most grown.
   assert.equal(m('heal.tolerancesGrown', { growths: [grow('edge', 7, 1, 3, ['edgeTolerance']), grow('edge', 8, 1e-3, 1,
     ['edgeTolerance'])], factor: 1.1, errorRatio: 5, sizeShare: 0.01, size: 1e6, growers }), 'tolerances grown: 2 '
