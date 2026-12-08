@@ -9,9 +9,10 @@
 //   - the deflection measured independently: points of sampled triangles (centroid, sides' middles) against the
 //     face's surface by cad-brep's evaluators (not cad-geom, which ours uses), over the linear deflection asked;
 //   - triangles and meshing time against OCCT's, over the parts both mesh: in all, and per file (the ratios);
-//   - the faces our criteria judged by sampling, their deviation not bounded (tess-kerne's diagnostic).
+//   - the faces our criteria judged by sampling, their deviation not bounded, and the triangles they still refuse
+//     (tess-kerne's account of its run, result.kerne);
 //   - the uses without p-curves by how ours sampled them: projected within 0.05 x the deflection of their feet,
-//     within more than that (the curve farther off its surface), by inversion (tess-kerne's diagnostic).
+//     within more than that (the curve farther off its surface), by inversion (result.kerne).
 // Usage: node corpus_checks/kerne_corpus.ts [file-list.txt] [max MB, default 1000]   (progress on standard error)
 //   WORKERS=<n> workers per backend in each process (default: half the process's share, runner.ts)
 //   PLANT=<bug>  a bug planted in our results before they're judged, to prove the check sees it: area (positions
@@ -25,7 +26,7 @@ import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packa
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
-import { failedCauses } from './kerne_causes.ts';
+import { failedCauses, thrownClass } from './kerne_causes.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
@@ -223,43 +224,28 @@ export const check: FileCheck<undefined, Tallies> = {
       T.trisOcct += ob.indices.length / 3;
       if (a.r instanceof Error) {
         const m = a.r.message;
-        const k: Status = /timed out/.test(m) ? 'timeout' : /exit|crash|terminated|memory/.test(m) ? 'crash' : 'error';
+        const c = thrownClass(a.r), k: Status = c === 'cpuTimeout' ? 'timeout' : c;
         T.status[k]++;
         note(`ours ${k}: ${m.replace(/\d+/g, 'N').slice(0, 120)}`, where);
         T.unmeshedParts.push(`${where} (${d.face.surface.length} faces): ${k}: ${m.split('\n')[0]!.slice(0, 200)}`);
         continue;
       }
       const ca = PLANT ? plant(a.r, d) : a.r;
-      // (Said only where some use fell back from the tight projection; else every use without a p-curve whose edge
-      // has a 3D curve was projected within 0.05 x the deflection.)
-      let fellBack = false;
-      for (const x of ca.diagnostics) {
-        const sm = /^(\d+) faces meshed with their deviation from the surface sampled/.exec(x.message);
-        if (sm) T.sampledFaces += Number(sm[1]);
-        const pm = /^\d+ uses without p-curves: (\d+) projected .*, (\d+) past it .*, (\d+) by inv/
-          .exec(x.message);
-        if (pm) {
-          fellBack = true;
-          T.projections.withinMesh += Number(pm[1]);
-          T.projections.pastTight += Number(pm[2]);
-          T.projections.byInversion += Number(pm[3]);
-        }
-        if (x.severity !== 'warning') continue;
-        // Refused triangles, and of them the slivers in a pole's fan (lane 3's fans are measured by this).
-        const m = /^(\d+) faces meshed with triangles .*: (\d+) triangles, (\d+) of them slivers/.exec(x.message);
-        if (m) {
-          T.refused.faces += Number(m[1]);
-          T.refused.triangles += Number(m[2]);
-          T.refused.poleSlivers += Number(m[3]);
-          if (Number(m[2]) > Number(m[3])) note('triangles refused away from a pole', where);
-          continue;
-        }
-        bump(T.warnings, x.message.replace(/\d+/g, 'N'));
+      // (tess-kerne's account of its run, as data: absent only from a result that isn't tess-kerne's.)
+      const st = ca.kerne;
+      if (!st) note('ours without its stats (result.kerne)', where);
+      if (st) {
+        T.sampledFaces += st.sampled.length;
+        T.projections.withinMesh += st.projections.within;
+        T.projections.pastTight += st.projections.past;
+        T.projections.byInversion += st.projections.byInversion;
+        // Refused triangles, and of them the slivers in a pole's fan.
+        T.refused.faces += st.refused.faces.length;
+        T.refused.triangles += st.refused.triangles;
+        T.refused.poleSlivers += st.refused.poleSlivers;
+        if (st.refused.triangles > st.refused.poleSlivers) note('triangles refused away from a pole', where);
       }
-      if (!fellBack && ca.indices.length) {
-        for (let c = 0; c < d.coedge.edge.length; c++)
-          if (d.coedge.pcurve[c]! < 0 && d.edge.curve[d.coedge.edge[c]!]! >= 0) T.projections.withinMesh++;
-      }
+      for (const x of ca.diagnostics) if (x.severity === 'warning') bump(T.warnings, x.message.replace(/\d+/g, 'N'));
       if (!ca.indices.length) {
         T.status.error++;
         T.unmeshedParts.push(`${where} (${d.face.surface.length} faces): no triangles: `

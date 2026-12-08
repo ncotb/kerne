@@ -25,14 +25,16 @@
 // Usage: CHILDREN=3 MESH_WORKERS=2 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
 //   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
-import { hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells } from
-  '../packages/cad-scene/src/index.ts';
+import {
+  hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells,
+} from '../packages/cad-scene/src/index.ts';
 import { analysisRowCount, openBrep, rowCount } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
 import { corpusFiles, shortName } from './corpus.ts';
+import { failedCauses } from './kerne_causes.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -85,16 +87,9 @@ let maxBytes = 1e9, module: OracleModule;
 const pools = {} as Partial<Record<Backend | 'heal', WorkerTessellator>> & { heal: WorkerTessellator };
 let workers = 1;
 
-/** The mesher's cause for a face failed, where it says (tess-kerne's "faces failed to mesh, by cause" info). */
-function causes(r: TessellationResult | Error): Map<number, string> {
-  const out = new Map<number, string>();
-  if (r instanceof Error) return out;
-  for (const d of r.diagnostics) {
-    if (!hasCode(d, 'mesh.causes')) continue;
-    for (const c of d.data.causes) out.set(c.face, `${c.status}: ${c.cause ?? 'cause not given'}`);
-  }
-  return out;
-}
+/** The mesher's cause for a face failed, where it gives one ("status: cause", tess-kerne's mesh.causes data). */
+const causes = (r: TessellationResult | Error): Map<number, string> =>
+  (r instanceof Error ? new Map() : failedCauses(r));
 
 /** Each source face's triangle count in a result. */
 function facesMeshed(r: TessellationResult): Map<number, number> {
@@ -203,7 +198,8 @@ export const check: FileCheck<undefined, Result> = {
             // (Every failed part named with what it said: a throw's message, else its errors, else nothing meshed.)
             const errs = r instanceof Error ? [r.message] : r.diagnostics.filter((d) => d.severity === 'error')
               .map((d) => d.message);
-            s.failedEx.push(`${where}: ${errs.length ? errs.join('; ').slice(0, 300) : 'nothing meshed, no error said'}`);
+            s.failedEx.push(`${where}: `
+              + `${errs.length ? errs.join('; ').slice(0, 300) : 'nothing meshed, no error said'}`);
             return new Map<number, number>();
           }
           const m = facesMeshed(r);

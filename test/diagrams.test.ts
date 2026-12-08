@@ -57,7 +57,8 @@ test('hashOf: the source decides it', () => {
   assert.notEqual(hashOf('flowchart TD\n  a'), hashOf('flowchart TD\n  b'));
 });
 
-test('rawImages: a package README\'s relative images at the release\'s tag; absolute ones and links as they are', () => {
+test('rawImages: a package README\'s relative images at the release\'s tag; absolute ones and links as they are',
+  () => {
   assert.equal(rawImages('x ![D](diagrams/a.svg) ![E](./docs/diagrams/b.svg) ![F](https://e/c.png) [link](g.md) '
     + '![G](../h.svg)', 'cad-scene', '0.4.1'),
   'x ![D](https://raw.githubusercontent.com/ncotb/kerne/V0.4.1/packages/cad-scene/diagrams/a.svg) '

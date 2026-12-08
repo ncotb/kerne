@@ -5,8 +5,8 @@
 // (meshes kept that miss one of its limits: cad-scene's judgeByTarget and FallbackTessellator) are listed apart and not
 // counted: nearly every mesh has some. Never in the console.
 
-import { TARGET_NAMES, type Diagnostic } from '@ncotb/cad-scene';
-import { CAUSES_HEAD, failedCauses } from '@ncotb/tess-kerne/causes';
+import { hasCode, TARGET_NAMES, type Diagnostic } from '@ncotb/cad-scene';
+import { failedCauses } from '@ncotb/tess-kerne/causes';
 import { showDialog } from './dialog.ts';
 import type { CacheRun, MeshedBy, Meshing } from './model-load.ts';
 import type { NodeModel } from './model.ts';
@@ -144,29 +144,31 @@ export function itemDiagnostics(model: NodeModel, id: number, diagnostics: reado
 }
 
 /**
- * Each failed face's cause, by its STEP id: as its backend said it (tess-kerne's), else as the target's judge did (its
- * error naming the face, `face #ID: <why> (...)`, the why and after).
+ * Each failed face's cause, by its STEP id: as its backend said it (tess-kerne's mesh.causes), else the target's error
+ * on the face (face.verdict or face.noTriangles, as an error), its message.
  */
 export function faceCausesOf(diagnostics: readonly Diagnostic[]): Map<number, string> {
   const out = failedCauses({ diagnostics });
   for (const d of diagnostics) {
-    const m = d.severity === 'error' && d.source ? /^face #(\d+): ([^]*)$/.exec(d.message) : null;
-    if (m && Number(m[1]) === d.source!.id && !out.has(d.source!.id)) out.set(d.source!.id, m[2]!);
+    if (d.severity !== 'error' || !(hasCode(d, 'face.verdict') || hasCode(d, 'face.noTriangles'))) continue;
+    if (!out.has(d.data.face)) out.set(d.data.face, d.message);
   }
   return out;
 }
 
 /**
- * A failed-faces error's causes, as "<status>: <cause> (#id, ...)" joined by "; ": its part's by-cause diagnostic
- * (the same source), which names every face the error does (the error at most 10); '' for another error or where
- * none was said.
+ * A failed-faces error's (mesh.facesFailed) causes, as "<status>: <cause> (#id, ...)" joined by "; ": its part's
+ * mesh.causes (the same source), which names every face the error does; '' for another error or where none was said.
  */
 function causesText(diagnostics: readonly Diagnostic[], error: Diagnostic): string {
-  if (!error.source || !/faces failed to mesh/.test(error.message)) return '';
+  const part = error.source?.id;
+  if (part === undefined || !hasCode(error, 'mesh.facesFailed')) return '';
   const by = new Map<string, number[]>();
-  for (const d of diagnostics) {
-    if (d.source?.id !== error.source.id || !d.message.startsWith(CAUSES_HEAD)) continue;
-    for (const [id, cause] of failedCauses({ diagnostics: [d] })) by.set(cause, [...(by.get(cause) ?? []), id]);
+  const own = diagnostics.filter((d) => d.source?.id === part);
+  for (const [id, cause] of failedCauses({ diagnostics: own })) {
+    const ids = by.get(cause);
+    if (ids) ids.push(id);
+    else by.set(cause, [id]);
   }
   return [...by].map(([cause, ids]) => `${cause} (${ids.map((i) => `#${i}`).join(', ')})`).join('; ');
 }

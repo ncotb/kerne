@@ -80,7 +80,8 @@ export async function analysisFor(model: BrepData, analysis: BrepAnalysis | Arra
   const a = analysis instanceof ArrayBuffer || analysis instanceof Uint8Array ? openAnalysis(analysis) : analysis;
   const hash = await modelHash(model), said = a.analysis.model;
   if (hash.some((w, i) => w !== said[i])) {
-    throw new BrepFormatError('otherModel', 'an analysis of another model (its hash isn\'t the model buffer\'s SHA-256)');
+    throw new BrepFormatError('otherModel',
+      'an analysis of another model (its hash isn\'t the model buffer\'s SHA-256)');
   }
   for (const t of PER_ENTITY) {
     const n = analysisRowCount(a, t), m = rowCount(model, t);

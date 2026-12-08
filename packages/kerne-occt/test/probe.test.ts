@@ -120,7 +120,8 @@ test('the probe on a box 1 x 2 x 3: each face\'s box corners its corners (u and 
   });
 
 test('the probe on a box\'s model and a curve item built natively: its faces and edges by the model\'s ids, the '
-  + 'read\'s points at the read\'s parameters; a part the builder can\'t build fails with its reason', { skip }, async () => {
+  + 'read\'s points at the read\'s parameters; a part the builder can\'t build fails with its reason', { skip },
+async () => {
   const { BrepBuilder } = await import('@ncotb/cad-brep');
   const { box } = await import('../../cad-brep/test/models.ts');
   const { stepPartBytes } = await import('@ncotb/step-export');
@@ -196,9 +197,5 @@ test('the probe on a box\'s model and a curve item built natively: its faces and
   c.addItem({ kind: 'body', ref: c.addBody({ kind: 'wire', members: [{ ref: edge, sense: true }] }) });
   const failed = load(new Uint8Array(c.finish().buffer));
   assert.equal(failed.rc, -1);
-  // (A probe built before its refusal was JSON gives the kind alone.)
-  if (failed.diag.startsWith('{')) {
-    assert.deepEqual(JSON.parse(failed.diag), { error: 'notBuilt', unbuilt: 'curveKind',
-      curveKind: 'composite curve' });
-  } else assert.equal(failed.diag, 'notBuilt');
+  assert.deepEqual(JSON.parse(failed.diag), { error: 'notBuilt', unbuilt: 'curveKind', curveKind: 'composite curve' });
 });

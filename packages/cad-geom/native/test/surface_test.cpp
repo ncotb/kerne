@@ -507,7 +507,8 @@ TEST_CASE("evalRow: every surface's rows along u and along v as eval gives them 
               bool same = ws[i] == st[i];
               if (!spline) same = same && std::memcmp(&want[i], &got[i], sizeof(SurfacePoint)) == 0;
               for (int f = 0; f < 6 && spline; f++) {
-                const double scale = f ? std::fmax(std::fmax(big[1], big[2]), std::fmax(big[3], std::fmax(big[4], big[5])))
+                const double scale = f
+                  ? std::fmax(std::fmax(big[1], big[2]), std::fmax(big[3], std::fmax(big[4], big[5])))
                   : big[0];
                 const double tol = 1e-12 * scale + (f ? 0 : 8 * 2.2e-16 * norm(want[i].p)) + 1e-300;
                 const Vec3 d = field(got[i], f) - field(want[i], f);
