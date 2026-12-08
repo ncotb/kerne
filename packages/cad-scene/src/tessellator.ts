@@ -293,6 +293,53 @@ export interface KerneStats {
    * (fanUnderTolerance), each with its width (mm); as `fanned`, always given.
    */
   stripped?: { entityId: number; width: number }[];
+  // (The rest of what its diagnostics say, as data: each always given by tess-kerne, optional for results cached
+  // before it was.)
+  /** Wireframe curves left out (unbounded, or not made), or a composite's segments; 0 where a curve has no id. */
+  curvesLeftOut?: number[];
+  /** Wireframe curves sampled past the deflection where refinement ran out; 0 where a curve has no id. */
+  curvesUnconverged?: number[];
+  /** Faces whose refinement asked a pole ring's fixed segment split, and in how many rounds. */
+  ringBlocked?: { entityId: number; rounds: number }[];
+  /**
+   * Free-form faces meshed at their own stretch past freeFormStretchBudget: an even mesh's expected count, the
+   * budget.
+   */
+  overBudget?: { entityId: number; expected: number; budget: number }[];
+  /** Faces whose point cap memoryBudget lowered, stopped at it: the cap from and to (triangles). */
+  memoryCapped?: { entityId: number; from: number; to: number }[];
+  /** The memory budget (bytes) where it lowered a cap. */
+  memoryBudget?: number;
+  /** Elementary faces meshed at a larger stretch cap past elementaryStretchBudget, and that cap. */
+  graded?: { entityId: number; stretch: number }[];
+  /**
+   * With countAngles: per face with triangles under the minimum angle, how many, by degrees (under 1, 1-2, 2-5, 5-8,
+   * 8-10, 10 and up), every corner on the boundary, an edge frozen, within the floor, refused beside a segment within
+   * the size, exempt (the boundary's own angle), and their area (mm^2).
+   */
+  angles?: { entityId: number; triangles: number; byDegrees: number[]; boundary: number; frozen: number; floor: number;
+    beside: number; exempt: number; area: number }[];
+  /**
+   * Samples of uses traced sample by sample whose local step fell back on the global search: why, by kind (edges.h's
+   * FallbackKind by name) and in words.
+   */
+  traceFallbacks?: { edge: number; t: number; distance: number; kind: string; why: string }[];
+  /** The samples traced locally and by the global search. */
+  traced?: { local: number; global: number };
+  /**
+   * Edges' tangles stepped over: the edge, its span, how far the mesh reaches from the curve (mm), the faces using
+   * it.
+   */
+  tangles?: { edge: number; lo: number; hi: number; reach: number; faces: number[] }[];
+  /** Faces with boundary folds repaired, and the folds in all. */
+  folded?: number[];
+  folds?: number;
+  /** Faces bounded by holes only, meshed as their surface's natural extent less them. */
+  holesOnly?: number[];
+  /** Faces with a loop against the face's sense, meshed as the face's sense has it. */
+  againstSense?: number[];
+  /** Faces overlapping themselves, meshed as their two loops (meshCurls). */
+  curled?: number[];
   /** With countInsertions: the points inserted, by what queued their triangle (tess-kerne's INSERTED_KINDS). */
   inserted?: Record<string, number>;
   /** With countRounds: the part's rounds of splitting edges and meshing their faces again. */

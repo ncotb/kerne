@@ -229,7 +229,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 29; }
+int tc_api_version() { return 30; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -728,13 +728,14 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   causes += "]", codes += "]", figures += "]";
   const ProjectionCounts& pc = pm.edges().projections();
   const TraceCounts& tc = pm.edges().traces();
-  // Each local step that fell back on the global search: [edge id, edge parameter, distance, why].
+  // Each local step that fell back on the global search: [edge id, edge parameter, distance, why, its kind's name].
   std::string fallbacks = "[";
   for (const TraceFallback& x : pm.edges().traceFallbacks()) {
     char row[96];
     std::snprintf(row, sizeof row, "[%u,%.17g,%.17g,\"", m.u32(CBR_EDGE_ID)[m.coedgeEdge(x.coedge)], x.t,
       x.distance);
-    fallbacks += (fallbacks.size() > 1 ? "," : "") + std::string(row) + x.why + "\"]";
+    fallbacks += (fallbacks.size() > 1 ? "," : "") + std::string(row) + x.why + "\",\"" + fallbackName(x.kind) +
+      "\"]";
   }
   fallbacks += "]";
   // Each tangle stepped over: [edge id, lo, hi, reach, face ids...].
@@ -898,7 +899,8 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * uses without p-curves, by how they were sampled: EdgeMesh::projections, [withinMesh, pastTight, byInversion]),
  * "loosened" (the faces whose uses were fitted again at their edges' tolerance: FaceMesh::loosened), "traces" (the
  * samples of uses traced sample by sample, [local, global]: EdgeMesh::traces) and
- * "traceFallbacks" (each local step that fell back on the global search, [edge id, t, distance, why]), "rounds",
+ * "traceFallbacks" (each local step that fell back on the global search, [edge id, t, distance, why,
+ * its kind's name: edges.h's fallbackName]), "rounds",
  * "refusedTriangles", "poleSlivers" (refused triangles with a corner at a pole or apex), "ringBlocked" and
  * "ringBlockedRounds" (the faces whose refinement asked for a pole ring's segment to be split, which a ring's never
  * is, and in how many rounds: FaceMesh::ringBlocked), "splitsDropped" and "splitsDroppedCount" (the faces whose

@@ -228,6 +228,13 @@ TEST_CASE("each cause kind's name (causeName, what the API gives and consumers m
   CHECK_EQ(std::string(causeName(FaceCause::noTriangles)), std::string("noTriangles"));
 }
 
+TEST_CASE("each fallback kind's name, as the API gives it (fallbackName)") {
+  CHECK_EQ(std::string(fallbackName(FallbackKind::notConverged)), std::string("notConverged"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footStuck)), std::string("footStuck"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footFarther)), std::string("footFarther"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footJumped)), std::string("footJumped"));
+}
+
 TEST_CASE("the kinds the loosen pass decides by (failedForCrossing: its uses fitted again at their edges' "
   "tolerance), each kind on its side") {
   // (Written out, not taken from the code: only a boundary crossing itself, or through a point, is mended by uses
