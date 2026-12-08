@@ -8,7 +8,8 @@
 // Usage: node --max-old-space-size=12000 corpus_checks/brep_corpus.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, type BrepDiagnostic, brepFromJson, brepMessage, brepToJson, COLUMNS, CURVE_KIND, decode,
-  ITEM_KIND, LOOP_KIND, openBrep, rowCount, SHELL_KIND, SURFACE_KIND, BODY_KIND, validateBrep } from '../packages/cad-brep/src/index.ts';
+  ITEM_KIND, LOOP_KIND, openBrep, rowCount, SHELL_KIND, SURFACE_KIND, BODY_KIND, validateBrep }
+  from '../packages/cad-brep/src/index.ts';
 import { buildSubset, closure, readStep } from '../packages/step-parser/src/index.ts';
 import type { DiagnosticData } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
