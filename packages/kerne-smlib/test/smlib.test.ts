@@ -539,7 +539,8 @@ test('a real part (trj3_s1-id-203.stp): a face healing spoils, meshed again alon
     // (There SMLib folds #5003 back on itself, two triangles on the same three points wound opposite ways: removed.)
     assert.deepEqual(soundness(part.brep!.model, r),
       { open: [4742, 4792], said: 2, repeated: 0, stray: 0, unjudged: 0, folded: 2 });
-    assert.ok(r.diagnostics.some((d) => d.severity === 'error' && hasCode(d, 'mesh.openEdges') && d.data.count === 2));
+    assert.deepEqual(r.diagnostics.filter((d) => hasCode(d, 'mesh.openEdges')).map((d) => [d.severity, d.data]),
+      [['error', { count: 2, edges: [4742, 4792] }]]);
     // Every face's mesh then within what faceFailures allows of its exact area (3% short, 10% over, or the
     // deflection times the perimeter).
     const a = areas(r), d = 0.1;
@@ -1276,6 +1277,11 @@ test('a face that fails to mesh is an error; the part, meshed but for it, not fa
     const failed = r.diagnostics.find((d) => hasCode(d, 'mesh.facesFailed'));
     assert.equal(failed?.severity, 'error', JSON.stringify(r.diagnostics));
     assert.ok(r.indices.length > 0 && !failedPart(r));
+    // Its ids those of the model's faces without triangles.
+    const meshed = new Set(r.faces.filter((f) => f.count > 0).map((f) => f.entityId));
+    const bare = [...p.brep!.model.face.id].filter((id) => id && !meshed.has(id));
+    assert.ok(bare.length > 0);
+    assert.deepEqual(hasCode(failed!, 'mesh.facesFailed') && failed.data, { count: bare.length, faces: bare });
   });
 
 /** Edge polylines that come back to a point they had (not the next: single precision makes repeats), by id. */
