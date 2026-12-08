@@ -1,8 +1,9 @@
 export type * from './scene.ts';
 export type * from './tessellator.ts';
 export { idsNamed, type Named, type NamedKind } from './named.ts';
-export { BackendError, type BackendErrorCode, failedPart, NotRigidError, PoolError, type PoolErrorCode, poolErrorIs,
-  type PoolErrorFields, TessellationError, thrownData } from './errors.ts';
+export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type InvariantCode, InvariantError,
+  NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields, TessellationError, thrownData }
+  from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';

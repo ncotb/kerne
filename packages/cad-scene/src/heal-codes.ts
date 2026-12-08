@@ -3,6 +3,7 @@
 // id. Examples (`examples`) are a few of what a fix changed, by id; `count` counts them all. A reason (`why`) is a
 // kind, with what it names; the builders make the words.
 
+import { ORACLE_WHY_WORDS, type OracleWhy, type ShellVolumeWhy, shellVolumeWhyWords } from '@ncotb/cad-oracle';
 import type { PoolErrorCode } from './errors.ts';
 
 /** An entity by its id, or by its row where its id is 0. */
@@ -80,8 +81,12 @@ export interface HealDiagnosticData {
   'heal.shellsTurned': { shells: { shell: Row; by: 'both' | 'volume' | 'side'; volume: number }[] };
   /** orientShells: a shell left as built, its exact volume and point classification disagreeing. */
   'heal.shellDisagrees': { shell: Row; volume: number; side: 'outside' | 'inside' };
-  /** orientShells: a shell oriented by one method alone, the other unsure (`why`: cad-oracle's words, for people). */
-  'heal.shellOrientedBy': { shell: Row; by: 'volume' | 'side'; why: string };
+  /**
+   * orientShells: a shell oriented by one method alone, the other unsure: by the volume, point classification's why
+   * (cad-oracle's OracleWhy); by point classification, the volume's (its ShellVolumeWhy); none where not known.
+   */
+  'heal.shellOrientedBy': { shell: Row; by: 'volume'; why?: OracleWhy }
+    | { shell: Row; by: 'side'; why?: ShellVolumeWhy };
   /** orientShells: a shell facing the wrong way left as built, sharing faces with another. */
   'heal.shellShares': { shell: Row };
   /** pcurveTight: faces given p-curves fitted within `fit` mm, down to `tightest`. */
@@ -263,9 +268,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
       ? `, volume ${x.volume.toPrecision(6)}` : ''}`).join('; ')}${shells.length > 10 ? '; ...' : ''})`,
   'heal.shellDisagrees': ({ shell, volume, side }) => `orientShells: shell ${ref(shell)} left as built: its exact `
     + `volume (${volume.toPrecision(6)}) and point classification (${side}) disagree on which way it faces`,
-  'heal.shellOrientedBy': ({ shell, by, why }) => `orientShells: shell ${ref(shell)} oriented by ${by === 'volume'
-    ? `its exact volume alone (point classification unsure: ${why})`
-    : `point classification alone (its exact volume unsure: ${why})`}`,
+  'heal.shellOrientedBy': (x) => `orientShells: shell ${ref(x.shell)} oriented by ${x.by === 'volume'
+    ? `its exact volume alone (point classification unsure: ${x.why ? ORACLE_WHY_WORDS[x.why] : 'unknown'})`
+    : `point classification alone (its exact volume unsure: ${x.why ? shellVolumeWhyWords(x.why) : 'unknown'})`}`,
   'heal.shellShares': ({ shell }) => `orientShells: shell ${ref(shell)} faces the wrong way but shares faces with `
     + 'another shell: left as built',
   'heal.tightCaught': ({ faces, fit, tightest }) => `pcurveTight: ${counted(faces.length, 'face', 'faces')} whose bare `

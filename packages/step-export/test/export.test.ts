@@ -577,3 +577,33 @@ test('a mesh\'s edges as the tessellation practice has them: connecting edges be
   assert.deepEqual(got, runs.map(([source, kind, pts]) => [source,
     kind === 'seam' ? 'shared' : kind === 'degenerate' ? 'free' : kind, placed(pts.flat(), mesh.origin)]));
 });
+
+test('a part placed mirrored in a file (a transformation operator of scale -1): what rebuilding its model says passed '
+  + 'on by the import, coded, at its severity, from the part', async () => {
+  // A face on a cylinder whose p-curve is a circle (#77): run the other way round under a mirror, so left out, with a
+  // warning; its segment an untrimmed line, said by the import and again by the mirrored copy's build.
+  const c = new BrepBuilder();
+  const cyl = c.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
+    radius: 1 });
+  const e = c.addEdge({ curve: c.addCurve({ kind: 'line', point: [0, 0, 0], direction: [0, 0, 1], magnitude: 1 }),
+    sameSense: true });
+  const pc = c.addCurve({ kind: 'circle', position: { origin: [1, 1], xDir: [1, 0] }, radius: 0.5, id: 77 });
+  c.addItem({ kind: 'face', ref: c.addFace({ surface: cyl, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
+    sense: true, coedges: [{ edge: e, orientation: 'forward', pcurve: pc }] }] }) });
+  const s = sceneOf({ parts: [part('p', c.finish(), 300)], components: [component('top', { parts: [
+    { part: 0, transform: identity() }, { part: 0, transform: identity() }] })],
+    roots: [{ component: 0, transform: identity(), sources: [], properties: {} }] });
+  let text = new TextDecoder().decode(concat(exportStep(s).chunks));
+  // The first placement's transformation made an operator through the origin of scale -1 (a point reflection).
+  const idt = /#(\d+)=ITEM_DEFINED_TRANSFORMATION\('[^']*','[^']*',#\d+,#(\d+)\);/.exec(text)!;
+  const at = new RegExp(`#${idt[2]}=AXIS2_PLACEMENT_3D\\('[^']*',#(\\d+)`).exec(text)!;
+  text = text.replace(idt[0], `#${idt[1]}=CARTESIAN_TRANSFORMATION_OPERATOR_3D('','','',$,$,#${at[1]},-1.,$);`);
+  const back = (await importStep(new TextEncoder().encode(text))).scene;
+  assert.deepEqual(back.diagnostics.flatMap((d) => (hasCode(d, 'import.brepStretched') ? [[d.severity, d.data.code,
+    d.data.code === 'brep.curve2Refused' ? [(d.data.data as { id: number }).id, (d.data.data as { why: string }).why]
+      : undefined, d.source]] : [])), [
+    ['warning', 'brep.faceSegmentNoEnds', undefined, { format: 'step', id: 300 }],
+    ['warning', 'brep.curve2Refused', [77, 'conicMirrored'], { format: 'step', id: 300 }]]);
+  assert.ok(back.diagnostics.some((d) => hasCode(d, 'import.stretchesBaked') && d.data.parts === 1),
+    JSON.stringify(back.diagnostics));
+});

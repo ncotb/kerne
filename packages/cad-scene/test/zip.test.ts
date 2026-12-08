@@ -177,6 +177,18 @@ test('zip: a face\'s corner off its edges\' end by more than JOIN_CORNER, within
   for (const f of z.result.faces) if (f.entityId !== 21) assert.equal(f.count, 6);
 });
 
+test('zip: not a face whose open run\'s polylines don\'t meet end to end', () => {
+  // The corner-off face (zipped as it is), its first edge's polyline's start moved 1e-4 off its neighbour's end.
+  const d = cubeModel();
+  const r = cornerOff(d, 0.8);
+  assert.deepEqual(zipFaces(d, r, D, new Set([21])).faces, [21]);
+  const [e0] = edgesOf(d, 21);
+  const e = r.edges!.find((x) => x.entityId === e0)!, ep = Float32Array.from(r.edgePositions!);
+  ep[3 * e.start + 2] = ep[3 * e.start + 2]! + 1e-4;
+  const z = zipFaces(d, { ...r, edgePositions: ep }, D, new Set([21]));
+  assert.deepEqual([z.faces, z.skipped.get(21)], [[], { kind: 'polylinesUnchained' }]);
+});
+
 test('zip: a corner off by more than the width not zipped; within its vertex\'s tolerance of it, zipped', () => {
   const d = cubeModel();
   const r = cornerOff(d, 1.5 * ZIP_WIDTH);
@@ -519,6 +531,23 @@ function ringModel(innerTol?: number) {
     indices: Uint32Array.from(indices), faces: faces2, edgePositions: Float32Array.from(edgePositions), edges,
     diagnostics: [] } as TessellationResult, area: Math.PI * (R * R - r * r) };
 }
+
+test('zip: not a ring whose outer loop\'s polyline doesn\'t close, or whose band faces no way throughout', () => {
+  const { d, r } = ringModel();
+  assert.deepEqual(zipFaces(d, r, D, new Set([21])).faces, [21]);
+  const moved = (id: number, at: (count: number) => number, axis: number, by: number) => {
+    const e = r.edges!.find((x) => x.entityId === id)!, ep = Float32Array.from(r.edgePositions!);
+    ep[3 * (e.start + at(e.count)) + axis] = ep[3 * (e.start + at(e.count)) + axis]! + by;
+    return { ...r, edgePositions: ep };
+  };
+  // The outer circle's polyline's last point 1e-4 off its first: its closed run doesn't close.
+  assert.deepEqual(zipFaces(d, moved(11, (n) => n - 1, 2, 1e-4), D, new Set([21])).skipped.get(21),
+    { kind: 'polylinesUnchained' });
+  // The inner circle's polyline kinked (its next to last point 1.44 along x): no band between the loops faces one
+  // way, and a face of two loops has no loop of its own to zip instead.
+  assert.deepEqual(zipFaces(d, moved(12, (n) => n - 2, 0, 1.44), D, new Set([21])).skipped.get(21),
+    { kind: 'bandNotZipped', band: 'ringFacesNoWay' });
+});
 
 test('zip: a ring (two loops, each one closed run): the band between its loops\' polylines from their nearest points',
   () => {
