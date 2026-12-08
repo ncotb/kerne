@@ -190,6 +190,7 @@ TEST_CASE("a face's notes as flags: a capped refinement is capped, not an unsett
     CHECK(ff.status == cadgeom::Status::noConvergence);
     CHECK(ff.capped);
     CHECK(ff.cause.rfind("refinement stopped at its point cap, ", 0) == 0);
+    CHECK(ff.code == FaceCause::capped);
     CHECK(ff.triangles.empty());
     CHECK(ff.points.empty());
   }
@@ -1425,6 +1426,9 @@ TEST_CASE("a face whose edge loops all lie within the tolerance of a pole: fanne
   const bool said = fm.cause.find("within the tolerance of a pole") != std::string::npos;
   if (!said) std::printf("  cause: %s\n", fm.cause.c_str());
   CHECK(said);
+  if (fm.code != FaceCause::loopAtPole && fm.code != FaceCause::loopsAtPole)
+    std::printf("  kind: %s\n", causeName(fm.code));
+  CHECK(fm.code == FaceCause::loopAtPole || fm.code == FaceCause::loopsAtPole);
   cadgeom::Model l = load("loopless");
   REQUIRE(l.ok());
   PartMesher pl(l, options(0.1, 0.26));
@@ -1621,6 +1625,7 @@ TEST_CASE("a pole's fan that folds fails its face (failFoldedFans), said so; off
     const FaceMesh& fm = turned.face(0);
     CHECK(fm.status == cadgeom::Status::noConvergence);
     CHECK(fm.cause.find("a pole's fan folds over itself: ") != std::string::npos);
+    CHECK(fm.code == FaceCause::poleFanFolded);
     CHECK(fm.triangles.empty());
     o.failFoldedFans = false;
     PartMesher kept(m, o);
@@ -2935,6 +2940,7 @@ TEST_CASE("an edge far off its face's surface: meshed where its feet allow, the 
     PartMesher sm(m, strict);
     CHECK(sm.face(0).status == cadgeom::Status::invalidModel);
     CHECK_EQ(sm.face(0).cause, std::string("an edge (#0) 0.5 mm off its surface, 50 x max(d, tol)"));
+  CHECK(sm.face(0).code == FaceCause::offSurfacePastLimit);
     CHECK(sm.face(0).triangles.empty());
   }
   // edgeFarOff: the arc 50 up instead, its feet running out past the square's corners along the side and back: a
@@ -4074,4 +4080,46 @@ TEST_CASE("a face narrower than the part's tolerance zipped between two sides of
         fm.points.size());
     CHECK(ok);
   }
+}
+
+TEST_CASE("each failed face's cause kind (FaceMesh::code) beside its prose, over the fixtures that fail: none exactly "
+  "where no cause is given; failedForBoundary (the stretch retry left out) exactly where the prose names its boundary, "
+  "an edge not sampled or a seam's side; failedForCrossing (the loosen pass) exactly where it says its boundary in "
+  "(u, v) crosses or runs through itself; each kind named") {
+  // (Every fixture meshed so fails in these, and only these: boundaryCoincident, ...Crossing, ...ThroughPoint,
+  // edgeNotSampled, holesWithoutExtent, noLoopsNoExtent, seamSideUnsettled.)
+  std::set<std::string> seen;
+  int loosenedOther = 0;
+  for (const char* name : {"clampedCornerTight", "curlPlaneLifted", "cuspPlaneGap", "doubledStrip", "edgeFarOff",
+         "loopless", "luneOnSeamPcurvesFar", "pentagramLoop", "planeHoleOnly", "spikePlaneLifted", "tangentHole",
+         "tangledEdgeProjected", "tubeGapOpen", "zeroEdge", "cube"}) {
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    PartMesher pm(m, options(0.1, 15 * M_PI / 180));
+    for (int f = 0; f < m.faces(); f++) {
+      const FaceMesh& fm = pm.face(f);
+      const std::string& c = fm.cause;
+      const bool boundary = c.find("boundary") != std::string::npos || c.find("not sampled") != std::string::npos ||
+        c.find("seam's side") != std::string::npos;
+      const bool crossing = c.rfind("its boundary in (u, v)", 0) == 0;
+      // (Each kind these fixtures give, by the words its cause opens with.)
+      const char* said = "none";
+      for (const auto& [head, kind] : {std::pair{"two of its boundary's points at one", "boundaryCoincident"},
+             {"its boundary in (u, v) through its own point", "boundaryThroughPoint"},
+             {"its boundary in (u, v) crossing itself", "boundaryCrossing"}, {"an edge not sampled", "edgeNotSampled"},
+             {"a loop with an edge not sampled", "edgeNotSampled"}, {"a seam's side", "seamSideUnsettled"},
+             {"no edge loops", "noLoopsNoExtent"}, {"its edge loops all holes", "holesWithoutExtent"}})
+        if (c.rfind(head, 0) == 0) said = kind;
+      const bool ok = c.empty() == (fm.code == FaceCause::none) && failedForBoundary(fm.code) == boundary &&
+        failedForCrossing(fm.code) == crossing && std::string(causeName(fm.code)) == said;
+      if (!c.empty()) seen.insert(causeName(fm.code));
+      if (!ok) std::printf("  %s #%u: %s (%s)\n", name, m.u32(CBR_FACE_ID)[f], causeName(fm.code), c.c_str());
+      CHECK(ok);
+      // (The loosen pass fits again only the uses of a face failed by its boundary crossing in (u, v): a face failed
+      // otherwise keeps its uses as fitted.)
+      if (!c.empty() && !crossing) loosenedOther += fm.loosened;
+    }
+  }
+  CHECK_EQ(seen.size(), 7u);
+  CHECK_EQ(loosenedOther, 0);
 }
