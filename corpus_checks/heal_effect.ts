@@ -33,6 +33,7 @@ import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
 import { corpusFiles, shortName } from './corpus.ts';
+import { failedCauses } from './kerne_causes.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -85,20 +86,9 @@ let maxBytes = 1e9, module: OracleModule;
 const pools = {} as Partial<Record<Backend | 'heal', WorkerTessellator>> & { heal: WorkerTessellator };
 let workers = 1;
 
-/** The mesher's cause for a face failed, where it says (tess-kerne's "faces failed to mesh, by cause" info). */
-function causes(r: TessellationResult | Error): Map<number, string> {
-  const out = new Map<number, string>();
-  if (r instanceof Error) return out;
-  for (const d of r.diagnostics) {
-    if (!d.message.startsWith(BY_CAUSE)) continue;
-    for (const k of d.message.slice(BY_CAUSE.length).split('; ')) {
-      const m = /^(.*) \d+ \((#\d+(?:, #\d+)*)\)$/.exec(k);
-      if (m) for (const id of m[2]!.split(', ')) out.set(Number(id.slice(1)), m[1]!);
-    }
-  }
-  return out;
-}
-const BY_CAUSE = 'faces failed to mesh, by cause: ';
+/** The mesher's cause for a face failed, where it gives one ("status: cause", tess-kerne's mesh.causes data). */
+const causes = (r: TessellationResult | Error): Map<number, string> =>
+  (r instanceof Error ? new Map() : failedCauses(r));
 
 /** Each source face's triangle count in a result. */
 function facesMeshed(r: TessellationResult): Map<number, number> {
@@ -207,7 +197,8 @@ export const check: FileCheck<undefined, Result> = {
             // (Every failed part named with what it said: a throw's message, else its errors, else nothing meshed.)
             const errs = r instanceof Error ? [r.message] : r.diagnostics.filter((d) => d.severity === 'error')
               .map((d) => d.message);
-            s.failedEx.push(`${where}: ${errs.length ? errs.join('; ').slice(0, 300) : 'nothing meshed, no error said'}`);
+            s.failedEx.push(`${where}: `
+              + `${errs.length ? errs.join('; ').slice(0, 300) : 'nothing meshed, no error said'}`);
             return new Map<number, number>();
           }
           const m = facesMeshed(r);

@@ -73,8 +73,8 @@ export function bandZ(): BrepBuilder {
   const spline = b.addCurve({ kind: 'bspline', degree: 3, knots, multiplicities: mult, poles, closed: false,
     selfIntersect: false, form: 'unspecified' });
   const arc = b.addCurve({ kind: 'circle', position: AXIS, radius: 2 });
-  const top = b.addCurve({ kind: 'circle', position: { ...AXIS, origin: [0, 0, 1], xDir: [Math.cos(2), Math.sin(2), 0] },
-    radius: 2 });
+  const top = b.addCurve({ kind: 'circle',
+    position: { ...AXIS, origin: [0, 0, 1], xDir: [Math.cos(2), Math.sin(2), 0] }, radius: 2 });
   const vs = b.addVertex({ point: poles[0]! }), ve = b.addVertex({ point: poles[n + 2]! });
   const vt = b.addVertex({ point: [2 * Math.cos(2), 2 * Math.sin(2), 1] });
   const es = b.addEdge({ curve: spline, start: vs, end: ve, sameSense: true, range: [0, 1] });
@@ -2426,9 +2426,9 @@ export const pcurveShortStart = (): BrepBuilder => pcurveShort(5e-10, true);
 
 /**
  * The unit square (z = 0) whose top right corner is two short line edges, (1, 0.99) to (0.994, 0.994) to (0.99, 1),
- * their tolerance and the face's 0.01, their p-curves through (1, 1) instead (as feet clamped to a range's edge are, the vertex
- * past it): the corner convex in (u, v) and concave in 3D, its point 0.0085 off its (u, v)'s, within the tolerance.
- * The other sides lines without p-curves.
+ * their tolerance and the face's 0.01, their p-curves through (1, 1) instead (as feet clamped to a range's edge are,
+ * the vertex past it): the corner convex in (u, v) and concave in 3D, its point 0.0085 off its (u, v)'s, within the
+ * tolerance. The other sides lines without p-curves.
  */
 function cornerFoldAt(faceTolerance: number, sense = true): BrepBuilder {
   const b = new BrepBuilder();
@@ -2847,9 +2847,11 @@ export function tubeQuarterPeriodUp(): BrepBuilder {
   const surface = b.addSurface({ kind: 'bspline', uDegree: 2, vDegree: 1, uKnots: [0, 1, 2, 3, 4], vKnots: [0, 1],
     uMultiplicities: [3, 2, 2, 2, 3], vMultiplicities: [2, 2], poles, weights, uClosed: true, vClosed: false,
     selfIntersect: false, form: 'unspecified' });
-  const p = [[0, 2], [-2, 0]].map(([x, y]) => [b.addVertex({ point: [x!, y!, 0] }), b.addVertex({ point: [x!, y!, 5] })]);
+  const p = [[0, 2], [-2, 0]]
+    .map(([x, y]) => [b.addVertex({ point: [x!, y!, 0] }), b.addVertex({ point: [x!, y!, 5] })]);
   const arc = (z: number, start: number, end: number) => b.addEdge({ curve: b.addCurve({ kind: 'circle',
-    position: { ...AXIS, origin: [0, 0, z] }, radius: 2 }), start, end, sameSense: true, range: [Math.PI / 2, Math.PI] });
+    position: { ...AXIS, origin: [0, 0, z] }, radius: 2 }), start, end, sameSense: true,
+    range: [Math.PI / 2, Math.PI] });
   const ruling = (k: number) => b.addEdge({ curve: b.addCurve({ kind: 'line', point: [p[k] === p[0] ? 0 : -2,
     k === 0 ? 2 : 0, 0], direction: [0, 0, 1], magnitude: 1 }), start: p[k]![0]!, end: p[k]![1]!, sameSense: true,
     range: [0, 5] });
@@ -4349,7 +4351,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder,
   lmp1FewerTurned, lmp1FewerLeft,
   longBand, bandZ, longSweep, torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),
-  luneHoleAcrossSeam: () => luneAcrossSeam(true), halfDisc, quarterDisc, capPcurve: () => cap(true), capRest: () => cap(false, true),
+  luneHoleAcrossSeam: () => luneAcrossSeam(true), halfDisc, quarterDisc, capPcurve: () => cap(true),
+  capRest: () => cap(false, true),
   capBelow: () => cap(false, false, true),
   kinkStrip: () => kinkStrip(), kinkStripV: () => kinkStrip(true), pleatStrip, thinTube,
   foldSidesApart, foldOneSide, foldStepFar, pleatAtEdge, poleRowFan, poleRowShort, poleRowNear,
@@ -4390,7 +4393,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   seamHemisphere: () => seamHemisphere(true), seamHemisphereBare: () => seamHemisphere(false),
   seamCone: () => seamCone(true), seamConeBare: () => seamCone(false),
   seamEdgePair: () => seamEdgePair(false), seamEdgePairPole: () => seamEdgePair(true),
-  offPoleRestLoose: () => offPoleRest(1e-3), wigglyBand, notchBand, bsplineTube, tubeQuarterPeriodUp, coarseProjection, farProjection,
+  offPoleRestLoose: () => offPoleRest(1e-3), wigglyBand, notchBand, bsplineTube, tubeQuarterPeriodUp, coarseProjection,
+  farProjection,
   fineProjection, knotAtEnd, kinkAtEnd: () => kinkAtEnd(), kinkAtEndPlain: () => kinkAtEnd(0), cornerFold,
   sphereBelt: () => sphereBelt(3, 1, true), sphereBeltInward: () => sphereBelt(3, 1, false),
   sphereBeltEven: () => sphereBelt(3, 2, true), sphereBeltEvenInward: () => sphereBelt(3, 2, false),
@@ -4444,7 +4448,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   clampedCorner: () => clampedCorner(),
   clampedCornerTight: () => clampedCorner(0.01), sideWobble: () => sideWobble(), lineWobble: () => sideWobble(0.9),
   foldedEdgePair: () => foldedEdgePair(), pastEndPair: () => foldedEdgePair(true), foldedEdgeCut,
-  bandTwoSlots, patchHoleFirst, poleDip, poleDipFar: () => poleDipFar(), poleDipFarLoose: () => poleDipFar(2e-3, 0.01), lensPlane,
+  bandTwoSlots, patchHoleFirst, poleDip, poleDipFar: () => poleDipFar(), poleDipFarLoose: () => poleDipFar(2e-3, 0.01),
+  lensPlane,
   cylinderVast: () => halfCylinder(0, 'none', 8000, 22600), cylinderLong: () => halfCylinder(0, 'none', 2, 4000),
   cornerFoldTight, pcurveShortHair, pcurveShortFar, pcurveShortStart, bsplineTubeTinyArc, bsplineDome,
   offPoleArc: () => offPoleArc(), offPcurves, bandHoleAtVertex, bandHoleOnCut, halfCap, meridianHemisphere, band: band_,

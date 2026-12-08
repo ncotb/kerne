@@ -224,8 +224,8 @@ test('raw JSON with attribute names; the loader ignores them', async () => {
   assert.deepEqual(readJson(json), readJson(writeJson(fileDocument(f))));
 });
 
-test('a complex instance\'s REPRESENTATION_ITEM() without its name: read as \'\', a repair; missingNames false: unbound',
-  async () => {
+test('a complex instance\'s REPRESENTATION_ITEM() without its name: read as \'\', a repair; missingNames false: '
+  + 'unbound', async () => {
     const data = `#1=CARTESIAN_POINT('',(0.,0.,0.));
 #2=(BOUNDED_SURFACE()B_SPLINE_SURFACE(1,1,((#1,#1),(#1,#1)),.UNSPECIFIED.,.F.,.F.,.F.)
 B_SPLINE_SURFACE_WITH_KNOTS((2),(2),(0.,1.),(0.,1.),.UNSPECIFIED.)GEOMETRIC_REPRESENTATION_ITEM()

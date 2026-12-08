@@ -128,7 +128,8 @@ test('geometry in radians is left as written', async () => {
   assert.deepEqual([t.trim1.parameter, t.trim2.parameter, cone.semiAngle], [90, 180, 30]);
 });
 
-test('trims on wrapped circles and ellipses in degrees are radians; on a line, a B-spline or a composite kept', async () => {
+test('trims on wrapped circles and ellipses in degrees are radians; on a line, a B-spline or a composite kept',
+  async () => {
   // Trims (90 to 180 degrees) on: a trim of a circle, an offset of an ellipse, a surface curve on a circle, a trim of
   // an offset of a trim of a circle; then on a trim of a line, an offset of a B-spline and a composite of the line.
   const data = `
@@ -537,6 +538,10 @@ ${GEOMETRY.replace(/#(\d+)/g, (_, n) => `#${Number(n) + 1000}`)}
   assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && /^B-rep model: .*negative radius/.test(x.message)));
   assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && /^B-rep model: an item not in the B-rep model/
     .test(x.message)), JSON.stringify(scene.diagnostics));
+  // (Each coded import.brep, its words in its data.)
+  const brep = scene.diagnostics.filter((x) => x.message.startsWith('B-rep model: '));
+  assert.ok(brep.length >= 2 && brep.every((x) => x.code === 'import.brep'
+    && `B-rep model: ${(x.data as { text: string }).text}` === x.message), JSON.stringify(brep));
 });
 
 test('the result counts what it made', async () => {

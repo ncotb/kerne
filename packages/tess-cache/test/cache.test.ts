@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { coded, FallbackTessellator, faceRecords, oracleMeasures, RECORDS_VERSION, TARGETS, TessellationError,
+import { coded, FallbackTessellator, faceRecords, hasCode, oracleMeasures, RECORDS_VERSION, TARGETS, TessellationError,
   type Diagnostic, type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo }
   from '@ncotb/cad-scene';
 import { cube } from '../../cad-brep/test/models.ts';
@@ -155,9 +155,10 @@ test('the key changes with the backend, every request option and the payload, an
   const opted = await cacheKey({ ...info, meshOptions: { develop: false, areaBalance: 0 } }, req);
   assert.notEqual(opted, k);
   assert.equal(await cacheKey({ ...info, meshOptions: { areaBalance: 0, develop: false } }, req), opted);
-  const others: Record<string, boolean | number>[] = [{ develop: true, areaBalance: 0 }, { develop: false, areaBalance: 0.5 },
-    { develop: false }, { develop: false, areaBalance: 0, stepOverTangles: false },
-    { develop: false, 'fallback.areaBalance': 0 }, { develop: 0, areaBalance: false }];
+  const others: Record<string, boolean | number>[] = [{ develop: true, areaBalance: 0 },
+    { develop: false, areaBalance: 0.5 }, { develop: false },
+    { develop: false, areaBalance: 0, stepOverTangles: false }, { develop: false, 'fallback.areaBalance': 0 },
+    { develop: 0, areaBalance: false }];
   for (const meshOptions of others) {
     assert.notEqual(await cacheKey({ ...info, meshOptions }, req), opted, JSON.stringify(meshOptions));
   }
@@ -467,6 +468,9 @@ test("failures are cached: error results, TessellationErrors and traps, each sai
   assert.equal(again.diagnostics.length, 2);
   assert.equal(again.diagnostics[1]!.severity, 'info');
   assert.match(again.diagnostics[1]!.message, cachedNote);
+  const note = again.diagnostics[1]!;
+  assert.ok(hasCode(note, 'cache.cachedFailure') && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(note.data.at)
+    && note.message.includes(note.data.at), note.message);
   assert.deepEqual({ ...again, diagnostics: first.diagnostics }, first);
   for (const [mode, message] of [[3, 'bad part'], [4, 'RuntimeError: unreachable']] as const) {
     await assert.rejects(t.tessellate(data(mode)),

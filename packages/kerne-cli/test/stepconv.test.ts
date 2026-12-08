@@ -430,7 +430,8 @@ test('stepconv: usage errors and failures', async () => {
   const help = await run(['-h']);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /^Usage: stepconv/);
-  assert.match(help.stdout, /--timeout <s> +per part, in a worker \(default 120; under the analysis target\n +900\); 0: none/);
+  assert.match(help.stdout,
+    /--timeout <s> +per part, in a worker \(default 120; under the analysis target\n +900\); 0: none/);
   assert.match(help.stdout, /threejs +\.json/);
   assert.match(help.stdout, /glb +\.glb/);
   assert.match(help.stdout, /gltf +\.gltf/);
@@ -625,8 +626,8 @@ test('stepconv: the target by format (glTF and three.js rendering, 3MF manufactu
   const x = await run([assembly, '-o', out, '-b', 'occt', '--target', 'analysis', '--exclude-failing', '-j', '0',
     '-v']);
   assert.equal(x.code, 0, x.stderr);
-  assert.equal((x.stderr.match(new RegExp('warning: #\\d+: \\d+ faces? withheld as (an error|errors) under the analysis [^\\n]*a '
-    + 'triangle angle under 10 deg \\d', 'g')) ?? []).length, 5);
+  assert.equal((x.stderr.match(new RegExp('warning: #\\d+: \\d+ faces? withheld as (an error|errors) under the '
+    + 'analysis [^\\n]*a triangle angle under 10 deg \\d', 'g')) ?? []).length, 5);
   assert.equal(placed(x.stderr), 0);
 });
 

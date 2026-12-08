@@ -12,8 +12,9 @@ import type { TessellationResult } from './tessellator.ts';
 /**
  * `a` with the faces `faces` (by id) meshed as in `b`: their triangles, measures, defects, own reports, triage records
  * (where both have them, else none) and edges' polylines `b`'s (an edge only these faces use `b`'s, else `a`'s where
- * it has one), the rest `a`'s; both results for the same request (one origin). Normals where both have them. Its diagnostics: `a`'s but its errors for faces that failed and open
- * edges, which are made again for the composite (open edges by openEdges, not yet joined).
+ * it has one), the rest `a`'s; both results for the same request (one origin). Normals where both have them. Its
+ * diagnostics: `a`'s but its errors for faces that failed and open edges, which are made again for the composite (open
+ * edges by openEdges, not yet joined).
  */
 export function composeResults(d: BrepData, a: TessellationResult, b: TessellationResult,
   faces: ReadonlySet<number>): TessellationResult {

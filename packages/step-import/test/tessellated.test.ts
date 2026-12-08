@@ -35,8 +35,8 @@ const COMMON = `
 #203=PRODUCT_DEFINITION_SHAPE('','',#202);
 #204=SHAPE_REPRESENTATION('top',(#23),#16);
 #205=SHAPE_DEFINITION_REPRESENTATION(#203,#204);`;
-const related = (reps: number[]) => reps.map((r, i) => `#${300 + i}=SHAPE_REPRESENTATION_RELATIONSHIP('','',#${r},#204);`)
-  .join('\n');
+const related = (reps: number[]) => reps
+  .map((r, i) => `#${300 + i}=SHAPE_REPRESENTATION_RELATIONSHIP('','',#${r},#204);`).join('\n');
 
 /** The index of the part of this name (parts come in the importer's order of representations). */
 const named = (scene: Scene, name: string) => scene.parts.findIndex((p) => p.name === name);

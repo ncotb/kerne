@@ -651,7 +651,8 @@ test('rule 10: a segment with only a p-curve: its ends the p-curve\'s on the sur
   sameBytes(d, rebuilt(d));
 });
 
-test('rule 8: a shell of faces without edges open on a plane, cylinder, cone or extrusion; else as its source says', () => {
+test('rule 8: a shell of faces without edges open on a plane, cylinder, cone or extrusion; else as its source '
+  + 'says', () => {
   const sphere = { kind: 'sphere' as const, position: XY, radius: 1 };
   const plane = { kind: 'plane' as const, position: XY };
   const cases: [typeof sphere | typeof plane, 'closed' | 'open', 'closed' | 'open'][] = [
