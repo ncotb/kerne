@@ -20,6 +20,7 @@
 
 import { type BrepData, ITEM_KIND, LOOP_KIND, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
+import type { FaceLeftWhy } from '@ncotb/cad-scene';
 import { edgeRange, spaced, tolerances } from '../measure.ts';
 import { type CoincidentResult, Topo } from './coincident.ts';
 import { GROWTH } from './tolerance.ts';
@@ -42,7 +43,7 @@ export interface Sliver {
 }
 
 /** A face that's a sliver by its shape but was left, and why. */
-export interface Refused { face: number; why: string }
+export interface Refused { face: number; why: FaceLeftWhy }
 
 export type SliverResult = Pick<CoincidentResult, 'model' | 'vertexFrom' | 'edgeFrom' | 'coedgeFrom' | 'faceFrom'>
   & { slivers: Sliver[]; refused: Refused[] };
@@ -123,7 +124,7 @@ interface Shape {
 
 /** Face f as a sliver, or undefined (or a refusal's reason where it's one by its sides but not across). */
 function shapeOf(g: Geometry, d: BrepData, f: number, tol: ReturnType<typeof tolerances>,
-  len: (e: number) => number): Shape | string | undefined {
+  len: (e: number) => number): Shape | FaceLeftWhy | undefined {
   if (d.face.loopCount[f] !== 1) return undefined;
   const l = d.face.firstLoop[f]!;
   if (d.loop.kind[l] !== LOOP_KIND.edge) return undefined;
@@ -163,7 +164,7 @@ function shapeOf(g: Geometry, d: BrepData, f: number, tol: ReturnType<typeof tol
   // Across: the surface midway between the sides in (u, v) within the tolerance of both.
   const ca = cs[best.i]!, cb = cs[best.j]!, a = edgeOf(ca), b = edgeOf(cb);
   const A = sampled(g, d, a, ACROSS + 2), B = sampled(g, d, b, 4 * SAMPLES + 1);
-  if (!A || !B) return 'its sides\' points not evaluated';
+  if (!A || !B) return { kind: 'sidesNotEvaluated' };
   const tsA = A.ts.slice(1, -1), tsB: number[] = [], PA: number[] = [];
   for (let k = 1; k <= ACROSS; k++) {
     const at = toPolyline(A.P, 3 * k, B.P, 4 * SAMPLES + 1).at, j0 = Math.floor(at), fr = at - j0;
@@ -172,7 +173,7 @@ function shapeOf(g: Geometry, d: BrepData, f: number, tol: ReturnType<typeof tol
   }
   const ua = g.evalCoedge(ca, tsA, 0), ub = g.evalCoedge(cb, tsB, 0);
   if (ua.status !== 'ok' || ub.status !== 'ok' || ua.statuses.some((x) => x) || ub.statuses.some((x) => x)) {
-    return 'its sides\' (u, v) not found';
+    return { kind: 'sidesUvNotFound' };
   }
   const info = g.faceInfo(best.f), per = info.status === 'ok' ? [info.uPeriod, info.vPeriod] : [0, 0];
   // (evalCoedge's values: (u, v) per point, in a stride of 3 at order 0.)
@@ -190,11 +191,11 @@ function shapeOf(g: Geometry, d: BrepData, f: number, tol: ReturnType<typeof tol
     }
   }
   const S = g.faceEval(best.f, mid, 0);
-  if (S.status !== 'ok' || S.statuses.some((x) => x)) return 'its surface between the sides not evaluated';
+  if (S.status !== 'ok' || S.statuses.some((x) => x)) return { kind: 'surfaceNotEvaluated' };
   const sStride = S.values.length / ACROSS;
   let across = 0;
   for (let k = 0; k < ACROSS; k++) across = Math.max(across, dist(S.values, sStride * k, PA, 3 * k));
-  if (!(across <= best.tol)) return `its surface ${across.toPrecision(2)} mm from its sides between them`;
+  if (!(across <= best.tol)) return { kind: 'surfaceFar', distance: across };
   return best;
 }
 
@@ -202,7 +203,7 @@ function shapeOf(g: Geometry, d: BrepData, f: number, tol: ReturnType<typeof tol
  * given model, none removed, where only those); undefined where there's neither. */
 export function collapseSlivers(module: GeomModule, given: BrepData): SliverResult | undefined {
   let d = given, from: Pick<SliverResult, 'vertexFrom' | 'edgeFrom' | 'coedgeFrom' | 'faceFrom'> | undefined;
-  const slivers: Sliver[] = [], refusedAt = new Map<number, string>(), blocked = new Set<number>();
+  const slivers: Sliver[] = [], refusedAt = new Map<number, FaceLeftWhy>(), blocked = new Set<number>();
   for (let round = 0; round < ROUNDS; round++) {
     const r = oneRound(module, d, refusedAt, blocked);
     if (!r) break;
@@ -230,8 +231,9 @@ export function collapseSlivers(module: GeomModule, given: BrepData): SliverResu
 }
 
 /** One round: the slivers sharing no edge or vertex with one taken before them in it collapsed. */
-function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, string>, blocked: ReadonlySet<number>):
-  (ReturnType<Topo['write']> & { slivers: Sliver[]; crossing: Map<number, string> }) | undefined {
+function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, FaceLeftWhy>,
+  blocked: ReadonlySet<number>):
+  (ReturnType<Topo['write']> & { slivers: Sliver[]; crossing: Map<number, FaceLeftWhy> }) | undefined {
   using g = new Geometry(module, new Uint8Array(d.buffer));
   const tol = tolerances(d), lengths = new Map<number, number>();
   const len = (e: number) => {
@@ -249,7 +251,7 @@ function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, string
   for (let f = 0; f < rowCount(d, 'face'); f++) {
     const s = shapeOf(g, d, f, tol, len);
     if (blocked.has(d.face.id[f]!)) continue;
-    if (typeof s === 'string') refusedAt.set(d.face.id[f]!, s);
+    if (s && 'kind' in s) refusedAt.set(d.face.id[f]!, s);
     else if (s) shapes.push(s);
   }
   if (!shapes.length) return undefined;
@@ -277,16 +279,16 @@ function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, string
   // Longest first: a strip of slivers loses its longest first.
   shapes.sort((a, b) => b.length - a.length || a.f - b.f);
   for (const s of shapes) {
-    const fid = d.face.id[s.f]!, refuse = (why: string) => void refusedAt.set(fid, why);
+    const fid = d.face.id[s.f]!, refuse = (why: FaceLeftWhy) => void refusedAt.set(fid, why);
     const { cs, i, j } = s, n = cs.length, ends = (c: number) => t.ends(c);
     const edges = cs.map((c) => d.coedge.edge[c]!), verts = new Set(cs.flatMap(ends));
     if (edges.some((e) => usedE.has(e)) || [...verts].some((v) => usedV.has(v))) continue;
     if (items.has(s.f)) {
-      refuse('an item names it');
+      refuse({ kind: 'itemNames' });
       continue;
     }
     if (t.shellFaces.some((fs) => fs.includes(s.f) && fs.every((x) => x === s.f || t.removedFaces.has(x)))) {
-      refuse('its shell\'s only face');
+      refuse({ kind: 'shellsOnlyFace' });
       continue;
     }
     const a = edges[i]!, b = edges[j]!;
@@ -321,7 +323,7 @@ function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, string
     const chain2 = { target: kAtI ? ends(cs[i]!)[0] : ends(cs[j]!)[1],
       members: [ends(cs[j]!)[1], ...rest.flatMap(ends), ends(cs[i]!)[0]] };
     if (chain1.target === chain2.target || chain1.members.some((v) => chain2.members.includes(v))) {
-      refuse('its ends would merge into one vertex');
+      refuse({ kind: 'endsMerge' });
       continue;
     }
     const map = new Map<number, number>();
@@ -329,14 +331,13 @@ function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, string
     const dropped = new Set([Y, ...[...cs.slice(i + 1, j), ...rest].map((c) => d.coedge.edge[c]!)]);
     dropped.delete(K);
     // The moves: every remaining edge at a moved vertex, its end moved by the vertex's distance to its target.
-    let moved = 0, tooFar = '';
+    let moved = 0, tooFar: FaceLeftWhy | undefined;
     for (const [v, to] of map) {
       const m = dist(p, 3 * v, p, 3 * to);
       moved = Math.max(moved, m);
       for (const e of at.get(v) ?? []) {
         if (dropped.has(e) || e === K) continue;
-        if (m > MOVE_PART * len(e)) tooFar = `an edge at it (#${d.edge.id[e]}, ${len(e).toPrecision(2)} mm) would `
-          + `have its end moved ${m.toPrecision(2)} mm`;
+        if (m > MOVE_PART * len(e)) tooFar = { kind: 'edgeMovedFar', edge: d.edge.id[e]!, length: len(e), moved: m };
       }
     }
     if (tooFar) {
@@ -381,7 +382,7 @@ function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, string
       length: s.length, width: s.width, tolerance: s.tol, moved, grown });
   }
   if (!slivers.length) return undefined;
-  const w = t.write(), crossing = new Map<number, string>();
+  const w = t.write(), crossing = new Map<number, FaceLeftWhy>();
   using g2 = new Geometry(module, new Uint8Array(w.model.buffer));
   const now = new Map<number, number>();
   for (let k = 0; k < w.faceFrom.length; k++) if (w.faceFrom[k]! >= 0) now.set(w.faceFrom[k]!, k);
@@ -389,7 +390,7 @@ function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, string
     for (const f of around[i]!) {
       const k = now.get(f);
       if (k === undefined || !(crossings(g2, w.model, k) > crossings(g, d, f))) continue;
-      crossing.set(slivers[i]!.face, `face #${d.face.id[f]} would cross itself in (u, v)`);
+      crossing.set(slivers[i]!.face, { kind: 'crossesInUv', face: d.face.id[f]! });
       break;
     }
   }

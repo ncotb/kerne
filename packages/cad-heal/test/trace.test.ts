@@ -51,7 +51,7 @@ test('closed-form surfaces aren\'t traced (their inversion is no global search);
   async () => {
   const calls: number[] = [];
   const spy: Tracer = { trace: (c) => (calls.push(c), { status: 'notMade', offSurface: NaN, stopAt: NaN,
-    stopWhy: 0, fit: { why: 'spy' } }) };
+    stopWhy: 0, fit: { why: { projection: 'spy' } } }) };
   for (const d of [cylinderSide({}, 1e-6, 0, undefined, 2.05).finish()]) {
     using g = new Geometry(module, new Uint8Array(d.buffer));
     healCurves(g, d, new Set(fixesOn()), new ModelEdit(d), [], spy);
@@ -84,15 +84,17 @@ test('a trace that stops: no p-curve (even with a fit), where and why recorded a
   assert.equal(model.coedge.pcurve[BOTTOM], -1);
   assert.deepEqual(recorded(record, BOTTOM), { coedge: BOTTOM, status: TRACE_STATUS.stopped, tol: 1e-6,
     offSurface: 0.08, stopAt: 1.25, stopWhy: TRACE_STOP.jump });
-  // (Where and why it stopped: the record's, above.)
-  assert.equal(dataOf(diagnostics.find((x) => x.code === 'heal.tracesStopped'), 'heal.tracesStopped').count, 1);
+  // (Where and why it stopped: the record's, above, and said.)
+  const stopped = dataOf(diagnostics.find((x) => x.code === 'heal.tracesStopped'), 'heal.tracesStopped');
+  assert.deepEqual([stopped.count, stopped.examples], [1, [{ coedge: 21, edge: 11, at: 1.25, stop: 'jump' }]]);
   assert.equal(dataOf(diagnostics.find((x) => x.code === 'heal.tracesBare'), 'heal.tracesBare').why, 'stopped');
   assert.ok(Math.abs(model.edge.tolerance[0]! - GROWTH * 0.08) < 1e-12, 'the stopped trace\'s measure grows the edge');
 });
 
 test('a finished trace whose fit missed the tolerance, or whose fit is in several pieces: no p-curve, why said', () => {
-  for (const [fit, why] of [[{ ...fitted, within: false }, 'its fit short of the tolerance'],
-    [{ why: 'several pieces' }, 'several pieces']] as const) {
+  // (And a fit over a range of another length than the edge's: not mapped onto it.)
+  for (const [fit, why] of [[{ ...fitted, within: false }, 'fitShort'], [{ why: 'severalPieces' }, 'severalPieces'],
+    [{ ...fitted, range: [0, 1] as [number, number] }, 'onAnotherRange']] as const) {
     const { model, record, diagnostics } = withTracer({ status: 'ok', offSurface: 0.05, stopAt: NaN, stopWhy: 0,
       fit });
     assert.equal(model.coedge.pcurve[BOTTOM], -1, why);
@@ -201,7 +203,7 @@ test('by default the traces are fitted for the fine profile (PCURVE_FIT_TOLERANC
   const tols: number[] = [];
   using g = new Geometry(module, new Uint8Array(d.buffer));
   healCurves(g, d, new Set(fixesOn()), new ModelEdit(d), [], { trace: (c, tol) => (tols.push(tol), { status: 'notMade',
-    offSurface: NaN, stopAt: NaN, stopWhy: 0, fit: { why: 'spy' } }) });
+    offSurface: NaN, stopAt: NaN, stopWhy: 0, fit: { why: { projection: 'spy' } } }) });
   assert.equal(tols[0], PCURVE_FIT_TOLERANCE);
   assert.equal(tols[1], 0.01, 'then the edge\'s tolerance');
 });

@@ -24,6 +24,7 @@
 import { type BrepData, decode, LOOP_KIND, ORIENTATION, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
 import { type FaceMeasure, JUDGE_PROJECT, JUDGE_REL_TOL, Oracle, type OracleModule } from '@ncotb/cad-oracle';
+import type { FaceLeftWhy } from '@ncotb/cad-scene';
 import { spaced } from '../measure.ts';
 import { Topo } from './coincident.ts';
 import { flipSenses, turnFaces } from './shells.ts';
@@ -38,7 +39,7 @@ export interface Sensed {
   winding: number;
 }
 
-export type SenseResult = RowsFrom & { sensed: Sensed[]; refused: { face: number; why: string }[] };
+export type SenseResult = RowsFrom & { sensed: Sensed[]; refused: { face: number; why: FaceLeftWhy }[] };
 
 /** Samples per use for its travel. */
 const SAMPLES = 32;
@@ -161,8 +162,8 @@ export function senseLoops(module: GeomModule, d: BrepData): SenseResult | undef
     });
     const id = d.face.id[f]!;
     if (pass.length !== 1) {
-      refused.push({ face: id, why: pass.length ? `${pass.length} edges each make it bound a region taken the other way`
-        : 'no edge of it alone on a closed curve makes it bound a region taken the other way' });
+      refused.push({ face: id, why: pass.length ? { kind: 'edgesEach', edges: pass.length }
+        : { kind: 'noEdgeAlone' } });
       continue;
     }
     turned(t, pass[0]!);

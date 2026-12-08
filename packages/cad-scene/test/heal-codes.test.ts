@@ -1,21 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coded, DIAGNOSTIC_MESSAGES, HEAL_MESSAGES, healFix, messageOf } from '../src/index.ts';
+import { coded, DIAGNOSTIC_MESSAGES, type FaceLeftWhy, HEAL_MESSAGES, healFix, messageOf, type PcurveWhy,
+  type TraceWhy } from '../src/index.ts';
 
 // Healing's wording, word for word, from data written out (cad-heal's tests check the data its fixes give).
 test('heal codes: each builder\'s message from its data', () => {
-  const pinned = new Set<string>(), ex = ['a', 'b', 'c', 'd', 'e'];
+  const pinned = new Set<string>(), ex = [1, 2, 3, 4, 5].map((k) => ({ coedge: 20 + k, edge: 10 + k })), a = [ex[0]!];
   const m: typeof messageOf = (code, data) => (pinned.add(code), messageOf(code, data));
   assert.equal(m('heal.tracesKept', { count: 7, grown: 2, worst: 0.0123456, examples: ex }), 'edgeTolerance: 7 '
     + 'coedges\' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the '
-    + 'trace\'s p-curve, 2 of them with their edges\' tolerances grown to cover it (up to 0.0123 mm): a, b, c, d, e, '
-    + '2 more');
-  assert.equal(m('heal.tracesBare', { count: 1, why: 'stopped', examples: ['a'] }), 'edgeTolerance: 1 coedges\' '
-    + 'curves traced onto their surfaces left without a p-curve (stopped): a');
-  assert.equal(m('heal.tracesStopped', { count: 2, examples: ['a'] }), 'edgeTolerance: 2 traces stopped before their '
-    + 'curves\' ends: a, 1 more');
-  assert.equal(m('heal.pcurvesUndecided', { count: 1, examples: ['a'] }), '1 written p-curves left past a side of '
-    + 'their surfaces\' domains (whether the surface closes there not evaluated): a');
+    + 'trace\'s p-curve, 2 of them with their edges\' tolerances grown to cover it (up to 0.0123 mm): coedge #21 '
+    + '(edge #11), coedge #22 (edge #12), coedge #23 (edge #13), coedge #24 (edge #14), coedge #25 (edge #15), 2 more');
+  assert.equal(m('heal.tracesBare', { count: 1, why: 'stopped', examples: a }), 'edgeTolerance: 1 coedges\' '
+    + 'curves traced onto their surfaces left without a p-curve (stopped): coedge #21 (edge #11)');
+  assert.equal(m('heal.tracesStopped', { count: 2, examples: [{ ...ex[0]!, at: 1.25, stop: 'jump' }] }),
+    'edgeTolerance: 2 traces stopped before their curves\' ends: coedge #21 (edge #11) at t = 1.25000 (jump), 1 more');
+  assert.equal(m('heal.pcurvesUndecided', { count: 1, examples: a }), '1 written p-curves left past a side of '
+    + 'their surfaces\' domains (whether the surface closes there not evaluated): coedge #21 (edge #11)');
   assert.equal(m('heal.shellDisagrees', { shell: { id: 0, row: 2 }, volume: 1.5, side: 'inside' }), 'orientShells: '
     + 'shell row 2 left as built: its exact volume (1.50000) and point classification (inside) disagree on which way '
     + 'it faces');
@@ -39,8 +40,8 @@ test('heal codes: each builder\'s message from its data', () => {
       true), grow('edge', 4, 100, 300, ['pcurveEnds']), grow('edge', 5, 290, 310, ['edgeTolerance'])], factor: 1.1,
   errorRatio: 5, sizeShare: 0.01, size: 900, growers }), 'tolerances grown: 4 edges and 1 vertex (edgeTolerance 3 '
     + 'edges, vertexTolerance 1 vertex, pcurveEnds 1 edge and 1 vertex), each to 1.1 times what\'s measured; 2 errors '
-    + '(past 5 x its starting tolerance and 0.01 x the part\'s size of 900 mm), the worst 30.0 x its starting tolerance '
-    + '(vertex #3: 1.00 mm to 30.0 mm); the largest growth 200 mm (edge #4)');
+    + '(past 5 x its starting tolerance and 0.01 x the part\'s size of 900 mm), the worst 30.0 x its starting '
+    + 'tolerance (vertex #3: 1.00 mm to 30.0 mm); the largest growth 200 mm (edge #4)');
   // No errors: the largest ratio, then the most grown.
   assert.equal(m('heal.tolerancesGrown', { growths: [grow('edge', 7, 1, 3, ['edgeTolerance']), grow('edge', 8, 1e-3, 1,
     ['edgeTolerance'])], factor: 1.1, errorRatio: 5, sizeShare: 0.01, size: 1e6, growers }), 'tolerances grown: 2 '
@@ -75,7 +76,7 @@ test('heal codes: each builder\'s message from its data', () => {
     'coincidentEdges: 1 stretch of consecutive edges within their tolerance of each other merged, up to 1.08 mm long '
     + '(face #1\'s #11 and #12 (1.08 mm, within 0.025 of 0.25)); 1 of them by their images on the face retracing '
     + 'each other (the curves apart)');
-  assert.equal(m('heal.faceLeft', { fix: 'sliverCollapse', face: 2, why: 'face #3 would cross itself in (u, v)' }),
+  assert.equal(m('heal.faceLeft', { fix: 'sliverCollapse', face: 2, why: { kind: 'crossesInUv', face: 3 } }),
     'sliverCollapse: face #2 left (face #3 would cross itself in (u, v))');
   assert.equal(m('heal.facesTurned', { faces: 1, shells: [{ id: 0, row: 0 }] }), 'orientShells: 1 face of 1 shell '
     + 'turned to agree with their shells\' other faces (an edge used twice the same way): row 0');
@@ -87,33 +88,33 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.looseSide', { faces: [{ id: 1, row: 0 }], how: 'undecided' }), 'looseSide: 1 loose face on '
     + 'spheres or tori with one loop left on the side its loop says (no neighbour with a region of its own decides): '
     + '#1');
-  assert.equal(m('heal.pcurvesKept', { count: 1, examples: ['coedge #21 (edge #11)'], why: 'not nearer' }),
+  assert.equal(m('heal.pcurvesKept', { count: 1, examples: [{ coedge: 21, edge: 11 }], why: 'notNearer' }),
     'pcurveReplace: 1 p-curves off their edges\' curves kept (the projection not nearer): coedge #21 (edge #11)');
-  assert.equal(m('heal.pcurvesKeptSmall', { count: 1, examples: ['coedge #41 (edge #31)'], small: 0.001,
-    why: 'not nearer' }), 'pcurveReplace: 1 p-curves off their edges\' curves by at most 0.00100 mm kept (the '
+  assert.equal(m('heal.pcurvesKeptSmall', { count: 1, examples: [{ coedge: 41, edge: 31 }], small: 0.001,
+    why: 'notNearer' }), 'pcurveReplace: 1 p-curves off their edges\' curves by at most 0.00100 mm kept (the '
     + 'projection not nearer): coedge #41 (edge #31)');
-  assert.equal(m('heal.pcurvesMade', { count: 1, examples: ['coedge #21 (edge #11)'], fix: 'pcurveMissingOnElementary',
+  assert.equal(m('heal.pcurvesMade', { count: 1, examples: [{ coedge: 21, edge: 11 }], fix: 'pcurveMissingOnElementary',
     worst: 0 }), 'pcurveMissingOnElementary: 1 p-curves made by projecting their edges\' curves (off by up to 0.00 '
     + 'mm): coedge #21 (edge #11)');
-  assert.equal(m('heal.pcurvesNotMade', { count: 1, examples: ['coedge #81 (edge #71)'],
-    fix: 'pcurveMissingOnElementary', why: 'several pieces' }), 'pcurveMissingOnElementary: 1 coedges left without a '
+  assert.equal(m('heal.pcurvesNotMade', { count: 1, examples: [{ coedge: 81, edge: 71 }],
+    fix: 'pcurveMissingOnElementary', why: 'severalPieces' }), 'pcurveMissingOnElementary: 1 coedges left without a '
     + 'p-curve (the projection several pieces): coedge #81 (edge #71)');
-  assert.equal(m('heal.pcurvesNotOnPlane', { count: 1, examples: ['coedge #25 (edge #11)'],
-    why: 'a conic turning the other way in (u, v)' }), 'pcurveMissingOnPlane: 1 coedges on planes left without a '
+  assert.equal(m('heal.pcurvesNotOnPlane', { count: 1, examples: [{ coedge: 25, edge: 11 }],
+    why: 'conicReversed' }), 'pcurveMissingOnPlane: 1 coedges on planes left without a '
     + 'p-curve (a conic turning the other way in (u, v)): coedge #25 (edge #11)');
-  assert.equal(m('heal.pcurvesOnPlane', { count: 2, examples: ['coedge #41 (edge #31)', 'coedge #42 (edge #32)'],
+  assert.equal(m('heal.pcurvesOnPlane', { count: 2, examples: [{ coedge: 41, edge: 31 }, { coedge: 42, edge: 32 }],
     worst: 0 }), 'pcurveMissingOnPlane: 2 p-curves made on planes, their edges\' curves\' images by the planes\' '
     + 'maps (the curves off their planes by up to 0.00 mm): coedge #41 (edge #31), coedge #42 (edge #32)');
-  assert.equal(m('heal.pcurvesReparam', { count: 1, examples: ['coedge #21 (edge #11)'] }), 'pcurveReparam: 1 '
+  assert.equal(m('heal.pcurvesReparam', { count: 1, examples: [{ coedge: 21, edge: 11 }] }), 'pcurveReparam: 1 '
     + 'p-curves given their edges\' curves\' parameter (theirs an affine function of it): coedge #21 (edge #11)');
-  assert.equal(m('heal.pcurvesReparamKind', { count: 1, examples: ['coedge #61 (edge #51)'] }), 'pcurveReparam: 1 '
+  assert.equal(m('heal.pcurvesReparamKind', { count: 1, examples: [{ coedge: 61, edge: 51 }] }), 'pcurveReparam: 1 '
     + 'p-curves parameterized as an affine function of their edges\' curves not reparameterized (a kind other than a '
     + 'line or B-spline), so replaced where they can be: coedge #61 (edge #51)');
   assert.equal(m('heal.pcurvesReplaced', { replaced: 0, dropped: 1, worstGiven: 0, worstNew: 0,
-    examples: ['coedge #61 (edge #51)'] }), 'pcurveReplace: 0 p-curves replaced by their edges\' curves projected, 1 '
+    examples: [{ coedge: 61, edge: 51 }] }), 'pcurveReplace: 0 p-curves replaced by their edges\' curves projected, 1 '
     + 'on planes dropped (the projection nearer: the given ones up to 0.00 mm off, the projections up to 0.00 mm): '
     + 'coedge #61 (edge #51)');
-  assert.equal(m('heal.pcurvesToRange', { count: 1, examples: ['coedge #22 (edge #13)'] }), 'pcurveReparam: 1 '
+  assert.equal(m('heal.pcurvesToRange', { count: 1, examples: [{ coedge: 22, edge: 13 }] }), 'pcurveReparam: 1 '
     + 'p-curves\' edges\' ranges put on their domains (past them by rounding): coedge #22 (edge #13)');
   assert.equal(m('heal.poleClose', { closed: [{ face: 1, edge: 11, distances: [0.7998, 0.7998], offSurface: [0.007999,
     0.007999], tolerance: 1 }, { face: 2, edge: 12, distances: [0.7998, 0.7998], offSurface: [0.007999, 0.007999],
@@ -156,12 +157,12 @@ test('heal codes: each builder\'s message from its data', () => {
     14] }] }), 'vertexSplit: 1 vertex whose uses meet at points apart, each given a vertex of its own: #5 (a vertex '
     + '1.20 mm from it at a tolerance of 1.00, for #13, #14)');
   assert.equal(m('heal.edgeTwiceLeft', { shell: { id: 4, row: 1 },
-    why: 'no turning of its faces uses every edge once each way' }), 'orientShells: shell #4 uses an edge twice the '
+    why: 'noTurning' }), 'orientShells: shell #4 uses an edge twice the '
     + 'same way, left as built: no turning of its faces uses every edge once each way');
   assert.equal(m('heal.tightLeft', { faces: [{ id: 3, row: 0 }, { id: 0, row: 2 }], fit: 0.0123 }), 'pcurveTight: 2 '
     + 'faces whose bare uses\' projections collapse their loop in (u, v) even fitted within 0.0123 mm left as they '
     + 'are: #3, row 2');
-  assert.equal(m('heal.pcurvesOnDomain', { count: 2, examples: ['coedge #21 (edge #11)', 'coedge #22 (edge #12)'],
+  assert.equal(m('heal.pcurvesOnDomain', { count: 2, examples: [{ coedge: 21, edge: 11 }, { coedge: 22, edge: 12 }],
     fix: 'pcurveMissingOnFreeForm', past: 0.25, moved: 1 }), 'pcurveMissingOnFreeForm: 2 of its p-curves put on '
     + 'their surfaces\' domains (poles past a side by up to 0.250 in (u, v), moving them up to 1.00 mm, which their '
     + 'edges\' tolerances cover): coedge #21 (edge #11), coedge #22 (edge #12)');
@@ -172,12 +173,51 @@ test('heal codes: each builder\'s message from its data', () => {
   }
 });
 
+test('heal codes: each reason kind in its words', () => {
+  const faceLeft: [FaceLeftWhy, string][] = [
+    [{ kind: 'edgesEach', edges: 2 }, '2 edges each make it bound a region taken the other way'],
+    [{ kind: 'noEdgeAlone' }, 'no edge of it alone on a closed curve makes it bound a region taken the other way'],
+    [{ kind: 'itemNames' }, 'an item names it'], [{ kind: 'shellsOnlyFace' }, 'its shell\'s only face'],
+    [{ kind: 'endsMerge' }, 'its ends would merge into one vertex'],
+    [{ kind: 'edgeMovedFar', edge: 7, length: 0.123, moved: 0.0456 }, 'an edge at it (#7, 0.12 mm) would have its '
+      + 'end moved 0.046 mm'],
+    [{ kind: 'crossesInUv', face: 3 }, 'face #3 would cross itself in (u, v)'],
+    [{ kind: 'sidesNotEvaluated' }, 'its sides\' points not evaluated'],
+    [{ kind: 'sidesUvNotFound' }, 'its sides\' (u, v) not found'],
+    [{ kind: 'surfaceNotEvaluated' }, 'its surface between the sides not evaluated'],
+    [{ kind: 'surfaceFar', distance: 0.0789 }, 'its surface 0.079 mm from its sides between them'],
+  ];
+  for (const [why, words] of faceLeft) {
+    assert.equal(messageOf('heal.faceLeft', { fix: 'sliverCollapse', face: 1, why }),
+      `sliverCollapse: face #1 left (${words})`);
+  }
+  const ex = [{ coedge: 21, edge: 11 }];
+  const pcurve: [PcurveWhy, string][] = [['notMade', 'not made'], ['severalPieces', 'several pieces'],
+    ['noModelForm', 'no model form'], ['onAnotherRange', 'on another range'], ['notNearer', 'not nearer'],
+    ['not3d', 'not a 3D curve'], ['noMap', 'no map given'], ['lineSquare', 'a line square to the plane'],
+    ['conicReversed', 'a conic turning the other way in (u, v)'],
+    ['noPointImage', 'a kind with no point-by-point image (trimmed, composite, offset)']];
+  for (const [why, words] of pcurve) {
+    assert.equal(messageOf('heal.pcurvesNotOnPlane', { count: 1, examples: ex, why }), 'pcurveMissingOnPlane: 1 '
+      + `coedges on planes left without a p-curve (${words}): coedge #21 (edge #11)`);
+  }
+  const trace: [TraceWhy, string][] = [['notMade', 'not made'], ['severalPieces', 'several pieces'],
+    ['noModelForm', 'no model form'], ['onAnotherRange', 'on another range'], ['stopped', 'stopped'],
+    ['fitShort', 'its fit short of the tolerance'], [{ projection: 'notOnSurface' }, 'projection notOnSurface']];
+  for (const [why, words] of trace) {
+    assert.equal(messageOf('heal.tracesBare', { count: 1, examples: ex, why }), 'edgeTolerance: 1 coedges\' curves '
+      + `traced onto their surfaces left without a p-curve (${words}): coedge #21 (edge #11)`);
+  }
+  assert.equal(messageOf('heal.edgeTwiceLeft', { shell: { id: 4, row: 1 }, why: 'sharedFace' }), 'orientShells: shell '
+    + '#4 uses an edge twice the same way, left as built: a face to turn is another shell\'s too');
+});
+
 test('heal codes: healFix names the fix from the code, or from the data where several fixes say it', () => {
   assert.equal(healFix(coded('warning', 'heal.strayPoles', { moves: [{ curve: { id: 1, row: 0 }, pole: 2, out: 3 }],
     size: 1, far: 1000, span: 1e-4 })), 'strayPole');
   assert.equal(healFix(coded('warning', 'heal.pcurvesMade', { fix: 'pcurveMissingOnFreeForm', count: 1, worst: 0,
     examples: [] })), 'pcurveMissingOnFreeForm');
-  assert.equal(healFix(coded('info', 'heal.faceLeft', { fix: 'sliverCollapse', face: 3, why: 'x' })),
+  assert.equal(healFix(coded('info', 'heal.faceLeft', { fix: 'sliverCollapse', face: 3, why: { kind: 'itemNames' } })),
     'sliverCollapse');
   assert.equal(healFix(coded('info', 'heal.tracesStopped', { count: 1, examples: [] })), 'edgeTolerance');
   // None for what no single fix says, nor for another package's code or a diagnostic without one.

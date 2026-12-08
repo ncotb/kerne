@@ -68,7 +68,7 @@ test('pcurveMissingOnElementary: a projection over a pole (three pieces) leaves 
   const r = await healPart(d, ON, module);
   assert.equal(r.model.coedge.pcurve[0], -1);
   const bare = dataOf(r.diagnostics.find((x) => x.code === 'heal.pcurvesNotMade'), 'heal.pcurvesNotMade');
-  assert.deepEqual([bare.fix, bare.count, bare.why], ['pcurveMissingOnElementary', 1, 'several pieces']);
+  assert.deepEqual([bare.fix, bare.count, bare.why], ['pcurveMissingOnElementary', 1, 'severalPieces']);
   assert.ok(r.model.coedge.pcurve[1]! >= 0, 'the equator\'s made');
 });
 
@@ -151,5 +151,5 @@ test('pcurveMissingOnPlane: a circle turning the other way in the plane\'s (u, v
   const r = await healPart(b.finish(), { fixes: { pcurveMissingOnPlane: true } }, module);
   assert.equal(r.model.coedge.pcurve[0], -1);
   assert.equal(dataOf(r.diagnostics.find((x) => healFix(x) === 'pcurveMissingOnPlane'), 'heal.pcurvesNotOnPlane').why,
-    'a conic turning the other way in (u, v)');
+    'conicReversed');
 });
