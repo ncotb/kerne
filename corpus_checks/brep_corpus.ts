@@ -1,5 +1,5 @@
-// The B-rep model from STEP (step-import's brep.ts) over the corpus: every file imported; each B-rep part's model
-// checked by validateBrep, its face, edge and vertex ids against the STEP instances of those kinds in the part's
+// The B-rep model from STEP (step-import's brep.ts) over the corpus: every file imported, unhealed; each B-rep part's
+// model checked by validateBrep, its face, edge and vertex ids against the STEP instances of those kinds in the part's
 // closure (none lost but what a diagnostic says, none made up), a JSON round trip to the same bytes; the rows tallied
 // by kind (to compare with step_geometry.log), the import's B-rep diagnostics by kind; the import's time, and the
 // models' size against the STEP subsets' they replace. PLANT=face drops one face from every 10th part's
@@ -70,7 +70,8 @@ for (const path of corpusFiles(process.argv[2])) {
   const bytes = new Uint8Array(fs.readFileSync(path));
   const file = await readStep(bytes);
   let t = performance.now();
-  const { scene, model } = await importStep(file);
+  // Healing off: the subject is the importer's model (heal_again validates and round-trips healed ones).
+  const { scene, model } = await importStep(file, { heal: { heal: false } });
   importTime += performance.now() - t;
   for (const d of scene.diagnostics) {
     if (!hasCode(d, 'import.brep')) continue;
