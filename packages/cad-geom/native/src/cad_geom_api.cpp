@@ -1143,8 +1143,9 @@ int32_t cg_face_closure(int32_t h, int32_t face, double* out) {
  * Whether each of the face's edge loops runs against the face's sense, by sense.h's faceLoopSense on the face API's
  * own reading of its loops (faceLoops: pieces as given or projected, a projected seam use's copy by seamUseTakesTwin;
  * one use per coedge, its pieces joined as loopSense joins uses, on a seam by seamOf; seams and poles by the part's
- * tolerance in 3D, as the mesher's). Into out[1 + loop] per loop of the face: loopSense's verdict (kSenseUndecided, 0, or its against bits), vertex loops 0; out[0] 1 where the
- * surface is periodic either way, else 0 (and every loop 0). Returns 0, or the face's status (cg_face_info's).
+ * tolerance in 3D, as the mesher's). Into out[1 + loop] per loop of the face: loopSense's verdict (kSenseUndecided, 0,
+ * or its against bits), vertex loops 0; out[0] 1 where the surface is periodic either way, else 0 (and every loop 0).
+ * Returns 0, or the face's status (cg_face_info's).
  */
 int32_t cg_face_sense(int32_t h, int32_t face, int32_t* out) {
   FaceLoops f = faceLoops(h, face, 0);

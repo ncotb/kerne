@@ -60,9 +60,10 @@ export async function keyPrefix(info: TessellatorInfo): Promise<{ backend: strin
  * without one keys as one naming its default), its options (its minAngle, maxEdge, elementaryStretchCap,
  * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and memoryBudget where given, the last also
  * where the backend's init gave one, TessellatorInfo.memoryBudget; not its target, which no backend reads), the
- * options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload, and its analysis where given to a backend that reads it
- * (TessellatorInfo.readsAnalysis; another's meshes don't change). Not whether it asks for edges or measures: a
- * backend's triangles don't depend on them (`Tessellator`), so one entry serves requests with and without.
+ * options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload, and its analysis
+ * where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's meshes don't change). Not whether it
+ * asks for edges or measures: a backend's triangles don't depend on them (`Tessellator`), so one entry serves requests
+ * with and without.
  */
 export async function cacheKey(info: TessellatorInfo, req: TessellationRequest): Promise<string> {
   const head = new TextEncoder().encode(JSON.stringify([

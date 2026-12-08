@@ -1739,7 +1739,8 @@ TEST_CASE("a projected use's inside samples at their points' feet, not the p-cur
 }
 
 TEST_CASE("loops along a period placed against the widest, not the first: patchHoleFirst's slots inside its outer "
-  "loop, u 0 to 3, though neither the first loop listed nor the wide slot, wider than it, holds the outer loop's middle") {
+  "loop, u 0 to 3, though neither the first loop listed nor the wide slot, wider than it, holds the outer loop's "
+  "middle") {
   cadgeom::Model m = load("patchHoleFirst");
   REQUIRE(m.ok());
   EdgeOptions o;

@@ -32,7 +32,8 @@ for f in occt_probe occt_build; do
   em++ -Os -fwasm-exceptions -std=c++17 -DNo_Exception -I"$B/include/opencascade" -I../cad-brep/include \
     -c native/$f.cpp -o build/$f-probe.o
 done
-em++ -Os -fwasm-exceptions build/occt_probe-probe.o build/occt_build-probe.o -Wl,--start-group "${LIBS[@]}" -Wl,--end-group -o dist/occt_probe.mjs \
+em++ -Os -fwasm-exceptions build/occt_probe-probe.o build/occt_build-probe.o \
+  -Wl,--start-group "${LIBS[@]}" -Wl,--end-group -o dist/occt_probe.mjs \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=occtProbe -sENVIRONMENT=node \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=32MB -sSTACK_SIZE=4MB \
   -sEXPORTED_FUNCTIONS="$EXPORTS" -sEXPORTED_RUNTIME_METHODS='["HEAPU8","HEAPF64","UTF8ToString"]'

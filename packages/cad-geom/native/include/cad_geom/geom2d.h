@@ -98,7 +98,8 @@ extern long boundaryPolylines;
 extern long rayPolylines;
 /**
  * The deviation the on test's polylines are made to at tolerance tol: tol rounded down to a power of 2 (tol itself if
- * not positive, infinity infinity), so points at nearby tolerances share them, none coarser than its own tolerance asks.
+ * not positive, infinity infinity), so points at nearby tolerances share them, none coarser than its own tolerance
+ * asks.
  */
 double onPolylineDelta(double tol);
 

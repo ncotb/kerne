@@ -102,8 +102,8 @@ export interface TessellateOptions {
   /**
    * In the measures kept, a face's area and perimeter by the area oracle (the result's `oracle`, where it trusts
    * them) in place of the backend's where the backend's are unsound or missing, or more than ORACLE_DISAGREE off an
-   * oracle area whose error is within ORACLE_REPLACE of it, with a warning per part: a backend can mesh a face wrongly and measure it as wrongly. Default true; false keeps the
-   * backend's.
+   * oracle area whose error is within ORACLE_REPLACE of it, with a warning per part: a backend can mesh a face wrongly
+   * and measure it as wrongly. Default true; false keeps the backend's.
    */
   oracle?: boolean;
   /**
@@ -481,14 +481,16 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         const d = dropDegenerate(mesh);
         mesh = d.mesh;
         if (d.dropped) {
-          diagnostics.push({ ...coded('info', 'mesh.degenerate', { count: d.dropped }), ...(source ? { source } : {}) });
+          diagnostics.push({ ...coded('info', 'mesh.degenerate', { count: d.dropped }),
+            ...(source ? { source } : {}) });
         }
       }
       if (mesh && (opts.orient ?? true)) {
         const o = orientShells(mesh);
         mesh = o.mesh;
         if (o.turned) {
-          diagnostics.push({ ...coded('warning', 'mesh.shellsTurned', { count: o.turned }), ...(source ? { source } : {}) });
+          diagnostics.push({ ...coded('warning', 'mesh.shellsTurned', { count: o.turned }),
+            ...(source ? { source } : {}) });
         }
       }
       // (Under a target whose (a) only warns, rendering's, the mesh's open edges and its other defects are warnings.)
@@ -527,7 +529,9 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     if (mesh && part.measures) {
       const off = [...faceFailures(mesh, { measured: { measures: part.measures, deflection: linearDeflection } })]
         .filter(([, k]) => k === 'partly' || k === 'excess').map(([id]) => id).sort((a, b) => a - b);
-      if (off.length) diagnostics.push({ ...coded('error', 'mesh.areaOff', { faces: off }), ...(source ? { source } : {}) });
+      if (off.length) {
+        diagnostics.push({ ...coded('error', 'mesh.areaOff', { faces: off }), ...(source ? { source } : {}) });
+      }
     }
     if (opts.outlines) mesh = outlined({ ...part, brep }, mesh, linearDeflection, edgeAngularDeflection,
       diagnostics, source, part.measures);

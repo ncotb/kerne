@@ -7,7 +7,8 @@
 //   - ours alone: the faces ours's own result (as the chain got it, before any fallback) gives no triangles, each with
 //     its cause (our mesh.causes diagnostic's data; a part ours failed whole: its error) in a class by the cause's
 //     kind: beyond repair (kerne_causes.ts), boundary crossing, turned, past deflection, capped, topology or sampling
-//     (the rest);
+//     (the rest); with the figures its cause states (result.kerne.failedFaces: triangles turned, the deviation as a
+//     multiple of d, the edge or vertex off its surface, the cap);
 //   - after the fallback: those of them still without triangles in the mesh tessellateScene keeps (a hole the user
 //     sees), and any face meshed by ours that the chain's mesh lacks (none expected);
 //   - kept with defects, apart from failed: the faces ours meshes and keeps with a small defect (tess-kerne's
@@ -25,12 +26,14 @@
 //     the chain: it must be counted among the parts whose curves no backend delivers.
 //   PLANT=kept  each file's first part's first face ours meshes said kept with 3 triangles turned in ours's result: it
 //               must be counted kept (turned), not failed, and not a hole
+//   PLANT=turned  each file's first part's first face ours meshes emptied in ours's result, its cause's kind turned
+//               triangles and its figures 3 turned: it must be counted failed by ours as turned, "3 triangles turned"
 // (progress on standard error)
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import type { FaceDefect, Mesh, TessellationProgress, TessellationRequest, TessellationResult, Tessellator } from
-  '../packages/cad-scene/src/index.ts';
-import { FallbackTessellator, hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/src/index.ts';
+import { coded, type FaceDefect, FallbackTessellator, hasCode, type KerneCauseFigures, type Mesh, MESH_PROFILES,
+  tessellateScene, type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator }
+  from '../packages/cad-scene/src/index.ts';
 import { BODY_KIND, type BrepData, decode, ITEM_KIND } from '../packages/cad-brep/src/index.ts';
 import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
@@ -60,7 +63,7 @@ class Recorder implements Tessellator {
   async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void) {
     try {
       let r = await this.inner.tessellate(req, onProgress);
-      if ((PLANT === 'hole' || PLANT === 'kept') && this.results.size === 0) r = emptied(r);
+      if (['hole', 'kept', 'turned'].includes(PLANT) && this.results.size === 0) r = emptied(r);
       this.results.set(req.data.buffer, r);
       return r;
     } catch (e) {
@@ -71,7 +74,10 @@ class Recorder implements Tessellator {
   dispose() { this.inner.dispose(); }
 }
 
-/** PLANT: the result with its first meshed face's triangles dropped (hole) or said kept, turned (kept); a copy. */
+/**
+ * PLANT: the result with its first meshed face's triangles dropped (hole), said kept, turned (kept), or failed with 3
+ * triangles turned, by its cause's kind and figures (turned); a copy.
+ */
 const planted = new Set<number>();
 function emptied(r: TessellationResult): TessellationResult {
   const f = r.faces.find((x) => x.count > 0 && x.entityId !== null);
@@ -81,7 +87,14 @@ function emptied(r: TessellationResult): TessellationResult {
     return { ...r, defects: [{ entityId: f.entityId!, pastLimits: false, what: '3 triangles turned', turned: 3 }],
       diagnostics: r.diagnostics.filter((x) => !hasCode(x, 'mesh.keptDefects')) };
   }
-  return { ...r, faces: r.faces.map((x) => (x.entityId === f.entityId ? { ...x, count: 0 } : x)) };
+  const faces = r.faces.map((x) => (x.entityId === f.entityId ? { ...x, count: 0 } : x));
+  if (PLANT === 'turned' && r.kerne) {
+    const failed = { entityId: f.entityId!, status: 'planted', kind: 'turnedTriangles', cause: 'planted', turned: 3 };
+    return { ...r, faces, kerne: { ...r.kerne, failedFaces: [...r.kerne.failedFaces, failed] },
+      diagnostics: [...r.diagnostics, coded('warning', 'mesh.causes',
+        { causes: [{ face: f.entityId!, status: 'planted', cause: 'planted', kind: 'turnedTriangles' }] })] };
+  }
+  return { ...r, faces };
 }
 
 /** The scene's first part with faces (PLANT=part's). */
@@ -108,6 +121,22 @@ function classOf(kind: string | undefined): string {
 function keptClass(x: FaceDefect): string {
   return [(x.turned ?? 0) > 0 ? 'turned' : '', (x.deviation ?? 0) > 0 ? 'past deflection' : '',
     x.capped ? 'capped' : ''].filter(Boolean).join(' + ') || 'other';
+}
+
+/** The figures a failed face's cause states (result.kerne.failedFaces), as the list's detail. */
+function detailOf(x: KerneCauseFigures | undefined): string {
+  if (!x) return '';
+  const g = (v: number) => String(Number(v.toPrecision(3)));
+  const n = (v: number, what: string) => `${v} ${what}${v === 1 ? '' : 's'}`;
+  return [
+    x.turned !== undefined ? `${n(x.turned, 'triangle')} turned` : '',
+    x.deviation ? `${g(x.deviation.timesD)} x d` : '',
+    x.offSurface ? `${x.offSurface.kind} #${x.offSurface.id} ${g(x.offSurface.ratio)} x max(d, tol) off` : '',
+    x.foldedEdges !== undefined ? n(x.foldedEdges, 'folded edge') : '',
+    x.windingFaults !== undefined ? n(x.windingFaults, 'winding fault') : '',
+    x.capped ? `${n(x.capped.triangles, 'triangle')} at a cap of ${x.capped.cap}` : '',
+    x.thrown ? `cap ${x.thrown.cap}${x.thrown.memoryGiB !== undefined ? `, ${g(x.thrown.memoryGiB)} GiB` : ''}` : '',
+  ].filter(Boolean).join('; ');
 }
 
 const CLASSES = ['beyond repair', 'boundary crossing', 'turned', 'past deflection', 'capped', 'topology or sampling'];
@@ -222,6 +251,8 @@ for (const f of corpusFiles(process.argv[2] ?? 'test_corpus/demos.txt')) {
       : []);
     const causes = r && !(r instanceof Error) ? failedCauses(r) : new Map<number, string>();
     const kinds = r && !(r instanceof Error) ? failedKinds(r) : new Map<number, string>();
+    const figures = new Map(r && !(r instanceof Error)
+      ? (r.kerne?.failedFaces ?? []).map((x) => [x.entityId, x] as const) : []);
     const keptBy = new Map(r && !(r instanceof Error) ? defectsOf(r).map((x) => [x.entityId, x] as const) : []);
     const whole = !r ? 'not meshed by ours (no request)'
       : r instanceof Error ? `part failed: ${r.message.split('\n')[0]}`
@@ -251,11 +282,13 @@ for (const f of corpusFiles(process.argv[2] ?? 'test_corpus/demos.txt')) {
         continue;
       }
       const cause = whole ?? causes.get(id) ?? 'not in our diagnostics';
-      const cls = whole ? 'topology or sampling' : classOf(kinds.get(id)), detail = whole ? 'whole part' : '';
+      const cls = whole ? 'topology or sampling' : classOf(kinds.get(id));
+      const detail = whole ? 'whole part' : detailOf(figures.get(id));
       bump(C.ours, cls);
       K.failed++;
       if (hole) bump(C.after, cls), K.holes++;
       if (PLANT === 'hole' && planted.has(id) && !(cause === 'not in our diagnostics' && hole)) plantMissed++;
+      if (PLANT === 'turned' && planted.has(id) && (cls !== 'turned' || detail !== '3 triangles turned')) plantMissed++;
       listed.push(`${name}\t#${p.sources[0]!.id}\t#${id}\t${kind}\t${cls}${detail ? ` (${detail})` : ''}: `
         + `${cause.slice(0, 200)}\t${hole ? 'HOLE' : 'fallback meshes it'}`);
     }

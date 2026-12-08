@@ -50,7 +50,8 @@ test('runRound: the cache emptied first, then shared by the checks in order; a f
     }
   });
 
-test('runRound: refuses an unknown check, and a cache directory it did not make, before emptying anything', async () => {
+test('runRound: refuses an unknown check, and a cache directory it did not make, before emptying anything',
+  async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'round-test-'));
   try {
     const checksDir = path.join(root, 'checks'), cacheDir = path.join(root, 'cache');

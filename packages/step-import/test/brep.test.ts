@@ -128,7 +128,8 @@ test('geometry in radians is left as written', async () => {
   assert.deepEqual([t.trim1.parameter, t.trim2.parameter, cone.semiAngle], [90, 180, 30]);
 });
 
-test('trims on wrapped circles and ellipses in degrees are radians; on a line, a B-spline or a composite kept', async () => {
+test('trims on wrapped circles and ellipses in degrees are radians; on a line, a B-spline or a composite kept',
+  async () => {
   // Trims (90 to 180 degrees) on: a trim of a circle, an offset of an ellipse, a surface curve on a circle, a trim of
   // an offset of a trim of a circle; then on a trim of a line, an offset of a B-spline and a composite of the line.
   const data = `

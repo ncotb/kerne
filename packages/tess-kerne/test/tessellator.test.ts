@@ -462,8 +462,8 @@ test('init({develop}): false meshes each face in (u, v), true (the default) in i
   assert.notEqual(uv, developed);
 });
 
-test('init({areaBalance}): 2% by default, a narrow face\'s area within it; 0 leaves the boundary\'s chords as they are, '
-  + 'a quarter short', { skip }, async () => {
+test('init({areaBalance}): 2% by default, a narrow face\'s area within it; 0 leaves the boundary\'s chords as they '
+  + 'are, a quarter short', { skip }, async () => {
   // (narrowSegment: an arc of radius 10 against its chord, 0.2 apart; its area 50 (a - sin a).)
   const data = new Uint8Array(TESS_MODELS.narrowSegment().finish().buffer);
   const a = 2 * Math.acos(1 - 0.2 / 10), exact = 50 * (a - Math.sin(a));
@@ -544,8 +544,8 @@ test('init({countRounds}): the part\'s split rounds in result.kerne (none on a c
 });
 
 test('init({listPoles}): every face\'s poles as its closed surface has them in result.kerne, 5 numbers each, in the '
-  + 'part\'s coordinates (the spheres\' surfaces\' poles, those their faces reach at a mesh vertex; none on a cube); nothing '
-  + 'without it', { skip }, async () => {
+  + 'part\'s coordinates (the spheres\' surfaces\' poles, those their faces reach at a mesh vertex; none on a cube); '
+  + 'nothing without it', { skip }, async () => {
   const poles = async (listPoles: boolean, name: keyof typeof MODELS) => {
     const t = new KerneTessellator();
     await t.init({ listPoles });
@@ -841,9 +841,9 @@ test('surface items meshed as faces over their natural extent, by their item\'s 
   });
 
 test('failedCauses, failedKinds and keptDefects read data, never words: each mesh.causes entry\'s face to its '
-  + '"status: cause" (a cause holding "; ", colons, digits and brackets kept whole; none given, said so), each kept face to its '
-  + 'defects from the result\'s defects, else mesh.keptDefects; messages alone, whatever they say, read as nothing',
-() => {
+  + '"status: cause" (a cause holding "; ", colons, digits and brackets kept whole; none given, said so), each kept '
+  + 'face to its defects from the result\'s defects, else mesh.keptDefects; messages alone, whatever they say, read as '
+  + 'nothing', () => {
   const causes = coded('info', 'mesh.causes', { causes: [{ face: 1, status: 'noConvergence', cause: 'its meshing '
     + 'stopped by an exception (bad; its cap 5 triangles)', kind: 'exception' }, { face: 30, status: 'singular',
     cause: 'a seam\'s side (u, v) 1 (#2)' }, { face: 7, status: 'invalidModel' }] });
@@ -1413,7 +1413,8 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
   const warning = over.result.diagnostics.find((d) => d.message.startsWith(`face #${id}: meshed with long, thin`));
   assert.ok(warning, JSON.stringify(over.result.diagnostics));
   assert.equal(warning.severity, 'warning');
-  assert.match(warning.message, /about [\d,]+ triangles, past the free-form budget of 1,000 \(freeFormStretchBudget\);/);
+  assert.match(warning.message,
+    /about [\d,]+ triangles, past the free-form budget of 1,000 \(freeFormStretchBudget\);/);
   assert.match(warning.message, /defeature it, or raise the budget/);
   assert.deepEqual(over.withheld, [id]);
   const error = over.diagnostics.find((d) => d.severity === 'error' && d.source?.id === id);
