@@ -1,5 +1,6 @@
 export type * from './scene.ts';
 export type * from './tessellator.ts';
+export { idsNamed, type Named, type NamedKind } from './named.ts';
 export { failedPart, NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields,
   TessellationError, thrownData } from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
