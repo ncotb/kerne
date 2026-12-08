@@ -1,5 +1,4 @@
-// The wrapper's diag as diagnostics (src/builder.ts), from diags in the wrapper's shape (fixtures: no module needed),
-// and from a module built before the kinds (warnings as strings, failures as text).
+// The wrapper's diag as diagnostics (src/builder.ts), from diags in the wrapper's shape (fixtures: no module needed).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -32,10 +31,6 @@ test('builder warnings by kind: their ids and fields as data, their words as bef
   // A kind a newer module gives that this table doesn't know: named by the kind.
   assert.equal(builderWarnings([{ kind: 'newKind', left: 'faces', ids: [] }])[0]!.message,
     'SMLib builder: newKind (faces left out)');
-  // A module of before the kinds: its strings as they are.
-  assert.deepEqual(builderWarnings(['edges without a 3D curve (faces left out)']), [coded('warning',
-    'build.warning', { builder: 'SMLib builder', kind: 'text', ids: [],
-      reason: 'edges without a 3D curve (faces left out)' })]);
   assert.deepEqual(builderWarnings(undefined), []);
 });
 
@@ -48,11 +43,6 @@ test('a whole part\'s failure by return code: the builder\'s refusal, a throw, o
   assert.equal(partFailed(-3, { error: 'exception', what: 'bad' }).message, 'SMLib: exception: bad');
   assert.equal(partFailed(-3, { error: 'exception' }).message, 'SMLib: exception');
   assert.deepEqual(partFailed(-9, { error: 'x' }).data, { backend: 'SMLib', kind: 'rc -9', reason: 'x' });
-  // A module of before the kinds: its text as the reason.
-  assert.equal(partFailed(-5, { error: 'not a cad-brep buffer of this version' }).message,
-    'SMLib builder: not a cad-brep buffer of this version');
-  assert.deepEqual(partFailed(-3, { error: 'out of memory' }).data, { backend: 'SMLib', kind: 'exception',
-    reason: 'out of memory' });
 });
 
 test('a meshed part: its faces failed and left out with their ids, its open edges with theirs', () => {
@@ -66,9 +56,5 @@ test('a meshed part: its faces failed and left out with their ids, its open edge
     coded('error', 'mesh.openEdges', { count: 3, edges: [20, 21] }),
     { severity: 'warning', message: 'SMLib: t' },
   ]);
-  // A module of before the ids: the counts alone.
-  const old = meshDiagnostics({ failures: 1, leftOut: 0, unjoined: 2 }).diagnostics;
-  assert.deepEqual(old, [coded('error', 'mesh.facesFailed', { count: 1, faces: [] }),
-    coded('error', 'mesh.openEdges', { count: 2 })]);
   assert.deepEqual(meshDiagnostics({}).diagnostics, []);
 });

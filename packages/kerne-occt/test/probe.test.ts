@@ -196,9 +196,5 @@ test('the probe on a box\'s model and a curve item built natively: its faces and
   c.addItem({ kind: 'body', ref: c.addBody({ kind: 'wire', members: [{ ref: edge, sense: true }] }) });
   const failed = load(new Uint8Array(c.finish().buffer));
   assert.equal(failed.rc, -1);
-  // (A probe built before its refusal was JSON gives the kind alone.)
-  if (failed.diag.startsWith('{')) {
-    assert.deepEqual(JSON.parse(failed.diag), { error: 'notBuilt', unbuilt: 'curveKind',
-      curveKind: 'composite curve' });
-  } else assert.equal(failed.diag, 'notBuilt');
+  assert.deepEqual(JSON.parse(failed.diag), { error: 'notBuilt', unbuilt: 'curveKind', curveKind: 'composite curve' });
 });
