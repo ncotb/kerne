@@ -121,6 +121,25 @@ for (const path of corpusFiles(process.argv[2])) {
     t = performance.now();
     subsetBytes += buildSubset(model.file, [root], { exclude }).bytes.length;
     subsetTime += performance.now() - t;
+    // The nested-edge repair (import.brep's nestedRepaired): the edge curve it uses lies outside the closure (no
+    // oriented edge uses it), and the edge the nested element named, with its vertices, may leave the model.
+    const refOf = (id: number, attr: string) => {
+      const v = model.bind(model.resolve(id)).get(attr);
+      return v?.k === 'ref' ? v.v : undefined;
+    };
+    const repairUsed = new Set<number>(), replaced = { face: new Set<number>(), edge: new Set<number>(),
+      vertex: new Set<number>() };
+    for (const x of scene.diagnostics) {
+      if (x.source?.id !== repId || !hasCode(x, 'import.brep') || !('nestedRepaired' in x.data)) continue;
+      repairUsed.add(x.data.nestedRepaired.curve);
+      const e = refOf(x.data.nestedRepaired.element, 'edge_element');
+      if (e === undefined) continue;
+      replaced.edge.add(e);
+      for (const end of ['edge_start', 'edge_end']) {
+        const v = refOf(e, end);
+        if (v !== undefined) replaced.vertex.add(v);
+      }
+    }
     const want = { face: new Set<number>(), edge: new Set<number>(), vertex: new Set<number>() };
     for (const q of inClosure) {
       const id = model.file.index.ids[q]!;
@@ -128,23 +147,33 @@ for (const path of corpusFiles(process.argv[2])) {
       else if (model.isInstanceOf(q, 'EDGE_CURVE')) want.edge.add(id);
       else if (model.isInstanceOf(q, 'VERTEX_POINT')) want.vertex.add(id);
     }
+    // A copy's fresh id (above the file's ids) stands for the id it copies.
+    const sourceOf = new Map<number, number>();
+    for (let k = 0; k < rowCount(check, 'copy'); k++) {
+      const c = decode.copy(check, k);
+      sourceOf.set(c.id, c.source);
+    }
     for (const kind of ['face', 'edge', 'vertex'] as const) {
       const ids = check[kind].id;
       const got = new Set<number>();
       for (let k = 0; k < ids.length; k++) {
-        const id = ids[k]!;
+        const id = sourceOf.get(ids[k]!) ?? ids[k]!;
         if (!id) { note(`a ${kind} without an id`, where); continue; }
         if (want[kind].has(id)) got.add(id);
         else {
           const q = model.resolve(id);
           if (kind === 'edge' && q >= 0 && model.isInstanceOf(q, 'COMPOSITE_CURVE_SEGMENT')) {
             add('edges from curve-bounded surfaces');
+          } else if (kind === 'edge' && repairUsed.has(id)) {
+            add('edges the nested-edge repair used (outside the closure)');
           }
           else note(`a ${kind} whose id isn't a ${kind} of the part's closure`, `${where} -> #${id}`);
         }
       }
-      const lost = [...want[kind]].filter((id) => !got.has(id));
       const plural = kind === 'vertex' ? 'vertices' : `${kind}s`;
+      const gone = [...want[kind]].filter((id) => !got.has(id));
+      const lost = gone.filter((id) => !replaced[kind].has(id));
+      if (gone.length > lost.length) add(`${plural} the nested-edge repair replaced`, gone.length - lost.length);
       if (lost.length) {
         note(`${plural} in the closure not in the model`, `${where} -> #${lost.slice(0, 3).join(', #')}`, lost.length);
         if (kind === 'face') caught = true;
