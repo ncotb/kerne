@@ -3,9 +3,9 @@
 // which don't change the triangles: an entry records whether its request asked for them; nor triage records, kept
 // with the version of their measuring). Failures are cached too.
 
-import { edgeAngle, failedPart, RECORDS_VERSION, recordsFromJson, recordsJson, sha256 as digest, TessellationError,
-  type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo }
-  from '@ncotb/cad-scene';
+import { coded, edgeAngle, failedPart, RECORDS_VERSION, recordsFromJson, recordsJson, sha256 as digest,
+  TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator,
+  type TessellatorInfo } from '@ncotb/cad-scene';
 
 /**
  * Where cached results live: bytes by key, evicted beyond `maxBytes` by GreedyDual-Size-Frequency (evict.ts): the
@@ -60,9 +60,10 @@ export async function keyPrefix(info: TessellatorInfo): Promise<{ backend: strin
  * without one keys as one naming its default), its options (its minAngle, maxEdge, elementaryStretchCap,
  * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and memoryBudget where given, the last also
  * where the backend's init gave one, TessellatorInfo.memoryBudget; not its target, which no backend reads), the
- * options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload, and its analysis where given to a backend that reads it
- * (TessellatorInfo.readsAnalysis; another's meshes don't change). Not whether it asks for edges or measures: a
- * backend's triangles don't depend on them (`Tessellator`), so one entry serves requests with and without.
+ * options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload, and its analysis
+ * where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's meshes don't change). Not whether it
+ * asks for edges or measures: a backend's triangles don't depend on them (`Tessellator`), so one entry serves requests
+ * with and without.
  */
 export async function cacheKey(info: TessellatorInfo, req: TessellationRequest): Promise<string> {
   const head = new TextEncoder().encode(JSON.stringify([
@@ -425,5 +426,5 @@ function answer(e: CacheEntry, req: TessellationRequest): TessellationResult {
   }
   if (!isFailure(e)) return r;
   return { ...r, diagnostics: [...r.diagnostics,
-    { severity: 'info', message: `a cached failure from ${when}; retryFailures retries it` }] };
+    coded('info', 'cache.cachedFailure', { at: when })] };
 }

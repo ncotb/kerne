@@ -38,7 +38,7 @@ import { Document, Format, Logger, WebIO, type Accessor, type JSONDocument, type
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
-import { assertRigid, drain, identity, multiply, paced, partExtras, placedName, placementJson, pruneView,
+import { assertRigid, drain, identity, KeyIndex, multiply, paced, partExtras, placedName, placementJson, pruneView,
   sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
   type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue, type Scene,
   type SourceId, type Vec3 } from '@ncotb/cad-scene';
@@ -315,10 +315,11 @@ export function reorderWithinFaces(indices: Uint32Array, faces: readonly { start
   const out = indices.slice();
   for (const f of faces) {
     const sub = out.slice(f.start, f.start + f.count);
-    const local = new Map<number, number>(), back: number[] = [];
+    // (A face's vertices numbered in order of first use: a one-face mesh's past a Map's limit.)
+    const local = new KeyIndex(1), back: number[] = [];
     for (let i = 0; i < sub.length; i++) {
-      let v = local.get(sub[i]!);
-      if (v === undefined) { local.set(sub[i]!, (v = back.length)); back.push(sub[i]!); }
+      const v = local.add(sub[i]!);
+      if (v === back.length) back.push(sub[i]!);
       sub[i] = v;
     }
     const [remap] = reorderMesh(sub, true, false); // reorders sub, renumbering its vertices by remap
@@ -555,13 +556,13 @@ class Writer {
     const extra: number[] = []; // copies: [original vertex, face]
     const indices = look.indices.slice(g.start, g.start + g.count);
     faces.forEach((f, j) => {
-      const copies = new Map<number, number>();
+      const copied = new KeyIndex(1), copies: number[] = [];
       for (let i = f.start - g.start; i < f.start - g.start + f.count; i++) {
         const v = indices[i]!;
         if (face[v] === 65535 || face[v] === j) { face[v] = j; continue; }
-        let c = copies.get(v);
-        if (c === undefined) { copies.set(v, (c = n + extra.length / 2)); extra.push(v, j); }
-        indices[i] = c;
+        const k = copied.add(v);
+        if (k === copies.length) { copies.push(n + extra.length / 2); extra.push(v, j); }
+        indices[i] = copies[k]!;
       }
     });
     let made: { face: Accessor; positions?: Accessor; normals?: Accessor; indices?: Accessor };

@@ -191,6 +191,7 @@ TEST_CASE("a face's notes as flags: a capped refinement is capped, not an unsett
     CHECK(ff.capped);
     CHECK(ff.cause.rfind("refinement stopped at its point cap, ", 0) == 0);
     CHECK(ff.code == FaceCause::capped);
+    CHECK(ff.figures.cappedTriangles > 0);
     CHECK(ff.triangles.empty());
     CHECK(ff.points.empty());
   }
@@ -1626,6 +1627,7 @@ TEST_CASE("a pole's fan that folds fails its face (failFoldedFans), said so; off
     CHECK(fm.status == cadgeom::Status::noConvergence);
     CHECK(fm.cause.find("a pole's fan folds over itself: ") != std::string::npos);
     CHECK(fm.code == FaceCause::poleFanFolded);
+    CHECK(fm.figures.foldedEdges > 0);
     CHECK(fm.triangles.empty());
     o.failFoldedFans = false;
     PartMesher kept(m, o);
@@ -1991,6 +1993,17 @@ TEST_CASE("real data: an edge against its sameSense flag meshed; an edge of no l
   CHECK(pz.edges().edge(4).status == cadgeom::Status::invalidModel);
   CHECK(pz.face(0).status == cadgeom::Status::invalidModel);
   CHECK(pz.face(0).triangles.empty());
+  CHECK(pz.face(0).code == FaceCause::edgeNotSampled);
+  // (As a hole: the outer loop's points make the face's criteria, its boundary failing when meshed.)
+  cadgeom::Model zh = load("zeroEdgeHole");
+  REQUIRE(zh.ok());
+  PartMesher ph(zh, options(0.1, 0.26));
+  const FaceMesh& fh = ph.face(0);
+  if (fh.code != FaceCause::edgeNotSampled)
+    std::printf("  zeroEdgeHole: %s (%s)\n", causeName(fh.code), fh.cause.c_str());
+  CHECK(fh.status == cadgeom::Status::invalidModel);
+  CHECK(fh.triangles.empty());
+  CHECK(fh.code == FaceCause::edgeNotSampled);
 }
 
 TEST_CASE("a band's cut in the span through its circles' vertex (nist_ftc_10's bore at the medium profile)") {

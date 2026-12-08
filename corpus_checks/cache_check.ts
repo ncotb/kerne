@@ -67,7 +67,7 @@ assert.equal(chosen.length, 31, `${chosen.length} files chosen, not 31`);
 const reqs = (await Promise.all(chosen.map(requests))).flat();
 /** A result read back from the cache, without the note a cached failure carries. */
 const unnoted = (r: TessellationResult): TessellationResult => (
-  { ...r, diagnostics: r.diagnostics.filter((d) => !/^a cached failure from /.test(d.message)) });
+  { ...r, diagnostics: r.diagnostics.filter((d) => d.code !== 'cache.cachedFailure') });
 const payload = reqs.reduce((n, r) => n + r.data.length, 0);
 
 async function run(t: Tessellator): Promise<{ ms: number; results: TessellationResult[] }> {

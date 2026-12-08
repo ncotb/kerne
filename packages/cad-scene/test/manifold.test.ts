@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
+import { repeats } from '../src/manifold.ts';
 import { coded, FallbackTessellator, judgeResult, notManifoldCount, notManifoldData, notManifoldDiagnostic,
   notManifoldMessage, openEdgesError, openEdgesMessage, reported, type Scene, shellDefects, shellsManifold,
   tessellateScene, type TessellationResult, type Tessellator } from '../src/index.ts';
@@ -240,4 +241,12 @@ test('fallback: a primary whose mesh isn\'t an oriented manifold falls back, jud
     linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.equal(b.asked, 1);
   assert.equal(r.backend, 'b 1');
+});
+
+test('manifold: repeats, a triangle wound the same way from any corner a repeat; the other way, or fewer, not', () => {
+  const t = [1, 2, 3, 4, 5, 6, 2, 3, 1, 3, 1, 2, 1, 3, 2, 1, 2, 3, 0, 1, 2, 5, 6, 4];
+  assert.deepEqual(Array.from(repeats(t)), [0, 0, 1, 1, 0, 1, 0, 1]);
+  assert.deepEqual(Array.from(repeats([])), []);
+  // (Two corners the same, the third not.)
+  assert.deepEqual(Array.from(repeats([1, 2, 3, 1, 2, 4, 2, 4, 1])), [0, 0, 1]);
 });

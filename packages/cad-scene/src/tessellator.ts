@@ -231,6 +231,23 @@ export interface SmlibStats {
  * Face ids as the source names them (0: none). A composed result (FallbackTessellator, compose.ts) keeps the primary's,
  * which describes the primary's run, not the composed mesh.
  */
+/**
+ * The figures a tess-kerne failed face's cause states, each only where it states it: triangles turned against the
+ * surface; past the deflection, at least `timesD` x d, past `limit` x max(d, tol) = `within` mm; an edge or vertex
+ * off its surface, `distance` mm, `ratio` x max(d, tol); a pole's fan's edges used twice the same way; edges used
+ * twice the same way or more than twice; at its point cap, the triangles it stopped at, its cap, the expected count
+ * and the cap the memory budget lowered it from; out of memory or an exception, its cap and the memory in use (GiB).
+ */
+export interface KerneCauseFigures {
+  turned?: number;
+  deviation?: { timesD: number; limit: number; within: number };
+  offSurface?: { kind: 'edge' | 'vertex'; id: number; distance: number; ratio: number };
+  foldedEdges?: number;
+  windingFaults?: number;
+  capped?: { triangles: number; cap: number; expected: number; capBefore?: number };
+  thrown?: { cap: number; expected: number; capBefore?: number; memoryGiB?: number };
+}
+
 export interface KerneStats {
   /**
    * Where the part failed whole (no faces' results, every list empty): why, by kind (`notModel`, the data not a
@@ -239,9 +256,10 @@ export interface KerneStats {
   failedPart?: { kind: string; reason: string };
   /**
    * Each face that failed: its status (result.h's Status by name), its cause's kind (tess-kerne's FaceCause by name:
-   * `boundaryCrossing`, `outOfMemory`, ...; `noTriangles` where it meshed to none) and its cause in words.
+   * `boundaryCrossing`, `outOfMemory`, ...; `noTriangles` where it meshed to none), its cause in words, and the
+   * figures those words state as numbers (KerneCauseFigures), what consumers read.
    */
-  failedFaces: { entityId: number; status: string; kind: string; cause: string }[];
+  failedFaces: ({ entityId: number; status: string; kind: string; cause: string } & KerneCauseFigures)[];
   /** Faces still wanting their edges split when the rounds ran out. */
   unsplit: number[];
   /** Faces that failed with refinement stopped at their point cap. */

@@ -4,6 +4,8 @@ import { BrepBuilder, type BrepData, LOOP_KIND, validateBrep } from '@ncotb/cad-
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { mendTouches, rowsFrom, TOUCH } from '../src/fix/touch.ts';
+import { healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -222,13 +224,13 @@ test('vertexOnEdge: left where the loops are apart by more than TOUCH x the tole
 test('vertexOnEdge in healPart: its diagnostic, its switch, the source model kept for healing again', async () => {
   const d = touching({ neighbour: true });
   const r = await healPart(d, {}, module);
-  const said = r.diagnostics.find((x) => x.message.startsWith('vertexOnEdge'))?.message;
-  assert.equal(said, 'vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex there: '
-    + '1 edge split at a vertex of another loop of the face lying on it (face #1\'s #11 at #21 (0.0 mm))');
+  const said = dataOf(r.diagnostics.find((x) => healFix(x) === 'vertexOnEdge'), 'heal.vertexOnEdge');
+  assert.deepEqual(rounded(said, 2), { touched: [{ kind: 'split', face: 1, other: 11, vertex: 21, gap: 0 }],
+    pcurvesDropped: 0 });
   assert.ok(r.changed);
   assert.equal(rows(r.model.edge.id, 11).length, 2);
   const off = await healPart(d, { fixes: { vertexOnEdge: false } }, module);
-  assert.equal(off.diagnostics.find((x) => x.message.startsWith('vertexOnEdge')), undefined);
+  assert.equal(off.diagnostics.find((x) => healFix(x) === 'vertexOnEdge'), undefined);
   assert.equal(rows(off.model.edge.id, 11).length, 1);
   // Healed again (the model and its analysis): the same model, from the source the analysis keeps.
   const again = await healPart(r.model, {}, module, undefined, r.analysis);

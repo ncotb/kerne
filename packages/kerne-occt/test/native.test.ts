@@ -221,8 +221,8 @@ test('the native route: a face on a swept surface (no counterpart in OCCT) left 
     assert.equal(r.diagnostics.filter((d) => d.severity === 'error').length, 0);
   });
 
-test('the native route, the default: formats it doesn\'t take are caller bugs; the STEP route takes no models', { skip },
-  async () => {
+test('the native route, the default: formats it doesn\'t take are caller bugs; the STEP route takes no models',
+  { skip }, async () => {
     const { native } = await both();
     assert.equal(native.route, 'native');
     assert.deepEqual(native.info.formats, ['cad-brep', 'step']);

@@ -195,7 +195,9 @@ export interface BoundsResult {
   perm: Int32Array;
   /** Faces turned (senses flipped, loops kept): their loops agree with their neighbours'. */
   turned: number[];
-  /** Faces whose loops were reversed (senses kept): their neighbours use the shared edges as they do, or none counts. */
+  /**
+   * Faces whose loops were reversed (senses kept): their neighbours use the shared edges as they do, or none counts.
+   */
   reversed: number[];
   /** Of `reversed`, those with no neighbour that counts. */
   alone: number[];

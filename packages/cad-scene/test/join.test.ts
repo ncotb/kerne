@@ -136,6 +136,31 @@ test('join: a corner within the snap distance or JOIN_CORNER moved onto the edge
   assert.equal(off.culprits.get(ids[0]!), 21);
 });
 
+test('join: a point one edge\'s join moved, moved again by the next\'s, with every other point there', () => {
+  // Face 21's first corner off the model's by under JOIN_CORNER, and one of the two edges at it drawn to there: the
+  // other's join moves the face's corner onto the model's, then this one's every point there onto its own end.
+  const ids = edgesOf(d, 21), by = 0.9 * JOIN_CORNER * D;
+  for (const ex of [0, 3]) {
+    const r = quads(d, { face: 21, corner: 0, by: [0, 0, by] });
+    const e = r.edges!.find((x) => x.entityId === ids[ex])!;
+    for (let k = e.start; k < e.start + e.count; k++) {
+      const p = r.edgePositions!.subarray(3 * k, 3 * k + 3);
+      if (p[0] === 0 && p[1] === 0 && p[2] === 0) p[2] = by;
+    }
+    assert.deepEqual(openEdges(d, r).open, [ids[0]!, ids[3]!].sort((a, b) => a - b));
+    const j = joinEdges(d, r, D);
+    assert.deepEqual(j.open, []);
+    // (Every point near the corner at one position: the end of the edge joined last.)
+    const at = new Set<string>();
+    for (let i = 0; i < j.result.positions.length / 3; i++) {
+      const p = Array.from(j.result.positions.subarray(3 * i, 3 * i + 3));
+      if (Math.hypot(...p) < 2 * D) at.add(p.join());
+    }
+    assert.deepEqual([...at], [ex === 3 ? `0,0,${Math.fround(by)}` : '0,0,0'], `edge ${ids[ex]}`);
+    assert.deepEqual(openEdges(d, j.result).open, []);
+  }
+});
+
 test('join: an edge with as many points as analysis density gives (past the stack\'s limit on spread arguments) '
   + 'rebuilt whole', () => {
   const [side] = edgesOf(d, 21);

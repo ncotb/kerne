@@ -542,6 +542,8 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 
 Rendering is for interactive viewing (the viewer's default), collision meshes and offline rendering; manufacturing for slicers (3MF) and mesh booleans (such as Manifold); analysis for simulation (CFD, FEA), where the smallest angle and the longest edge matter. The targets are data, cad-scene's `TARGETS`; `stepconv --describe-target <name>` prints one's levels, each true limit's formula, its meshing limits and when it asks the fallback.
 
+The analysis target makes about 4 times the medium profile's triangles on the corpus, by design: most of the increase comes from its stretch limit of 1 on elementary faces (about 77%), the rest from the free-form faces' stretch limit (about 15%) and the elementary faces' width-relative size (about 8%).
+
 ### Choosing a mesh
 
 ![Choosing a mesh](diagrams/choosing-a-mesh.svg)

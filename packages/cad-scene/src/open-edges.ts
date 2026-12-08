@@ -82,22 +82,34 @@ export function openEdges(d: BrepData, r: Pick<TessellationResult, 'positions' |
     drawn.add(e.entityId!);
     for (let k = e.start; k < e.start + e.count; k++) onEdge[remap[nv + k]!] = 1;
   }
-  const uses = new Map<number, number>();
+  // Each such edge's uses, sorted (a Map holds at most 2^24 entries; the keys are exact in a double below 2^53, so
+  // for fewer than 9.4e7 positions).
   const ix = r.indices;
-  for (let t = 0; t + 2 < ix.length; t += 3) {
-    for (let j = 0; j < 3; j++) {
-      const a = remap[ix[t + j]!]!, b = remap[ix[t + (j + 1) % 3]!]!;
-      if (a === b || !onEdge[a] || !onEdge[b]) continue;
-      const k = key(a, b);
-      uses.set(k, (uses.get(k) ?? 0) + 1);
-    }
+  let m = 0;
+  for (let t = 0; t + 2 < ix.length; t += 3) for (let j = 0; j < 3; j++) {
+    const a = remap[ix[t + j]!]!, b = remap[ix[t + (j + 1) % 3]!]!;
+    if (a !== b && onEdge[a] && onEdge[b]) m++;
   }
+  const keys = new Float64Array(m);
+  m = 0;
+  for (let t = 0; t + 2 < ix.length; t += 3) for (let j = 0; j < 3; j++) {
+    const a = remap[ix[t + j]!]!, b = remap[ix[t + (j + 1) % 3]!]!;
+    if (a !== b && onEdge[a] && onEdge[b]) keys[m++] = key(a, b);
+  }
+  keys.sort();
+  // (How many uses a key has: the first index past it less the first at it.)
+  const from = (k: number) => {
+    let lo = 0, hi = m;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (keys[mid]! < k) lo = mid + 1; else hi = mid; }
+    return lo;
+  };
+  const uses = (k: number) => from(k + 1) - from(k);
   const open = new Set<number>();
   for (const e of r.edges) {
     if (!drawn.has(e.entityId!) || open.has(e.entityId!)) continue;
     for (let k = e.start; k + 1 < e.start + e.count; k++) {
       const a = remap[nv + k]!, b = remap[nv + k + 1]!;
-      if (a !== b && uses.get(key(a, b)) === 1) { open.add(e.entityId!); break; }
+      if (a !== b && uses(key(a, b)) === 1) { open.add(e.entityId!); break; }
     }
   }
   const unjudged = [...users.keys()].filter((id) => judged(id) && !drawn.has(id));

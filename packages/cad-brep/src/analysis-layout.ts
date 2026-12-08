@@ -74,9 +74,10 @@ export const ANALYSIS_TABLES = {
    * the oracle's measure of the face (cad-oracle's FaceMeasure, taken with the analysis row's options): `areaStatus`
    * and `perimeterStatus` its statuses (indices in cad-oracle's STATUS; 255: not measured), `perimeter` value and
    * error, `method` (an index in cad-oracle's METHOD), `flags` its flag bits (cad-oracle's FLAGS), `offSurface` and
-   * `boundary` (as FaceMeasure has them); `fluxCentre` the point its flux was taken about (its solid shell's vertices' box centre;
-   * NaN: none taken) and `flux` the flux of p - c by components (x, y, z: each value and error), `fluxStatus` each
-   * one's STATUS code, the shells step's terms for a closed shell's volume (the sum of the three over its faces / 3);
+   * `boundary` (as FaceMeasure has them); `fluxCentre` the point its flux was taken about (its solid shell's vertices'
+   * box centre; NaN: none taken) and `flux` the flux of p - c by components (x, y, z: each value and error),
+   * `fluxStatus` each one's STATUS code, the shells step's terms for a closed shell's volume (the sum of the three over
+   * its faces / 3);
    * `turned`
    * how healing turned the face, so healing again turns it back, bits: 1 its sense flipped to its loops' by
    * orientShells (they ran against it, its neighbours agreeing with them), 2 turned whole by orientShells to agree with

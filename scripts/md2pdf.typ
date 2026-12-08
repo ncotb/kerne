@@ -39,8 +39,9 @@
 
 // Images from an `icons/` directory are glyphs in the text (the geometry icons in packages/cad-brep/icons/), a line
 // high on the baseline; from a `diagrams/` directory (scripts/diagrams.ts) diagrams, at their natural size scaled
-// down to a wide block's width and at most 14 cm tall, centred; others blocks, as cmarker places them. Typst reads no URLs: an image at this repository's
-// GitHub URL (raw or blob, any branch; package READMEs link so for npm) is read from the working tree.
+// down to a wide block's width and at most 14 cm tall, centred; others blocks, as cmarker places them. Typst reads no
+// URLs: an image at this repository's GitHub URL (raw or blob, any branch; package READMEs link so for npm) is read
+// from the working tree.
 #let repo-url = regex("^https://(raw\\.githubusercontent\\.com/ncotb/kerne|github\\.com/ncotb/kerne/(blob|raw))/[^/]+/")
 #let picture(path, ..args) = {
   let local = path.replace(repo-url, "/")

@@ -4,6 +4,8 @@ import { analysisFor, BrepBuilder, type BrepData, PROVENANCE, validateBrep } fro
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { trimOvershoots } from '../src/fix/overshoot.ts';
+import { healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -209,10 +211,10 @@ test('healPart\'s trimOvershoot: said, off by its switch, the source model kept 
   async () => {
     const d = overshoot(0.2);
     const r = await healPart(d, {}, module);
-    const said = r.diagnostics.filter((x) => x.message.startsWith('trimOvershoot'));
+    const said = r.diagnostics.filter((x) => healFix(x) === 'trimOvershoot');
     assert.equal(said.length, 1);
-    assert.match(said[0]!.message, /^trimOvershoot: 1 pair of consecutive edges crossing near their vertex trimmed/);
-    assert.match(said[0]!.message, /face #1's #11 and #12 at #21 \(moved 0\.141 mm/);
+    const t = dataOf(said[0], 'heal.trimOvershoot');
+    assert.deepEqual(rounded(t.trimmed.map((x) => [x.face, x.edges, x.vertex, x.moved])), [[1, [11, 12], 21, 0.141]]);
     assert.ok(r.changed);
     const v = row(r.model.vertex.id, 21);
     near(r.model.vertex.point[3 * v]!, 0, 1e-9, 'moved');
@@ -223,7 +225,7 @@ test('healPart\'s trimOvershoot: said, off by its switch, the source model kept 
     assert.deepEqual([rangeFrom(11), rangeFrom(12), rangeFrom(13)], [PROVENANCE.healed, PROVENANCE.healed,
       PROVENANCE.given]);
     const off = await healPart(d, { fixes: { trimOvershoot: false } }, module);
-    assert.equal(off.diagnostics.filter((x) => x.message.startsWith('trimOvershoot')).length, 0);
+    assert.equal(off.diagnostics.filter((x) => healFix(x) === 'trimOvershoot').length, 0);
     near(off.model.vertex.point[3 * v]!, -0.1, 0, 'not moved');
     // Healing the healed model again: as it is with the same options; from the source with the fix off.
     const again = await healPart(r.model, {}, module, undefined, r.analysis);

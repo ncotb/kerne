@@ -5,6 +5,8 @@ import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { cylinderSide, planeArc, rationalArc } from './models.ts';
+import { hasCode } from '@ncotb/cad-scene';
+import { dataOf } from './util.ts';
 
 const module = await init();
 // The bottom circle of radius 2.05 and its vertex on it at (2.05, 0, 0); the seam's line and its p-curves at x = 2,
@@ -17,8 +19,11 @@ test('vertexTolerance: a vertex 0.05 off an edge\'s curve\'s end has its toleran
   const r = await healPart(d, { fixes: { pcurveEnds: false, edgeTolerance: false } }, module);
   assert.ok(Math.abs(r.model.vertex.tolerance[0]! - GROWTH * 0.05) < 1e-9, `${r.model.vertex.tolerance[0]}`);
   assert.ok(Number.isNaN(r.model.vertex.tolerance[1]!), 'the top vertex is on its curves');
-  assert.match(r.diagnostics.find((x) => x.message.startsWith('tolerances grown:'))!.message,
-    /^tolerances grown: 1 edge and 1 vertex \(vertexTolerance 1 edge and 1 vertex\), .* \(vertex #0: 1\.00e-6 mm to /);
+  const g = dataOf(r.diagnostics.find((x) => (hasCode(x, 'heal.tolerancesGrown') && !x.data.afterTopology)),
+    'heal.tolerancesGrown').growths;
+  assert.deepEqual(g.map((x) => [x.kind, x.fixes]).sort(), [['edge', ['vertexTolerance']],
+    ['vertex', ['vertexTolerance']]]);
+  assert.ok(g.some((x) => x.kind === 'vertex' && x.id === 0 && x.start === 1e-6), JSON.stringify(g));
   assert.ok(Math.abs(r.model.edge.tolerance[SEAM]! - GROWTH * 0.05) < 1e-9, 'the seam edge\'s too');
   const a = await analysisFor(r.model, r.analysis!);
   assert.equal(a.vertex.toleranceFrom[0], PROVENANCE.healed);
@@ -32,8 +37,12 @@ test('pcurveEnds: a kept p-curve\'s end 0.05 off its vertex: the vertex\'s and t
   assert.ok(Math.abs(r.model.vertex.tolerance[0]! - GROWTH * 0.05) < 1e-9);
   assert.ok(Math.abs(r.model.edge.tolerance[SEAM]! - GROWTH * 0.05) < 1e-9, 'the seam edge\'s, so the face joins');
   assert.ok(Number.isNaN(r.model.edge.tolerance[1]!), 'the top edge\'s p-curve meets its vertex');
-  assert.match(r.diagnostics.find((x) => x.message.startsWith('tolerances grown:'))!.message,
-    /^tolerances grown: 2 edges and 1 vertex \(pcurveEnds 2 edges and 1 vertex\), .*the largest growth 0\.0550 mm/);
+  const g = dataOf(r.diagnostics.find((x) => (hasCode(x, 'heal.tolerancesGrown') && !x.data.afterTopology)),
+    'heal.tolerancesGrown').growths;
+  assert.deepEqual(g.map((x) => [x.kind, x.fixes]).sort(), [['edge', ['pcurveEnds']], ['edge', ['pcurveEnds']],
+    ['vertex', ['pcurveEnds']]]);
+  const most = Math.max(...g.map((x) => x.grown - x.start));
+  assert.ok(Math.abs(most - 0.055) < 5e-5, `${most}`);
 });
 
 test('vertexTolerance and pcurveEnds off: no vertex tolerance grown', async () => {
@@ -45,7 +54,8 @@ test('a vertex tolerance the source gave that covers the gap is kept', async () 
   const d = cylinderSide({}, 1e-6, 0, 0.1, 2.05).finish();
   const r = await healPart(d, {}, module);
   assert.equal(r.model.vertex.tolerance[0], 0.1);
-  assert.ok(!r.diagnostics.some((x) => /\d+ vert(ex|ices)\b/.test(x.message)), 'no vertex counted as grown');
+  assert.ok(!r.diagnostics.some((x) => (hasCode(x, 'heal.tolerancesGrown') || hasCode(x, 'heal.tolerancesGrownSmall'))
+    && x.data.growths.some((g) => g.kind === 'vertex')), 'no vertex counted as grown');
 });
 
 test('vertices on their curves and p-curves: nothing grown', async () => {
@@ -67,7 +77,7 @@ test('pcurveEnds: a p-curve a fix writes on an open edge has each end measured a
   const only = { pcurveReparam: true, pcurveEnds: true, pcurveReplace: false, vertexTolerance: false,
     edgeTolerance: false };
   const r = await healPart(d, { fixes: only }, module);
-  assert.ok(r.diagnostics.some((x) => x.message.startsWith('pcurveReparam: 1 p-curves given')), 'rewritten');
+  assert.ok(r.diagnostics.some((x) => (hasCode(x, 'heal.pcurvesReparam') && x.data.count === 1)), 'rewritten');
   assert.ok(Number.isNaN(r.model.vertex.tolerance[0]!), `the start: ${r.model.vertex.tolerance[0]}`);
   assert.ok(Math.abs(r.model.vertex.tolerance[1]! - GROWTH * 0.01) < 1e-9, `the end: ${r.model.vertex.tolerance[1]}`);
 });

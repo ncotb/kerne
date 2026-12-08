@@ -1,7 +1,10 @@
-// Measures for the tests, independent of the pass: its own samples, cad-geom's evaluators.
+// Measures for the tests, independent of the pass (its own samples, cad-geom's evaluators), and what a diagnostic says
+// by its data.
 
+import assert from 'node:assert/strict';
 import type { BrepData } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
+import { type Diagnostic, type DiagnosticCode, type DiagnosticData, hasCode } from '@ncotb/cad-scene';
 
 /** The face whose loops hold coedge c. */
 export function faceOf(d: BrepData, c: number): number {
@@ -34,4 +37,23 @@ export function uvAt(module: GeomModule, d: BrepData, c: number, t: number): [nu
   using g = new Geometry(module, new Uint8Array(d.buffer));
   const v = g.evalCoedge(c, [t], 0).values;
   return [v[0]!, v[1]!];
+}
+
+/**
+ * `x` with every number to `digits` significant digits (as Number(n.toPrecision(digits))), for comparing data with
+ * literals whatever the last bits.
+ */
+export function rounded<T>(x: T, digits = 3): T {
+  if (typeof x === 'number') return (Number.isFinite(x) ? Number(x.toPrecision(digits)) : x) as T;
+  if (Array.isArray(x)) return x.map((y) => rounded(y, digits)) as T;
+  if (x && typeof x === 'object') {
+    return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, rounded(v, digits)])) as T;
+  }
+  return x;
+}
+
+/** A diagnostic's data, its code checked to be `code`. */
+export function dataOf<C extends DiagnosticCode>(d: Diagnostic | undefined, code: C): DiagnosticData[C] {
+  assert.ok(d && hasCode(d, code), `${code}: ${JSON.stringify(d)}`);
+  return d.data;
 }

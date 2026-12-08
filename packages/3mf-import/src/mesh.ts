@@ -10,7 +10,7 @@
 //   positions in millimetres, relative to the centre of the box of the vertices the triangles use, scaled and
 //     subtracted in double precision.
 
-import { weld, type Mesh, type Vec3 } from '@ncotb/cad-scene';
+import { KeyIndex, weld, type Mesh, type Vec3 } from '@ncotb/cad-scene';
 
 export interface RawMesh {
   /** x, y, z per vertex, in the file's unit. */
@@ -27,18 +27,21 @@ export function buildMesh(raw: RawMesh, creaseAngle: number, unit = 1): { mesh: 
   const n = tri.length / 3;
 
   // Faces: triangles regrouped by property, in order of first use.
-  const faceOf = new Map<number, number>();
+  // (Each triangle's face, its property's number among those used: as many as triangles where each has its own.)
+  const props = new KeyIndex(1), faceOf = new Uint32Array(n);
   const faceProperties: number[] = [];
   for (let t = 0; t < n; t++) {
-    if (!faceOf.has(prop[t]!)) { faceOf.set(prop[t]!, faceProperties.length); faceProperties.push(prop[t]!); }
+    const f = props.add(prop[t]!);
+    if (f === faceProperties.length) faceProperties.push(prop[t]!);
+    faceOf[t] = f;
   }
   const counts = new Uint32Array(faceProperties.length);
-  for (let t = 0; t < n; t++) counts[faceOf.get(prop[t]!)!]!++;
+  for (let t = 0; t < n; t++) counts[faceOf[t]!]!++;
   const starts = new Uint32Array(faceProperties.length);
   for (let f = 1; f < starts.length; f++) starts[f] = starts[f - 1]! + counts[f - 1]!;
   const order = new Uint32Array(n);
   const fill = starts.slice();
-  for (let t = 0; t < n; t++) order[fill[faceOf.get(prop[t]!)!]!++] = t;
+  for (let t = 0; t < n; t++) order[fill[faceOf[t]!]!++] = t;
 
   // The origin: the centre of the box of the vertices used.
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];

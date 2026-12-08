@@ -921,11 +921,13 @@ TEST_CASE("a seam use by inversion that no neighbour places: Status::singular, n
   EdgeMesh em(m, o);
   CHECK_EQ(checkEdges(m, em, o, "luneOnSeam"), 0);
   CHECK(em.face(0).status == cadgeom::Status::singular);
+  CHECK(em.face(0).code == FaceCause::seamSideUnsettled);
   // Placed by its neighbours but on the wrong side for its direction and the face's sense: singular too.
   cadgeom::Model f = load("seamFlipped");
   REQUIRE(f.ok());
   EdgeMesh ef(f, o);
   CHECK(ef.face(0).status == cadgeom::Status::singular);
+  CHECK(ef.face(0).code == FaceCause::seamSideUnsettled);
   CHECK(EdgeMesh(load("seamByInversion"), o).face(0).status == cadgeom::Status::ok);
   // Projected, each seam use takes the copy its direction and the face's sense give (seamUseTakesTwin): the lune's
   // placed; the flipped face's too, meshed as the face's sense has it, its loop reported against the face's sense
@@ -961,8 +963,12 @@ TEST_CASE("a seam use no junction places, its given p-curve parameterized otherw
     CHECK(!fb.againstSense);
     CHECK(std::fabs(meshArea(m, 0, fb, 0.05, 1e-4) - M_PI) < 1e-2);
   }
-  CHECK(EdgeMesh(load("luneOnSeamPcurvesFar"), o).face(0).status == cadgeom::Status::singular);
-  CHECK(EdgeMesh(load("luneSplitPcurvesDisagree"), o).face(0).status == cadgeom::Status::singular);
+  // (Each said by its kind too: a seam's side unsettled, at its use or its chain.)
+  for (const char* name : {"luneOnSeamPcurvesFar", "luneSplitPcurvesDisagree"}) {
+    const FaceBoundary fb = EdgeMesh(load(name), o).face(0);
+    CHECK(fb.status == cadgeom::Status::singular);
+    CHECK(fb.code == FaceCause::seamSideUnsettled);
+  }
   o.projectMissingPcurves = false;
   CHECK(EdgeMesh(load("luneOnSeam"), o).face(0).status == cadgeom::Status::singular);
 }
@@ -1733,7 +1739,8 @@ TEST_CASE("a projected use's inside samples at their points' feet, not the p-cur
 }
 
 TEST_CASE("loops along a period placed against the widest, not the first: patchHoleFirst's slots inside its outer "
-  "loop, u 0 to 3, though neither the first loop listed nor the wide slot, wider than it, holds the outer loop's middle") {
+  "loop, u 0 to 3, though neither the first loop listed nor the wide slot, wider than it, holds the outer loop's "
+  "middle") {
   cadgeom::Model m = load("patchHoleFirst");
   REQUIRE(m.ok());
   EdgeOptions o;

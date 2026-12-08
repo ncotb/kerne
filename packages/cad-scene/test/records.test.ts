@@ -44,10 +44,11 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
     const x = of(rec, id);
     assert.deepEqual({ ...x, minAngle: Math.round(x.minAngle! * 1e9) / 1e9, longestEdge: Math.round(
       x.longestEdge! * 1e6) / 1e6 }, { entityId: id, triangles: 2, degenerate: 0, nonManifoldEdges: 0, openEdges: 4,
-      holeEdges: 0, tolerance: 1e-6, area: 1, oracleArea: 1, areaClass: AREA.pass, deviation: NaN, deviationCheck: CHECK.unchecked,
-      normalAngle: NaN, normalCheck: CHECK.unchecked, turned: 0, folds: 0, foldArea: 0, minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9,
-      belowMinAngle: 0, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6, expected: NaN,
-      expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 }, `#${id}`);
+      holeEdges: 0, tolerance: 1e-6, area: 1, oracleArea: 1, areaClass: AREA.pass, deviation: NaN,
+      deviationCheck: CHECK.unchecked, normalAngle: NaN, normalCheck: CHECK.unchecked, turned: 0, folds: 0, foldArea: 0,
+      minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, belowMinAngle: 0, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
+      expected: NaN, expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
+      `#${id}`);
   }
   // Without normals: (e) unchecked; without edge polylines: holes unknown; without the model: only the meshed faces.
   const bare = { ...sound(), faces: sound().faces.filter((f) => f.entityId !== 26) };

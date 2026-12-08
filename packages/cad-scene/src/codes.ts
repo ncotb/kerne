@@ -3,6 +3,8 @@
 // without changing what anything does. Each code's message is made by its builder here (DIAGNOSTIC_MESSAGES), shared
 // by every producer, so the same thing is said the same way whichever backend says it.
 
+import { HEAL_MESSAGES, type HealDiagnosticData } from './heal-codes.ts';
+import type { SourceId } from './scene.ts';
 import type { Criterion } from './targets.ts';
 import { describeWires, type MissingWires } from './wires.ts';
 
@@ -65,7 +67,7 @@ export interface CriterionFaces {
 }
 
 /** Each code's data. Lists are whole (a message may name only the first few). */
-export interface DiagnosticData {
+export interface DiagnosticData extends HealDiagnosticData {
   /**
    * Faces that failed to mesh: `count` of them, `faces` the ids known (every one, or fewer where a backend only
    * counts, none where it gives no ids).
@@ -150,9 +152,27 @@ export interface DiagnosticData {
   'smlib.retried': { retried: number; improved: number };
   /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
   'smlib.folded': { count: number };
+  /** References in a part's representation to instances the file doesn't define: their ids, all of them. */
+  'import.danglingRefs': { ids: number[] };
+  /** A part's representation without a length unit, read as millimetres. */
+  'import.noLengthUnit': Record<string, never>;
+  /** A context-dependent style whose context isn't a chain of occurrence placements (left out). */
+  'import.styleContext': Record<string, never>;
+  /**
+   * What reading a part's B-rep model said: `text` in words; `from`, the code and data of the diagnostic it carries
+   * where that has one (cad-brep's, step-parser's).
+   */
+  'import.brep': { text: string; from?: { code: string; data?: unknown } };
+  /** A STEP parser's diagnostic with a code (step-parser's StepDiagnosticCode), carried: its words, code and data. */
+  'import.step': { text: string; code: string; data?: unknown };
+  /** A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). */
+  'cache.cachedFailure': { at: string };
 }
 
-/** A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own). */
+/**
+ * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `import.`,
+ * an importer's; `cache.`, a mesh cache's).
+ */
 export type DiagnosticCode = keyof DiagnosticData;
 
 /** The opening words of mesh.causes' message: "<status>: <cause> <n> (#id, ...)" entries follow, joined by "; ". */
@@ -262,6 +282,7 @@ const listed = (ids: readonly (number | null)[], n = IDS_NAMED) => ids.slice(0, 
 
 /** Each code's message from its data: the one wording every producer gives. */
 export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => string } = {
+  ...HEAL_MESSAGES,
   'mesh.facesFailed': ({ count, faces }) => `${count} faces failed to mesh`
     + (faces.length ? `: ${namedIds(faces)}` : ''),
   'mesh.openEdges': ({ count }) => `${count} edges along which the meshes of the faces they join don't meet: the mesh `
@@ -360,6 +381,13 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
     + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
   'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
+  'import.danglingRefs': ({ ids }) => `${ids.length === 1 ? '1 reference to an instance'
+    : `${ids.length} references to instances`} the file doesn't define: ${namedIds(ids)}`,
+  'import.noLengthUnit': () => 'representation without a length unit; read as millimetres',
+  'import.styleContext': () => 'context-dependent style whose context is not a chain of occurrence placements',
+  'import.brep': ({ text }) => `B-rep model: ${text}`,
+  'import.step': ({ text }) => text,
+  'cache.cachedFailure': ({ at }) => `a cached failure from ${at}; retryFailures retries it`,
 };
 
 /** `code`'s message for `data`. */
@@ -371,6 +399,8 @@ export function messageOf<C extends DiagnosticCode>(code: C, data: DiagnosticDat
 export type CodedDiagnostic<C extends DiagnosticCode = DiagnosticCode> = { [K in C]: {
   severity: 'error' | 'warning' | 'info';
   message: string;
+  /** As a Diagnostic's: kept through hasCode's narrowing. */
+  source?: SourceId;
   code: K;
   data: DiagnosticData[K];
 } }[C];

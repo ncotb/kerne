@@ -50,7 +50,8 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
     `fewer than ${PROGRESS_EVERY} coedges: no coedge line`);
 });
 
-test('progress through a part of more than PROGRESS_EVERY coedges: a line every PROGRESS_EVERY, naming where', async () => {
+test('progress through a part of more than PROGRESS_EVERY coedges: a line every PROGRESS_EVERY, naming where',
+  async () => {
   const { PROGRESS_EVERY } = await import('../src/curves.ts');
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   // Enough boxes for a few hundred coedges (24 each).

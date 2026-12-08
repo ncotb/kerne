@@ -7,6 +7,7 @@
 // the deflection) whose fill would fold aren't filled (said why).
 
 import { type BrepData, decode } from '@ncotb/cad-brep';
+import { KeyIndex, pointKey } from './coincident.ts';
 import { coded, hasCode, messageOf } from './codes.ts';
 import { faceFailures } from './mesh.ts';
 import { recordFilled } from './records.ts';
@@ -120,12 +121,14 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
   }
   // The result's directed mesh edges by position, to wind a fill against its neighbours.
   const at = (i: number): V3 => [r.positions[3 * i]!, r.positions[3 * i + 1]!, r.positions[3 * i + 2]!];
-  let directed: Set<string> | undefined;
+  // (By their points' numbers, the same where their coordinates are: a whole part's, past a Set's limit.)
+  const points = new KeyIndex(6), pk = (p: V3) => pointKey(points, p);
+  let directed: KeyIndex | undefined;
   const uses = () => {
     if (!directed) {
-      directed = new Set();
+      directed = new KeyIndex(2);
       for (const f of r.faces) for (let t = f.start; t + 2 < f.start + f.count; t += 3) for (let j = 0; j < 3; j++) {
-        directed.add(`${key(at(r.indices[t + j]!))}|${key(at(r.indices[t + (j + 1) % 3]!))}`);
+        directed.add(pk(at(r.indices[t + j]!)), pk(at(r.indices[t + (j + 1) % 3]!)));
       }
     }
     return directed;
@@ -248,8 +251,8 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
     for (const t of kept) for (let k = 0; k < 3; k++) {
       const e = `${key(t[k]!)}|${key(t[(k + 1) % 3]!)}`;
       if (!ring.has(e)) continue;
-      if (uses().has(e)) same++;
-      else if (uses().has(`${key(t[(k + 1) % 3]!)}|${key(t[k]!)}`)) against++;
+      if (uses().get(pk(t[k]!), pk(t[(k + 1) % 3]!)) >= 0) same++;
+      else if (uses().get(pk(t[(k + 1) % 3]!), pk(t[k]!)) >= 0) against++;
     }
     if (same > against) for (const t of kept) t.reverse();
     // Kept only where its area agrees with the face's exact one (as faceFailures judges a mesh).

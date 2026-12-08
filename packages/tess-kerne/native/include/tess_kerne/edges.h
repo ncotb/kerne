@@ -72,6 +72,7 @@ enum class FaceCause : uint8_t {
   edgeOffSurface,        // a use of an edge whose curve is far off its face's surface
   useNotSampled,         // a use of an edge with no samples on its face
   useNotPlaced,          // a use of an edge not placed on its face (its p-curve or inversion)
+  useAtDegeneracy,       // a use of an edge through a point its surface's (u, v) degenerates at (inversion singular)
   loopNotJoined,         // a loop's coedges not joined in (u, v)
   loopsAtPole,           // its edge loops all within the tolerance of a pole
   noLoopsNoExtent,       // no edge loops, its surface's natural extent not closing (a whole plane)

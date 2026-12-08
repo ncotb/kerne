@@ -360,7 +360,8 @@ test("an annotation-only representation isn't a part, its items said left out; a
   const { scene } = await importStep(file(SURFACES));
   assert.deepEqual(scene.parts.map((p) => p.sources[0]?.id), [115]);
   assert.deepEqual(scene.diagnostics.filter((d) => /annotation/.test(d.message)), [{ severity: 'info', message:
-    '1 annotation item (graphical PMI: text, callouts, annotation occurrences) in 1 representation not imported: #104' }]);
+    '1 annotation item (graphical PMI: text, callouts, annotation occurrences) in 1 representation not imported: '
+    + '#104' }]);
   // A second beside the geometry: counted, its representation named too.
   const two = await importStep(file(SURFACES.replace("#115=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('gbssr',"
     + '(#114),#16);', "#115=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('gbssr',(#114,#31),#16);")
@@ -427,6 +428,24 @@ test("a two-dimensional drawing isn't a part, and says so; a wireframe is", asyn
   assert.deepEqual([...partInstances(scene)].map((p) => p.part), [0]);
 });
 
+test('a representation without a length unit: read as millimetres, warned of with its code', async () => {
+  const { scene } = await importStep(file(`#20=(GEOMETRIC_REPRESENTATION_CONTEXT(3)REPRESENTATION_CONTEXT('',''));
+#1=APPLICATION_CONTEXT('');
+#2=PRODUCT_CONTEXT('',#1,'mechanical');
+#3=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#100=PRODUCT('P','P','',(#2));
+#101=PRODUCT_DEFINITION_FORMATION('','',#100);
+#102=PRODUCT_DEFINITION('','',#101,#3);
+#103=PRODUCT_DEFINITION_SHAPE('','',#102);
+#104=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#11),#20);
+#105=SHAPE_DEFINITION_REPRESENTATION(#103,#104);
+#11=MANIFOLD_SOLID_BREP('',#12);
+#12=CLOSED_SHELL('',());`));
+  assert.deepEqual(scene.diagnostics.filter((d) => d.code === 'import.noLengthUnit'), [{ severity: 'warning',
+    message: 'representation without a length unit; read as millimetres', code: 'import.noLengthUnit', data: {},
+    source: { format: 'step', id: 104 } }]);
+});
+
 test('dangling references: a warning per part naming them, at most 10; one beyond the largest id, from the scan',
   async () => {
   const ctx = "#20=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#21))REPRESENTATION_CONTEXT('',"
@@ -458,11 +477,16 @@ test('dangling references: a warning per part naming them, at most 10; one beyon
 #42=CLOSED_SHELL('',());`));
   assert.equal(scene.parts.length, 3);
   const step = (id: number) => ({ format: 'step', id });
-  assert.deepEqual(scene.diagnostics.filter((d) => /define|beyond/.test(d.message)), [
-    { severity: 'warning', message: 'reference beyond the largest instance id (2^32 - 1) read as $', source: step(32) },
-    { severity: 'warning', message: "1 reference to an instance the file doesn't define: #0", source: step(30) },
+  // (Each with its code and data: every id, the parser's code carried.)
+  const beyond = 'reference beyond the largest instance id (2^32 - 1) read as $';
+  assert.deepEqual(scene.diagnostics.filter((d) => d.code === 'import.danglingRefs' || d.code === 'import.step'), [
+    { severity: 'warning', message: beyond, code: 'import.step',
+      data: { text: beyond, code: 'step.referenceBeyond', data: {} }, source: step(32) },
+    { severity: 'warning', message: "1 reference to an instance the file doesn't define: #0",
+      code: 'import.danglingRefs', data: { ids: [0] }, source: step(30) },
     { severity: 'warning', message: "12 references to instances the file doesn't define: #901, #902, #903, #904, #905, "
-      + "#906, #907, #908, #909, #910, ...", source: step(10) },
+      + "#906, #907, #908, #909, #910, ...", code: 'import.danglingRefs',
+    data: { ids: Array.from({ length: 12 }, (_, i) => 901 + i) }, source: step(10) },
   ]);
 });
 
