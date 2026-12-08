@@ -68,8 +68,8 @@ test('poleClose: two half-caps open at a pole closed through it, sharing the pol
   const d = halfCaps();
   // (The validator sees each loop open: its one coedge ends where it doesn't start.)
   assert.deepEqual(validateBrep(d).filter((x) => x.severity === 'error').map((x) => [x.code, x.data]),
-    [['brep.loopOpen', { loop: 0, coedge: 0, end: 1, start: 0 }], ['brep.loopOpen', { loop: 1, coedge: 1, end: 0,
-      start: 1 }]]);
+    [['brep.loopOpen', { row: 0, id: 0, coedge: 0, end: 1, start: 0 }],
+      ['brep.loopOpen', { row: 1, id: 0, coedge: 1, end: 0, start: 1 }]]);
   const r = closeAtPoles(module, d)!;
   assert.ok(r, 'found');
   assert.deepEqual(r.closed.map((c) => [c.face, c.edge]), [[1, 11], [2, 12]]);

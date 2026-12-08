@@ -4,6 +4,7 @@
 // caller (the copier, copy.ts): these functions map one row's own numbers.
 
 import type { Curve, Placement, Point, Surface, Transform } from './types.ts';
+import type { Curve2Refusal } from './validate-codes.ts';
 
 /** A similarity p -> s Q p + t, Q orthogonal: `m` = s Q, column-major. */
 export interface Similarity {
@@ -152,7 +153,7 @@ export function profileOf(T: Similarity): Similarity {
  * A 2D curve's own numbers under a (u, v) map (its references kept), or a reason it has no exact form: a conic or a 2D
  * offset where the map isn't uniform, a conic where it reverses orientation.
  */
-export function curve2(map: ParamMap, c: Curve): Curve | string {
+export function curve2(map: ParamMap, c: Curve): Curve | { refused: Curve2Refusal } {
   const [fu, fv] = map;
   if (fu === 1 && fv === 1) return c;
   const p2 = (p: Point) => [p[0]! * fu, p[1]! * fv];
@@ -163,8 +164,8 @@ export function curve2(map: ParamMap, c: Curve): Curve | string {
       return { ...c, point: p2(c.point), direction: [d[0]! / n, d[1]! / n], magnitude: c.magnitude * n };
     }
     case 'circle': case 'ellipse': case 'hyperbola': case 'parabola': {
-      if (!uniform) return 'a conic in (u, v) under an unequal scale';
-      if (!keeps) return 'a conic in (u, v) that a mirror would run the other way round';
+      if (!uniform) return { refused: 'conicUnequalScale' };
+      if (!keeps) return { refused: 'conicMirrored' };
       const f = Math.abs(fu), sign = Math.sign(fu);
       const position = { origin: p2(c.position.origin), xDir: c.position.xDir.map((x) => x * sign) };
       if (c.kind === 'circle') return { ...c, position, radius: c.radius * f };
@@ -181,7 +182,7 @@ export function curve2(map: ParamMap, c: Curve): Curve | string {
     case 'composite': return c;
     case 'offset':
       // (The offset is to the right of the tangent: a map reversing orientation puts it on the left.)
-      if (!uniform) return 'a 2D offset curve under an unequal scale';
+      if (!uniform) return { refused: 'offsetUnequalScale' };
       return { ...c, distance: c.distance * Math.abs(fu) * (keeps ? 1 : -1) };
   }
 }

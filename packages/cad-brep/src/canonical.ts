@@ -8,6 +8,8 @@
 
 import type { Body, BodyKind, Bound, Coedge, Curve, Edge, Face, Loop, Orientation, Point, Shell, ShellKind, Surface }
   from './types.ts';
+import type { BrepDiagnostic } from './validate.ts';
+import { brepDiagnostic } from './validate-codes.ts';
 
 export interface CanonicalCoedge extends Omit<Coedge, 'orientation'> {
   orientation: Orientation;
@@ -75,7 +77,7 @@ export interface CanonicalInput {
   junction: (e: Edge) => { range: [number, number]; split?: { at: [number, number]; point: Point; gap: number } }
     | undefined;
   /** A problem with the source, said (with the face's id). */
-  note: (message: string) => void;
+  note: (d: BrepDiagnostic) => void;
 }
 
 const turn = (o: Orientation): Orientation => o === 'forward' ? 'reversed' : o === 'reversed' ? 'forward' : o;
@@ -107,11 +109,8 @@ export function canonical(x: CanonicalInput): Canonical {
       return gaps.every((g) => g <= x.joinTolerance) ? '' : 'apart';
     });
     if (why.some(Boolean)) {
-      const id = f.id ? ` (#${f.id})` : '';
-      x.note(why.includes('apart')
-        ? `a curve-bounded face whose boundary's segments don't meet within the uncertainty (left as segments)${id}`
-        : `a curve-bounded face with a segment of no ends of its own (an unbounded curve, untrimmed: left as `
-          + `segments)${id}`);
+      x.note(brepDiagnostic('warning', why.includes('apart') ? 'brep.faceSegmentsApart' : 'brep.faceSegmentNoEnds',
+        { id: f.id ?? 0 }));
       continue;
     }
     for (const l of f.loops) {
@@ -178,8 +177,7 @@ export function canonical(x: CanonicalInput): Canonical {
     edges[k] = { ...e, end: v, range: [j.range[0], j.split.at[0]] };
     split.set(k, edges.length);
     edges.push({ ...rest, start: v, range: [j.split.at[1], j.range[1]], ...(id === undefined ? {} : { id }) });
-    x.note(`an edge running across its closed curve's junction, split there into two edges`
-      + (e.id ? ` (#${e.id})` : ''));
+    x.note(brepDiagnostic('warning', 'brep.edgeSplitAtJunction', { id: e.id ?? 0 }));
   }
   // (A split use: the first half keeps its id, the second a fresh one copied from the source's.)
   const halves = (c: CanonicalCoedge, source: number | undefined): CanonicalCoedge[] => {

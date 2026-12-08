@@ -4,7 +4,8 @@
 
 import type { Bound } from '@ncotb/step-schemas';
 
-/** A value's kind as a problem names it: every list one kind; an enumeration's value or a typed value's type by name. */
+/** A value's kind as a problem names it: every list one kind; an enumeration's value or a typed value's type by
+ * name. */
 export interface ValueKind {
   k: 'int' | 'real' | 'str' | 'enum' | 'ref' | 'bin' | 'unset' | 'derived' | 'list' | 'typed';
   /** An enumeration's value (without the dots), or a typed value's type. */
@@ -76,7 +77,8 @@ export type PlacementProblem =
   | { kind: 'refParallel' }
   | { kind: 'operatorNoOrigin' }
   | { kind: 'operatorDegenerate' }
-  /** An item-defined transformation's items in the opposite representations: `kept` as written (Alibre), else swapped. */
+  /** An item-defined transformation's items in the opposite representations: `kept` as written (Alibre), else
+   * swapped. */
   | { kind: 'itemsOpposite'; kept: boolean }
   | { kind: 'itemNotInRepresentation' }
   /** Not a transformation (`types` empty: nothing). */
@@ -280,7 +282,8 @@ function unitWords(x: UnitProblem): string {
       ? 'square' : 'cubic'} metres` : ''}`;
     case 'noConversionFactor': return `conversion based unit '${x.name}' without a usable conversion factor`;
     case 'convertsFrom': return x.read ? `${x.declared} unit '${x.name}' converts from a length unit; read as its `
-      + `${x.declared === 'area' ? 'square' : 'cube'}` : `${x.declared} unit '${x.name}' converts from a ${x.from} unit`;
+      + `${x.declared === 'area' ? 'square' : 'cube'}`
+      : `${x.declared} unit '${x.name}' converts from a ${x.from} unit`;
     case 'derivedElement': return 'derived unit with an unusable element';
     case 'notUnit': return `expected a unit, got ${typesWords(x.types, 'nothing')}`;
     case 'twoUnits': return `context has more than one ${x.unit} unit`;

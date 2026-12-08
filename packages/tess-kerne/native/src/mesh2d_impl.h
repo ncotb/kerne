@@ -29,6 +29,8 @@ struct Mesh2Detail {
    * kept from the last mesh (Domain2::seeds).
    */
   int inserted[11] = {};
+  /** The steps of the seeds' walks (Domain2::seeds), each from where it starts to the triangle holding its seed. */
+  size_t seedWalkSteps = 0;
   /**
    * Triangles queued again after surviving the point inserted for them; those left past kRequeues; and at the end, the
    * triangles refinement would still queue (bad) that were neither made final nor left so: dropped, none if every

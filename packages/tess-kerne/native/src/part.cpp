@@ -26,22 +26,12 @@
 #include "cad_geom/surface.h"
 #include "mesh2d_impl.h"
 #include "develop.h"
+#include "deviation.h"
 #include "flip.h"
 #include "poles.h"
 #include "strip.h"
 
 namespace tesskerne {
-
-bool failedForBoundary(FaceCause c) {
-  switch (c) {
-    case FaceCause::boundaryCoincident: case FaceCause::boundaryThroughPoint: case FaceCause::boundaryCrossing:
-    case FaceCause::boundaryNotDomain: case FaceCause::noBoundaryPoints: case FaceCause::edgeNotSampled:
-    case FaceCause::seamSideUnsettled: case FaceCause::useAtDegeneracy:
-      return true;
-    default:
-      return false;
-  }
-}
 
 bool failedForCrossing(FaceCause c) { return c == FaceCause::boundaryCrossing || c == FaceCause::boundaryThroughPoint; }
 
@@ -1742,25 +1732,11 @@ struct PartMesher::Impl {
 
   /**
    * Whether the flat triangle p (its corners' (u, v) uv) of face f is within max(d, the face's tolerance) of its
-   * surface at its barycentric lattice of order 4: each point's surface point at its lattice (u, v) first (an upper
-   * bound on its distance), inverted only where that isn't within. True where checkDeviation is off.
+   * surface (deviation.h's latticeWithin). True where checkDeviation is off.
    */
   bool deviationWithin(int f, const Vec3 p[3], const Vec2 uv[3]) const {
     if (!o.checkDeviation) return true;
-    const Surface& s = *surfaces[f];
-    const SurfaceDomain D = s.domain();
-    const double limit = std::fmax(o.d.linear, cadgeom::Tolerances(m).face(f));
-    for (int i = 0; i <= 4; i++)
-      for (int j = 0; i + j <= 4; j++) {
-        const double wa = i / 4.0, wb = j / 4.0, wc = (4 - i - j) / 4.0;
-        const Vec3 x = wa * p[0] + wb * p[1] + wc * p[2];
-        Vec2 q = wa * uv[0] + wb * uv[1] + wc * uv[2];
-        SurfacePoint sp;
-        if (s.eval(q.x, q.y, 0, sp) == Status::ok && norm(x - sp.p) <= limit) continue;
-        const SurfaceInversion inv = invertSurface(s, x, D.u, D.v, o.d.linear, &q, nullptr, true);
-        if (inv.status != Status::ok || inv.distance > limit) return false;
-      }
-    return true;
+    return latticeWithin(*surfaces[f], p, uv, std::fmax(o.d.linear, cadgeom::Tolerances(m).face(f)), o.d.linear);
   }
 
   /** Face f's triangle t removed: the last mesher triangle moved into its place, the fans after it shifted down. */
@@ -2504,18 +2480,18 @@ struct PartMesher::Impl {
     return out.slope != 0;
   }
 
-  /** Whether face f is one to retry (PartOptions::retryStretch): ok but far over its patch, or its meshing failed. */
+  /**
+   * Whether face f is one to retry (PartOptions::retryStretch): ok but far over its patch, not a sliver. (A face at
+   * its point cap is ok here, failCapped failing it after the retries.)
+   */
   bool toRetry(int f) const {
     if (!(o.retryStretch > 0) || !criteria[f] || !surfaces[f] || retried[f]) return false;
-    const FaceMesh& fm = faces[f];
-    if (fm.status == Status::ok) return patchRatio[f] > 1 + o.retryRatio && !sliver[f];
-    // (Not where its boundary is what failed: no metric mends that.)
-    return !failedForBoundary(fm.code);
+    return faces[f].status == Status::ok && patchRatio[f] > 1 + o.retryRatio && !sliver[f];
   }
 
   /**
    * Face f meshed again with its criteria made at the capped stretch, its first point cap kept; the retry kept where
-   * it's the better mesh (ok, and where it was ok before, under its patch ratio then),
+   * it's the better mesh (ok, and under its patch ratio then),
    * else the face meshed again on its own criteria (each meshing a function of its boundary, so as it was). Then, a
    * lantern still, on its LanternField too.
    */
@@ -2530,7 +2506,6 @@ struct PartMesher::Impl {
     std::unique_ptr<SurfaceCriteria> c = makeCriteria(m, f, *surfaces[f], critBox[f], d, st);
     if (!c) return;
     retried[f] = 1, retriedKept[f] = 1;
-    const bool okBefore = faces[f].status == Status::ok;
     const double ratioBefore = patchRatio[f];
     capKeep[f] = faces[f].cap;
     c->setOutputOrigin(o.outputOrigin);
@@ -2539,7 +2514,7 @@ struct PartMesher::Impl {
     criteria[f] = std::move(c);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
     meshFace(f);
-    const bool better = faces[f].status == Status::ok && (!okBefore || patchRatio[f] < ratioBefore);
+    const bool better = faces[f].status == Status::ok && patchRatio[f] < ratioBefore;
     if (!better) {
       criteria[f] = std::move(own);
       capKeep[f] = 0;
@@ -3685,8 +3660,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   }
   // (PartOptions::expectedOnly: no triangles to check, retry or split; each face's first meshing's count is all.)
   if (I.o.expectedOnly) return;
-  // (PartOptions::retryStretch: faces far over their patches, or whose meshing failed, meshed again at the capped
-  // stretch, now and once more after the rounds.)
+  // (PartOptions::retryStretch: faces ok but far over their patches meshed again at the capped stretch, now and once
+  // more after the rounds.)
   for (int f = 0; f < nf; f++)
     if (I.toRetry(f)) I.retryFace(f), I.capCheck(f);
   I.rounds = 0;

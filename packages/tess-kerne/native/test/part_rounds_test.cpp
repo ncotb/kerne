@@ -1064,8 +1064,9 @@ TEST_CASE("collapseNeedles (on by default): no face left more turned than off; r
   }
   CHECK_EQ(seen, 1);
 }
-TEST_CASE("retryStretch: a face failed at its point cap (not a boundary failure, so retried) mended by the capped "
-  "stretch's fewer points: lanternBand5 capped at 1600 points, failing without the retry, ok with it") {
+TEST_CASE("retryStretch: a lantern at its point cap (still ok when the retry decides, failCapped failing it after) "
+  "retried as a lantern, mended by the capped stretch's fewer points: lanternBand5 capped at 1600 points, failing "
+  "without the retry, ok with it") {
   cadgeom::Model m = load("lanternBand5");
   REQUIRE(m.ok());
   PartOptions o = options(0.1, 0.26);
@@ -1076,7 +1077,6 @@ TEST_CASE("retryStretch: a face failed at its point cap (not a boundary failure,
   PartMesher plain(m, o);
   CHECK(plain.face(0).status == cadgeom::Status::noConvergence);
   CHECK(plain.face(0).code == FaceCause::capped);
-  CHECK(!failedForBoundary(plain.face(0).code));
   o.retryStretch = 16;
   PartMesher retried(m, o);
   if (retried.face(0).status != cadgeom::Status::ok) std::printf("  retried: %s\n", retried.face(0).cause.c_str());
@@ -1084,8 +1084,8 @@ TEST_CASE("retryStretch: a face failed at its point cap (not a boundary failure,
   CHECK(retried.face(0).code == FaceCause::none);
   CHECK(retried.face(0).retried);
 }
-TEST_CASE("retryStretch: a face failed by its boundary (crossing itself in (u, v)) not retried, the split rounds "
-  "mending it: retryBoundaryCut (bug24383_224013 #11's #10152) at the medium profile, meshed; were boundary failures "
+TEST_CASE("retryStretch: a failed face (its boundary crossing itself in (u, v)) not retried, the split rounds "
+  "mending it: retryBoundaryCut (bug24383_224013 #11's #10152) at the medium profile, meshed; were failed faces "
   "retried, it would end failed so") {
   cadgeom::Model m = load("retryBoundaryCut");
   REQUIRE(m.ok());
