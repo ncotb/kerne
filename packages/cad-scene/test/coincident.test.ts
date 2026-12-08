@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Coincident, facesByVertex } from '../src/coincident.ts';
+import { Coincident, facesByVertex, IdMap, KeyIndex, pointKey } from '../src/coincident.ts';
 
 test('coincident: the vertices at a position, in the order they came; -0 and 0 one, every NaN one', () => {
   const c = new Coincident();
@@ -56,4 +56,51 @@ test('coincident: facesByVertex, each vertex\'s faces once, in the faces\' order
   const { from, list } = facesByVertex(tris, 7);
   const of = (v: number) => Array.from(list.subarray(from[v]!, from[v + 1]!));
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(of), [[30], [30, 10], [30], [30, 10], [10, 20], [20], []]);
+});
+
+test('coincident: KeyIndex numbers keys in the order they first came, each word counted', () => {
+  for (let words = 1; words <= 6; words++) {
+    const x = new KeyIndex(words), key = (k: number, j: number) => (j === k % words ? 7 : 0) + (k >= words ? 1 : 0);
+    // Keys that differ in one word only, each word in turn, and a key again.
+    const keys = Array.from({ length: 2 * words }, (_, k) => Array.from({ length: 6 }, (_, j) => (j < words ? key(k, j)
+      : 0)));
+    assert.deepEqual(keys.map((k) => x.add(...(k as [number]))), keys.map((_, k) => k), `${words}`);
+    assert.deepEqual(keys.map((k) => x.get(...(k as [number]))), keys.map((_, k) => k));
+    assert.equal(x.add(...(keys[1] as [number])), 1);
+    assert.equal(x.size, 2 * words);
+    assert.equal(x.get(5, 5, 5, 5, 5, 5), -1);
+    assert.equal(x.word(0, 0), 7);
+  }
+  // Words as unsigned: -1 and 2^32 - 1 one.
+  const u = new KeyIndex(2);
+  assert.equal(u.add(-1, 3), 0);
+  assert.equal(u.get(0xffffffff, 3), 0);
+});
+
+test('coincident: KeyIndex grown past its first sizes; few probes on round keys; pointKey', () => {
+  const x = new KeyIndex(3), n = 60;
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) x.add(a, b, 1);
+  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) assert.equal(x.get(a, b, 1), a * n + b);
+  assert.equal(x.size, n * n);
+  assert.ok(x.probes < 2 * n * n, `${x.probes}`);
+  // A point by its doubles: -0 and 0 one, every NaN one, 0.1 not its float32.
+  const p = new KeyIndex(6);
+  const ks = [[1, 2, 3], [-0, 0, 0], [0, -0, 0], [NaN, 0, 0], [0.1, 0, 0], [Math.fround(0.1), 0, 0], [1, 2, 3]]
+    .map((q) => pointKey(p, q as [number, number, number]));
+  assert.deepEqual(ks, [0, 1, 1, 2, 3, 4, 0]);
+  assert.equal(pointKey(p, [9, 9, 9], false), -1);
+  assert.equal(p.size, 5);
+});
+
+test('coincident: IdMap as a Map: keys in the order they first came, set again in place; getOr; a copy apart', () => {
+  const m = new IdMap<string>();
+  m.set(30, 'a').set(10, 'b').set(30, 'c');
+  assert.equal(m.getOr(20, () => 'd'), 'd');
+  assert.equal(m.getOr(10, () => 'e'), 'b');
+  assert.deepEqual([[...m], [...m.keys()], [...m.values()], m.size], [[[30, 'c'], [10, 'b'], [20, 'd']], [30, 10, 20],
+    ['c', 'b', 'd'], 3]);
+  assert.ok(m.has(10) && !m.has(11) && m.get(11) === undefined && m.get(20) === 'd');
+  const c = m.copy();
+  c.set(40, 'f').set(30, 'g');
+  assert.deepEqual([[...m], [...c]], [[[30, 'c'], [10, 'b'], [20, 'd']], [[30, 'g'], [10, 'b'], [20, 'd'], [40, 'f']]]);
 });

@@ -1,4 +1,5 @@
-// A mesh's vertices by position and by face in typed storage, for meshes past a Map's 2^24 entries.
+// Typed stand-ins for Maps and Sets that a large mesh would take past their 2^24 entries: keys numbered densely
+// (KeyIndex; pointKey for a point's), a mesh's vertices by position (Coincident) and by face (facesByVertex).
 
 /** The bits that key a coordinate: -0 as 0, every NaN as one. */
 const scratch = new Float32Array(1), scratchBits = new Uint32Array(scratch.buffer);
@@ -9,65 +10,147 @@ const bitsOf = (x: number) => {
 };
 
 /**
+ * Keys of up to six 32-bit words (`words` of them, fixed) numbered densely in the order they first came: 0, 1, ...
+ * A Map's stand-in, its values in arrays by number; iterating the numbers in order goes as a Map's keys would.
+ */
+export class KeyIndex {
+  readonly words: number;
+  /** Per slot its key's number, -1 if empty. */
+  private table = new Int32Array(16).fill(-1);
+  private keys: Uint32Array;
+  private count = 0;
+  /** The empty slot the last miss found. */
+  private miss = 0;
+  /** Slots probed past the first (for tests of the hash's spread). */
+  probes = 0;
+
+  constructor(words: number) {
+    this.words = words;
+    this.keys = new Uint32Array(8 * words);
+  }
+
+  /** How many keys. */
+  get size(): number { return this.count; }
+
+  /** Word `j` of key number `k`. */
+  word(k: number, j: number): number { return this.keys[this.words * k + j]!; }
+
+  /** The key's number, -1 if it isn't here (words past `words` ignored). */
+  get(a: number, b = 0, c = 0, d = 0, e = 0, f = 0): number {
+    let h = Math.imul(a, 0x9e3779b1) ^ Math.imul(b, 0x85ebca77) ^ Math.imul(c, 0xc2b2ae3d) ^ Math.imul(d, 0x27d4eb2f)
+      ^ Math.imul(e, 0x165667b1) ^ Math.imul(f, 0xd3a2646d);
+    h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+    h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+    const mask = this.table.length - 1, ks = this.keys, W = this.words;
+    for (let slot = (h ^ (h >>> 16)) & mask; ; slot = (slot + 1) & mask, this.probes++) {
+      const k = this.table[slot]!;
+      if (k < 0) { this.miss = slot; return -1; }
+      const w = W * k;
+      if (ks[w] === a >>> 0 && (W < 2 || ks[w + 1] === b >>> 0) && (W < 3 || ks[w + 2] === c >>> 0)
+        && (W < 4 || ks[w + 3] === d >>> 0) && (W < 5 || ks[w + 4] === e >>> 0) && (W < 6 || ks[w + 5] === f >>> 0)) {
+        return k;
+      }
+    }
+  }
+
+  /** The key's number, the next if it's new. */
+  add(a: number, b = 0, c = 0, d = 0, e = 0, f = 0): number {
+    const at = this.get(a, b, c, d, e, f);
+    if (at >= 0) return at;
+    const W = this.words;
+    if (W * (this.count + 1) > this.keys.length) {
+      const ks = new Uint32Array(2 * this.keys.length); ks.set(this.keys); this.keys = ks;
+    }
+    const n = this.count++, w = W * n, key = [a, b, c, d, e, f];
+    for (let j = 0; j < W; j++) this.keys[w + j] = key[j]!;
+    if (2 * this.count > this.table.length) {
+      // (Rehashed: every key's slot found again in a table twice the size.)
+      this.table = new Int32Array(2 * this.table.length).fill(-1);
+      const ks = this.keys;
+      for (let k = 0; k < this.count; k++) {
+        const v = W * k;
+        this.get(ks[v]!, W > 1 ? ks[v + 1]! : 0, W > 2 ? ks[v + 2]! : 0, W > 3 ? ks[v + 3]! : 0,
+          W > 4 ? ks[v + 4]! : 0, W > 5 ? ks[v + 5]! : 0);
+        this.table[this.miss] = k;
+      }
+    } else this.table[this.miss] = n;
+    return n;
+  }
+}
+
+/**
+ * A Map from 32-bit keys (point numbers, vertex indices) to values, in typed storage past a Map's 2^24 entries:
+ * iterated in the order keys first came, a key set again keeping its place.
+ */
+export class IdMap<V> {
+  private readonly ids = new KeyIndex(1);
+  private readonly vals: V[] = [];
+
+  get size(): number { return this.ids.size; }
+  has(k: number): boolean { return this.ids.get(k) >= 0; }
+  get(k: number): V | undefined { const n = this.ids.get(k); return n < 0 ? undefined : this.vals[n]; }
+  set(k: number, v: V): this { this.vals[this.ids.add(k)] = v; return this; }
+  /** The value at `k`, `make()`'s set there if none. */
+  getOr(k: number, make: () => V): V {
+    const n = this.ids.get(k);
+    return n >= 0 ? this.vals[n]! : (this.vals[this.ids.add(k)] = make());
+  }
+  *keys(): IterableIterator<number> { for (let n = 0; n < this.ids.size; n++) yield this.ids.word(n, 0); }
+  values(): IterableIterator<V> { return this.vals.values(); }
+  *entries(): IterableIterator<[number, V]> {
+    for (let n = 0; n < this.ids.size; n++) yield [this.ids.word(n, 0), this.vals[n]!];
+  }
+  [Symbol.iterator](): IterableIterator<[number, V]> { return this.entries(); }
+  /** A copy (its values the same objects). */
+  copy(): IdMap<V> {
+    const out = new IdMap<V>();
+    for (const [k, v] of this) out.set(k, v);
+    return out;
+  }
+}
+
+const f64 = new Float64Array(1), f64Words = new Uint32Array(f64.buffer);
+/** The two words that key a double: -0 as 0, every NaN as one (as a string of it would). */
+const doubleWords = (x: number): [number, number] => {
+  f64[0] = x !== x ? NaN : x === 0 ? 0 : x;
+  return [f64Words[0]!, f64Words[1]!];
+};
+
+/** A point's key in `index` (six words: its coordinates' doubles), numbered there; -1 from `get` if not added. */
+export function pointKey(index: KeyIndex, p: readonly [number, number, number], add = true): number {
+  const [a, b] = doubleWords(p[0]), [c, d] = doubleWords(p[1]), [e, f] = doubleWords(p[2]);
+  return add ? index.add(a, b, c, d, e, f) : index.get(a, b, c, d, e, f);
+}
+
+/**
  * The vertices at each position (one where their numbers are the same: single precision, -0 and 0 one, every NaN
  * one), growable: `add` puts a vertex at a position, `at` lists the vertices at a vertex's position in the order they
  * came there, `clear` takes every vertex at a vertex's position away.
  */
 export class Coincident {
-  /** Per slot its position's row, -1 if empty. */
-  private table = new Int32Array(16).fill(-1);
-  /** Per position row: its coordinates' bits, its first and last vertex (-1 for none). */
-  private bits = new Uint32Array(48);
+  /** The positions, by their coordinates' bits. */
+  private readonly positions = new KeyIndex(3);
+  /** Per position: its first and last vertex (-1 for none). */
   private head = new Int32Array(16);
   private tail = new Int32Array(16);
-  private rows = 0;
   /** Per vertex: its position's row, the next vertex there (-1 at the end). */
   private row = new Int32Array(16).fill(-1);
   private next = new Int32Array(16);
+
   /** Slots probed past the first (for tests of the hash's spread). */
-  probes = 0;
+  get probes(): number { return this.positions.probes; }
 
   /** The row of the position (x, y, z), made if new. */
   private rowAt(x: number, y: number, z: number): number {
-    const bx = bitsOf(x), by = bitsOf(y), bz = bitsOf(z);
-    if (2 * (this.rows + 1) > this.table.length) {
-      this.table = new Int32Array(2 * this.table.length).fill(-1);
-      for (let r = 0; r < this.rows; r++) this.table[this.free(this.bits[3 * r]!, this.bits[3 * r + 1]!,
-        this.bits[3 * r + 2]!)] = r;
-    }
-    const mask = this.table.length - 1;
-    for (let slot = this.slot(bx, by, bz) & mask; ; slot = (slot + 1) & mask, this.probes++) {
-      const r = this.table[slot]!;
-      if (r < 0) {
-        if (3 * this.rows + 3 > this.bits.length) {
-          const b = new Uint32Array(2 * this.bits.length); b.set(this.bits); this.bits = b;
-          const h = new Int32Array(2 * this.head.length); h.set(this.head); this.head = h;
-          const t = new Int32Array(2 * this.tail.length); t.set(this.tail); this.tail = t;
-        }
-        const n = this.rows++;
-        this.bits[3 * n] = bx, this.bits[3 * n + 1] = by, this.bits[3 * n + 2] = bz;
-        this.head[n] = this.tail[n] = -1;
-        this.table[slot] = n;
-        return n;
+    const n = this.positions.size, r = this.positions.add(bitsOf(x), bitsOf(y), bitsOf(z));
+    if (r === n) {
+      if (r >= this.head.length) {
+        const h = new Int32Array(2 * this.head.length); h.set(this.head); this.head = h;
+        const t = new Int32Array(2 * this.tail.length); t.set(this.tail); this.tail = t;
       }
-      if (this.bits[3 * r] === bx && this.bits[3 * r + 1] === by && this.bits[3 * r + 2] === bz) return r;
+      this.head[r] = this.tail[r] = -1;
     }
-  }
-
-  /** The first empty slot for bits (rehashing: each row's bits are distinct). */
-  private free(bx: number, by: number, bz: number): number {
-    const mask = this.table.length - 1;
-    let slot = this.slot(bx, by, bz) & mask;
-    while (this.table[slot]! >= 0) slot = (slot + 1) & mask;
-    return slot;
-  }
-
-  /** (The high bits mixed into the low ones the slot takes, as weld's: round coordinates' low bits are all zero.) */
-  private slot(bx: number, by: number, bz: number): number {
-    let h = Math.imul(bx, 0x9e3779b1) ^ Math.imul(by, 0x85ebca77) ^ Math.imul(bz, 0xc2b2ae3d);
-    h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
-    h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
-    return h ^ (h >>> 16);
+    return r;
   }
 
   /** Puts vertex `v` (not yet here) at (x, y, z), after the vertices there. */

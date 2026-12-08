@@ -6,6 +6,7 @@
 
 import type { BrepData } from '@ncotb/cad-brep';
 import { type BulgeCache, chordBulge, newBulgeCache } from './bulge.ts';
+import { IdMap, KeyIndex } from './coincident.ts';
 import { BOUNDARY_SLACK, BULGE_FACTOR, EXCESS_FRACTION, MAX_PLAUSIBLE_AREA, MISSING_FRACTION, weld } from './mesh.ts';
 import { edgeUsers } from './open-edges.ts';
 import type { Mesh } from './scene.ts';
@@ -78,17 +79,19 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
   const nv = p.length / 3, ep = r.edges && r.edgePositions ? r.edgePositions : undefined;
   const all = ep ? new Float32Array(p.length + ep.length) : p;
   if (ep) all.set(p), all.set(ep, p.length);
-  const welded = weld(all), w = welded.remap, nw = welded.positions.length / 3;
-  const key = (a: number, b: number) => (a < b ? a * nw + b : b * nw + a);
+  const w = weld(all).remap;
+  // (A welded edge's number in `x`, either way round; numbered, not keyed by a Map: a part's, past a Map's limit.)
+  const key = (x: KeyIndex, a: number, b: number) => (a < b ? x.add(a, b) : x.add(b, a));
+  const found = (x: KeyIndex, a: number, b: number) => (a < b ? x.get(a, b) : x.get(b, a)) >= 0;
   const minAngle = req.minAngle ?? DEFAULT_MIN_ANGLE;
   // The mesh edges along a B-rep edge's polyline, where the result has them: a once-used edge off them is a hole in
   // its face.
-  let onPolylines: Set<number> | undefined;
+  let onPolylines: KeyIndex | undefined;
   if (ep) {
-    onPolylines = new Set();
+    onPolylines = new KeyIndex(2);
     for (const e of r.edges!) for (let q = e.start; q + 1 < e.start + e.count; q++) {
       const a = w[nv + q]!, b = w[nv + q + 1]!;
-      if (a !== b) onPolylines.add(key(a, b));
+      if (a !== b) key(onPolylines, a, b);
     }
   }
   const ranges: { start: number; count: number }[][] = Array.from({ length: n }, () => []);
@@ -96,8 +99,9 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
   const v = (i: number, c: number) => p[3 * i + c]!;
   for (let k = 0; k < n; k++) {
     // By welded edge: uses, net direction, the first use's facet normal (unnormalized), triangle and its area.
-    const edges = new Map<number, { uses: number; net: number; n: number[]; t: number; a: number }>();
-    const folded = new Map<number, number>();  // (m): the smaller triangle of each fold, by triangle, its area
+    const edgeIds = new KeyIndex(2);
+    const edges: { x: number; y: number; uses: number; net: number; n: number[]; t: number; a: number }[] = [];
+    const folded = new IdMap<number>();  // (m): the smaller triangle of each fold, by triangle, its area
     let triangles = 0, degenerate = 0, area = 0, turned = 0, below = 0, smallest = Infinity, longest = 0, folds = 0;
     for (const { start, count } of ranges[k]!) {
       for (let t = start; t < start + count; t += 3) {
@@ -125,7 +129,9 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
           if (cr[0]! * s[0]! + cr[1]! * s[1]! + cr[2]! * s[2]! < 0) turned++;
         }
         for (const [x, y] of [[wa, wb], [wb, wc], [wc, wa]] as const) {
-          const e = edges.get(key(x, y)) ?? { uses: 0, net: 0, n: cr, t, a: twice / 2 };
+          const id = key(edgeIds, x, y);
+          if (id === edges.length) edges.push({ x, y, uses: 0, net: 0, n: cr, t, a: twice / 2 });
+          const e = edges[id]!;
           const dir = x < y ? 1 : -1;
           // (m) a fold: the second use, wound the other way (consistently), its facet facing away from the first's.
           if (e.uses === 1 && e.net === -dir && cr[0]! * e.n[0]! + cr[1]! * e.n[1]! + cr[2]! * e.n[2]! < 0) {
@@ -134,16 +140,15 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
             else folded.set(t, twice / 2);
           }
           e.uses++, e.net += dir;
-          edges.set(key(x, y), e);
         }
       }
     }
     let nonManifold = 0, open = 0, holes = 0;
-    for (const [k2, { uses, net }] of edges) {
+    for (const { x, y, uses, net } of edges) {
       if (uses > 2 || (uses === 2 && net !== 0)) nonManifold++;
       else if (uses === 1) {
         open++;
-        if (onPolylines && !onPolylines.has(k2)) holes++;
+        if (onPolylines && !found(onPolylines, x, y)) holes++;
       }
     }
     out.triangles[k] = triangles;

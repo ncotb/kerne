@@ -480,14 +480,15 @@ class Writer {
    * 3mf-import gives them back the faces 3MF can't hold.
    */
   private faceRuns(look: Look, s: Solid): [number | null, number][] {
-    const faceAt = new Map<number, number | null>();
-    for (const f of look.faces) for (let i = f.start; i < f.start + f.count; i += 3) faceAt.set(i, f.source);
+    // (Each triangle's face by its offset, -1 for none: a mesh's triangles, past a Map's limit.)
+    const faceAt = new Int32Array(look.indices.length).fill(-1);
+    look.faces.forEach((f, k) => { for (let i = f.start; i < f.start + f.count; i += 3) faceAt[i] = k; });
     const runs: [number | null, number][] = [];
     for (const g of look.groups) {
       for (let t = g.start; t < g.start + g.count; t += 3) {
         const a = s.remap[look.indices[t]!]!, b = s.remap[look.indices[t + 1]!]!, c = s.remap[look.indices[t + 2]!]!;
         if (a === b || b === c || c === a) continue;
-        const f = faceAt.get(t) ?? null, last = runs.at(-1);
+        const f = faceAt[t]! >= 0 ? look.faces[faceAt[t]!]!.source ?? null : null, last = runs.at(-1);
         if (last && last[0] === f) last[1]++;
         else runs.push([f, 1]);
       }

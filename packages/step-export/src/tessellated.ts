@@ -8,7 +8,7 @@
 // two faces (a seam: one face twice) a TESSELLATED_CONNECTING_EDGE on its faces' coordinates lists (face1's its own),
 // the rest a TESSELLATED_EDGE (STEP has no kind for a seam or a degenerate edge: they read back as shared and free).
 
-import type { Lod, Mesh, Part } from '@ncotb/cad-scene';
+import { IdMap, KeyIndex, type Lod, type Mesh, type Part, pointKey } from '@ncotb/cad-scene';
 import { type Instance, makeList, type Value } from '@ncotb/step-parser';
 import { stepContext, type StepIds } from './geometry.ts';
 
@@ -73,16 +73,19 @@ export function stepMesh(part: Part, lod: Lod, opts: StepMeshOptions): StepMesh 
   }
   const faces: number[] = [];
   /** Each written face's coordinates list, and its points' indices there by position (an edge's points are on them). */
-  const written: { id: number; list: number; at: Map<string, number> }[] = [];
-  const key = (xs: ArrayLike<number>, v: number) => `${xs[3 * v]},${xs[3 * v + 1]},${xs[3 * v + 2]}`;
+  const written: { id: number; list: number; at: IdMap<number> }[] = [];
+  // (Points by number, the same where their coordinates are, and a face's vertices: past a Map's limit.)
+  const points = new KeyIndex(6);
+  const key = (xs: ArrayLike<number>, v: number) => pointKey(points, [xs[3 * v]!, xs[3 * v + 1]!, xs[3 * v + 2]!]);
   const face = (source: number | null, rs: { start: number; count: number }[]) => {
-    const local = new Map<number, number>(), used: number[] = [];
+    const local = new KeyIndex(1), used: number[] = [];
     const tris: Value[] = [];
     for (const r of rs) for (let t = r.start; t < r.start + r.count; t += 3) {
+      // (Numbered from 1 in order of first use.)
       const corner = (v: number) => {
-        let k = local.get(v);
-        if (k === undefined) { used.push(v); k = used.length; local.set(v, k); }
-        return int(k);
+        const k = local.add(v);
+        if (k === used.length) used.push(v);
+        return int(k + 1);
       };
       tris.push(list([corner(mesh.indices[t]!), corner(mesh.indices[t + 1]!), corner(mesh.indices[t + 2]!)]));
     }
@@ -94,7 +97,7 @@ export function stepMesh(part: Part, lod: Lod, opts: StepMeshOptions): StepMesh 
       normals, link !== undefined ? ref(link) : UNSET, list([]), list(tris)]);
     if (source !== null && !faceIds.has(source)) faceIds.set(source, id);
     faces.push(id);
-    const at = new Map<string, number>();
+    const at = new IdMap<number>();
     used.forEach((v, k) => { const x = key(mesh.positions, v); if (!at.has(x)) at.set(x, k + 1); });
     written.push({ id, list: list_, at });
   };
@@ -108,7 +111,7 @@ export function stepMesh(part: Part, lod: Lod, opts: StepMeshOptions): StepMesh 
     if (e.count < 2) continue;
     const pts = Array.from({ length: e.count }, (_, k) => key(ep, e.start + k));
     const holders = written.filter((f) => pts.every((x) => f.at.has(x)));
-    const strip = (f: { at: Map<string, number> }) => list(pts.map((x) => int(f.at.get(x)!)));
+    const strip = (f: { at: IdMap<number> }) => list(pts.map((x) => int(f.at.get(x)!)));
     const id = ids.claim(e.source ?? undefined);
     const f1 = holders[0], f2 = e.kind === 'seam' ? holders[0] : holders[1];
     if ((e.kind === 'shared' || e.kind === 'seam') && f1 && f2) {
