@@ -10,7 +10,7 @@ kerne's in-memory scene: a CAD model as a tree of components and placed parts, e
 npm install @ncotb/cad-scene
 ```
 
-ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
+It depends on [`@ncotb/cad-brep`](https://www.npmjs.com/package/@ncotb/cad-brep) (the B-rep model) and [`@ncotb/cad-oracle`](https://www.npmjs.com/package/@ncotb/cad-oracle) (its kinds of why a measure or a shell's orientation is unknown, and their words, which healing's diagnostics carry; nothing of it loads its WebAssembly module). ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
 ## Usage
 

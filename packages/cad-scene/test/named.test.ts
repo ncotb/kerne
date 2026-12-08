@@ -63,7 +63,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'heal.sensesLeft': [[{ faces: [row(6)], why: 'alone' }, face(6)]],
   'heal.shellsTurned': [[{ shells: [{ shell: row(8), by: 'both', volume: 1 }] }, shell(8)]],
   'heal.shellDisagrees': [[{ shell: row(0, 2), volume: 1, side: 'inside' }, []]],
-  'heal.shellOrientedBy': [[{ shell: row(9), by: 'volume', why: 'w' }, shell(9)]],
+  'heal.shellOrientedBy': [[{ shell: row(9), by: 'volume', why: 'winds' }, shell(9)]],
   'heal.shellShares': [[{ shell: row(9) }, shell(9)]],
   'heal.tightCaught': [[{ faces: [row(10)], fit: 0.1, tightest: 0.01 }, face(10)]],
   'heal.tightLeft': [[{ faces: [row(10)], fit: 0.1 }, face(10)]],

@@ -54,4 +54,5 @@ The full record of what's summarized here (the surveys, every count) is in `git 
 
 ## Backlog
 
+- **Skip reasons no test reaches:** fixtures that make each of these kinds, each test asserting it (they were as untested as words): `joinEdges`' `faces`, `noPolyline`, `polylinesUnchained`, `tooShort`, `cornersApartSnap`, `stillOpen`; `fillFaces`' `severalFaces`, `notOneLoop`, `rimFewPoints`, `rimManyPoints`, `noArea`; `zipFaces`' `edgeNoPolyline`, `polylinesUnchained`, `noBoundaryAlongOpen`, `bandNotZipped`, `neitherZipped`, `boundaryNotPolylines`.
 - **The zip's width at a point** (`zipFaces`'s `wAt`): the largest tolerance of a run's coedge ends within their tolerance of a point, by a scan of the run's ends for each point checked. A run has few ends, so it's left; a part whose seams run through many vertices would want the ends in a tree as the width check's boxes are.

@@ -188,7 +188,7 @@ An npm workspace of 25 packages, in seven groups. Arrows point from a group to t
 
 ![The formats and STEP reading](docs/diagrams/formats-and-step-reading.svg)
 
-**Tessellation and geometry.** The applications mesh through a cache and a worker pool, whose workers load the backends' modules and cad-oracle's (tess-workers itself depends on tess-kerne alone); dashed arrows are C++ compiled into a module (cad-geom's library in tess-kerne's and cad-oracle's).
+**Tessellation and geometry.** The applications mesh through a cache and a worker pool, whose workers load the backends' modules and cad-oracle's (tess-workers itself depends on tess-kerne alone); dashed arrows are C++ compiled into a module (cad-geom's library in tess-kerne's and cad-oracle's). Not drawn (the diagram's layout can't take another arrow): cad-scene depends on cad-oracle too, for its kinds of why a measure or an orientation is unknown and their words, never its module.
 
 ![Tessellation and geometry](docs/diagrams/tessellation-and-geometry.svg)
 
