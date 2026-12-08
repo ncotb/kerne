@@ -19,8 +19,8 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { chooseLod, exportView, FallbackTessellator, meshDeflections, multiply, partInstances, tessellateScene }
-  from '@ncotb/cad-scene';
+import { chooseLod, type Diagnostic, exportView, FallbackTessellator, idsNamed, meshDeflections, multiply,
+  partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { threejsJson } from '@ncotb/threejs-export';
@@ -4214,9 +4214,12 @@ await check('model ownership', async () => {
 // covers. Checked against each diagnostic's owners found here by brute force. The view's menu (a right-click on the 3D
 // view) starts with a header naming what was clicked as its tree row does (its icon and name); the tree's has none.
 await check('item errors and warnings', async () => {
-  const look = (face: boolean) => `(async () => {
+  // (Each diagnostic's key, as the page and this process both make it, for the ids it names: NAMED_IDS.)
+  const KEY = `(d) => JSON.stringify([d.code ?? null, d.data ?? null, d.source ?? null])`;
+  const look = (face: boolean, named: Record<string, number[]>) => `(async () => {
     await cadViewer.ready;
     await cadViewer.idle();
+    const named = ${JSON.stringify(named)}, key = ${KEY};
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const m = viewer.nodes, graph = viewer.graph, diagnostics = viewer.model.diagnostics;
     if (${face}) { ui.setTree({ detail: true }); for (const n of [...m.nodes]) m.children(n.id); }
@@ -4245,7 +4248,7 @@ await check('item errors and warnings', async () => {
       if (d.severity !== 'error' && d.severity !== 'warning' || target(d)) return false;
       if (n.face) return d.source?.format === 'step' && (d.source.id === n.face.source
         || (m.nodes[m.nodes[n.parent].parent].object.userData.sources ?? []).includes(d.source.id)
-        && new RegExp('#' + n.face.source + '(?!\\\\d)').test(d.message));
+        && (named[key(d)] ?? []).includes(n.face.source));
       const hs = holders(d);
       // (A face's id is its part's too.)
       return hs.some((h) => !h.face && under(h.id, n.id)) || n.parent < 0 && hs.filter((h) => !h.face).length === 0;
@@ -4309,8 +4312,17 @@ await check('item errors and warnings', async () => {
     view?: { id: number; selectable: string | null; header: { icon?: string; name?: string; first: boolean } | null;
       rowIcon: string | null;
       name: string; focused: boolean } };
-  const see = async (file: string, face: boolean) => (await page(`?url=${encodeURIComponent(`/content/${file}`)}`
-    + `${file === 'face-failed.stp' ? '&fallback=none' : ''}&check`, look(face)) as { after: Seen }).after;
+  // The ids each of a file's diagnostics names (cad-scene's idsNamed, here, from what the page has), then the page.
+  const see = async (file: string, face: boolean) => {
+    const url = `?url=${encodeURIComponent(`/content/${file}`)}${file === 'face-failed.stp' ? '&fallback=none' : ''}`
+      + '&check';
+    const all = (await page(url, `(async () => { await cadViewer.ready; await cadViewer.idle();
+      const key = ${KEY};
+      return viewer.model.diagnostics.map((d) => ({ key: key(d), code: d.code, data: d.data, severity: d.severity,
+        message: d.message })); })()`) as { after: (Diagnostic & { key: string })[] }).after;
+    const named = Object.fromEntries(all.map((d) => [d.key, idsNamed(d).map((x) => x.id)]));
+    return (await page(url, look(face, named)) as { after: Seen }).after;
+  };
   for (const [file, face] of [['broken.stp', false], ['face-failed.stp', true], ['as1.stp', false],
     ['warned.stp', false]] as const) {
     const a = await see(file, face), j = JSON.stringify(a);

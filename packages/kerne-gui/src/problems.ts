@@ -5,7 +5,7 @@
 // (meshes kept that miss one of its limits: cad-scene's judgeByTarget and FallbackTessellator) are listed apart and not
 // counted: nearly every mesh has some. Never in the console.
 
-import { type Diagnostic, type DiagnosticCode, hasCode } from '@ncotb/cad-scene';
+import { type Diagnostic, type DiagnosticCode, hasCode, idsNamed } from '@ncotb/cad-scene';
 import { failedCauses } from '@ncotb/tess-kerne/causes';
 import { showDialog } from './dialog.ts';
 import type { CacheRun, MeshedBy, Meshing } from './model-load.ts';
@@ -92,8 +92,8 @@ function holds(sorted: Uint32Array, v: number): boolean {
  * face's cause): an assembly's own (its occurrence's and component's STEP ids) and those of everything below it; a
  * part's own (its placement's, product's and shape representation's) and those of everything in its B-rep model (its
  * faces', edges', vertices', curves', ... ids: `idsOf`, by part index, sorted: step-ids.ts's modelIds, where the page
- * holds the model) or its mesh's faces; a face's, edge's, curve's, vertex's or point's own, and its part's that name
- * it (`#id`: failed faces); the faces, edges and vertices groups none. A top node's include the file's own too: those
+ * holds the model) or its mesh's faces; a face's, edge's, curve's, vertex's or point's own, and its part's that name it
+ * (in their data: idsNamed); the faces, edges and vertices groups none. A top node's include the file's own too: those
  * no node covers (no STEP source, or one outside every part and assembly: a unit, a style, a reference beyond the
  * file).
  */
@@ -106,10 +106,10 @@ export function itemDiagnostics(model: NodeModel, id: number, diagnostics: reado
     if (item === null) return [];
     const face = item, own = new Set(nodeStepIds(model, model.partOf(id)));
     if (!nodeStepIds(model, id).length) return [];
-    const named = new RegExp(`#${face}(?!\\d)`);
+    // (Its part's that name it in their data: cad-scene's idsNamed. Ids are the file's, one per entity of any kind.)
     return diagnostics.filter((d) => {
       const s = step(d);
-      return s === face || s !== undefined && own.has(s) && named.test(d.message);
+      return s === face || s !== undefined && own.has(s) && idsNamed(d).some((x) => x.id === face);
     });
   }
   if (n.kind !== 'assembly' && n.kind !== 'part') return [];
