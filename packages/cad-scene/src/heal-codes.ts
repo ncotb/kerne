@@ -121,6 +121,11 @@ export interface HealDiagnosticData {
   /** sliverCollapse: a sliver face removed; `grown` its kept side's tolerance, null where not grown. */
   'heal.sliverRemoved': { face: number; length: number; width: number; tolerance: number; sides: [number, number];
     ends: number[]; moved: number; grown: number | null };
+  /**
+   * flatPieceDrop: a shell's detached closed piece dropped, every face of it on an opposite face of it within the
+   * part's tolerance and no volume: its faces (ids), area (mm^2), signed volume (mm^3), the tolerance.
+   */
+  'heal.flatPieceDropped': { faces: number[]; area: number; volume: number; tolerance: number };
   /** coincidentEdges: stretches of consecutive edges merged; `part` the part's tolerance. */
   'heal.coincidentEdges': { merged: { face: number; edges: [number, number]; length: number; distance: number;
     tolerance: number; grown: number | null; onImages: boolean }[]; removed: number[]; pcurvesDropped: number;
@@ -360,6 +365,10 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `${idOr(s.sides[0])}, ${s.ends.length ? `${s.ends.map(idOr).join(', ')} collapsed` : 'no ends'}; edges' ends `
     + `moved up to ${p2(s.moved)} mm${s.grown !== null && Number.isFinite(s.grown) ? `, ${idOr(s.sides[0])}'s `
       + `tolerance grown to ${p3(s.grown)} mm` : ''}`,
+  'heal.flatPieceDropped': ({ faces, area, volume, tolerance }) => `flatPieceDrop: a detached piece of a shell `
+    + `whose faces lie on each other, facing opposite ways, within the tolerance (${p2(tolerance)} mm), enclosing no `
+    + `volume (${p2(Math.abs(volume))} mm^3 over ${p3(area)} mm^2), dropped: ${counted(faces.length, 'face', 'faces')} `
+    + `(${faces.slice(0, 10).map(idOr).join(', ')}${faces.length > 10 ? `, ${faces.length - 10} more` : ''})`,
   'heal.coincidentEdges': ({ merged, removed, pcurvesDropped, part }) => {
     const n = merged.length, longest = merged.reduce((a, m) => Math.max(a, m.length), -Infinity);
     const grown = merged.flatMap((m) => (m.grown !== null && Number.isFinite(m.grown) ? [m.grown] : []));
@@ -442,6 +451,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
   'heal.segmentJoin': 'segmentJoin', 'heal.sliverRemoved': 'sliverCollapse', 'heal.coincidentEdges': 'coincidentEdges',
+  'heal.flatPieceDropped': 'flatPieceDrop',
   'heal.tracesKept': 'edgeTolerance', 'heal.tracesBare': 'edgeTolerance', 'heal.tracesStopped': 'edgeTolerance',
   'heal.pcurvesOnPlane': 'pcurveMissingOnPlane', 'heal.pcurvesNotOnPlane': 'pcurveMissingOnPlane',
   'heal.pcurvesReparam': 'pcurveReparam', 'heal.pcurvesToRange': 'pcurveReparam',
