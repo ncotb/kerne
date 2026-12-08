@@ -125,9 +125,13 @@ export interface DiagnosticData {
   'fallback.noBetter': { primary: string; fallback: string; problems: string; target?: string };
   /** The fallback backend's request threw too: its error's message. */
   'fallback.failedToo': { fallback: string; error: string };
+  /** Faces SMLib meshed badly in their shells, meshed again alone, `improved` of them better so (kerne-smlib). */
+  'smlib.retried': { retried: number; improved: number };
+  /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
+  'smlib.folded': { count: number };
 }
 
-/** A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects). */
+/** A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own). */
 export type DiagnosticCode = keyof DiagnosticData;
 
 /** The opening words of mesh.causes' message: "<status>: <cause> <n> (#id, ...)" entries follow, joined by "; ". */
@@ -331,6 +335,9 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
     + `better than ${p}${target !== undefined ? ` under the ${target} target` : ''} (${problems}), so ${p}'s mesh is `
     + 'kept',
   'fallback.failedToo': ({ fallback, error }) => `the fallback backend (${fallback}) failed too: ${error}`,
+  'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
+    + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
+  'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
 };
 
 /** `code`'s message for `data`. */
