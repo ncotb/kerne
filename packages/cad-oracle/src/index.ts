@@ -251,7 +251,7 @@ export class Oracle {
       opts.refuseRelative ?? 0);
     if (q) this.x._free(q);
     if (r) this.x._free(r);
-    if (this.h < 0) throw new BrepFormatError('refused', 'cad-oracle: not a B-rep model buffer');
+    if (this.h < 0) throw new BrepFormatError('refused', { reader: 'cad-oracle' });
   }
 
   /** An Oracle on the default module (init()). */

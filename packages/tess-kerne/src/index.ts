@@ -840,7 +840,7 @@ export class KerneTessellator implements Tessellator {
     const an = this.configure(req);
     try {
       const n = m._tc_expected_counts(ptr, req.data.length, req.linearDeflection, req.angularDeflection);
-      if (n < 0) throw new BrepFormatError('refused', 'KerneTessellator.expectedCounts: not a cad-brep model');
+      if (n < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.expectedCounts' });
       const at = (m._tc_expected_out() >>> 0) >>> 3, x = m.HEAPF64.slice(at, at + 2 * n);
       const out = new Map<number, number>();
       for (let i = 0; i < n; i++) if (x[2 * i]! && x[2 * i + 1]! > 0) out.set(x[2 * i]!, x[2 * i + 1]!);
@@ -863,7 +863,7 @@ export class KerneTessellator implements Tessellator {
     m.HEAPU8.set(data, ptr);
     try {
       const size = m._tc_part_size(ptr, data.length);
-      if (size < 0) throw new BrepFormatError('refused', 'KerneTessellator.partSize: not a cad-brep model');
+      if (size < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.partSize' });
       return size;
     } finally {
       m._free(ptr);
