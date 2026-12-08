@@ -128,7 +128,7 @@ export class BrepBuilder {
     for (const c of COLUMNS) {
       if (c.table !== table) continue;
       const v = values[c.column];
-      if (v === undefined) throw new Error(`${table}.${c.column} not given`);
+      if (v === undefined) throw new TypeError(`${table}.${c.column} not given`);
       if (typeof v === 'number') this.col(table, c.column).push(v);
       else this.col(table, c.column).pushAll(v);
     }

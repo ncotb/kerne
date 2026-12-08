@@ -96,21 +96,24 @@ export function canonical(x: CanonicalInput): Canonical {
       continue;
     }
     if (f.loops.every((l) => l.bound === 'inner')) continue;
-    // (Each loop: 'ends' where a segment's ends don't evaluate, 'apart' where a join is wider than the tolerance.)
-    const why = f.loops.map((l) => {
-      if (l.kind !== 'edge') return 'ends';
+    // (Each loop's code: segments without ends where one's ends don't evaluate, apart where a join is wider than the
+    // tolerance; undefined where it joins.)
+    const why = f.loops.map((l): 'brep.faceSegmentNoEnds' | 'brep.faceSegmentsApart' | undefined => {
+      if (l.kind !== 'edge') return 'brep.faceSegmentNoEnds';
       const seg = l.coedges.map((c): [Point, Point] | undefined => {
         const ends = x.ends(joined[c.edge]!, c.pcurve, f.surface)?.points;
         return ends && (c.orientation === 'reversed' ? [ends[1], ends[0]] : ends);
       });
-      if (seg.some((q) => !q) || new Set(l.coedges.map((c) => c.edge)).size < l.coedges.length) return 'ends';
+      if (seg.some((q) => !q) || new Set(l.coedges.map((c) => c.edge)).size < l.coedges.length) {
+        return 'brep.faceSegmentNoEnds';
+      }
       const n = seg.length;
       const gaps = seg.map((q, i) => Math.hypot(...q![1].map((v, j) => v - seg[(i + 1) % n]![0][j]!)));
-      return gaps.every((g) => g <= x.joinTolerance) ? '' : 'apart';
+      return gaps.every((g) => g <= x.joinTolerance) ? undefined : 'brep.faceSegmentsApart';
     });
     if (why.some(Boolean)) {
-      x.note(brepDiagnostic('warning', why.includes('apart') ? 'brep.faceSegmentsApart' : 'brep.faceSegmentNoEnds',
-        { id: f.id ?? 0 }));
+      x.note(brepDiagnostic('warning', why.includes('brep.faceSegmentsApart') ? 'brep.faceSegmentsApart'
+        : 'brep.faceSegmentNoEnds', { id: f.id ?? 0 }));
       continue;
     }
     for (const l of f.loops) {

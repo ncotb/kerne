@@ -397,7 +397,6 @@ test('tessellateScene with a tidier: each part joined, filled and oriented by it
     tidier: async () => { throw new Error(timedOut); } });
   assert.deepEqual(failed.diagnostics, [{ ...coded('error', 'tessellation.failed', { error: timedOut }),
     source: { format: 'step', id: 7 } }]);
-  assert.equal(failed.diagnostics[0]!.message, `tessellation failed: ${timedOut}`);
   assert.deepEqual(s2.parts[0]!.lods, []);
   assert.equal(failed.meshes.size, 0);
   // (As a backend that times out leaves it.)

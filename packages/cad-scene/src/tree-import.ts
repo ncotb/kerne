@@ -17,6 +17,7 @@
 
 import type { Component, Diagnostic, Lod, Mat4, Material, Mesh, Occurrence, Part, PartRef, Properties, PropertyValue,
   Scene, SourceId, Vec3 } from './scene.ts';
+import { coded } from './codes.ts';
 import { boundsFrom, levelFrom, measuresFrom, placementFrom, unitFrom } from './measures.ts';
 import { leafParts } from './leaf.ts';
 import { identity, multiply, scaling } from './walk.ts';
@@ -122,10 +123,6 @@ class Builder {
   readonly partUnits = new Map<number, number>();
   /** Each part's appearance in its first placement: what other placements are compared with. */
   private readonly base = new Map<number, Appearance>();
-
-  warn(message: string): void {
-    this.diagnostics.push({ severity: 'warning', message });
-  }
 
   /** A scene material for a file's: by our extras' index, else by the file's key. */
   material(m: TreeMaterial | undefined): number | undefined {
@@ -294,8 +291,9 @@ function ourLevel(node: TreeNode, b: Builder): { lod: Lod; appearance: Appearanc
     material = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0];
   }
   // Faces without an id and a material of their own can't keep it (it takes an id): said once per part.
-  if (!mesh.faces.length && new Set(tri.groups.map((g) => g.material?.key)).size > 1) b.warn(
-    `part '${node.name}': several materials and no face ids; drawn in one`);
+  if (!mesh.faces.length && new Set(tri.groups.map((g) => g.material?.key)).size > 1) {
+    b.diagnostics.push(coded('warning', 'import.materialsMerged', { part: node.name }));
+  }
   return { lod: { mesh, from: 'source' }, appearance: { material, faces } };
 }
 

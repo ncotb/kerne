@@ -2,6 +2,7 @@
 // no external reference, every child such a component) removed with its occurrences; what refers to occurrences by
 // their places (overrides' paths) renumbered, an override inside a removed one dropped. Every importer runs it.
 
+import { coded } from './codes.ts';
 import type { InstanceOverride, Scene } from './scene.ts';
 
 /** Removes the scene's empty components (in place); how many it removed. */
@@ -63,7 +64,6 @@ export function dropEmptyComponents(scene: Scene): number {
 export function dropEmptyAssemblies(scene: Scene): void {
   const n = dropEmptyComponents(scene);
   if (n) {
-    scene.diagnostics.push({ severity: 'info', message: `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
-      + '(nothing drawn beneath) left out' });
+    scene.diagnostics.push(coded('info', 'import.emptyAssemblies', { count: n }));
   }
 }

@@ -9,7 +9,7 @@ import { dropDegenerate, faceFailures, orientShells } from './mesh.ts';
 import { notManifoldData, reported, shellDefects, shellsManifold } from './manifold.ts';
 import { coded, type CriterionFinding, hasCode, messageOf, SUMMARY_ONLY, type TargetWords } from './codes.ts';
 import { openEdgesCount } from './open-edges.ts';
-import { poolErrorIs } from './errors.ts';
+import { poolErrorIs, thrownData } from './errors.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
 import type { BrepData } from '@ncotb/cad-brep';
@@ -239,7 +239,7 @@ function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh |
     return { ...bare, faces: [...base.faces, ...absent],
       ...(outlines.length ? { faceOutlinePositions: positions, faceOutlines: outlines } : {}) };
   } catch (e) {
-    diagnostics.push({ severity: 'warning', message: `outlining the faces that failed: ${(e as Error).message}`,
+    diagnostics.push({ ...coded('warning', 'mesh.outlineFailed', thrownData(e as Error)),
       ...(source ? { source } : {}) });
     return mesh;
   }
@@ -521,7 +521,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         if (opts.signal?.aborted) return;
         throw e;
       }
-      diagnostics.push({ ...coded('error', 'tessellation.failed', { error: (e as Error).message }),
+      diagnostics.push({ ...coded('error', 'tessellation.failed', thrownData(e as Error)),
         ...(source ? { source } : {}) });
     }
     // Faces meshed short of or over their area (by the part's measures): errors, as faces that fail to mesh are.

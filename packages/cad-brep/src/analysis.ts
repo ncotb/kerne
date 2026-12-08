@@ -52,13 +52,13 @@ export function openAnalysis(input: ArrayBuffer | Uint8Array): BrepAnalysis {
 export function writeAnalysis(rows: AnalysisRows): BrepAnalysis {
   const given = rows as Record<string, Record<string, ArrayLike<number>> | undefined>;
   for (const t of Object.keys(given)) {
-    if (!(t in ANALYSIS_TABLES)) throw new Error(`${t}: not an analysis table`);
+    if (!(t in ANALYSIS_TABLES)) throw new TypeError(`${t}: not an analysis table`);
   }
   const buffer = writeColumns(ANALYSIS_LAYOUT, (c) => {
     const table = given[c.table];
     if (!table) return [];
     const xs = table[c.column];
-    if (!xs) throw new Error(`${c.table}.${c.column} not given`);
+    if (!xs) throw new TypeError(`${c.table}.${c.column} not given`);
     return xs;
   });
   return openAnalysis(buffer);

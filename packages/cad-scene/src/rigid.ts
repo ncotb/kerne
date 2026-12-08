@@ -7,7 +7,8 @@
 
 import { faceOutlines, rowCount, transformBrep } from '@ncotb/cad-brep';
 import { meshBox } from './bounds.ts';
-import type { Box, Mat4, Mesh, Occurrence, Part, PartRef, Scene, Vec3 } from './scene.ts';
+import { coded } from './codes.ts';
+import type { Box, Diagnostic, Mat4, Mesh, Occurrence, Part, PartRef, Scene, Vec3 } from './scene.ts';
 import { TRANSFORM_TOLERANCE } from './transforms.ts';
 
 /** A 3 x 3 matrix, column-major. */
@@ -104,8 +105,8 @@ export function stretchMesh(mesh: Mesh, k: M3): Mesh {
 }
 
 /** A part stretched: a copy with its meshes, B-rep (a similarity only) and measures baked; what it said. */
-function stretchPart(part: Part, of: number, k: M3, keepMeasures: boolean): { part: Part; notes: string[] } {
-  const notes: string[] = [];
+function stretchPart(part: Part, of: number, k: M3, keepMeasures: boolean): { part: Part; notes: Diagnostic[] } {
+  const notes: Diagnostic[] = [];
   const origin = apply3(k, part.origin);
   const out: Part = { ...part, origin, lods: part.lods.map((l) => ({ ...l, mesh: stretchMesh(l.mesh, k) })),
     properties: { ...part.properties }, stretched: { stretch: mat4(k, [0, 0, 0]), of } };
@@ -114,10 +115,13 @@ function stretchPart(part: Part, of: number, k: M3, keepMeasures: boolean): { pa
   const s = similarityScale(k);
   if (part.brep) {
     if (s === undefined) {
-      notes.push('placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its exact geometry left out');
+      notes.push(coded('error', 'import.brepNotStretched', {}));
     } else {
       const { data, diagnostics } = transformBrep(part.brep.model, [...k, 0, 0, 0]);
-      for (const d of diagnostics) notes.push(d.message);
+      for (const d of diagnostics) {
+        notes.push(coded(d.severity, 'import.brepStretched', { text: d.message, code: d.code,
+          ...(d.data !== undefined ? { data: d.data } : {}) }));
+      }
       let vertexBox: Box | undefined;
       if (rowCount(data, 'vertex')) {
         const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
@@ -158,8 +162,8 @@ export function rigidPlacements(scene: Scene, opts: { keepMeasures?: boolean } =
   const parts = new Map<string, number>(), components = new Map<string, number>();
   const originalParts = scene.parts.length;
   let baked = 0;
-  const say = (severity: 'error' | 'warning' | 'info', message: string, part: Part) =>
-    scene.diagnostics.push({ severity, message, ...(part.sources[0] ? { source: part.sources[0] } : {}) });
+  const say = (d: Diagnostic, part: Part) =>
+    scene.diagnostics.push({ ...d, ...(part.sources[0] ? { source: part.sources[0] } : {}) });
 
   /** A placement under an incoming stretch: its rigid transform, and the stretch it passes on. */
   const place = (m: Mat4, k: M3): { transform: Mat4; stretch: M3 } => {
@@ -175,7 +179,7 @@ export function rigidPlacements(scene: Scene, opts: { keepMeasures?: boolean } =
     const known = parts.get(key);
     if (known !== undefined) return known;
     const { part, notes } = stretchPart(scene.parts[p]!, p, k, opts.keepMeasures ?? false);
-    for (const n of notes) say(n.includes('left out') ? 'error' : 'warning', n, part);
+    for (const n of notes) say(n, part);
     scene.parts.push(part);
     parts.set(key, scene.parts.length - 1);
     return scene.parts.length - 1;
@@ -222,9 +226,8 @@ export function rigidPlacements(scene: Scene, opts: { keepMeasures?: boolean } =
   foldBack(scene, originalParts);
   // (Said where copies were needed: a stretch every reference shares, a file's unit say, is only a conversion.)
   if (baked && (scene.parts.length > originalParts || scene.components.length > original.length)) {
-    scene.diagnostics.push({ severity: 'info', message: `${baked} placements mirrored, scaled or sheared: their `
-      + `stretches baked into ${scene.parts.length - originalParts} copies of parts and `
-      + `${scene.components.length - original.length} of components` });
+    scene.diagnostics.push(coded('info', 'import.stretchesBaked', { placements: baked,
+      parts: scene.parts.length - originalParts, components: scene.components.length - original.length }));
   }
 }
 

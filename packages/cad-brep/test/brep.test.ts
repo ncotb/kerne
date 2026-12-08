@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BrepBuilder, type BrepData, type BrepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData, BrepFormatError,
+  type BrepFormatCode, type BrepFormatData,
   brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, MAX_DIAGNOSTICS, NotAddedError, openBrep, rowCount,
   SHELL_KIND, validateBrep,
 } from '../src/index.ts';
@@ -109,29 +110,36 @@ test('openBrep: header checks, and a Uint8Array view copied or used', () => {
   new Uint8Array(bad)[3] = 0x32;
   assert.throws(() => openBrep(bad), (e) => e instanceof BrepFormatError && e.code === 'magic'
     && e.data.magic === 'CBR2');
+  // (A format error by its code and data.)
+  const format = <C extends BrepFormatCode>(code: C, data: BrepFormatData[C]) => (e: unknown) =>
+    e instanceof BrepFormatError && e.code === code && isDeepStrictEqual(e.data, data);
   const fewer = d.buffer.slice(0);
   new DataView(fewer).setUint32(4, COLUMNS.length - 1, true);
-  assert.throws(() => openBrep(fewer), /columns/);
-  const past = d.buffer.slice(0);
+  assert.throws(() => openBrep(fewer), format('columns', { count: COLUMNS.length - 1, want: COLUMNS.length }));
+  // The first column (the part's uncertainty) given a million rows, then its data 4 bytes on: past the buffer.
+  const past = d.buffer.slice(0), at = new DataView(d.buffer).getUint32(8, true);
   new DataView(past).setUint32(12, 1e6, true);
-  assert.throws(() => openBrep(past), /don't fit/);
+  assert.throws(() => openBrep(past), format('columnFit', { table: 'part', column: 'uncertainty', count: 1e6,
+    offset: at }));
   const odd = d.buffer.slice(0);
-  new DataView(odd).setUint32(8, new DataView(odd).getUint32(8, true) + 4, true);
-  assert.throws(() => openBrep(odd), /don't fit/);
+  new DataView(odd).setUint32(8, at + 4, true);
+  assert.throws(() => openBrep(odd), format('columnFit', { table: 'part', column: 'uncertainty', count: 1,
+    offset: at + 4 }));
   // Rows of a table disagreeing: one more vertex tolerance than points.
   const k = COLUMNS.findIndex((c) => c.table === 'vertex' && c.column === 'tolerance');
   const rows = d.buffer.slice(0);
   new DataView(rows).setUint32(12 + 8 * k, 7, true);
-  assert.throws(() => openBrep(rows), /vertex: columns of 8, 7/);
+  assert.throws(() => openBrep(rows), format('tableRows', { table: 'vertex', rows: [8, 7, 8] }));
   const parts = d.buffer.slice(0);
   for (const c of ['uncertainty']) {
     new DataView(parts).setUint32(12 + 8 * COLUMNS.findIndex((x) => x.table === 'part' && x.column === c), 0, true);
   }
-  assert.throws(() => openBrep(parts), /one part row/);
+  assert.throws(() => openBrep(parts), format('single', { table: 'part' }));
   const width = d.buffer.slice(0);
   new DataView(width).setUint32(12 + 8 * COLUMNS.findIndex((c) => c.table === 'vertex' && c.column === 'point'), 23,
     true);
-  assert.throws(() => openBrep(width), /not rows of 3/);
+  assert.throws(() => openBrep(width), format('columnWidth', { table: 'vertex', column: 'point', count: 23,
+    width: 3 }));
 
   const inside = new Uint8Array(d.buffer.byteLength + 8);
   inside.set(bytes(d), 8);
@@ -149,39 +157,40 @@ test('the builder refuses what would make the buffer unreadable', () => {
   /** A NotAddedError for `index` of `table`, `count` rows added. */
   const added = (table: string, index: number, count = 0) => (e: unknown) => e instanceof NotAddedError
     && e.table === table && e.index === index && e.count === count;
-  const cases: [string, () => unknown, RegExp | ((e: unknown) => boolean)][] = [
+  // (A caller's bug: the class it throws; NotAddedError's with the reference refused.)
+  const cases: [string, () => unknown, ErrorConstructor | ((e: unknown) => boolean)][] = [
     ['a forward curve', () => b.addCurve({ kind: 'trimmed', basis: 5, trim1: {}, trim2: {}, sense: true,
       preference: 'unspecified' }), added('curve', 5, 2)],
-    ['a 2D edge curve', () => b.addEdge({ curve: line2, sameSense: true }), /2D, not 3D/],
+    ['a 2D edge curve', () => b.addEdge({ curve: line2, sameSense: true }), RangeError],
     ['a 3D p-curve', () => b.addFace({ surface: 0, sameSense: true, loops: [] }), added('surface', 0)],
     ['a 3D placement without an axis', () => b.addCurve({ kind: 'circle', position: { origin: [0, 0, 0],
-      xDir: [1, 0, 0] }, radius: 1 }), /without an axis/],
+      xDir: [1, 0, 0] }, radius: 1 }), RangeError],
     ['a 2D placement with one', () => b.addCurve({ kind: 'circle', position: { origin: [0, 0], axis: [0, 1],
-      xDir: [1, 0] }, radius: 1 }), /2D placement with an axis/],
+      xDir: [1, 0] }, radius: 1 }), RangeError],
     ['a 3D offset without a reference', () => b.addCurve({ kind: 'offset', basis: line3, distance: 1,
-      selfIntersect: false }), /reference direction/],
+      selfIntersect: false }), RangeError],
     ['a 2D offset with one', () => b.addCurve({ kind: 'offset', basis: line2, distance: 1, selfIntersect: false,
-      refDirection: [0, 0, 1] }), /reference direction/],
+      refDirection: [0, 0, 1] }), RangeError],
     ['mixed dimensions', () => b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0], magnitude: 1 }),
-      /2 numbers, not 3/],
+      RangeError],
     ['no poles', () => b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1], multiplicities: [2, 2], poles: [],
-      closed: false, selfIntersect: false, form: 'unspecified' }), /no poles/],
+      closed: false, selfIntersect: false, form: 'unspecified' }), RangeError],
     ['weights not one per pole', () => b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1],
       multiplicities: [2, 2], poles: [[0, 0, 0], [1, 0, 0]], weights: [1], closed: false, selfIntersect: false,
-      form: 'unspecified' }), /weights and poles/],
+      form: 'unspecified' }), RangeError],
     ['knots without multiplicities', () => b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1],
       multiplicities: [2], poles: [[0, 0, 0], [1, 0, 0]], closed: false, selfIntersect: false, form: 'unspecified' }),
-    /knots and multiplicities/],
+    RangeError],
     ['ragged surface poles', () => b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1],
       vKnots: [0, 1], uMultiplicities: [2, 2], vMultiplicities: [2, 2], poles: [[[0, 0, 0], [0, 1, 0]],
-      [[1, 0, 0]]], uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' }), /different lengths/],
+      [[1, 0, 0]]], uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' }), RangeError],
     ['a composite of segments of two dimensions', () => b.addCurve({ kind: 'composite', segments: [
       { curve: line2, sameSense: true, transition: 'continuous' }, { curve: line3, sameSense: true,
-        transition: 'continuous' }], selfIntersect: false }), /3D, not 2D/],
-    ['an empty composite', () => b.addCurve({ kind: 'composite', segments: [], selfIntersect: false }), /no segments/],
+        transition: 'continuous' }], selfIntersect: false }), RangeError],
+    ['an empty composite', () => b.addCurve({ kind: 'composite', segments: [], selfIntersect: false }), RangeError],
     ['a 2D surface placement', () => b.addSurface({ kind: 'plane', position: { origin: [0, 0], xDir: [1, 0] } }),
-      /2D placement/],
-    ['a vertex in 2D', () => b.addVertex({ point: [0, 0] }), /a point of 2/],
+      RangeError],
+    ['a vertex in 2D', () => b.addVertex({ point: [0, 0] }), RangeError],
     ['an edge to a missing vertex', () => b.addEdge({ curve: line3, start: 0, end: 0, sameSense: true }),
       added('vertex', 0)],
     ['a shell of a missing face', () => b.addShell({ kind: 'open', faces: [{ face: 0, sense: true }] }),
@@ -190,16 +199,16 @@ test('the builder refuses what would make the buffer unreadable', () => {
       added('edge', 3)],
     ['an instance of a later item', () => b.addItem({ kind: 'instance', ref: 0, transform: [] }),
       added('item', 0)],
-    ['a copy without its source', () => b.addCopy({ id: 5, source: 0, path: [] }), /source id 0/],
+    ['a copy without its source', () => b.addCopy({ id: 5, source: 0, path: [] }), RangeError],
     ['a short transform', () => b.addItem({ kind: 'point', point: [0, 0, 0], transform: [1, 0, 0] }),
-      /transform of 3/],
-    ['a 2D curve item', () => b.addItem({ kind: 'curve', ref: line2 }), /2D, not 3D/],
+      RangeError],
+    ['a 2D curve item', () => b.addItem({ kind: 'curve', ref: line2 }), RangeError],
     ['a fractional reference', () => b.addCurve({ kind: 'trimmed', basis: 0.5, trim1: {}, trim2: {}, sense: true,
       preference: 'unspecified' }), added('curve', 0.5, 2)],
     ['a surface placement made of a curve', () => b.addSurface({ kind: 'extrusion', curve: line2,
-      direction: [0, 0, 1], magnitude: 1 }), /2D, not 3D/],
+      direction: [0, 0, 1], magnitude: 1 }), RangeError],
     // Ids a u32 can't hold, and 0 (none): the caller's to leave out.
-    ...[0, -1, 1.5, 2 ** 32, NaN].map((id): [string, () => unknown, RegExp] => [`id ${id}`,
+    ...[0, -1, 1.5, 2 ** 32, NaN].map((id): [string, () => unknown, ErrorConstructor] => [`id ${id}`,
       () => {
         const f = new BrepBuilder();
         try {
@@ -210,7 +219,7 @@ test('the builder refuses what would make the buffer unreadable', () => {
           assert.deepEqual([rowCount(d, 'curve'), d.pool.curveReal.length], [0, 0]);
         }
       },
-      /source id .*: not 1 to 2\^32 - 1/]),
+      RangeError]),
     ['a loop\'s id', () => {
       const f = new BrepBuilder();
       const surface = f.addSurface({ kind: 'plane', position: P }), vertex = f.addVertex({ point: [0, 0, 0] });
@@ -224,7 +233,7 @@ test('the builder refuses what would make the buffer unreadable', () => {
         const d = f.finish();
         assert.deepEqual([rowCount(d, 'loop'), rowCount(d, 'coedge')], [0, 0]);
       }
-    }, /source id 0/],
+    }, RangeError],
   ];
   for (const [what, f, re] of cases) assert.throws(f, re, what);
   // The largest id is kept.

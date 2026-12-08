@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, openBrep } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
+import { unworded } from './diagnostics.ts';
 import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator, hasCode, joinEdges, joinResult,
   manyFacesGap, manyFacesMessage, openEdges, openEdgesError, openEdgesMessage, oracleMeasures, partMeter, TARGETS,
   type TessellationRequest, type TessellationResult, type Tessellator, tidyJob, type TidyRequest, type WorkMeter,
@@ -401,9 +402,8 @@ test('zip: a face with an open edge of three or more faces not zipped, the edge 
   const ro = { ...r, diagnostics: [openEdgesError(openEdges(d, r).open
     .length)] };
   const zj = zipJoin(d, ro, D, new Set([21]));
-  assert.deepEqual(zj.result.diagnostics, [...ro.diagnostics, { severity: 'info', message: '1 open edge of three or '
-    + 'more faces not zipped (not a manifold in the model: left to the join): #11 (its 2 polylines up to 0.200 '
-    + 'apart)', code: 'mesh.manyFaces', data: { edges: z.manyFaces } }]);
+  assert.deepEqual(zj.result.diagnostics.map(unworded), [...ro.diagnostics.map(unworded), { severity: 'info',
+    code: 'mesh.manyFaces', data: { edges: z.manyFaces } }]);
   assert.deepEqual([zj.result.positions, zj.result.indices], [r.positions, r.indices]);
   assert.deepEqual(zj.joined, joinEdges(d, ro, D));
   // (Two such edges, each face's: named in order.)
@@ -413,7 +413,7 @@ test('zip: a face with an open edge of three or more faces not zipped, the edge 
   const plain = curledStrip(120);
   const zp = zipJoin(plain.d, { ...plain.r, diagnostics: [openEdgesError(4)] }, D,
     new Set([21]));
-  assert.ok(!zp.result.diagnostics.some((x) => x.message.includes('three or more')));
+  assert.ok(!zp.result.diagnostics.some((x) => hasCode(x, 'mesh.manyFaces')));
 });
 
 test('zipJoin: a face zipped and another with an open edge of three or more faces: both notes', () => {
@@ -443,13 +443,16 @@ test('zipJoin: a face zipped and another with an open edge of three or more face
   const ro = { ...r, diagnostics: [openEdgesError(openEdges(d, r).open
     .length)] };
   const z = zipJoin(d, ro, D, new Set([21, 22]));
-  assert.deepEqual(z.result.diagnostics.map((x) => x.message.replace(/:.*/, '')), ['2 edges zipped',
-    '1 open edge of three or more faces not zipped (not a manifold in the model', '1 edges along which the meshes '
-    + 'of the faces they join don\'t meet']);
+  // (Two edges zipped; edge 13 of three faces, one polyline, left; edge 16 open.)
+  const said = z.result.diagnostics;
+  assert.deepEqual(said.map((x) => x.code), ['mesh.zipped', 'mesh.manyFaces', 'mesh.openEdges']);
+  assert.equal(hasCode(said[0]!, 'mesh.zipped') && said[0]!.data.edges.length, 2);
+  assert.deepEqual(hasCode(said[1]!, 'mesh.manyFaces') && said[1]!.data.edges.map((x) => [x.edge, x.polylines]),
+    [[13, 1]]);
+  assert.deepEqual(hasCode(said[2]!, 'mesh.openEdges') && said[2]!.data, { count: 1, edges: [16] });
   // (Face 22's corner moved along edge 13's line: the edge open by its mesh lacking the polyline's end, not by
   // openEdges; edge 16 open by both.)
   assert.deepEqual(openEdges(d, z.result).open, [16]);
-  assert.ok(z.result.diagnostics[1]!.message.endsWith('#13 (1 polyline)'), z.result.diagnostics[1]!.message);
 });
 
 test('manyFacesMessage: one polyline, none, several edges (ten named at most); manyFacesGap: none, one, apart', () => {
@@ -857,7 +860,8 @@ test('zip: LMP1\'s 172427 as the fallback composes it (before the join), its fac
   const z = zipJoin(d, r, D, taken);
   assert.deepEqual([z.result.diagnostics, z.joined], [zipResult(d, r, D, taken).diagnostics, undefined]);
   assert.deepEqual(openEdges(d, j).open.filter((e) => mine.has(e)), []);
-  assert.ok(j.diagnostics.some((x) => x.severity === 'info' && x.message.startsWith('3 edges zipped')));
+  assert.deepEqual(j.diagnostics.flatMap((x) => (hasCode(x, 'mesh.zipped') ? [[x.severity, x.data.edges.length]]
+    : [])), [['info', 3]]);
   const m = faceMesh(j, face!);
   assert.deepEqual([m.turned, m.manifold], [0, true]);
   const want = measured[String(face)]!;
