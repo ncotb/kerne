@@ -430,8 +430,8 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
     concurrency: n, parts: brep, order: 'cached', ready: feed, signal: stop.signal,
-    // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that fails
-    // there fails the part.)
+    // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that
+    // fails there fails the part.)
     tidier: poolTidier(pool, TIDY_MODULE),
     onPart: (part, kept) => {
       if (kept) made.set(part, kept);

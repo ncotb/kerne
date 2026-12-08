@@ -271,7 +271,7 @@ export class Highlights {
       proxy.layers.mask = d.layers.mask;
       proxies.push(proxy);
     }
-    this.maskScene.add(...proxies);
+    for (const p of proxies) this.maskScene.add(p);
     const clear = renderer.getClearColor(new THREE.Color());
     const alpha = renderer.getClearAlpha();
     const was = renderer.getRenderTarget();
@@ -285,7 +285,7 @@ export class Highlights {
     } finally {
       renderer.setRenderTarget(was);
       renderer.setClearColor(clear, alpha);
-      if (proxies.length) this.maskScene.remove(...proxies);
+      for (const p of proxies) this.maskScene.remove(p);
     }
   }
 }

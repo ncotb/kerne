@@ -66,8 +66,8 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   const comp = document.createElement('label');
   comp.textContent = 'Compression';
   const compression = document.createElement('select');
-  for (const [v, t] of [['draco', 'Draco (KHR_draco_mesh_compression)'], ['meshopt', 'meshopt (EXT_meshopt_compression)'],
-    ['none', 'None']]) compression.add(new Option(t, v));
+  for (const [v, t] of [['draco', 'Draco (KHR_draco_mesh_compression)'],
+    ['meshopt', 'meshopt (EXT_meshopt_compression)'], ['none', 'None']]) compression.add(new Option(t, v));
   compression.value = c.compression;
   compression.dataset.key = 'compression';
   comp.append(compression);

@@ -749,7 +749,9 @@ export class Gnomon {
     set(c.mark.color, this.highlight.getHex());
   }
 
-  /** Highlights what a click at `pointer` takes of the view cube (`lit`): a face's fill, an edge's or corner's lines. */
+  /**
+   * Highlights what a click at `pointer` takes of the view cube (`lit`): a face's fill, an edge's or corner's lines.
+   */
   private markLit(): void {
     const t = this.pointer && this.hit(this.pointer.x, this.pointer.y);
     const lit = typeof t === 'object' ? t.cube : undefined;

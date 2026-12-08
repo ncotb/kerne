@@ -12,6 +12,7 @@ const pick = (camera: THREE.Camera, root: THREE.Object3D, ndc: THREE.Vector2, pi
 import { faceOfTriangle, Highlighter, instancesOf, measure, nodeForPick, piecesOf,
   sphereOf } from '../src/selection.ts';
 import { SceneGraph } from '../src/scene-graph.ts';
+import { nodeStepIds, nodesWithIds } from '../src/step-ids.ts';
 import { detailOf, plate, scene, wire } from './fixtures.ts';
 import { BrepBuilder, writeAnalysis } from '@ncotb/cad-brep';
 import { VERTICES } from '../src/style.ts';
@@ -190,6 +191,38 @@ test("details: counts by kind; one node's name, place, placement; totals", () =>
   assert.match(lines[5]!, /^Segments: 1 in 1 line object, length 35\.9 mm$/);
   assert.deepEqual(details(model, [left, partOf(left, 0), partOf(sub, 1)]).slice(0, 1),
     ['Selected: 1 assembly, 2 parts']);
+});
+
+test('a healed split edge: shown by its source\'s id (its name, Copy IDs, Select by ID), looked up by its own', () => {
+  // (The plate from a STEP file, so its faces' and edges' ids are STEP ids.)
+  const s = scene();
+  s.parts[0]!.sources = [{ format: 'step', id: 10 }];
+  const graph = new SceneGraph(s, 'model');
+  graph.addMesh(0, plate());
+  const model = new NodeModel(graph.root, graph);
+  model.setDetail(true);
+  const plateLeft = model.children(model.children(model.roots[0]!)[0]!)[0]!;
+  const find = (part: number, name: string) => detailOf(model, part).find((c) => model.nodes[c]!.name === name)!;
+  // Edge 4 the fresh id of a copy of source 40 (as healing splits an edge); the mesh's polyline names 4.
+  const b = new BrepBuilder();
+  const XY = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
+  b.addEdge({ id: 4, curve: b.addCurve({ kind: 'circle', position: XY, radius: 3 }), sameSense: true });
+  b.addCopy({ id: 4, source: 40, path: [] });
+  // And vertex 21 of source 210: named without geometry, by its kind.
+  b.addVertex({ id: 21, point: [1, 2, 3] });
+  b.addCopy({ id: 21, source: 210, path: [] });
+  graph.holdModel(0, { model: b.finish().buffer });
+  for (const p of graph.placements.get(0)!) model.invalidate(p.group);
+  const edge = find(plateLeft, 'circle #40');
+  assert.equal(model.shownSource(edge), 40);
+  assert.equal(model.nodes[edge]!.item?.source, 4);
+  assert.deepEqual(nodeStepIds(model, edge), [40]);
+  assert.ok(nodesWithIds(model, new Set([40])).includes(edge));
+  assert.ok(!nodesWithIds(model, new Set([4])).includes(edge));
+  assert.equal(model.shownSource(find(plateLeft, 'vertex #210')), 210);
+  // Its geometry found by its own id.
+  assert.ok(details(model, [edge], undefined, graph.sources).includes('Curve: circle, radius 3 mm, centre (0, 0, 0), '
+    + 'axis (0, 0, 1)'));
 });
 
 test("details from the part's B-rep and mesh: a face's surface, an edge's curve, a vertex's and a point's place; "

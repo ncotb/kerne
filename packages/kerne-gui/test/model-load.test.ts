@@ -5,10 +5,9 @@ import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import type { Mesh, Scene, TessellationRequest, TessellationResult, Tessellator } from '@ncotb/cad-scene';
-import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, levelBuffers, loadModelIn, meshable,
-  meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable, takeBack, type ModelEvent,
-  type ModelInput }
-  from '../src/model-load.ts';
+import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, levelBuffers,
+  loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable, takeBack,
+  type ModelEvent, type ModelInput } from '../src/model-load.ts';
 import type { PartModel } from '../src/part-model.ts';
 import { exportView, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';

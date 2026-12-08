@@ -8,6 +8,8 @@
 // keyed by numbers (three.js rounds every triangle's corners into strings): the same edges, in the same order, several
 // times faster. Run in the model worker (model-load.ts), part by part.
 
+import { KeyIndex, pointKey } from '@ncotb/cad-scene';
+
 /** Positions closer than this, in world millimetres, are one vertex (1 um: 6 decimal places of a file in metres). */
 export const EDGE_GRID_MM = 0.001;
 
@@ -44,24 +46,27 @@ export function detectionProblem(d: EdgeDetection): string {
 export function findEdges(positions: ArrayLike<number>, indices: ArrayLike<number> | undefined,
   thresholdAngle: number, scale: number): Float32Array {
   const n = Math.floor(positions.length / 3);
-  // Each vertex's grid point, numbered.
+  // Each vertex's grid point, numbered (KeyIndex, not a Map: a large mesh has more than a Map's 2^24 entries).
   const canon = new Int32Array(n);
-  const ids = new Map<string, number>();
+  const grid3 = new KeyIndex(6);
   for (let i = 0; i < n; i++) {
-    const key = `${Math.round(positions[3 * i]! * scale)},${Math.round(positions[3 * i + 1]! * scale)},${
-      Math.round(positions[3 * i + 2]! * scale)}`;
-    let id = ids.get(key);
-    if (id === undefined) ids.set(key, (id = ids.size));
-    canon[i] = id;
+    canon[i] = pointKey(grid3, [Math.round(positions[3 * i]! * scale), Math.round(positions[3 * i + 1]! * scale),
+      Math.round(positions[3 * i + 2]! * scale)]);
   }
-  const m = ids.size;
   const thresholdDot = Math.cos(thresholdAngle * Math.PI / 180);
   const count = indices ? indices.length : n;
-  // An edge met once so far, by its grid points in its triangle's order; null once met from the other side.
-  const open = new Map<number, { i0: number; i1: number; nx: number; ny: number; nz: number } | null>();
-  const out: number[] = [];
+  // The edges met, by their grid points in their first triangle's order, numbered as met: that triangle's corners and
+  // normal, and whether it's been met from the other side since (then it's no boundary).
+  const edges = new KeyIndex(2);
+  let corners = new Int32Array(64), normals = new Float32Array(96), met = new Uint8Array(32);
+  let out = new Float32Array(48), m = 0;
+  const push = (i: number) => {
+    if (m + 3 > out.length) {
+      const o = new Float32Array(2 * out.length); o.set(out); out = o;
+    }
+    out[m++] = positions[3 * i]!; out[m++] = positions[3 * i + 1]!; out[m++] = positions[3 * i + 2]!;
+  };
   const corner = [0, 0, 0], grid = [0, 0, 0];
-  const push = (i: number) => out.push(positions[3 * i]!, positions[3 * i + 1]!, positions[3 * i + 2]!);
   for (let t = 0; t + 2 < count; t += 3) {
     for (let k = 0; k < 3; k++) {
       corner[k] = indices ? indices[t + k]! : t + k;
@@ -82,24 +87,31 @@ export function findEdges(positions: ArrayLike<number>, indices: ArrayLike<numbe
     } else nx = ny = nz = 0;
     for (let j = 0; j < 3; j++) {
       const next = (j + 1) % 3;
-      const key = grid[j]! * m + grid[next]!, reverse = grid[next]! * m + grid[j]!;
-      const sibling = open.get(reverse);
-      if (sibling) {
-        if (nx * sibling.nx + ny * sibling.ny + nz * sibling.nz <= thresholdDot) {
+      const sibling = edges.get(grid[next]!, grid[j]!);
+      if (sibling >= 0 && !met[sibling]) {
+        if (nx * normals[3 * sibling]! + ny * normals[3 * sibling + 1]! + nz * normals[3 * sibling + 2]!
+          <= thresholdDot) {
           push(corner[j]!);
           push(corner[next]!);
         }
-        open.set(reverse, null);
-      } else if (!open.has(key)) {
-        open.set(key, { i0: corner[j]!, i1: corner[next]!, nx, ny, nz });
+        met[sibling] = 1;
+      } else if (edges.get(grid[j]!, grid[next]!) < 0) {
+        const e = edges.add(grid[j]!, grid[next]!);
+        if (e >= met.length) {
+          const c2 = new Int32Array(4 * e); c2.set(corners); corners = c2;
+          const n2 = new Float32Array(6 * e); n2.set(normals); normals = n2;
+          const m2 = new Uint8Array(2 * e); m2.set(met); met = m2;
+        }
+        corners[2 * e] = corner[j]!; corners[2 * e + 1] = corner[next]!;
+        normals[3 * e] = nx; normals[3 * e + 1] = ny; normals[3 * e + 2] = nz;
       }
     }
   }
   // Edges met only once: boundaries.
-  for (const e of open.values()) {
-    if (!e) continue;
-    push(e.i0);
-    push(e.i1);
+  for (let e = 0; e < edges.size; e++) {
+    if (met[e]) continue;
+    push(corners[2 * e]!);
+    push(corners[2 * e + 1]!);
   }
-  return Float32Array.from(out);
+  return out.slice(0, m);
 }

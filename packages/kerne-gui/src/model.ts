@@ -37,6 +37,7 @@
 import * as THREE from 'three';
 import type { Geometry, GeometryKind } from './geometry-info.ts';
 import { DETECTED_EDGES, hideItems, itemsOf } from './items.ts';
+import { pushAll } from './arrays.ts';
 
 export type Kind = 'assembly' | 'part' | 'faces' | 'edges' | 'vertices' | 'face' | 'edge' | 'curve' | 'vertex' |
   'point';
@@ -138,6 +139,11 @@ export interface Looks {
   setLook(group: THREE.Object3D, look: PlacementLook): void;
   /** A face's surface or an edge's or curve's curve, kind and name, where the part's B-rep says (geometry-info.ts). */
   geometry?(part: number, kind: 'face' | 'edge' | 'curve', id: number): Geometry | undefined;
+  /**
+   * The source's id of a model's id, as people are shown it (cad-brep's brepSourceOf: a healed split edge's fresh id
+   * its source's); the id itself where the part's model isn't held or doesn't copy it.
+   */
+  sourceOf?(part: number, id: number): number;
 }
 
 /**
@@ -299,14 +305,14 @@ export class NodeModel {
       for (const f of (m.userData.defectFaces as number[] | undefined) ?? []) failures.set(f, 'partly');
       for (const f of (m.userData.failedFaces as number[] | undefined) ?? []) failures.set(f, 'failed');
     }
-    // (A face, edge or curve named for its geometry, where its B-rep says: `cylinder #12`.)
+    // (A face, edge or curve named for its geometry, where its B-rep says: `cylinder #12`; the id its source's.)
     const named = (e: DetailEntry) => {
       const source = e.face ?? e.item?.source;
-      if (source === undefined || source === null || (e.kind !== 'face' && e.kind !== 'edge' && e.kind !== 'curve')) {
-        return e.name;
-      }
-      const g = this.looks?.geometry?.(partIndex, e.kind, source);
-      return g ? `${g.name} #${source}` : e.name;
+      if (source === undefined || source === null) return e.name;
+      const shown = this.looks?.sourceOf?.(partIndex, source) ?? source;
+      const g = e.kind === 'face' || e.kind === 'edge' || e.kind === 'curve'
+        ? this.looks?.geometry?.(partIndex, e.kind, source) : undefined;
+      return g ? `${g.name} #${shown}` : shown === source ? e.name : `${e.kind} #${shown}`;
     };
     const out: number[] = [];
     const { groups, detected } = detailEntries(o);
@@ -321,9 +327,12 @@ export class NodeModel {
       });
       out.push(g);
       // (After the edges group, or where it would be.)
-      if (group === 'edges' || group === 'faces' && !groups.some((x) => x.group === 'edges')) out.push(...loose());
+      if (group === 'edges' || group === 'faces' && !groups.some((x) => x.group === 'edges')) pushAll(out, loose());
     }
-    if (!groups.some((x) => x.group === 'faces' || x.group === 'edges')) out.unshift(...loose());
+    if (!groups.some((x) => x.group === 'faces' || x.group === 'edges')) {
+      const rest = out.splice(0);
+      pushAll(pushAll(out, loose()), rest);
+    }
     // (Those with no counterpart now stay dead.)
     return out;
   }
@@ -357,6 +366,18 @@ export class NodeModel {
   /** A face's, edge's or curve's geometry by kind (its icon), where its part's B-rep says; none for other nodes. */
   geometryKind(id: number): GeometryKind | undefined {
     return this.geometry(id)?.kind;
+  }
+
+  /**
+   * A detail node's id as people are shown it: its source's (Looks's sourceOf), where its model's differs; undefined
+   * for a node without one.
+   */
+  shownSource(id: number): number | null | undefined {
+    const n = this.nodes[id];
+    const source = n?.face?.source ?? n?.item?.source;
+    if (source === undefined || source === null) return source;
+    const part = this.nodes[this.partOf(id)]!.object!.userData.part as number;
+    return this.looks?.sourceOf?.(part, source) ?? source;
   }
 
   /** A face's, edge's or curve's geometry, its kind and name (its icon and tooltip); as geometryKind. */
@@ -469,7 +490,10 @@ export class NodeModel {
       this.segmentsOf(siblings);
       if (found !== undefined && this.nodes[found]!.kind === 'part') {
         const now = legacyDetail(segs.slice(i).join('/'));
-        if (now !== segs.slice(i).join('/')) segs.splice(i, segs.length - i, ...now.split('/'));
+        if (now !== segs.slice(i).join('/')) {
+          segs.length = i;
+          pushAll(segs, now.split('/'));
+        }
       }
       found = siblings.find((id) => this.segments.get(id) === segs[i]);
       if (found === undefined) return undefined;

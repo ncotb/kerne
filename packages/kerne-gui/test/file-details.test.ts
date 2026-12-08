@@ -37,7 +37,8 @@ test('the provenance our published models carry, as rows; none without it', () =
   assert.equal(publishedRows(''), undefined);
 });
 
-test('a file\'s head: plain, or gzip inflated only as far as needed, a truncated stream as far as it goes', async () => {
+test('a file\'s head: plain, or gzip inflated only as far as needed, a truncated stream as far as it goes',
+  async () => {
   const text = PUBLISHED.join('\n') + '\n' + '#1=CARTESIAN_POINT(\'\',(0.,0.,0.));\n'.repeat(100000);
   const plain = new Uint8Array(Buffer.from(text, 'latin1'));
   assert.equal(await fileHead(plain, 100), text.slice(0, 100));
@@ -57,6 +58,7 @@ test('the dialog\'s tables: the file and its provenance above, the header\'s nam
   const p = { format: 'step', name: '6b147c553df5782805e47d09' };
   assert.deepEqual(detailTables(p, '1 mirrored', { name: 'aquarium.stpZ', published: [['Title', 'Aquarium']] }), {
     file: [['File', 'aquarium.stpZ'], ['Title', 'Aquarium']],
-    metadata: [['Format', 'step'], ['Name in the file', '6b147c553df5782805e47d09'], ['Stretched parts', '1 mirrored']] });
+    metadata: [['Format', 'step'], ['Name in the file', '6b147c553df5782805e47d09'],
+      ['Stretched parts', '1 mirrored']] });
   assert.deepEqual(detailTables(p), { file: [], metadata: [['Format', 'step'], ['Name', '6b147c553df5782805e47d09']] });
 });

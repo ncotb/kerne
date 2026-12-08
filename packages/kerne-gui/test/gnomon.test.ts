@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { AXIS_PIXELS, axisSymbol, axisView, backingColour, bandSpan, besideSide, CORNER_MARK, CUBE_GAP, CUBE_REACH,
   CUBE_SIZE, cubeFaces, cubeFeatureAt, cubeMark, Gnomon, GNOMON_EXTENT, gnomonShown, hull, LABEL_BOX, LABEL_GAP,
-  labelsLayout, layoutLabels, MAX_CUBE_NUDGE, NUDGE_SPEED, nudgesOf, project, sameTurn, stepNudges, SYMBOL, TOUCH_REACH }
+  labelsLayout, layoutLabels, MAX_CUBE_NUDGE, NUDGE_SPEED, nudgesOf, project, sameTurn, stepNudges, SYMBOL,
+  TOUCH_REACH }
   from '../src/gnomon.ts';
 
 const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);

@@ -109,15 +109,20 @@ test('closesUp: a sliver along a curved edge passes (opposite sides near, though
   assert.equal(closesUp(p, t), true);
 });
 
-test('closesUp: more boundary edges than MAX_BOUNDARY count as open', () => {
-  const g = new THREE.PlaneGeometry(1, 1, MAX_BOUNDARY / 4 + 1, 1);
-  const [p, t] = mesh(g);
-  // Closed by a copy facing the other way, every vertex its own (each edge a gap of no width, but too many).
-  const n = p.length / 3;
-  const both = new Float32Array(p.length * 2);
-  both.set(p);
-  both.set(p, p.length);
-  for (let i = 0; i < both.length; i += 3) both[i + 2] = both[i + 2]! + (i < p.length ? 0 : 1e-9);
-  const tt = Uint32Array.from([...t, ...Array.from(t, (_, i) => n + t[i - (i % 3) + [0, 2, 1][i % 3]!]!)]);
-  assert.equal(closesUp(both, tt), false);
+test('closesUp: more boundary edges than MAX_BOUNDARY count as open, as many not', () => {
+  // A strip of `s` segments closed by a copy facing the other way, every vertex its own: each edge a gap of no width,
+  // 2s + 2 of them on each side.
+  const strip = (s: number) => {
+    const [p, t] = mesh(new THREE.PlaneGeometry(1, 1, s, 1));
+    const n = p.length / 3;
+    const both = new Float32Array(p.length * 2);
+    both.set(p);
+    both.set(p, p.length);
+    for (let i = 0; i < both.length; i += 3) both[i + 2] = both[i + 2]! + (i < p.length ? 0 : 1e-9);
+    return closesUp(both, Uint32Array.from([...t,
+      ...Array.from(t, (_, i) => n + t[i - (i % 3) + [0, 2, 1][i % 3]!]!)]));
+  };
+  assert.equal(strip(MAX_BOUNDARY / 4 - 1), true);
+  assert.equal(strip(MAX_BOUNDARY / 4), false);
+  assert.equal(strip(MAX_BOUNDARY / 4 + 1), false);
 });

@@ -31,6 +31,7 @@ import type { TessellationSettings } from './tessellation.ts';
 import type { EdgeDetection } from './edges.ts';
 import type { MeshedWith, Viewer } from './viewer.ts';
 import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles } from './file-handles.ts';
+import { pushAll } from './arrays.ts';
 
 export interface NodeInfo { path: string; kind: string; name: string; hidden: boolean }
 
@@ -193,20 +194,18 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     if (st.instances !== undefined) ui.setInstances(st.instances);
     // Exactly these overrides of hiding (hidden and shown), and of opacity: the others gone (the file's hidden
     // placements' too, if not listed).
-    if (st.hidden || st.shown) problems.push(...ui.setOverrides([...(st.hidden ?? []).map((path) => ({ path,
-      hidden: true })), ...(st.shown ?? []).map((path) => ({ path, hidden: false }))], ['hidden']).map(
-      (p) => `no node at ${p}`));
-    if (st.triangleEdges) problems.push(...ui.setOverrides(st.triangleEdges.map(({ path, on }) => ({ path,
-      triangleEdges: on })), ['triangleEdges']).map((p) => `no node at ${p}`));
-    if (st.revealed || st.unrevealed) problems.push(...ui.setOverrides([...(st.revealed ?? []).map((path) => ({ path,
-      reveal: true })), ...(st.unrevealed ?? []).map((path) => ({ path, reveal: false }))], ['reveal']).map(
-      (p) => `no node at ${p}`));
-    if (st.opacity) problems.push(...ui.setOverrides(st.opacity.map(({ path, alpha }) => ({ path,
-      ...(alpha === 'default' ? { transparent: false } : { transparent: true, alpha }) })), ['opacity']).map(
-      (p) => `no node at ${p}`));
+    const noNode = (paths: string[]) => pushAll(problems, paths.map((p) => `no node at ${p}`));
+    if (st.hidden || st.shown) noNode(ui.setOverrides([...(st.hidden ?? []).map((path) => ({ path,
+      hidden: true })), ...(st.shown ?? []).map((path) => ({ path, hidden: false }))], ['hidden']));
+    if (st.triangleEdges) noNode(ui.setOverrides(st.triangleEdges.map(({ path, on }) => ({ path,
+      triangleEdges: on })), ['triangleEdges']));
+    if (st.revealed || st.unrevealed) noNode(ui.setOverrides([...(st.revealed ?? []).map((path) => ({ path,
+      reveal: true })), ...(st.unrevealed ?? []).map((path) => ({ path, reveal: false }))], ['reveal']));
+    if (st.opacity) noNode(ui.setOverrides(st.opacity.map(({ path, alpha }) => ({ path,
+      ...(alpha === 'default' ? { transparent: false } : { transparent: true, alpha }) })), ['opacity']));
     if (st.selected) {
       const { ids, missing } = resolve(st.selected);
-      problems.push(...missing);
+      pushAll(problems, missing);
       ui.select(ids);
     }
     return problems;
@@ -221,7 +220,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   // The address follows the model opened, so a reload (About's, or the browser's) never opens the one it replaced: a
   // URL's ?model= (what else the address said was about the model before, and goes), the page's own options kept; a
   // local file's none, the file's name kept in this tab's session storage (no copy of it, sources.ts), and its files'
-  // handles where the browser gave them (file-handles.ts), so the page after a reload can open it again, or say to. Not the start's model, which is the address's own (its view with it).
+  // handles where the browser gave them (file-handles.ts), so the page after a reload can open it again, or say to. Not
+  // the start's model, which is the address's own (its view with it).
   let starting = true;
   // A URL with the address's page options added, as the address spells them (`?check` stays a bare flag).
   const withPageOptions = (url: URL) => {
@@ -333,15 +333,15 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     // Healing (heal=, healOn=, healOff=, healFit=) before the model opens: it decides the models meshed.
     const healing = healingFromQuery(params);
     if (healing.meshing) ui.setMeshing(healing.meshing);
-    problems.push(...healing.problems);
+    pushAll(problems, healing.problems);
     // The backends (backend=, fallback=, minAngle=, keepFailing=) likewise.
     const backends = backendsFromQuery(params, viewer.settings);
     if (backends.meshing) ui.setMeshing(backends.meshing);
-    problems.push(...backends.problems);
+    pushAll(problems, backends.problems);
     // The deflections (profile=, linearDeflection=, angularDeflection=, edgeAngularDeflection=) likewise.
     const deflection = deflectionFromQuery(params, viewer.settings);
     if (deflection.meshing) ui.setMeshing(deflection.meshing);
-    problems.push(...deflection.problems);
+    pushAll(problems, deflection.problems);
     const given = params.get('model') ?? params.get('url');
     if (params.has('model') && params.has('url')) problems.push('model and url both given: url ignored');
     // (A demo link of old, `demo/<file>`, names the dataset's model now: demo.ts.)
@@ -360,10 +360,10 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     }
     // Recorded (?record began before it) as the call it is, so a replay applies the address's view too.
     if (Object.keys(st).length) recorder.api('apply', [st]);
-    problems.push(...apply(st));
+    pushAll(problems, apply(st));
     // part= and face= last, once the model has meshed (with the address's backends and healing): selected as Select
     // by ID selects, revealed, zoomed to.
-    problems.push(...await goTo(params));
+    pushAll(problems, await goTo(params));
     if (problems.length) ui.say(`the address: ${problems.join('; ')}`, true);
   };
 
