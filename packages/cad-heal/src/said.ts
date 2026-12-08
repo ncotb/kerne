@@ -129,7 +129,7 @@ export function boundsSaid(d: BrepData, r: BoundsResult, diagnostics: Diagnostic
   if (r.left.length) diagnostics.push(coded('info', 'heal.loopsLeft', { faces: r.left.map(fid) }));
 }
 
-/** sliverCollapse's diagnostics: a warning per face removed, and an info per sliver left, with why. */
+/** loopSense's diagnostics: a warning per face whose loop wound, and an info per face left, with why. */
 export function senseSaid(r: SenseResult, diagnostics: Diagnostic[]): void {
   for (const s of r.sensed) {
     diagnostics.push(coded('warning', 'heal.loopWound', { face: s.face, winding: s.winding, edge: s.edge }));
@@ -146,6 +146,7 @@ export function joinSaid(r: JoinResult, diagnostics: Diagnostic[]): void {
   }
 }
 
+/** sliverCollapse's diagnostics: a warning per face removed, and an info per sliver left, with why. */
 export function sliversSaid(r: SliverResult, diagnostics: Diagnostic[]): void {
   for (const s of r.slivers) {
     diagnostics.push(coded('warning', 'heal.sliverRemoved', { face: s.face, length: s.length, width: s.width,

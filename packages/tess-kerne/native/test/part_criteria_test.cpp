@@ -1,7 +1,10 @@
 // criteria.h through part.h's faces: the size metric, the deviation bounds and verdicts (belowFloor, deviationBound,
-// knot cells and spans), the facet and turn tests on boundary points, needles, crowding, facetAgainst, accept().
+// knot cells and spans), the facet and turn tests on boundary points, needles, crowding, facetAgainst, accept(); a
+// flat triangle's deviation at its lattice (deviation.h).
 
 #include "part_common.h"
+
+#include "../src/deviation.h"
 
 TEST_CASE("the criteria's facet tests on the boundary's own points (setBoundaryPoints): a triangle accepted on the "
   "surface's points refused where a corner's own point turns its facet; its deviation still on the surface's") {
@@ -1484,4 +1487,36 @@ TEST_CASE("a face's width (setBoundaryLoops): across from its boundary, square t
       CHECK(std::sqrt(c->metric({1, 0.006}).a) * 0.012 < 0.1);
     }
   }
+}
+
+TEST_CASE("a flat triangle's deviation at its lattice (latticeWithin): within just past its farthest lattice point's "
+  "distance, not just under; with its (u, v) off, the local feet settling every point, no global inversion") {
+  // band's cylinder (radius 2 about z): a chord triangle on it, each lattice point's distance |2 - its radius|.
+  cadgeom::Model m = load("band");
+  REQUIRE(m.ok());
+  cadgeom::Status st;
+  auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  REQUIRE(s);
+  const Vec2 uv[3] = {{0, 1}, {0.6, 1}, {0.3, 3}};
+  Vec3 p[3];
+  for (int k = 0; k < 3; k++) p[k] = {2 * std::cos(uv[k].x), 2 * std::sin(uv[k].x), uv[k].y};
+  double far = 0;
+  for (int i = 0; i <= 4; i++)
+    for (int j = 0; i + j <= 4; j++) {
+      const Vec3 x = (i / 4.0) * p[0] + (j / 4.0) * p[1] + ((4 - i - j) / 4.0) * p[2];
+      far = std::fmax(far, 2 - std::hypot(x.x, x.y));
+    }
+  REQUIRE(far > 0.01);
+  LatticeCounts exact;
+  CHECK(latticeWithin(*s, p, uv, 1.01 * far, 1e-4, &exact));
+  CHECK_EQ(exact.local, 0u);  // (each point's surface point at its (u, v) within: no foot needed)
+  CHECK(!latticeWithin(*s, p, uv, 0.99 * far, 1e-4));
+  CHECK(!latticeWithin(*s, p, uv, 0.6 * far, 1e-4));
+  // Its corners' (u, v) 0.3 off along z: the surface there misses, each local foot settles it.
+  const Vec2 off[3] = {{uv[0].x, uv[0].y + 0.3}, {uv[1].x, uv[1].y + 0.3}, {uv[2].x, uv[2].y + 0.3}};
+  LatticeCounts counts;
+  CHECK(latticeWithin(*s, p, off, 1.01 * far, 1e-4, &counts));
+  CHECK_EQ(counts.local, 15u);
+  CHECK_EQ(counts.global, 0u);
+  CHECK(!latticeWithin(*s, p, off, 0.99 * far, 1e-4));
 }

@@ -86,14 +86,14 @@ export class Units {
       const name = r.enum(p, 'name');
       const prefix = r.enum(p, 'prefix');
       const si = name ? SI[name] : undefined;
-      if (!si) { r.warn(`unknown SI unit name .${name}.`, p); return undefined; }
+      if (!si) { r.warn('step.unit', { kind: 'unknownSiName', name }, p); return undefined; }
       const pf = prefix ? PREFIX[prefix] : 1;
-      if (pf === undefined) { r.warn(`unknown SI prefix .${prefix}.`, p); return undefined; }
+      if (pf === undefined) { r.warn('step.unit', { kind: 'unknownSiPrefix', prefix }, p); return undefined; }
       let [kind, factor, power] = si;
       // An AREA_UNIT or VOLUME_UNIT named METRE (trj1_t4m-pe.stp): read as square or cubic metres.
       if (kind === 'length' && (declared === 'area' || declared === 'volume')) {
         power = declared === 'area' ? 2 : 3;
-        r.warn(`${declared} unit named .${name}.; read as ${declared === 'area' ? 'square' : 'cubic'} metres`, p);
+        r.warn('step.unit', { kind: 'namedAs', declared, name, read: true }, p);
         kind = declared;
       }
       // millimetre, square millimetre, degree celsius...
@@ -101,7 +101,7 @@ export class Units {
       const pre = prefix ? prefix.toLowerCase() : '';
       const nm = words.length === 2 && (
         words[0] === 'square' || words[0] === 'cubic') ? `${words[0]} ${pre}${words[1]}` : pre + words.join(' ');
-      if (declared && declared !== kind) r.warn(`${declared} unit named .${name}.`, p);
+      if (declared && declared !== kind) r.warn('step.unit', { kind: 'namedAs', declared, name, read: false }, p);
       if (kind !== si[0]) return { kind, name: `${kind === 'area' ? 'square' : 'cubic'} ${nm}`,
         factor: factor * pf ** power, id };
       return { kind: declared ?? kind, name: nm, factor: factor * pf ** power, id };
@@ -112,17 +112,16 @@ export class Units {
       const value = r.num(cf, 'value_component');
       const base = this.unit(r.ref(cf, 'unit_component'));
       if (value === undefined || !base) {
-        r.warn(`conversion based unit '${name}' without a usable conversion factor`, p); return undefined; }
+        r.warn('step.unit', { kind: 'noConversionFactor', name }, p); return undefined; }
       let factor = base.factor === undefined ? undefined : value * base.factor;
       if (declared && base.kind !== declared) {
         if (base.kind === 'length' && (declared === 'area' || declared === 'volume') && factor !== undefined) {
           // An area or volume unit converted from a length unit (trj2_as1-pe-203.stp: VOLUME_UNIT 'INCH' from mm):
           // read as the square or cube of that length, which is what the values in these files mean.
           factor **= declared === 'area' ? 2 : 3;
-          r.warn(`${declared} unit '${name}' converts from a length unit; read as its `
-            + `${declared === 'area' ? 'square' : 'cube'}`, p);
+          r.warn('step.unit', { kind: 'convertsFrom', declared, name, from: base.kind, read: true }, p);
         } else {
-          r.warn(`${declared} unit '${name}' converts from a ${base.kind} unit`, p);
+          r.warn('step.unit', { kind: 'convertsFrom', declared, name, from: base.kind, read: false }, p);
         }
       }
       return { kind: declared ?? base.kind, name, factor, id };
@@ -134,7 +133,7 @@ export class Units {
       for (const e of r.refs(p, 'elements')) {
         const u = this.unit(r.ref(e, 'unit'));
         const x = r.num(e, 'exponent');
-        if (!u || x === undefined) { r.warn('derived unit with an unusable element', p); return undefined; }
+        if (!u || x === undefined) { r.warn('step.unit', { kind: 'derivedElement' }, p); return undefined; }
         factor = factor === undefined || u.factor === undefined ? undefined : factor * u.factor ** x;
         if (u.kind === 'length') lengthPowers.push(x);
         parts.push(x === 1 ? u.name : `${u.name}^${x}`);
@@ -146,7 +145,7 @@ export class Units {
     if (r.is(p, 'CONTEXT_DEPENDENT_UNIT') || r.is(p, 'NAMED_UNIT')) {
       return { kind: declared ?? 'other', name: r.str(p, 'name') ?? '', id };
     }
-    r.warn(`expected a unit, got ${r.model.types(p).join('+') || 'nothing'}`, p);
+    r.warn('step.unit', { kind: 'notUnit', types: [...r.model.types(p)] }, p);
     return undefined;
   }
 
@@ -189,7 +188,7 @@ export class Units {
           : u.kind === 'plane angle' ? 'planeAngleUnit'
             : u.kind === 'solid angle' ? 'solidAngleUnit' : undefined;
         if (!slot) { c.otherUnits.push(u); continue; }
-        if (c[slot]) r.warn(`context has more than one ${u.kind} unit`, p);
+        if (c[slot]) r.warn('step.unit', { kind: 'twoUnits', unit: u.kind }, p);
         else c[slot] = u;
       }
     }
@@ -201,7 +200,7 @@ export class Units {
         c.uncertainty = c.uncertainty === undefined ? v * u.factor : Math.min(c.uncertainty, v * u.factor);
       }
     }
-    if (c.dimension === 3 && !c.lengthUnit) r.warnCoded('step.noLengthUnit', { what: 'context' }, p);
+    if (c.dimension === 3 && !c.lengthUnit) r.warn('step.noLengthUnit', { what: 'context' }, p);
     return c;
   }
 }

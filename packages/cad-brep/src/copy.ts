@@ -8,6 +8,7 @@ import type { BrepData } from './data.ts';
 import * as dec from './decode.ts';
 import type { Coedge, Curve, Face, Item, Loop, Surface } from './types.ts';
 import type { BrepDiagnostic } from './validate.ts';
+import { brepDiagnostic } from './validate-codes.ts';
 import { curve2, curve3, NO_MAP, type ParamMap, point, profileOf, type Similarity, surface as surfaceOf } from
   './transform.ts';
 
@@ -78,9 +79,8 @@ export class Copier {
       const refs = this.refs3(c, (j) => this.curve2(j, map));
       if (!refs) return undefined;
       const m = curve2(map, refs);
-      if (typeof m === 'string') {
-        this.notes.push({ severity: 'warning', message: `curve${c.id ? ` #${c.id}` : ` ${k}`}: ${m}, left out (its `
-          + 'coedges without a p-curve)' });
+      if ('refused' in m) {
+        this.notes.push(brepDiagnostic('warning', 'brep.curve2Refused', { row: k, id: c.id ?? 0, why: m.refused }));
         return undefined;
       }
       return this.out.addCurve({ ...m, id: this.id('curve', k, c.id) });
@@ -113,8 +113,7 @@ export class Copier {
     if (refs) {
       const baked = surfaceOf(this.T, refs.surface, refs.basis);
       if (!baked) {
-        this.notes.push({ severity: 'error', message: `surface${x.id ? ` #${x.id}` : ` ${k}`} (${x.kind}): a swept `
-          + 'surface under a mirror (its profile\'s frame changes hands), left out with its faces' });
+        this.notes.push(brepDiagnostic('error', 'brep.sweptMirrored', { row: k, id: x.id ?? 0, kind: x.kind }));
       } else {
         r = { row: this.out.addSurface({ ...baked.surface, id: this.id('surface', k, x.id) }), map: baked.map,
           sigma: baked.sigma };

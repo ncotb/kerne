@@ -56,7 +56,7 @@ test('pcurveReplace: a curve off its plane, its p-curve right: the projection is
   const x = r.diagnostics.find((y) => healFix(y) === 'pcurveReplace')!;
   assert.equal(x.severity, 'warning');
   const kept = dataOf(x, 'heal.pcurvesKept');
-  assert.deepEqual([kept.count, kept.why], [1, 'not nearer']);
+  assert.deepEqual([kept.count, kept.why], [1, 'notNearer']);
 });
 
 test('pcurveReplace: a p-curve kept off its edge\'s curve by at most max(1e-3 mm, the part\'s tolerance): an info, '
@@ -68,7 +68,7 @@ test('pcurveReplace: a p-curve kept off its edge\'s curve by at most max(1e-3 mm
     assert.deepEqual(x.map((y) => y.severity), [severity], `${off}: ${JSON.stringify(r.diagnostics)}`);
     if (severity === 'info') {
       const kept = dataOf(x[0], 'heal.pcurvesKeptSmall');
-      assert.deepEqual([kept.count, kept.small, kept.why], [1, 1e-3, 'not nearer']);
+      assert.deepEqual([kept.count, kept.small, kept.why], [1, 1e-3, 'notNearer']);
     } else assert.deepEqual([dataOf(x[0], 'heal.pcurvesKept').count], [1]);
   }
 });
@@ -111,5 +111,5 @@ test('pcurveReplace: a projection over a pole is three pieces, not one p-curve: 
   const r = await healPart(d, {}, module);
   assert.equal(r.model.coedge.pcurve[0], d.coedge.pcurve[0]);
   const kept = dataOf(r.diagnostics.find((x) => healFix(x) === 'pcurveReplace'), 'heal.pcurvesKept');
-  assert.deepEqual([kept.count, kept.why], [1, 'several pieces']);
+  assert.deepEqual([kept.count, kept.why], [1, 'severalPieces']);
 });

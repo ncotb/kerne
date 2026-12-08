@@ -164,8 +164,8 @@ REPRESENTATION_CONTEXT('',''));
 #2=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));`));
   const r0 = new Reader(m0);
   assert.equal(new Units(r0).context(m0.resolve(1))!.lengthUnit, undefined);
-  assert.deepEqual(r0.diagnostics, [{ severity: 'warning', message: '3D geometric context without a length unit',
-    code: 'step.noLengthUnit', data: { what: 'context' }, id: 1 }]);
+  assert.deepEqual(r0.diagnostics.map((d) => [d.severity, d.code, d.data, d.id]),
+    [['warning', 'step.noLengthUnit', { what: 'context' }, 1]]);
 
   // Writers that declare area and volume units as length units: read as their square and cube.
   const m2 = await openModel(file(`#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
@@ -184,10 +184,10 @@ REPRESENTATION_CONTEXT('',''));
   assert.deepEqual([cm2.name, cm2.kind, mm3.name, mm3.kind],
     ['square centimetre', 'area', 'cubic millimetre', 'volume']);
   close([cm2.factor!, mm3.factor!], [1e-4, 1e-9], 1e-20);
-  assert.deepEqual(r2.diagnostics.map((d) => d.message), [
-    "area unit 'INCH' converts from a length unit; read as its square",
-    "volume unit 'INCH' converts from a length unit; read as its cube",
-    'area unit named .METRE.; read as square metres',
+  assert.deepEqual(r2.diagnostics.map((d) => [d.code, d.data]), [
+    ['step.unit', { kind: 'convertsFrom', declared: 'area', name: 'INCH', from: 'length', read: true }],
+    ['step.unit', { kind: 'convertsFrom', declared: 'volume', name: 'INCH', from: 'length', read: true }],
+    ['step.unit', { kind: 'namedAs', declared: 'area', name: 'METRE', read: true }],
   ]);
 });
 
@@ -212,8 +212,7 @@ test('placements and transformations', async () => {
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) assert.ok(
       Math.abs(math.dot(cols[i]!, cols[j]!) - (i === j ? 1 : 0)) < 1e-15);
   }
-  assert.deepEqual(r2.diagnostics.map((d) => d.message),
-    ['placement ref_direction is parallel to its axis; using the default']);
+  assert.deepEqual(r2.diagnostics.map((d) => [d.code, d.data]), [['step.placement', { kind: 'refParallel' }]]);
   // The inverse of an affine matrix.
   const a = math.multiply(math.fromAxes([0, 2, 0], [-3, 0, 0], [0, 0, 1], [5, 6, 7]), math.scaling(1));
   close(math.multiply(a, math.invertAffine(a)!), math.identity(), 1e-12);
@@ -244,9 +243,8 @@ test('product structure: occurrences, swapped relationships, units, mapped items
   close(point(s.occurrences[1]!.transform!, [0, 0, 1]), [100, 0, 25.4]);
   // The external component: by the mapped item, raised 50 mm.
   close(point(s.occurrences[2]!.transform!, [0, 0, 0]), [0, 0, 50]);
-  assert.deepEqual(diagnostics.map((d) => [d.severity, d.message, d.id]), [
-    ['info', 'placement relationship with rep_1 and rep_2 swapped (rep_1 is the assembly)', 262],
-  ]);
+  assert.deepEqual(diagnostics.map((d) => [d.severity, d.code, d.data, d.id]),
+    [['info', 'step.product', { kind: 'relationshipSwapped' }, 262]]);
   // Representations: the box's own, and its geometry through the relationship; the mapped item places an occurrence,
   // so it isn't geometry of the assembly.
   assert.deepEqual(s.representations.get(205)!.related.map((x) => [x.representation, x.via, x.source]),
@@ -360,21 +358,17 @@ test('less common placements: swapped items, mapped items without CDSR or NAUO',
   assert.deepEqual(s.roots, [0]); // Q is a component, through the mapped item
   // The mapped items place occurrences, so they aren't geometry of the assembly.
   assert.deepEqual(s.representations.get(104)!.related, []);
-  assert.deepEqual(diagnostics.map((d) => [d.severity, d.message, d.id]), [
-    ['info', 'transformation items are in the opposite representations; swapped back', 253],
-  ]);
+  assert.deepEqual(diagnostics.map((d) => [d.severity, d.code, d.data, d.id]),
+    [['info', 'step.placement', { kind: 'itemsOpposite', kept: false }, 253]]);
 });
 
 test('Alibre: transformation items in the opposite representations are kept in the order written', async () => {
   const header = (system: string) => `ISO-10303-21;HEADER;FILE_NAME('a.stp','',(''),(''),'ST-DEVELOPER v7','${system}',`
     + `'');FILE_SCHEMA(('${AP214}'));ENDSEC;DATA;\n${DATA2}\nENDSEC;END-ISO-10303-21;`;
-  for (const [system, x, message] of [
-    ['Alibre', -10, 'transformation items are in the opposite representations; kept as written (Alibre)'],
-    ['CATIA SOLUTIONS V4', 10, 'transformation items are in the opposite representations; swapped back'],
-  ] as const) {
+  for (const [system, x, kept] of [['Alibre', -10, true], ['CATIA SOLUTIONS V4', 10, false]] as const) {
     const { structure: s, diagnostics } = extractSemantics(await openModel(parse(header(system))));
     close(point(s.occurrences[0]!.transform!, [0, 0, 0]), [x, 0, 0]);
     close(point(s.occurrences[1]!.transform!, [0, 0, 0]), [0, 20, 0]); // other placements are unaffected
-    assert.deepEqual(diagnostics.map((d) => d.message), [message]);
+    assert.deepEqual(diagnostics.map((d) => [d.code, d.data]), [['step.placement', { kind: 'itemsOpposite', kept }]]);
   }
 });

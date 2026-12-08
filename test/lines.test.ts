@@ -17,7 +17,6 @@ const TEMPLATES = /\.(ts|mts|cts|mjs|cjs|js)$/;
 /** Paths (prefixes) not checked, each with why. */
 const SKIP: [string, string][] = [
   ['packages/kerne-gui/', 'the viewer\'s lines, until its agent folds them'],
-  ['packages/cad-heal/', 'cad-heal\'s lines, folded with its codes'],
 ];
 
 let files: string[] | undefined;

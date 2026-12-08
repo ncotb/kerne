@@ -162,9 +162,8 @@ test('a free arc the wrong way round: taken the other way, its sense turned', as
 test('a cap\'s loop running the wrong way round its pole: no edge to take the other way; its loop reversed, as no '
   + 'neighbour can say (the rest of the sphere winds)', async () => {
   const r = await healPart(sphereCap({ wrong: true }), on, module);
-  assert.deepEqual(said(r), [{ code: 'heal.faceLeft', fix: 'loopSense', face: 1, why: 'no edge of it alone on a closed '
-    + 'curve makes it bound a region taken the other way' }, { code: 'heal.loopsSettled', turned: [], reversed: [face1],
-    alone: [face1] }]);
+  assert.deepEqual(said(r), [{ code: 'heal.faceLeft', fix: 'loopSense', face: 1, why: { kind: 'noEdgeAlone' } },
+    { code: 'heal.loopsSettled', turned: [], reversed: [face1], alone: [face1] }]);
   // As the cap built right: the circle backwards, then the seam down and up (rows rotated: the loop's start moves).
   const uses = (d: BrepData) => {
     const f = [...d.face.id].indexOf(1), l = d.face.firstLoop[f]!;
@@ -191,11 +190,10 @@ test('left: faces that bound a region, and a face two changes would each mend', 
   // Both arcs free: taking either the other way round mends it (the other half of the cylinder, or this one).
   const r = senseLoops(module, halfCylinder({ wrong: true, topFree: true }))!;
   assert.deepEqual(r.sensed, []);
-  assert.deepEqual(r.refused, [{ face: 1, why: '2 edges each make it bound a region taken the other way' }]);
+  assert.deepEqual(r.refused, [{ face: 1, why: { kind: 'edgesEach', edges: 2 } }]);
   assert.equal(rowCount(r.model, 'edge'), 4);
   assert.deepEqual(said(await healPart(halfCylinder({ wrong: true, topFree: true }), on, module)),
-    [{ code: 'heal.faceLeft', fix: 'loopSense', face: 1, why: '2 edges each make it bound a region taken the other '
-      + 'way' }]);
+    [{ code: 'heal.faceLeft', fix: 'loopSense', face: 1, why: { kind: 'edgesEach', edges: 2 } }]);
 });
 
 /**
