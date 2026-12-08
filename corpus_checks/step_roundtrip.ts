@@ -384,8 +384,8 @@ export const check: FileCheck<undefined, Result> = {
           return [...lo, ...hi];
         };
         const boxes = ob.meshes.map(box).filter((x) => x[0]! <= x[3]!);
-        const size = boxes.length ? Math.max(...[0, 1, 2].map((k) => Math.max(...boxes.map((x) => x[k + 3]!))
-          - Math.min(...boxes.map((x) => x[k]!)))) : 1;
+        const size = boxes.length ? Math.max(...[0, 1, 2].map((k) => boxes.reduce((m, x) => Math.max(m, x[k + 3]!),
+          -Infinity) - boxes.reduce((m, x) => Math.min(m, x[k]!), Infinity))) : 1;
         // (2a) Our placed parts' B-rep vertices, in world millimetres by our transforms, among OCCT's mesh vertices
         // of the written file (they include the B-rep vertices), on a grid of a few times the tolerance.
         // A vertex missing there but found in OCCT's reading of the original is the writer's; missing from both,

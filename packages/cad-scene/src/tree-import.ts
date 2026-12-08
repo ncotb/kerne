@@ -481,8 +481,8 @@ function fromOthers(root: TreeNode, b: Builder, frame: Mat4, container: boolean)
         const normals = tris.length > 0 && tris.every((m) => m.normals);
         for (const m of tris) {
           const base = pos.length / 3;
-          pos.push(...m.positions);
-          if (normals) nor.push(...m.normals!);
+          for (const x of m.positions) pos.push(x);
+          if (normals) for (const x of m.normals!) nor.push(x);
           const all = m.indices ?? Uint32Array.from({ length: m.positions.length / 3 }, (_, i) => i);
           const groups = m.groups.length ? m.groups : [{ start: 0, count: all.length }];
           for (const g of groups) {

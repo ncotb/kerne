@@ -359,7 +359,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       const x = fluxes.get(f);
       return x && x.c.every((k, i) => k === c[i]) ? x.flux : undefined;
     });
-    diagnostics.push(...v.diagnostics);
+    for (const x of v.diagnostics) diagnostics.push(x);
     const wrong = v.verdicts.filter((x) => x.wrong);
     shells = { verdicts: v.verdicts, flipped, turnedFaces, ...(perm ? { perm } : {}) };
     if (wrong.length) {
@@ -429,7 +429,8 @@ function tightSaid(d: BrepData, t: Tight, fit: number, diagnostics: Diagnostic[]
   const list = (fs: number[]) => `${fs.slice(0, 10).map(name).join(', ')}${fs.length > 10 ? ', ...' : ''}`;
   const caught = [...t.fit.keys()];
   if (caught.length) {
-    const tightest = Math.min(...t.fit.values());
+    let tightest = Infinity;
+    for (const x of t.fit.values()) tightest = Math.min(tightest, x);
     diagnostics.push({ severity: 'warning', message: `pcurveTight: ${caught.length} ${caught.length === 1 ? 'face'
       : 'faces'} whose bare uses' projections at the face API's tolerance bound almost nothing in (u, v) where their `
       + `exact feet bound a region given p-curves fitted within ${fit} mm`
@@ -511,7 +512,7 @@ function movePoles(model: BrepData, edit: ModelEdit, diagnostics: Diagnostic[]):
   const moves = strayPoles(model, (c) => byCurve.get(c) ?? tol.part, tol.size, tol.lo, tol.hi);
   if (!moves.length) return 0;
   for (const m of moves) for (let k = 0; k < 3; k++) edit.set('pool', 'curveReal', m.at + k, m.to[k]!);
-  const curves = new Set(moves.map((m) => m.curve)).size, far = Math.max(...moves.map((m) => m.out));
+  const curves = new Set(moves.map((m) => m.curve)).size, far = moves.reduce((m, x) => Math.max(m, x.out), -Infinity);
   const name = (c: number) => model.curve.id[c] ? `curve #${model.curve.id[c]}` : `curve row ${c}`;
   const ex = moves.slice(0, 5).map((m) => `${name(m.curve)} pole ${m.pole} (${m.out.toPrecision(3)} mm out)`);
   diagnostics.push({ severity: 'warning', message: `strayPole: ${moves.length} poles of ${curves} curves moved onto `
@@ -666,7 +667,7 @@ function trimmedRecord(r: CurvesRecord, trim: TrimResult): CurvesRecord {
 
 /** trimOvershoot's diagnostic: a warning with the trims' count, the largest move and the tolerances it left. */
 function overshootSaid(r: TrimResult, diagnostics: Diagnostic[]): void {
-  const n = r.trimmed.length, most = Math.max(...r.trimmed.map((t) => t.moved));
+  const n = r.trimmed.length, most = r.trimmed.reduce((m, t) => Math.max(m, t.moved), -Infinity);
   const ex = r.trimmed.slice(0, 5).map((t) => `face #${t.face}'s #${t.edges[0]} and #${t.edges[1]} at #${t.vertex} `
     + `(moved ${t.moved.toPrecision(3)} mm, tails ${t.tails[0].toPrecision(2)} and ${t.tails[1].toPrecision(2)}, `
     + `tolerance ${t.tolBefore.toPrecision(3)} -> ${t.tolAfter.toPrecision(3)})`);
@@ -738,7 +739,7 @@ function closeSaid(r: CloseResult, diagnostics: Diagnostic[]): void {
 
 /** shortEdgeCollapse's diagnostic: a warning with the edges collapsed, their lengths, the faces removed. */
 function collapseSaid(r: CollapseResult, diagnostics: Diagnostic[]): void {
-  const n = r.collapsed.length, longest = Math.max(...r.collapsed.map((c) => c.length));
+  const n = r.collapsed.length, longest = r.collapsed.reduce((m, c) => Math.max(m, c.length), -Infinity);
   const id = (x: number) => x ? `#${x}` : 'one without an id';
   const list = r.collapsed.slice(0, 10).map((c) => `${id(c.edge)} (${c.length.toPrecision(2)} mm)`).join(', ');
   const faces = r.removed.length ? `; ${r.removed.length} ${r.removed.length === 1 ? 'face' : 'faces'} left with no `
@@ -810,8 +811,9 @@ function sliversSaid(r: SliverResult, diagnostics: Diagnostic[]): void {
 /** coincidentEdges' diagnostic: a warning with the merges' count, the longest stretch and largest growth, the faces
  * removed. */
 function coincidentSaid(r: CoincidentResult, part: number, diagnostics: Diagnostic[]): void {
-  const n = r.merged.length, longest = Math.max(...r.merged.map((m) => m.length));
-  const grown = r.merged.filter((m) => Number.isFinite(m.grown)), most = Math.max(0, ...grown.map((m) => m.grown));
+  const n = r.merged.length, longest = r.merged.reduce((m, x) => Math.max(m, x.length), -Infinity);
+  const grown = r.merged.filter((m) => Number.isFinite(m.grown));
+  const most = grown.reduce((m, x) => Math.max(m, x.grown), 0);
   const ex = r.merged.slice(0, 5).map((m) => `face #${m.face}'s #${m.edges[0]} and #${m.edges[1]} `
     + `(${m.length.toPrecision(3)} mm, within ${m.distance.toPrecision(2)} of ${m.tolerance.toPrecision(2)})`);
   const removed = r.removed.length ? `; ${r.removed.length} ${r.removed.length === 1 ? 'face' : 'faces'} left with no `
@@ -1069,7 +1071,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(concurrency ?? 1), parts.length)) }, run));
-  for (const d of said) if (d) scene.diagnostics.push(...d);
+  for (const d of said) if (d) for (const x of d) scene.diagnostics.push(x);
   if (signal?.aborted) throw signal.reason;
 }
 

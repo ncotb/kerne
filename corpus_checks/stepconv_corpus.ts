@@ -372,7 +372,7 @@ if (import.meta.main) {
       }
       if (!r) return;
       counts.placed += r.placed; counts.hidden += r.hidden; counts.notSolid += r.notSolid;
-      counts.triangles += r.triangles; counts.sampled += r.sampled; counts.startup.push(...r.startup);
+      counts.triangles += r.triangles; counts.sampled += r.sampled; for (const x of r.startup) counts.startup.push(x);
       for (const x of FORMATS) for (const k of Object.keys(zero()) as (keyof ReturnType<typeof zero>)[]) {
         totals[x][k] += r.totals[x][k];
       }

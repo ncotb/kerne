@@ -255,8 +255,8 @@ export function joinSegments(module: GeomModule, d: BrepData): JoinResult | unde
       });
       l.coedges = order.map((o) => o.c);
     });
-    joined.push({ face: d.face.id[f]!, loops: changed, turned, moved, gap: Math.max(...plans.map((p) => p.widest)),
-      tolerance: tol });
+    joined.push({ face: d.face.id[f]!, loops: changed, turned, moved,
+      gap: plans.reduce((m, p) => Math.max(m, p.widest), -Infinity), tolerance: tol });
   }
   if (!joined.length) return undefined;
   return { ...t.write(), joined };

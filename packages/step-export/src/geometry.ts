@@ -800,7 +800,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
       const it = decode.item(d, k);
       if (it.kind === 'body') {
         flush();
-        items.push(...bodyIds[it.ref]!);
+        for (const x of bodyIds[it.ref]!) items.push(x);
         bodies++;
         if (!bodyAdvanced[it.ref]) solidsOnly = false;
         continue;
@@ -814,7 +814,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
     flush();
     if (opts.origin) items.push(emit(fresh(), 'AXIS2_PLACEMENT_3D', [str('origin'), ref(point([0, 0, 0])),
       ref(direction([0, 0, 1])), ref(direction([1, 0, 0]))]));
-    rootItems.push(...items);
+    for (const x of items) rootItems.push(x);
     const type = !bodies && sets ? curvesOnly ? 'GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION'
       : 'GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION'
       : bodies && !sets && solidsOnly ? 'ADVANCED_BREP_SHAPE_REPRESENTATION' : 'SHAPE_REPRESENTATION';

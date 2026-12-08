@@ -308,7 +308,8 @@ export class Topo {
     const faceUse: number[] = [], shellFirst: number[] = [], shellCount: number[] = [];
     for (const faces of this.shellFaces) {
       const live = faces.filter((f) => fTo[f]! >= 0).map((f) => fTo[f]!);
-      shellFirst.push(faceUse.length), shellCount.push(live.length), faceUse.push(...live);
+      shellFirst.push(faceUse.length), shellCount.push(live.length);
+      for (const f of live) faceUse.push(f);
     }
     const member = Int32Array.from(d.member.ref);
     for (let b = 0; b < rowCount(d, 'body'); b++) {
@@ -435,8 +436,8 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
     if (!o) return undefined;
     const k = o.d.findIndex((x) => x > limit);
     if (k === 0) return undefined;
-    if (k < 0) return { t: t1, whole: true, max: Math.max(...o.d) };
-    let lo = ts[k - 1]!, hi = ts[k]!, max = Math.max(...o.d.slice(0, k));
+    if (k < 0) return { t: t1, whole: true, max: o.d.reduce((m, x) => Math.max(m, x), -Infinity) };
+    let lo = ts[k - 1]!, hi = ts[k]!, max = o.d.slice(0, k).reduce((m, x) => Math.max(m, x), -Infinity);
     for (let i = 0; i < BISECTIONS; i++) {
       const m = (lo + hi) / 2, x = off(row, [m], other, range);
       if (!x) return undefined;
@@ -505,7 +506,7 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   const ss = (t0: number, t1: number) => spaced(t0, t1, SAMPLES + 1);
   const db2 = off(cb, ss(B[0], tB), ca, A), da2 = off(ca, ss(A[0], tA), cb, B);
   if (!db2 || !da2) return undefined;
-  const distance = Math.max(...db2.d, ...da2.d);
+  const distance = da2.d.reduce((m, x) => Math.max(m, x), db2.d.reduce((m, x) => Math.max(m, x), -Infinity));
   if (!(distance <= tol)) return undefined;
   const crossedAway = crossing !== undefined && lenOf(crossing) > AT_VERTEX * tol;
   return { tA, tB, wholeA, wholeB, length, distance, tol, crossed: crossing !== undefined, crossedAway,
@@ -914,7 +915,7 @@ export function nearestOn(g: Geometry, topo: Topo, row: number, t: number, tol: 
     const ss = spaced(r0, r1, NEAR_SAMPLES + 1);
     const d0 = dist(ss);
     if (!d0) return undefined;
-    const k = d0.indexOf(Math.min(...d0));
+    const k = d0.indexOf(d0.reduce((m, x) => Math.min(m, x), Infinity));
     let lo = ss[Math.max(k - 1, 0)]!, hi = ss[Math.min(k + 1, NEAR_SAMPLES)]!;
     const phi = (Math.sqrt(5) - 1) / 2;
     for (let i = 0; i < 60; i++) {
@@ -949,7 +950,8 @@ function within(g: Geometry, params: Params, d: BrepData, t: Topo, x: number, y:
     const q = g.evalCurve(a.curve, ts, 0);
     if (q.status !== 'ok' || q.statuses.some((v) => v !== 0)) return Infinity;
     const f = g.invertCurve(b.curve, q.values, Math.min(b0, b1), Math.max(b0, b1), tol / 100);
-    return f.status !== 'ok' ? Infinity : Math.max(...Array.from(f.distance, (v) => Number.isFinite(v) ? v : Infinity));
+    return f.status !== 'ok' ? Infinity
+      : f.distance.reduce((m, v) => Math.max(m, Number.isFinite(v) ? v : Infinity), -Infinity);
   };
   return far(X, rx, Y, ry) <= tol && far(Y, ry, X, rx) <= tol;
 }
@@ -1155,7 +1157,8 @@ export function mergeCoincident(module: GeomModule, given: BrepData, ranges?: Fl
       before ? now.map((r) => r < 0 ? -1 : before[r]!) : now;
     maps = { vertexFrom: compose(w.vertexFrom, maps?.vertexFrom), edgeFrom: compose(w.edgeFrom, maps?.edgeFrom),
       coedgeFrom: compose(w.coedgeFrom, maps?.coedgeFrom), faceFrom: compose(w.faceFrom, maps?.faceFrom) };
-    d = w.model, merged.push(done.merged), removed.push(...removedIds), dropped += done.dropped;
+    d = w.model, merged.push(done.merged), dropped += done.dropped;
+    for (const x of removedIds) removed.push(x);
   }
   if (!merged.length) return undefined;
   return { model: d, merged, removed, pcurvesDropped: dropped, ...maps! };

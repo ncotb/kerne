@@ -44,7 +44,7 @@ for (const [n, f] of files.entries()) {
   const brep = scene.parts.flatMap((p, i) => (p.brep ? [{ p, i, b: new Uint8Array(p.brep.model.buffer) }] : []));
   if (!brep.length) continue;
   const rows = brep.map(({ i }) => ({ file, part: i, runs: {} as Partial<Record<Backend, Run>> }));
-  parts.push(...rows);
+  for (const x of rows) parts.push(x);
   for (const backend of BACKENDS) {
     const t0 = performance.now();
     let next = 0;

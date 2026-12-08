@@ -326,7 +326,7 @@ export function looseSides(module: GeomModule, d: BrepData, against: number[] = 
   if (!faces.length && !against.length) return;
   const { reversed, undecided, kept } = faces.length ? byNeighbours(module, d, faces)
     : { reversed: [], undecided: [], kept: [] };
-  reversed.push(...against);
+  for (const f of against) reversed.push(f);
   const out = reversed.length ? turnFaces(d, new Set(reversed), false)
     : { model: d, perm: Int32Array.from({ length: rowCount(d, 'coedge') }, (_, i) => i) };
   return { model: out.model, perm: out.perm, reversed, againstSense: against, undecided, kept,

@@ -211,7 +211,7 @@ export function collapseSlivers(module: GeomModule, given: BrepData): SliverResu
       for (const [f, why] of r.crossing) blocked.add(f), refusedAt.set(f, why);
       continue;
     }
-    slivers.push(...r.slivers);
+    for (const x of r.slivers) slivers.push(x);
     // The rows' given rows through the rounds.
     const compose = (now: Int32Array, before?: Int32Array) => before ? now.map((x) => x < 0 ? -1 : before[x]!) : now;
     from = { vertexFrom: compose(r.vertexFrom, from?.vertexFrom), edgeFrom: compose(r.edgeFrom, from?.edgeFrom),
@@ -353,8 +353,8 @@ function oneRound(module: GeomModule, d: BrepData, refusedAt: Map<number, string
     for (const l of t.l) l.coedges = l.coedges.filter((c) => !endEdges.has(t.c[c]!.edge));
     for (const e of endEdges) t.deadEdges.add(e);
     for (const ch of [chain1, chain2]) {
-      const v = ch.target, reach = Math.max(...ch.members.map((u) => u === v ? 0 : dist(p, 3 * v, p, 3 * u)
-        + tol.vertex(u)));
+      const v = ch.target, reach = ch.members.reduce((m, u) => Math.max(m, u === v ? 0 : dist(p, 3 * v, p, 3 * u)
+        + tol.vertex(u)), -Infinity);
       if (reach > tol.vertex(v)) t.v[v]!.tol = reach;
     }
     t.replace(Y, K);

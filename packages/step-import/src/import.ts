@@ -452,7 +452,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         }
       }
       b.lods.push({ ...lod, mesh });
-      b.sources.push(...t.sources);
+      for (const x of t.sources) b.sources.push(x);
       for (const [q, p] of partOfPosition) if (p === tp) partOfPosition.set(q, bp);
       partOf.delete(partRep[tp]!);
     }
@@ -463,7 +463,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     parts.forEach((_, i) => { if (!gone.has(i)) renumber.set(i, n++); });
     const kept = parts.filter((_, i) => !gone.has(i));
     parts.length = 0;
-    parts.push(...kept);
+    for (const x of kept) parts.push(x);
     for (const [k, p] of partOf) partOf.set(k, renumber.get(p)!);
     for (const [k, p] of partOfPosition) partOfPosition.set(k, renumber.get(p)!);
   }

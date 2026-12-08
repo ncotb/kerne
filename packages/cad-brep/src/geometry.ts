@@ -512,7 +512,8 @@ function patchTree(patches: Patch[]): PatchTree {
     if (ids.length === 1) { t.patch[node] = ids[0]!; return node; }
     let axis = 0, spread = -1;
     for (let k = 0; k < 3; k++) {
-      const cs = ids.map((i) => centre(i, k)), w = Math.max(...cs) - Math.min(...cs);
+      const cs = ids.map((i) => centre(i, k));
+      const w = cs.reduce((m, x) => Math.max(m, x), -Infinity) - cs.reduce((m, x) => Math.min(m, x), Infinity);
       if (w > spread) { spread = w; axis = k; }
     }
     ids.sort((a, b) => centre(a, axis) - centre(b, axis));

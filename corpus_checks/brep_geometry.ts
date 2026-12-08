@@ -194,7 +194,7 @@ export const check: FileCheck<undefined, Result> = {
         }
       }
     }
-    R.caught.push(...caught);
+    for (const x of caught) R.caught.push(x);
     return R;
   },
 };

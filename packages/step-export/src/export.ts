@@ -278,7 +278,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       if (!written(i)) continue;
       if (!part.brep) {
         const m = stepMesh(part, meshLevel(part)!, { ids, id: stepSource(part.sources), unit });
-        out.push(...m.instances);
+        for (const x of m.instances) out.push(x);
         partRep.set(i, { rep: m.rootId, origin: m.items.at(-1)!, items: m.items.slice(0, -1),
           faces: m.faceIds, context: m.contextId, styled: m.items.slice(0, -1), faceRows: [...m.faceIds.values()],
           solid: part.closed === true });
@@ -304,7 +304,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       const lod = opts.meshes && schemaName === 'ap242' ? meshLevel(part, true) : undefined;
       if (lod) {
         const m = stepMesh(part, lod, { ids, links: faces, unit });
-        out.push(...m.instances);
+        for (const x of m.instances) out.push(x);
         emit(fresh(), 'SHAPE_REPRESENTATION_RELATIONSHIP', [str(), str(), ref(m.rootId), ref(g.rootId)]);
         yield* flush();
       } else if (opts.meshes && schemaName === 'ap242') warn(`part ${i} (${part.name}) has no mesh to write beside `

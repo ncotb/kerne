@@ -151,7 +151,7 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
       const ps = e ? polylines.get(e) : undefined;
       if (!ps) { drawn = false; break; }
       // (A polyline all one point, an edge collapsed where the sliver pinches, adds nothing to the rim.)
-      pieces.push(...ps.filter((q) => q.some((x) => key(x) !== key(q[0]!))));
+      for (const q of ps) if (q.some((x) => key(x) !== key(q[0]!))) pieces.push(q);
     }
     if (!drawn || !pieces.length) { skipped.set(id, 'an edge of it not drawn'); continue; }
     let rim = pieces[0]!;

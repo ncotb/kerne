@@ -343,7 +343,7 @@ export function addInto<T>(target: T, delta: T): T {
     const numbers = (a: unknown[]) => a.length > 0 && a.every((x) => typeof x === 'number');
     if (numbers(target) && numbers(delta) && target.length === delta.length) {
       for (let k = 0; k < target.length; k++) target[k] = target[k] + delta[k];
-    } else target.push(...delta);
+    } else for (const x of delta) target.push(x);
     return target;
   }
   if (target instanceof Map && delta instanceof Map) {

@@ -136,6 +136,25 @@ test('join: a corner within the snap distance or JOIN_CORNER moved onto the edge
   assert.equal(off.culprits.get(ids[0]!), 21);
 });
 
+test('join: an edge with as many points as analysis density gives (past the stack\'s limit on spread arguments) '
+  + 'rebuilt whole', () => {
+  const [side] = edgesOf(d, 21);
+  const r = withPoint(quads(d), 21, 0);
+  // Another edge of face 21's polyline replaced by N points along it, in a polyline of its own.
+  const other = edgesOf(d, 21)[2]!, e = r.edges!.findIndex((x) => x.entityId === other);
+  const p = r.edgePositions!, s = 3 * r.edges![e]!.start, N = 300_000;
+  const a = Array.from(p.subarray(s, s + 3)), b = Array.from(p.subarray(s + 3, s + 6));
+  const dense = new Float32Array(3 * N);
+  for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) dense[3 * i + k] = a[k]! + (b[k]! - a[k]!) * i / (N - 1);
+  const ep = new Float32Array(p.length + dense.length);
+  ep.set(p), ep.set(dense, p.length);
+  const edges = r.edges!.map((x, k) => k === e ? { ...x, start: p.length / 3, count: N } : x);
+  const j = joinEdges(d, { ...r, edges, edgePositions: ep }, D);
+  assert.deepEqual([j.joined, j.open], [[side], []]);
+  assert.deepEqual(polyline(j.result, other), Array.from(dense));
+  assert.equal(polyline(j.result, side!).length, 9);
+});
+
 test('join: an edge\'s polyline in pieces (either way round) made one; nothing open, the result itself', () => {
   const [side] = edgesOf(d, 21);
   const r = withPoint(quads(d), 21, 0);

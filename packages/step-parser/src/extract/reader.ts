@@ -29,7 +29,7 @@ export class Reader {
         b = null;
       }
       this.cache.set(p, b);
-      if (b) this.diagnostics.push(...b.repairs);
+      if (b) for (const x of b.repairs) this.diagnostics.push(x);
     }
     return b ?? undefined;
   }

@@ -83,7 +83,7 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
   try {
     if (o.mode === 'raw') {
       const model = o.names ? await openModel(file) : undefined;
-      if (model) diagnostics.push(...model.diagnostics);
+      if (model) for (const d of model.diagnostics) diagnostics.push(d);
       const doc = fileDocument(file, (p: number, e: ParseError) => {
         diagnostics.push({ severity: 'error', message: `malformed instance, left out: ${e.message}`, offset: e.offset,
           id: file.index.ids[p] });
@@ -93,11 +93,11 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
       await pump(o.ndjson ? jsonLinesChunks(doc, opts) : jsonChunks(doc, opts), out);
     } else {
       const model = await openModel(file);
-      diagnostics.push(...model.diagnostics);
+      for (const d of model.diagnostics) diagnostics.push(d);
       if (o.check) {
         for (let p = 0; p < file.count; p++) {
           try {
-            diagnostics.push(...model.bind(p, { check: true, warnings: diagnostics }).diagnostics);
+            for (const d of model.bind(p, { check: true, warnings: diagnostics }).diagnostics) diagnostics.push(d);
           } catch (e) {
             if (!(e instanceof ParseError)) throw e;
             diagnostics.push({ severity: 'error', message: `malformed instance: ${e.message}`, offset: e.offset,
@@ -107,7 +107,7 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
       }
       const sem = extractSemantics(model);
       const doc = semanticJson(model, sem, { instances: o.instances, diagnostics });
-      diagnostics.push(...sem.diagnostics);
+      for (const d of sem.diagnostics) diagnostics.push(d);
       await pump([new TextEncoder().encode(JSON.stringify(doc, null, o.pretty ? 2 : undefined) + '\n')], out);
     }
   } catch (e) {

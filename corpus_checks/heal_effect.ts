@@ -267,17 +267,17 @@ function merge(all: Result, r: Result) {
   for (const k of ['files', 'skipped', 'parts', 'faces', 'healCpuMs', 'healWallMs', 'importCpuMs', 'capped'] as const) {
     all[k] += r[k];
   }
-  all.slowest.push(...r.slowest);
+  for (const x of r.slowest) all.slowest.push(x);
   all.slowest.sort((a, b) => b.ms - a.ms).splice(10);
   for (const b of backends) {
     const A = all.mesh[b], B = r.mesh[b];
     for (const s of ['before', 'after'] as const) {
       for (const k of ['parts', 'failed', 'faces', 'triangles', 'measuresValid', 'ms'] as const) A[s][k] += B[s][k];
-      A[s].failedEx.push(...B[s].failedEx);
+      for (const x of B[s].failedEx) A[s].failedEx.push(x);
     }
     for (const k of ['gained', 'lost', 'partsGained', 'partsLost'] as const) A[k] += B[k];
-    A.gainedEx.push(...B.gainedEx);
-    A.lostEx.push(...B.lostEx);
+    for (const x of B.gainedEx) A.gainedEx.push(x);
+    for (const x of B.lostEx) A.lostEx.push(x);
     for (const [k, t] of Object.entries(B.lostBy)) {
       const x = A.lostBy[k] ??= { n: 0, ex: [] };
       x.n += t.n, x.ex.push(...t.ex.slice(0, 2 - x.ex.length));
