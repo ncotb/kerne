@@ -1,5 +1,5 @@
-// The B-rep model from STEP (step-import's brep.ts) over the corpus: every file imported; each B-rep part's model
-// checked by validateBrep, its face, edge and vertex ids against the STEP instances of those kinds in the part's
+// The B-rep model from STEP (step-import's brep.ts) over the corpus: every file imported, unhealed; each B-rep part's
+// model checked by validateBrep, its face, edge and vertex ids against the STEP instances of those kinds in the part's
 // closure (none lost but what a diagnostic says, none made up), a JSON round trip to the same bytes; the rows tallied
 // by kind (to compare with step_geometry.log), the import's B-rep diagnostics by kind; the import's time, and the
 // models' size against the STEP subsets' they replace. PLANT=face drops one face from every 10th part's
@@ -7,9 +7,11 @@
 // fail validation).
 // Usage: node --max-old-space-size=12000 corpus_checks/brep_corpus.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
-import { type BrepData, brepFromJson, brepToJson, COLUMNS, CURVE_KIND, decode, ITEM_KIND, LOOP_KIND, openBrep, rowCount,
-  SHELL_KIND, SURFACE_KIND, BODY_KIND, validateBrep } from '../packages/cad-brep/src/index.ts';
+import { type BrepData, type BrepDiagnostic, brepFromJson, brepMessage, brepToJson, COLUMNS, CURVE_KIND, decode,
+  ITEM_KIND, LOOP_KIND, openBrep, rowCount, SHELL_KIND, SURFACE_KIND, BODY_KIND, validateBrep }
+  from '../packages/cad-brep/src/index.ts';
 import { buildSubset, closure, readStep } from '../packages/step-parser/src/index.ts';
+import { brepWords, hasCode } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
@@ -30,6 +32,13 @@ const note = (k: string, ex: string, n = 1) => {
 /** A diagnostic as a kind of problem: without its count, its list of ids, its numbers. */
 const general = (m: string) => m.replace(/^\d+ x /, '').replace(/ \(#[\d, #.]+\)$/, '').replace(/#\d+/g, '#N')
   .replace(/\b\d+(\.\d+)?(e-?\d+)?\b/g, 'N');
+/** A validation diagnostic's kind: its words made from its data with every number but an absent id said as N. */
+const kindOf = (x: BrepDiagnostic) => {
+  const n = (v: unknown, key = ''): unknown => typeof v === 'number' ? (key === 'id' && !v ? 0 : 'N')
+    : Array.isArray(v) ? v.map((y) => n(y)) : v && typeof v === 'object'
+      ? Object.fromEntries(Object.entries(v).map(([k, y]) => [k, n(y, k)])) : v;
+  return brepMessage(x.code, n(x.data) as typeof x.data);
+};
 const nameOf = (table: Record<string, number>, n: number) => Object.keys(table).find((k) => table[k] === n) ?? `${n}`;
 
 let files = 0, parts = 0, skipped = 0, plantedParts = 0, plantedCaught = 0;
@@ -69,10 +78,12 @@ for (const path of corpusFiles(process.argv[2])) {
   const bytes = new Uint8Array(fs.readFileSync(path));
   const file = await readStep(bytes);
   let t = performance.now();
-  const { scene, model } = await importStep(file);
+  // Healing off: the subject is the importer's model (heal_again validates and round-trips healed ones).
+  const { scene, model } = await importStep(file, { heal: { heal: false } });
   importTime += performance.now() - t;
   for (const d of scene.diagnostics) {
-    if (d.message.startsWith('B-rep model: ')) note(`import ${d.severity}: ${general(d.message.slice(13))}`,
+    if (!hasCode(d, 'import.brep')) continue;
+    note(`import ${d.severity}: ${general(brepWords(d.data))}`,
       `${name} #${d.source?.id}`);
   }
 
@@ -91,7 +102,7 @@ for (const path of corpusFiles(process.argv[2])) {
     let caught = false;
 
     for (const x of validateBrep(check)) {
-      note(`validate ${x.severity}: ${general(x.message)}`, where);
+      note(`validate ${x.severity}: ${kindOf(x)}`, where);
       if (x.severity === 'error') caught = true;
     }
     // Through JSON objects, the same bytes; through JSON text, the same values (text loses the sign of zero).
@@ -119,6 +130,25 @@ for (const path of corpusFiles(process.argv[2])) {
     t = performance.now();
     subsetBytes += buildSubset(model.file, [root], { exclude }).bytes.length;
     subsetTime += performance.now() - t;
+    // The nested-edge repair (import.brep's nestedRepaired): the edge curve it uses lies outside the closure (no
+    // oriented edge uses it), and the edge the nested element named, with its vertices, may leave the model.
+    const refOf = (id: number, attr: string) => {
+      const v = model.bind(model.resolve(id)).get(attr);
+      return v?.k === 'ref' ? v.v : undefined;
+    };
+    const repairUsed = new Set<number>(), replaced = { face: new Set<number>(), edge: new Set<number>(),
+      vertex: new Set<number>() };
+    for (const x of scene.diagnostics) {
+      if (x.source?.id !== repId || !hasCode(x, 'import.brep') || !('nestedRepaired' in x.data)) continue;
+      repairUsed.add(x.data.nestedRepaired.curve);
+      const e = refOf(x.data.nestedRepaired.element, 'edge_element');
+      if (e === undefined) continue;
+      replaced.edge.add(e);
+      for (const end of ['edge_start', 'edge_end']) {
+        const v = refOf(e, end);
+        if (v !== undefined) replaced.vertex.add(v);
+      }
+    }
     const want = { face: new Set<number>(), edge: new Set<number>(), vertex: new Set<number>() };
     for (const q of inClosure) {
       const id = model.file.index.ids[q]!;
@@ -126,23 +156,33 @@ for (const path of corpusFiles(process.argv[2])) {
       else if (model.isInstanceOf(q, 'EDGE_CURVE')) want.edge.add(id);
       else if (model.isInstanceOf(q, 'VERTEX_POINT')) want.vertex.add(id);
     }
+    // A copy's fresh id (above the file's ids) stands for the id it copies.
+    const sourceOf = new Map<number, number>();
+    for (let k = 0; k < rowCount(check, 'copy'); k++) {
+      const c = decode.copy(check, k);
+      sourceOf.set(c.id, c.source);
+    }
     for (const kind of ['face', 'edge', 'vertex'] as const) {
       const ids = check[kind].id;
       const got = new Set<number>();
       for (let k = 0; k < ids.length; k++) {
-        const id = ids[k]!;
+        const id = sourceOf.get(ids[k]!) ?? ids[k]!;
         if (!id) { note(`a ${kind} without an id`, where); continue; }
         if (want[kind].has(id)) got.add(id);
         else {
           const q = model.resolve(id);
           if (kind === 'edge' && q >= 0 && model.isInstanceOf(q, 'COMPOSITE_CURVE_SEGMENT')) {
             add('edges from curve-bounded surfaces');
+          } else if (kind === 'edge' && repairUsed.has(id)) {
+            add('edges the nested-edge repair used (outside the closure)');
           }
           else note(`a ${kind} whose id isn't a ${kind} of the part's closure`, `${where} -> #${id}`);
         }
       }
-      const lost = [...want[kind]].filter((id) => !got.has(id));
       const plural = kind === 'vertex' ? 'vertices' : `${kind}s`;
+      const gone = [...want[kind]].filter((id) => !got.has(id));
+      const lost = gone.filter((id) => !replaced[kind].has(id));
+      if (gone.length > lost.length) add(`${plural} the nested-edge repair replaced`, gone.length - lost.length);
       if (lost.length) {
         note(`${plural} in the closure not in the model`, `${where} -> #${lost.slice(0, 3).join(', #')}`, lost.length);
         if (kind === 'face') caught = true;

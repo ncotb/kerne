@@ -198,9 +198,7 @@ test('loose items as the other backends give them: curve items and wire edges as
   // In item order: circle, ellipse, B-splines, polyline, trimmed, the composite's segment (row 7), offset.
   const rows = [1, 2, 5, 6, 7, 8, 7, 10];
   assert.equal(r.curves!.length, rows.length);
-  const warn = r.diagnostics.find((x) => x.message.includes('wireframe curves left out'));
-  assert.match(warn?.message ?? '',
-    /^4 wireframe curves left out, or a composite's segments .*: #501, no id, no id, no id$/);
+  assert.deepEqual(r.kerne!.curvesLeftOut, [501, 0, 0, 0]);
   // Each polyline within the deflection of its curve: its points on it, its chords' quarter points within 0.01.
   r.curves!.forEach((c, i) => {
     const dist = off(d, rows[i]!);
@@ -279,8 +277,7 @@ test('loose items as the other backends give them: curve items and wire edges as
   const bad = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(e.finish().buffer),
     linearDeflection: 0.01, angularDeflection: 0.26 });
   assert.equal(bad.curves, undefined);
-  assert.ok(bad.diagnostics.some((x) => /^1 wireframe curves left out.*: #9$/.test(x.message)),
-    JSON.stringify(bad.diagnostics));
+  assert.deepEqual(bad.kerne!.curvesLeftOut, [9], JSON.stringify(bad.diagnostics));
 });
 
 test('the seam cylinder: its seam a seam; a sphere\'s faces: the whole one (no loops) and the hemisphere meshed',
@@ -308,11 +305,11 @@ test('triangles still refused counted, those in a pole\'s fan apart: none at pol
   'a lune\'s, unfanned; a cylinder\'s',
   { skip }, async () => {
     const t = await tessellator();
-    const re = /^(\d+) faces meshed with triangles their criteria still refuse: (\d+) triangles, (\d+) of them slivers/;
+    // (result.kerne's refused: the triangles still refused, and those slivers in a pole's fan.)
     const refused = async (model: { finish(): { buffer: ArrayBuffer } }, l: number, a: number) => {
       const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(model.finish().buffer),
         linearDeflection: l, angularDeflection: a });
-      return r.diagnostics.map((x) => re.exec(x.message)).find((m) => m);
+      return r.kerne!.refused;
     };
     // Faces through, round or at their poles, at settings that refused triangles in poles' fans before they were
     // made as fans: none there now.
@@ -320,36 +317,37 @@ test('triangles still refused counted, those in a pole\'s fan apart: none at pol
       ['meridianHemisphere', meridianHemisphere], ['cap', cap]] as const) {
       for (const [l, a] of [[0.01, 0.05], [0.001, 0.05], [0.001, 0.1]] as const) {
         const c = await refused(model(), l, a);
-        assert.equal(c?.[3] ?? '0', '0', `${name} at ${l}, ${a}: ${c?.[2]} refused, ${c?.[3]} at a pole`);
+        assert.equal(c.poleSlivers, 0, `${name} at ${l}, ${a}: ${c.triangles} refused, ${c.poleSlivers} at a pole`);
       }
     }
     // luneOnSeam, with no p-curves, by inversion left its seam's side unsettled (no fan made on a guess); projected,
     // the side is the rule's (seamUseTakesTwin): settled, fanned, none refused at its poles, no unsettled seam.
     const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(luneOnSeam().finish().buffer),
       linearDeflection: 0.01, angularDeflection: 0.05 });
-    const l = r.diagnostics.map((x) => re.exec(x.message)).find((m) => m);
-    assert.equal(l?.[3] ?? '0', '0', `${l?.[2]} refused, ${l?.[3]} at a pole`);
-    assert.ok(!r.diagnostics.some((x) => /seam whose side/.test(x.message)));
+    const l = r.kerne!.refused;
+    assert.equal(l.poleSlivers, 0, `${l.triangles} refused, ${l.poleSlivers} at a pole`);
+    assert.deepEqual(r.kerne!.unsettled, []);
     // By inversion (projection off), luneOnSeam's seam side is unsettled, no fan made: its pole's refused triangles,
     // the mesher's own, counted as at the pole (at 0.02 rad: at 0.05 its uses traced sample by sample leave none).
     const inverting = new KerneTessellator();
     await inverting.init({ projectMissingPcurves: false });
     const ri = await inverting.tessellate({ ...req('cube'), data: new Uint8Array(luneOnSeam().finish().buffer),
       linearDeflection: 0.01, angularDeflection: 0.02 });
-    const li = ri.diagnostics.map((x) => re.exec(x.message)).find((m) => m);
-    assert.ok(li, JSON.stringify(ri.diagnostics));
-    assert.ok(Number(li[3]) >= 1 && Number(li[3]) <= Number(li[2]), `${li[2]} refused, ${li[3]} at a pole`);
-    assert.ok(ri.diagnostics.some((x) => /seam whose side in \(u, v\) their neighbours didn't settle/.test(x.message)));
+    const li = ri.kerne!.refused;
+    assert.ok(li.faces.length > 0, JSON.stringify(ri.diagnostics));
+    assert.ok(li.poleSlivers >= 1 && li.poleSlivers <= li.triangles,
+      `${li.triangles} refused, ${li.poleSlivers} at a pole`);
+    assert.ok(ri.kerne!.unsettled.length > 0, JSON.stringify(ri.diagnostics));
     // bsplineApexHole's at 1e-3 mm and 0.1 rad: refused, none in a pole's fan (kept: past the deflection, the
     // check would fail or mark the face).
     const keeping = new KerneTessellator();
     await keeping.init({ checkDeviation: false });
     const ro = await keeping.tessellate({ ...req('cube'), data: new Uint8Array(bsplineApexHole().finish().buffer),
       linearDeflection: 1e-3, angularDeflection: 0.1 });
-    const o = ro.diagnostics.map((x) => re.exec(x.message)).find((m) => m);
-    assert.ok(o);
-    assert.ok(Number(o[2]) >= 1);
-    assert.equal(o[3], '0');
+    const o = ro.kerne!.refused;
+    assert.ok(o.faces.length > 0);
+    assert.ok(o.triangles >= 1);
+    assert.equal(o.poleSlivers, 0);
   });
 
 test('init({checkDeviation}): a face left farther from its surface than the deflection fails; false never checked',
@@ -365,10 +363,17 @@ test('init({checkDeviation}): a face left farther from its surface than the defl
       return t.tessellate({ ...req('cube'), data, linearDeflection: 0.1 });
     };
     const strict = await run(true), never = await run(false);
-    const failed = (r: TessellationResult) => r.diagnostics.some((x) => /faces failed to mesh/.test(x.message));
+    const failed = (r: TessellationResult) => r.diagnostics.some((x) => hasCode(x, 'mesh.facesFailed'));
     assert.ok(failed(strict), JSON.stringify(strict.diagnostics));
     assert.ok(!failed(never), JSON.stringify(never.diagnostics));
     assert.ok(strict.indices.length < never.indices.length);
+    // (The figures its cause states, as numbers: at least that x d, past 1 x max(d, tol) = 1 x 0.1 mm, without
+    // keepDefects.)
+    const [f] = strict.kerne!.failedFaces;
+    assert.equal(f?.kind, 'pastDeflection');
+    assert.ok(f!.deviation!.timesD > 1, JSON.stringify(f));
+    assert.deepEqual([f!.deviation!.limit, f!.deviation!.within], [1, 0.1]);
+    assert.deepEqual(never.kerne!.failedFaces, []);
   });
 
 test('init({maxPointsPerFace}): a face that reaches it fails, said as capped, not as an unsettled seam', { skip },
@@ -380,6 +385,12 @@ test('init({maxPointsPerFace}): a face that reaches it fails, said as capped, no
   const k = r.kerne!;
   assert.ok(k.capped.length > 0, JSON.stringify(r.diagnostics));
   assert.deepEqual(k.failedFaces.map((x) => [x.entityId, x.kind]), k.capped.map((id) => [id, 'capped']));
+  // (Each one's cap as numbers: the triangles it stopped at, its cap, the expected count; no memory budget lowered it.)
+  for (const x of k.failedFaces) {
+    assert.ok(x.capped!.triangles > 0 && x.capped!.cap > 0 && x.capped!.expected > 0, JSON.stringify(x));
+    assert.equal(x.capped!.capBefore, undefined);
+    assert.deepEqual([x.turned, x.deviation, x.thrown], [undefined, undefined, undefined]);
+  }
   assert.deepEqual(k.unsettled, []);
   assert.ok(r.diagnostics.some((x) => hasCode(x, 'mesh.facesFailed') && x.severity === 'error'
     && x.data.count === k.capped.length));
@@ -395,15 +406,18 @@ test('init({failCapped, failTurnedOver, keepDefects}): false keeps a capped face
     const t = new KerneTessellator();
     await t.init({ maxPointsPerFace: 20, checkDeviation: false, ...opts });
     const r = await t.tessellate({ ...req('spheres'), linearDeflection: 1e-3 });
-    return { failed: r.diagnostics.some((x) => x.severity === 'error' && /faces failed to mesh/.test(x.message)),
-      kept: keptDefects(r) };
+    return { failed: r.diagnostics.some((x) => hasCode(x, 'mesh.facesFailed')),
+      kept: (r.defects ?? []).map((d) => ({ capped: d.capped, turned: d.turned, deviation: d.deviation,
+        pastLimits: d.pastLimits })) };
   };
   assert.equal((await faces({ keepDefects: false })).failed, true);
   assert.equal((await faces({ failCapped: false, keepDefects: false })).failed, false);
   // (Its deviation not checked here: kept for the cap alone.)
   const kept = await faces({});
   assert.equal(kept.failed, false);
-  assert.deepEqual([...kept.kept.values()], ['at its point cap']);
+  // (Each face kept, spheres' two, for the cap alone.)
+  assert.ok(kept.kept.length > 0);
+  for (const k of kept.kept) assert.deepEqual(k, { capped: true, turned: 0, deviation: 0, pastLimits: false });
   // torusOuterHalf with next to no refinement: a triangle turned against its surface, failing its face but with
   // failTurnedOver false.
   const turned = async (failTurnedOver: boolean) => {
@@ -411,7 +425,7 @@ test('init({failCapped, failTurnedOver, keepDefects}): false keeps a capped face
     await t.init({ maxPointsPerFace: 1, failCapped: false, checkDeviation: false, failTurnedOver, keepDefects: false });
     const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(torusOuterHalf().finish().buffer),
       linearDeflection: 0.1 });
-    return r.diagnostics.some((x) => x.severity === 'error' && /faces failed to mesh/.test(x.message));
+    return r.diagnostics.some((x) => hasCode(x, 'mesh.facesFailed'));
   };
   assert.equal(await turned(true), true);
   assert.equal(await turned(false), false);
@@ -449,8 +463,8 @@ test('init({develop}): false meshes each face in (u, v), true (the default) in i
   assert.notEqual(uv, developed);
 });
 
-test('init({areaBalance}): 2% by default, a narrow face\'s area within it; 0 leaves the boundary\'s chords as they are, '
-  + 'a quarter short', { skip }, async () => {
+test('init({areaBalance}): 2% by default, a narrow face\'s area within it; 0 leaves the boundary\'s chords as they '
+  + 'are, a quarter short', { skip }, async () => {
   // (narrowSegment: an arc of radius 10 against its chord, 0.2 apart; its area 50 (a - sin a).)
   const data = new Uint8Array(TESS_MODELS.narrowSegment().finish().buffer);
   const a = 2 * Math.acos(1 - 0.2 / 10), exact = 50 * (a - Math.sin(a));
@@ -490,7 +504,6 @@ test('an edge off its face\'s surface past max(d, tol): the face kept, the edge 
   const kept = await run(true);
   assert.equal(failedCauses(kept).size, 0);
   const what = '50 x the larger of d and tol, edge #0 0.5 mm off its surface, past the limits';
-  assert.equal(keptDefects(kept).get(0), what);
   // (As numbers too: none turned, 50 x max(d, tol), not capped, the edge and its distance.)
   assert.deepEqual(kept.defects, [{ entityId: 0, pastLimits: true, what, turned: 0, deviation: 50, capped: false,
     offSurface: { kind: 'edge', id: 0, distance: 0.5 } }]);
@@ -498,6 +511,8 @@ test('an edge off its face\'s surface past max(d, tol): the face kept, the edge 
   assert.equal([...failedCauses(failed).values()][0],
     'invalidModel: an edge (#0) 0.5 mm off its surface, 50 x max(d, tol)');
   assert.deepEqual([...failedKinds(failed)], [[0, 'offSurfacePastLimit']]);
+  assert.deepEqual(failed.kerne!.failedFaces.map(({ entityId, offSurface }) => ({ entityId, offSurface })),
+    [{ entityId: 0, offSurface: { kind: 'edge', id: 0, distance: 0.5, ratio: 50 } }]);
 });
 
 test('init({countAngles}): the faces\' triangles under the minimum angle said, by angle; none without it',
@@ -507,12 +522,14 @@ test('init({countAngles}): the faces\' triangles under the minimum angle said, b
     await t.init({ countAngles, minAngle: 0.4 });
     // (A plane's cusps: triangles under the angle whatever the metric.)
     return (await t.tessellate({ ...req('cube'), data: new Uint8Array(cuspPocket_().finish().buffer),
-      linearDeflection: 0.01 })).diagnostics.map((x) => x.message);
+      linearDeflection: 0.01 })).kerne!.angles;
   };
-  const re = /^\d+ faces with triangles under the minimum angle: (\d+) triangles \(by degrees: under 1 \d+, 1-2 \d+, /;
-  const said = (await run(true)).map((x) => re.exec(x)).find((x) => x);
-  assert.ok(said && Number(said[1]) > 0, String(said));
-  assert.ok(!(await run(false)).some((x) => re.test(x)));
+  // (result.kerne's angles: per face, its triangles under the angle, as many by degrees.)
+  const said = await run(true);
+  const triangles = (said ?? []).reduce((a, x) => a + x.triangles, 0);
+  assert.ok(triangles > 0, JSON.stringify(said));
+  for (const x of said!) assert.equal(x.byDegrees.reduce((a, n) => a + n, 0), x.triangles, JSON.stringify(x));
+  assert.equal(await run(false), undefined);
 });
 
 test('init({countRounds}): the part\'s split rounds in result.kerne (none on a cube\'s planes, some on spheres '
@@ -529,8 +546,8 @@ test('init({countRounds}): the part\'s split rounds in result.kerne (none on a c
 });
 
 test('init({listPoles}): every face\'s poles as its closed surface has them in result.kerne, 5 numbers each, in the '
-  + 'part\'s coordinates (the spheres\' surfaces\' poles, those their faces reach at a mesh vertex; none on a cube); nothing '
-  + 'without it', { skip }, async () => {
+  + 'part\'s coordinates (the spheres\' surfaces\' poles, those their faces reach at a mesh vertex; none on a cube); '
+  + 'nothing without it', { skip }, async () => {
   const poles = async (listPoles: boolean, name: keyof typeof MODELS) => {
     const t = new KerneTessellator();
     await t.init({ listPoles });
@@ -697,31 +714,28 @@ test('refinement blocked by a pole ring\'s fixed segment, said with the face and
   // (At 0.35 rad: at the 10-degree default bentApex at 0.05 asks a ring segment split once too.)
   const t = new KerneTessellator();
   await t.init({ checkDeviation: false, minAngle: 0.35 });
-  const re = /^1 faces with refinement blocked by a fixed ring segment: #\d+ \((\d+) rounds\)$/;
   const blocked = async (d: number) => {
     // (Edges at the faces' angle: the ring's segments as the fixture was made for.)
     const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(bentApex().finish().buffer),
       linearDeflection: d, edgeAngularDeflection: 0.26 });
-    return r.diagnostics.map((x) => re.exec(x.message)).find((m) => m)?.[1];
+    return r.kerne!.ringBlocked;
   };
-  assert.ok(Number(await blocked(0.01)) >= 2);
-  assert.equal(await blocked(0.05), undefined);
+  const at = await blocked(0.01);
+  assert.equal(at?.length, 1, JSON.stringify(at));
+  assert.ok(at![0]!.rounds >= 2);
+  assert.deepEqual(await blocked(0.05), []);
 });
 
 test('faces with deviations sampled, said: a B-spline dome\'s at its pole; a torus\'s inner half (bounded by its ' +
   'derivatives where its closed form fails), a sphere\'s, a B-spline\'s without a pole not',
   { skip }, async () => {
     const t = await tessellator();
-    const re = /^(\d+) faces meshed with their deviation from the surface sampled, not bounded/;
-    const sampled = async (data: Uint8Array) => {
-      const r = await t.tessellate({ ...req('cube'), data });
-      return r.diagnostics.map((x) => re.exec(x.message)).find((m) => m)?.[1];
-    };
-    assert.equal(await sampled(new Uint8Array(torusOuterHalf().finish().buffer)), undefined);
-    assert.equal(await sampled(new Uint8Array(bsplineDome().finish().buffer)), '1');
-    assert.equal(await sampled(new Uint8Array(bumpPatch().finish().buffer)), undefined);
-    assert.equal(await sampled(new Uint8Array(MODELS.seamCylinder().finish().buffer)), undefined);
-    assert.equal(await sampled(new Uint8Array(MODELS.spheres().finish().buffer)), undefined);
+    const sampled = async (data: Uint8Array) => (await t.tessellate({ ...req('cube'), data })).kerne!.sampled.length;
+    assert.equal(await sampled(new Uint8Array(torusOuterHalf().finish().buffer)), 0);
+    assert.equal(await sampled(new Uint8Array(bsplineDome().finish().buffer)), 1);
+    assert.equal(await sampled(new Uint8Array(bumpPatch().finish().buffer)), 0);
+    assert.equal(await sampled(new Uint8Array(MODELS.seamCylinder().finish().buffer)), 0);
+    assert.equal(await sampled(new Uint8Array(MODELS.spheres().finish().buffer)), 0);
   });
 
 test('faces failed to mesh, each by status and cause: a plane with no loops (no natural extent); its sphere meshed',
@@ -798,8 +812,8 @@ test('surface items meshed as faces over their natural extent, by their item\'s 
       close(901, 2, 1e-9), close(905, 2, 1e-9), close(902, 4 * Math.PI, 0.01), close(903, 12 * Math.PI ** 2, 0.01);
       assert.equal(byId.get(904)?.count, 0);
       assert.deepEqual([...failedCauses(r).keys()], [904]);
-      assert.ok(r.diagnostics.some((x) => x.severity === 'error' && /^1 faces failed to mesh: #904$/.test(x.message)),
-        JSON.stringify(r.diagnostics));
+      assert.deepEqual(r.diagnostics.filter((x) => hasCode(x, 'mesh.facesFailed')).map((x) => [x.severity, x.data]),
+        [['error', { count: 1, faces: [904] }]], JSON.stringify(r.diagnostics));
       if (cube) for (let f = 0; f < 6; f++) assert.ok(r.faces[f]!.count > 0 && r.faces[f]!.entityId !== 901);
       // (Each triangle's normal by its winding: the patches' +z, the sphere's and torus's away from their centres.)
       const p = r.positions, ix = r.indices;
@@ -826,9 +840,9 @@ test('surface items meshed as faces over their natural extent, by their item\'s 
   });
 
 test('failedCauses, failedKinds and keptDefects read data, never words: each mesh.causes entry\'s face to its '
-  + '"status: cause" (a cause holding "; ", colons, digits and brackets kept whole; none given, said so), each kept face to its '
-  + 'defects from the result\'s defects, else mesh.keptDefects; messages alone, whatever they say, read as nothing',
-() => {
+  + '"status: cause" (a cause holding "; ", colons, digits and brackets kept whole; none given, said so), each kept '
+  + 'face to its defects from the result\'s defects, else mesh.keptDefects; messages alone, whatever they say, read as '
+  + 'nothing', () => {
   const causes = coded('info', 'mesh.causes', { causes: [{ face: 1, status: 'noConvergence', cause: 'its meshing '
     + 'stopped by an exception (bad; its cap 5 triangles)', kind: 'exception' }, { face: 30, status: 'singular',
     cause: 'a seam\'s side (u, v) 1 (#2)' }, { face: 7, status: 'invalidModel' }] });
@@ -920,7 +934,6 @@ test('bytes that aren\'t a model: an error, no triangles, the part failed as not
   assert.equal(r.indices.length, 0);
   assert.deepEqual(r.diagnostics.map((x) => [x.severity, x.code, x.data]), [['error', 'mesh.partFailed',
     { backend: 'tess-kerne', kind: 'notModel', reason: 'not a cad-brep model' }]]);
-  assert.equal(r.diagnostics[0]!.message, 'tess-kerne: not a cad-brep model');
   assert.deepEqual(r.kerne!.failedPart, { kind: 'notModel', reason: 'not a cad-brep model' });
   assert.deepEqual(r.kerne!.failedFaces, []);
 });
@@ -932,11 +945,10 @@ test('a loop against its face\'s sense (a projected seam use\'s side contradicti
     data: new Uint8Array(model.finish().buffer) });
   const flipped = await run(seamFlipped());
   assert.ok(flipped.indices.length > 0);
-  const d = flipped.diagnostics.find((x) => /loop against the face's sense/.test(x.message));
-  assert.ok(d, JSON.stringify(flipped.diagnostics));
-  assert.match(d.message, /^1 faces .*: faces \d+$/);
+  // (By id: the fixture's face has none, 0.)
+  assert.deepEqual(flipped.kerne!.againstSense, [0], JSON.stringify(flipped.diagnostics));
   const valid = await run(seamByInversion());
-  assert.ok(!valid.diagnostics.some((x) => /loop against the face's sense/.test(x.message)));
+  assert.deepEqual(valid.kerne!.againstSense, []);
 });
 
 test('uses traced sample by sample: a local step that fell back on the global search said, with its edge and why',
@@ -948,14 +960,15 @@ test('uses traced sample by sample: a local step that fell back on the global se
   const said = async (model: { finish(): { buffer: ArrayBuffer } }) => {
     const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(model.finish().buffer), linearDeflection: 0.1,
       angularDeflection: 0.26 });
-    return r.diagnostics.find((x) => /fell back on the global search/.test(x.message));
+    return r.kerne!;
   };
-  assert.equal(await said(uFold()), undefined);
-  const d = await said(uFold(-3));
-  assert.ok(d);
-  assert.equal(d.severity, 'info');
-  assert.match(d.message, /^\d+ samples of uses traced sample by sample fell back on the global search \(\d+ traced /);
-  assert.match(d.message, /edge \d+ at [\d.e-]+ \([\d.e-]+ off\): the local foot farther from the surface/);
+  assert.deepEqual((await said(uFold())).traceFallbacks, []);
+  const k = await said(uFold(-3));
+  // (Each with its edge, parameter, distance and kind: the local foot farther from the surface than the sample
+  // before, the global search's foot then past the tolerance; some samples traced locally before it.)
+  assert.ok(k.traceFallbacks!.length > 0);
+  for (const x of k.traceFallbacks!) assert.ok(x.kind === 'footFarther' && x.distance > 0.1, JSON.stringify(x));
+  assert.ok(k.traced!.local > 0 && k.traced!.global >= k.traceFallbacks!.length, JSON.stringify(k.traced));
 });
 
 test('uses without p-curves counted by how they were sampled, said where one was made past 0.05 x the deflection',
@@ -964,15 +977,14 @@ test('uses without p-curves counted by how they were sampled, said where one was
   const counts = async (l: number) => {
     const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(affineFeetOff().finish().buffer),
       linearDeflection: l, angularDeflection: 0.26 });
-    const re = /^(\d+) uses without p-curves: (\d+) projected .*, (\d+) past it .*, (\d+) by/;
-    const m = r.diagnostics.map((x) => re.exec(x.message)).find((x) => x);
-    return m?.slice(1).map(Number);
+    const { within, past, byInversion } = r.kerne!.projections;
+    return [within + past + byInversion, within, past, byInversion];
   };
-  // At 0.05 every use within 2.5e-3 of its feet (the side 1.5e-3 to 2.1e-3 off): nothing said; at 1e-3 the side's
+  // At 0.05 every use within 2.5e-3 of its feet (the side 1.5e-3 to 2.1e-3 off): none past it; at 1e-3 the side's
   // two uses (its curve off the surface past 5e-5) made near their feet past that, none by inversion.
-  assert.equal(await counts(0.05), undefined);
+  const w = await counts(0.05);
+  assert.deepEqual([w[2], w[3]], [0, 0]);
   const c = await counts(1e-3);
-  assert.ok(c);
   assert.equal(c[0], c[1]! + c[2]! + c[3]!);
   assert.equal(c[2], 2);
   assert.equal(c[3], 0);
@@ -982,10 +994,7 @@ test('faces whose uses were fitted again at their edges\' tolerance (EdgeMesh::l
   const t = await tessellator();
   const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(spikeCut().finish().buffer),
     linearDeflection: 0.1, angularDeflection: 7.5 * Math.PI / 180 });
-  const d = r.diagnostics.find((x) => / faces whose boundary crossed itself in \(u, v\)/.test(x.message));
-  assert.ok(d);
-  assert.equal(d.severity, 'info');
-  assert.match(d.message, /^1 faces whose .*: faces 18168$/);
+  assert.deepEqual(r.kerne!.loosened, [18168]);
 });
 
 test('init({countInsertions}): the points inserted by what queued them in result.kerne; the mesh the same; off by '
@@ -1073,14 +1082,10 @@ test('a face bounded by holes only (sphereBelt\'s belt between two circles) said
   + 'its surface less them; none on a cube', { skip }, async () => {
   const t = new KerneTessellator();
   await t.init();
-  const said = async (data: Uint8Array) => (await t.tessellate({ ...req('cube'), data })).diagnostics
-    .filter((x) => x.message.includes('bounded by holes only'));
+  const said = async (data: Uint8Array) => (await t.tessellate({ ...req('cube'), data })).kerne!.holesOnly;
   const belt = await said(new Uint8Array(TESS_MODELS.sphereBelt().finish().buffer));
-  assert.equal(belt.length, 1);
-  assert.match(belt[0]!.message,
-    /^1 faces bounded by holes only, meshed as their surface's natural extent less them: faces \d+$/);
-  assert.equal(belt[0]!.severity, 'info');
-  assert.equal((await said(new Uint8Array(MODELS.cube().finish().buffer))).length, 0);
+  assert.equal(belt?.length, 1);
+  assert.deepEqual(await said(new Uint8Array(MODELS.cube().finish().buffer)), []);
 });
 
 test('an apex\'s fan consistent along its chain: bsplineApexHole meshed by default (failFoldedFans on), '
@@ -1173,12 +1178,11 @@ test('reported: each meshed face\'s deviation and normal checks and point cap co
   const [x] = r.reported!;
   assert.equal(x!.deviationCheck, CHECK.lowerBound);
   // (The kept defect's "at least k x the larger of d and tol": its deviation over d.)
-  const what = r.defects![0]!.what;
-  const k = Number(/at least ([\d.]+) x/.exec(what)![1]);
-  assert.ok(Math.abs(x!.deviation / 0.1 - k) < 1e-3, `${x!.deviation} ${what}`);
+  const def = r.defects![0]!;
+  assert.ok(Math.abs(x!.deviation / 0.1 - def.deviation!) < 1e-3, `${x!.deviation} ${def.what}`);
   assert.equal(x!.normalCheck, CHECK.failedUnmeasured);
   const rec = faceRecords(tr, r, torus);
-  assert.equal(rec.turned[0], Number(/^(\d+) triangles turned/.exec(what)![1]), what);
+  assert.equal(rec.turned[0], def.turned, def.what);
   assert.equal(rec.deviationCheck[0], CHECK.lowerBound);
   // An edge off its face's surface (0.5 mm): at least its distance.
   const bulge = withIds(TESS_MODELS.edgeBulge().finish());
@@ -1312,8 +1316,7 @@ async function needlesOffOn(file: string, id: number) {
   const off = new KerneTessellator(), on = new KerneTessellator();
   await off.init({ collapseNeedles: false }), await on.init();
   const a = await off.tessellate(rq), b = await on.tessellate(rq);
-  const turned = (r: TessellationResult) => new Map([...keptDefects(r)].map(([f, w]) =>
-    [f, Number(/(\d+) triangles turned/.exec(w)?.[1] ?? 0)]));
+  const turned = (r: TessellationResult) => new Map((r.defects ?? []).map((x) => [x.entityId, x.turned ?? 0]));
   const ta = turned(a), tb = turned(b);
   for (const [f, n] of tb) assert.ok(n <= (ta.get(f) ?? 0), `#${f}: ${n} turned against ${ta.get(f) ?? 0} off`);
   assert.deepEqual([...failedCauses(b).keys()].sort(), [...failedCauses(a).keys()].sort());
@@ -1331,10 +1334,8 @@ test('init({fanUnderTolerance}): faces no wider than the part\'s tolerance fanne
   const on = new KerneTessellator(), off = new KerneTessellator();
   await on.init(), await off.init({ fanUnderTolerance: false });
   const a = await on.tessellate(rq), b = await off.tessellate(rq);
-  assert.deepEqual(a.diagnostics.filter((x) => x.message.includes('fanned')), [{ severity: 'warning',
-    message: '3 faces smaller than the part\'s tolerance fanned from their boundary\'s samples, not meshed, their '
-      + 'triangles not judged (fanUnderTolerance): #2, #4, #6' }]);
-  assert.deepEqual(b.diagnostics.filter((x) => x.message.includes('fanned')), []);
+  assert.deepEqual([a.kerne!.fanned, a.kerne!.stripped], [[2, 4, 6], []]);
+  assert.deepEqual([b.kerne!.fanned, b.kerne!.stripped], [[], []]);
 });
 test('init({fanUnderTolerance}): a face narrower than the part\'s tolerance still failed after the rounds (aquarium\'s '
   + 'thread ribbon) zipped between two sides of its loop, said in a warning naming its width (not among the fanned); '
@@ -1344,12 +1345,11 @@ test('init({fanUnderTolerance}): a face narrower than the part\'s tolerance stil
   const on = new KerneTessellator(), off = new KerneTessellator();
   await on.init(), await off.init({ fanUnderTolerance: false });
   const a = await on.tessellate(rq), b = await off.tessellate(rq);
-  assert.deepEqual(a.diagnostics.filter((x) => /fanned|zipped/.test(x.message)), [{ severity: 'warning',
-    message: '1 faces narrower than the part\'s tolerance zipped between two sides of their boundary, not meshed, '
-      + 'their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)' }]);
-  assert.ok(!a.diagnostics.some((x) => x.severity === 'error'), JSON.stringify(a.diagnostics));
-  assert.deepEqual(b.diagnostics.filter((x) => /fanned|zipped/.test(x.message)), []);
-  assert.ok(b.diagnostics.some((x) => x.severity === 'error' && x.message.includes('#216030')));
+  assert.deepEqual(a.kerne!.fanned, []);
+  assert.deepEqual(a.kerne!.stripped!.map((x) => [x.entityId, Number(x.width.toPrecision(2))]), [[216030, 0.0039]]);
+  assert.deepEqual(a.kerne!.failedFaces, [], JSON.stringify(a.diagnostics));
+  assert.deepEqual([b.kerne!.fanned, b.kerne!.stripped], [[], []]);
+  assert.deepEqual(b.kerne!.failedFaces.map((x) => x.entityId), [216030]);
 });
 test('init({meshCurls}): bug24383\'s curls #10152 and #10172 meshed as their two loops and said in a warning; off, '
   + 'failed, none said', { skip }, async () => {
@@ -1358,13 +1358,10 @@ test('init({meshCurls}): bug24383\'s curls #10152 and #10172 meshed as their two
   const on = new KerneTessellator(), off = new KerneTessellator();
   await on.init(), await off.init({ meshCurls: false });
   const a = await on.tessellate(rq), b = await off.tessellate(rq);
-  assert.deepEqual(a.diagnostics.filter((x) => x.message.includes('overlapping themselves')), [{ severity: 'warning',
-    message: '2 faces overlapping themselves, a loop crossing itself in 3D past the part\'s tolerance, meshed as its '
-      + 'two loops, the curl covered twice (meshCurls): #10152, #10172' }]);
-  assert.ok(!a.diagnostics.some((x) => x.severity === 'error'), JSON.stringify(a.diagnostics));
-  assert.deepEqual(b.diagnostics.filter((x) => x.message.includes('overlapping themselves')), []);
-  assert.ok(b.diagnostics.some((x) => x.severity === 'error' && x.message.includes('#10152')),
-    JSON.stringify(b.diagnostics));
+  assert.deepEqual(a.kerne!.curled, [10152, 10172]);
+  assert.deepEqual(a.kerne!.failedFaces, [], JSON.stringify(a.diagnostics));
+  assert.deepEqual(b.kerne!.curled, []);
+  assert.ok(b.kerne!.failedFaces.some((x) => x.entityId === 10152), JSON.stringify(b.diagnostics));
 });
 test('init({collapseNeedles}): OCC8228 #10\'s folded B-spline #64818, its needles collapsed: most of its turned '
   + 'triangles gone, no face with more turned than off, the same faces failed, every border unchanged',
@@ -1395,18 +1392,21 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
   };
   const id = model.face.id[0]!;
   const over = await judged(1000);
-  const warning = over.result.diagnostics.find((d) => d.message.startsWith(`face #${id}: meshed with long, thin`));
-  assert.ok(warning, JSON.stringify(over.result.diagnostics));
-  assert.equal(warning.severity, 'warning');
-  assert.match(warning.message, /about [\d,]+ triangles, past the free-form budget of 1,000 \(freeFormStretchBudget\);/);
-  assert.match(warning.message, /defeature it, or raise the budget/);
+  // (result.kerne's overBudget: the face, an even mesh's expected count past the budget; its warning those words.)
+  const ob = over.result.kerne!.overBudget!;
+  assert.deepEqual(ob.map((x) => [x.entityId, x.budget]), [[id, 1000]], JSON.stringify(over.result.diagnostics));
+  assert.ok(ob[0]!.expected > 1000);
+  assert.ok(over.result.diagnostics.some((d) => d.severity === 'warning'
+    && d.message === overBudgetMessage(id, ob[0]!.expected, 1000)));
   assert.deepEqual(over.withheld, [id]);
-  const error = over.diagnostics.find((d) => d.severity === 'error' && d.source?.id === id);
-  assert.match(error!.message, new RegExp(`^face #${id}: .*smallest angle.*so withheld`));
+  // (Withheld for its smallest angle: triage's verdict on it an error, criterion f.)
+  const error = over.diagnostics.find((d) => hasCode(d, 'face.verdict') && d.data.face === id);
+  assert.ok(error && hasCode(error, 'face.verdict') && error.data.error, JSON.stringify(over.diagnostics));
+  assert.ok(error.data.findings.some((c) => c.criterion === 'f'));
   const within = await judged();
   assert.equal(STRETCH_BUDGET, 200_000);
   assert.deepEqual(within.withheld, []);
-  assert.equal(within.result.diagnostics.some((d) => /free-form budget/.test(d.message)), false);
+  assert.deepEqual(within.result.kerne!.overBudget, []);
   assert.equal(overBudgetMessage(7, 5_266_210.4, 200_000), 'face #7: meshed with long, thin triangles, as an even '
     + 'mesh of it would take about 5,266,210 triangles, past the free-form budget of 200,000 (freeFormStretchBudget); '
     + 'it will likely miss the smallest angle. A screw thread, say: defeature it, or raise the budget for a slow, '
@@ -1423,29 +1423,26 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   const none = await run();
   const all = none.indices.length / 3;
   assert.ok(all > 3000);
-  const warned = (r: Awaited<ReturnType<typeof run>>) => r.diagnostics.find((d) => /memory budget/.test(d.message));
-  assert.equal(warned(none), undefined);
+  const capped = (r: Awaited<ReturnType<typeof run>>) => r.kerne!.memoryCapped!;
+  assert.deepEqual(capped(none), []);
   const ample = await run({ memoryBudget: 1e15 });
   assert.deepEqual(ample.positions, none.positions);
   assert.deepEqual(ample.indices, none.indices);
-  assert.equal(warned(ample), undefined);
+  assert.deepEqual(capped(ample), []);
   // (The kept verdicts' 256 MiB, then room to keep half the part's triangles at the account's 128 bytes each.)
   const budget = 256 * 2 ** 20 + 128 * all / 2;
   const tight = await run({ memoryBudget: budget });
   assert.ok(tight.indices.length < none.indices.length);
-  const w = warned(tight);
-  assert.ok(w, JSON.stringify(tight.diagnostics));
-  assert.equal(w.severity, 'warning');
-  assert.match(w.message, /^\d+ faces whose point cap was lowered to fit the part's memory budget \(0\.2\d GiB, /);
-  assert.match(w.message, /#\d+ \([\d,]+ triangles, not 200,000\)/);
+  // (result.kerne's memoryCapped and the budget; its warning those words. Each cap lowered from the default.)
+  const w = capped(tight);
+  assert.ok(w.length > 0, JSON.stringify(tight.diagnostics));
+  assert.equal(tight.kerne!.memoryBudget, budget);
+  for (const x of w) assert.ok(x.from === 200_000 && x.to < x.from, JSON.stringify(x));
+  assert.ok(tight.diagnostics.some((d) => d.severity === 'warning' && d.message === memoryCappedMessage(
+    w.map((x) => x.entityId), w.map((x) => x.from), w.map((x) => x.to), budget)));
   // (Only faces stopped at their lowered cap, each kept at its point cap; those whose lowered cap their mesh didn't
-  // reach, the earlier faces', unnamed.)
-  // (Counted, not matched: sphereGrid's faces share an id.)
-  const named = [...w.message.matchAll(/#(\d+) \(/g)].length;
-  const atCap = (tight.defects ?? []).filter((d) => /at its point cap/.test(d.what)).length;
-  assert.ok(named > 0);
-  assert.equal(named, atCap);
-  assert.match(w.message, new RegExp(`^${named} faces whose`));
+  // reach, the earlier faces', unnamed. Counted, not matched: sphereGrid's faces share an id.)
+  assert.equal(w.length, (tight.defects ?? []).filter((d) => d.capped).length);
   // (init's budget the same as a request's.)
   const u = new KerneTessellator();
   await u.init({ memoryBudget: budget });
@@ -1480,10 +1477,8 @@ test('elementaryStretchBudget: widthCylinder isotropic past a budget of 1 says i
   await t.init();
   const said = async (budget?: number) => (await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.1,
     angularDeflection: 0.26, elementaryStretchCap: 1, ...(budget !== undefined ? { elementaryStretchBudget: budget }
-      : {}) })).diagnostics.filter((d) => /elementaryStretchBudget/.test(d.message));
+      : {}) })).kerne!.graded;
   const graded = await said(1);
-  assert.equal(graded.length, 1);
-  assert.equal(graded[0]!.severity, 'info');
-  assert.match(graded[0]!.message, /: #\d+ \(1\.5\)$/);
+  assert.deepEqual(graded?.map((x) => x.stretch), [1.5]);
   assert.deepEqual(await said(), []);
 });

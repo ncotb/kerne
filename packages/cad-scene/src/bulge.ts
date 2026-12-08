@@ -8,6 +8,7 @@
 
 import { type BrepData, type CurveEvaluator, curveEvaluator, LOOP_KIND, nearestParams, normalAt,
   type SurfaceEvaluator, surfaceEvaluator } from '@ncotb/cad-brep';
+import { KeyIndex, pointKey } from './coincident.ts';
 import type { Mesh } from './scene.ts';
 
 type V3 = [number, number, number];
@@ -36,33 +37,28 @@ export function chordBulge(d: BrepData, mesh: Mesh, source: number, cache: Bulge
   }
   if (!curves.length) return undefined;
   const p = mesh.positions, ix = mesh.indices, o = mesh.origin;
-  const ids = new Map<string, number>(), points: V3[] = [];
+  // (Vertices one where their positions are: numbered in the order they first come, past a Map's limit.)
+  const ids = new KeyIndex(6), points: V3[] = [];
   const vertex = (i: number) => {
-    const key = `${p[3 * i]},${p[3 * i + 1]},${p[3 * i + 2]}`;
-    let v = ids.get(key);
-    if (v === undefined) {
-      v = points.length;
-      ids.set(key, v);
-      points.push([p[3 * i]! + o[0], p[3 * i + 1]! + o[1], p[3 * i + 2]! + o[2]]);
-    }
+    const v = pointKey(ids, [p[3 * i]!, p[3 * i + 1]!, p[3 * i + 2]!]);
+    if (v === points.length) points.push([p[3 * i]! + o[0], p[3 * i + 1]! + o[1], p[3 * i + 2]! + o[2]]);
     return v;
   };
-  const sides = new Map<string, [number, number, number]>();
+  const sideKeys = new KeyIndex(2), sides: [number, number, number][] = [];
   for (const r of mesh.faces) {
     if (r.source !== source) continue;
     for (let t = r.start; t < r.start + r.count; t += 3) {
       for (let q = 0; q < 3; q++) {
         const a = vertex(ix[t + q]!), b = vertex(ix[t + (q + 1) % 3]!);
         if (a === b) continue;
-        const key = a < b ? `${a},${b}` : `${b},${a}`;
-        const s = sides.get(key);
-        if (s) s[2]++;
-        else sides.set(key, [a, b, 1]);
+        const k = a < b ? sideKeys.add(a, b) : sideKeys.add(b, a);
+        if (k < sides.length) sides[k]![2]++;
+        else sides.push([a, b, 1]);
       }
     }
   }
   let bulge = 0;
-  for (const [a, b, uses] of sides.values()) {
+  for (const [a, b, uses] of sides) {
     if (uses !== 1) continue;
     const A = points[a]!, B = points[b]!;
     const t: V3 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], L = Math.hypot(...t);

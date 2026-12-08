@@ -35,6 +35,18 @@ test('other files: a node\'s `edges` child of lines its mesh\'s edges, in the no
       { source: 2, start: 6, count: 3 }]);
     assert.deepEqual(Array.from(merged.indices), [0, 1, 2, 3, 4, 5, 3, 5, 4]);
     assert.deepEqual(Array.from(merged.edgePositions!), [0, 0, 2, 1, 0, 2]);
+    // With normals, each mesh's with its positions; without them on one mesh, or of another length, none.
+    const up = Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), down = Float32Array.of(0, 0, -1, 0, 0, -1, 0, 0, -1);
+    const normalsOf = (ms: typeof part.meshes) => {
+      part.meshes = ms;
+      return sceneFromTree(root, { frame: identity() }).scene.parts[0]!.lods[0]!.mesh.normals;
+    };
+    assert.deepEqual(Array.from(normalsOf([{ ...tri, normals: up }, { ...tri, key: 'u', normals: down }]) ?? []),
+      [...up, ...down]);
+    assert.equal(normalsOf([{ ...tri, normals: up }, { ...tri, key: 'u' }]), undefined);
+    assert.equal(normalsOf([{ ...tri, normals: up }, { ...tri, key: 'u', normals: up.subarray(3) }]), undefined);
+    part.meshes = [tri, { ...tri, key: 'u', indices: Uint32Array.of(0, 1, 2, 0, 2, 1), groups: [{ start: 0, count: 3 },
+      { start: 3, count: 3 }] }];
     // Under a node of its own, a part reference of that node's component, named as its node.
     const holder: TreeNode = { name: 'h', matrix: identity(), visible: true, meshes: [], children: [part,
       { ...part, name: 'q', matrix: at(5, 0, 0), visible: false }] };
@@ -50,7 +62,8 @@ test('other files: a node\'s `edges` child of lines its mesh\'s edges, in the no
 test('the file\'s axes: a root frame\'s turn alone; none where it only scales and moves', () => {
   const root: TreeNode = { name: '', matrix: identity(), visible: true, meshes: [], children: [] };
   // glTF's and three.js's (the default): the file's X the scene's X, its Y the scene's Z, its Z the scene's -Y.
-  assert.deepEqual(Array.from(sceneFromTree(root).scene.fileAxes ?? []), [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1]);
+  assert.deepEqual(Array.from(sceneFromTree(root).scene.fileAxes ?? []),
+    [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1]);
   assert.equal(sceneFromTree(root, { frame: identity() }).scene.fileAxes, undefined);
   const inches = Float64Array.of(25.4, 0, 0, 0, 0, 25.4, 0, 0, 0, 0, 25.4, 0, 7, 8, 9, 1);
   assert.equal(sceneFromTree(root, { frame: inches }).scene.fileAxes, undefined);

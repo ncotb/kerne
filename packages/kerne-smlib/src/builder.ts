@@ -1,7 +1,6 @@
 // What the wrapper's diag says (native/smlib_tess.cpp's smlib_diag) as diagnostics: SMLib's counts and ids, the
 // builder's warnings by kind (native/smlib_build.cpp's warn, said here in words), a whole part's failure by return
-// code. Nothing reads the words back: the kinds, ids and fields are the data. A module whose diag has warnings as
-// strings and failures as text (built before the kinds) gives them as they are, kind 'text'.
+// code. Nothing reads the words back: the kinds, ids and fields are the data.
 
 import type { Diagnostic, SmlibStats } from '@ncotb/cad-scene';
 import { coded } from '@ncotb/cad-scene';
@@ -89,8 +88,6 @@ const FIELD_KEYS = new Set(['kind', 'left', 'ids']);
 /** The builder's warnings (the diag's `builder`) as build.warning diagnostics. */
 export function builderWarnings(builder: unknown): Diagnostic[] {
   return (Array.isArray(builder) ? builder : []).map((w: unknown) => {
-    if (typeof w === 'string') return coded('warning', 'build.warning', { builder: 'SMLib builder', kind: 'text',
-      ids: [], reason: w });
     const o = w as Record<string, unknown>;
     const kind = String(o.kind), left = String(o.left);
     const fields: Fields = {};
@@ -115,10 +112,8 @@ export function partFailed(rc: number, diag: Record<string, unknown>): Diagnosti
 
 const ids = (x: unknown): number[] => (Array.isArray(x) ? x.map(Number) : []);
 
-/**
- * A meshed part's stats and the diagnostics they make: its faces failed and left out (their ids where the diag has
- * them), its open edges, the retry and the folds.
- */
+/** A meshed part's stats and the diagnostics they make: its faces failed and left out, its open edges, the retry and
+ * the folds, with their ids. */
 export function meshDiagnostics(diag: Record<string, unknown>): { stats: SmlibStats; diagnostics: Diagnostic[] } {
   const stats: SmlibStats = { failures: Number(diag.failures ?? 0), leftOut: Number(diag.leftOut ?? 0),
     retried: Number(diag.retried ?? 0), improved: Number(diag.improved ?? 0), folded: Number(diag.folded ?? 0),
@@ -135,7 +130,7 @@ export function meshDiagnostics(diag: Record<string, unknown>): { stats: SmlibSt
   if (stats.folded) diagnostics.push(coded('info', 'smlib.folded', { count: stats.folded }));
   if (stats.unjoined) {
     diagnostics.push(coded('error', 'mesh.openEdges', { count: stats.unjoined,
-      ...(Array.isArray(diag.unjoinedEdges) ? { edges: ids(diag.unjoinedEdges) } : {}) }));
+      edges: ids(diag.unjoinedEdges) }));
   }
   if (diag.tessError) diagnostics.push({ severity: 'warning', message: `SMLib: ${String(diag.tessError)}` });
   return { stats, diagnostics };

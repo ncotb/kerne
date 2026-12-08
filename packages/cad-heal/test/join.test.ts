@@ -4,6 +4,8 @@ import { BrepBuilder, type BrepData, decode, ORIENTATION, rowCount, validateBrep
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { joinSegments } from '../src/fix/join.ts';
+import { type Diagnostic, healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -82,8 +84,11 @@ function loops(d: BrepData) {
   return out;
 }
 
-const said = (r: { diagnostics: { message: string }[] }) => r.diagnostics.filter((x) =>
-  x.message.startsWith('segmentJoin')).map((x) => x.message);
+/** segmentJoin's data per face joined (to 2 significant digits). */
+const said = (r: { diagnostics: Diagnostic[] }) => r.diagnostics.filter((x) =>
+  healFix(x) === 'segmentJoin').map((x) => rounded(dataOf(x, 'heal.segmentJoin'), 2));
+/** The first face's loops, uses turned and moved. */
+const counts = (r: { diagnostics: Diagnostic[] }) => { const x = said(r)[0]!; return [x.loops, x.turned, x.moved]; };
 const near = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-9;
 
 test('a use given against its loop: the segments joined, the use turned, a vertex at each corner', async () => {
@@ -94,8 +99,7 @@ test('a use given against its loop: the segments joined, the use turned, a verte
   assert.ok(l!.closed && l!.points);
   for (const p of [[0, 0], [10, 0], [10, 10], [0, 10]] as Pt[]) assert.ok(l!.points!.some((q) => near(p, q)));
   assert.equal(l!.area, 100, 'counterclockwise about the face\'s normal');
-  assert.deepEqual(said(r), ['segmentJoin: face #1\'s boundary segments joined in the order and senses they meet in '
-    + '(1 loop, 1 use turned, 0 moved; the widest join 0.0 mm, within 0.010)']);
+  assert.deepEqual(said(r), [{ face: 1, loops: 1, turned: 1, moved: 0, gap: 0, tolerance: 0.01 }]);
   assert.deepEqual(validateBrep(r.model).filter((x) => x.severity === 'error'), []);
   // Each edge's range its ends' parameters, on its trimmed curve's basis.
   for (let e = 0; e < rowCount(r.model, 'edge'); e++) {
@@ -109,7 +113,7 @@ test('uses out of order: reordered as they meet, the moves counted', async () =>
   const [l] = loops(r.model);
   assert.ok(l!.closed);
   assert.equal(l!.area, 100);
-  assert.match(said(r)[0]!, /1 loop, 0 uses turned, 2 moved/);
+  assert.deepEqual(counts(r), [1, 0, 2]);
 });
 
 test('a chain turning fewer uses taken: three of four given against the loop, the one turned', async () => {
@@ -119,7 +123,7 @@ test('a chain turning fewer uses taken: three of four given against the loop, th
   // (The fewest turned, the fourth, runs the loop clockwise; the face's side then turns the loop, so the three given
   // against it are the ones turned.)
   assert.equal(l!.area, 100);
-  assert.match(said(r)[0]!, /1 loop, 3 uses turned, 0 moved/);
+  assert.deepEqual(counts(r), [1, 3, 0]);
 });
 
 test('a hole chained the way its outer loop runs: run against it (#763\'s), whatever its bound', async () => {
@@ -129,7 +133,7 @@ test('a hole chained the way its outer loop runs: run against it (#763\'s), what
     assert.ok(o!.closed && h!.closed, bound);
     assert.equal(o!.area, 100, bound);
     assert.equal(h!.area, -4, bound);
-    assert.match(said(r)[0]!, /2 loops/);
+    assert.equal(said(r)[0]!.loops, 2);
   }
   // Without the outer loop's failure the face is rule 10's: joined by the builder as given, segmentJoin silent, the
   // hole running the way the source says even where that's the outer loop's way.
@@ -143,7 +147,7 @@ test('the face\'s sense says the outer loop\'s direction', async () => {
   const [o, h] = loops(r.model);
   assert.equal(o!.area, -100);
   assert.equal(h!.area, 4);
-  assert.match(said(r)[0]!, /2 loops/);
+  assert.equal(said(r)[0]!.loops, 2);
 });
 
 test('a trim with sense .F. read the way it runs: its use turned, its edge on the basis, its sense turned',
@@ -154,7 +158,7 @@ test('a trim with sense .F. read the way it runs: its use turned, its edge on th
   const [l] = loops(r.model);
   assert.ok(l!.closed);
   assert.equal(l!.area, 100);
-  assert.match(said(r)[0]!, /1 use turned/);
+  assert.equal(said(r)[0]!.turned, 1);
   const e = [...r.model.edge.id].indexOf(11);
   assert.equal(decode.curve(r.model, r.model.edge.curve[e]!).kind, 'line');
   assert.equal(r.model.edge.sameSense[e], 0);
@@ -172,7 +176,7 @@ test('left: a chain not closing within the uncertainty, loops all inner, or the 
   }
   // Within it: joined, the vertex between the ends, its tolerance the gap.
   const r = await healPart(face({ turn: [1], gap: 0.005 }), {}, module);
-  assert.match(said(r)[0]!, /the widest join 0\.0050 mm, within 0\.010/);
+  assert.deepEqual([said(r)[0]!.gap, said(r)[0]!.tolerance], [0.005, 0.01]);
   const v = [...Array(rowCount(r.model, 'vertex')).keys()].find((k) =>
     Math.abs(r.model.vertex.point[3 * k]! - 10) < 1e-9 && Math.abs(r.model.vertex.point[3 * k + 1]! - 9.9975) < 1e-9);
   assert.ok(v !== undefined);
@@ -225,6 +229,6 @@ test('on a periodic surface the chain turning fewest uses kept as chained (no im
     b.addItem({ kind: 'face', ref: b.addFace({ surface: cyl, sameSense: true, id: 1,
       loops: [{ kind: 'edge', bound: 'outer', coedges }] }), id: 1 });
     const r = await healPart(b.finish(), {}, module);
-    assert.match(said(r)[0]!, /1 loop, 1 use turned, 0 moved/);
+    assert.deepEqual(counts(r), [1, 1, 0]);
     assert.ok(loops(r.model)[0]!.closed);
   });

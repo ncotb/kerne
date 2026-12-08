@@ -13,8 +13,9 @@ import {
   type Diagnostic as StepDiagnostic, type Mat4, type OpenOptions, type Semantics, type StepFile, type StepModel,
   type StepSource, type Style,
 } from '@ncotb/step-parser';
-import { authorOf, boundScene, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements, type Brep,
-  type Component, type Diagnostic, type Layer, type Lod, type Material, type Part, type Properties, type Scene,
+import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
+  type Brep, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
+  type Layer, type Lod, type Material, type Part, type Properties, type Scene,
   type Vec3 } from '@ncotb/cad-scene';
 import { stepBrep } from './brep.ts';
 import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
@@ -107,8 +108,6 @@ export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal
   } }, opts.geomModule);
 }
 
-/** Dangling references named in a part's warning; the rest are counted. */
-const MAX_DANGLING = 10;
 const PLACEMENT_ONLY = ['AXIS2_PLACEMENT_3D', 'AXIS2_PLACEMENT_2D', 'MAPPED_ITEM', 'CARTESIAN_TRANSFORMATION_OPERATOR'];
 /** Presentation (text, callouts, annotation occurrences): not shape, so a representation of only these isn't a part. */
 const ANNOTATION = ['TEXT_LITERAL', 'COMPOSITE_TEXT', 'DRAUGHTING_CALLOUT', 'ANNOTATION_OCCURRENCE'];
@@ -121,8 +120,10 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   const r = new Reader(model);
   const s = sem.structure;
   const diagnostics: Diagnostic[] = [];
-  const warn = (message: string, id?: number, severity: Diagnostic['severity'] = 'warning') =>
-    diagnostics.push(id === undefined ? { severity, message } : { severity, message, source: { format: 'step', id } });
+  /** A coded diagnostic (cad-scene's codes.ts) of instance `id`. */
+  const say = <C extends DiagnosticCode>(severity: Diagnostic['severity'], code: C, data: DiagnosticData[C],
+    id?: number) => diagnostics.push(id === undefined ? coded(severity, code, data)
+    : { ...coded(severity, code, data), source: { format: 'step', id } });
   const src = (id: number) => ({ format: 'step', id });
 
   // Millimetres per unit of a representation; files without a length unit are read as millimetres.
@@ -220,7 +221,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     if (!items.some((q) => q >= 0 && ![...PLACEMENT_ONLY, ...ANNOTATION].some(
       (e) => model.isInstanceOf(q, e)))) continue;
     if (rep.types.includes(DRAWING)) {
-      warn('a two-dimensional drawing; not imported', rep.id, 'info');
+      say('info', 'import.drawing', {}, rep.id);
       continue;
     }
     const root = model.resolve(rep.id);
@@ -230,19 +231,18 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       model.isInstanceOf(q, e)));
     const tessellated = tessellatedItems(r, geometry);
     if (tessellated && !tessellated.readable) {
-      const curved = tessellated.type.includes('CUBIC_BEZIER_TRIANGULATED_FACE') ? ' (curved triangles)' : '';
-      warn(`tessellated geometry with ${tessellated.type}${curved}, which isn't read; left out`, rep.id);
+      say('warning', 'import.tessellationUnread', { type: tessellated.type,
+        curved: tessellated.type.includes('CUBIC_BEZIER_TRIANGULATED_FACE') }, rep.id);
     }
     const mm = mmOf(rep.id);
-    const read = tessellated?.readable ? readTessellated(r, geometry, (m, p) => warn(m, r.id(p)), undefined, mm)
+    const read = tessellated?.readable
+      ? readTessellated(r, geometry, (x, p) => say('warning', 'import.tessellated', x, r.id(p)), undefined, mm)
       : undefined;
     const exclude = new Set(items.filter((q) => q >= 0 && model.isInstanceOf(q, 'MAPPED_ITEM')));
     const positions = closure(file, [root], exclude);
     const dangling = danglingRefs(file, positions);
     if (dangling.length) {
-      const shown = dangling.slice(0, MAX_DANGLING).map((id) => `#${id}`).join(', ');
-      warn(`${dangling.length === 1 ? '1 reference to an instance' : `${dangling.length} references to instances`} the `
-        + `file doesn't define: ${shown}${dangling.length > MAX_DANGLING ? ', ...' : ''}`, rep.id);
+      say('warning', 'import.danglingRefs', { ids: [...dangling] }, rep.id);
     }
     const index = parts.length;
     partRep.push(rep.id);
@@ -318,8 +318,9 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       brepModel = stepBrep(own, geometry, { length: mm, angle: context?.planeAngleUnit?.factor ?? 1,
         ...(opts.repairNestedEdges === false ? { repairNestedEdges: false } : {}),
         ...(context?.uncertainty !== undefined ? { uncertainty: context.uncertainty * 1000 } : {}) },
-      (message, severity) => warn(message, rep.id, severity)).brep;
-      for (const x of own.diagnostics) warn(`B-rep model: ${x.message}`, x.id ?? rep.id, x.severity);
+      (_message, severity, data) => say(severity, 'import.brep', data, rep.id)).brep;
+      for (const x of own.diagnostics) say(x.severity, 'import.brep', { text: x.message,
+        ...(x.code ? { from: { code: x.code, data: x.data } } : {}) }, x.id ?? rep.id);
     }
     const part: Part = {
       ...(read ? {} : { brep: {
@@ -333,8 +334,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       name: rep.name, sources: [src(rep.id)], properties: { representation: rep.types.join('+') },
       origin, ...(closed === undefined ? {} : { closed }),
     };
-    if (s.representations.get(rep.id)?.context?.lengthUnit === undefined) warn(
-      'representation without a length unit; read as millimetres', rep.id);
+    if (s.representations.get(rep.id)?.context?.lengthUnit === undefined) say('warning', 'import.noLengthUnit', {},
+      rep.id);
 
     // Face materials: each face's style resolved up through its shell, solid and the representation, within the part.
     const resolved = new Map<number, Style | null>();
@@ -382,11 +383,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     parts.push(part);
   }
   if (annotations) {
-    const shown = annotated.slice(0, MAX_DANGLING).map((id) => `#${id}`).join(', ')
-      + (annotated.length > MAX_DANGLING ? ', ...' : '');
-    warn(`${annotations} annotation ${annotations === 1 ? 'item' : 'items'} (graphical PMI: text, callouts, annotation `
-      + `occurrences) in ${annotated.length} ${annotated.length === 1 ? 'representation' : 'representations'} not `
-      + `imported: ${shown}`, undefined, 'info');
+    say('info', 'import.annotations', { count: annotations, representations: annotated });
   }
 
   progress?.({ phase: 'assembly' });
@@ -417,8 +414,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         const b = links.size === 1 ? breps.find((x) => partOf.get(x.representation) === [...links][0])
           : links.size === 0 && breps.length === 1 ? breps[0] : undefined;
         if (!b) {
-          if (breps.length) warn(`a tessellation beside ${breps.length} B-rep parts, none of which it links to; kept `
-            + 'as a part of its own', t.representation);
+          if (breps.length) say('warning', 'import.tessellationBeside', { breps: breps.length }, t.representation);
           continue;
         }
         const bp = partOf.get(b.representation)!;
@@ -430,8 +426,9 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       }
     });
     const merged = [...target].filter(([, b]) => b !== null) as [number, number][];
-    for (const [tp] of target) if (target.get(tp) === null) warn('a tessellation claimed by B-rep parts of two '
-      + 'products; kept as a part of its own', partRep[tp]);
+    for (const [tp] of target) {
+      if (target.get(tp) === null) say('warning', 'import.tessellationClaimed', {}, partRep[tp]);
+    }
     if (!merged.length) return;
     for (const [tp, bp] of merged) {
       const t = parts[tp]!, b = parts[bp]!;
@@ -532,12 +529,12 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     if (!st.context) continue;
     const occs = st.context.map((id) => occurrenceByRelationship.get(id));
     if (!occs.length || occs.some((o) => o === undefined)) {
-      warn('context-dependent style whose context is not a chain of occurrence placements', st.id); continue; }
+      say('warning', 'import.styleContext', {}, st.id); continue; }
     const first = s.occurrences[occs[0]!]!;
     const rootIndex = roots.findIndex((x) => x.component === first.parent);
     const chainOk = occs.every((o, k) => k === 0 || s.occurrences[o!]!.parent === s.occurrences[occs[k - 1]!]!.child);
     if (rootIndex < 0 || !chainOk) {
-      warn('context-dependent style whose context does not start at a root or is not a chain', st.id); continue; }
+      say('warning', 'import.styleByContext', { kind: 'notChain' }, st.id); continue; }
     const path = [rootIndex, ...occs.map((o) => childIndex.get(o!)!)];
     const target = model.resolve(st.item);
     const material = materialOf(st.style, st.id);
@@ -583,7 +580,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       const occs = [...new Set(st.presentationContext.flatMap((id) => {
         const o = occurrenceByRep.get(id); return o === undefined ? [] : [o]; }))];
       if (occs.length !== 1) {
-        warn('presentation style by context whose context is not one occurrence\'s placement shape', st.id); continue; }
+        say('warning', 'import.styleByContext', { kind: 'notOccurrence' }, st.id); continue; }
       const o = occs[0]!;
       const target = model.resolve(st.item);
       const material = materialOf(st.style, st.id);
@@ -597,7 +594,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         }
         overrides.push(ov);
       }
-      warn('presentation style by context read as its occurrence\'s style, as OCCT writes them', st.id, 'info');
+      say('info', 'import.styleByContext', { kind: 'asOcct' }, st.id);
     }
   }
 
@@ -615,9 +612,11 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     return layer;
   });
 
-  const convert = (d: StepDiagnostic): Diagnostic => (
-    d.id === undefined ? { severity: d.severity, message: d.message } : { severity: d.severity, message: d.message,
-    source: src(d.id) });
+  // (A parser's coded diagnostic carried as import.step, its code and data kept.)
+  const convert = (d: StepDiagnostic): Diagnostic => ({
+    ...(d.code ? coded(d.severity, 'import.step', { text: d.message, code: d.code,
+      ...(d.data !== undefined ? { data: d.data } : {}) }) : { severity: d.severity, message: d.message }),
+    ...(d.id === undefined ? {} : { source: src(d.id) }) });
   // The header as written (FILE_DESCRIPTION, FILE_NAME), lists as arrays of their strings; `author` the names that
   // aren't placeholders (authorOf).
   const header = (type: string, i: number) => { const v = file.headerEntity(type)?.attrs[i];

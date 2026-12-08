@@ -21,7 +21,7 @@
 
 import { BODY_KIND, type BrepData, LOOP_KIND, ORIENTATION, rowCount, writeBrep } from '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
-import type { Diagnostic } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, type EdgeTwiceWhy, type Row } from '@ncotb/cad-scene';
 import { type Estimate, type FaceMeasure, Oracle, type OracleModule, shellVolumes, type ShellVolume
   } from '@ncotb/cad-oracle';
 import type { ShellSide } from '@ncotb/cad-oracle/shell-side';
@@ -246,8 +246,9 @@ export function loopWinding(g: Geometry, model: BrepData, f: number): 1 | -1 | u
  * The loops step: per shell whose every edge is used by two of its faces, some twice the same way, the faces to turn
  * so each edge is used once each way (`turn`, by shell), or why it's left (`left`).
  */
-export function loopTurns(model: BrepData): { turn: Map<number, number[]>; left: { shell: number; why: string }[] } {
-  const turn = new Map<number, number[]>(), left: { shell: number; why: string }[] = [];
+export function loopTurns(model: BrepData):
+  { turn: Map<number, number[]>; left: { shell: number; why: EdgeTwiceWhy }[] } {
+  const turn = new Map<number, number[]>(), left: { shell: number; why: EdgeTwiceWhy }[] = [];
   const users = new Map<number, number>();
   for (let s = 0; s < rowCount(model, 'shell'); s++) {
     for (const f of new Set(facesOf(model, s))) users.set(f, (users.get(f) ?? 0) + 1);
@@ -286,8 +287,8 @@ export function loopTurns(model: BrepData): { turn: Map<number, number[]>; left:
       const ones = group.filter((f) => colour.get(f) === 1), zeros = group.filter((f) => colour.get(f) === 0);
       for (const f of ones.length <= zeros.length ? ones : zeros) out.push(f);
     }
-    if (!ok) left.push({ shell: s, why: 'no turning of its faces uses every edge once each way' });
-    else if (out.some((f) => users.get(f)! > 1)) left.push({ shell: s, why: 'a face to turn is another shell\'s too' });
+    if (!ok) left.push({ shell: s, why: 'noTurning' });
+    else if (out.some((f) => users.get(f)! > 1)) left.push({ shell: s, why: 'sharedFace' });
     else turn.set(s, out);
   }
   return { turn, left };
@@ -318,7 +319,7 @@ export function shellVerdicts(model: BrepData, module: OracleModule, sides?: She
   const volumes = new Map(shellVolumes(module, model, { ...sides ? { sides } : {}, ...faces ? { faces } : {},
     ...flux ? { flux } : {} }).map((v) => [v.shell, v]));
   const diagnostics: Diagnostic[] = [], verdicts: ShellVerdict[] = [];
-  const name = (s: number) => model.shell.id[s] ? `shell #${model.shell.id[s]}` : `shell row ${s}`;
+  const name = (s: number): Row => ({ id: model.shell.id[s]!, row: s });
   const users = new Map<number, number>();
   for (let s = 0; s < rowCount(model, 'shell'); s++) {
     for (const f of new Set(facesOf(model, s))) users.set(f, (users.get(f) ?? 0) + 1);
@@ -352,8 +353,8 @@ export function shellVerdicts(model: BrepData, module: OracleModule, sides?: She
       const byVolume = v.known ? v.volume > 0 : undefined;
       const bySide = v.side === 'outside' ? true : v.side === 'inside' ? false : undefined;
       if (byVolume !== undefined && bySide !== undefined && byVolume !== bySide) {
-        diagnostics.push({ severity: 'warning', message: `orientShells: ${name(s)} left as built: its exact volume `
-          + `(${v.volume.toPrecision(6)}) and point classification (${v.side}) disagree on which way it faces` });
+        diagnostics.push(coded('warning', 'heal.shellDisagrees', { shell: name(s), volume: v.volume,
+          side: v.side === 'outside' ? 'outside' : 'inside' }));
         verdicts.push({ shell: s, volume: v, wrong: undefined });
         return;
       }
@@ -363,13 +364,11 @@ export function shellVerdicts(model: BrepData, module: OracleModule, sides?: She
       const wrong = facesOut !== out;
       // (One method alone, where the other was asked: said where it turns the shell.)
       if (wrong && by !== 'both' && !(by === 'volume' && !sides)) {
-        diagnostics.push({ severity: 'warning', message: `orientShells: ${name(s)} oriented by ${by === 'volume'
-          ? `its exact volume alone (point classification unsure: ${v.sideWhy ?? 'unknown'})`
-          : `point classification alone (its exact volume unsure: ${v.why ?? 'unknown'})`}` });
+        diagnostics.push(coded('warning', 'heal.shellOrientedBy', { shell: name(s), by,
+          why: (by === 'volume' ? v.sideWhy : v.why) ?? 'unknown' }));
       }
       if (wrong && [...new Set(facesOf(model, s))].some((f) => users.get(f)! > 1)) {
-        diagnostics.push({ severity: 'warning', message: `orientShells: ${name(s)} faces the wrong way but shares `
-          + 'faces with another shell: left as built' });
+        diagnostics.push(coded('warning', 'heal.shellShares', { shell: name(s) }));
         verdicts.push({ shell: s, volume: v, wrong: undefined });
         return;
       }

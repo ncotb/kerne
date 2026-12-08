@@ -103,6 +103,9 @@ test('orientShells: voids stay inward; only shells no other encloses are turned'
   // An inward box inside an outer shell that is open: maybe a void of a solid meshed with a gap, so left.
   const gap = boxes({ size: 10, open: true }, { lo: [2, 2, 2], size: 2, turned: true, normals: 'winding' });
   assert.equal(orientShells(gap).turned, 0);
+  // Inward, its first corner inside a closed outward box though it reaches out of it: enclosed, left.
+  const across = boxes({ size: 10 }, { lo: [8, 4, 4], size: 4, turned: true, normals: 'winding' });
+  assert.equal(orientShells(across).turned, 0);
   // Beside an open shell that doesn't contain it: turned.
   const beside = boxes({ size: 10, open: true }, { lo: [20, 2, 2], size: 2, turned: true, normals: 'winding' });
   assert.equal(orientShells(beside).turned, 1);
@@ -377,4 +380,19 @@ test('weld: as few probes on round coordinates as on others (a grid of eighths, 
   const others = probes(grid(Math.PI)), round = probes(grid(1));
   // (At most one probe past the first per vertex on average, round or not.)
   assert.ok(others < 2 * n * n && round < 2 * n * n, `round ${round}, others ${others}`);
+});
+
+test('orientShells: its enclosure test grows with the pieces, not with their pairs (a tree of their boxes)', () => {
+  // A row of separate inside-out boxes: each turned, none enclosing another. Four times as many: about four times the
+  // boxes and triangles looked at, where every piece against every other is sixteen.
+  const work = (n: number) => {
+    const w = { visited: 0 };
+    // (Placed out of order along the row, so the tree must sort them.)
+    const r = orientShells(boxes(...Array.from({ length: n }, (_, i) => ({ lo: [3 * ((37 * i) % n), 0, 0],
+      turned: true, normals: 'winding' as const }))), w);
+    assert.equal(r.turned, n);
+    return w.visited;
+  };
+  const w1 = work(64), w4 = work(256);
+  assert.ok(w4 < 6 * w1, `${w1} ${w4}`);
 });

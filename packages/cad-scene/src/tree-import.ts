@@ -476,23 +476,29 @@ function fromOthers(root: TreeNode, b: Builder, frame: Mat4, container: boolean)
         for (const g of groups.length > 1 ? groups : groups.slice(0, 1)) materials.push(b.material(g.material));
       } else {
         // (Several meshes: each group of each a face, so their materials stay apart.)
-        const pos: number[] = [], nor: number[] = [], ix: number[] = [];
+        // (Typed, sized first: a number[] of the positions would pass its limit on a large part.)
+        const normals = tris.length > 0 && tris.every((m) => m.normals?.length === m.positions.length);
+        const groupsOf = (m: TreeMesh) => m.groups.length ? m.groups
+          : [{ start: 0, count: m.indices?.length ?? m.positions.length / 3 }];
+        let np = 0, ni = 0;
+        for (const m of tris) { np += m.positions.length; for (const g of groupsOf(m)) ni += g.count; }
+        const pos = new Float32Array(np), nor = normals ? new Float32Array(np) : undefined, ix = new Uint32Array(ni);
         const faces: Mesh['faces'] = [];
-        const normals = tris.length > 0 && tris.every((m) => m.normals);
+        let at = 0, used = 0;
         for (const m of tris) {
-          const base = pos.length / 3;
-          for (const x of m.positions) pos.push(x);
-          if (normals) for (const x of m.normals!) nor.push(x);
+          const base = at / 3;
+          pos.set(m.positions, at);
+          if (nor) nor.set(m.normals!, at);
+          at += m.positions.length;
           const all = m.indices ?? Uint32Array.from({ length: m.positions.length / 3 }, (_, i) => i);
-          const groups = m.groups.length ? m.groups : [{ start: 0, count: all.length }];
-          for (const g of groups) {
-            faces.push({ source: faces.length, start: ix.length, count: g.count });
-            for (let k = g.start; k < g.start + g.count; k++) ix.push(base + all[k]!);
+          for (const g of groupsOf(m)) {
+            faces.push({ source: faces.length, start: used, count: g.count });
+            for (let k = g.start; k < g.start + g.count; k++) ix[used++] = base + all[k]!;
             materials.push(b.material((g as { material?: TreeMaterial }).material));
           }
         }
-        mesh = { origin: [0, 0, 0], positions: Float32Array.from(pos), indices: Uint32Array.from(ix), faces };
-        if (normals) mesh.normals = Float32Array.from(nor);
+        mesh = { origin: [0, 0, 0], positions: pos, indices: ix, faces };
+        if (nor) mesh.normals = nor;
       }
       if (edges.length && mesh.indices.length) Object.assign(mesh, edgesOf(edges));
       const placed = (list: { m: TreeMesh; matrix: Mat4 }[], pairs: boolean): number[] => list.flatMap(({ m,

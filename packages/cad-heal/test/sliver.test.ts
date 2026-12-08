@@ -5,6 +5,8 @@ import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { collapseSlivers, LONG, MOVE_PART } from '../src/fix/sliver.ts';
+import { hasCode, healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -92,6 +94,7 @@ function strip({ tol = 0.2, width = 0.1, top = 5, alone = false, item = false, s
 
 /** The faces collapseSlivers removes (ids). */
 const taken = (d: BrepData) => collapseSlivers(module, d)?.slivers.map((x) => x.face) ?? [];
+const refused = (d: BrepData) => collapseSlivers(module, d)?.refused;
 const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
 const ids = (xs: ArrayLike<number>) => Array.from(xs).sort((a, b) => a - b);
 
@@ -174,6 +177,11 @@ test('sliverCollapse: refused where a remaining edge at a merged vertex is short
   assert.deepEqual(taken(strip({ top: 0.3 })), []);
   assert.deepEqual(taken(strip({ alone: true })), []);
   assert.deepEqual(taken(strip({ item: true })), []);
+  // Each said why: the edge at the merged vertex (its length, the move), the shell, the item.
+  assert.deepEqual(rounded(refused(strip({ top: 0.3 }))), [{ face: 2, why: { kind: 'edgeMovedFar', edge: 20,
+    length: 0.3, moved: 0.1 } }]);
+  assert.deepEqual(refused(strip({ alone: true })), [{ face: 2, why: { kind: 'shellsOnlyFace' } }]);
+  assert.deepEqual(refused(strip({ item: true })), [{ face: 2, why: { kind: 'itemNames' } }]);
 });
 
 test('sliverCollapse in healPart: on by default, said per face, the model valid; healed again with its '
@@ -181,13 +189,14 @@ test('sliverCollapse in healPart: on by default, said per face, the model valid;
   const d = strip(), on = {};
   const off = await healPart(d, { fixes: { sliverCollapse: false } }, module);
   assert.equal(off.model.face.id.length, 3);
-  assert.ok(!off.diagnostics.some((x) => x.message.startsWith('sliverCollapse')));
+  assert.ok(!off.diagnostics.some((x) => healFix(x) === 'sliverCollapse'));
   const r = await healPart(d, on, module);
   assert.deepEqual(ids(r.model.face.id), [1, 3]);
   assert.deepEqual(errors(r.model), []);
-  const said = r.diagnostics.filter((x) => x.message.startsWith('sliverCollapse'));
+  const said = r.diagnostics.filter((x) => healFix(x) === 'sliverCollapse');
   assert.equal(said.length, 1);
-  assert.match(said[0]!.message, /^sliverCollapse: face #2 removed \(10\.0 mm long, 0\.10 mm wide at most, its /);
+  const s = rounded(dataOf(said[0], 'heal.sliverRemoved'));
+  assert.deepEqual([s.face, s.length, s.width], [2, 10, 0.1]);
   const again = await healPart(r.model, on, module, undefined, r.analysis);
   assert.equal(again.changed, false);
   assert.deepEqual(again.diagnostics, []);
@@ -206,6 +215,7 @@ test('sliverCollapse: a strip whose upper side\'s curve runs on 1 mm past its ve
 test('sliverCollapse: a strip whose surface rises 1 mm between its sides left; one whose sides\' p-curves straddle its '
   + 'surface\'s domain\'s end measured midway at the end, and taken', () => {
   assert.deepEqual(taken(strip({ skin: 'bulge' })), []);
+  assert.deepEqual(rounded(refused(strip({ skin: 'bulge' }))), [{ face: 2, why: { kind: 'surfaceFar', distance: 1 } }]);
   const r = collapseSlivers(module, strip({ skin: 'clamp' }));
   assert.deepEqual(r?.slivers.map((x) => x.face), [2]);
 });
@@ -219,9 +229,10 @@ test('sliverCollapse: the kept side the one on the dropped side\'s other faces\'
 test('sliverCollapse: refused where a face around it would cross itself in (u, v), said in healPart', async () => {
   const r = await healPart(strip({ cross: true }), {}, module);
   assert.equal(r.model.face.id.length, 3);
-  assert.ok(r.diagnostics.some((x) => x.severity === 'info'
-    && x.message === 'sliverCollapse: face #2 left (face #3 would cross itself in (u, v))'),
-    r.diagnostics.map((x) => x.message).join(' // '));
+  assert.ok(r.diagnostics.some((x) => x.severity === 'info' && hasCode(x, 'heal.faceLeft')
+    && x.data.fix === 'sliverCollapse' && x.data.face === 2 && x.data.why.kind === 'crossesInUv'
+    && x.data.why.face === 3),
+  JSON.stringify(r.diagnostics));
 });
 
 test('sliverCollapse: sides whose last sample interpolated rounds past their range\'s end sampled to it exactly: '

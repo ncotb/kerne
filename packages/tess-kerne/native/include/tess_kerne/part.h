@@ -133,14 +133,14 @@ struct PartOptions {
   /**
    * A face meshed again with its size metric's stretch (long size over short) capped at this (Deflections::
    * stretchCap), keeping its first point cap, where its mesh is far over its patch (the triangles' 3D area over their
-   * (u, v) area times |S_u x S_v| at each centroid past 1 + retryRatio: a lantern, long triangles across a thin,
-   * curved band) and it isn't a sliver narrower than its boundary's offset from the surface, or where its meshing
-   * failed (not its boundary); after the first meshings and again after the split rounds, which then run on; kept
-   * where the better mesh (ok, and under its patch ratio before), else meshed as before. A face far over its patch
-   * still is meshed once more with every triangle over its own patch by as much refused too (thinner than the
-   * refinement floor, the criteria pass it), so refinement splits their long edges (the boundary's in the rounds);
-   * kept, and the face so in the rounds after, where ok and under its patch ratio before or asking splits, else
-   * meshed as before (and so from any such meshing that ends at its point cap).
+   * (u, v) area times |S_u x S_v| at each centroid past 1 + retryRatio: a lantern, long triangles across a thin, curved
+   * band) and it isn't a sliver narrower than its boundary's offset from the surface (never a failed face; one at its
+   * point cap is ok then, failCapped failing it after); after the first meshings and again after the split rounds,
+   * which then run on; kept where the better mesh (ok, and under its patch ratio before), else meshed as before. A face
+   * far over its patch still is meshed once more with every triangle over its own patch by as much refused too (thinner
+   * than the refinement floor, the criteria pass it), so refinement splits their long edges (the boundary's in the
+   * rounds); kept, and the face so in the rounds after, where ok and under its patch ratio before or asking splits,
+   * else meshed as before (and so from any such meshing that ends at its point cap).
    * 0: never.
    */
   double retryStretch = 16, retryRatio = 0.1;
@@ -393,12 +393,6 @@ struct PartOptions {
 constexpr int kThinBins = 6;
 
 /**
- * Whether a face failed for its boundary: its boundary not a domain in (u, v) (two points at one, through its own
- * point, crossing itself, ...), an edge not sampled, a seam's side unsettled. No metric mends those:
- * PartOptions::retryStretch doesn't retry such a face.
- */
-bool failedForBoundary(FaceCause c);
-/**
  * Whether a face failed for its boundary crossing itself in (u, v) or running through its own point: the faces whose
  * uses the loosen pass fits again (EdgeMesh::loosen).
  */
@@ -422,6 +416,18 @@ struct FaceMesh {
   std::string cause;
   /** The cause's kind (edges.h's FaceCause; none where cause is empty). */
   FaceCause code = FaceCause::none;
+  /**
+   * The figures its cause states, as numbers, each -1 (or NaN) where it states none: what consumers read, never the
+   * words. turned, triangles turned against its surface; deviation, at least that x d, past deviationLimit x
+   * max(d, tol) = within mm; foldedEdges, a pole's fan's edges used twice the same way; windingFaults, edges used
+   * twice the same way or more than twice; cappedTriangles, where it states its point cap, the triangles it stopped
+   * at (the cap in cap, capExpected, capBeforeMemory); memoryGiB, out of memory in WebAssembly, the memory in use.
+   * An edge or vertex off its surface: offSurface, offSurfaceWithin and their rows, below.
+   */
+  struct CauseFigures {
+    int turned = -1, foldedEdges = -1, windingFaults = -1;
+    double deviation = NAN, deviationLimit = NAN, within = NAN, cappedTriangles = -1, memoryGiB = -1;
+  } figures;
   /** The face's vertices: its boundary's points first (edges' samples, exactly), then the mesher's. */
   std::vector<Vec3> points;
   /** Unit normals, the face's (the surface's, turned where the face's sense is false); at a pole, the limit. */

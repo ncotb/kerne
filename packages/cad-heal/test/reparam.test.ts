@@ -4,7 +4,8 @@ import { CURVE_KIND, type Curve, PROVENANCE, analysisFor } from '@ncotb/cad-brep
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { bsplineCylinder, cylinderSide, line2, planeArc, rationalArc, type Use } from './models.ts';
-import { sameParameterGap as gap } from './util.ts';
+import { dataOf, sameParameterGap as gap } from './util.ts';
+import { hasCode, healFix } from '@ncotb/cad-scene';
 
 const module = await init();
 
@@ -51,7 +52,7 @@ for (const [name, pcurve, range, want] of [
     // The other coedges untouched.
     for (let k = 1; k < 4; k++) assert.equal(r.model.coedge.pcurve[k], d.coedge.pcurve[k]);
     assert.equal(r.diagnostics.length, 1);
-    assert.match(r.diagnostics[0]!.message, /^pcurveReparam: 1 p-curves .* coedge #21 \(edge #11\)$/);
+    assert.equal(dataOf(r.diagnostics[0], 'heal.pcurvesReparam').count, 1);
     const a = await analysisFor(r.model, r.analysis!);
     assert.equal(a.coedge.pcurveFrom[0], PROVENANCE.healed);
     assert.equal(a.coedge.pcurveFrom[1], PROVENANCE.given);
@@ -100,7 +101,7 @@ test('pcurveReparam: a seam line offset along the seam, on an edge whose range s
   assert.ok(sameParameterGap(r.model, 1, [5, 10]) < 1e-9);
   assert.deepEqual([...r.model.coedge.range.subarray(2, 4)], [5, 10]);
   assert.equal(r.model.coedge.pcurve[3], d.coedge.pcurve[3], 'the right one left');
-  assert.deepEqual(r.diagnostics.map((x) => x.message.replace(/:.*/, '')), ['pcurveReparam'], 'reparameterized, not '
+  assert.deepEqual(r.diagnostics.map((x) => healFix(x)), ['pcurveReparam'], 'reparameterized, not '
     + 'replaced');
 });
 
@@ -118,7 +119,7 @@ test('pcurveReparam: B-splines with uneven knots, forwards and backwards, two in
   const r = await healPart(d, {}, module);
   assert.ok(sameParameterGap(r.model, 0, [0, TWO_PI]) < 1e-9, 'forwards');
   assert.ok(sameParameterGap(r.model, 2, [0, TWO_PI]) < 1e-9, 'backwards');
-  assert.match(r.diagnostics[0]!.message, /^pcurveReparam: 2 p-curves/);
+  assert.equal(dataOf(r.diagnostics[0], 'heal.pcurvesReparam').count, 2);
 });
 
 test('pcurveReparam: a p-curve whose image is off isn\'t reparameterized at the tolerance it\'s off by; kept, at the '
@@ -126,11 +127,11 @@ test('pcurveReparam: a p-curve whose image is off isn\'t reparameterized at the 
   const d = cylinderSide({ bottom: { pcurve: line2([0, 0.5], [1, 0], TWO_PI), range: [0, 1] } }).finish();
   const kept = await healPart(d, { fixes: { pcurveReplace: false, edgeTolerance: false } }, module);
   assert.equal(kept.model.coedge.pcurve[0], d.coedge.pcurve[0]);
-  assert.ok(!kept.diagnostics.some((x) => x.message.startsWith('pcurveReparam:')));
+  assert.ok(!kept.diagnostics.some((x) => healFix(x) === 'pcurveReparam'));
   // Its edge grown to 1.1 x 0.5: within that, its parameter is the curve's by a map, as healing the result again
   // would find.
   const o = { fixes: { pcurveReplace: false } }, r = await healPart(d, o, module);
-  assert.ok(r.diagnostics.some((x) => x.message.startsWith('pcurveReparam: 1 p-curves given')));
+  assert.ok(r.diagnostics.some((x) => (hasCode(x, 'heal.pcurvesReparam') && x.data.count === 1)));
   assert.ok(sameParameterGap(r.model, 0, [0, TWO_PI]) < 0.5 + 1e-9);
   assert.deepEqual(new Uint8Array((await healPart(r.model, o, module)).model.buffer), new Uint8Array(r.model.buffer));
 });
@@ -153,7 +154,7 @@ test('pcurveReparam: a map that rounds below the p-curve\'s first knot is taken 
     poles: [[TWO_PI, 0], [TWO_PI, 5]], closed: false, selfIntersect: false, form: 'unspecified' } },
   seamDown: { pcurve: line2([0, -0.1], [0, 1]) } }, 1e-6, 0.1).finish();
   const r = await healPart(d, {}, module);
-  assert.deepEqual(r.diagnostics.map((x) => x.message.replace(/:.*/, '')), ['pcurveReparam']);
+  assert.deepEqual(r.diagnostics.map((x) => healFix(x)), ['pcurveReparam']);
   assert.ok(sameParameterGap(r.model, 1, [0.1, 5.1]) < 1e-9);
 });
 
@@ -164,7 +165,7 @@ test('pcurveReparam: a p-curve a period up on a B-spline closed in fact (past it
   const r = await healPart(d, { fixes: { pcurveMissingOnElementary: false } }, module);
   // The bottom and top circles, without p-curves on the B-spline, within the tolerance as the face API projects them:
   // left bare, unsaid.
-  assert.deepEqual(r.diagnostics.map((x) => x.message.replace(/:.*/, '')), ['pcurveReparam']);
+  assert.deepEqual(r.diagnostics.map((x) => healFix(x)), ['pcurveReparam']);
   const c = r.model.coedge.pcurve[1]!;
   assert.deepEqual([...r.model.pool.curveReal.subarray(r.model.curve.real[c]!, r.model.curve.real[c]! + 5)],
     [2, 0, 0, 1, 1], 'u = 2, v = t');
@@ -226,8 +227,7 @@ for (const [name, use] of [
       const e = r.model.coedge.edge[1]!;
       assert.deepEqual([...r.model.edge.range.subarray(2 * e, 2 * e + 2)], [0, 5 - 1e-9]);
       assert.equal(r.model.coedge.pcurve[1], d.coedge.pcurve[1], 'the p-curve itself kept');
-      assert.match(r.diagnostics.find((x) => x.message.includes('ranges put on'))!.message,
-        /^pcurveReparam: 1 p-curves' edges' ranges put on their domains .*coedge #22/);
+      assert.equal(dataOf(r.diagnostics.find((x) => x.code === 'heal.pcurvesToRange'), 'heal.pcurvesToRange').count, 1);
       assert.equal((await analysisFor(r.model, r.analysis!)).edge.rangeFrom[e], PROVENANCE.healed);
     });
 }

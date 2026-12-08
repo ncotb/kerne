@@ -1,6 +1,6 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on AC; load 3.2; speed 4872 on 1 thread, 25965 on 10
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.3; speed 5703 on 1 thread, 65418 on 18
 517 files (0 over 1000 MB skipped), 3258 B-rep parts
-import 16.2 s (the models built); the subsets they replace 1.5 s to build
+import 13.4 s (the models built); the subsets they replace 1.3 s to build
 models 107.7 MB, subsets 323.5 MB
 
 ## rows by kind
@@ -8,7 +8,7 @@ models 107.7 MB, subsets 323.5 MB
      1259 body solid
         4 body wire
     24220 coedges with a p-curve
-   411860 coedges
+   411866 coedges
      2127 curve 2D bspline rational
      9978 curve 2D bspline
       231 curve 2D circle
@@ -17,18 +17,20 @@ models 107.7 MB, subsets 323.5 MB
     14013 curve 2D line
      1895 curve 2D trimmed
     11079 curve 3D bspline rational
-    60329 curve 3D bspline
+    60331 curve 3D bspline
     66202 curve 3D circle
       199 curve 3D composite
      2872 curve 3D ellipse
        17 curve 3D hyperbola
-    89034 curve 3D line
+    89032 curve 3D line
         4 curve 3D parabola
        14 curve 3D polyline
      9214 curve 3D trimmed
     14756 edges from curve-bounded surfaces
+        5 edges the nested-edge repair replaced
+        5 edges the nested-edge repair used (outside the closure)
        46 edges without a 3D curve
-   219312 edges
+   219315 edges
     86142 faces
      3815 item body
      3673 item curve
@@ -48,21 +50,24 @@ models 107.7 MB, subsets 323.5 MB
       625 surface revolution
      2196 surface sphere
      3675 surface torus
-   153507 vertices
+       10 vertices the nested-edge repair replaced
+   153500 vertices
 
 ## problems
-    14675 a vertex without an id  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245
-     3182 validate warning: face N (#N): N outer bounds (Part N allows one)  e.g. gkv311-opencascade-dataset/step/bug30790.step #2481; gkv311-opencascade-dataset/step/bug30790.step #2481; gkv311-opencascade-dataset/step/bug30790.step #2481
+    14678 a vertex without an id  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245
+     3182 validate warning: face N (#N): N outer bounds (Part 42 allows one)  e.g. gkv311-opencascade-dataset/step/bug30790.step #2481; gkv311-opencascade-dataset/step/bug30790.step #2481; gkv311-opencascade-dataset/step/bug30790.step #2481
       154 import warning: a face with more than one outer bound (kept: Part N allows one)  e.g. gkv311-opencascade-dataset/step/bug30790.step #2481; gkv311-opencascade-dataset/step/bug30790.step #2478; gkv311-opencascade-dataset/step/bug30790.step #2475
        41 import warning: a curve missing from the file  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485
-       22 validate error: loop N (#N): coedge N ends at vertex N, the next starts at N  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483
        19 import warning: a curve-bounded face whose boundary's segments don't meet within the uncertainty (left as segments)  e.g. gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877; gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877; gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877
        17 validate warning: body N (#N): shell N not closed  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2631
        16 vertices in the closure not in the model  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 -> #14206, #18013, #75744
+       12 validate error: loop N (#N): coedge N ends at vertex N, the next starts at N  e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704; gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704; gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704
+       10 import warning: oriented edge #N's edge_element is an oriented edge (#N; Part N's wr1) and its loop doesn't chain there: edge curve #N, the one no oriented edge uses joining the gap's vertices #N and #N, used in its place (repairNestedEdges)  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483
         8 edges in the closure not in the model  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 -> #27043, #283476, #324762
         3 import info: N seams whose two p-curves on one face couldn't be told apart (neither use has one)  e.g. gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2743; gkv311-opencascade-dataset/step/ec_turbine-A.stp #11
         3 import warning: a torus with a negative major radius (read with its absolute value, its faces turned over)  e.g. gkv311-opencascade-dataset/step/bug30014.stp #41105; gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step #2134; gkv311-opencascade-dataset/step/bug32239.STEP #83837
         3 faces in the closure not in the model  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 -> #3367, #3485; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 -> #9869
+        3 import warning: an edge running across its closed curve's junction, split there into two edges  e.g. gkv311-opencascade-dataset/step/trj6_k1-md-214.stp #10; gkv311-opencascade-dataset/step/trj4_k1_top-md-203.stp #10; gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10
         2 import warning: a face whose surface can't be read (left out)  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10; gkv311-opencascade-dataset/step/bug24383_224013.stp #11
         1 import warning: an edge missing from the file  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938
         1 import warning: a loop with an edge that can't be read (the loop left out)  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938

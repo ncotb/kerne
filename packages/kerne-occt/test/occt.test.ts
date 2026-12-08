@@ -118,7 +118,8 @@ test('measures: each face\'s area, perimeter and soundness when asked for, by it
   const again = (await load(cube)).scene;
   await tessellateScene(again, step, { linearDeflection: 0.01, angularDeflection: 0.5 });
   const m = again.parts[0]!.measures!;
-  assert.equal(m.by, `${step.info.name} ${viaStep.info.version}, STEP writer ${STEP_WRITER_VERSION}, adapter ${STEP_ADAPTER}`);
+  assert.equal(m.by,
+    `${step.info.name} ${viaStep.info.version}, STEP writer ${STEP_WRITER_VERSION}, adapter ${STEP_ADAPTER}`);
   assert.equal(m.faces.size, 6);
   viaStep.dispose();
 });

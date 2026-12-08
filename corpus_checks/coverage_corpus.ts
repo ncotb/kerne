@@ -73,11 +73,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { coded, MESH_PROFILES, type Part } from '../packages/cad-scene/src/index.ts';
+import { coded, MESH_PROFILES, type Part, PoolError, TessellationError } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { type RequestTimes, WorkerTessellator } from '../packages/tess-workers/src/node.ts';
-import { BEYOND_REPAIR, beyondRepair, failedCauses, keptDefects } from './kerne_causes.ts';
+import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauses, failedKinds, thrownClass } from './kerne_causes.ts';
 import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
 import { corpusFiles, plantedPart, repoDir, shortName } from './corpus.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
@@ -134,10 +134,7 @@ if (DENSITY && !SURVEY) throw new Error('DENSITY needs SURVEY=1');
 if (PLANT === 'insertions' && !INSERTIONS) throw new Error('PLANT=insertions needs INSERTIONS=1');
 if (PLANT === 'alone' && !ALONE) throw new Error('PLANT=alone needs ALONE (not 0)');
 const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
-/**
- * Our causes for faces whose input is beyond repair (packages/tess-kerne/docs/dev-notes.md): counted apart from our
- * failures. As failedCauses gives them, "status: cause".
- */
+/** Faces whose input is beyond repair (by their cause's kind: beyondRepair), counted apart from our failures. */
 const BEYOND = 'beyond repair', FAILURE = 'failure';
 
 const BACKENDS = ['kerne', 'occt', 'smlib'] as const;
@@ -153,10 +150,11 @@ let maxBytes = 1000e6;
 // (Set by the check's setup: in each child, and in the main process for the alone reruns.)
 let pools!: Record<Backend, WorkerTessellator>;
 
-/** A thrown error's status: ours's CPU limit, the pool's wall-time limit, a worker that died, or anything else. */
-const thrown = (m: string): PartStatus => /timed out after \d+ ms of CPU time/.test(m) ? OVER
-  : /timed out/.test(m) ? 'timeout'
-  : /exit|crash|terminated|memory|unreachable|RuntimeError/.test(m) ? 'crash' : 'error';
+/** A thrown error's status, by its code: ours's CPU limit, the pool's wall-time limit, a crash, or anything else. */
+const thrown = (e: Error): PartStatus => {
+  const c = thrownClass(e);
+  return c === 'cpuTimeout' ? OVER : c;
+};
 /** A message with its numbers and ids made generic, for tallies. */
 const generic = (m: string) => m.replace(/#\d+/g, '#N').replace(/\d+(\.\d+)?/g, 'N').slice(0, 160);
 
@@ -167,14 +165,19 @@ function meshedIds(r: TessellationResult): Set<number> {
   return s;
 }
 
-/** A backend's outcome for one part: its status, the faces it meshed, and why a whole part failed. */
-interface Outcome { status: PartStatus; meshed: Set<number>; why: string; result?: TessellationResult }
+/**
+ * A backend's outcome for one part: its status, the faces it meshed, and why a whole part failed; where it was stopped
+ * at a limit, the round its last progress named.
+ */
+interface Outcome { status: PartStatus; meshed: Set<number>; why: string; result?: TessellationResult; round?: number }
 
 function outcome(r: TessellationResult | Error, faceIds: readonly number[]): Outcome {
   // (A part with no faces that throws is still a failure, in the statuses; it has no face to account for.)
   if (!faceIds.length && !(r instanceof Error)) return { status: 'no faces', meshed: new Set(), why: '', result: r };
   if (r instanceof Error) {
-    return { status: thrown(r.message), meshed: new Set(), why: r.message.split('\n')[0]!.slice(0, 200) };
+    const round = r instanceof TessellationError || r instanceof PoolError ? r.lastProgress?.round : undefined;
+    return { status: thrown(r), meshed: new Set(), why: r.message.split('\n')[0]!.slice(0, 200),
+      ...(round !== undefined ? { round } : {}) };
   }
   const meshed = meshedIds(r);
   if (!r.indices.length || meshed.size === 0) {
@@ -220,7 +223,7 @@ function plant(o: Record<Backend, TessellationResult | Error>, faces: number):
     return id === undefined ? undefined : { expect: `${LABEL[PLANT]} fails`, face: id };
   }
   if (PLANT === 'part') {
-    o.kerne = new Error('planted: worker exited with code 1');
+    o.kerne = new PoolError('planted: worker exited with code 1', 'workerLost');
     return { expect: 'part crash' };
   }
   if (PLANT === 'cause') {
@@ -237,9 +240,8 @@ function plant(o: Record<Backend, TessellationResult | Error>, faces: number):
     const id = emptyFirst('kerne');
     if (id === undefined) return undefined;
     const r = o.kerne as TessellationResult;
-    const [status, cause] = [...BEYOND_REPAIR][0]!.split(': ');
     o.kerne = { ...r, diagnostics: [...r.diagnostics, coded('info', 'mesh.causes', { causes: [
-      { face: id, status: status!, cause: cause! }] })] };
+      { face: id, status: 'planted', cause: 'planted', kind: [...BEYOND_REPAIR][0]! }] })] };
     return { expect: BEYOND, face: id };
   }
   if (PLANT === 'survey') return plantSurvey(o);
@@ -505,7 +507,8 @@ export const check: FileCheck<string, Tallies> = {
       const where = `${name} #${p.sources[0]!.id}`;
       let plantedAlone = false;
       if (PLANT === 'alone' && plantedPart(where) && p.brep!.model.face.surface.length) {
-        r.kerne = new Error(`tessellation timed out after ${CPU_MS} ms of CPU time (planted)`);
+        r.kerne = new TessellationError(`tessellation timed out after ${CPU_MS} ms of CPU time (planted)`,
+          'cpuTimeout', { timeoutMs: CPU_MS });
         T.planted.cases++;
         plantedAlone = true;
       }
@@ -573,16 +576,17 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
     if (partFailed) T.unmeshedParts.push(`${where} (${rows} faces): ${ours.status}: ${ours.why}`);
     if (ours.status === OVER) T.capped.push(`${f}\t${p.sources[0]!.id}\t${where}\t${ours.why}`);
     const causes = ours.result ? failedCauses(ours.result) : new Map<number, string>();
-    for (const [id, what] of ours.result ? keptDefects(ours.result) : new Map<number, string>()) {
-      if (!ours.meshed.has(id)) continue;
+    const kinds = ours.result ? failedKinds(ours.result) : new Map<number, string>();
+    for (const x of ours.result ? defectsOf(ours.result) : []) {
+      if (!ours.meshed.has(x.entityId)) continue;
       T.kept++;
-      for (const [k, re] of [['turned', /turned/], ['past d', /larger of d/], ['capped', /point cap/]] as const)
-        if (re.test(what)) T.keptBy.set(k, (T.keptBy.get(k) ?? 0) + 1);
+      for (const [k, has] of [['turned', (x.turned ?? 0) > 0], ['past d', (x.deviation ?? 0) > 0],
+        ['capped', x.capped === true]] as const) if (has) T.keptBy.set(k, (T.keptBy.get(k) ?? 0) + 1);
     }
     if (ROUNDS && rows) {
       // Its rounds as said, or (over CPU_MS) at least the last its progress named; its faces still wanting splits.
       const said = ours.result?.kerne?.rounds;
-      const seen = ours.status === OVER ? Number(/split round (\d+)/.exec(ours.why)?.[1] ?? 0) : undefined;
+      const seen = ours.status === OVER ? ours.round ?? 0 : undefined;
       const n = said ?? seen;
       if (n === undefined) T.roundsUnsaid++;
       else T.rounds[seen !== undefined ? 3 : n >= ROUND_CAP ? 0 : n >= MANY_ROUNDS ? 1 : 2]!++;
@@ -629,7 +633,7 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       // (A part with no triangles may still name each face's cause: those first, the part's status for the rest.)
       const why = causes.get(id) ?? (partFailed ? `part ${ours.status}` : 'not in our diagnostics');
       const kind = (decode.surface(d, d.face.surface[row]!) as { kind: string }).kind;
-      const cls = beyondRepair(why) ? BEYOND : FAILURE;
+      const cls = beyondRepair(kinds.get(id)) ? BEYOND : FAILURE;
       bump(T.matrix, `${why}\t${col}`);
       bump(T.classes, cls);
       if (cls === BEYOND) {

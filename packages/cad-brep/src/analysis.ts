@@ -80,18 +80,18 @@ export async function analysisFor(model: BrepData, analysis: BrepAnalysis | Arra
   const a = analysis instanceof ArrayBuffer || analysis instanceof Uint8Array ? openAnalysis(analysis) : analysis;
   const hash = await modelHash(model), said = a.analysis.model;
   if (hash.some((w, i) => w !== said[i])) {
-    throw new BrepFormatError('otherModel', 'an analysis of another model (its hash isn\'t the model buffer\'s SHA-256)');
+    throw new BrepFormatError('otherModel', {});
   }
   for (const t of PER_ENTITY) {
     const n = analysisRowCount(a, t), m = rowCount(model, t);
-    if (n !== 0 && n !== m) throw new BrepFormatError('analysisRows', `analysis ${t}: ${n} rows, the model's ${m}`);
+    if (n !== 0 && n !== m) throw new BrepFormatError('analysisRows', { table: t, rows: n, want: m });
   }
   // The trace rows: of the model's coedges, in increasing order, each once.
   const nc = rowCount(model, 'coedge');
   for (let i = 0, last = -1; i < a.trace.coedge.length; last = a.trace.coedge[i]!, i++) {
     const c = a.trace.coedge[i]!;
     if (!(c > last && c < nc)) {
-      throw new BrepFormatError('traceRows', `analysis trace row ${i}: coedge ${c} (${nc} coedges)`);
+      throw new BrepFormatError('traceRows', { row: i, coedge: c, coedges: nc });
     }
   }
   return a;

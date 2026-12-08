@@ -37,7 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { Mesh, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { MESH_PROFILES, tessellateScene } from '../packages/cad-scene/src/index.ts';
+import { hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
@@ -361,6 +361,8 @@ export const check: FileCheck<string, Tallies> = {
     let results: (TessellationResult | Mesh | undefined)[][];
     // (Why a part failed whole, per backend by part index: the thrown error's, or tessellateScene's error diagnostic.)
     const why: Map<number, string>[] = BACKENDS.map(() => new Map());
+    // (The parts, per backend by part index, with an error that faces failed to mesh: mesh.facesFailed.)
+    const facesFailed: Set<number>[] = BACKENDS.map(() => new Set());
     if (RAW) results = await Promise.all(parts.map((p) => {
       const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: false };
@@ -383,6 +385,7 @@ export const check: FileCheck<string, Tallies> = {
         for (const d of r.diagnostics) {
           const k = d.source ? bySource.get(d.source) : undefined;
           if (k !== undefined && d.severity === 'error' && !why[bi]!.has(k)) why[bi]!.set(k, d.message);
+          if (k !== undefined && d.severity === 'error' && hasCode(d, 'mesh.facesFailed')) facesFailed[bi]!.add(k);
         }
       });
     }
@@ -394,7 +397,7 @@ export const check: FileCheck<string, Tallies> = {
         const r = results[k]![bi], B = T.by[b];
         if (!d.face.id.length) { B.noFaces++; return; }
         // (No mesh because every face failed: open by design, as a part with some faces failed.)
-        if (!r && /faces? failed to mesh/.test(why[bi]!.get(k) ?? '')) { B.withFailed++; return; }
+        if (!r && facesFailed[bi]!.has(k)) { B.withFailed++; return; }
         if (!r) {
           B.failedWhole++;
           const w = (why[bi]!.get(k) ?? 'no mesh, no error said').replace(/[\d.]+/g, 'N').slice(0, 90);

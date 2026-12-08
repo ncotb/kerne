@@ -1,5 +1,5 @@
 // The native builder's part of the wrapper's diag as diagnostics (src/builder.ts), from diags in the wrapper's shape
-// (fixtures: no module needed), and from a module built before the kinds (warnings as strings, refusals as text).
+// (fixtures: no module needed).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -34,9 +34,6 @@ test('builder warnings by kind: each of its entity, its fields as data, its word
   // A kind this table doesn't know (a newer module): named by the kind.
   assert.equal(builderWarnings([{ kind: 'newKind', entity: 'edge', ids: [2] }])[0]!.message,
     'native builder: edge #2: newKind');
-  // A module of before the kinds: its strings as they are.
-  assert.deepEqual(builderWarnings(['face #5: x']), [coded('warning', 'build.warning', { builder: 'native builder',
-    kind: 'text', ids: [], reason: 'face #5: x' })]);
   assert.deepEqual(builderWarnings(undefined), []);
 });
 
@@ -53,9 +50,6 @@ test('a whole part\'s failure by return code: the builder\'s refusals with their
   assert.deepEqual(partFailed(-5, { error: 'notBuilt', unbuilt: 'surfaceKind', surfaceKind: 'extrusion' }),
     builder('not built yet: an extrusion'));
   assert.deepEqual(partFailed(-5, { error: 'occtFailed', what: 'x' }), builder('OCCT: x'));
-  // A module of before the kinds: its text as the reason.
-  assert.deepEqual(partFailed(-5, { error: 'not built yet: a composite curve' }),
-    builder('not built yet: a composite curve'));
   assert.deepEqual(partFailed(-1, { error: 'read failed' }), coded('error', 'mesh.partFailed', { backend: 'OCCT',
     kind: 'readFailed', reason: 'read failed' }));
   assert.equal(partFailed(-3, { error: 'Standard_Failure', what: 'w' }).message, 'OCCT: Standard_Failure: w');

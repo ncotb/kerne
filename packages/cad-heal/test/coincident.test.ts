@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, BrepBuilder, type BrepData, validateBrep, writeBrep } from '@ncotb/cad-brep';
+import { analysisFor, BrepBuilder, type BrepData, brepFromJson, brepSourceOf, brepToJson, validateBrep, writeBrep }
+  from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { AT_VERTEX, LENGTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE } from '../src/fix/coincident.ts';
+import { AT_VERTEX, LENGTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE, Topo } from '../src/fix/coincident.ts';
+import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
+import { healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -153,9 +157,16 @@ test('coincidentEdges: a cusp merged up to where its edges part, the stretch one
     const ends = [x.edge.start[s]!, x.edge.end[s]!].map((v) => at(x, v));
     assert.ok(ends.some((q) => Math.hypot(...q) < 1e-12), 'one end V');
     g.dispose();
-    // Ids: each piece keeps its edge's source id, the stretch A's (11 twice, B's far piece 12).
-    assert.deepEqual([...x.edge.id].filter((i) => i === 11 || i === 12).sort(), [11, 11, 12], `${[...x.edge.id]}`);
-    assert.equal(x.edge.id[s], 11);
+    // Ids: each split's second piece a copy with a fresh id (cad-brep's rule 12), its source the edge's: by source the
+    // stretch A's (11 twice, B's far piece 12); every id once.
+    const src = brepSourceOf(x);
+    assert.deepEqual([...x.edge.id].map(src).filter((i) => i === 11 || i === 12).sort(), [11, 11, 12],
+      `${[...x.edge.id]}`);
+    for (const ids of [x.edge.id.filter((i) => i), x.coedge.id.filter((i) => i)]) {
+      assert.equal(new Set(ids).size, ids.length);
+    }
+    assert.equal(src(x.edge.id[s]!), 11);
+    assert.deepEqual(validateBrep(x).filter((y) => y.code === 'brep.duplicateId'), []);
     // A (from (10, 0) to V, its parameter the distance from (10, 0)) split at 10 - 0.316: its own piece from 0, the
     // stretch to 10.
     const a = [...x.edge.id].indexOf(11);
@@ -206,7 +217,8 @@ test('coincidentEdges: a split use\'s p-curve at its edge\'s parameter, without 
   const g = new Geometry(module, new Uint8Array(x.buffer));
   // A's own piece, its parameter 0 to 9.684: the p-curve's too, at both ends on the piece's points.
   // And B's far piece (its start the parting vertex, the new row's), from its uses in F and F_b.
-  const bFar = [...x.edge.id.keys()].find((e) => x.edge.id[e] === 12 && x.edge.start[e] === x.edge.end[a]);
+  const src = brepSourceOf(x);
+  const bFar = [...x.edge.id.keys()].find((e) => src(x.edge.id[e]!) === 12 && x.edge.start[e] === x.edge.end[a]);
   assert.ok(bFar !== undefined);
   const usesB = [...x.coedge.edge.keys()].filter((c) => x.coedge.edge[c] === bFar);
   assert.equal(usesB.length, 2);
@@ -295,18 +307,18 @@ test('coincidentEdges in healPart: said, switched off by name, healed again from
     const d = cusp(0.01, 0.01);
     const on = await healPart(d, {}, module);
     assert.ok(on.changed);
-    const said = on.diagnostics.filter((x) => x.message.startsWith('coincidentEdges'));
+    const said = on.diagnostics.filter((x) => healFix(x) === 'coincidentEdges');
     assert.equal(said.length, 1);
     assert.equal(said[0]!.severity, 'warning');
-    assert.match(said[0]!.message, new RegExp(String.raw`^coincidentEdges: 1 stretch of consecutive edges within `
-      + String.raw`their tolerance of each other merged, up to 0\.316 mm long \(face #1's #11 and #12 \(0\.316 mm, `
-      + String.raw`within 0\.0010 of 0\.010\)\)$`));
+    assert.deepEqual(rounded(dataOf(said[0], 'heal.coincidentEdges')), { merged: [{ face: 1, edges: [11, 12],
+      length: 0.316, distance: 0.001, tolerance: 0.01, grown: null, onImages: false }], removed: [], pcurvesDropped: 0,
+    part: 1e-6 });
     const a = await analysisFor(on.model, on.analysis!);
     // The source kept whole.
     assert.deepEqual(new Uint8Array(a.source.model), new Uint8Array(d.buffer));
     assert.equal(a.vertex.givenTolerance.length, on.model.vertex.id.length);
     const off = await healPart(d, { fixes: { coincidentEdges: false } }, module);
-    assert.ok(!off.diagnostics.some((x) => x.message.startsWith('coincidentEdges')));
+    assert.ok(!off.diagnostics.some((x) => healFix(x) === 'coincidentEdges'));
     assert.equal(off.model.edge.id.length, d.edge.id.length);
     // heal(heal(m, A), B) = heal(m, B), both ways, and healing off gives the source back.
     const again = await healPart(on.model, { fixes: { coincidentEdges: false } }, module, undefined, on.analysis);
@@ -474,9 +486,8 @@ test('coincidentEdges on the images: not where they retrace each other for under
 
 test('coincidentEdges on the images: healPart says how many were merged by their images', async () => {
   const h = await healPart(retrace(1), {}, module);
-  const said = h.diagnostics.find((x) => x.message.startsWith('coincidentEdges'))?.message ?? '';
-  assert.match(said,
-    /1 stretch of .*; 1 of them by their images on the face retracing each other \(the curves apart\)/);
+  const said = dataOf(h.diagnostics.find((x) => healFix(x) === 'coincidentEdges'), 'heal.coincidentEdges');
+  assert.deepEqual(said.merged.map((m) => m.onImages), [true]);
 });
 
 test('coincidentEdges on the images: a pair the curves measure is theirs', () => {
@@ -609,4 +620,48 @@ test('coincidentEdges: a pair measured alike in its mirror copy (its loop\'s ord
   const merged = (mirror: boolean) => mergeCoincident(module, cusp(0.1, 0.01, 10, false, false, mirror))?.merged
     .map((m) => [+m.length.toFixed(4), m.crossed]);
   assert.deepEqual([merged(false), merged(true)], [[[0.1, true]], [[0.1, true]]]);
+});
+
+test('Topo.split: the second piece and each use\'s second copies with fresh ids, above every id, sources through '
+  + 'copies', () => {
+  // A unit cube whose coedges have ids (30 on), its edge row 0 (id 9) given id 400, a copy of 9 through instance 77
+  // (the given copy table's row), and face 21 given `faceId`.
+  const cube = (faceId: number, copyId: number) => {
+    const b = new BrepBuilder();
+    b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: box(b, [1, 1, 1]), sense: true }] }) });
+    const j = brepToJson(b.finish());
+    let k = 30;
+    for (const f of j.faces) for (const l of f.loops) if (l.kind === 'edge') for (const c of l.coedges) c.id = k++;
+    j.edges[0]!.id = copyId, j.faces[0]!.id = faceId;
+    j.copies = [{ id: copyId, source: 9, path: [77] }];
+    return brepFromJson(j);
+  };
+  const splitFirst = (d: BrepData, drop?: number) => {
+    const t = new Topo(d);
+    t.v.push({ point: [0.5, 0, 0], tol: 1e-7, id: 0, from: -1 });
+    const { hi } = t.split(0, 0, 1, 0.5, t.v.length - 1);
+    if (drop !== undefined) t.removedFaces.add(drop);
+    return { m: t.write().model, hi };
+  };
+  const copies = (m: BrepData) => Array.from({ length: m.copy.id.length }, (_, k) => [m.copy.id[k], m.copy.source[k],
+    Array.from(m.pool.copyPath.subarray(m.copy.first[k]!, m.copy.first[k]! + m.copy.count[k]!))]);
+  // Fresh ids from one above the largest: the copy table's (400), else another table's (a face's 300).
+  for (const [faceId, copyId, fresh] of [[300, 400, 401], [300, 150, 301]] as const) {
+    const d = cube(faceId, copyId), uses = [...d.coedge.edge.keys()].filter((c) => d.coedge.edge[c] === 0);
+    const { m } = splitFirst(d);
+    // The edge's second piece copies 9 (its id's source) through 77; each use's second copies the use's id.
+    assert.deepEqual(copies(m), [[copyId, 9, [77]], [fresh, 9, [77]], [fresh + 1, d.coedge.id[uses[0]!], []],
+      [fresh + 2, d.coedge.id[uses[1]!], []]]);
+    assert.deepEqual(validateBrep(m).filter((x) => x.code === 'brep.duplicateId'), []);
+    const src = brepSourceOf(m);
+    assert.deepEqual([...m.edge.id].map(src).filter((x) => x === 9).length, 2);
+  }
+  // A face using the split edge removed after: its use's copy row dropped, the edge's and the other use's kept.
+  const d = cube(300, 400), f = [...d.face.id].indexOf(300);
+  const l = d.face.firstLoop[f]!, own = (c: number) => c >= d.loop.first[l]! && c < d.loop.first[l]! + d.loop.count[l]!;
+  const kept = [...d.coedge.edge.keys()].find((c) => d.coedge.edge[c] === 0 && !own(c))!;
+  const { m } = splitFirst(d, f);
+  assert.deepEqual(copies(m).map((x) => x[1]), [9, 9, d.coedge.id[kept]]);
+  assert.deepEqual(copies(m).map((x) => x[0]).filter((x) => !m.coedge.id.includes(x as number)
+    && !m.edge.id.includes(x as number)), [], 'every copy row an id of the model');
 });

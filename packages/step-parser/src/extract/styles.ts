@@ -77,7 +77,7 @@ export function extractStyles(r: Reader): Styles {
   const byItem = new Map<number, StyledItem[]>();
   for (const p of m.instancesOf('STYLED_ITEM')) {
     const item = r.ref(p, 'item');
-    if (item < 0) { r.warn('styled item without an item', p); continue; }
+    if (item < 0) { r.warn('step.style', { kind: 'styledNoItem' }, p); continue; }
     const style: Style = {};
     for (const psa of r.refs(p, 'styles')) styleAssignment(r, psa, style, p);
     if (hidden.has(p)) style.invisible = true;
@@ -129,7 +129,7 @@ function styleAssignment(r: Reader, psa: number, style: Style, owner: number): v
       const c = colour(r, r.ref(s, 'marker_colour'));
       if (c) style.point = c;
     } else if (!r.is(s, 'FILL_AREA_STYLE') && !r.is(s, 'TEXT_STYLE')) {
-      r.warn(`unsupported presentation style ${r.model.types(s).join('+')}`, owner, 'info');
+      r.warn('step.style', { kind: 'unsupportedStyle', types: [...r.model.types(s)] }, owner, 'info');
     }
   }
 }
@@ -166,12 +166,12 @@ export function colour(r: Reader, p: number): Rgb | undefined {
   if (p < 0) return undefined;
   if (r.is(p, 'COLOUR_RGB')) {
     const c = [r.num(p, 'red'), r.num(p, 'green'), r.num(p, 'blue')];
-    if (c.some((x) => x === undefined || !(x >= 0))) { r.warn('colour with a missing or negative component', p);
+    if (c.some((x) => x === undefined || !(x >= 0))) { r.warn('step.style', { kind: 'colourComponent' }, p);
       return undefined; }
     const max = Math.max(...(c as number[]));
     if (max > 1) {
       // Some writers use 0..255 (trj5_k1-ct-214.stp: 255,255,255). OCCT divides by the largest component; so do we.
-      r.warn('colour component above 1; scaled by the largest component', p, 'info');
+      r.warn('step.style', { kind: 'colourAbove1' }, p, 'info');
       return (c as number[]).map((x) => x / max) as Rgb;
     }
     return c as Rgb;
@@ -179,10 +179,10 @@ export function colour(r: Reader, p: number): Rgb | undefined {
   if (r.is(p, 'PRE_DEFINED_COLOUR') || r.is(p, 'DRAUGHTING_PRE_DEFINED_COLOUR')) {
     const name = r.str(p, 'name') ?? '';
     const c = PREDEFINED[name.toLowerCase()];
-    if (!c) r.warn(`unknown pre-defined colour '${name}'`, p);
+    if (!c) r.warn('step.style', { kind: 'unknownColour', name }, p);
     return c;
   }
-  r.warn(`unsupported colour ${r.model.types(p).join('+')}`, p, 'info');
+  r.warn('step.style', { kind: 'unsupportedColour', types: [...r.model.types(p)] }, p, 'info');
   return undefined;
 }
 

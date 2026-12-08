@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nearestOnPolyline } from '../src/nearest.ts';
+import { NearestPoints, nearestOnPolyline, WithinBoxes } from '../src/nearest.ts';
 
 type V3 = [number, number, number];
 
@@ -89,4 +89,93 @@ test('nearestOnPolyline: large coordinates, a query far off them, a polyline far
   }
   same(P, [-1e9, 0, 0], 'a query far off');
   same(P, [1e6 + 0.15, 2e6 + 1e7, -3e6], 'a query far off, beside it');
+});
+
+// The scan NearestPoints stands for: each point in order, a strictly nearer one kept.
+function scanPoints(P: readonly V3[], q: V3): number {
+  let best = -1, bd = Infinity;
+  P.forEach((p, i) => { const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); if (d < bd) best = i, bd = d; });
+  return best;
+}
+
+test('NearestPoints: as the scan, ties to the first wherever the tree holds them; NaN and infinite distances none',
+  () => {
+    let seed = 7;
+    const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
+    // A grid, many points at equal distances from a query on it; each point twice, its copy later.
+    const grid: V3[] = [];
+    for (let x = 0; x < 9; x++) for (let y = 0; y < 7; y++) for (let z = 0; z < 5; z++) grid.push([x, y, z]);
+    const shuffled = grid.map((p) => [rnd(), p] as const).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
+    const twice = [...shuffled, ...shuffled.map((p): V3 => [...p])];
+    for (const P of [shuffled, twice]) {
+      const t = new NearestPoints(P);
+      for (let k = 0; k < 400; k++) {
+        const q: V3 = k % 2 ? [Math.round(rnd() * 16) / 2 - 2, Math.round(rnd() * 12) / 2, Math.round(rnd() * 8) / 2]
+          : [rnd() * 12 - 2, rnd() * 9 - 1, rnd() * 7 - 1];
+        assert.equal(t.nearest(q), scanPoints(P, q), `${q}`);
+      }
+    }
+    // Far from the origin, a query far off.
+    const far = Array.from({ length: 300 }, (): V3 => [1e7 + rnd(), -1e7 + rnd(), rnd() * 1e-3]);
+    const tf = new NearestPoints(far);
+    for (const q of [[1e7, -1e7, 0], [0, 0, 0], [1e7 + 0.5, -1e7 + 0.5, 1e9]] as V3[]) {
+      assert.equal(tf.nearest(q), scanPoints(far, q));
+    }
+    // Coordinates not finite: never the nearest; none at all where no distance is finite.
+    const odd: V3[] = [[NaN, 0, 0], [Infinity, 0, 0], [3, 0, 0], [2, 0, 0], [2, 0, 0], ...grid.slice(0, 20)];
+    assert.equal(new NearestPoints(odd).nearest([2.4, 0, 0]), 3);
+    assert.equal(new NearestPoints([[NaN, 0, 0], [Infinity, 1, 1]]).nearest([0, 0, 0]), -1);
+    assert.equal(new NearestPoints([]).nearest([0, 0, 0]), -1);
+  });
+
+test('NearestPoints: its work per query grows with the log of the points, not with them (a tree, split along the axis '
+  + 'they spread most)', () => {
+  // Points along z alone: a tree split along x would hold them in no order.
+  const work = (n: number) => {
+    const P = Array.from({ length: n }, (_, i): V3 => [0, 0, (i * 37) % n]), t = new NearestPoints(P);
+    for (let k = 0; k < 100; k++) {
+      const q: V3 = [0.3, 0, (k * 7.3) % n];
+      assert.equal(t.nearest(q), scanPoints(P, q));
+    }
+    return t.visited;
+  };
+  const w1 = work(1000), w16 = work(16000);
+  // (And few per query: of 16000 points, under 100 nodes and points for each of the 100.)
+  assert.ok(w16 < 3 * w1 && w16 < 100 * 100, `${w1} ${w16}`);
+});
+
+test('WithinBoxes: an item within the distance found as by a scan of them all, its work per query growing with the '
+  + 'log of the items (a tree, split along the axis they spread most), boxes not finite never passed over', () => {
+  let seed = 11;
+  const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
+  // Unit boxes along z alone, out of order: each item's distance from a point its box's.
+  const boxesOf = (n: number) => {
+    const b = new Float64Array(6 * n);
+    for (let i = 0; i < n; i++) {
+      const z = 3 * ((i * 37) % n);
+      b.set([0, 0, z, 1, 1, z + 1], 6 * i);
+    }
+    return b;
+  };
+  const gap = (b: Float64Array, i: number, q: V3) => Math.hypot(...[0, 1, 2].map((c) => Math.max(b[6 * i + c]! - q[c]!,
+    0, q[c]! - b[6 * i + 3 + c]!)));
+  const work = (n: number) => {
+    const b = boxesOf(n), t = new WithinBoxes(b);
+    for (let k = 0; k < 100; k++) {
+      const q: V3 = [rnd() * 2, rnd() * 2, rnd() * 3 * n], w = rnd() * 1.5;
+      assert.equal(t.some(q, w, (i) => gap(b, i, q) <= w), Array.from({ length: n }, (_, i) => i)
+        .some((i) => gap(b, i, q) <= w), `${q} ${w}`);
+    }
+    return t.visited;
+  };
+  const w1 = work(1000), w16 = work(16000);
+  assert.ok(w16 < 3 * w1 && w16 < 100 * 100, `${w1} ${w16}`);
+  // A box with a coordinate not a number: tried wherever the query is.
+  const odd = boxesOf(40);
+  odd[6 * 7] = NaN;
+  const tried: number[] = [];
+  new WithinBoxes(odd).some([0, 0, 1e6], 1, (i) => (tried.push(i), false));
+  // (With the others in its leaf.)
+  assert.ok(tried.includes(7) && tried.length <= 8, `${tried}`);
+  assert.equal(new WithinBoxes(new Float64Array(0)).some([0, 0, 0], Infinity, () => true), false);
 });

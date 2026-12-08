@@ -144,9 +144,21 @@ END-ISO-10303-21;`);
     { name: 'second', schemas: ['B'], first: 1, last: 3 },
   ]);
   assert.deepEqual([...f.index.ids], [1, 2, 3]);
-  assert.deepEqual(f.diagnostics.map((d) => d.message), [
-    '2 DATA sections (edition 3)', 'ANCHOR section ignored', 'REFERENCE section ignored',
+  assert.deepEqual(f.diagnostics.map((d) => [d.severity, d.code, d.data]), [
+    ['info', 'step.dataSections', { count: 2 }], ['warning', 'step.sectionIgnored', { section: 'anchor' }],
+    ['warning', 'step.sectionIgnored', { section: 'reference' }],
   ]);
+});
+
+test('problems: a header not closed, more DATA sections', () => {
+  const header = parse('ISO-10303-21;HEADER;FILE_DESCRIPTION((\'\'),\'2;1\');');
+  assert.deepEqual(header.diagnostics.map((d) => [d.severity, d.code, d.data]), [
+    ['error', 'step.syntax', { kind: 'sectionNotClosed', section: 'header' }],
+    ['warning', 'step.syntax', { kind: 'noEnd' }], ['error', 'step.syntax', { kind: 'noDataSection' }],
+  ]);
+  const three = parse('ISO-10303-21;HEADER;ENDSEC;DATA;#1=Q(1);ENDSEC;DATA;#2=Q(2);ENDSEC;DATA;#3=Q(3);ENDSEC;'
+    + 'END-ISO-10303-21;');
+  assert.deepEqual(three.diagnostics.map((d) => [d.code, d.data]), [['step.dataSections', { count: 3 }]]);
 });
 
 test('problems: duplicates, malformed instances, truncation', () => {
@@ -157,17 +169,17 @@ test('problems: duplicates, malformed instances, truncation', () => {
 #4=EDGE_CURVE('',#1,#18446744073709551617,#1,.T.);
 #3=B('unterminated);
 `);
-  assert.deepEqual(f.diagnostics.map((d) => [d.message, d.id, d.code]), [
-    ['reference beyond the largest instance id (2^32 - 1) read as $', 4, 'step.referenceBeyond'],
-    ['unterminated string', undefined, undefined], ['DATA section not closed by ENDSEC', undefined, undefined],
-    ['missing END-ISO-10303-21;', undefined, undefined], ['duplicate instance id #1', 1, undefined],
+  assert.deepEqual(f.diagnostics.map((d) => [d.severity, d.code, d.data, d.id]), [
+    ['warning', 'step.referenceBeyond', {}, 4], ['error', 'step.syntax', { kind: 'unterminatedString' }, undefined],
+    ['error', 'step.syntax', { kind: 'sectionNotClosed', section: 'data' }, undefined],
+    ['warning', 'step.syntax', { kind: 'noEnd' }, undefined], ['error', 'step.duplicateId', { id: 1 }, 1],
   ]);
   assert.deepEqual((f.instance(1) as { attrs: unknown[] }).attrs, [{ k: 'int', v: 1 }]); // the first one wins
   // An empty parameter is read as $, with a warning.
   const warnings: Diagnostic[] = [];
   assert.deepEqual((f.instance(2, warnings) as { attrs: unknown[] }).attrs.slice(3),
     [{ k: 'ref', v: 0 }, { k: 'unset' }]);
-  assert.deepEqual(warnings.map((w) => [w.message, w.id]), [['empty parameter read as $', 2]]);
+  assert.deepEqual(warnings.map((w) => [w.code, w.id]), [['step.emptyParameter', 2]]);
   // A reference too large to be an id (OCCT's bug31292.stp) is read as $, with the scan's warning (above) and none
   // when decoded, and doesn't wrap around to #1 in the index.
   assert.deepEqual([...f.index.refsOf(3)], [1, 1]);

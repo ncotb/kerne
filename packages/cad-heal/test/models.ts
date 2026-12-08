@@ -155,8 +155,8 @@ export function sphereOverPole(meridian?: Curve, range?: [number, number]): Brep
  * lies that far from u = 0), `faceTolerance` is the face's.
  */
 export function bsplineCylinder(seamUp: Curve, range?: [number, number], bottomRadius = 2,
-  bottomUse?: { pcurve: Curve; range?: [number, number] }, { seamGap = 0, faceTolerance = undefined as number | undefined }
-  = {}): BrepBuilder {
+  bottomUse?: { pcurve: Curve; range?: [number, number] },
+  { seamGap = 0, faceTolerance = undefined as number | undefined } = {}): BrepBuilder {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const h = Math.SQRT1_2, ring = [[2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2], [2, seamGap]];
   const w = [1, h, 1, h, 1, h, 1, h, 1];

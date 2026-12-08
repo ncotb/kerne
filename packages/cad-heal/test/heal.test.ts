@@ -43,14 +43,15 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
     'part 0 of 1: vertexSplit', 'part 0 of 1: poleClose', 'part 0 of 1: sliverCollapse', 'part 0 of 1: loopSense',
     'part 0 of 1: pcurveTight',
     'part 0 of 1: ranges and vertexTolerance', 'part 0 of 1: coincidentEdges', 'part 0 of 1: trimOvershoot',
-    'part 0 of 1: vertexOnEdge', 'part 0 of 1: loopSense: face bounds',
+    'part 0 of 1: vertexOnEdge', 'part 0 of 1: flatPieceDrop', 'part 0 of 1: loopSense: face bounds',
     'part 0 of 1: orientShells', 'part 0 of 1: orientShells: faces',
     'part 0 of 1: loopSense: face bounds (the faces flagged)', 'part 0 of 1: orientShells: shells',
     'part 0 of 1: looseSide', 'part 0 of 1: judging measures', 'part 0 of 1: the healed model and its analysis'],
     `fewer than ${PROGRESS_EVERY} coedges: no coedge line`);
 });
 
-test('progress through a part of more than PROGRESS_EVERY coedges: a line every PROGRESS_EVERY, naming where', async () => {
+test('progress through a part of more than PROGRESS_EVERY coedges: a line every PROGRESS_EVERY, naming where',
+  async () => {
   const { PROGRESS_EVERY } = await import('../src/curves.ts');
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   // Enough boxes for a few hundred coedges (24 each).

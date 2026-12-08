@@ -109,20 +109,19 @@ export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indic
     // The shell's triangles (welded corners, degenerate ones left out) and each one's face.
     const tri: number[] = [], faceOf: number[] = [];
     for (const id of ids) {
-      const seen = (uses.get(id) ?? 1) > 1 ? new Set<string>() : undefined;
+      const own: number[] = [];
       for (const f of ranges.get(id)!)
         for (let t = f.start; t + 2 < f.start + f.count; t += 3) {
           const a = remap[mesh.indices[t]!]!, b = remap[mesh.indices[t + 1]!]!, c = remap[mesh.indices[t + 2]!]!;
           if (a === b || b === c || a === c) continue;
-          if (seen) {
-            // (One key per triangle and winding: from its least corner.)
-            const key = a < b && a < c ? `${a},${b},${c}` : b < c ? `${b},${c},${a}` : `${c},${a},${b}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-          }
-          tri.push(a, b, c);
-          faceOf.push(id);
+          own.push(a, b, c);
         }
+      const repeat = (uses.get(id) ?? 1) > 1 ? repeats(own) : undefined;
+      for (let k = 0; k < own.length; k += 3) {
+        if (repeat?.[k / 3]) continue;
+        tri.push(own[k]!, own[k + 1]!, own[k + 2]!);
+        faceOf.push(id);
+      }
     }
     const n = tri.length;
     // Edges: each use as (lower x nv + higher) x 2 + direction, sorted so an edge's uses are adjacent (exact in a
@@ -188,6 +187,28 @@ export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indic
   const byFace = out.edges.length ? faceEdges(d) : undefined;
   for (const e of out.edges) e.on = modelEdgesOf(byFace!, mesh, e);
   out.faces = sum(out.facesBy.open, out.facesBy.edges, out.facesBy.vertices);
+  return out;
+}
+
+/**
+ * Which of these triangles (vertex triples) repeat an earlier one, the same corners wound the same way (from any
+ * corner): 1 for each but the first of its kind.
+ */
+export function repeats(triangles: readonly number[]): Uint8Array {
+  const n = triangles.length / 3, order = new Uint32Array(n), out = new Uint8Array(n);
+  // (Each from its least corner, so a repeat is the same three numbers.)
+  const tri = new Float64Array(3 * n);
+  for (let k = 0; k < n; k++) {
+    const a = triangles[3 * k]!, b = triangles[3 * k + 1]!, c = triangles[3 * k + 2]!;
+    if (a < b && a < c) tri[3 * k] = a, tri[3 * k + 1] = b, tri[3 * k + 2] = c;
+    else if (b < c) tri[3 * k] = b, tri[3 * k + 1] = c, tri[3 * k + 2] = a;
+    else tri[3 * k] = c, tri[3 * k + 1] = a, tri[3 * k + 2] = b;
+    order[k] = k;
+  }
+  const cmp = (x: number, y: number) => tri[3 * x]! - tri[3 * y]! || tri[3 * x + 1]! - tri[3 * y + 1]!
+    || tri[3 * x + 2]! - tri[3 * y + 2]!;
+  order.sort((x, y) => cmp(x, y) || x - y);
+  for (let k = 1; k < n; k++) if (!cmp(order[k - 1]!, order[k]!)) out[order[k]!] = 1;
   return out;
 }
 

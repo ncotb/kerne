@@ -41,7 +41,8 @@ function near(m: FaceMeasure, expected: number, what: string, whole = 0) {
   const flags = [...whole > 0 && expected > whole / 2 ? ['sphereSide'] : [],
     ...m.method === 'revolution' ? ['projectedBoundary'] : []];
   assert.deepEqual(m.flags, flags, `${what}: ${JSON.stringify(m)}`);
-  assert.ok(m.area.status === 'ok' && m.area.error <= CONVERGED * expected, `${what}: not converged: ${JSON.stringify(m)}`);
+  assert.ok(m.area.status === 'ok' && m.area.error <= CONVERGED * expected,
+    `${what}: not converged: ${JSON.stringify(m)}`);
   assert.ok(Math.abs(m.area.value - expected) <= 1e-9 * expected, `${what}: ${m.area.value} vs ${expected}`);
 }
 
@@ -173,7 +174,8 @@ function coneSector(r: number, a: number, beta: number): BrepData {
   const g0 = generator(rim(0), P0), gb = generator(rim(beta), Pb);
   const arc = b.addEdge({ curve: parallel(b, r, 0), start: P0, end: Pb, sameSense: true, range: [0, beta] });
   b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [
-    { edge: gb, orientation: 'forward' }, { edge: arc, orientation: 'reversed' }, { edge: g0, orientation: 'reversed' }] }] });
+    { edge: gb, orientation: 'forward' }, { edge: arc, orientation: 'reversed' },
+    { edge: g0, orientation: 'reversed' }] }] });
   return b.finish();
 }
 
@@ -219,11 +221,14 @@ function revolvedSegment(r0: number, r1: number, h: number): BrepData {
 test('a revolved segment: from the axis (one pole, on the face\'s side), and a frustum (no pole)', { skip },
   async () => {
     for (const [r0, r1, h] of [[0, 2, 3], [0, 1, -0.5], [1, 2.5, 2], [3, 1, 4]] as const) {
-      near(await measure(revolvedSegment(r0, r1, h)), PI * (r0 + r1) * Math.hypot(r1 - r0, h), `segment ${r0} ${r1} ${h}`);
+      near(await measure(revolvedSegment(r0, r1, h)), PI * (r0 + r1) * Math.hypot(r1 - r0, h),
+        `segment ${r0} ${r1} ${h}`);
     }
   });
 
-/** The cone's sector beyond its apex (the other nappe, rho < 0), between the apex and v = vb: beta rho^2 / (2 sin a). */
+/**
+ * The cone's sector beyond its apex (the other nappe, rho < 0), between the apex and v = vb: beta rho^2 / (2 sin a).
+ */
 function coneBeyondApex(r: number, a: number, beta: number, vb: number): BrepData {
   const b = new BrepBuilder();
   const s = b.addSurface({ kind: 'cone', radius: r, semiAngle: a, position: { origin: O, axis: Z, xDir: X } });
@@ -239,7 +244,8 @@ function coneBeyondApex(r: number, a: number, beta: number, vb: number): BrepDat
   const g0 = generator(rim(0), P0), gb = generator(rim(beta), Pb);
   const arc = b.addEdge({ curve: parallel(b, -rho, vb), start: P0, end: Pb, sameSense: true, range: [PI, PI + beta] });
   b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [
-    { edge: arc, orientation: 'forward' }, { edge: gb, orientation: 'reversed' }, { edge: g0, orientation: 'forward' }] }] });
+    { edge: arc, orientation: 'forward' }, { edge: gb, orientation: 'reversed' },
+    { edge: g0, orientation: 'forward' }] }] });
   return b.finish();
 }
 
@@ -340,8 +346,8 @@ test('a vertex on the seam\'s other side by rounding', { skip }, async () => {
   near(await measure(halfCylinder(2, 1, 3)), PI * 2 * 3, 'half cylinder');
 });
 
-test('a plane face whose edges\' curves miss their vertices: the polygon of the curves\' ends, its error the gaps times '
-  + 'the edges\' lengths', { skip }, async () => {
+test('a plane face whose edges\' curves miss their vertices: the polygon of the curves\' ends, its error the gaps '
+  + 'times the edges\' lengths', { skip }, async () => {
   const { d, area } = planeWithGaps();
   using o = new Oracle(await init(), d.buffer);
   const m = o.face(0), bound = gapBound(d, 0, o);
@@ -484,8 +490,8 @@ function greatCircleHemisphere(R: number, phi: number, start: number): BrepData 
   const b = new BrepBuilder();
   const s = sphereSurface(b, R, false);
   const x: V = [Math.cos(phi), Math.sin(phi), 0];
-  const circle = b.addCurve({ kind: 'circle', radius: R, position: { origin: O, axis: [Math.sin(phi), -Math.cos(phi), 0],
-    xDir: x } });
+  const circle = b.addCurve({ kind: 'circle', radius: R,
+    position: { origin: O, axis: [Math.sin(phi), -Math.cos(phi), 0], xDir: x } });
   const p = b.addVertex({ point: [R * Math.cos(start) * x[0], R * Math.cos(start) * x[1], R * Math.sin(start)] });
   const e = b.addEdge({ curve: circle, start: p, end: p, sameSense: true, range: [start, start + 2 * PI] });
   b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [
@@ -532,8 +538,8 @@ test('a cone\'s sector from its apex', { skip }, async () => {
 test('a torus patch across v = pi, and one not across it', { skip }, async () => {
   for (const [v1, v2] of [[2.5, 3.8], [-3.6, -2.2], [0.2, 1.4]] as const) {
     const R = 3, r = 1, gamma = 1.3;
-    near(await measure(torusPatch(R, r, gamma, v1, v2)), r * gamma * (R * (v2 - v1) + r * (Math.sin(v2) - Math.sin(v1))),
-      `torus ${v1}..${v2}`);
+    near(await measure(torusPatch(R, r, gamma, v1, v2)),
+      r * gamma * (R * (v2 - v1) + r * (Math.sin(v2) - Math.sin(v1))), `torus ${v1}..${v2}`);
   }
 });
 

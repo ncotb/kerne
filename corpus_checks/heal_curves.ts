@@ -24,6 +24,7 @@ import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND 
   '../packages/cad-brep/src/index.ts';
 import { Geometry, init, type GeomModule, type Pcurve } from '../packages/cad-geom/src/index.ts';
 import { healPart, HEAL_FIXES, type HealFix } from '../packages/cad-heal/src/index.ts';
+import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
@@ -432,22 +433,23 @@ function measureTolerances(d: BrepData) {
 }
 
 /** HEAL: the traced coedges counted from healing's diagnostics (their counts, not one per diagnostic). */
-function countTraces(diagnostics: { message: string }[], where: string, R: Result) {
+function countTraces(diagnostics: Diagnostic[], where: string, R: Result) {
   const add = (key: string, n: number) => {
     const e = R.traces[key] ??= { n: 0, ex: [] };
     e.n += n;
     if (e.ex.length < examples) e.ex.push(`${where}: ${n}`);
   };
-  for (const { message: m } of diagnostics) {
-    let x = /^edgeTolerance: (\d+) coedges' curves traced .* given the trace's p-curve, (\d+) of them/.exec(m);
-    if (x) {
-      if (+x[1]! - +x[2]!) add('p-curve kept, within the edge\'s tolerance', +x[1]! - +x[2]!);
-      if (+x[2]!) add('p-curve kept, the edge\'s tolerance grown', +x[2]!);
+  for (const x of diagnostics) {
+    if (hasCode(x, 'heal.tracesKept')) {
+      const { count, grown } = x.data;
+      if (count - grown) add('p-curve kept, within the edge\'s tolerance', count - grown);
+      if (grown) add('p-curve kept, the edge\'s tolerance grown', grown);
     }
-    x = /^edgeTolerance: (\d+) coedges' curves traced onto their surfaces left without a p-curve \((.*)\):/.exec(m);
-    if (x) add(`no p-curve: ${x[2]}`, +x[1]!);
-    x = /^edgeTolerance: (\d+) traces stopped before their curves' ends/.exec(m);
-    if (x) add('stopped (among the above)', +x[1]!);
+    if (hasCode(x, 'heal.tracesBare')) {
+      const why = x.data.why;
+      add(`no p-curve: ${typeof why === 'string' ? why : `projection ${why.projection}`}`, x.data.count);
+    }
+    if (hasCode(x, 'heal.tracesStopped')) add('stopped (among the above)', x.data.count);
   }
 }
 
@@ -458,7 +460,7 @@ function countTraces(diagnostics: { message: string }[], where: string, R: Resul
  * part's size, else a warning. Tallied by whether the part states a tolerance, with the parts the size rule moves from
  * error to warning apart, and any part whose diagnostic's severity differs.
  */
-function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: { severity: string; message: string }[],
+function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: Diagnostic[],
   where: string, R: Result) {
   const t = measureTolerances(source);
   let worst = 0, most = 0, strict = false, byRatio = false, n = 0, worstWhat = '';
@@ -482,7 +484,8 @@ function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: { sever
   tally(R.growth, `${t.stated ? 'states a tolerance' : 'states none'}: ${cls}`, n ? `${where}: ${n} grown, the `
     + `largest ${worst.toPrecision(3)} x (${worstWhat}), the largest growth ${most.toPrecision(3)} mm, size `
     + `${t.size.toPrecision(3)} mm` : undefined);
-  const said = diagnostics.find((x) => x.message.startsWith('tolerances grown:'))?.severity ?? 'none';
+  const said = diagnostics.find((x) => hasCode(x, 'heal.tolerancesGrown') && !x.data.afterTopology)?.severity
+    ?? 'none';
   const want = !n ? 'none' : strict ? 'error' : 'warning';
   if (said !== want) tally(R.growth, `MISMATCH: the diagnostic ${said}, the rule ${want}`, where);
 }
@@ -510,8 +513,9 @@ export const check: FileCheck<undefined, Result> = {
           progress: (what) => ctx.progress(`${where}: ${what}`) }, module);
         R.healMs += Date.now() - t;
         d = h.model;
-        for (const x of h.diagnostics) tally(R.healed, x.message.replace(/:.*/, '') + ` (${x.severity})`, `${where}: `
-          + x.message.slice(0, 300));
+        for (const x of h.diagnostics) {
+          tally(R.healed, `${healFix(x) ?? x.code} (${x.severity})`, `${where}: ${x.message.slice(0, 300)}`);
+        }
         classifyGrowth(source, d, h.diagnostics, where, R);
         countTraces(h.diagnostics, where, R);
         if (!measure) continue;

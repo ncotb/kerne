@@ -229,7 +229,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 28; }
+int tc_api_version() { return 30; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -434,6 +434,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   uint32_t folds = 0;
   std::vector<std::string> failedCause;
   std::vector<FaceCause> failedCode;
+  // (Each failed face's FaceMesh::figures, the numbers its cause states, as a JSON object of those it states.)
+  std::string figures = "[";
   // Refused triangles, and those of them in a pole's fan (a corner at a surface singularity's point).
   size_t refusedTriangles = 0, poleSlivers = 0;
   const Tolerances tols(m);
@@ -577,6 +579,31 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       failedCause.push_back(fm.status == Status::ok ? "meshed to no triangles" : fm.cause.empty() ? "cause not given"
         : fm.cause);
       failedCode.push_back(fm.status == Status::ok ? FaceCause::noTriangles : fm.code);
+      const FaceMesh::CauseFigures& x = fm.figures;
+      std::string o;
+      auto add = [&](const char* k, const std::string& v) {
+        o += (o.empty() ? "\"" : ",\"") + std::string(k) + "\":" + v;
+      };
+      if (x.turned >= 0) add("turned", num(x.turned));
+      if (!std::isnan(x.deviation))
+        add("deviation", "{\"timesD\":" + num(x.deviation) + ",\"limit\":" + num(x.deviationLimit) + ",\"within\":" +
+          num(x.within) + "}");
+      if (fm.code == FaceCause::offSurfacePastLimit) {
+        const bool edge = fm.offSurfaceEdge >= 0;
+        const uint32_t id = edge ? m.u32(CBR_EDGE_ID)[fm.offSurfaceEdge]
+          : fm.offSurfaceVertex >= 0 ? m.u32(CBR_VERTEX_ID)[fm.offSurfaceVertex] : 0;
+        add("offSurface", std::string("{\"kind\":\"") + (edge ? "edge" : "vertex") + "\",\"id\":" + num(id) +
+          ",\"distance\":" + num(fm.offSurface) + ",\"ratio\":" + num(fm.offSurface / fm.offSurfaceWithin) + "}");
+      }
+      if (x.foldedEdges >= 0) add("foldedEdges", num(x.foldedEdges));
+      if (x.windingFaults >= 0) add("windingFaults", num(x.windingFaults));
+      const std::string cap = ",\"cap\":" + num(fm.cap) + ",\"expected\":" + num(fm.capExpected) +
+        (fm.capBeforeMemory > 0 ? ",\"capBefore\":" + num(fm.capBeforeMemory) : std::string());
+      if (x.cappedTriangles >= 0) add("capped", "{\"triangles\":" + num(x.cappedTriangles) + cap + "}");
+      if (fm.code == FaceCause::outOfMemory || fm.code == FaceCause::exception)
+        add("thrown", "{" + cap.substr(1) + (x.memoryGiB >= 0 ? ",\"memoryGiB\":" + num(x.memoryGiB) : std::string()) +
+          "}");
+      figures += (figures.size() > 1 ? ",{" : "{") + o + "}";
     }
     result.faces.insert(result.faces.end(), {faceId[f], start, static_cast<uint32_t>(result.indices.size()) - start});
   }
@@ -698,16 +725,17 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   for (size_t i = 0; i < failedCause.size(); i++)
     causes += (i ? "," : "") + jsonString(failedCause[i]),
       codes += (i ? ",\"" : "\"") + std::string(causeName(failedCode[i])) + "\"";
-  causes += "]", codes += "]";
+  causes += "]", codes += "]", figures += "]";
   const ProjectionCounts& pc = pm.edges().projections();
   const TraceCounts& tc = pm.edges().traces();
-  // Each local step that fell back on the global search: [edge id, edge parameter, distance, why].
+  // Each local step that fell back on the global search: [edge id, edge parameter, distance, why, its kind's name].
   std::string fallbacks = "[";
   for (const TraceFallback& x : pm.edges().traceFallbacks()) {
     char row[96];
     std::snprintf(row, sizeof row, "[%u,%.17g,%.17g,\"", m.u32(CBR_EDGE_ID)[m.coedgeEdge(x.coedge)], x.t,
       x.distance);
-    fallbacks += (fallbacks.size() > 1 ? "," : "") + std::string(row) + x.why + "\"]";
+    fallbacks += (fallbacks.size() > 1 ? "," : "") + std::string(row) + x.why + "\",\"" + fallbackName(x.kind) +
+      "\"]";
   }
   fallbacks += "]";
   // Each tangle stepped over: [edge id, lo, hi, reach, face ids...].
@@ -721,7 +749,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   }
   tangles += "]";
   result.diag = "{\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
-    ids(failedStatus) + ",\"failedCause\":" + causes + ",\"failedCode\":" + codes + ",\"refused\":" + ids(refused) +
+    ids(failedStatus) + ",\"failedCause\":" + causes + ",\"failedCode\":" + codes + ",\"failedFigures\":" + figures +
+    ",\"refused\":" + ids(refused) +
     ",\"unsplit\":" + ids(unsplit) + ",\"unsettled\":" + ids(unsettled) + ",\"fanned\":" + ids(fanned) +
     ",\"stripped\":" + ids(stripped) + ",\"strippedWidth\":" + strippedWidth + "]" +
     ",\"curled\":" + ids(curled) + ",\"sampled\":" + ids(sampled) +
@@ -849,7 +878,10 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
 /**
  * The last call's diagnostics: {"failed": [face ids], "failedRows", "failedStatus" (each one's result.h Status: an
  * empty triangulation counts as invalidModel), "failedCause" (each one's FaceMesh::cause), "failedCode" (each one's
- * FaceMesh::code by edges.h's causeName: "noTriangles" for an empty triangulation), "refused", "unsplit",
+ * FaceMesh::code by edges.h's causeName: "noTriangles" for an empty triangulation), "failedFigures" (each one's
+ * figures its cause states, FaceMesh::figures, as an object of those it states: turned, deviation {timesD, limit,
+ * within}, offSurface {kind, id, distance, ratio}, foldedEdges, windingFaults, capped {triangles, cap, expected,
+ * capBefore?}, thrown {cap, expected, capBefore?, memoryGiB?}), "refused", "unsplit",
  * "unsettled", "fanned" (faces fanned from their boundary: FaceMesh::fannedUnderTolerance), "stripped" and
  * "strippedWidth" (faces zipped between two sides of their boundary and each one's width, mm: FaceMesh::stripWidth),
  * "curled" (faces whose
@@ -867,7 +899,8 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * uses without p-curves, by how they were sampled: EdgeMesh::projections, [withinMesh, pastTight, byInversion]),
  * "loosened" (the faces whose uses were fitted again at their edges' tolerance: FaceMesh::loosened), "traces" (the
  * samples of uses traced sample by sample, [local, global]: EdgeMesh::traces) and
- * "traceFallbacks" (each local step that fell back on the global search, [edge id, t, distance, why]), "rounds",
+ * "traceFallbacks" (each local step that fell back on the global search, [edge id, t, distance, why,
+ * its kind's name: edges.h's fallbackName]), "rounds",
  * "refusedTriangles", "poleSlivers" (refused triangles with a corner at a pole or apex), "ringBlocked" and
  * "ringBlockedRounds" (the faces whose refinement asked for a pole ring's segment to be split, which a ring's never
  * is, and in how many rounds: FaceMesh::ringBlocked), "splitsDropped" and "splitsDroppedCount" (the faces whose

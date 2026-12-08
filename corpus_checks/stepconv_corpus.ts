@@ -33,8 +33,8 @@ import { KHRDracoMeshCompression, KHRMaterialsUnlit, KHRNodeVisibility } from '@
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import * as THREE from 'three';
-import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type TargetName, manifoldProblems, meshDeflections, placedName,
-  tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef,
+import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type TargetName, manifoldProblems,
+  meshDeflections, placedName, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef,
   type Scene } from '../packages/cad-scene/src/index.ts';
 import { stepconv, type StepconvSummary } from '../packages/kerne-cli/src/stepconv.ts';
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';

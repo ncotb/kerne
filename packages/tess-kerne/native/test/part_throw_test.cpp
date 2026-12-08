@@ -228,20 +228,57 @@ TEST_CASE("each cause kind's name (causeName, what the API gives and consumers m
   CHECK_EQ(std::string(causeName(FaceCause::noTriangles)), std::string("noTriangles"));
 }
 
-TEST_CASE("the kinds the mesher decides by (failedForBoundary: not retried at the capped stretch; failedForCrossing: "
-  "its uses fitted again at their edges' tolerance), each kind on its side") {
-  // (Written out, not taken from the code: a boundary that isn't a domain in (u, v), or isn't sampled, or whose
-  // seam's side is unsettled, isn't mended by another metric; only a boundary crossing itself, or through a point,
-  // is by uses fitted closer.)
-  const std::set<FaceCause> boundary{FaceCause::boundaryCoincident, FaceCause::boundaryThroughPoint,
-    FaceCause::boundaryCrossing, FaceCause::boundaryNotDomain, FaceCause::noBoundaryPoints,
-    FaceCause::edgeNotSampled, FaceCause::seamSideUnsettled};
+TEST_CASE("each fallback kind's name, as the API gives it (fallbackName)") {
+  CHECK_EQ(std::string(fallbackName(FallbackKind::notConverged)), std::string("notConverged"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footStuck)), std::string("footStuck"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footFarther)), std::string("footFarther"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footJumped)), std::string("footJumped"));
+}
+
+TEST_CASE("the kinds the loosen pass decides by (failedForCrossing: its uses fitted again at their edges' "
+  "tolerance), each kind on its side") {
+  // (Written out, not taken from the code: only a boundary crossing itself, or through a point, is mended by uses
+  // fitted closer.)
   const std::set<FaceCause> crossing{FaceCause::boundaryCrossing, FaceCause::boundaryThroughPoint};
   for (int k = 0; k <= static_cast<int>(FaceCause::noTriangles); k++) {
     const FaceCause c = static_cast<FaceCause>(k);
-    if (failedForBoundary(c) != boundary.count(c) || failedForCrossing(c) != crossing.count(c))
-      std::printf("  %s: boundary %d, crossing %d\n", causeName(c), failedForBoundary(c), failedForCrossing(c));
-    CHECK_EQ(failedForBoundary(c), boundary.count(c) == 1);
+    if (failedForCrossing(c) != crossing.count(c))
+      std::printf("  %s: crossing %d\n", causeName(c), failedForCrossing(c));
     CHECK_EQ(failedForCrossing(c), crossing.count(c) == 1);
   }
+}
+
+TEST_CASE("tc_tessellate: a face whose meshing runs out of memory fails alone, its kind outOfMemory and its cap as "
+  "numbers in the diag's failedFigures (thrown: its cap, the expected count)") {
+  const tessfixtures::Model* t = tessfixtures::model("cube");
+  const fixtures::Model* fx = t ? nullptr : fixtures::model("cube");
+  const uint8_t* data = t ? t->data : fx->data;
+  const int size = static_cast<int>(t ? t->size : fx->size);
+  CHECK_EQ(tc_tessellate(data, size, 0.05, 0.2, 0, 0, 0, 0), 0);
+  // (Allocations of the positions' buffer's size: the first and last outside the faces' meshing, failing the part;
+  // the rest inside it, whose own catch takes them: the first of those.)
+  sizeWatched = 12 * static_cast<std::size_t>(tc_num_vertices()), sizeCount = 0, throwNth = 0;
+  CHECK_EQ(tc_tessellate(data, size, 0.05, 0.2, 0, 0, 0, 0), 0);
+  const long n = sizeCount;
+  std::string diag;
+  for (long k = 1; k <= n && diag.empty(); k++) {
+    throwNth = k, sizeCount = 0;
+    if (tc_tessellate(data, size, 0.05, 0.2, 0, 0, 0, 0) == 0) diag = tc_diag();
+  }
+  sizeWatched = 0, throwNth = 0;
+  REQUIRE(!diag.empty());
+  CHECK(diag.find("\"failedCode\":[\"outOfMemory\"],\"failedFigures\":[{\"thrown\":{\"cap\":") !=
+    std::string::npos);
+  // (Its cap and expected count as numbers; the memory in use only in WebAssembly, where it's measured.)
+  const size_t cap = diag.find("\"thrown\":{\"cap\":"), expected = diag.find(",\"expected\":", cap);
+  REQUIRE(cap != std::string::npos && expected != std::string::npos);
+  CHECK(std::strtod(diag.c_str() + cap + 16, nullptr) > 0);
+  CHECK(std::strtod(diag.c_str() + expected + 12, nullptr) > 0);
+#ifdef __EMSCRIPTEN__
+  const size_t gib = diag.find(",\"memoryGiB\":", expected);
+  REQUIRE(gib != std::string::npos);
+  CHECK(std::strtod(diag.c_str() + gib + 13, nullptr) > 0);
+#else
+  CHECK(diag.find("memoryGiB") == std::string::npos);
+#endif
 }

@@ -19,7 +19,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs,
   partFeed, tessellateScene, classifyAll, CRITERIA, type Criterion, type Deflections, type Lod, type Diagnostic,
-  type ExportView, type LengthUnitName,
+  type ExportView, hasCode, type LengthUnitName,
   type Scene, type TargetName, type Tessellator, type Tidier, workTimes, type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
@@ -242,7 +242,8 @@ ${PROFILE_LINES}
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
-                           sliverCollapse, segmentJoin, loopSense (all on by default but shortEdgeCollapse and
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop (all on by default but
+                           shortEdgeCollapse and
                            the pcurveMissing ones, which make a p-curve for
                            every bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
                            pcurveMissing: the last two;
@@ -261,7 +262,8 @@ ${PROFILE_LINES}
                            sides made one edge; segmentJoin joins a curve-bounded face's boundary segments that meet
                            in another order or sense than the source gives; loopSense takes a face's free edge on
                            a circle the other way round where its loops would otherwise wind round its surface as
-                           no face can)
+                           no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
+                           other, facing opposite ways, within the tolerance, enclosing no volume)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0: one at a time
@@ -903,8 +905,10 @@ export function listed(diagnostics: readonly Diagnostic[], all = false): string 
   const listing = kinds.flatMap((k) => diagnostics.filter((d) => d.severity === k));
   const shown = all ? listing : listing.slice(0, 20);
   let text = '';
-  // (A face's own diagnostic names it first: its id not said twice.)
-  const id = (d: Diagnostic) => d.source && !d.message.startsWith(`face #${d.source.id}:`) ? `#${d.source.id}: ` : '';
+  // (A face's own verdict names it first: its id not said twice.)
+  const own = (d: Diagnostic) => (hasCode(d, 'face.verdict') || hasCode(d, 'face.noTriangles'))
+    && d.data.face === d.source?.id;
+  const id = (d: Diagnostic) => d.source && !own(d) ? `#${d.source.id}: ` : '';
   for (const d of shown) text += `  ${d.severity}: ${id(d)}${d.message}\n`;
   return shown.length < listing.length ? `${text}  ...\n` : text;
 }

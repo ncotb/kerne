@@ -72,6 +72,7 @@ enum class FaceCause : uint8_t {
   edgeOffSurface,        // a use of an edge whose curve is far off its face's surface
   useNotSampled,         // a use of an edge with no samples on its face
   useNotPlaced,          // a use of an edge not placed on its face (its p-curve or inversion)
+  useAtDegeneracy,       // a use of an edge through a point its surface's (u, v) degenerates at (inversion singular)
   loopNotJoined,         // a loop's coedges not joined in (u, v)
   loopsAtPole,           // its edge loops all within the tolerance of a pole
   noLoopsNoExtent,       // no edge loops, its surface's natural extent not closing (a whole plane)
@@ -236,10 +237,23 @@ struct GivenPcurveCounts {
   int used = 0, offTolerance = 0;
 };
 
-/** A sample whose local foot failed, found by the global search instead: its use, edge parameter, distance, why. */
+/**
+ * Why a sample's local foot failed (TraceFallback::kind): notConverged, the local step didn't converge; footStuck, the
+ * foot didn't move while its point did; footFarther, the foot farther from the surface than the sample before;
+ * footJumped, the foot jumped along the surface. Consumers read the kind, never the words.
+ */
+enum class FallbackKind : uint8_t { notConverged, footStuck, footFarther, footJumped };
+/** A kind's name ("notConverged", ...), as the API gives it. */
+const char* fallbackName(FallbackKind k);
+
+/**
+ * A sample whose local foot failed, found by the global search instead: its use, edge parameter, distance, why (its
+ * kind, and in words).
+ */
 struct TraceFallback {
   int32_t coedge;
   double t, distance;
+  FallbackKind kind;
   const char* why;
 };
 
