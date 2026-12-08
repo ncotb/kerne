@@ -1817,3 +1817,21 @@ TEST_CASE("seeds go in in their given order, a heartbeat every 1024: a rotating-
   CHECK_EQ(meshHash(given), 0x4e69dfcce6c065a4ull);
   CHECK(meshHash(reversed) != meshHash(given));
 }
+
+TEST_CASE("each seed located from its cell's last triangle: the walks' steps a few per seed, scattered as they come") {
+  // A 127 x 127 grid of seeds in a scattered order: from the last seed's triangle each walk crosses about a third of
+  // the square (134 steps a seed); from the last triangle made in its cell (about 4 seeds a cell), or a cell's
+  // within two, 4.4 (from its own cell's alone, an empty cell's seed from the last seed's, 20).
+  Domain2 d = square(1);
+  const int n = 127 * 127;
+  for (int k = 0; k < n; k++) {
+    const int s = (k * 7919) % n;
+    d.seeds.push_back({(1 + s % 127) / 128.0, (1 + s / 127) / 128.0});
+  }
+  Mesh2Detail detail;
+  const Mesh2 m = mesh2Detailed(d, Uniform(10), {}, &detail);
+  REQUIRE(m.status == cadgeom::Status::ok);
+  CHECK_EQ(detail.inserted[10], n);
+  CHECK(detail.seedWalkSteps >= static_cast<size_t>(n));  // (each walk counts the triangle it starts in)
+  CHECK(detail.seedWalkSteps < static_cast<size_t>(8) * n);
+}
