@@ -40,6 +40,8 @@ export interface StepMeshOptions {
   links?: Map<number, number>;
   /** The length unit written, in millimetres per unit. Default 1. */
   unit?: number;
+  /** Counts the faces looked at for edges' points, where given. */
+  work?: { visited: number };
 }
 
 /** A level of a part as a tessellated shape representation. */
@@ -77,6 +79,8 @@ export function stepMesh(part: Part, lod: Lod, opts: StepMeshOptions): StepMesh 
   // (Points by number, the same where their coordinates are, and a face's vertices: past a Map's limit.)
   const points = new KeyIndex(6);
   const key = (xs: ArrayLike<number>, v: number) => pointKey(points, [xs[3 * v]!, xs[3 * v + 1]!, xs[3 * v + 2]!]);
+  // (Each point's written faces, in order: an edge's faces are among its first point's, not looked for among all.)
+  const facesAt = new IdMap<number[]>();
   const face = (source: number | null, rs: { start: number; count: number }[]) => {
     const local = new KeyIndex(1), used: number[] = [];
     const tris: Value[] = [];
@@ -98,7 +102,10 @@ export function stepMesh(part: Part, lod: Lod, opts: StepMeshOptions): StepMesh 
     if (source !== null && !faceIds.has(source)) faceIds.set(source, id);
     faces.push(id);
     const at = new IdMap<number>();
-    used.forEach((v, k) => { const x = key(mesh.positions, v); if (!at.has(x)) at.set(x, k + 1); });
+    used.forEach((v, k) => {
+      const x = key(mesh.positions, v);
+      if (!at.has(x)) at.set(x, k + 1), facesAt.getOr(x, () => []).push(written.length);
+    });
     written.push({ id, list: list_, at });
   };
   for (const [source, rs] of ranges) face(source, rs);
@@ -110,7 +117,10 @@ export function stepMesh(part: Part, lod: Lod, opts: StepMeshOptions): StepMesh 
   if (faces.length && ep) for (const e of mesh.edges ?? []) {
     if (e.count < 2) continue;
     const pts = Array.from({ length: e.count }, (_, k) => key(ep, e.start + k));
-    const holders = written.filter((f) => pts.every((x) => f.at.has(x)));
+    const holders = (facesAt.get(pts[0]!) ?? []).map((k) => written[k]!).filter((f) => {
+      if (opts.work) opts.work.visited++;
+      return pts.every((x) => f.at.has(x));
+    });
     const strip = (f: { at: IdMap<number> }) => list(pts.map((x) => int(f.at.get(x)!)));
     const id = ids.claim(e.source ?? undefined);
     const f1 = holders[0], f2 = e.kind === 'seam' ? holders[0] : holders[1];
