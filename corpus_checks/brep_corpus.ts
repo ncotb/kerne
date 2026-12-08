@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import { type BrepData, brepFromJson, brepToJson, COLUMNS, CURVE_KIND, decode, ITEM_KIND, LOOP_KIND, openBrep, rowCount,
   SHELL_KIND, SURFACE_KIND, BODY_KIND, validateBrep } from '../packages/cad-brep/src/index.ts';
 import { buildSubset, closure, readStep } from '../packages/step-parser/src/index.ts';
-import { hasCode } from '../packages/cad-scene/src/index.ts';
+import { brepWords, hasCode } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
@@ -74,7 +74,7 @@ for (const path of corpusFiles(process.argv[2])) {
   importTime += performance.now() - t;
   for (const d of scene.diagnostics) {
     if (!hasCode(d, 'import.brep')) continue;
-    note(`import ${d.severity}: ${general(d.data.text)}`,
+    note(`import ${d.severity}: ${general(brepWords(d.data))}`,
       `${name} #${d.source?.id}`);
   }
 

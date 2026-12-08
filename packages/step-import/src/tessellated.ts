@@ -11,7 +11,9 @@
 // (StepToTopoDS_TranslateFace), so its meshes of these files face inward.
 
 import { listItems, math, placement, type Mat4, type Reader, type Value } from '@ncotb/step-parser';
-import { type EdgeKind, IdMap, KeyIndex, type Mesh, pointKey, type Vec3 } from '@ncotb/cad-scene';
+import {
+  type EdgeKind, IdMap, KeyIndex, type Mesh, pointKey, type TessellatedProblem, type Vec3,
+} from '@ncotb/cad-scene';
 
 /** Tessellated items this reader takes as they come (others make a representation go to a backend, as before). */
 const READABLE = ['TESSELLATED_SOLID', 'TESSELLATED_SHELL', 'TRIANGULATED_FACE', 'COMPLEX_TRIANGULATED_FACE',
@@ -71,7 +73,7 @@ interface FaceData {
  * own origin (the centre of the points' box). `faceSource(p)` gives a face's source id (default: the face's own id).
  * Problems go to `warn`.
  */
-export function readTessellated(r: Reader, items: number[], warn: (message: string, p: number) => void,
+export function readTessellated(r: Reader, items: number[], warn: (problem: TessellatedProblem, p: number) => void,
   faceSource: (p: number) => number = (p) => r.id(p), length = 1): TessellatedMesh {
   const coordsCache = new Map<number, Float64Array>();
   const coordsOf = (p: number): Float64Array => {
@@ -108,7 +110,7 @@ export function readTessellated(r: Reader, items: number[], warn: (message: stri
   const pointAt = (list: number, k: number, m: Mat4 | undefined, owner: number): number[] | undefined => {
     const c = coordsOf(list);
     if (!Number.isInteger(k) || k < 1 || k * 3 > c.length) {
-      warn(`index ${k} outside its coordinates list (${c.length / 3} points); skipped`, owner);
+      warn({ kind: 'indexOutside', index: k, points: c.length / 3 }, owner);
       return undefined;
     }
     return apply(m, c[k * 3 - 3]!, c[k * 3 - 2]!, c[k * 3 - 1]!);
@@ -116,7 +118,7 @@ export function readTessellated(r: Reader, items: number[], warn: (message: stri
 
   const face = (p: number, m: Mat4 | undefined, shell: number) => {
     const list = r.ref(p, 'coordinates');
-    if (list < 0) { warn('tessellated face without coordinates; skipped', p); return; }
+    if (list < 0) { warn({ kind: 'faceNoCoordinates' }, p); return; }
     const pn = numbers(r.attr(p, 'pnindex'));
     const given = listOf(r.attr(p, 'normals')).map(numbers);
     // Triangles as 1-based indices into pnindex (or the coordinates when it's empty).
@@ -139,7 +141,7 @@ export function readTessellated(r: Reader, items: number[], warn: (message: stri
       let v = local.get(k);
       if (v !== undefined) return v;
       const ci = pn.length ? pn[k - 1] : k;
-      if (ci === undefined) { warn(`index ${k} outside pnindex (${pn.length}); skipped`, p); return undefined; }
+      if (ci === undefined) { warn({ kind: 'indexOutsidePn', index: k, of: pn.length }, p); return undefined; }
       const at = pointAt(list, ci, m, p);
       if (!at) return undefined;
       v = f.positions.length / 3;
@@ -158,7 +160,7 @@ export function readTessellated(r: Reader, items: number[], warn: (message: stri
       if (va !== undefined && vb !== undefined && vc !== undefined) f.triangles.push(va, vb, vc);
     }
     if (degenerate && !(r.is(p, 'COMPLEX_TRIANGULATED_FACE') || r.is(p, 'COMPLEX_TRIANGULATED_SURFACE_SET'))) {
-      warn(`${degenerate} triangle${degenerate === 1 ? '' : 's'} with a repeated corner; skipped`, p);
+      warn({ kind: 'repeatedCorner', triangles: degenerate }, p);
     }
     faces.push(f);
   };
@@ -166,7 +168,7 @@ export function readTessellated(r: Reader, items: number[], warn: (message: stri
   const edge = (p: number, m: Mat4 | undefined): number[] => {
     const list = r.ref(p, 'coordinates');
     const out: number[] = [];
-    if (list < 0) { warn('tessellated edge without coordinates; skipped', p); return out; }
+    if (list < 0) { warn({ kind: 'edgeNoCoordinates' }, p); return out; }
     for (const k of numbers(r.attr(p, 'line_strip'))) { const at = pointAt(list, k, m, p); if (at) out.push(...at); }
     return out;
   };
