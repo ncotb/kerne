@@ -537,6 +537,10 @@ ${GEOMETRY.replace(/#(\d+)/g, (_, n) => `#${Number(n) + 1000}`)}
   assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && /^B-rep model: .*negative radius/.test(x.message)));
   assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && /^B-rep model: an item not in the B-rep model/
     .test(x.message)), JSON.stringify(scene.diagnostics));
+  // (Each coded import.brep, its words in its data.)
+  const brep = scene.diagnostics.filter((x) => x.message.startsWith('B-rep model: '));
+  assert.ok(brep.length >= 2 && brep.every((x) => x.code === 'import.brep'
+    && `B-rep model: ${(x.data as { text: string }).text}` === x.message), JSON.stringify(brep));
 });
 
 test('the result counts what it made', async () => {

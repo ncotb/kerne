@@ -15,6 +15,7 @@ import {
   type Surface, SURFACE_FORMS, type SurfaceForm, type Transition, TRANSITIONS,
 } from '@ncotb/cad-brep';
 import { listItems, numbersOf, placement, type Reader, type Value } from '@ncotb/step-parser';
+import { type DiagnosticData, messageOf } from '@ncotb/cad-scene';
 
 export interface StepBrepOptions {
   /** Millimetres per the representation's length unit (1 for millimetres). */
@@ -39,7 +40,16 @@ export interface StepBrepResult {
   seams: number;
 }
 
-export type Warn = (message: string, severity?: 'error' | 'warning' | 'info') => void;
+/** What stepBrep says: the message (cad-scene's import.brep's), its severity, and the code's data. */
+export type Warn = (message: string, severity: 'error' | 'warning' | 'info', data: DiagnosticData['import.brep']) =>
+  void;
+
+/** `warn` told import.brep's message and data for `text` (and `from`, the diagnostic it carries). */
+const sayTo = (warn: Warn, text: string, severity: 'error' | 'warning' | 'info',
+  from?: { code: string; data?: unknown }) => {
+  const data = from ? { text, from } : { text };
+  warn(messageOf('import.brep', data), severity, data);
+};
 
 /** Items that carry nothing of the part's geometry: skipped without a word. */
 const SILENT = ['AXIS2_PLACEMENT_3D', 'AXIS2_PLACEMENT_2D', 'MAPPED_ITEM', 'STYLED_ITEM', 'TEXT_LITERAL',
@@ -601,7 +611,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
       return read;
     }
     const c = joins[0]!;
-    warn(`B-rep model: oriented edge #${r.id(list[i]!)}'s edge_element is an oriented edge (#`
+    sayTo(warn, `oriented edge #${r.id(list[i]!)}'s edge_element is an oriented edge (#`
       + `${r.id(r.ref(list[i]!, 'edge_element'))}; Part 42's wr1) and its loop doesn't chain there: edge curve `
       + `#${r.id(c)}, the one no oriented edge uses joining the gap's vertices #${r.id(a)} and #${r.id(z)}, used in `
       + 'its place (repairNestedEdges)', 'warning');
@@ -871,9 +881,10 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     + '(neither use has one)', -1, 'info');
   for (const [message, x] of problems) {
     const ids = x.ids.length ? ` (#${x.ids.join(', #')}${x.n > x.ids.length ? ', ...' : ''})` : '';
-    warn(`B-rep model: ${x.n === 1 ? '' : `${x.n} x `}${message}${ids}`, x.severity);
+    sayTo(warn, `${x.n === 1 ? '' : `${x.n} x `}${message}${ids}`, x.severity);
   }
   const brep = b.finish();
-  for (const x of b.diagnostics) warn(`B-rep model: ${x.message}`, x.severity);
+  for (const x of b.diagnostics)
+    sayTo(warn, x.message, x.severity, x.code ? { code: x.code, data: x.data } : undefined);
   return { brep, counts, seams };
 }

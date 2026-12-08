@@ -9,7 +9,7 @@
 //   (progress on standard error)
 import fs from 'node:fs';
 import os from 'node:os';
-import { failedPart, meshDeflections } from '../packages/cad-scene/src/index.ts';
+import { failedPart, meshDeflections, poolErrorIs } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { corpusFiles, shortName } from './corpus.ts';
@@ -61,7 +61,7 @@ for (const [n, f] of files.entries()) {
           if (failedPart(r)) status = 'error';
           else if (!triangles) status = 'empty';
         } catch (e) {
-          status = /timed out/.test(String(e)) ? 'timeout' : 'throw';
+          status = poolErrorIs(e, 'timeout', 'cpuTimeout') ? 'timeout' : 'throw';
         }
         rows[k]!.runs[backend] = { ms: performance.now() - t, status, triangles };
       }

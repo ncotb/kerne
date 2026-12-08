@@ -3,9 +3,9 @@
 // which don't change the triangles: an entry records whether its request asked for them; nor triage records, kept
 // with the version of their measuring). Failures are cached too.
 
-import { edgeAngle, failedPart, RECORDS_VERSION, recordsFromJson, recordsJson, sha256 as digest, TessellationError,
-  type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo }
-  from '@ncotb/cad-scene';
+import { coded, edgeAngle, failedPart, RECORDS_VERSION, recordsFromJson, recordsJson, sha256 as digest,
+  TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator,
+  type TessellatorInfo } from '@ncotb/cad-scene';
 
 /**
  * Where cached results live: bytes by key, evicted beyond `maxBytes` by GreedyDual-Size-Frequency (evict.ts): the
@@ -425,5 +425,5 @@ function answer(e: CacheEntry, req: TessellationRequest): TessellationResult {
   }
   if (!isFailure(e)) return r;
   return { ...r, diagnostics: [...r.diagnostics,
-    { severity: 'info', message: `a cached failure from ${when}; retryFailures retries it` }] };
+    coded('info', 'cache.cachedFailure', { at: when })] };
 }
