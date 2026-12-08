@@ -76,7 +76,7 @@ test('the target\'s warnings, by code: listed apart, not counted; the other warn
     // (The target's words without its code: another warning.)
     { severity: 'warning', message: 'face #66: folded (tess-kerne\'s mesh, under the rendering target)' },
     { ...coded('warning', 'fallback.faces', { primary: 'tess-kerne', fallback: 'smlib', target: 'rendering',
-      problems: 'folded', faces: [70] }), source: src(70) },
+      problems: [{ kind: 'pastLimits', count: 1 }], faces: [70] }), source: src(70) },
   ];
   assert.deepEqual(d.map(targetWarning), [true, true, false, false, false, false, true]);
   assert.equal(problemCounts(d), '2 errors, 2 warnings');
