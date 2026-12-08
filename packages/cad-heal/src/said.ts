@@ -11,6 +11,7 @@ import type { BoundsResult, SenseResult } from './fix/sense.ts';
 import { type faceSenses, type loopTurns, type ShellVerdict } from './fix/shells.ts';
 import type { SideResult } from './fix/side.ts';
 import type { SliverResult } from './fix/sliver.ts';
+import type { FlatResult } from './fix/flat.ts';
 import type { SplitResult } from './fix/split.ts';
 import { MIN_FIT, type Tight } from './fix/tight.ts';
 import type { TouchResult } from './fix/touch.ts';
@@ -143,6 +144,14 @@ export function joinSaid(r: JoinResult, diagnostics: Diagnostic[]): void {
   for (const j of r.joined) {
     diagnostics.push(coded('warning', 'heal.segmentJoin', { face: j.face, loops: j.loops, turned: j.turned,
       moved: j.moved, gap: j.gap, tolerance: j.tolerance }));
+  }
+}
+
+/** flatPieceDrop's diagnostics: a warning per piece dropped, with its faces. */
+export function flatSaid(r: FlatResult, diagnostics: Diagnostic[]): void {
+  for (const p of r.pieces) {
+    diagnostics.push(coded('warning', 'heal.flatPieceDropped', { faces: [...p.faces], area: p.area, volume: p.volume,
+      tolerance: p.tolerance }));
   }
 }
 
