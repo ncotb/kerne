@@ -29,6 +29,19 @@
 
 namespace tesskerne {
 
+const char* causeName(FaceCause c) {
+  static const char* const names[] = {"none", "surfaceNotMade", "noCriteria", "noBoundaryPoints", "expectedOnly",
+    "holesWithoutExtent", "seamSideUnsettled", "windsBothPeriods", "windingLoopsUnpaired", "windingWithoutPole",
+    "windingLoopsMany", "windsMoreThanOnce", "noCut", "cutCrossingNotFound", "cutCrossingNotSampled", "edgeNotSampled",
+    "edgeSamplingCapped", "edgeOffSurface", "useNotSampled", "useNotPlaced", "loopNotJoined", "loopsAtPole",
+    "noLoopsNoExtent", "loopAtPole", "boundaryCoincident", "boundaryThroughPoint", "boundaryCrossing",
+    "boundaryNotDomain", "capped", "pastDeflection", "offSurfacePastLimit", "poleFanFolded", "turnedTriangles",
+    "windingFault", "outOfMemory", "exception", "noTriangles"};
+  static_assert(sizeof names / sizeof names[0] == static_cast<size_t>(FaceCause::noTriangles) + 1);
+  const size_t k = static_cast<size_t>(c);
+  return k < sizeof names / sizeof names[0] ? names[k] : "none";
+}
+
 using namespace cadgeom;
 
 std::unique_ptr<Surface> closedSurface(const Model& m, const Tolerances& tols, int face, Status& status) {
@@ -462,8 +475,9 @@ struct EdgeMesh::Impl {
     // a periodic direction's two sides across it the one pseudo-edge (the cut), its range from the cut a period on.
     int natSide[4] = {-1, -1, -1, -1}, natSidePole[4] = {-1, -1, -1, -1};
     double natBox[4] = {0, 0, 0, 0};  // u0, u1, v0, v1
-    /** Why the status isn't ok (FaceBoundary::cause). */
+    /** Why the status isn't ok (FaceBoundary::cause), and its kind. */
     const char* why = nullptr;
+    FaceCause whyCode = FaceCause::none;
   };
   std::vector<Edge> edges;
   std::vector<Coedge> coedges;
@@ -2486,22 +2500,27 @@ struct EdgeMesh::Impl {
   }
 
   /** Why a chain of coedges cs isn't ok (its status st): its first coedge whose edge or use isn't, else the chain's. */
-  const char* chainWhy(const std::vector<int>& cs, Status st) const {
+  std::pair<FaceCause, const char*> chainWhy(const std::vector<int>& cs, Status st) const {
     for (int c : cs) {
       const Edge& E = edges[m.coedgeEdge(c)];
       const CoedgeSamples& s = coedges[c].s;
-      if (E.s.status != Status::ok) return E.s.t.empty() ? "an edge not sampled (its curve not made or not bounded)"
-        : "an edge's sampling stopped at its depth or sample cap";
-      if (s.status == Status::singular) return "a seam's side in (u, v) not settled by its neighbours";
+      if (E.s.status != Status::ok)
+        return E.s.t.empty()
+          ? std::pair{FaceCause::edgeNotSampled, "an edge not sampled (its curve not made or not bounded)"}
+          : std::pair{FaceCause::edgeSamplingCapped, "an edge's sampling stopped at its depth or sample cap"};
+      if (s.status == Status::singular)
+        return {FaceCause::seamSideUnsettled, "a seam's side in (u, v) not settled by its neighbours"};
       if (s.status != Status::ok &&
         coedges[c].offSurface > offSurfaceLimit(tols.edge(m.coedgeEdge(c)), o.deflection))
-        return "a use of an edge whose curve is far off its face's surface";
-      if (s.status != Status::ok) return s.uv.empty() ? "a use of an edge with no samples on its face"
-        : "a use of an edge not placed on its face (its p-curve or inversion)";
+        return {FaceCause::edgeOffSurface, "a use of an edge whose curve is far off its face's surface"};
+      if (s.status != Status::ok)
+        return s.uv.empty() ? std::pair{FaceCause::useNotSampled, "a use of an edge with no samples on its face"}
+          : std::pair{FaceCause::useNotPlaced, "a use of an edge not placed on its face (its p-curve or inversion)"};
     }
     // (Singular at the chain itself: a seam use by inversion whose side no junction settles.)
-    return st == Status::singular ? "a seam's side in (u, v) not settled by its neighbours"
-      : "a loop's coedges not joined in (u, v)";
+    return st == Status::singular
+      ? std::pair{FaceCause::seamSideUnsettled, "a seam's side in (u, v) not settled by its neighbours"}
+      : std::pair{FaceCause::loopNotJoined, "a loop's coedges not joined in (u, v)"};
   }
 
   /** The pole (singularity) a chain's every point is at, or -1. */
@@ -2966,6 +2985,7 @@ struct EdgeMesh::Impl {
       if (F.natural == Face::Natural::none) {
         F.status = Status::unsupported;
         F.why = "its edge loops all holes, and its surface has no natural extent to bound them";
+        F.whyCode = FaceCause::holesWithoutExtent;
       }
       return;
     }
@@ -2973,12 +2993,12 @@ struct EdgeMesh::Impl {
     for (const Chain& c : chains)
       if (c.status == Status::singular) {
         F.status = Status::singular;
-        F.why = "a seam's side in (u, v) not settled by its neighbours";
+        F.why = "a seam's side in (u, v) not settled by its neighbours", F.whyCode = FaceCause::seamSideUnsettled;
         return;
       }
     if (windDirs == 2) {
       F.status = Status::unsupported;
-      F.why = "its loops wind round both periods";
+      F.why = "its loops wind round both periods", F.whyCode = FaceCause::windsBothPeriods;
       return;
     }
     std::vector<int> W;
@@ -2989,6 +3009,7 @@ struct EdgeMesh::Impl {
       if (chains[W[0]].winding[d] != -chains[W[1]].winding[d] || std::abs(chains[W[0]].winding[d]) != 1) {
         F.status = Status::invalidModel;
         F.why = "two loops winding round a period, not once each and opposite";
+        F.whyCode = FaceCause::windingLoopsUnpaired;
         return;
       }
     } else if (W.size() == 1 && std::abs(chains[W[0]].winding[d]) == 1) {
@@ -3010,12 +3031,14 @@ struct EdgeMesh::Impl {
       if (pole < 0 || (F.sing[pole].isoU ? 1 : 0) != d) {
         F.status = Status::unsupported;
         F.why = "a loop winding round a period with no pole on the face's side to cut to";
+        F.whyCode = FaceCause::windingWithoutPole;
         return;
       }
     } else {
       F.status = Status::unsupported;
       F.why = W.size() > 2 ? "more than two loops winding round a period"
         : "a loop winding round a period more than once";
+      F.whyCode = W.size() > 2 ? FaceCause::windingLoopsMany : FaceCause::windsMoreThanOnce;
       return;
     }
     // Whether the period's start will do: not if a point of the face's loops is within the tolerance of that line or
@@ -3210,7 +3233,7 @@ struct EdgeMesh::Impl {
     }
     if (std::isnan(cut)) {
       F.status = Status::unsupported;
-      F.why = "no cut crossing each winding loop once away from a pole";
+      F.why = "no cut crossing each winding loop once away from a pole", F.whyCode = FaceCause::noCut;
       return;
     }
     F.cutDir = d, F.cut = cut, F.pole = pole, F.shear = shear, F.shearAt = y0;
@@ -3313,6 +3336,7 @@ struct EdgeMesh::Impl {
       if (found != 1) {
         F.status = Status::unsupported;
         F.why = "a winding loop's crossing of the cut not found once along its edges";
+        F.whyCode = FaceCause::cutCrossingNotFound;
         F.cutDir = -1;
         return;
       }
@@ -3426,18 +3450,18 @@ struct EdgeMesh::Impl {
       }
     }
     // (The first cause found is the one given.)
-    auto because = [&](const char* why) {
-      if (out.cause.empty() && why) out.cause = why;
+    auto because = [&](FaceCause code, const char* why) {
+      if (out.cause.empty() && why) out.cause = why, out.code = code;
     };
     if (!F.s) {
       out.status = F.status == Status::ok ? Status::unsupported : F.status;
-      because("its surface not made");
+      because(FaceCause::surfaceNotMade, "its surface not made");
       return out;
     }
     out.status = F.status;
     out.againstSense = F.againstSense;
     out.holesOnly = F.holesOnly && F.natural != Face::Natural::none;
-    because(F.why);
+    because(F.whyCode, F.why);
     if (F.status != Status::ok && F.cutDir < 0 && F.status != Status::singular) return out;
     std::vector<std::vector<BoundaryPoint>> loops;
     std::vector<BoundaryPoint> joined, joinedB;
@@ -3506,11 +3530,14 @@ struct EdgeMesh::Impl {
         continue;
       }
       out.status = worse(out.status, ch.status);
-      if (ch.status != Status::ok) because(chainWhy(cs, ch.status));
+      if (ch.status != Status::ok) {
+        const auto [code, why] = chainWhy(cs, ch.status);
+        because(code, why);
+      }
       // (A loop with a coedge that has no samples, its edge unsampled: no chain, the status says why.)
       if (ch.pts.size() < 2) {
         out.status = worse(out.status, Status::invalidModel);
-        because("a loop with an edge not sampled");
+        because(FaceCause::edgeNotSampled, "a loop with an edge not sampled");
         continue;
       }
       if (l != F.loopA && l != F.loopB) {
@@ -3532,7 +3559,7 @@ struct EdgeMesh::Impl {
           r = k;
       if (r == ch.pts.size()) {
         out.status = worse(out.status, Status::invalidModel);
-        because("a winding loop's crossing of the cut not among its samples");
+        because(FaceCause::cutCrossingNotSampled, "a winding loop's crossing of the cut not among its samples");
         ch.pts.pop_back();
         loops.push_back(std::move(ch.pts));
         continue;
@@ -3642,10 +3669,11 @@ struct EdgeMesh::Impl {
       // Every edge loop within the tolerance of a pole (a face about as small as its tolerance there, or a loop that
       // doesn't close at one): nothing to mesh, and not a face without loops.
       out.status = worse(out.status, Status::invalidModel);
-      because("its edge loops all within the tolerance of a pole");
+      because(FaceCause::loopsAtPole, "its edge loops all within the tolerance of a pole");
     } else if (loops.empty()) {
       out.status = worse(out.status, Status::unsupported);
-      because("no edge loops, and its surface's natural extent doesn't close (a whole plane, cylinder or cone)");
+      because(FaceCause::noLoopsNoExtent,
+        "no edge loops, and its surface's natural extent doesn't close (a whole plane, cylinder or cone)");
     }
     // A sample at a pole (its point within the tolerance of it, as poleAt has it) on the pole line in (u, v): its free
     // coordinate there is a neighbour's (computeCoedge), its other one its own, off the line, so S there can be far

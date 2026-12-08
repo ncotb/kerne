@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analysisFor, PROVENANCE } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
-import { FIXES_OFF_BY_DEFAULT, fixesNamed, fixesOn, healPart, HEAL_FIXES } from '../src/index.ts';
+import { FIXES_OFF_BY_DEFAULT, fixesNamed, fixesOn, healPart, HEAL_FIXES, UnknownFixError } from '../src/index.ts';
 import { bsplineCylinder, cylinderSide, line2, planeArc, sphereOverPole } from './models.ts';
 import { sameParameterGap } from './util.ts';
 
@@ -58,7 +58,8 @@ test('fixesNamed: pcurveMissing an alias of elementary and free-form; each fix i
   assert.deepEqual(fixesNamed('pcurveMissing'), ['pcurveMissingOnElementary', 'pcurveMissingOnFreeForm']);
   for (const f of HEAL_FIXES) assert.deepEqual(fixesNamed(f), [f]);
   assert.deepEqual(fixesNamed('nope'), []);
-  assert.throws(() => fixesOn({ fixes: { pcurveMissing: true } as never }), /no fix named pcurveMissing/);
+  assert.throws(() => fixesOn({ fixes: { pcurveMissing: true } as never }),
+    (e) => e instanceof UnknownFixError && e.fix === 'pcurveMissing');
 });
 
 test('pcurveMissingOnElementary: a projection over a pole (three pieces) leaves the coedge without one, said',

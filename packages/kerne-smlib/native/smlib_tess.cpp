@@ -204,6 +204,8 @@ struct Meshed
 struct Stats
 {
   int polygons = 0, faces = 0, tessErrors = 0, retried = 0, improved = 0, unjoined = 0, folded = 0;
+  // The edge rows counted in unjoined (an edge open in two placed items counted twice, listed once).
+  std::set<long> unjoinedRows;
   double msMeasures = 0, msTessellate = 0;
   std::string firstError;
 };
@@ -681,7 +683,7 @@ void stitch(Sides& sides, double guard)
 // faces' meshes share no vertices but by position. Whatever the cause: an edge stitch couldn't join, or one SMLib's
 // own shell mesh leaves open. (Not by the sides alone: SMLib leaves some faces' poly edges without their edge's
 // attribute.)
-int openRows(const BuiltPart& part, Sides& sides, const std::map<long, FaceMesh>& local)
+int openRows(const BuiltPart& part, Sides& sides, const std::map<long, FaceMesh>& local, std::set<long>& rows)
 {
   using F3 = std::array<float, 3>;
   auto out = [](const FaceMesh& fm, uint32_t i) {
@@ -714,7 +716,11 @@ int openRows(const BuiltPart& part, Sides& sides, const std::map<long, FaceMesh>
         F3 a = out(*s.fm, seg[0]), z = out(*s.fm, seg[1]);
         bad = bad || uses[{std::min(a, z), std::max(a, z)}] == 1;
       }
-    if (bad) open++;
+    if (bad)
+    {
+      open++;
+      rows.insert(row);
+    }
   }
   return open;
 }
@@ -1122,7 +1128,7 @@ void meshPart(const uint8_t* buf, size_t len, BuiltPart& part, double linDefl, d
     stitch(sides, guard);
     // (Folds out before the count: a fold's two triangles hide a boundary segment open once they are gone.)
     for (auto& [row, fm] : local) st.folded += unfold(fm);
-    st.unjoined += openRows(part, sides, local);
+    st.unjoined += openRows(part, sides, local, st.unjoinedRows);
     if (gEdges) emitEdges(part, sides);
     for (auto& [row, fm] : local)
     {
@@ -1171,16 +1177,32 @@ void meshPart(const uint8_t* buf, size_t len, BuiltPart& part, double linDefl, d
     g.faces.insert(g.faces.end(), {idOf(part.faceIds, row), (uint32_t)g.indices.size(), (uint32_t)fm.tri.size()});
     for (uint32_t i : fm.tri) g.indices.push_back(base + i);
   }
+  std::string failedIds;
   for (long row : seen)
-    if (!meshes.count(row) || meshes[row].tri.empty()) failed++;
+    if (!meshes.count(row) || meshes[row].tri.empty())
+    {
+      failed++;
+      if (idOf(part.faceIds, row))
+        failedIds += (failedIds.empty() ? "" : ",") + std::to_string(idOf(part.faceIds, row));
+    }
   // Faces the builder left out (warned of, with why): the model's faces with an id never given to SMLib nor judged.
   std::set<long> given(seen.begin(), seen.end());
   for (const BuiltBrep& b : part.breps) given.insert(b.rows.begin(), b.rows.end());
   int leftOut = 0;
+  std::string leftOutIds;
   for (size_t row = 0; row < part.faceIds.size(); row++)
-    if (part.faceIds[row] && !given.count((long)row)) leftOut++;
+    if (part.faceIds[row] && !given.count((long)row))
+    {
+      leftOut++;
+      leftOutIds += (leftOutIds.empty() ? "" : ",") + std::to_string(part.faceIds[row]);
+    }
+  std::string unjoinedIds;
+  for (long row : st.unjoinedRows)
+    if (row < (long)part.edgeIds.size() && part.edgeIds[row])
+      unjoinedIds += (unjoinedIds.empty() ? "" : ",") + std::to_string(part.edgeIds[row]);
   diag += ",\"faces\":" + std::to_string(st.faces) + ",\"failures\":" + std::to_string(failed)
-    + ",\"leftOut\":" + std::to_string(leftOut)
+    + ",\"failedFaces\":[" + failedIds + "],\"leftOut\":" + std::to_string(leftOut)
+    + ",\"leftOutFaces\":[" + leftOutIds + "],\"unjoinedEdges\":[" + unjoinedIds + "]"
     + ",\"polygons\":" + std::to_string(st.polygons) + ",\"tessErrors\":" + std::to_string(st.tessErrors)
     + ",\"unjoined\":" + std::to_string(st.unjoined) + ",\"folded\":" + std::to_string(st.folded)
     + ",\"retried\":" + std::to_string(st.retried)
@@ -1193,7 +1215,8 @@ void meshPart(const uint8_t* buf, size_t len, BuiltPart& part, double linDefl, d
 extern "C"
 {
 
-// Returns 0 on success; -5 for a part the builder didn't build (its reason in the diag); -3 for an exception.
+// Returns 0 on success; -5 for a part the builder didn't build (its reason's kind in the diag's error); -3 for an
+// exception (its text in `what`); -6 out of memory.
 int smlib_tessellate_model(const uint8_t* data, int len, double linDefl, double angDefl, double ox, double oy,
   double oz)
 {
@@ -1212,7 +1235,15 @@ int smlib_tessellate_model(const uint8_t* data, int len, double linDefl, double 
     buildPart(reinterpret_cast<const uint8_t*>(aligned.data()), (size_t)len, opt, gScale, part);
     std::string builder = "[";
     for (size_t i = 0; i < part.warnings.size(); ++i)
-      builder += (i ? ",\"" : "\"") + jsonEscape(part.warnings[i]) + "\"";
+    {
+      const BuildWarning& w = part.warnings[i];
+      builder += std::string(i ? "," : "") + "{\"kind\":\"" + w.why.kind + "\",\"left\":\"" + w.left + "\",\"ids\":[";
+      for (size_t k = 0; k < w.ids.size(); ++k) builder += (k ? "," : "") + std::to_string(w.ids[k]);
+      builder += "]";
+      if (!w.why.key.empty())
+        builder += ",\"" + w.why.key + "\":" + (w.why.number ? w.why.value : "\"" + jsonEscape(w.why.value) + "\"");
+      builder += "}";
+    }
     builder += "]";
     if (!part.error.empty())
     {
@@ -1248,13 +1279,13 @@ int smlib_tessellate_model(const uint8_t* data, int len, double linDefl, double 
   catch (const std::bad_alloc&)
   {
     g = Result();
-    g.diag = "{\"error\":\"out of memory\"}";
-    return -3;
+    g.diag = "{\"error\":\"outOfMemory\"}";
+    return -6;
   }
   catch (const std::exception& e)
   {
     g = Result();
-    g.diag = "{\"error\":\"exception: " + jsonEscape(e.what()) + "\"}";
+    g.diag = "{\"error\":\"exception\",\"what\":\"" + jsonEscape(e.what()) + "\"}";
     return -3;
   }
   catch (...)

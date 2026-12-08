@@ -266,6 +266,8 @@ export class Viewer {
   private pendingVersion = 0;
   /** The scene's parts healing is still to heal (the tree's healing spinners: NodeModel.loadingPhase), by index. */
   private readonly unhealed = new Set<number>();
+  /** How many parts the healing under way heals (the status line's healed count: this less those still to heal). */
+  private healTotal = 0;
   /** A load's settings heal: its parts' rows healing's from the scene, before healing names them. */
   private healExpected = false;
   private phase: 'loading' | 'healing' | 'meshing' = 'loading';
@@ -275,6 +277,16 @@ export class Viewer {
    */
   get loadPhase(): 'loading' | 'healing' | 'meshing' {
     return this.phase;
+  }
+
+  /**
+   * The status line's count while parts are healed and meshed at once: `healed 119/121, meshed 37/121 parts` (`, 2
+   * failed`); undefined once healing has ended (or none began).
+   */
+  private healingCount(meshed: { done: number; total: number; failed: number }): string | undefined {
+    if (this.phase !== 'healing' || !this.healTotal) return undefined;
+    return `healed ${this.healTotal - this.unhealed.size}/${this.healTotal}, meshed ${meshed.done}/${meshed.total} `
+      + `parts${meshed.failed ? `, ${meshed.failed} failed` : ''}`;
   }
   /** The load whose scene is shown whole (every part added): what Mesh again meshes in place. */
   private shown = 0;
@@ -1629,6 +1641,8 @@ export class Viewer {
     const edges = { total: 0, done: 0 };
     const progress = () => {
       const p = model!.parts!;
+      const both = this.healingCount(p);
+      if (both) return void this.onStatus?.(`${src.name}: ${both}`);
       const meshing = p.total && p.done < p.total ? `meshed ${p.done} of ${p.total} parts${p.failed ? `, ${p.failed} ` +
         'failed' : ''}` : '';
       const finding = edges.done < edges.total ? `found edges for ${edges.done} of ${edges.total} parts` : '';
@@ -1645,17 +1659,14 @@ export class Viewer {
         ...Object.values(input.resources ?? {}).map((r) => r.buffer as ArrayBuffer)])) {
         if (gen !== this.generation) return;
         if (ev.type === 'healing' || ev.type === 'healed') {
+          // (Healing comes after the scene, its parts meshed as they're healed.)
           this.healed(ev);
-          // (Said as healing begins: its progress comes only as parts are healed.)
-          if (ev.type === 'healing' && ev.parts.length) {
-            this.onStatus?.(`${src.name}: ${importPhase({ phase: 'healing', done: 0, total: ev.parts.length })}...`);
-          }
+          if (model) progress();
           continue;
         }
         if (ev.type === 'importing') {
-          // STEP's phases (a large file said only "importing" for seconds), and healing's after the scene.
-          this.onStatus?.(ev.progress.phase === 'healing' && model ? `${src.name}: ${importPhase(ev.progress)}...`
-            : `${importing}: ${importPhase(ev.progress)}...`);
+          // STEP's phases (a large file said only "importing" for seconds).
+          this.onStatus?.(`${importing}: ${importPhase(ev.progress)}...`);
           continue;
         }
         if (ev.type === 'scene') {
@@ -1790,8 +1801,8 @@ export class Viewer {
     model.diagnostics = [...graph.scene.diagnostics];
     delete model.meshing;
     this.moved = true;
-    const status = () => this.onStatus?.(`${model.name}: meshing again: meshed ${parts.done} of ${parts.total} parts`
-      + (parts.failed ? `, ${parts.failed} failed` : ''));
+    const status = () => this.onStatus?.(`${model.name}: meshing again: ${this.healingCount(parts) ?? `meshed `
+      + `${parts.done} of ${parts.total} parts${parts.failed ? `, ${parts.failed} failed` : ''}`}`);
     status();
     let ended: Extract<ModelEvent, { type: 'done' }> | undefined;
     this.meshing = true;
@@ -1805,14 +1816,9 @@ export class Viewer {
       for await (const ev of this.events(gen, msg, models.flatMap(([, b]) => partModelBuffers(b)))) {
         if (gen !== this.generation) return true;
         if (ev.type === 'healing' || ev.type === 'healed') {
+          // (Healing again, with other settings: its parts meshed as they're healed.)
           this.healed(ev);
-          if (ev.type === 'healing' && ev.parts.length) {
-            this.onStatus?.(`${model.name}: meshing again: ${importPhase({ phase: 'healing', done: 0,
-              total: ev.parts.length })}...`);
-          }
-        } else if (ev.type === 'importing') {
-          // Healing again, with other settings.
-          this.onStatus?.(`${model.name}: meshing again: ${importPhase(ev.progress)}...`);
+          status();
         } else if (ev.type === 'mesh') {
           parts.done++;
           const mesh = ev.mesh, part = graph.scene.parts[ev.part]!;
@@ -1887,11 +1893,12 @@ export class Viewer {
   }
 
   /**
-   * Healing's news (model-load.ts): the parts still to heal as it begins (healing), none as it ends (meshing next); a
-   * part healed.
+   * Healing's news (model-load.ts): the parts still to heal as it begins (healing; parts meshed meanwhile, each once
+   * it's healed), none as it ends (meshing what's left); a part healed.
    */
   private healed(ev: Extract<ModelEvent, { type: 'healing' | 'healed' }>): void {
     if (ev.type === 'healing') {
+      if (ev.parts.length) this.healTotal = ev.parts.length;
       this.setUnhealed(ev.parts);
       this.setPhase(ev.parts.length ? 'healing' : 'meshing');
     } else if (this.unhealed.delete(ev.part)) {

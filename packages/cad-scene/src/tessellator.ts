@@ -3,6 +3,7 @@
 // backend reading STEP takes through step-export's StepTessellator (the model written as STEP).
 
 import type { Diagnostic, EdgeKind, Vec3 } from './scene.ts';
+import type { FaceDefect } from './codes.ts';
 import type { Criterion, Target } from './targets.ts';
 
 /** `cad-brep`: a B-rep model's buffer (cad-brep's BrepData.buffer) as bytes. */
@@ -209,6 +210,71 @@ export interface FaceRecords {
   filled: Uint8Array;
 }
 
+/** kerne-smlib's counts of its run (TessellationResult.smlib), each 0 where nothing happened. */
+export interface SmlibStats {
+  /** Faces SMLib meshed without triangles, and faces the builder left out (its warnings say why). */
+  failures: number;
+  leftOut: number;
+  /** Faces meshed badly in their shells and meshed again alone (the retry), and those of them better so. */
+  retried: number;
+  improved: number;
+  /** Triangles SMLib made twice or folded back on themselves, removed. */
+  folded: number;
+  /** Model edges along which the meshes of the faces they join don't meet. */
+  unjoined: number;
+  /** SMLib's own times in milliseconds (building, meshing, measuring), with the `times` init option. */
+  times?: { buildMs: number; tessellateMs: number; measuresMs: number };
+}
+
+/**
+ * tess-kerne's account of its own run on a part (TessellationResult.kerne), as data: what its diagnostics say in words.
+ * Face ids as the source names them (0: none). A composed result (FallbackTessellator, compose.ts) keeps the primary's,
+ * which describes the primary's run, not the composed mesh.
+ */
+export interface KerneStats {
+  /**
+   * Where the part failed whole (no faces' results, every list empty): why, by kind (`notModel`, the data not a
+   * cad-brep model; `outOfMemory`; `exception`, another one past the faces' own catch) and in words.
+   */
+  failedPart?: { kind: string; reason: string };
+  /**
+   * Each face that failed: its status (result.h's Status by name), its cause's kind (tess-kerne's FaceCause by name:
+   * `boundaryCrossing`, `outOfMemory`, ...; `noTriangles` where it meshed to none) and its cause in words.
+   */
+  failedFaces: { entityId: number; status: string; kind: string; cause: string }[];
+  /** Faces still wanting their edges split when the rounds ran out. */
+  unsplit: number[];
+  /** Faces that failed with refinement stopped at their point cap. */
+  capped: number[];
+  /** Faces meshed with a seam whose side in (u, v) their neighbours didn't settle. */
+  unsettled: number[];
+  /** Faces meshed with their deviation from the surface sampled, not bounded. */
+  sampled: number[];
+  /** Faces with split requests no edge's, crease's or ring's segment took, and how many each. */
+  splitsDropped: { entityId: number; count: number }[];
+  /**
+   * Faces meshed with triangles their criteria still refuse: the faces, the triangles, of those the slivers in a
+   * pole's fan, and the triangles by why (criteria.h's Refusal: `deviationClosedForm`, `deviationSampled`,
+   * `deviationBounded`, `deviationNearPole`, `normalFacet`, `normalSpread`; those with none left out).
+   */
+  refused: { faces: number[]; triangles: number; poleSlivers: number; by: Record<string, number> };
+  /**
+   * The uses without p-curves, by how they were sampled: projected within 0.05 x the deflection, projected past it,
+   * by inversion.
+   */
+  projections: { within: number; past: number; byInversion: number };
+  /** Faces whose uses were fitted again at their edges' tolerance after their boundary crossed itself. */
+  loosened: number[];
+  /** With countInsertions: the points inserted, by what queued their triangle (tess-kerne's INSERTED_KINDS). */
+  inserted?: Record<string, number>;
+  /** With countRounds: the part's rounds of splitting edges and meshing their faces again. */
+  rounds?: number;
+  /** With listPoles: every face's poles and apexes, 5 numbers each (face id, cad-geom's kind, x, y, z, absolute). */
+  poles?: number[];
+  /** With countExpected: each meshed face's id, its expected triangles and its triangles meshed, 3 numbers each. */
+  expected?: number[];
+}
+
 export interface TessellationResult {
   /** The origin that was subtracted (echoed from the request). */
   origin: Vec3;
@@ -238,7 +304,7 @@ export interface TessellationResult {
    * the defect is past the backend's own limits for keeping it, so that a fallback backend's mesh of the face is to
    * replace it where that one is better (fallback.ts). A face here has its triangles.
    */
-  defects?: { entityId: number; pastLimits: boolean; what: string }[];
+  defects?: FaceDefect[];
   /**
    * What the backend measured of its own faces' meshes (tess-kerne's), for their triage records (records.ts): its
    * deviation (c) and normal (d) checks, each records.ts's CHECK with its value (NaN where none), and the expected
@@ -248,6 +314,11 @@ export interface TessellationResult {
     expected: number }[];
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
+  /**
+   * SMLib's account of its own run (kerne-smlib's results), for tallies; a composed result keeps its primary's, so it
+   * describes that backend's run, not the composed mesh.
+   */
+  smlib?: SmlibStats;
   /**
    * With a target, FallbackTessellator's faces kept as the primary's though the fallback (`by`) meshed them, for the
    * withheld message: each with the criteria the fallback's mesh of it is in error by (both in error; or put back, in
@@ -259,6 +330,8 @@ export interface TessellationResult {
    * fallback's names, and the faces whose mesh is the fallback's (every face, where it took the fallback's whole).
    */
   meshedBy?: { primary: string; fallback: string; faces: number[] };
+  /** tess-kerne's own account of its run, as data (its diagnostics say it in words). */
+  kerne?: KerneStats;
   /** B-rep edges as polylines, when requested; points coincide with mesh vertices. All polylines concatenated. */
   edgePositions?: Float32Array;
   edges?: {

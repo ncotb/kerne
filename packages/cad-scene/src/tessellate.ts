@@ -9,6 +9,7 @@ import { dropDegenerate, faceFailures, orientShells } from './mesh.ts';
 import { notManifoldData, reported, shellDefects, shellsManifold } from './manifold.ts';
 import { coded, type CriterionFinding, hasCode, messageOf, SUMMARY_ONLY, type TargetWords } from './codes.ts';
 import { openEdgesCount } from './open-edges.ts';
+import { poolErrorIs } from './errors.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
 import type { BrepData } from '@ncotb/cad-brep';
@@ -143,7 +144,8 @@ export interface TessellateOptions {
   ready?: AsyncIterable<number>;
   /**
    * Stops the dispatch: the parts in flight finish (or end with the pool, which the caller disposes), and
-   * tessellateScene throws the signal's reason, adding no levels.
+   * tessellateScene throws the signal's reason, adding no levels. A pool disposed without it (a PoolError 'disposed')
+   * fails tessellateScene with that error, not the part.
    */
   signal?: AbortSignal;
 }
@@ -511,6 +513,12 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         }
       }
     } catch (e) {
+      // (The pool disposed: the dispatch stopped, not this part's failure. With the signal aborted, tessellateScene
+      // throws its reason; else the pool's error.)
+      if (poolErrorIs(e, 'disposed')) {
+        if (opts.signal?.aborted) return;
+        throw e;
+      }
       diagnostics.push({ ...coded('error', 'tessellation.failed', { error: (e as Error).message }),
         ...(source ? { source } : {}) });
     }

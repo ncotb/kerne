@@ -12,13 +12,27 @@ export interface FaceCause {
   status: string;
   /** None where the backend gave none. */
   cause?: string;
+  /**
+   * The cause's kind, where the backend names one (tess-kerne's FaceCause: `boundaryCrossing`, `outOfMemory`, ...):
+   * what logic decides on, the cause's words being for people.
+   */
+  kind?: string;
 }
 
-/** A face kept with defects, as TessellationResult.defects holds it. */
+/**
+ * A face kept with defects, as TessellationResult.defects holds it: `what` in words; `pastLimits` where the defect is
+ * past the backend's own limits for keeping it; as numbers where the backend gives them (tess-kerne): its triangles
+ * turned against the surface, its deviation over max(d, tol) (a lower bound where past the limits), whether it's at
+ * its point cap, and the edge or vertex (by id) farthest off its surface and how far in mm.
+ */
 export interface FaceDefect {
   entityId: number;
   pastLimits: boolean;
   what: string;
+  turned?: number;
+  deviation?: number;
+  capped?: boolean;
+  offSurface?: { kind: 'edge' | 'vertex'; id: number; distance: number };
 }
 
 /** A mesh edge at a manifold defect: its kind, the faces using it with how often, the model edges it may lie on. */
@@ -99,6 +113,13 @@ export interface DiagnosticData {
   'mesh.wiresMissing': { curves: number[]; points: number[]; backend: string };
   /** A part a backend failed whole: `kind` the backend's own class of failure, `reason` in words. */
   'mesh.partFailed': { backend: string; kind: string; reason: string };
+  /**
+   * A backend's builder's warning (kerne-smlib's, kerne-occt's): `kind` the builder's own, `left` what it left out
+   * (SMLib's), `entity` what it's of (OCCT's), `ids` those entities' ids, `fields` the kind's own (a curve's or
+   * surface's kind, a status), `reason` in words (the backend's table, from the rest).
+   */
+  'build.warning': { builder: string; kind: string; left?: string; entity?: string; ids: number[];
+    fields?: Record<string, string | number>; reason: string };
   /** A part's tessellation threw (a backend's failure or time limit): its error's message. */
   'tessellation.failed': { error: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
@@ -125,9 +146,13 @@ export interface DiagnosticData {
   'fallback.noBetter': { primary: string; fallback: string; problems: string; target?: string };
   /** The fallback backend's request threw too: its error's message. */
   'fallback.failedToo': { fallback: string; error: string };
+  /** Faces SMLib meshed badly in their shells, meshed again alone, `improved` of them better so (kerne-smlib). */
+  'smlib.retried': { retried: number; improved: number };
+  /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
+  'smlib.folded': { count: number };
 }
 
-/** A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects). */
+/** A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own). */
 export type DiagnosticCode = keyof DiagnosticData;
 
 /** The opening words of mesh.causes' message: "<status>: <cause> <n> (#id, ...)" entries follow, joined by "; ". */
@@ -305,6 +330,7 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'mesh.wiresMissing': ({ curves, points, backend }) => `${describeWires({ curves, points })} not meshed by `
     + `${backend} (left out of its result)`,
   'mesh.partFailed': ({ backend, reason }) => `${backend}: ${reason}`,
+  'build.warning': ({ builder, reason }) => `${builder}: ${reason}`,
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,
   'face.verdict': ({ face, target, error, by, findings, fallback }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `
@@ -331,6 +357,9 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
     + `better than ${p}${target !== undefined ? ` under the ${target} target` : ''} (${problems}), so ${p}'s mesh is `
     + 'kept',
   'fallback.failedToo': ({ fallback, error }) => `the fallback backend (${fallback}) failed too: ${error}`,
+  'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
+    + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
+  'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
 };
 
 /** `code`'s message for `data`. */

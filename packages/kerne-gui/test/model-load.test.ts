@@ -45,13 +45,14 @@ function fake(delay = 0, name = 'fake', backends: (string | undefined)[] = []) {
   const runs: string[] = [];
   // (Each healed model's size, in the order the jobs went out.)
   const healed: number[] = [];
-  const pool = { run: async <T>(job: { export: string }, input: unknown, o: { onProgress?: (m: string) => void } = {}):
-    Promise<T> => {
+  // (Its jobs from the module each names: cad-heal's healing, cad-scene's tidying.)
+  const pool = { run: async <T>(job: { module: string; export: string }, input: unknown,
+    o: { onProgress?: (m: string) => void } = {}): Promise<T> => {
     runs.push(job.export);
     const model = (input as { model?: { buffer: ArrayBuffer } }).model;
-    if (model) healed.push(model.buffer.byteLength);
-    const heal = await import('@ncotb/cad-heal');
-    return (heal as unknown as Record<string, (i: unknown, p: (m: string) => void) => Promise<T>>)[job.export]!(
+    if (model && job.export === 'healJob') healed.push(model.buffer.byteLength);
+    const mod = await import(job.module);
+    return (mod as Record<string, (i: unknown, p: (m: string) => void) => Promise<T>>)[job.export]!(
       input, o.onProgress ?? (() => {}));
   } };
   const tess: Tessellator = {
@@ -221,16 +222,20 @@ test('loadModelIn: the scene (postable), a mesh per placed brep part, then the e
       }
     }, () => false);
     // The import's phases first, in order, before the scene (each told as it begins, and again only after
-    // PROGRESS_MS within it: how often depends on the machine's speed), then healing's (on by default).
-    assert.deepEqual([...new Set(told)], ['reading', 'structure', 'parts', 'assembly', 'healing']);
+    // PROGRESS_MS within it: how often depends on the machine's speed); healing's told by its own events.
+    assert.deepEqual([...new Set(told)], ['reading', 'structure', 'parts', 'assembly']);
     assert.deepEqual(events.map((e) => e.type), ['scene', ...requests.map(() => 'mesh'), 'done']);
     assert.equal(requests.length, 5);
     const scene = (events[0] as { scene: Scene }).scene;
-    // Healing's parts, every part with a model, as it begins; each healed (once); none left as it ends; before any
-    // mesh.
+    // Healing's parts, every part with a model, as it begins; each healed (once), and meshed after it's healed; none
+    // left as it ends.
     const brep = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
-    assert.deepEqual(order, ['scene', 'healing', ...brep.map(() => 'healed'), 'healing', ...requests.map(() => 'mesh'),
-      'done']);
+    assert.deepEqual(order.slice(0, 2), ['scene', 'healing']);
+    assert.equal(order.at(-1), 'done');
+    assert.deepEqual([...order.slice(2, -1)].sort(), [...brep.map(() => 'healed'), 'healing',
+      ...requests.map(() => 'mesh')].sort());
+    const healedAt = (part: number) => healing.findIndex((h) => h.type === 'healed' && h.part === part);
+    assert.ok(brep.every((i) => healedAt(i) > 0));
     assert.deepEqual(healing[0], { type: 'healing', parts: brep });
     assert.deepEqual(healing.slice(1, -1).map((e) => (e as { part: number }).part).sort((a, b) => a - b), brep);
     assert.deepEqual(healing.at(-1), { type: 'healing', parts: [] });
@@ -558,12 +563,18 @@ test('loadModelIn with heal on: the scene first, then healing in the pool (its p
       events.push(e);
       if (e.type === 'mesh') transfers.push(t ?? []);
     }, () => false, {}, (s) => { kept = s; });
+  // (Each part meshed once it's healed, while others may still heal.)
   const types = events.map((e) => e.type === 'importing' ? e.progress.phase : e.type);
-  const scene = types.indexOf('scene'), healing = types.lastIndexOf('healing'), mesh = types.indexOf('mesh');
-  assert.ok(scene >= 0 && scene < types.indexOf('healing') && healing < mesh, types.join());
-  const last = events.filter((e) => e.type === 'importing').at(-1) as { progress: { done: number; total: number } };
-  assert.deepEqual([last.progress.done, last.progress.total], [4, 4]);
-  assert.deepEqual(runs, ['healJob', 'healJob', 'healJob', 'healJob']);
+  const scene = types.indexOf('scene');
+  assert.ok(scene >= 0 && scene < types.indexOf('healing') && types.indexOf('healing') < types.indexOf('mesh'),
+    types.join());
+  for (const e of events) {
+    if (e.type !== 'mesh') continue;
+    const at = events.indexOf(e);
+    assert.ok(events.findIndex((h) => h.type === 'healed' && h.part === e.part) < at, `part ${e.part} healed first`);
+  }
+  assert.equal(events.filter((e) => e.type === 'healed').length, 4);
+  assert.deepEqual(runs.filter((r) => r === 'healJob'), ['healJob', 'healJob', 'healJob', 'healJob']);
   // The scene event's diagnostics have none of healing's; the end's do.
   assert.deepEqual(healingSaid((events[types.indexOf('scene')] as { scene: Scene }).scene.diagnostics), []);
   const done = events.at(-1) as Extract<ModelEvent, { type: 'done' }>;
@@ -615,7 +626,8 @@ test('meshModelIn (Mesh again) with other healing: as imported, healed as asked;
       : e.type === 'healed' ? ['healed'] : []);
     takeBack(scene, handed(events));
     const done = events.find((e) => e.type === 'done') as Extract<ModelEvent, { type: 'done' }> | undefined;
-    return { runs: f.runs.length, said: done ? healingSaid(done.diagnostics) : undefined };
+    return { runs: f.runs.filter((r) => r === 'healJob').length, said: done ? healingSaid(done.diagnostics)
+      : undefined };
   };
   const on = { ...off, heal: true };
   const bytes = (m: { buffer: ArrayBuffer }) => [...new Uint8Array(m.buffer)].join();
@@ -729,8 +741,9 @@ test('meshModelIn: healing\'s time and meshing\'s apart (healing made slow: mesh
   const { tessellation } = fake();
   const slow = { ...tessellation, get: async () => {
     const g = await tessellation.get();
-    return { ...g, pool: { run: async <T>(job: { export: string }, input: unknown, o?: object): Promise<T> => {
-      await new Promise((r) => setTimeout(r, 1000));
+    return { ...g, pool: { run: async <T>(job: { module: string; export: string }, input: unknown, o?: object):
+      Promise<T> => {
+      if (job.export === 'healJob') await new Promise((r) => setTimeout(r, 1000));
       return g.pool.run<T>(job, input, o);
     } } };
   } };

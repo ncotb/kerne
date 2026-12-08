@@ -229,7 +229,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 27; }
+int tc_api_version() { return 28; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -379,6 +379,24 @@ void tc_set_analysis(const uint8_t* data, int size) {
 }
 
 /** tc_tessellate's meshing, which may throw (std::bad_alloc). */
+namespace tesskerne {
+
+/** `x` as a JSON string: quoted, its quotes and backslashes escaped, control characters as \\u escapes. */
+std::string jsonString(const std::string& x) {
+  std::string q = "\"";
+  for (unsigned char c : x) {
+    if (c == '"' || c == '\\') q += '\\', q += static_cast<char>(c);
+    else if (c < 0x20) {
+      char u[8];
+      std::snprintf(u, sizeof u, "\\u%04x", c);
+      q += u;
+    } else q += static_cast<char>(c);
+  }
+  return q + "\"";
+}
+
+}  // namespace tesskerne
+
 static int tessellatePart(const uint8_t* data, int size, double linear, double angular, double ox, double oy,
   double oz, int wantEdges) {
   result = {};
@@ -387,7 +405,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   std::memcpy(buf.data(), data, static_cast<size_t>(size));
   Model m(reinterpret_cast<const uint8_t*>(buf.data()), static_cast<size_t>(size));
   if (!m.ok()) {
-    result.diag = "{\"error\":\"not a cad-brep model\"}";
+    result.diag = "{\"error\":\"not a cad-brep model\",\"errorKind\":\"notModel\"}";
     return -1;
   }
   const SurfaceFaces surfaceFaces(m);
@@ -415,6 +433,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   std::string thinArea = "[";
   uint32_t folds = 0;
   std::vector<std::string> failedCause;
+  std::vector<FaceCause> failedCode;
   // Refused triangles, and those of them in a pole's fan (a corner at a surface singularity's point).
   size_t refusedTriangles = 0, poleSlivers = 0;
   const Tolerances tols(m);
@@ -557,6 +576,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       failedStatus.push_back(static_cast<uint32_t>(fm.status == Status::ok ? Status::invalidModel : fm.status));
       failedCause.push_back(fm.status == Status::ok ? "meshed to no triangles" : fm.cause.empty() ? "cause not given"
         : fm.cause);
+      failedCode.push_back(fm.status == Status::ok ? FaceCause::noTriangles : fm.code);
     }
     result.faces.insert(result.faces.end(), {faceId[f], start, static_cast<uint32_t>(result.indices.size()) - start});
   }
@@ -673,10 +693,12 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       }
     }
   }
-  // (Causes are this code's own ASCII phrases: no quotes or backslashes to escape.)
-  std::string causes = "[";
-  for (size_t i = 0; i < failedCause.size(); i++) causes += (i ? ",\"" : "\"") + failedCause[i] + "\"";
-  causes += "]";
+  // (A cause can hold an exception's own message: escaped.)
+  std::string causes = "[", codes = "[";
+  for (size_t i = 0; i < failedCause.size(); i++)
+    causes += (i ? "," : "") + jsonString(failedCause[i]),
+      codes += (i ? ",\"" : "\"") + std::string(causeName(failedCode[i])) + "\"";
+  causes += "]", codes += "]";
   const ProjectionCounts& pc = pm.edges().projections();
   const TraceCounts& tc = pm.edges().traces();
   // Each local step that fell back on the global search: [edge id, edge parameter, distance, why].
@@ -699,7 +721,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   }
   tangles += "]";
   result.diag = "{\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
-    ids(failedStatus) + ",\"failedCause\":" + causes + ",\"refused\":" + ids(refused) +
+    ids(failedStatus) + ",\"failedCause\":" + causes + ",\"failedCode\":" + codes + ",\"refused\":" + ids(refused) +
     ",\"unsplit\":" + ids(unsplit) + ",\"unsettled\":" + ids(unsettled) + ",\"fanned\":" + ids(fanned) +
     ",\"stripped\":" + ids(stripped) + ",\"strippedWidth\":" + strippedWidth + "]" +
     ",\"curled\":" + ids(curled) + ",\"sampled\":" + ids(sampled) +
@@ -740,7 +762,8 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
   } catch (const std::exception& e) {
     result = {};
     char why[300];
-    if (dynamic_cast<const std::bad_alloc*>(&e)) {
+    const bool oom = dynamic_cast<const std::bad_alloc*>(&e) != nullptr;
+    if (oom) {
 #ifdef __EMSCRIPTEN__
       const double gib = static_cast<double>(__builtin_wasm_memory_size(0)) * 65536 / (1 << 30);
       std::snprintf(why, sizeof why, "out of memory meshing the part (%.2f GiB of WebAssembly's 4 in use): mesh it "
@@ -755,7 +778,8 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
           c = ' ';
       std::snprintf(why, sizeof why, "the part's meshing stopped by an exception (%.200s)", what.c_str());
     }
-    result.diag = std::string("{\"error\":\"") + why + "\"}";
+    result.diag = std::string("{\"error\":\"") + why + "\",\"errorKind\":\"" + (oom ? "outOfMemory" : "exception")
+      + "\"}";
     return -1;
   }
 }
@@ -824,7 +848,8 @@ const float* tc_points() { return result.points.data(); }
 const uint32_t* tc_point_ids() { return result.pointIds.data(); }
 /**
  * The last call's diagnostics: {"failed": [face ids], "failedRows", "failedStatus" (each one's result.h Status: an
- * empty triangulation counts as invalidModel), "failedCause" (each one's FaceMesh::cause), "refused", "unsplit",
+ * empty triangulation counts as invalidModel), "failedCause" (each one's FaceMesh::cause), "failedCode" (each one's
+ * FaceMesh::code by edges.h's causeName: "noTriangles" for an empty triangulation), "refused", "unsplit",
  * "unsettled", "fanned" (faces fanned from their boundary: FaceMesh::fannedUnderTolerance), "stripped" and
  * "strippedWidth" (faces zipped between two sides of their boundary and each one's width, mm: FaceMesh::stripWidth),
  * "curled" (faces whose
@@ -840,7 +865,8 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * edge loops are all holes, meshed as their surface's natural extent less them: FaceBoundary::holesOnly), "folded"
  * and "folds" (the faces with boundary folds repaired, and how many: FaceBoundary::foldsRepaired), "projections" (the
  * uses without p-curves, by how they were sampled: EdgeMesh::projections, [withinMesh, pastTight, byInversion]),
- * "loosened" (the faces whose uses were fitted again at their edges' tolerance: FaceMesh::loosened), "traces" (the samples of uses traced sample by sample, [local, global]: EdgeMesh::traces) and
+ * "loosened" (the faces whose uses were fitted again at their edges' tolerance: FaceMesh::loosened), "traces" (the
+ * samples of uses traced sample by sample, [local, global]: EdgeMesh::traces) and
  * "traceFallbacks" (each local step that fell back on the global search, [edge id, t, distance, why]), "rounds",
  * "refusedTriangles", "poleSlivers" (refused triangles with a corner at a pole or apex), "ringBlocked" and
  * "ringBlockedRounds" (the faces whose refinement asked for a pole ring's segment to be split, which a ring's never

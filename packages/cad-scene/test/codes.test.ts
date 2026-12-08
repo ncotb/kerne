@@ -30,6 +30,10 @@ test('codes: each builder\'s message from its data', () => {
     edges: [{ kind: 'misoriented', uses: [[2, 1], [3, 1]], on: [9] }] }),
   'not a closed, oriented manifold over its closed shells: 1 mesh edge (1 used twice the same way: on edge #9, by #2 '
     + 'and #3) and 1 vertex whose triangles aren\'t one fan; faces #2');
+  assert.equal(messageOf('smlib.retried', { retried: 3, improved: 2 }), '3 faces meshed badly in their shells, meshed '
+    + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
+  assert.equal(messageOf('smlib.folded', { count: 4 }),
+    '4 triangles SMLib made twice or folded back on themselves removed');
   assert.equal(namedIds([]), '');
 });
 
@@ -46,12 +50,13 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   assert.deepEqual(openEdgesError(twelve).data, { count: 12, edges: twelve });
   assert.deepEqual(openEdgesError(3).data, { count: 3 });
   // Every code has a builder.
-  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['face.noTriangles', 'face.verdict', 'fallback.face',
-    'fallback.faces', 'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
+  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['build.warning', 'face.noTriangles', 'face.verdict',
+    'fallback.face', 'fallback.faces', 'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.partFailed',
     'mesh.shellsTurned',
-    'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'target.summary', 'tessellation.failed']);
+    'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'smlib.folded', 'smlib.retried', 'target.summary',
+    'tessellation.failed']);
 });
 
 test('codes: the mesh notes\' and the tessellation\'s messages from their data', () => {
@@ -90,6 +95,7 @@ test('codes: the mesh notes\' and the tessellation\'s messages from their data',
   assert.equal(m('mesh.wiresMissing', { curves: [4], points: [5, 6], backend: 'b' }), '1 wireframe curve (#4) and 2 '
     + 'points (#5, #6) not meshed by b (left out of its result)');
   assert.equal(m('tessellation.failed', { error: 'e' }), 'tessellation failed: e');
+  assert.equal(m('build.warning', { builder: 'SMLib builder', kind: 'k', ids: [], reason: 'r' }), 'SMLib builder: r');
   assert.equal(m('mesh.partFailed', { backend: 'tess-kerne', kind: 'notModel', reason: 'no faces' }),
     'tess-kerne: no faces');
 });

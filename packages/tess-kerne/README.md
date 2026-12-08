@@ -100,11 +100,11 @@ Every option is set once for the tessellator and passed to the module before eac
 | `meshCurls` | true | mesh a face whose loop curls round inside itself (crossing itself in 3D past the tolerance) as its two loops, the curl covered twice, said in a warning; false fails it |
 | `develop` | true | each face's first triangulation in its developed plane; false meshes in (u, v) |
 | `projectMissingPcurves` | true | uses without p-curves projected from their edge's curve; false places each sample by inversion |
-| `countInsertions` | false | count the mesher's insertions by what queued them, said in an info diagnostic (`INSERTED_HEAD`); the same mesh, up to 2 x the time |
+| `countInsertions` | false | count the mesher's insertions by what queued them, in `result.kerne.inserted` (by `INSERTED_KINDS`); the same mesh, up to 2 x the time |
 | `countAngles` | false | count each face's triangles under `minAngle` in the metric, said in an info diagnostic; the same mesh |
-| `countRounds` | false | say the part's split rounds (`ROUNDS_HEAD`); the same mesh |
-| `listPoles` | false | list every face's poles (`POLES_HEAD`); the same mesh |
-| `countExpected` | false | each meshed face's expected and meshed triangles (`EXPECTED_HEAD`); the same mesh |
+| `countRounds` | false | the part's split rounds, in `result.kerne.rounds`; the same mesh |
+| `listPoles` | false | every face's poles, in `result.kerne.poles` (5 numbers each: face id, cad-geom's singularity kind, x, y, z absolute); the same mesh |
+| `countExpected` | false | each meshed face's expected and meshed triangles, in `result.kerne.expected` (3 numbers each); the same mesh |
 
 `KEEP_FAILING` (from `./options`) is `{ failCapped: false, failTurnedOver: false, checkDeviation: false }`: init options that keep the faces tess-kerne would fail as meshed, for debugging (no fallback then meshes them). Meshes made so aren't to be cached beside normal ones: a cache keys on the request, not on init options.
 
@@ -126,24 +126,20 @@ Every option is set once for the tessellator and passed to the module before eac
 
 ### Diagnostics
 
-Each `{ severity, message }`; none throws. In the order they're added:
+Each `{ severity, message }`, and where cad-scene has a code for it, `code` and `data` (codes.ts): what code reads, the message being for people. None throws. The run is in `result.kerne` too, as data (cad-scene's `KerneStats`: the failed faces with status, cause and its kind, the faces unsplit, capped, unsettled, sampled, refused and loosened, the splits dropped, the projections, and the debug options' counts). In the order they're added:
 
 | Severity | Message | When |
 |---|---|---|
-| error | `tess-kerne: <why>` | the call failed (`not a cad-brep model`, `out of memory meshing the part (...)`, `the part's meshing stopped by an exception (...)`); nothing else follows |
-| error | `<n> faces failed to mesh: #id, ...` | faces left without triangles (the first 10 ids) |
-| info | `faces failed to mesh, by cause: <status>: <cause> <n> (#id, ...); ...` (`CAUSES_HEAD`) | each failed face's status (`ok`, `unsupported`, `outOfDomain`, `singular`, `noConvergence`, `invalidModel`) and cause; `failedCauses` reads it back |
+| error | `tess-kerne: <why>` (`mesh.partFailed`, its kind `notModel`, `outOfMemory` or `exception`, as `result.kerne.failedPart` too) | the call failed (`not a cad-brep model`, `out of memory meshing the part (...)`, `the part's meshing stopped by an exception (...)`); nothing else follows |
+| error | `<n> faces failed to mesh: #id, ...` (`mesh.facesFailed`) | faces left without triangles (the first 10 ids; every one in its data) |
+| info | `faces failed to mesh, by cause: <status>: <cause> <n> (#id, ...); ...` (`mesh.causes`) | each failed face's status (`ok`, `unsupported`, `outOfDomain`, `singular`, `noConvergence`, `invalidModel`), cause and its kind (`edges.h`'s `FaceCause` by name: `boundaryCrossing`, `edgeOffSurface`, `outOfMemory`, ...; `noTriangles` where it meshed to none); `failedCauses` and `failedKinds` read its data |
 | warning | `<n> faces meshed with triangles their criteria still refuse: ...` | triangles left refused, by why (deviation in closed form, sampled, bounded or near a pole; a normal against the facet; normals apart), with those in a pole's fan |
-| info | `points inserted, by what queued their triangle: ...` (`INSERTED_HEAD`, `INSERTED_KINDS`) | with `countInsertions` |
 | info | `<n> faces with triangles under the minimum angle: ...` | with `countAngles` |
 | warning | `<n> wireframe curves left out, ...` / `... sampled past the deflection ...` | loose curves unbounded, not made, or whose sampling ran out |
 | warning | `<n> faces still wanting their edges split when the rounds ran out` | |
-| info | `split rounds: <n>` (`ROUNDS_HEAD`) | with `countRounds` |
-| info | `poles (face id, kind, x, y, z): [...]` (`POLES_HEAD`) | with `listPoles`: cad-geom's singularity kind, absolute coordinates |
-| info | `expected triangles (face id, expected, meshed): [...]` (`EXPECTED_HEAD`) | with `countExpected` |
 | warning | `<n> faces with refinement blocked by a fixed ring segment: ...` | a face asked a pole ring's segment split (rings never are) |
 | warning | `<n> faces with split requests dropped ...` | a request no edge, crease or ring segment takes: a bug, said |
-| warning | `faces kept with defects: <n> (#id (defects), ...)` (`KEPT_HEAD`) | `keepDefects`; `keptDefects` reads it back |
+| warning | `faces kept with defects: <n> (#id (defects), ...)` (`mesh.keptDefects`) | `keepDefects`; its data the result's `defects` (in words and numbers: triangles turned, deviation, capped, the edge or vertex off its surface); `keptDefects` reads them |
 | info | `<n> faces meshed with their deviation from the surface sampled, not bounded ...` | faces whose surface's derivative bounds weren't used |
 | warning | `<n> faces with a seam whose side in (u, v) their neighbours didn't settle` | |
 | warning | `<n> faces smaller than the part's tolerance fanned ... (fanUnderTolerance): #id, ...` | |
@@ -160,9 +156,9 @@ Each `{ severity, message }`; none throws. In the order they're added:
 
 ### Other exports
 
-- From `@ncotb/tess-kerne`: `VERSION` (`'0.4.1'`, the package's version); `progressReporter(onProgress, everyMs = 100, now?)`, which turns the module's progress (its phase: surfaces, edges, criteria, meshing, splitting, deviation; the face's id and row, the round, faces done of how many) into `TessellationProgress` messages at most every `everyMs`, so a timeout names the face it stopped in; the diagnostic heads `INSERTED_HEAD`, `INSERTED_KINDS`, `ROUNDS_HEAD`, `POLES_HEAD`, `EXPECTED_HEAD`; the types `KerneInitOptions` and `KerneFactory` (Emscripten's module factory).
+- From `@ncotb/tess-kerne`: `VERSION` (`'0.4.1'`, the package's version); `progressReporter(onProgress, everyMs = 100, now?)`, which turns the module's progress (its phase: surfaces, edges, criteria, meshing, splitting, deviation; the face's id and row, the round, faces done of how many) into `TessellationProgress` messages at most every `everyMs`, so a timeout names the face it stopped in; `INSERTED_KINDS` (`kerne.inserted`'s kinds); the types `KerneInitOptions` and `KerneFactory` (Emscripten's module factory).
 - From `@ncotb/tess-kerne/options`: `DEFAULT_MIN_ANGLE_DEGREES` (10), `MAX_MIN_ANGLE_DEGREES` (30), `KEEP_FAILING`.
-- From `@ncotb/tess-kerne/causes`: `CAUSES_HEAD` and `failedCauses(result)` (each failed face's id to its `"<status>: <cause>"`), `KEPT_HEAD` and `keptDefects(result)` (each kept face's id to its defects in words). Both read any object with `diagnostics`, so they work on cached results and other threads' results.
+- From `@ncotb/tess-kerne/causes`: `failedCauses(result)` (each failed face's id to its `"<status>: <cause>"`), `failedKinds(result)` (to its cause's kind) and `keptDefects(result)` (each kept face's id to its defects in words), reading data only (`mesh.causes`' data; the result's `defects`, else `mesh.keptDefects`' data), never a message's words, so they work on cached results, other threads' results and a scene's diagnostics; `CAUSES_HEAD` and `KEPT_HEAD` (cad-scene's) for their current users.
 
 ### The C API
 

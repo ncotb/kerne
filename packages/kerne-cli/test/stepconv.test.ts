@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import diagnostics_channel from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
@@ -17,8 +17,8 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { PoolTessellator } from '@ncotb/tess-workers';
-import { failingParts, listed } from '../src/stepconv.ts';
-import { assembly, kerneBuilt, cube, load, root, run, skip, smlibBuilt, tmp, triangles, wireframe }
+import { failingParts, listed, stepconv, type StepconvSummary } from '../src/stepconv.ts';
+import { assembly, kerneBuilt, cube, load, root, run, sink, skip, smlibBuilt, tmp, triangles, wireframe }
   from './stepconv-helpers.ts';
 
 test('stepconv: the same file as the library pipeline, in a worker pool and on the main thread', { skip }, async () => {
@@ -630,6 +630,60 @@ test('stepconv: the target by format (glTF and three.js rendering, 3MF manufactu
   assert.equal(placed(x.stderr), 0);
 });
 
+// The summary as data (--summary-json, onSummary): the same object both ways, its counts the text's, the faces withheld
+// by criterion (the cube's 6 faces under analysis, each past (g) the longest edge, from tess-kerne's worker knowing the
+// part's size), the part failing the target, a part with no mesh failed, STEP output not tessellated.
+test('stepconv: the summary as data, to --summary-json and onSummary', { skip }, async () => {
+  const runs = async (args: string[]) => {
+    const file = path.join(tmp, 'summary.json');
+    fs.rmSync(file, { force: true });
+    let told: StepconvSummary | undefined;
+    const out = sink(), err = sink();
+    const code = await stepconv([...args, '--summary-json', file], { stdout: out.stream, stderr: err.stream,
+      stdin: Readable.from([]) }, { onSummary: (s) => { told = s; } });
+    const data = JSON.parse(fs.readFileSync(file, 'utf8')) as StepconvSummary;
+    assert.deepEqual(data, JSON.parse(JSON.stringify(told)));
+    return { code, data, stderr: err.text() };
+  };
+  const out = path.join(tmp, 'summary.glb');
+  const a = await runs([cube, '-o', out, '-b', 'occt', '--target', 'analysis', '-j', '2']);
+  assert.equal(a.code, 4, a.stderr);
+  const d = a.data;
+  assert.equal(d.exit, 4);
+  assert.equal(d.target, 'analysis');
+  assert.deepEqual(d.withheld, { faces: 6, byCriterion: { g: 6 } });
+  assert.equal(d.parts.failing.length, 1);
+  assert.deepEqual(d.parts.failed, []);
+  assert.equal(d.parts.tessellated, 1);
+  assert.equal(typeof d.parts.failing[0]!.id, 'number');
+  assert.equal(d.times.export, undefined);
+  const said = /^(\d+) errors, (\d+) warnings, (\d+) notes$/m.exec(a.stderr)!;
+  assert.deepEqual([d.diagnostics.errors, d.diagnostics.warnings, d.diagnostics.notes], said.slice(1).map(Number));
+  // --exclude-failing: written without it, nothing placed; --quiet still writes the JSON.
+  const x = await runs([cube, '-o', out, '-b', 'occt', '--target', 'analysis', '--exclude-failing', '-j', '2', '-q']);
+  assert.equal(x.code, 0);
+  assert.equal(x.stderr, '');
+  assert.deepEqual([x.data.exit, x.data.parts.placed, x.data.triangles, x.data.parts.failing.length,
+    x.data.parts.failed.length], [0, 0, 0, 1, 0]);
+  assert.ok(x.data.bytesWritten > 0 && x.data.times.export !== undefined);
+  // Rendering: nothing withheld, the triangles the output's.
+  const r = await runs([cube, '-o', out, '-b', 'occt', '-j', '2']);
+  assert.deepEqual([r.code, r.data.target, r.data.withheld, r.data.parts.placed, r.data.triangles],
+    [0, 'rendering', { faces: 0, byCriterion: {} }, 1, 12]);
+  assert.equal(r.data.profile, 'medium');
+  // A part with no mesh: failed, and failing the target.
+  const broken = path.join(tmp, 'broken-summary.stp');
+  fs.writeFileSync(broken, fs.readFileSync(cube, 'latin1').replace(/CLOSED_SHELL\('',\([^)]*\)\)/,
+    "CLOSED_SHELL('',(#999999))"), 'latin1');
+  const b = await runs([broken, '-o', path.join(tmp, 'broken-summary.json'), '-j', '0', '--exclude-failing']);
+  assert.deepEqual([b.code, b.data.parts.failed.length, b.data.parts.failing.length], [0, 1, 1]);
+  // STEP output, not meshed: no tessellated count, the placements the scene's.
+  const st = await runs([assembly, '-o', path.join(tmp, 'summary.stp'), '-j', '0']);
+  assert.equal(st.code, 0, st.stderr);
+  assert.equal(st.data.parts.tessellated, undefined);
+  assert.deepEqual([st.data.parts.total, st.data.parts.placed], [5, 18]);
+  assert.equal(st.data.withheld, undefined);
+});
 test('failingParts: a part withholding faces at these deflections, not at another edges\' angle', () => {
   const lod = (edge: number) => ({ mesh: { origin: [0, 0, 0] as [number, number, number],
     positions: new Float32Array(), indices: new Uint32Array(), faces: [] }, from: 'tessellated' as const,

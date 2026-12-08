@@ -194,6 +194,9 @@ Options:
   -v, --verbose            the summary lists every error, warning and note, not the first 20 errors and warnings,
                            and says the time per part in a worker
   -q, --quiet              no summary on standard error
+      --summary-json <file>
+                           also write the summary as JSON to this file (the counts, times, failing parts and faces
+                           withheld by criterion: StepconvSummary), with --quiet too
   -h, --help               show this help
 ```
 
@@ -222,6 +225,8 @@ import 0.0 s, tessellation 0.5 s (medium: 0.1 mm, 15 deg), export 0.0 s
 0 errors, 0 warnings, 1 notes
 ```
 
+For programs, the same summary as data: `--summary-json <file>` writes it as JSON (with `-q` too), and `stepconv(argv, io, { onSummary })` hands it over in the same process (`StepconvSummary`): the exit code; the parts (all, B-rep, tessellated, placed; those that failed to tessellate and those failing the target, each by index and source id); triangles; bytes written; the profile, deflections and target; the times in ms (import, tessellation with healing's overlapping time in it, export, and each phase's parts' time, `work`); each mesh cache's counts; the errors, warnings and notes counted; and under a target the faces withheld, with how many are in error by each criterion (a face under each it's past). Read it rather than the text, which is for people and may change.
+
 What each format holds:
 
 | | three.js JSON | glTF / GLB | 3MF |
@@ -244,7 +249,7 @@ Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rend
 
 ## As functions
 
-The two tools (above), also as functions: `step2json(argv, io)` and `stepconv(argv, io)` take the arguments as the command line has them and the streams to use (`{stdin, stdout, stderr}`), and return the exit code. The `bin/` scripts call them with the process's arguments and streams; tests and other programs can call them with their own.
+The two tools (above), also as functions: `step2json(argv, io)` and `stepconv(argv, io, opts?)` take the arguments as the command line has them and the streams to use (`{stdin, stdout, stderr}`), and return the exit code. The `bin/` scripts call them with the process's arguments and streams; tests and other programs can call them with their own.
 
 ```ts
 import { stepconv, step2json } from '@ncotb/kerne-cli';

@@ -5,6 +5,8 @@
 // (about.ts), or controls of the caller's own. Dragged by the title (to see what's under it), kept with its title in
 // the window. Styled in index.html (.cv-dialog).
 
+import { coarse } from './input-modes.ts';
+
 export interface DialogButton {
   label: string;
   /** What the dialog resolves to when it's pressed. */
@@ -174,13 +176,18 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
       resolve({ ...(dialog.returnValue ? { button: dialog.returnValue } : {}),
         ...(field ? { input: field.value.trim() } : {}) });
     });
-    const first = (o.input?.noFocus ? undefined : field) ?? o.content?.querySelector<HTMLElement>('select, input') ??
+    // On a touch screen the content's first control isn't focused: iOS opens a <select>'s picker whenever it's
+    // focused (Settings' Theme popped its list open), so the dialog itself takes the focus.
+    const control = o.content?.querySelector<HTMLElement>('select, input');
+    const own = control && coarse() && !(o.input && !o.input.noFocus);
+    const first: HTMLElement | null = own ? dialog : (o.input?.noFocus ? undefined : field) ?? control ??
       buttons.querySelector<HTMLButtonElement>('button.primary');
+    if (own) dialog.tabIndex = -1;
     // (Marked autofocus, so showModal focuses it rather than the first field: focusing that first would bring up a
-    // phone's keyboard even if focus moved on at once.)
+    // phone's keyboard or picker even if focus moved on at once.)
     if (first) first.autofocus = true;
     dialog.showModal();
-    first?.focus();
+    first?.focus({ preventScroll: true });
   });
 }
 

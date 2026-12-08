@@ -32,6 +32,19 @@
 
 namespace tesskerne {
 
+bool failedForBoundary(FaceCause c) {
+  switch (c) {
+    case FaceCause::boundaryCoincident: case FaceCause::boundaryThroughPoint: case FaceCause::boundaryCrossing:
+    case FaceCause::boundaryNotDomain: case FaceCause::noBoundaryPoints: case FaceCause::edgeNotSampled:
+    case FaceCause::seamSideUnsettled:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool failedForCrossing(FaceCause c) { return c == FaceCause::boundaryCrossing || c == FaceCause::boundaryThroughPoint; }
+
 /** The deviation check's progress: a report as each face's starts, and again every this many triangles measured. */
 constexpr int kDeviationReport = 64;
 /** PartOptions::keepSteiner: a face meshed this many times already is seeded with its last mesh's points. */
@@ -293,6 +306,7 @@ struct PartMesher::Impl {
   long meshings = 0;
   std::vector<Status> criteriaStatus;
   std::vector<std::string> criteriaWhy;
+  std::vector<FaceCause> criteriaCode;
   std::unique_ptr<EdgeMesh> em;
   std::vector<FaceMesh> faces;
   /** Per face, the edges (model and pseudo) its boundary has points of, and the splits its mesh wants. */
@@ -711,7 +725,7 @@ struct PartMesher::Impl {
    * one (u, v), a segment through another point, or two that cross; and what they're of (an edge's samples, a cut's,
    * a pole line, a pole's ring).
    */
-  static std::string meshWhy(const Mesh2& mesh, const std::vector<BoundaryPoint>& bp) {
+  static std::pair<FaceCause, std::string> meshWhy(const Mesh2& mesh, const std::vector<BoundaryPoint>& bp) {
     const std::vector<int32_t>& r = mesh.rejected;
     auto of = [&](int32_t i) -> std::string {
       if (i < 0 || i >= static_cast<int32_t>(bp.size())) return "a point";
@@ -722,11 +736,17 @@ struct PartMesher::Impl {
         default: return "a pole's ring or a vertex";
       }
     };
-    if (r.size() == 2) return "two of its boundary's points at one (u, v) (" + of(r[0]) + ", " + of(r[1]) + ")";
+    if (r.size() == 2)
+      return {FaceCause::boundaryCoincident, "two of its boundary's points at one (u, v) (" + of(r[0]) + ", " +
+        of(r[1]) + ")"};
     if (r.size() >= 4 && r[2] == r[3])
-      return "its boundary in (u, v) through its own point (" + of(r[0]) + " through " + of(r[2]) + ")";
-    if (r.size() >= 4) return "its boundary in (u, v) crossing itself (" + of(r[0]) + " and " + of(r[2]) + ")";
-    return "its boundary not a domain in (u, v) (a loop under 3 points, a segment not closed)";
+      return {FaceCause::boundaryThroughPoint, "its boundary in (u, v) through its own point (" + of(r[0]) +
+        " through " + of(r[2]) + ")"};
+    if (r.size() >= 4)
+      return {FaceCause::boundaryCrossing, "its boundary in (u, v) crossing itself (" + of(r[0]) + " and " +
+        of(r[2]) + ")"};
+    return {FaceCause::boundaryNotDomain, "its boundary not a domain in (u, v) (a loop under 3 points, a segment not "
+      "closed)"};
   }
 
   /**
@@ -1338,7 +1358,7 @@ struct PartMesher::Impl {
         "point inverted onto its surface), past %.3g x max(d, tol) = %.3g x %.3g mm", worst / o.d.linear,
         keepLimit / within, keepLimit / within, within);
       fm.status = Status::noConvergence;
-      fm.cause = failedFor(fm, why);
+      fm.cause = failedFor(fm, why), fm.code = FaceCause::pastDeflection;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
       refused[f].clear();
     }
@@ -1365,7 +1385,7 @@ struct PartMesher::Impl {
         fm.offSurfaceEdge >= 0 ? "an edge" : "a vertex", fm.offSurfaceEdge >= 0 ? m.u32(CBR_EDGE_ID)[fm.offSurfaceEdge]
         : fm.offSurfaceVertex >= 0 ? m.u32(CBR_VERTEX_ID)[fm.offSurfaceVertex] : 0u, fm.offSurface, r);
       fm.status = Status::invalidModel;
-      fm.cause = why;
+      fm.cause = why, fm.code = FaceCause::offSurfacePastLimit;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -2172,7 +2192,7 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "a pole's fan folds over itself: %d %s used twice the same way", folded,
         folded == 1 ? "edge" : "edges");
       fm.status = Status::noConvergence;
-      fm.cause = failedFor(fm, why);
+      fm.cause = failedFor(fm, why), fm.code = FaceCause::poleFanFolded;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -2230,7 +2250,7 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "meshed with %d triangles turned against its surface (their facets against their "
         "corners' normals, refused and not mended)", against);
       fm.status = Status::noConvergence;
-      fm.cause = failedFor(fm, why);
+      fm.cause = failedFor(fm, why), fm.code = FaceCause::turnedTriangles;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -2263,7 +2283,7 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "kept with a defect, but %d %s used twice the same way or more than twice (a "
         "triangle wound backwards)", faults, faults == 1 ? "edge" : "edges");
       fm.status = Status::noConvergence;
-      fm.cause = why;
+      fm.cause = why, fm.code = FaceCause::windingFault;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -2350,7 +2370,7 @@ struct PartMesher::Impl {
         continue;
       }
       fm.status = Status::noConvergence;
-      fm.cause = capCause(fm);
+      fm.cause = capCause(fm), fm.code = FaceCause::capped;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -2482,9 +2502,7 @@ struct PartMesher::Impl {
     const FaceMesh& fm = faces[f];
     if (fm.status == Status::ok) return patchRatio[f] > 1 + o.retryRatio && !sliver[f];
     // (Not where its boundary is what failed: no metric mends that.)
-    const std::string& c = fm.cause;
-    return !(c.find("boundary") != std::string::npos || c.find("not sampled") != std::string::npos ||
-      c.find("seam's side") != std::string::npos);
+    return !failedForBoundary(fm.code);
   }
 
   /**
@@ -2573,7 +2591,8 @@ struct PartMesher::Impl {
     if (f < static_cast<int>(creaseSplits.size())) creaseSplits[f].clear();
     thrown[f] = 1;
     char why[300];
-    if (dynamic_cast<const std::bad_alloc*>(&e)) {
+    const bool oom = dynamic_cast<const std::bad_alloc*>(&e) != nullptr;
+    if (oom) {
 #ifdef __EMSCRIPTEN__
       const double gib = static_cast<double>(__builtin_wasm_memory_size(0)) * 65536 / (1 << 30);
       std::snprintf(why, sizeof why, "out of memory meshing it (%.2f GiB of WebAssembly's 4 in use; its cap %.0f "
@@ -2587,7 +2606,7 @@ struct PartMesher::Impl {
         cap);
     }
     faces[f].status = Status::noConvergence;
-    faces[f].cause = why;
+    faces[f].cause = why, faces[f].code = oom ? FaceCause::outOfMemory : FaceCause::exception;
     faces[f].cap = cap, faces[f].capExpected = expected, faces[f].capBeforeMemory = before;
   }
 
@@ -2649,18 +2668,18 @@ struct PartMesher::Impl {
     if (f < static_cast<int>(creaseSplits.size())) creaseSplits[f].clear();
     edgesOf[f].clear();
     if (!surfaces[f]) {
-      out.cause = "its surface not made (a kind or form cad-geom lacks)";
+      out.cause = "its surface not made (a kind or form cad-geom lacks)", out.code = FaceCause::surfaceNotMade;
       return;
     }
     if (!criteria[f]) {
       out.status = criteriaStatus[f];
-      out.cause = criteriaWhy[f];
+      out.cause = criteriaWhy[f], out.code = criteriaCode[f];
       return;
     }
     FaceBoundary fb = em->face(f);
     if (fb.status != Status::ok && fb.status != Status::singular) {
       out.status = fb.status;
-      out.cause = fb.cause;
+      out.cause = fb.cause, out.code = fb.code;
       return;
     }
     if (fb.status == Status::singular) {
@@ -2819,7 +2838,7 @@ struct PartMesher::Impl {
     out.cap = std::min(o.capCeiling, std::max(o.capFloor, multiple * out.capExpected));
     if (capKeep[f] > 0) out.cap = std::min(out.cap, capKeep[f]);  // (a retry keeps the cap it had)
     if (o.expectedOnly) {
-      out.cause = "expected count only (PartOptions::expectedOnly)";
+      out.cause = "expected count only (PartOptions::expectedOnly)", out.code = FaceCause::expectedOnly;
       return;
     }
     // (PartOptions::memoryBudget: every face's triangles held, its own last mesh's too until this one replaces it.)
@@ -3058,6 +3077,7 @@ struct PartMesher::Impl {
       out.status = Status::invalidModel;
       out.cause = o.fanUnderTolerance ? "its edge loop wholly at a pole, not within the part's tolerance of it"
         : "its edge loop wholly within the tolerance of a pole, not fanned (fanUnderTolerance off)";
+      out.code = FaceCause::loopAtPole;
       return;
     }
     if (fannable && (fb.loopAtPole || underTolerance(bp, std::fmin(tol, o.d.linear)))) fan(mesh);
@@ -3094,7 +3114,8 @@ struct PartMesher::Impl {
     if (mesh.status != Status::ok && mesh.status != Status::noConvergence) {
       // (A boundary whose seam side wasn't settled fails for that.)
       out.status = fb.status == Status::singular ? Status::singular : mesh.status;
-      out.cause = fb.status == Status::singular ? fb.cause : meshWhy(mesh, bp);
+      if (fb.status == Status::singular) out.cause = fb.cause, out.code = fb.code;
+      else std::tie(out.code, out.cause) = meshWhy(mesh, bp);
       // Segments that cross, or one through a point: each segment the refusal names (every one, not the first:
       // mesh2 names them all; a span named twice split once, as split keeps one request a span) that is an edge's
       // span split at its middle (below the refinement floor if need be, SplitRequest::crossing), for the next round
@@ -3520,6 +3541,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.meshedAt.assign(nf, 0);
   I.criteriaStatus.assign(nf, Status::unsupported);
   I.criteriaWhy.assign(nf, "");
+  I.criteriaCode.assign(nf, FaceCause::none);
   I.faces.resize(nf);
   I.thrown.assign(nf, 0);
   I.strippable.assign(nf, 0), I.stripNow.assign(nf, 0);
@@ -3574,6 +3596,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       if (!(box.x.lo <= box.x.hi)) {
         I.criteriaStatus[f] = fb.status == Status::ok ? Status::invalidModel : fb.status;
         I.criteriaWhy[f] = !fb.cause.empty() ? fb.cause : "its boundary gives no points in (u, v)";
+        I.criteriaCode[f] = !fb.cause.empty() ? fb.code : FaceCause::noBoundaryPoints;
         continue;
       }
       // (PartOptions::elementaryStretchCap: the first criteria of planes, cylinders, cones, spheres and tori.)
@@ -3618,7 +3641,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       I.critBox[f] = box;
       I.firstStretch[f] = d.stretchCap;
       if (I.criteria[f]) I.criteria[f]->setOutputOrigin(I.o.outputOrigin);
-      if (!I.criteria[f]) I.criteriaWhy[f] = "no criteria for it (its (u, v) box not finite)";
+      if (!I.criteria[f])
+        I.criteriaWhy[f] = "no criteria for it (its (u, v) box not finite)", I.criteriaCode[f] = FaceCause::noCriteria;
       if (I.criteria[f]) spacing[f] = I.criteria[f]->edgeSpacing() * I.o.edgeSpacingScale;
     }
   }
@@ -3718,7 +3742,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     bool any = false;
     for (int f = 0; f < nf; f++) {
       const FaceMesh& fm = I.faces[f];
-      if (fm.status == Status::ok || I.isFrozen(f) || fm.cause.rfind("its boundary in (u, v)", 0) != 0) continue;
+      if (fm.status == Status::ok || I.isFrozen(f) || !failedForCrossing(fm.code)) continue;
       if (I.em->loosen(f) == 0) continue;
       I.loosened[f] = 1;
       I.meshFace(f), I.capCheck(f), any = true;

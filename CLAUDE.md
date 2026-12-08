@@ -20,6 +20,7 @@ Notes for working on kerne: how work is done here, the decisions every part depe
 | [`packages/cad-oracle/README.md`](packages/cad-oracle/README.md), [`docs/dev-notes.md`](packages/cad-oracle/docs/dev-notes.md) | the oracle (exact lengths, areas, volumes, point classification, judging meshes): its engines, rigor and stated errors, trust, how it's checked |
 | [`packages/cad-geom/README.md`](packages/cad-geom/README.md), [`docs/dev-notes.md`](packages/cad-geom/docs/dev-notes.md) | the interrogation core: its contracts, rigor and arithmetic, results across platforms, tolerances, surfaces as they close in fact, projection, the face API, dependencies, clean room |
 | [`packages/cad-brep/README.md`](packages/cad-brep/README.md), [`docs/dev-notes.md`](packages/cad-brep/docs/dev-notes.md) | the B-rep buffer's API (builder, views, validation, JSON, the analysis buffer) and its TypeScript geometry: evaluators, closed-form inverses, `nearestParam(s)`, outlines, and their limits (rigorous interrogation is cad-geom's) |
+| [`docs/coding-rules.md`](docs/coding-rules.md) | the rules all code, tests, corpus checks and scripts follow: layout, ASCII, comments, Markdown, dependencies, Node quirks, messages and codes, scale, tests, determinism |
 | [`docs/licensing.md`](docs/licensing.md) | the licenses, the CLA, and clean-room rules for code that could derive from OCCT or others |
 
 **History:** every decision since 0.1.0 with its alternatives and measurements is in `git show V0.2.0:CLAUDE.md`; each phase's steps and phase 0's backend comparison in `git show V0.1.0:CLAUDE.md`. Look there before redoing a measurement or reopening a decision.
@@ -56,16 +57,7 @@ Notes for working on kerne: how work is done here, the decisions every part depe
 
 ### Code conventions
 
-- **Lines and indentation:** code lines at most 120 characters in every language, comments word-wrapped to fit; a long line folds at commas and brackets (or before `&&`, `||`, `?`, `+`, `.`) with a 2-space continuation, a long string splits into literals joined by `+`. Markdown is the opposite: each paragraph and list item one long line. 2-space indentation, never tabs. Data in template literals (test fixtures) as it is.
-- **ASCII:** every tracked text file, enforced by `test/ascii.test.ts`; exceptions this file, the corpus checks' `.log` files and binaries. Non-ASCII test data as escapes (not inside `String.raw`). Markdown uses `->`, `x`, `-`, `...`, `+/-`, `^2`.
-- TypeScript run directly by Node 24's type stripping: erasable syntax only (no enums, namespaces, parameter properties), `.ts` import extensions, `node:` built-ins. No build step.
-- No runtime dependencies in the core packages; exact versions pinned where there are dependencies.
-- **Comments:** say what someone working on the code needs to know, above all what they'd get wrong without it (an invariant, a quirk, why the obvious way fails, what depends on this); file-level comments say what a module is. Short. No provenance (who asked, when, which decision or phase) and no history ("was", "now", "no longer"), except where the code still handles the old way. Pointers name a file, never a section; no counts or measurements that drift unless they're why a constant has its value. When changing code, fix the comments it makes untrue, in other files too.
-- Problems in input are diagnostics (`{severity, message, source}`), never throws; throws are for caller bugs.
-- Large data: typed arrays, output in chunks (generators) with backpressure; nothing may need one string near V8's limit (2^29 − 24 characters; real models reach it).
-- Deterministic output: the same input gives the same bytes (uuids, zip dates, ordering).
-- **Markdown documents:** `#` the title, `##` top-level sections; diagrams Mermaid `flowchart TD`, written as `scripts/diagrams.ts` says (the source in `diagrams/<name>.mmd` beside the document, the Markdown showing its SVG image, `diagrams/<name>.svg`; never the source in the Markdown, GitHub showing it: `test/diagrams.test.ts`), rendered by `npm run diagrams` (`-- --watch` while editing; the pre-commit hook too); math LaTeX. They must render on GitHub and in browsers as they are: PDF-only content in `<!--raw-typst ...-->`, Markdown-only between `<!--typst-begin-exclude-->` and `<!--typst-end-exclude-->` (`scripts/md2pdf.typ`). Identifiers of 30+ characters in table cells broken by hand into code spans of at most 24 characters after underscores, joined by `<br>`.
-- The scene: millimetres; matrices column-major `Float64Array`; mesh positions `Float32Array` minus the part's origin.
+**Read [`docs/coding-rules.md`](docs/coding-rules.md) before writing code**: layout and text (120-character lines, ASCII, comments, Markdown), language and dependencies, messages for people and decisions on data (no logic on message text; diagnostics and errors with codes), scale (sub-quadratic, no input-sized spreads into calls, no `Map` or `Set` near 2^24 entries, large data, work in the workers), tests (independent expectations, nearest-first matching), determinism. New rules of that kind go there, not here.
 
 ### How the user wants work done
 
@@ -117,17 +109,12 @@ The ones every part depends on; the rest are in the topic notes, and the alterna
 ### Testing
 
 - Mutation survivors are mostly weak fixtures (the first group also the largest, one component, no oriented shells, no seams, errors that cancel): read a survivor as a missing case.
-- A check that takes its expectations from the code under test is blind to its bugs: write the expectation independently, and prove each check with planted bugs.
 - A check that searches for a case where the code already works, then tests only that, proves nothing. Check against an independent oracle over many points, classify the oracle's own limits rather than loosening the tolerance, and vary conditions (units, scales), not only content.
-- Matching with a tolerance must pair nearest first over all candidates, not first come.
 - Unit tests in Node don't transfer buffers between threads: what depends on transfer needs the browser check.
 - An expectation that encodes a difference without finding its cause can hide the other side's bug.
 - Cross-checks against OCCT need classification, not counts: its healing, version, colour fallbacks and errors all show up as differences.
 - Planted bugs in native code: after the last mutant, run the build scripts again (they rebuild what the restored sources change, by content, whatever the files' times), or later runs use the mutant's builds; `npm test` rebuilds the test binaries itself and refuses stale modules.
-- Iteration over containers keyed by pointers (unordered_map, or map and set ordered by address) follows the heap's layout, which depends on what ran before in the same module: never let that order reach a sum, a choice or the output (kerne-smlib's faces were summed so, and differed in their last bits run alone and after other parts).
 
 ### JavaScript and Node
 
-- Worker flags: passing `execArgv` makes Node reject process-wide flags (`--max-old-space-size`); let workers inherit, except under `--input-type` (`node -e`), which breaks a worker's file entry.
-- A `Buffer` from `readFileSync` may view a pooled `ArrayBuffer`: pass a copy to libraries that read `.buffer`.
 - What keeps a large object (a file) alive: closures made in one scope share its context, so a small closure kept in the result keeps whatever the scope's other closures use; and a suspended async function keeps its locals in its saved registers, even dead ones, until it ends. Touch the object only in a function that returns before the long work, and check with a heap snapshot (`v8.writeHeapSnapshot`: retainer paths) or a `WeakRef` test, not by reading the code.

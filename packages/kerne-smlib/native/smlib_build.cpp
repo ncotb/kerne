@@ -170,7 +170,8 @@ struct EdgeGeom
   // The interval runs from the end vertex to the start: an edge whose vertices lie the other way along its curve
   // (files have them), built from its end to its start.
   bool swapped = false;
-  std::string error;
+  // Why there's no curve.
+  Why error;
 };
 
 // The shared context back to its default model size estimate and zone tolerance. SMLib's healer writes the band it
@@ -207,11 +208,15 @@ private:
   bool heal;
   double lin, ang;
   BuiltPart& out;
-  std::map<std::string, int> warned;
-
-  void warn(const std::string& s)
+  // A warning for why and what was left out, the id (0: none) gathered with the others of the same why and left.
+  void warn(const Why& why, const char* left, uint32_t id)
   {
-    if (warned[s]++ == 0) out.warnings.push_back(s);
+    for (BuildWarning& w : out.warnings)
+      if (w.why.kind == why.kind && w.why.key == why.key && w.why.value == why.value && w.left == left) {
+        if (id && std::find(w.ids.begin(), w.ids.end(), id) == w.ids.end()) w.ids.push_back(id);
+        return;
+      }
+    out.warnings.push_back({why, left, id ? std::vector<uint32_t>{id} : std::vector<uint32_t>{}});
   }
 
   // The basis of a trimmed curve, followed down; -1 past a reference out of range.
@@ -251,8 +256,8 @@ private:
   {
     EdgeGeom g;
     int c = baseCurve(m.edgeCurve(e));
-    if (c < 0) { g.error = "edges without a 3D curve"; return g; }
-    if (v0 < 0 || v1 < 0) { g.error = "edges without vertices"; return g; }
+    if (c < 0) { g.error = "edgeNoCurve"; return g; }
+    if (v0 < 0 || v1 < 0) { g.error = "edgeNoVertices"; return g; }
     return span(c, m.vertex(v0), m.vertex(v1), v0 == v1);
   }
 
@@ -267,15 +272,15 @@ private:
       V3 o = {r[0], r[1], r[2]}, d = {r[3], r[4], r[5]};
       // SMLib's line: o + s d over the edge's [s0, s1], s distance (d made a unit vector: SMLib takes it as one).
       double len = norm(d);
-      if (!(len > 0)) { g.error = "lines of no direction"; return g; }
+      if (!(len > 0)) { g.error = "lineNoDirection"; return g; }
       d = (1 / len) * d;
       double s0 = dot(p0 - o, d), s1 = dot(p1 - o, d);
       // An edge whose vertices lie the other way along its line (files have them): the line turned round.
       if (s1 < s0 - zoneTol) { d = -1.0 * d; s0 = -s0; s1 = -s1; }
-      if (!(s1 > s0)) { g.error = "line edges of no length"; return g; }
+      if (!(s1 > s0)) { g.error = "lineNoLength"; return g; }
       SmLine* l = nullptr;
       if (SmLine::CreateCanonical(ctx, sp(o), sv(d), l) != SM_SUCCESS || !l) {
-        g.error = "lines SMLib refused";
+        g.error = "lineRefused";
         return g;
       }
       g.curve = l;
@@ -290,14 +295,14 @@ private:
       if (m.curveKind(c) == CBR_CURVE_CIRCLE) {
         SmCircle* k = nullptr;
         if (SmCircle::CreateCanonical(ctx, placement(f), a, k, &deg) != SM_SUCCESS || !k) {
-          g.error = "circles SMLib refused";
+          g.error = "circleRefused";
           return g;
         }
         g.curve = k;
       } else {
         SmEllipse* k = nullptr;
         if (SmEllipse::CreateCanonical(ctx, placement(f), a, b, k, &deg) != SM_SUCCESS || !k) {
-          g.error = "ellipses SMLib refused";
+          g.error = "ellipseRefused";
           return g;
         }
         g.curve = k;
@@ -308,12 +313,12 @@ private:
     case CBR_CURVE_BSPLINE:
     case CBR_CURVE_POLYLINE: {
       SmBSplineCurve* k = bsplineCurve(c);
-      if (!k) { g.error = std::string(curveKindName(m.curveKind(c))) + " curves SMLib refused"; return g; }
+      if (!k) { g.error = Why("curveRefused", "curveKind", curveKindName(m.curveKind(c))); return g; }
       SmExtent1d nat = k->GetNaturalInterval();
       double t0, t1, period = periodOf(c);
       if (!drop(k, nat, p0, t0) || (!closed && !drop(k, nat, p1, t1))) {
         delete k;
-        g.error = "B-spline edges whose vertices SMLib can't place on their curve";
+        g.error = "bsplineVerticesOff";
         return g;
       }
       if (closed) {
@@ -336,7 +341,7 @@ private:
         if (!(t1 > t0)) {
           if (!(t0 > t1)) {
             delete k;
-            g.error = "B-spline edges of no length";
+            g.error = "bsplineNoLength";
             return g;
           }
           std::swap(t0, t1);
@@ -347,7 +352,7 @@ private:
         delete k;
         SmExtent1d trim(t0, t1);
         k = bsplineCurve(c, &trim);
-        if (!k) { g.error = "B-spline edges across a seam SMLib refused"; return g; }
+        if (!k) { g.error = "bsplineSeamRefused"; return g; }
       }
       g.curve = k;
       g.interval = SmExtent1d(t0, t1);
@@ -361,11 +366,11 @@ private:
       Frame f = frame(r);
       bool hyp = m.curveKind(c) == CBR_CURVE_HYPERBOLA;
       double a = r[9], b = hyp ? r[10] : 0;
-      if (!(a > 0) || (hyp && !(b > 0))) { g.error = "conics of no size"; return g; }
+      if (!(a > 0) || (hyp && !(b > 0))) { g.error = "conicNoSize"; return g; }
       auto param = [&](V3 p) { double y = dot(p - f.o, f.y); return hyp ? std::asinh(y / b) : y / (2 * a); };
       double t0 = param(p0), t1 = param(p1);
       if (!(t1 > t0)) {
-        g.error = "hyperbola and parabola edges whose vertices aren't in order on their curve";
+        g.error = "conicOutOfOrder";
         return g;
       }
       double mid = 0.5 * (t0 + t1), h = 0.5 * (t1 - t0), w = hyp ? std::cosh(h) : 1;
@@ -388,7 +393,7 @@ private:
       SmBSplineCurve* k = nullptr;
       if (SmBSplineCurve::CreateCanonical(ctx, 3, 2, poles, SM_CF_UNSPECIFIED, mults, knots, SM_KT_UNSPECIFIED,
             hyp ? &weights : nullptr, nullptr, k) != SM_SUCCESS || !k) {
-        g.error = "hyperbola and parabola arcs SMLib refused";
+        g.error = "conicArcRefused";
         return g;
       }
       g.curve = k;
@@ -396,7 +401,7 @@ private:
       return g;
     }
     default:
-      g.error = std::string(curveKindName(m.curveKind(c))) + " edge curves";
+      g.error = Why("edgeCurveKind", "curveKind", curveKindName(m.curveKind(c)));
       return g;
     }
   }
@@ -571,7 +576,8 @@ private:
     SmSurface* surface = nullptr;
     SmExtent2d domain;
     bool flipped = false;
-    std::string error;
+    // Why there's no surface.
+    Why error;
   };
 
   // Part 42's (u, v) on an elementary surface of p, u in radians in (-pi, pi], v as the kind has it.
@@ -785,7 +791,7 @@ private:
       hi = lo + 360;
     };
     if (natural && (kind == CBR_SURFACE_PLANE || kind == CBR_SURFACE_CYLINDER || kind == CBR_SURFACE_CONE)) {
-      g.error = std::string(surfaceKindName(kind)) + " faces without bounds";
+      g.error = Why("faceNoBounds", "surfaceKind", surfaceKindName(kind));
       return g;
     }
     double su0 = 0, su1 = 0, sv0 = 0, sv1 = 0;
@@ -841,14 +847,14 @@ private:
       break;
     }
     default:
-      g.error = std::string(surfaceKindName(kind)) + " surfaces";
+      g.error = Why("surfaceKind", "surfaceKind", surfaceKindName(kind));
       return g;
     }
-    if (!g.surface) { g.error = std::string(surfaceKindName(kind)) + " surfaces SMLib refused"; return g; }
+    if (!g.surface) { g.error = Why("surfaceRefused", "surfaceKind", surfaceKindName(kind)); return g; }
     SmExtent2d step(su0, sv0, su1, sv1);
     if (g.surface->AdjustSTEPUVDomain(step) != SM_SUCCESS
       || g.surface->ConvertDomainFromSTEPToNURBS(step, g.domain) != SM_SUCCESS) {
-      g.error = std::string(surfaceKindName(kind)) + " faces whose domain SMLib refused";
+      g.error = Why("domainRefused", "surfaceKind", surfaceKindName(kind));
       delete g.surface;
       g.surface = nullptr;
       return g;
@@ -999,7 +1005,7 @@ private:
     SmSurfOfRevolution* e = nullptr;
     if (SmSurfOfRevolution::CreateCanonical(ctx, k, sp(a), sv(ax), e) != SM_SUCCESS || !e) {
       delete k;
-      g.error = "revolutions SMLib refused";
+      g.error = "revolutionRefused";
       return g;
     }
     // (The surface owns the curve now.)
@@ -1032,7 +1038,7 @@ private:
       if (eo != ei) outerVotes += eo < ei ? 1 : -1;
       n++;
     }
-    if (!n) { g.error = "spindle tori without bounds"; return g; }
+    if (!n) { g.error = "spindleNoBounds"; return g; }
     bool outer = outerVotes >= 0;
     double v0 = INFINITY, v1 = -INFINITY;
     for (auto& pts : loops) {
@@ -1052,7 +1058,7 @@ private:
     double vc = std::acos(std::max(-1.0, std::min(1.0, -R / rr)));
     double lo = outer ? -vc : vc, hi = outer ? vc : 2 * PI - vc, pad = 0.01 * (v1 - v0) + 1e-6;
     v0 = std::max(v0 - pad, lo); v1 = std::min(v1 + pad, hi);
-    if (!(v1 > v0)) { g.error = "spindle torus faces of no extent"; return g; }
+    if (!(v1 > v0)) { g.error = "spindleNoExtent"; return g; }
     // The tube's circle in the half-plane of the x direction: its angle is v.
     Frame cf;
     cf.o = f.o + R * f.x;
@@ -1066,7 +1072,7 @@ private:
       c->MakeExactBSplineIfPossible(k);
       delete c;
     }
-    if (!k) { g.error = "spindle tori SMLib refused"; return g; }
+    if (!k) { g.error = "spindleRefused"; return g; }
     return revolved(k, f.o, f.z, loops, false, -1);
   }
 
@@ -1075,7 +1081,7 @@ private:
   FaceGeom surfaceGeom(int s, const std::vector<std::vector<V3>>& loops, int depth = 0)
   {
     FaceGeom g;
-    if (s < 0 || depth > 8) { g.error = "surfaces referring to themselves"; return g; }
+    if (s < 0 || depth > 8) { g.error = "surfaceSelfRef"; return g; }
     int kind = m.surfaceKind(s);
     const double* r = m.surfaceReal(s);
     const int32_t* n = m.surfaceInt(s);
@@ -1084,7 +1090,7 @@ private:
     switch (kind) {
     case CBR_SURFACE_BSPLINE:
       g.surface = bsplineSurface(s);
-      if (!g.surface) { g.error = "B-spline surfaces SMLib refused"; return g; }
+      if (!g.surface) { g.error = "bsplineSurfaceRefused"; return g; }
       g.domain = g.surface->GetNaturalUVDomain();
       return g;
     case CBR_SURFACE_RECTANGULAR_TRIMMED: {
@@ -1110,7 +1116,7 @@ private:
         }
         return g;
       }
-      g.error = std::string("natural-bounds faces on trimmed ") + surfaceKindName(bk) + " surfaces";
+      g.error = Why("naturalOnTrimmed", "surfaceKind", surfaceKindName(bk));
       return g;
     }
     case CBR_SURFACE_OFFSET: {
@@ -1129,7 +1135,7 @@ private:
         }
         double u0, u1, v0, v1;
         if (natural) return elementary(bk, q.data(), true, 0, 0, 0, 0, loops);
-        if (!box(bk, q.data(), loops, u0, u1, v0, v1)) { g.error = "faces with no boundary points"; return g; }
+        if (!box(bk, q.data(), loops, u0, u1, v0, v1)) { g.error = "noBoundaryPoints"; return g; }
         return elementary(bk, q.data(), false, u0, u1, v0, v1, loops);
       }
       // Other bases: SMLib's offset of SMLib's basis, along its normal (turned where SMLib's opposes the model's).
@@ -1139,7 +1145,7 @@ private:
       SmStatus st = basis.surface->CreateOffsetSurface(ctx, basis.flipped ? -d : d, SmApproxTol3d(zoneTol), off);
       delete basis.surface;
       if (st != SM_SUCCESS || !off) {
-        g.error = "offsets of " + std::string(surfaceKindName(bk)) + " surfaces SMLib refused";
+        g.error = Why("offsetRefused", "surfaceKind", surfaceKindName(bk));
         return g;
       }
       g.surface = off;
@@ -1151,9 +1157,9 @@ private:
       // Part 42's S(u, v) = C(u) + v m d. SMLib's extrusion is of a B-spline over a vector: the curve moved to the
       // boundary's least v and extruded to its greatest.
       V3 dir = {r[0], r[1], r[2]};
-      if (natural) { g.error = "extrusions without bounds"; return g; }
+      if (natural) { g.error = "extrusionNoBounds"; return g; }
       int c = n[0], cb = baseCurve(c);
-      if (cb < 0) { g.error = "extrusions of curves referring to themselves"; return g; }
+      if (cb < 0) { g.error = "extrusionSelfRef"; return g; }
       // The curve's range: lines bounded by the boundary (in the plane of the line and the direction), conics a whole
       // turn from the boundary's least angle (projected along the direction onto the conic's plane).
       double t0 = 0, t1 = 0;
@@ -1164,7 +1170,7 @@ private:
         double mag = cr[6];
         // p - o = s L + w d: least squares in s.
         double ll = dot(L, L), ld = dot(L, dir), dd = dot(dir, dir), det = ll * dd - ld * ld;
-        if (!(std::fabs(det) > 1e-12)) { g.error = "extrusions of lines along themselves"; return g; }
+        if (!(std::fabs(det) > 1e-12)) { g.error = "extrusionAlongItself"; return g; }
         t0 = INFINITY, t1 = -INFINITY;
         for (auto& pts : loops) for (V3 p : pts) {
           V3 q = p - o;
@@ -1176,7 +1182,7 @@ private:
       } else if (ck == CBR_CURVE_CIRCLE || ck == CBR_CURVE_ELLIPSE) {
         Frame f = frame(cr);
         double a = cr[9], b = ck == CBR_CURVE_CIRCLE ? cr[9] : cr[10], dz = dot(dir, f.z);
-        if (!(std::fabs(dz) > 1e-12)) { g.error = "extrusions of conics within their plane"; return g; }
+        if (!(std::fabs(dz) > 1e-12)) { g.error = "extrusionConicInPlane"; return g; }
         double lo = INFINITY, prev = NAN;
         for (auto& pts : loops) {
           prev = NAN;
@@ -1191,7 +1197,7 @@ private:
         t0 = lo;
       }
       SmBSplineCurve* k = generator(c, t0, t1);
-      if (!k) { g.error = std::string("extrusions of ") + curveKindName(ck) + " curves"; return g; }
+      if (!k) { g.error = Why("extrusionCurveKind", "curveKind", curveKindName(ck)); return g; }
       // A periodic B-spline's seam moved off the face: the curve over a period from just before the boundary's least
       // parameter (each point taken along the direction to the curve's plane).
       double period = periodOf(cb);
@@ -1242,7 +1248,7 @@ private:
       SmSurfOfExtrusion* e = nullptr;
       if (SmSurfOfExtrusion::CreateCanonical(ctx, k, sv((w1 - w0) * u), e) != SM_SUCCESS || !e) {
         delete k;
-        g.error = "extrusions SMLib refused";
+        g.error = "extrusionRefused";
         return g;
       }
       // (The surface owns the curve now.) Made finite, its STEP v from 0 to 1 along the vector (SMLib's extrusions
@@ -1261,7 +1267,7 @@ private:
       // it lies: the curve turned to the boundary's least angle, so the face doesn't cross SMLib's seam.
       V3 a = {r[0], r[1], r[2]}, ax = {r[3], r[4], r[5]};
       int c = n[0], cb = baseCurve(c);
-      if (cb < 0) { g.error = "revolutions of curves referring to themselves"; return g; }
+      if (cb < 0) { g.error = "revolutionSelfRef"; return g; }
       int ck = m.curveKind(cb);
       const double* cr = m.curveReal(cb);
       double t0 = 0, t1 = 0;
@@ -1269,7 +1275,7 @@ private:
         // The line's range: each boundary point turned into the line's half-plane, nearest along the line.
         V3 o = {cr[0], cr[1], cr[2]}, L = {cr[3], cr[4], cr[5]};
         double mag = cr[6];
-        if (natural) { g.error = "revolutions of lines without bounds"; return g; }
+        if (natural) { g.error = "revolutionLineNoBounds"; return g; }
         t0 = INFINITY, t1 = -INFINITY;
         // In (radius, height) about the axis, where the line is when it lies in a half-plane through the axis (a
         // cone's or cylinder's generatrix): each boundary point nearest along the line, by least squares.
@@ -1280,7 +1286,7 @@ private:
         double rn = norm(radial);
         if (rn > 0) radial = (1 / rn) * radial;
         double ro = dot(qo, radial), rl = dot(L, radial), den = rl * rl + hl * hl;
-        if (!(den > 0)) { g.error = "revolutions of lines of no direction"; return g; }
+        if (!(den > 0)) { g.error = "revolutionLineNoDirection"; return g; }
         for (auto& pts : loops) for (V3 p : pts) {
           V3 q = p - a;
           double h = dot(q, ax), rr = norm(q + (-h) * ax);
@@ -1293,19 +1299,19 @@ private:
         t0 = 0;
       }
       SmBSplineCurve* k = generator(c, t0, t1);
-      if (!k) { g.error = std::string("revolutions of ") + curveKindName(ck) + " curves"; return g; }
+      if (!k) { g.error = Why("revolutionCurveKind", "curveKind", curveKindName(ck)); return g; }
       return revolved(k, a, ax, loops, natural, cb);
     }
     }
     if (kind < CBR_SURFACE_PLANE || kind > CBR_SURFACE_TORUS) {
-      g.error = std::string(surfaceKindName(kind)) + " surfaces";
+      g.error = Why("surfaceKind", "surfaceKind", surfaceKindName(kind));
       return g;
     }
     if (natural) return elementary(kind, r, true, 0, 0, 0, 0, loops);
     std::vector<double> turned;
     if (kind == CBR_SURFACE_SPHERE && sphereAxis(r, loops, turned)) r = turned.data();
     double u0, u1, v0, v1;
-    if (!box(kind, r, loops, u0, u1, v0, v1)) { g.error = "faces with no boundary points"; return g; }
+    if (!box(kind, r, loops, u0, u1, v0, v1)) { g.error = "noBoundaryPoints"; return g; }
     return elementary(kind, r, false, u0, u1, v0, v1, loops);
   }
 
@@ -1548,7 +1554,7 @@ private:
   // A loose curve (a curve item, or a composite's segment) as polylines, each with id.
   void curveItem(int c, uint32_t id, const std::vector<double>& tr, int depth = 0)
   {
-    if (c < 0 || depth > 8) { warn("curve items referring to themselves (left out)"); return; }
+    if (c < 0 || depth > 8) { warn("curveItemSelfRef", "curveItems", id); return; }
     const double* r = m.curveReal(c);
     const int32_t* n = m.curveInt(c);
     EdgeGeom g;
@@ -1561,7 +1567,7 @@ private:
     case CBR_CURVE_POLYLINE: {
       SmBSplineCurve* k = bsplineCurve(c);
       if (k) { g.curve = k; g.interval = k->GetNaturalInterval(); }
-      else g.error = "B-spline curves SMLib refused";
+      else g.error = "bsplineCurveRefused";
       break;
     }
     case CBR_CURVE_CIRCLE:
@@ -1575,7 +1581,7 @@ private:
       // Between its trims: the points where given, else at the parameters (the basis's own parameter for
       // B-splines, Part 42's for lines and conics).
       int b = baseCurve(c);
-      if (b < 0) { warn("trimmed curves referring to themselves (left out)"); return; }
+      if (b < 0) { warn("trimmedSelfRef", "curveItems", id); return; }
       V3 p[2];
       bool ok[2];
       for (int j = 0; j < 2; j++) {
@@ -1590,17 +1596,17 @@ private:
         if (k) { g.curve = k; g.interval = SmExtent1d(std::min(r[0], r[1]), std::max(r[0], r[1])); }
         break;
       }
-      if (!ok[0] || !ok[1]) { warn("trimmed curves without trims SMLib can place (left out)"); return; }
+      if (!ok[0] || !ok[1]) { warn("trimUnplaceable", "curveItems", id); return; }
       // Part 42's trimmed curve runs from trim 1 to trim 2 along the basis when sense_agreement, against it
       // otherwise; SMLib's spans run along the basis.
       g = n[1] ? span(b, p[0], p[1], false) : span(b, p[1], p[0], false);
       break;
     }
     default:
-      warn(std::string(curveKindName(m.curveKind(c))) + " curve items (left out: unbounded or not built)");
+      warn(Why("curveItemKind", "curveKind", curveKindName(m.curveKind(c))), "curveItems", id);
       return;
     }
-    if (!g.curve) { warn(g.error + " (curve items left out)"); return; }
+    if (!g.curve) { warn(g.error, "curveItems", id); return; }
     BuiltPart::Polyline pl{id, {}, tr};
     sampleCurve(g.curve, g.interval, pl.points);
     delete g.curve;
@@ -1672,7 +1678,7 @@ void Builder::buildSheet(const std::vector<int>& faceRows, const std::vector<dou
     bool atApex = false;
     V3 apex;
     fo.geom = faceGeom(f, extents, windings, atApex, apex);
-    if (!fo.geom.surface) { warn(fo.geom.error + " (faces left out)"); continue; }
+    if (!fo.geom.surface) { warn(fo.geom.error, "faces", m.faceId(f)); continue; }
     // Edge-use direction on SMLib's surface-normal side: the model's loops run counter-clockwise about the face's
     // normal, SMLib's primary side's about the surface's.
     bool keep = m.faceSameSense(f) != fo.geom.flipped;
@@ -1690,7 +1696,7 @@ void Builder::buildSheet(const std::vector<int>& faceRows, const std::vector<dou
         int n = m.loopCount(l), without = 0;
         for (int k = 0; k < n; k++) if (m.edgeStart(m.coedgeEdge(m.loopFirst(l) + k)) < 0) without++;
         if (without && without < n) {
-          warn("loops mixing edges with and without vertices (faces left out)");
+          warn("mixedVertexLoops", "faces", m.faceId(f));
           bad = true;
           break;
         }
@@ -1709,7 +1715,7 @@ void Builder::buildSheet(const std::vector<int>& faceRows, const std::vector<dou
             E[k] = fwd[k] ? B[k] : A[k];
           }
           if (!ok) {
-            warn("curve-bounded faces' segments on curves without bounds of their own (faces left out)");
+            warn("segmentUnbounded", "faces", m.faceId(f));
             bad = true;
             break;
           }
@@ -1734,7 +1740,7 @@ void Builder::buildSheet(const std::vector<int>& faceRows, const std::vector<dou
         int c = m.loopFirst(l) + k, e = m.coedgeEdge(c), o = m.coedgeOrientation(c);
         if (m.edgeDegenerate(e)) { degenerate = m.edgeStart(e); continue; }
         if (o != CBR_ORIENTATION_FORWARD && o != CBR_ORIENTATION_REVERSED) {
-          warn("internal and external coedges (left out)");
+          warn("internalExternal", "coedges", m.faceId(f));
           continue;
         }
         bool fwd = o == CBR_ORIENTATION_FORWARD;
@@ -1760,7 +1766,7 @@ void Builder::buildSheet(const std::vector<int>& faceRows, const std::vector<dou
       // Only vertex loops: the whole of a closed surface (a ball, a ring), the vertex a point on it.
       int sk = m.surfaceKind(m.faceSurface(f));
       if (!bad && (sk == CBR_SURFACE_SPHERE || sk == CBR_SURFACE_TORUS)) buildNatural(m.faceSurface(f), f, transform);
-      else if (!bad) warn("faces with only vertex loops on surfaces that aren't closed (left out)");
+      else if (!bad) warn("vertexLoopsOpen", "faces", m.faceId(f));
       continue;
     }
     if (atApex) {
@@ -1810,7 +1816,7 @@ void Builder::buildSheet(const std::vector<int>& faceRows, const std::vector<dou
       int e = u.edge, s, t;
       ends(e, s, t);
       EdgeGeom g = segments.count(e) ? span(baseCurve(m.edgeCurve(e)), point(s), point(t), s == t) : edgeGeom(e, s, t);
-      if (!g.curve) { warn(g.error + " (faces left out)"); ok = false; break; }
+      if (!g.curve) { warn(g.error, "faces", m.faceId(fo.row)); ok = false; break; }
       edgeRow[e] = (int)edges.size();
       edges.push_back(e);
       geoms.push_back(g);
@@ -1983,7 +1989,7 @@ void Builder::buildSheet(const std::vector<int>& faceRows, const std::vector<dou
   SmTArray<SmAttribute*> attrs;
   SmStatus st = brep->MakeTopologyFromData(bd, attrs, TRUE, FALSE, TRUE, FALSE, FALSE, heal ? TRUE : FALSE);
   if (st != SM_SUCCESS) {
-    warn("shells SMLib couldn't build (status " + std::to_string((int)st) + ")");
+    warn(Why("shellNotBuilt", "status", std::to_string((int)st), true), "faces", 0);
     delete brep;
     return;
   }
@@ -2026,14 +2032,15 @@ void Builder::buildNatural(int surface, int face, const std::vector<double>& tra
 {
   FaceGeom g = surfaceGeom(surface, {});
   if (!g.surface) {
-    warn(g.error + (face >= 0 ? " (faces without loops left out)" : " (loose surfaces left out)"));
+    if (face >= 0) warn(g.error, "facesWithoutLoops", m.faceId(face));
+    else warn(g.error, "looseSurfaces", CBR_U32(m.v[CBR_SURFACE_ID])[surface]);
     return;
   }
   resetContext(ctx);
   SmBrep* brep = new (ctx) SmBrep();
   SmFace* f = nullptr;
   if (brep->CreateFaceFromSurface(g.surface, g.domain, f) != SM_SUCCESS || !f) {
-    warn("natural-bounds faces SMLib couldn't make (left out)");
+    warn("naturalNotMade", "faces", face >= 0 ? m.faceId(face) : 0);
     delete brep;
     return;
   }
@@ -2063,7 +2070,7 @@ void Builder::buildItem(int i)
         int s = m.edgeStart(ref), t = m.edgeEnd(ref);
         if (!m.edgeSameSense(ref)) std::swap(s, t);
         EdgeGeom g = edgeGeom(ref, s, t);
-        if (!g.curve) { warn(g.error + " (wire edges left out)"); continue; }
+        if (!g.curve) { warn(g.error, "wireEdges", CBR_U32(m.v[CBR_EDGE_ID])[ref]); continue; }
         BuiltPart::Polyline pl{CBR_U32(m.v[CBR_EDGE_ID])[ref], {}, tr};
         sampleCurve(g.curve, g.interval, pl.points);
         delete g.curve;
@@ -2121,7 +2128,7 @@ static const double DEFAULT_TOLERANCE = 1e-5;
 static bool openPart(const uint8_t* buf, size_t len, Model& m, BuiltPart& out, double& tol)
 {
   if (cbr_open(buf, len, m.v) != 0) {
-    out.error = "not a cad-brep buffer of this version";
+    out.error = "notModel";
     return false;
   }
   const double uncertainty = CBR_F64(m.v[CBR_PART_UNCERTAINTY])[0];
