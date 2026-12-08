@@ -1,7 +1,6 @@
 // What the native builder's part of the wrapper's diag says (native/occt_build.cpp, emitted by occt_tess.cpp) as
 // diagnostics: its warnings by kind, each of an entity (said here in words), and a whole part's failure by return
-// code. Nothing reads the words back: the kinds, ids and fields are the data. A module whose diag has warnings as
-// strings and refusals as text (built before the kinds) gives them as they are, kind 'text'.
+// code. Nothing reads the words back: the kinds, ids and fields are the data.
 
 import type { Diagnostic } from '@ncotb/cad-scene';
 import { coded } from '@ncotb/cad-scene';
@@ -54,8 +53,6 @@ const FIELD_KEYS = new Set(['kind', 'entity', 'ids']);
 /** The builder's warnings (the diag's `builder`) as build.warning diagnostics. */
 export function builderWarnings(builder: unknown): Diagnostic[] {
   return (Array.isArray(builder) ? builder : []).map((w: unknown) => {
-    if (typeof w === 'string') return coded('warning', 'build.warning', { builder: 'native builder', kind: 'text',
-      ids: [], reason: w });
     const o = w as Record<string, unknown>;
     const kind = String(o.kind), entity = String(o.entity), ids = Array.isArray(o.ids) ? o.ids.map(Number) : [];
     const fields: Fields = {};
