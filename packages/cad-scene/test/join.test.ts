@@ -692,3 +692,29 @@ test('join: its work grows with the part\'s size, not its size times its open ed
   const w1 = work(40), w4 = work(160);
   assert.ok(w4 <= 4.2 * w1, `40 boxes ${w1}, 160 boxes ${w4}`);
 });
+
+test('join: not an open edge whose polylines don\'t chain, or shorter than the snap distance', () => {
+  const [side] = edgesOf(d, 21);
+  const r = withPoint(quads(d), 21, 0);
+  const skip = (x: TessellationResult) => joinEdges(d, x, D).skipped.get(side!);
+  // The control: joined.
+  assert.deepEqual(joinEdges(d, r, D).joined, [side]);
+  // A second piece a unit off its ends (past the deflection): not chained.
+  const mine = r.edges!.findIndex((e) => e.entityId === side), e = r.edges![mine]!;
+  const pts = Array.from(polyline(r, side!));
+  const ep = Float32Array.from([...r.edgePositions!, ...pts.map((x, k) => (k % 3 === 2 ? x + 1 : x))]);
+  assert.equal(skip({ ...r, edgePositions: ep, edges: [...r.edges!, { ...e, start: r.edgePositions!.length / 3 }] }),
+    'polylinesUnchained');
+  // Face 21's point 5e-4 along the side from its first corner, the side's polyline only that far: open there, and
+  // shorter than the snap distance (1e-3 at D); 2e-3 long, past it, it isn't that.
+  assert.equal(JOIN_SNAP * D, 1e-3);
+  const short = (at: number) => {
+    const x = withPoint(quads(d), 21, 0, at), q = Float32Array.from(x.edgePositions!);
+    for (let j = 0; j < 3; j++) q[3 * (e.start + 1) + j] = q[3 * e.start + j]! + at * (q[3 * (e.start + 1) + j]!
+      - q[3 * e.start + j]!);
+    return { ...x, edgePositions: q };
+  };
+  assert.deepEqual(openEdges(d, short(5e-4)).open, [side]);
+  assert.equal(skip(short(5e-4)), 'tooShort');
+  assert.notEqual(skip(short(2e-3)), 'tooShort');
+});
