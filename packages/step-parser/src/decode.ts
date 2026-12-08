@@ -1,6 +1,8 @@
 // Pass 2: decode one instance (or header entity) from its byte range into the raw instance model.
 
-import { makeList, ParseError, type Diagnostic, type EntityRecord, type Instance, type Value } from './model.ts';
+import {
+  makeList, ParseError, stepCoded, type Diagnostic, type EntityRecord, type Instance, type Value,
+} from './model.ts';
 import { decodeString } from './strings.ts';
 
 const HASH = 0x23, DOLLAR = 0x24, STAR = 0x2a, QUOTE = 0x27, DQUOTE = 0x22, DOT = 0x2e, LPAREN = 0x28;
@@ -157,8 +159,7 @@ class Decoder {
       const e = this.peek();
       if (e === COMMA || e === RPAREN) {
         // An empty parameter, as in EDGE_CURVE('',#1,#2,#3, ): not Part 21, read as $.
-        this.warnings?.push({ severity: 'warning', message: 'empty parameter read as $', offset: this.pos,
-          id: this.id });
+        this.warnings?.push({ ...stepCoded('warning', 'step.emptyParameter', {}), offset: this.pos, id: this.id });
         out.push(UNSET);
       } else {
         out.push(this.value());

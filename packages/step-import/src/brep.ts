@@ -15,7 +15,7 @@ import {
   type Surface, SURFACE_FORMS, type SurfaceForm, type Transition, TRANSITIONS,
 } from '@ncotb/cad-brep';
 import { listItems, numbersOf, placement, type Reader, type Value } from '@ncotb/step-parser';
-import { type DiagnosticData, messageOf } from '@ncotb/cad-scene';
+import { type BrepProblem, type DiagnosticData, messageOf } from '@ncotb/cad-scene';
 
 export interface StepBrepOptions {
   /** Millimetres per the representation's length unit (1 for millimetres). */
@@ -60,8 +60,6 @@ const MAX_IDS = 5;
 type Scale = [number, number];
 const ONE: Scale = [1, 1];
 /** What can't be read exactly where a surface's parameters scale unequally (cad-brep's README.md, "Lengths"). */
-const UNEQUAL = (what: string) => `${what} on a surface whose parameters scale unequally to radians and millimetres `
-  + '(no exact form; left out)';
 
 /** Part 42's implicit knots for a B-spline form, from its poles and degree, as OCCT reads them (StepToGeom). */
 export function implicitKnots(form: 'uniform' | 'quasi' | 'bezier', poles: number, degree: number):
@@ -128,18 +126,19 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
   const seamsMet = new Set<string>();
 
   // Problems seen many times are said once, with a count and the first few ids.
-  const problems = new Map<string, { n: number; ids: number[]; severity: 'error' | 'warning' | 'info' }>();
-  const note = (message: string, p: number, severity: 'error' | 'warning' | 'info' = 'warning'): undefined => {
-    const x = problems.get(message) ?? { n: 0, ids: [], severity };
+  // (Keyed by the problem's data.)
+  const problems = new Map<string, { problem: BrepProblem; n: number; ids: number[];
+    severity: 'error' | 'warning' | 'info' }>();
+  const note = (problem: BrepProblem, p: number, severity: 'error' | 'warning' | 'info' = 'warning'): undefined => {
+    const key = JSON.stringify(problem);
+    const x = problems.get(key) ?? { problem, n: 0, ids: [], severity };
     x.n++;
     if (x.ids.length < MAX_IDS && p >= 0) x.ids.push(r.id(p));
-    problems.set(message, x);
+    problems.set(key, x);
     return undefined;
   };
-  const types = (p: number) => r.model.types(p).join('+');
   const missing = (what: string, p: number) =>
-    note(p < 0 ? `${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} missing from the file`
-      : `an unsupported ${what} (${types(p)})`, p);
+    note(p < 0 ? { kind: 'missing', what } : { kind: 'unsupported', what, types: [...r.model.types(p)] }, p);
 
   // -- Values.
   // (The model's ids are 1 to 2^32 - 1, 0 for none, and the parser takes none larger. #0 is read as none, an error:
@@ -147,7 +146,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
   const id = (p: number) => {
     const x = r.id(p);
     if (x !== 0) return x;
-    note('an instance #0 in the model (its row without a source id: the model\'s ids start at 1)', p, 'error');
+    note({ kind: 'idZero' }, p, 'error');
     return undefined;
   };
   const num = (p: number, name: string) => r.num(p, name);
@@ -245,7 +244,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
   function readCurve(p: number, s: Scale): Curve | undefined {
     if (r.is(p, 'LINE')) {
       const pt = coords(r.ref(p, 'pnt')), v = vector(r.ref(p, 'dir'));
-      if (!pt || !v || v.direction.length !== pt.length) return note('a line without its point or direction', p);
+      if (!pt || !v || v.direction.length !== pt.length) return note({ kind: 'lineIncomplete' }, p);
       if (pt.length === 3) {
         return { kind: 'line', point: scaled(pt, s), direction: v.direction, magnitude: v.magnitude * L };
       }
@@ -256,8 +255,8 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     if (r.is(p, 'CONIC')) {
       const pos = r.ref(p, 'position'), dim = r.is(pos, 'AXIS2_PLACEMENT_2D') ? 2 : 3;
       const position = place(pos, dim);
-      if (!position) return note('a conic without its placement', p);
-      if (dim === 2 && s[0] !== s[1]) return note(UNEQUAL('a conic p-curve'), p);
+      if (!position) return note({ kind: 'conicNoPlacement' }, p);
+      if (dim === 2 && s[0] !== s[1]) return note({ kind: 'unequalScale', what: 'conic' }, p);
       const k = dim === 2 ? s[0] : L;
       position.origin = scaled(position.origin, s);
       const len = (name: string) => (num(p, name) ?? NaN) * k;
@@ -272,13 +271,13 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     if (r.is(p, 'B_SPLINE_CURVE')) {
       const degree = num(p, 'degree'), poles = points(r.attr(p, 'control_points_list'));
       if (degree === undefined || !poles || poles.some((q) => q.length !== poles[0]!.length)) {
-        return note('a B-spline without its degree or poles', p);
+        return note({ kind: 'bsplineNoDegree' }, p);
       }
       const kn = knots(p, '', poles.length, degree);
       if (!kn) return undefined;
       const weights = r.is(p, 'RATIONAL_B_SPLINE_CURVE') ? numbersOf(r.attr(p, 'weights_data')) : undefined;
       if (weights && weights.length !== poles.length) {
-        return note('a rational B-spline with weights not one per pole', p);
+        return note({ kind: 'bsplineWeights' }, p);
       }
       const form = r.enum(p, 'curve_form')?.toLowerCase() ?? '';
       return { kind: 'bspline', degree, ...kn, poles: poles.map((q) => scaled(q, s)), ...(weights ? { weights } : {}),
@@ -287,12 +286,12 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     }
     if (r.is(p, 'POLYLINE')) {
       const pts = points(r.attr(p, 'points'));
-      if (!pts || pts.some((q) => q.length !== pts[0]!.length)) return note('a polyline without its points', p);
+      if (!pts || pts.some((q) => q.length !== pts[0]!.length)) return note({ kind: 'polylineNoPoints' }, p);
       return { kind: 'polyline', points: pts.map((q) => scaled(q, s)) };
     }
     if (r.is(p, 'TRIMMED_CURVE')) {
       const bp = r.ref(p, 'basis_curve'), basis = curve(bp, s);
-      if (basis === undefined) return note('a trimmed curve whose basis can\'t be read', p);
+      if (basis === undefined) return note({ kind: 'trimmedNoBasis' }, p);
       const k = angular(bp) ? A : 1;
       const trim = (name: string) => {
         const out: { parameter?: number; point?: Point } = {};
@@ -316,27 +315,27 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
       const segments: { curve: number; sameSense: boolean; transition: Transition }[] = [];
       for (const q of refsOf(r.attr(p, 'segments'))) {
         const c = curve(r.ref(q, 'parent_curve'), s);
-        if (c === undefined) return note('a composite curve with a segment that can\'t be read', p);
+        if (c === undefined) return note({ kind: 'compositeSegment' }, p);
         const t = r.enum(q, 'transition')?.toLowerCase() ?? '';
         segments.push({ curve: c, sameSense: bool(q, 'same_sense'),
           transition: (TRANSITIONS as readonly string[]).includes(t) ? t as Transition : 'continuous' });
       }
-      if (!segments.length) return note('a composite curve without segments', p);
+      if (!segments.length) return note({ kind: 'compositeEmpty' }, p);
       if (segments.some((x) => dimOf(specs[x.curve]!, specs) !== dimOf(specs[segments[0]!.curve]!, specs))) {
-        return note('a composite curve of 2D and 3D segments', p);
+        return note({ kind: 'compositeMixed' }, p);
       }
       return { kind: 'composite', segments, selfIntersect: logical(p, 'self_intersect') };
     }
     if (r.is(p, 'OFFSET_CURVE_3D') || r.is(p, 'OFFSET_CURVE_2D')) {
       // (Uniform scales keep an offset an offset, its distance scaled.)
-      if (s[0] !== s[1]) return note(UNEQUAL('an offset p-curve'), p);
+      if (s[0] !== s[1]) return note({ kind: 'unequalScale', what: 'offset' }, p);
       const basis = curve(r.ref(p, 'basis_curve'), s), d0 = num(p, 'distance');
       if (basis === undefined || d0 === undefined) {
-        return note('an offset curve without its basis or distance', p);
+        return note({ kind: 'offsetCurveIncomplete' }, p);
       }
       const three = dimOf(specs[basis]!, specs) === 3, distance = d0 * (three ? L : s[0]);
       const ref = three ? dir(r.ref(p, 'ref_direction')) : undefined;
-      if (three && ref?.length !== 3) return note('a 3D offset curve without its reference direction', p);
+      if (three && ref?.length !== 3) return note({ kind: 'offsetCurveNoReference' }, p);
       return { kind: 'offset', basis, distance, selfIntersect: logical(p, 'self_intersect'),
         ...(ref ? { refDirection: ref } : {}) };
     }
@@ -349,17 +348,16 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     if (r.is(p, onSurface ? 'B_SPLINE_SURFACE_WITH_KNOTS' : 'B_SPLINE_CURVE_WITH_KNOTS')) {
       const ks = numbersOf(r.attr(p, `${dir}knots`));
       const ms = numbersOf(r.attr(p, onSurface ? `${dir}multiplicities` : 'knot_multiplicities'));
-      if (!ks || !ms || ks.length !== ms.length) return note('a B-spline whose knots and multiplicities differ', p);
+      if (!ks || !ms || ks.length !== ms.length) return note({ kind: 'knotsMultiplicities' }, p);
       const f = foldKnots(ks, ms);
-      if (f.folded) note('a B-spline with repeated knot values (folded into one, multiplicities summed)', p, 'info');
+      if (f.folded) note({ kind: 'knotsFolded' }, p, 'info');
       return { knots: f.knots, multiplicities: f.multiplicities };
     }
     const form = r.is(p, onSurface ? 'UNIFORM_SURFACE' : 'UNIFORM_CURVE') ? 'uniform'
       : r.is(p, onSurface ? 'QUASI_UNIFORM_SURFACE' : 'QUASI_UNIFORM_CURVE') ? 'quasi'
         : r.is(p, onSurface ? 'BEZIER_SURFACE' : 'BEZIER_CURVE') ? 'bezier' : undefined;
-    if (!form) return note('a B-spline without knots', p);
-    return implicitKnots(form, poles, degree) ?? note(`a ${form === 'quasi' ? 'quasi-uniform' : form} B-spline whose `
-      + 'poles don\'t fit its degree', p);
+    if (!form) return note({ kind: 'noKnots' }, p);
+    return implicitKnots(form, poles, degree) ?? note({ kind: 'implicitKnots', form }, p);
   }
 
   // -- Surfaces, and which of their parameters are angles and lengths (in the file's units in p-curves and trims).
@@ -408,12 +406,12 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
   function readSurface(p: number): Surface | undefined {
     if (r.is(p, 'ELEMENTARY_SURFACE')) {
       const position = place(r.ref(p, 'position'), 3);
-      if (!position) return note('a surface without its placement', p);
+      if (!position) return note({ kind: 'surfaceNoPlacement' }, p);
       position.origin = scaled(position.origin, ONE);
       const len = (name: string) => {
         const x = num(p, name);
         if (x !== undefined && x < 0) {
-          note('a negative radius (read as its absolute value)', p);
+          note({ kind: 'negativeRadius' }, p);
           return -x * L;
         }
         return (x ?? NaN) * L;
@@ -430,7 +428,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
         const major = num(p, 'major_radius');
         if (major !== undefined && major < 0) {
           turned.add(p);
-          note('a torus with a negative major radius (read with its absolute value, its faces turned over)', p);
+          note({ kind: 'torusNegativeMajor' }, p);
           return { kind: 'torus', position, majorRadius: -major * L, minorRadius: len('minor_radius'),
             ...(r.is(p, 'DEGENERATE_TOROIDAL_SURFACE') ? { selectOuter: bool(p, 'select_outer') } : {}) };
         }
@@ -443,7 +441,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
       const ud = num(p, 'u_degree'), vd = num(p, 'v_degree');
       const grid = listOf(r.attr(p, 'control_points_list')).map((row) => points(row));
       if (ud === undefined || vd === undefined || !grid.length || grid.some((g) => !g || g.length !== grid[0]!.length
-        || g.some((q) => q.length !== 3))) return note('a B-spline surface without its degrees or a grid of poles', p);
+        || g.some((q) => q.length !== 3))) return note({ kind: 'bsplineSurfaceGrid' }, p);
       const poles = grid as number[][][];
       const uk = knots(p, 'u_', poles.length, ud), vk = knots(p, 'v_', poles[0]!.length, vd);
       if (!uk || !vk) return undefined;
@@ -451,7 +449,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
       if (r.is(p, 'RATIONAL_B_SPLINE_SURFACE')) {
         weights = listOf(r.attr(p, 'weights_data')).map((row) => numbersOf(row) ?? []);
         if (weights.length !== poles.length || weights.some((row) => row.length !== poles[0]!.length)) {
-          return note('a rational B-spline surface with weights not one per pole', p);
+          return note({ kind: 'bsplineSurfaceWeights' }, p);
         }
       }
       const form = r.enum(p, 'surface_form')?.toLowerCase() ?? '';
@@ -467,7 +465,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     };
     if (r.is(p, 'SURFACE_OF_LINEAR_EXTRUSION')) {
       const c = curve3(r.ref(p, 'swept_curve')), v = vector(r.ref(p, 'extrusion_axis'));
-      if (c === undefined || v?.direction.length !== 3) return note('an extrusion without its curve or axis', p);
+      if (c === undefined || v?.direction.length !== 3) return note({ kind: 'extrusionIncomplete' }, p);
       return { kind: 'extrusion', curve: c, direction: v.direction, magnitude: v.magnitude * L };
     }
     if (r.is(p, 'SURFACE_OF_REVOLUTION')) {
@@ -475,19 +473,19 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
       const origin = coords(r.ref(ax, 'location'));
       const axis = r.ref(ax, 'axis') >= 0 ? dir(r.ref(ax, 'axis')) : [0, 0, 1];
       if (c === undefined || origin?.length !== 3 || axis?.length !== 3) {
-        return note('a surface of revolution without its curve or axis', p);
+        return note({ kind: 'revolutionIncomplete' }, p);
       }
       return { kind: 'revolution', curve: c, axisOrigin: scaled(origin, ONE), axisDirection: axis };
     }
     if (r.is(p, 'OFFSET_SURFACE')) {
       const basis = surface(r.ref(p, 'basis_surface')), distance = num(p, 'distance');
-      if (basis === undefined || distance === undefined) return note('an offset surface without its basis', p);
+      if (basis === undefined || distance === undefined) return note({ kind: 'offsetSurfaceNoBasis' }, p);
       return { kind: 'offset', basis, distance: distance * L, selfIntersect: logical(p, 'self_intersect') };
     }
     if (r.is(p, 'RECTANGULAR_TRIMMED_SURFACE')) {
       const bp = r.ref(p, 'basis_surface'), basis = surface(bp), [su, sv] = scaleOf(bp);
       const t = ['u1', 'u2', 'v1', 'v2'].map((n) => num(p, n));
-      if (basis === undefined || t.some((x) => x === undefined)) return note('a trimmed surface without its basis', p);
+      if (basis === undefined || t.some((x) => x === undefined)) return note({ kind: 'trimmedSurfaceNoBasis' }, p);
       const [u1, u2, v1, v2] = t as [number, number, number, number];
       return { kind: 'rectangularTrimmed', basis, u1: u1 * su, u2: u2 * su, v1: v1 * sv, v2: v2 * sv,
         uSense: bool(p, 'usense'), vSense: bool(p, 'vsense') };
@@ -495,13 +493,13 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     if (r.is(p, 'SURFACE_CURVE_SWEPT_SURFACE')) {
       const c = curve3(r.ref(p, 'swept_curve')), d = curve(r.ref(p, 'directrix'));
       const ref = surface(r.ref(p, 'reference_surface'));
-      if (c === undefined || d === undefined || ref === undefined) return note('a swept surface missing a part', p);
+      if (c === undefined || d === undefined || ref === undefined) return note({ kind: 'sweptIncomplete' }, p);
       return { kind: 'curveSwept', curve: c, directrix: d, referenceSurface: ref };
     }
     if (r.is(p, 'FIXED_REFERENCE_SWEPT_SURFACE')) {
       const c = curve3(r.ref(p, 'swept_curve')), d = curve3(r.ref(p, 'directrix'));
       const f = dir(r.ref(p, 'fixed_reference'));
-      if (c === undefined || d === undefined || f?.length !== 3) return note('a swept surface missing a part', p);
+      if (c === undefined || d === undefined || f?.length !== 3) return note({ kind: 'sweptIncomplete' }, p);
       return { kind: 'fixedReferenceSwept', curve: c, directrix: d, fixedReference: f };
     }
     return missing('surface', p);
@@ -509,12 +507,12 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
 
   /** A PCURVE's 2D curve, scaled for its surface; undefined if it isn't 2D or can't be read. */
   function pcurveGeometry(q: number, surfaceP: number): number | undefined {
-    if (isTurned(surfaceP)) return note('a p-curve on a torus with a negative major radius (not read)', q, 'info');
+    if (isTurned(surfaceP)) return note({ kind: 'pcurveOnTurnedTorus' }, q, 'info');
     const c = refsOf(r.attr(r.ref(q, 'reference_to_curve'), 'items')).find((x) => r.is(x, 'CURVE'));
-    if (c === undefined) return note('a p-curve without its curve', q);
+    if (c === undefined) return note({ kind: 'pcurveNoCurve' }, q);
     const row = curve(c, scaleOf(surfaceP));
     if (row === undefined) return undefined;
-    return dimOf(specs[row]!, specs) === 2 ? row : note('a p-curve whose curve isn\'t 2D', q);
+    return dimOf(specs[row]!, specs) === 2 ? row : note({ kind: 'pcurveNot2d' }, q);
   }
 
   // -- Topology.
@@ -527,7 +525,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     if (c?.length === 3) {
       row = b.addVertex({ point: scaled(c, ONE), id: id(p) });
       count('vertex');
-    } else note(p < 0 ? 'a vertex missing from the file' : 'a vertex without a 3D point', p);
+    } else note(p < 0 ? { kind: 'missing', what: 'vertex' } : { kind: 'vertexNoPoint' }, p);
     vertices.set(p, row ?? null);
     return row;
   }
@@ -559,10 +557,10 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     const pcurves = r.is(g, 'PCURVE') ? [g] : r.is(g, 'SURFACE_CURVE')
       ? refsOf(r.attr(g, 'associated_geometry')).filter((q) => r.is(q, 'PCURVE')) : [];
     const c = r.is(g, 'PCURVE') ? undefined : curve(g);
-    if (c !== undefined && dimOf(specs[c]!, specs) !== 3) return note('an edge whose curve isn\'t 3D (left out)', p);
+    if (c !== undefined && dimOf(specs[c]!, specs) !== 3) return note({ kind: 'edgeNot3d' }, p);
     const start = vertex(r.ref(p, 'edge_start')), end = vertex(r.ref(p, 'edge_end'));
     if (c === undefined && (start === undefined || end === undefined)) {
-      return note('an edge with neither a curve nor both its vertices (left out)', p);
+      return note({ kind: 'edgeIncomplete' }, p);
     }
     const spec: Edge = { sameSense: bool(p, 'same_sense'), id: id(p), ...(c !== undefined ? { curve: c } : {}),
       ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}) };
@@ -606,15 +604,13 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
         && !r.referrers(c, 'ORIENTED_EDGE', 'edge_element').length;
     });
     if (joins.length !== 1) {
-      note('an oriented edge whose edge_element is an oriented edge (Part 42\'s wr1), its loop not chaining there and '
-        + 'no single unused edge curve joining the gap (read as the file gives it)', list[i]!);
+      note({ kind: 'nestedUnjoined' }, list[i]!);
       return read;
     }
     const c = joins[0]!;
-    sayTo(warn, `oriented edge #${r.id(list[i]!)}'s edge_element is an oriented edge (#`
-      + `${r.id(r.ref(list[i]!, 'edge_element'))}; Part 42's wr1) and its loop doesn't chain there: edge curve `
-      + `#${r.id(c)}, the one no oriented edge uses joining the gap's vertices #${r.id(a)} and #${r.id(z)}, used in `
-      + 'its place (repairNestedEdges)', 'warning');
+    const data = { nestedRepaired: { edge: r.id(list[i]!), element: r.id(r.ref(list[i]!, 'edge_element')),
+      curve: r.id(c), vertices: [r.id(a), r.id(z)] as [number, number] } };
+    warn(messageOf('import.brep', data), 'warning', data);
     return [c, r.ref(c, 'edge_start') === a];
   }
 
@@ -670,7 +666,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
         // (Only an oriented edge of an oriented edge pays for the check: wr1 broken, which almost no file does.)
         if (hops > 1 && o.repairNestedEdges !== false) [q, forward] = unnest(list, i, [q, forward]);
         const e = edge(q);
-        if (!e) return note('a loop with an edge that can\'t be read (the loop left out)', bound);
+        if (!e) return note({ kind: 'loopEdgeUnread' }, bound);
         const mine = e.pcurves.filter((x) => r.ref(x, 'basis_surface') === surfaceP);
         let pcurve: number | undefined;
         if (mine.length === 1) pcurve = pcurveGeometry(mine[0]!, surfaceP);
@@ -681,22 +677,22 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
               !faceSame !== !base.sense);
           }
           if (pcurve === undefined) seamsMet.add(`${q}:${surfaceP}`);
-        } else if (mine.length > 2) note('an edge with more than two p-curves on one surface (none used)', q);
+        } else if (mine.length > 2) note({ kind: 'edgePcurves' }, q);
         coedges.push({ edge: e.row, orientation: forward ? 'forward' : 'reversed',
           ...(pcurve !== undefined ? { pcurve } : {}), ...(oe !== q ? { id: id(oe) } : {}) });
       }
-      if (!coedges.length) return note('an empty edge loop (left out)', bound);
+      if (!coedges.length) return note({ kind: 'loopEmpty' }, bound);
       for (const c of coedges) if (c.pcurve !== undefined) seamUses.push(c);
       return { kind: 'edge', coedges, ...base };
     }
     if (r.is(l, 'VERTEX_LOOP')) {
       const v = vertex(r.ref(l, 'loop_vertex'));
-      return v === undefined ? note('a vertex loop without its vertex (left out)', bound)
+      return v === undefined ? note({ kind: 'vertexLoopNoVertex' }, bound)
         : { kind: 'vertex', vertex: v, ...base };
     }
     if (r.is(l, 'POLY_LOOP')) {
       const at = r.refs(l, 'polygon').map(corner);
-      if (at.length < 3 || at.some((v) => v === undefined)) return note('a poly loop without its points', bound);
+      if (at.length < 3 || at.some((v) => v === undefined)) return note({ kind: 'polyLoopNoPoints' }, bound);
       return { kind: 'poly', vertices: at as number[], ...base };
     }
     return missing('loop', l);
@@ -712,13 +708,13 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     let row: number | undefined;
     if (r.is(p, 'FACE_SURFACE')) {
       const sp = r.ref(p, 'face_geometry'), s = surface(sp);
-      if (s === undefined) note('a face whose surface can\'t be read (left out)', p);
+      if (s === undefined) note({ kind: 'faceNoSurface' }, p);
       else {
         const bounds = refsOf(r.attr(p, 'bounds')).filter((q) => q >= 0);
         const outers = bounds.filter((q) => r.is(q, 'FACE_OUTER_BOUND')).length;
         // Part 42 allows one outer bound; a face with more (bug30790.step's tubes) keeps them as the file has them, so
         // a reader of the file (OCCT) and of the model see the same.
-        if (outers > 1) note('a face with more than one outer bound (kept: Part 42 allows one)', p);
+        if (outers > 1) note({ kind: 'faceOuters' }, p);
         seamUses.length = 0;
         const sameSense = bool(p, 'same_sense') !== isTurned(sp);
         const loops = bounds.map((q) => loop(q, sp, outers > 0, sameSense))
@@ -748,7 +744,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
    */
   function curveBounded(p: number): number | undefined {
     const sp = r.ref(p, 'basis_surface'), s = surface(sp);
-    if (s === undefined) return note('a curve-bounded surface whose surface can\'t be read (left out)', p);
+    if (s === undefined) return note({ kind: 'boundedNoSurface' }, p);
     const implicitOuter = bool(p, 'implicit_outer', false);
     const loops: Loop[] = [];
     for (const bc of refsOf(r.attr(p, 'boundaries'))) {
@@ -763,7 +759,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
           : [];
         const pcurve = on.length === 1 ? pcurveGeometry(on[0]!, sp) : undefined;
         if (c3 === undefined && pcurve === undefined) {
-          return note('a curve-bounded surface with a boundary that can\'t be read (left out)', p);
+          return note({ kind: 'boundedBoundary' }, p);
         }
         const e = b.addEdge({ ...(c3 !== undefined ? { curve: c3 } : {}), sameSense: true, id: id(seg) });
         count('edge');
@@ -838,7 +834,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
         if (e) members.push({ ref: e.row, sense });
       }
     } else return undefined;
-    if (!members.length) return note('a body with no member that can be read (left out)', p);
+    if (!members.length) return note({ kind: 'bodyEmpty' }, p);
     count('body');
     return b.addBody({ kind, members, id: id(p) });
   }
@@ -861,27 +857,26 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     }
     if (r.is(q, 'CARTESIAN_POINT')) {
       const c = coords(q);
-      if (c?.length !== 3) return void note('a point that isn\'t 3D', q);
+      if (c?.length !== 3) return void note({ kind: 'pointNot3d' }, q);
       b.addItem({ kind: 'point', point: scaled(c, ONE), id: id(q) });
       count('item');
     } else if (r.is(q, 'CURVE_BOUNDED_SURFACE') || r.is(q, 'FACE_SURFACE')) add('face', face(q), q);
     else if (r.is(q, 'SURFACE')) add('surface', surface(q), q);
-    else if (r.is(q, 'PCURVE')) note('a p-curve among a representation\'s items (not in the B-rep model)', q, 'info');
+    else if (r.is(q, 'PCURVE')) note({ kind: 'pcurveItem' }, q, 'info');
     else if (r.is(q, 'CURVE')) {
       const c = curve(q);
-      if (c !== undefined && dimOf(specs[c]!, specs) !== 3) note('a 2D curve among a 3D representation\'s items', q);
+      if (c !== undefined && dimOf(specs[c]!, specs) !== 3) note({ kind: 'curve2dItem' }, q);
       else add('curve', c, q);
-    } else if (r.is(q, 'TESSELLATED_ITEM')) note('tessellated geometry (not in the B-rep model)', q, 'info');
-    else note(`an item not in the B-rep model (${types(q)})`, q, 'info');
+    } else if (r.is(q, 'TESSELLATED_ITEM')) note({ kind: 'tessellatedItem' }, q, 'info');
+    else note({ kind: 'itemNotInModel', types: [...r.model.types(q)] }, q, 'info');
   }
 
   for (const q of items) item(q);
   const seams = seamsMet.size;
-  if (seams) note(`${seams === 1 ? 'a seam' : `${seams} seams`} whose two p-curves on one face couldn't be told apart `
-    + '(neither use has one)', -1, 'info');
-  for (const [message, x] of problems) {
-    const ids = x.ids.length ? ` (#${x.ids.join(', #')}${x.n > x.ids.length ? ', ...' : ''})` : '';
-    sayTo(warn, `${x.n === 1 ? '' : `${x.n} x `}${message}${ids}`, x.severity);
+  if (seams) note({ kind: 'seams', count: seams }, -1, 'info');
+  for (const x of problems.values()) {
+    const data = { problem: x.problem, count: x.n, ids: x.ids };
+    warn(messageOf('import.brep', data), x.severity, data);
   }
   const brep = b.finish();
   for (const x of b.diagnostics)

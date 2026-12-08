@@ -1,4 +1,5 @@
 export * from './model.ts';
+export * from './codes.ts';
 export { scan, InstanceIndex, type ScanResult, type Section, type SectionKind } from './scan.ts';
 export { decodeInstance, decodeRecord, decodeList } from './decode.ts';
 export { decodeString, decodeStringBody, stringEnd } from './strings.ts';

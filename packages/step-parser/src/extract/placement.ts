@@ -50,21 +50,21 @@ export function placement(r: Reader, p: number): Mat4 | undefined {
   if (r.is(p, 'CARTESIAN_TRANSFORMATION_OPERATOR')) return operator(r, p);
   const is3d = r.is(p, 'AXIS2_PLACEMENT_3D');
   if (!is3d && !r.is(p, 'AXIS2_PLACEMENT_2D')) {
-    r.warn(`expected a placement, got ${r.model.types(p).join('+') || 'nothing'}`, p >= 0 ? p : undefined);
+    r.warn('step.placement', { kind: 'notPlacement', types: [...r.model.types(p)] }, p >= 0 ? p : undefined);
     return undefined;
   }
   const o = point(r, r.ref(p, 'location'));
-  if (!o) { r.warn('placement without a valid location', p); return undefined; }
+  if (!o) { r.warn('step.placement', { kind: 'noLocation' }, p); return undefined; }
   const axisP = is3d ? r.ref(p, 'axis') : -1;
   const refP = r.ref(p, 'ref_direction');
   const axis = axisP >= 0 ? direction(r, axisP) : undefined;
   const ref = refP >= 0 ? direction(r, refP) : undefined;
   const z = is3d ? (axis ? normalize(axis) : [0, 0, 1] as Vec3) : [0, 0, 1] as Vec3;
-  if (!z) { r.warn('placement axis is a zero vector', p); return undefined; }
+  if (!z) { r.warn('step.placement', { kind: 'zeroAxis' }, p); return undefined; }
   let x = firstProjAxis(z, ref);
   if (!x) {
     // Part 42 leaves this undefined; use the default direction, as if ref_direction were absent.
-    r.warn('placement ref_direction is parallel to its axis; using the default', p);
+    r.warn('step.placement', { kind: 'refParallel' }, p);
     x = firstProjAxis(z, undefined)!;
   }
   return fromAxes(x, cross(z, x), z, o);
@@ -74,13 +74,13 @@ export function placement(r: Reader, p: number): Mat4 | undefined {
 export function operator(r: Reader, p: number): Mat4 | undefined {
   const d = (name: string) => { const q = r.ref(p, name); return q >= 0 ? direction(r, q) : undefined; };
   const o = point(r, r.ref(p, 'local_origin'));
-  if (!o) { r.warn('transformation operator without a valid local_origin', p); return undefined; }
+  if (!o) { r.warn('step.placement', { kind: 'operatorNoOrigin' }, p); return undefined; }
   const s = r.num(p, 'scale') ?? 1;
   const is3d = r.is(p, 'CARTESIAN_TRANSFORMATION_OPERATOR_3D');
   const z = is3d ? (normalize(d('axis3') ?? [0, 0, 1])) : [0, 0, 1] as Vec3;
   const x = z && firstProjAxis(z, d('axis1'));
   const y = z && x && secondProjAxis(z, x, d('axis2'));
-  if (!z || !x || !y) { r.warn('transformation operator with degenerate axes', p); return undefined; }
+  if (!z || !x || !y) { r.warn('step.placement', { kind: 'operatorDegenerate' }, p); return undefined; }
   // Non-uniform operators have their own scales for axes 2 and 3.
   const s2 = r.num(p, 'scale2') ?? s, s3 = r.num(p, 'scale3') ?? s;
   return fromAxes(scale(x, s), scale(y, s2), scale(z, s3), o);
@@ -104,13 +104,13 @@ export function transformation(
       const [in1, in2] = reps.map((q) => new Set(r.refs(q, 'items')));
       if (!in1!.has(a) && !in2!.has(b) && in1!.has(b) && in2!.has(a)) {
         if (keepItemOrder) {
-          r.warn('transformation items are in the opposite representations; kept as written (Alibre)', p, 'info');
+          r.warn('step.placement', { kind: 'itemsOpposite', kept: true }, p, 'info');
         } else {
-          r.warn('transformation items are in the opposite representations; swapped back', p, 'info');
+          r.warn('step.placement', { kind: 'itemsOpposite', kept: false }, p, 'info');
           [a, b] = [b, a];
         }
       } else if (!in1!.has(a) || !in2!.has(b)) {
-        r.warn('transformation item not in its representation', p);
+        r.warn('step.placement', { kind: 'itemNotInRepresentation' }, p);
       }
     }
     return between(a, b);
@@ -119,7 +119,7 @@ export function transformation(
     const m = operator(r, p);
     return m && (unitScale === 1 ? m : multiply(m, scaling(unitScale)));
   }
-  r.warn(`expected a transformation, got ${r.model.types(p).join('+') || 'nothing'}`, p >= 0 ? p : undefined);
+  r.warn('step.placement', { kind: 'notTransformation', types: [...r.model.types(p)] }, p >= 0 ? p : undefined);
   return undefined;
 
   // to * S * from^-1: into the first item's frame, convert units, then out of the second item's frame.
@@ -141,7 +141,7 @@ export function mappedItem(r: Reader, p: number, unitScale: (rep: number) => num
   representation: number; matrix: Mat4 } | undefined {
   const map = r.ref(p, 'mapping_source');
   const rep = r.ref(map, 'mapped_representation');
-  if (rep < 0) { r.warn('mapped item without a mapped representation', p); return undefined; }
+  if (rep < 0) { r.warn('step.placement', { kind: 'mappedNoRepresentation' }, p); return undefined; }
   const origin = placement(r, r.ref(map, 'mapping_origin'));
   const target = placement(r, r.ref(p, 'mapping_target'));
   const oi = origin && invertAffine(origin);

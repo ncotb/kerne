@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import { partInstances, sceneBounds, validate, type Mat4 } from '@ncotb/cad-scene';
+import { hasCode, partInstances, sceneBounds, validate, type Mat4 } from '@ncotb/cad-scene';
 import { rowCount } from '@ncotb/cad-brep';
 import { parseStep } from '@ncotb/step-parser';
 import { importStep, type ImportProgress } from '../src/index.ts';
@@ -307,15 +307,16 @@ test('instance styles by context as OCCT writes them, read only in files OCCT wr
   const plain = await read('pp', 'sys');
   assert.deepEqual(plain.looks, [['0/0', undefined, true, [0, 1, 0]], ['0/1', [0, 1, 0], true, undefined],
     ['0/3/0', [0, 0, 1], true, undefined], ['0/4/0', undefined, true, [0, 1, 0]]]);
-  assert.equal(plain.scene.diagnostics.filter((d) => /presentation style/.test(d.message)).length, 0);
+  assert.equal(plain.scene.diagnostics.filter((d) => hasCode(d, 'import.styleByContext')).length, 0);
   // OCCT's (by preprocessor or originating system): box 1's face blue; box 2 red (the later style) and hidden; the box
   // in both subassemblies green. Face 213's style by context names the assembly's own representation, no occurrence's.
   for (const [pp, sys] of [['Open CASCADE STEP processor 7.8', 'FreeCAD'], ['x', 'Open CASCADE 6.6']]) {
     const occt = await read(pp!, sys!);
     assert.deepEqual(occt.looks, [['0/0', undefined, true, [0, 0, 1]], ['0/1', [1, 0, 0], false, undefined],
       ['0/3/0', [0, 1, 0], true, undefined], ['0/4/0', [0, 1, 0], true, undefined]]);
-    assert.deepEqual(occt.scene.diagnostics.filter((d) => /presentation style/.test(d.message)).map(
-      (d) => [d.severity, d.source?.id]), [['warning', 532], ['info', 703], ['info', 713], ['info', 722]]);
+    assert.deepEqual(occt.scene.diagnostics.flatMap((d) => (hasCode(d, 'import.styleByContext')
+      ? [[d.severity, d.data.kind, d.source?.id]] : [])), [['warning', 'notOccurrence', 532], ['info', 'asOcct', 703],
+      ['info', 'asOcct', 713], ['info', 'asOcct', 722]]);
     assert.deepEqual(validate(occt.scene), []);
   }
 });
@@ -359,16 +360,14 @@ test("an annotation-only representation isn't a part, its items said left out; a
   + 'their styles as faces', async () => {
   const { scene } = await importStep(file(SURFACES));
   assert.deepEqual(scene.parts.map((p) => p.sources[0]?.id), [115]);
-  assert.deepEqual(scene.diagnostics.filter((d) => /annotation/.test(d.message)), [{ severity: 'info', message:
-    '1 annotation item (graphical PMI: text, callouts, annotation occurrences) in 1 representation not imported: '
-    + '#104' }]);
+  const annotations = (s: typeof scene) => s.diagnostics.flatMap((d) => (hasCode(d, 'import.annotations')
+    ? [[d.severity, d.data, d.source]] : []));
+  assert.deepEqual(annotations(scene), [['info', { count: 1, representations: [104] }, undefined]]);
   // A second beside the geometry: counted, its representation named too.
   const two = await importStep(file(SURFACES.replace("#115=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('gbssr',"
     + '(#114),#16);', "#115=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('gbssr',(#114,#31),#16);")
     + "\n#31=TEXT_LITERAL('note','another',#23,'baseline left',.RIGHT.);"));
-  assert.deepEqual(two.scene.diagnostics.filter((d) => /annotation/.test(d.message)).map((d) => d.message), [
-    '2 annotation items (graphical PMI: text, callouts, annotation occurrences) in 2 representations not imported: '
-    + '#104, #115']);
+  assert.deepEqual(annotations(two.scene), [['info', { count: 2, representations: [104, 115] }, undefined]]);
   const part = scene.parts[0]!;
   assert.equal(part.material, undefined);
   assert.deepEqual(part.faceMaterials?.map((f) => [f.face, scene.materials[f.material]!.color]), [[112, [1, 0, 0]]]);
@@ -423,8 +422,8 @@ const DRAWING = `
 test("a two-dimensional drawing isn't a part, and says so; a wireframe is", async () => {
   const { scene } = await importStep(file(DRAWING));
   assert.deepEqual(scene.parts.map((p) => p.sources[0]?.id), [125]);
-  assert.deepEqual(scene.diagnostics.filter((d) => /drawing/.test(d.message)),
-    [{ severity: 'info', message: 'a two-dimensional drawing; not imported', source: { format: 'step', id: 112 } }]);
+  assert.deepEqual(scene.diagnostics.filter((d) => hasCode(d, 'import.drawing')).map((d) => [d.severity, d.source]),
+    [['info', { format: 'step', id: 112 }]]);
   assert.deepEqual([...partInstances(scene)].map((p) => p.part), [0]);
 });
 

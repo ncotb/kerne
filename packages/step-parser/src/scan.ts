@@ -2,6 +2,7 @@
 // byte range, id, type name and outgoing references, without decoding any values. Results go into typed arrays.
 
 import { type Diagnostic, stepCoded } from './model.ts';
+import type { SyntaxProblem } from './codes.ts';
 import { stringEnd } from './strings.ts';
 
 export type SectionKind = 'header' | 'data' | 'anchor' | 'reference' | 'signature';
@@ -181,8 +182,8 @@ export function scan(bytes: Uint8Array): ScanResult {
   let state: 'start' | 'between' | SectionKind | 'end' = 'start';
   let current: Section | undefined;
   let sawMagic = false;
-  const diag = (severity: Diagnostic['severity'], message: string, offset: number) =>
-    diagnostics.push({ severity, message, offset });
+  const diag = (severity: Diagnostic['severity'], problem: SyntaxProblem, offset: number) =>
+    diagnostics.push({ ...stepCoded(severity, 'step.syntax', problem), offset });
 
   /** Skip whitespace and comments. */
   const skip = (i: number): number => {
@@ -191,7 +192,7 @@ export function scan(bytes: Uint8Array): ScanResult {
       if (WS[c]) { i++; continue; }
       if (c === SLASH && bytes[i + 1] === STAR) {
         const j = findCommentEnd(bytes, i + 2);
-        if (j < 0) { diag('error', 'unterminated comment', i); return n; }
+        if (j < 0) { diag('error', { kind: 'unterminatedComment' }, i); return n; }
         i = j;
         continue;
       }
@@ -210,7 +211,7 @@ export function scan(bytes: Uint8Array): ScanResult {
       const c = bytes[i]!;
       if (c === QUOTE) {
         const j = stringEnd(bytes, i, n);
-        if (j < 0) { diag('error', 'unterminated string', i); return n; }
+        if (j < 0) { diag('error', { kind: 'unterminatedString' }, i); return n; }
         i = j;
         continue;
       }
@@ -235,13 +236,13 @@ export function scan(bytes: Uint8Array): ScanResult {
       else if (c === SEMI && depth <= 0) return i + 1;
       else if (c === SLASH && bytes[i + 1] === STAR) {
         const j = findCommentEnd(bytes, i + 2);
-        if (j < 0) { diag('error', 'unterminated comment', i); return n; }
+        if (j < 0) { diag('error', { kind: 'unterminatedComment' }, i); return n; }
         i = j;
         continue;
       }
       i++;
     }
-    diag('error', 'missing ; at end of input', n);
+    diag('error', { kind: 'noFinalSemicolon' }, n);
     return n;
   };
 
@@ -256,12 +257,12 @@ export function scan(bytes: Uint8Array): ScanResult {
       i++;
     }
     if (i === digits || id > 0xffffffff) {
-      diag('error', i === digits ? 'expected an instance id after #' : 'instance id too large', start);
+      diag('error', { kind: i === digits ? 'noInstanceId' : 'instanceIdTooLarge' }, start);
       return statementEnd(i, false);
     }
     i = skip(i);
     if (bytes[i] !== EQUALS) {
-      diag('error', `expected = after #${id}`, i);
+      diag('error', { kind: 'noEquals', id }, i);
       return statementEnd(i, false);
     }
     i = skip(i + 1);
@@ -271,7 +272,7 @@ export function scan(bytes: Uint8Array): ScanResult {
       if (bytes[i] === BANG) i++;
       while (i < n && KW[bytes[i]!]) i++;
       if (i === k) {
-        diag('error', `expected an entity type in #${id}`, i);
+        diag('error', { kind: 'noEntityType', id }, i);
         return statementEnd(i, false);
       }
       let name = '';
@@ -313,7 +314,7 @@ export function scan(bytes: Uint8Array): ScanResult {
       continue;
     }
     if (!KW_SECTION[c]) {
-      diag('error', `unexpected character '${String.fromCharCode(c)}'`, i);
+      diag('error', { kind: 'unexpectedCharacter', char: String.fromCharCode(c) }, i);
       i = statementEnd(i, false);
       continue;
     }
@@ -332,7 +333,7 @@ export function scan(bytes: Uint8Array): ScanResult {
       case 'ANCHOR':
       case 'REFERENCE':
       case 'SIGNATURE': {
-        if (state !== 'start' && state !== 'between') diag('error', `${kw} inside an unterminated section`, i);
+        if (state !== 'start' && state !== 'between') diag('error', { kind: 'sectionInSection', keyword: kw }, i);
         const kind = kw.toLowerCase() as SectionKind;
         current = { kind, start: i, end: n };
         let k = skip(j);
@@ -359,7 +360,7 @@ export function scan(bytes: Uint8Array): ScanResult {
           current.end = i;
           if (current.kind === 'data') current.last = ids.n;
         } else {
-          diag('error', 'ENDSEC outside a section', j);
+          diag('error', { kind: 'endsecOutside' }, j);
         }
         current = undefined;
         state = 'between';
@@ -371,28 +372,27 @@ export function scan(bytes: Uint8Array): ScanResult {
         const end = statementEnd(j, false);
         if (state === 'header') header.push({ start: i, end });
         else if (state !== 'anchor' && state !== 'reference' && state !== 'signature') {
-          diag('error', `unexpected '${kw}' outside the HEADER section`, i);
+          diag('error', { kind: 'keywordOutsideHeader', keyword: kw }, i);
         }
         i = end;
       }
     }
   }
 
-  if (!sawMagic) diag('warning', 'missing ISO-10303-21; at start', 0);
+  if (!sawMagic) diag('warning', { kind: 'noMagic' }, 0);
   if (current) {
-    diag('error', `${current.kind.toUpperCase()} section not closed by ENDSEC`, n);
+    diag('error', { kind: 'sectionNotClosed', section: current.kind }, n);
     if (current.kind === 'data') current.last = ids.n;
   }
-  if (state !== 'end') diag('warning', 'missing END-ISO-10303-21;', n);
-  if (!sections.some((s) => s.kind === 'data')) diag('error', 'no DATA section', n);
+  if (state !== 'end') diag('warning', { kind: 'noEnd' }, n);
+  if (!sections.some((s) => s.kind === 'data')) diag('error', { kind: 'noDataSection' }, n);
   refStarts.push(refs.n);
 
   const index = new InstanceIndex(
     ids.n, ids.done(), starts.done(), ends.done(), new Int32Array(types.done().buffer), typeNames,
     refStarts.done(), refs.done(),
   );
-  for (const id of index.duplicateIds()) diagnostics.push(
-    { severity: 'error', message: `duplicate instance id #${id}`, id });
+  for (const id of index.duplicateIds()) diagnostics.push({ ...stepCoded('error', 'step.duplicateId', { id }), id });
   return { index, header, sections, diagnostics };
 }
 
