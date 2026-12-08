@@ -108,7 +108,7 @@ test('openBrep: header checks, and a Uint8Array view copied or used', () => {
   // (The previous format's buffers among them.)
   new Uint8Array(bad)[3] = 0x32;
   assert.throws(() => openBrep(bad), (e) => e instanceof BrepFormatError && e.code === 'magic'
-    && /magic "CBR2"/.test(e.message));
+    && e.data.magic === 'CBR2');
   const fewer = d.buffer.slice(0);
   new DataView(fewer).setUint32(4, COLUMNS.length - 1, true);
   assert.throws(() => openBrep(fewer), /columns/);
