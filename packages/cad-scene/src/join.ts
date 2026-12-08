@@ -9,7 +9,8 @@
 // them. The edge's polylines become one, the joined points.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { edgeUsers, openEdges, openEdgesCount, openEdgesMessage } from './open-edges.ts';
+import { coded, messageOf } from './codes.ts';
+import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
 import { recordSewn } from './records.ts';
 import type { Diagnostic } from './scene.ts';
@@ -31,6 +32,11 @@ export interface Joined {
   skipped: Map<number, string>;
   /** For edges not joined for one face's boundary (its corner off the edge's end, or leaving the edge): that face. */
   culprits: Map<number, number>;
+  /**
+   * The triangles and vertices the join went through, indexing and checking: its work, counted so tests can tell it
+   * grows with the part's size and not with its size times its open edges, as time on a loaded host can't.
+   */
+  visited: number;
 }
 
 type V3 = [number, number, number];
@@ -53,9 +59,10 @@ function project(P: readonly V3[], cum: readonly number[], q: V3): { t: number; 
  */
 export function joinEdges(d: BrepData, r: TessellationResult, deflection: number): Joined {
   const skipped = new Map<number, string>(), culprits = new Map<number, number>();
-  if (!r.edges || !r.edgePositions) return { result: r, joined: [], open: [], skipped, culprits };
+  if (!r.edges || !r.edgePositions) return { result: r, joined: [], open: [], skipped, culprits, visited: 0 };
   const open = openEdges(d, r).open.sort((a, b) => a - b);
-  if (!open.length) return { result: r, joined: [], open: [], skipped, culprits };
+  if (!open.length) return { result: r, joined: [], open: [], skipped, culprits, visited: 0 };
+  let visited = 0;
   const users = edgeUsers(d);
   const tol = deflection, snap = JOIN_SNAP * deflection;
   // Mutable copies: positions (grown as points are added), normals, each face's triangles (its ranges as one).
@@ -82,6 +89,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     if (!byKey) {
       byKey = new Map();
       for (let i = 0; i < used; i++) { const k = key(i); (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(i); }
+      visited += used;
     }
     return byKey;
   };
@@ -93,7 +101,10 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
   const faceUsers = () => {
     if (!facesOf) {
       facesOf = new Map();
-      for (const [f, t] of tris) for (const i of new Set(t)) (facesOf.get(i) ?? facesOf.set(i, []).get(i)!).push(f);
+      for (const [f, t] of tris) {
+        for (const i of new Set(t)) (facesOf.get(i) ?? facesOf.set(i, []).get(i)!).push(f);
+        visited += t.length / 3;
+      }
     }
     return facesOf;
   };
@@ -107,6 +118,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         const i = t[k + j]!, ks = m.get(i) ?? m.set(i, []).get(i)!;
         if (ks[ks.length - 1] !== k) ks.push(k);
       }
+      visited += t.length / 3;
       byCorner.set(f, m);
     }
     return m;
@@ -159,14 +171,15 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     // boundary there, every mesh edge with an end in the box, is all a path can take, each point's neighbours as on
     // the whole boundary, found by comparing numbers rather than keying every mesh edge of a large face for each of
     // its edges. A walk cut short by the box's boundary's size, as long as its points, is done again on the whole.)
-    const lo = [0, 1, 2].map((c) => Math.min(...P.map((p) => p[c]!)) - tol);
-    const hi = [0, 1, 2].map((c) => Math.max(...P.map((p) => p[c]!)) + tol);
+    const lo = [0, 1, 2].map((c) => P.reduce((m, p) => Math.min(m, p[c]!), Infinity) - tol);
+    const hi = [0, 1, 2].map((c) => P.reduce((m, p) => Math.max(m, p[c]!), -Infinity) + tol);
     const near = (i: number) => {
       const x = positions[3 * i]!, y = positions[3 * i + 1]!, z = positions[3 * i + 2]!;
       return x >= lo[0]! && x <= hi[0]! && y >= lo[1]! && y <= hi[1]! && z >= lo[2]! && z <= hi[2]!;
     };
     const walk = (f: number, whole: boolean): { segs: Seg[]; why: string; cut: boolean } => {
       const t = tris.get(f)!;
+      visited += t.length / 3;
       const count = new Map<string, { n: number; a: number; b: number }>();
       const inside = [true, true, true];
       for (let k = 0; k < t.length; k += 3) {
@@ -327,10 +340,13 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
           // The triangle with this boundary segment, and its winding along it.
           let tri = -1, forward = true, c = -1;
           // (The first in the face with it: of the triangles at its first end, in order.)
-          for (const k of cornersOf(face).get(s.a) ?? []) for (let j = 0; j < 3 && tri < 0; j++) {
-            const x = t[k + j]!, y = t[k + (j + 1) % 3]!;
-            if ((x === s.a && y === s.b) || (x === s.b && y === s.a)) {
-              tri = k; forward = x === s.a; c = t[k + (j + 2) % 3]!; break;
+          for (const k of cornersOf(face).get(s.a) ?? []) {
+            visited++;
+            for (let j = 0; j < 3 && tri < 0; j++) {
+              const x = t[k + j]!, y = t[k + (j + 1) % 3]!;
+              if ((x === s.a && y === s.b) || (x === s.b && y === s.a)) {
+                tri = k; forward = x === s.a; c = t[k + (j + 2) % 3]!; break;
+              }
             }
           }
           if (tri < 0) { flips = true; break; }
@@ -354,6 +370,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         check: for (const k of moves.keys()) for (const i of vs.get(k) ?? []) for (const f of users.get(i) ?? []) {
           const t = tris.get(f)!;
           for (const o of cornersOf(f).get(i) ?? []) {
+            visited++;
             const c3 = [t[o]!, t[o + 1]!, t[o + 2]!];
             const n0 = cross(sub(at(c3[1]!), at(c3[0]!)), sub(at(c3[2]!), at(c3[0]!)));
             const n1 = cross(sub(moved(c3[1]!), moved(c3[0]!)), sub(moved(c3[2]!), moved(c3[0]!)));
@@ -399,7 +416,11 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         facesOf?.set(used, [face]);
         flat.push(used++);
       }
-      t.splice(tri, 3, ...flat);
+      // (Not splice's spread arguments: a fan's points are as many as the edge's samples.)
+      const tail = t.splice(tri + 3);
+      t.length = tri;
+      for (const x of flat) t.push(x);
+      for (const x of tail) t.push(x);
       byCorner.delete(face);
     }
     // The edge's polylines one: the joined points.
@@ -409,7 +430,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     for (const k of mine.slice(1)) dropped.add(k);
     joined.push(id);
   }
-  if (!joined.length) return { result: r, joined, open, skipped, culprits };
+  if (!joined.length) return { result: r, joined, open, skipped, culprits, visited };
   edges = edges.filter((_, k) => !dropped.has(k));
   edgePoints = edgePoints.filter((_, k) => !dropped.has(k));
   // Rebuilt: each face's triangles at its first range (its later ranges dropped), the edges' polylines in order.
@@ -421,21 +442,21 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     outFaces.push({ ...f, start: indices.length, count: t.length });
     for (const i of t) indices.push(i);
   }
-  const ep: number[] = [];
-  edges = edges.map((e, k) => { const s = ep.length / 3; ep.push(...edgePoints[k]!); return { ...e, start: s }; });
+  // (Set, not pushed as spread arguments: an edge's points at analysis density pass the stack's limit on arguments.)
+  const ep = new Float32Array(edgePoints.reduce((n, p) => n + p.length, 0));
+  let put = 0;
+  edges = edges.map((e, k) => { const s = put / 3; ep.set(edgePoints[k]!, put), put += edgePoints[k]!.length;
+    return { ...e, start: s }; });
   const result: TessellationResult = { ...r, positions: positions.slice(0, 3 * used),
-    indices: Uint32Array.from(indices), faces: outFaces, edges, edgePositions: Float32Array.from(ep),
+    indices: Uint32Array.from(indices), faces: outFaces, edges, edgePositions: ep,
     ...(normals ? { normals: normals.slice(0, 3 * used) } : {}) };
   const still = openEdges(d, result).open.sort((a, b) => a - b);
   for (const id of joined) if (still.includes(id)) skipped.set(id, 'joined, still open');
-  return { result, joined: joined.filter((id) => !still.includes(id)), open: still, skipped, culprits };
+  return { result, joined: joined.filter((id) => !still.includes(id)), open: still, skipped, culprits, visited };
 }
 
 /** The note for edges joined. */
-export function joinedMessage(n: number): string {
-  return `${n} ${n === 1 ? 'edge' : 'edges'} joined exactly: the meshes of the faces `
-    + `${n === 1 ? 'it joins' : 'they join'} made to share their points along ${n === 1 ? 'it' : 'them'}`;
-}
+export const joinedMessage = (edges: number[]): string => messageOf('mesh.joined', { edges });
 
 /**
  * joinEdges on a result whose diagnostics say it's open along edges (openEdgesCount), its diagnostics made to say what
@@ -451,8 +472,8 @@ export function joinResult(d: BrepData, r: TessellationResult, deflection: numbe
   if (!openEdgesCount(r.diagnostics)) return sewn(r, []);
   const j = joined ?? joinEdges(d, r, deflection);
   if (!j.joined.length) return sewn(r, j.open);
-  const diagnostics: Diagnostic[] = [{ severity: 'info', message: joinedMessage(j.joined.length) },
+  const diagnostics: Diagnostic[] = [coded('info', 'mesh.joined', { edges: j.joined }),
     ...r.diagnostics.filter((x) => !openEdgesCount([x]))];
-  if (j.open.length) diagnostics.push({ severity: 'error', message: openEdgesMessage(j.open.length) });
+  if (j.open.length) diagnostics.push(openEdgesError(j.open));
   return sewn({ ...j.result, diagnostics }, j.open);
 }

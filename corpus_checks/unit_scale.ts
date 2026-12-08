@@ -101,7 +101,8 @@ function compareScenes(a: Scene, b: Scene, k: number, name: string, plantHere: (
   if (ia.length !== ib.length) { note('placements differ in number', name); return; }
   let plantedPlacement = plant === 'translation' && ia.length > 0 && plantedPart(name);
   // Translations to 1e-12 of the largest (one that should be 0 is rounding of composed placements), the rest to 1e-9.
-  const size = Math.max(1e-300, ...ia.flatMap((x) => [12, 13, 14].map((c) => Math.abs(x.transform[c]!))));
+  const size = ia.flatMap((x) => [12, 13, 14].map((c) => Math.abs(x.transform[c]!)))
+    .reduce((m, x) => Math.max(m, x), 1e-300);
   ia.forEach((x, j) => {
     const t = ib[j]!.transform.slice();
     if (plantedPlacement) { t[12] = t[12]! + 1; plantedPlacement = false; planted++; }

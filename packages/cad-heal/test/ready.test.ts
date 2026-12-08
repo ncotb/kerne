@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { workTimes } from '@ncotb/cad-scene';
+import { PoolError, workTimes } from '@ncotb/cad-scene';
 import { HEAL_CPU_TIMEOUT_MS, HEAL_TIMEOUT_MS, type HealedPart, healScene, type PartHealer, poolHealer }
   from '../src/index.ts';
 import { healTestScene } from './scene.ts';
@@ -75,8 +75,39 @@ test('healScene: a signal stops healing; the parts healed keep their models and 
   // (Healed before, stopped early again: no time left from the earlier healing on the parts it didn't reach.)
   const c2 = new AbortController();
   await healScene(s, { healer });
-  await assert.rejects(healScene(s, { healer, signal: c2.signal, onPart: () => c2.abort(new Error('x')) }));
+  await assert.rejects(healScene(s, { healer, signal: c2.signal, onPart: () => c2.abort(new Error('x')) }),
+    (e) => (e as Error).message === 'x');
   assert.deepEqual(s.parts.map((p) => !!p.work?.heal), [true, false, false, false]);
+});
+
+test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops it, no part failed: with the signal '
+  + 'aborted, its reason thrown; without, the pool\'s error. A time limit says itself and where healing was',
+  async () => {
+  const disposed = new PoolError('PoolTessellator: disposed', 'disposed');
+  const ok = (req: { model: HealedPart['model']; source?: { id: number } }): HealedPart => ({ model: req.model,
+    changed: false, ms: 1, diagnostics: [{ severity: 'info', message: `healed ${req.source!.id}` }] });
+  for (const aborted of [true, false]) {
+    const s = healTestScene(), c = new AbortController();
+    const healer: PartHealer = async (req) => {
+      if (req.source!.id === 100) return ok(req);
+      if (aborted) c.abort(new Error('stopped'));
+      throw disposed;
+    };
+    await assert.rejects(healScene(s, { healer, signal: c.signal }),
+      (e) => (aborted ? (e as Error).message === 'stopped' : e === disposed));
+    assert.deepEqual(s.diagnostics.map((d) => d.message), aborted ? ['healed 100'] : []);
+  }
+  const s = healTestScene();
+  await healScene(s, { healer: async (req) => {
+    if (req.source!.id === 101) throw new PoolError('job healJob timed out after 9 ms of CPU time (last: step)',
+      'cpuTimeout', { job: 'healJob', timeoutMs: 9, lastProgress: { message: 'step' } });
+    if (req.source!.id === 102) throw new PoolError('job healJob timed out after 8 ms', 'timeout',
+      { job: 'healJob', timeoutMs: 8 });
+    return ok(req);
+  } });
+  assert.deepEqual(s.diagnostics.map((d) => d.message), ['healed 100',
+    'healing timed out after 9 ms of CPU time (last: step): the model as imported',
+    'healing timed out after 8 ms: the model as imported', 'healed 103']);
 });
 
 test('poolHealer: each part\'s job run with its meter, limits and progress', async () => {

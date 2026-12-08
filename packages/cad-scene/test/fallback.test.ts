@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import type { TessellatorInfo } from '../src/tessellator.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads, withPoint } from './meshes.ts';
-import { areaOracle, composeResults, FallbackTessellator, judgeResult, openEdgesMessage, oracleAreas, oracleMeasures,
-  setAreaOracle, setDeviationJudge, tessellateScene, TS_AREA_ORACLE, type Scene, type TessellationRequest,
-  type TessellationResult, type Tessellator } from '../src/index.ts';
+import { areaOracle, composeResults, failedError, FallbackTessellator, judgeResult, openEdgesError, openEdgesMessage,
+  oracleAreas, oracleMeasures, type Scene, setAreaOracle, setDeviationJudge, tessellateScene, type TessellationRequest,
+  type TessellationResult, type Tessellator, TS_AREA_ORACLE } from '../src/index.ts';
 
 /** The whole-part rules alone (the per-face fallback off). */
 const whole = { perFace: false };
@@ -102,14 +102,13 @@ test('judge: a sound result passes; each problem is counted, ranked and said', (
   assert.deepEqual(judgeResult(big, model, 0.01, none).problems, [gap]);
   assert.deepEqual(judgeResult(big, model, 0.01).problems, ['1 face meshed over its area', gap]);
   // Open edges, from the backend's error, by its count; another error by its message, one each.
-  const open = { ...sound(), diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(3) },
+  const open = { ...sound(), diagnostics: [openEdgesError(3),
     { severity: 'error' as const, message: 'something else' },
     { severity: 'warning' as const, message: 'a warning' }] };
   assert.deepEqual(judgeResult(open, model, 0.01), { ok: false, problems: ['open along 3 edges', 'something else'],
     rank: [0, 0, 0, 0, 3, 0, 1] });
   // "Faces failed to mesh" is counted by the faces, not again as an error.
-  const said = { ...withoutFace(sound(), 23), diagnostics: [{ severity: 'error' as const,
-    message: '1 faces failed to mesh' }] };
+  const said = { ...withoutFace(sound(), 23), diagnostics: [failedError([])] };
   assert.deepEqual(judgeResult(said, model, 0.01).rank, [0, 0, 1, 0, 0, 0, 0]);
   // A failed part, and a request that threw: worse than any count, the throw worst.
   const failed = judgeResult(failedPart(), model, 0.01);
@@ -184,13 +183,13 @@ test('fallback: a part the primary fails is the fallback\'s where it has fewer p
   assert.equal(b.seen.length, 1);
   assert.deepEqual(b.seen[0], { ...request({ edges: true }), measures: true });
   assert.deepEqual(r.diagnostics, [{ severity: 'warning', message: 'meshed by the fallback backend (b), since a\'s '
-    + 'mesh had problems: 1 face without triangles' }, { severity: 'info', message: 'b meshed' }]);
+    + 'mesh had problems: 1 face without triangles', code: 'fallback.part', data: { primary: 'a', fallback: 'b',
+    problems: '1 face without triangles' } }, { severity: 'info', message: 'b meshed' }]);
   assert.equal(r.faces.find((f) => f.entityId === 23)!.count, 6);
 });
 
 /** The sound cube with an error saying it's open along `n` edges. */
-const opened = (n: number): TessellationResult => ({ ...sound(), diagnostics: [{ severity: 'error',
-  message: openEdgesMessage(n) }] });
+const opened = (n: number): TessellationResult => ({ ...sound(), diagnostics: [openEdgesError(n)] });
 /** The sound cube but face 24 measured 0.5 by the oracle (meshed at 1: over). */
 const over = (): TessellationResult => ({ ...sound(), oracle: [{ entityId: 24, area: 0.5, perimeter: 3 }] });
 /** The sound cube but face 24 measured 2 by the backend and the oracle (meshed at 1: short). */
@@ -228,8 +227,9 @@ test('fallback: both with problems: the better kind by kind, a tie the primary\'
   const both = await t.tessellate(request());
   assert.equal(both.indices.length, 0);
   assert.equal(both.backend, 'a 1');
-  assert.deepEqual(both.diagnostics, [{ severity: 'error', message: 'tessellation failed: first' },
-    { severity: 'error', message: 'the fallback backend (b) failed too: second' }]);
+  assert.deepEqual(both.diagnostics, [{ severity: 'error', message: 'tessellation failed: first',
+    code: 'tessellation.failed', data: { error: 'first' } }, { severity: 'error', message: 'the fallback backend (b) '
+    + 'failed too: second', code: 'fallback.failedToo', data: { fallback: 'b', error: 'second' } }]);
 });
 
 test('fallback: info joins both; timeout the primary\'s; dispose both; tessellateScene names who meshed', async () => {
@@ -288,7 +288,8 @@ test('per face: a face the primary leaves out is the fallback\'s alone, the rest
   const r = await t.tessellate(request());
   assert.equal(r.backend, 'a 1, with 1 face by b 1');
   assert.deepEqual(r.diagnostics, [{ severity: 'warning', message: 'face #23 meshed by the fallback backend (b), '
-    + 'since a\'s mesh had problems: 1 face without triangles' }, { severity: 'info', message: 'a meshed' }]);
+    + 'since a\'s mesh had problems: 1 face without triangles', code: 'fallback.face', data: { face: 23, primary: 'a',
+    fallback: 'b', problems: '1 face without triangles' } }, { severity: 'info', message: 'a meshed' }]);
   assert.ok(judgeResult(r, model, 0.01).ok);
   // Two faces: a warning each, naming it.
   const two = await new FallbackTessellator(fake('a', () => withoutFace(withoutFace(sound(), 23), 25)),
@@ -356,8 +357,8 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
   async () => {
   const { composeResults } = await import('../src/index.ts');
   const a = { ...withoutFace(sound(), 24), normals: new Float32Array(sound().positions.length),
-    diagnostics: [{ severity: 'error' as const, message: '1 faces failed to mesh: #24' },
-      { severity: 'error' as const, message: openEdgesMessage(4) }, { severity: 'warning' as const, message: 'x' }] };
+    diagnostics: [failedError([24]),
+      openEdgesError(4), { severity: 'warning' as const, message: 'x' }] };
   const s = sound();
   const b = { ...s, measures: s.measures!.map((m) => ({ ...m, area: 7 })), edges: s.edges!.map((e) => ({ ...e,
     kind: 'seam' as const })), diagnostics: [{ severity: 'warning' as const, message: 'y' }] };
@@ -377,7 +378,8 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
   // Normals only where both have them; diagnostics the first's, its failed faces and open edges counted again.
   assert.equal(c.normals, undefined);
   assert.deepEqual(c.diagnostics, [{ severity: 'warning', message: 'x' },
-    { severity: 'error', message: '1 faces failed to mesh: #24' }]);
+    { severity: 'error', message: '1 faces failed to mesh: #24', code: 'mesh.facesFailed',
+      data: { count: 1, faces: [24] } }]);
   assert.equal(c.faces.reduce((n, f) => n + f.count, 0), c.indices.length);
 });
 
@@ -387,7 +389,7 @@ test('per face: the face a join can\'t close an edge for, the fallback\'s; its f
   // to join.
   const req = request({ linearDeflection: 0.04 });
   const off = () => ({ ...sound(), ...quads(model, { face: 23, corner: 0, by: [0, 0, 0.05] }),
-    measures: sound().measures, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(2) }] });
+    measures: sound().measures, diagnostics: [openEdgesError(2)] });
   assert.deepEqual(judgeResult(off(), model, 0.04).rank, [0, 0, 0, 0, 2, 0, 0]);
   const t = new FallbackTessellator(fake('a', off), fake('b', sound));
   await t.init();
@@ -406,7 +408,7 @@ test('per face: not a face the fallback meshes wrongly too; not a mix worse than
   // The primary without face 23, the fallback with it over its area (and so open at its corner): the fallback's whole
   // mesh, not the mix (as good, but with the fallback's bad face).
   const pulled = () => ({ ...sound(), ...quads(model, { face: 23, corner: 0, by: [0.5, 0.5, 0.5] }),
-    measures: sound().measures, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(2) }] });
+    measures: sound().measures, diagnostics: [openEdgesError(2)] });
   const t = new FallbackTessellator(fake('a', () => withoutFace(sound(), 23)), fake('b', pulled));
   await t.init();
   assert.equal((await t.tessellate(request())).backend, 'b 1');
@@ -415,7 +417,7 @@ test('per face: not a face the fallback meshes wrongly too; not a mix worse than
   // primary's, the fallback's worse still: the primary's kept.
   const req = request({ linearDeflection: 0.04 });
   const off = () => ({ ...sound(), ...quads(model, { face: 23, corner: 0, by: [0, 0, 0.05] }),
-    measures: sound().measures, diagnostics: [{ severity: 'error' as const, message: openEdgesMessage(2) }] });
+    measures: sound().measures, diagnostics: [openEdgesError(2)] });
   const away = () => { const s = withoutFace(withoutFace(sound(), 25), 26);
     return { ...s, positions: s.positions.map((x) => x + 0.05) }; };
   const u = new FallbackTessellator(fake('a', off), fake('b', away));

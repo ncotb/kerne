@@ -5,6 +5,8 @@
 
 import type { Component, Diagnostic, InstanceOverride, Layer, Mat4, Material, Occurrence, Part, PartRef, Properties,
   Scene } from './scene.ts';
+import { NotAddedError } from '@ncotb/cad-brep';
+import { NotRigidError } from './errors.ts';
 import { TRANSFORM_TOLERANCE } from './transforms.ts';
 
 /** Whether a transform is a rotation and a translation (column-major), to TRANSFORM_TOLERANCE. */
@@ -29,8 +31,8 @@ export function isRigid(m: Mat4): boolean {
 export function assertRigid(scene: Scene): void {
   const bad = (where: string, m: Mat4) => {
     if (!isRigid(m)) {
-      throw new RangeError(`${where}: a transform that isn't a rotation and a translation (placements are rigid: `
-        + `make them so with rigidPlacements): ${Array.from(m).map((x) => +x.toPrecision(6)).join(' ')}`);
+      throw new NotRigidError(`${where}: a transform that isn't a rotation and a translation (placements are rigid: `
+        + `make them so with rigidPlacements): ${Array.from(m).map((x) => +x.toPrecision(6)).join(' ')}`, where, m);
     }
   };
   scene.roots.forEach((o, k) => bad(`root ${k}`, o.transform));
@@ -52,8 +54,8 @@ export class SceneBuilder {
 
   private check(what: string, m: Mat4) {
     if (!isRigid(m)) {
-      throw new RangeError(`${what}: a transform that isn't a rotation and a translation (placements are rigid: `
-        + 'bake a mirror, scale or shear into the part, or use rigidPlacements on the scene)');
+      throw new NotRigidError(`${what}: a transform that isn't a rotation and a translation (placements are rigid: `
+        + 'bake a mirror, scale or shear into the part, or use rigidPlacements on the scene)', what, m);
     }
   }
 
@@ -61,7 +63,8 @@ export class SceneBuilder {
     if (i === undefined) return;
     if (!Number.isInteger(i) || i < 0 || i >= this.scene[table].length) {
       const n = this.scene[table].length;
-      throw new RangeError(`${what}: ${table.replace(/s$/, '')} ${i} not added yet (${n} so far)`);
+      throw new NotAddedError(`${what}: ${table.replace(/s$/, '')} ${i} not added yet (${n} so far)`,
+        table.replace(/s$/, ''), i, n);
     }
   }
 

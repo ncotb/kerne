@@ -6,13 +6,15 @@ export { ANALYSIS_COLUMNS, type AnalysisColumnSpec, analysisFor, analysisRowCoun
   type AnalysisTables, type BrepAnalysis, modelHash, openAnalysis, PER_ENTITY, writeAnalysis } from './analysis.ts';
 export { type BrepData, type BrepTables, BrepFormatError, COLUMNS, type ColumnSpec, openBrep, rowCount, writeBrep }
   from './data.ts';
+export { type BrepFormatCode, NotAddedError } from './columns.ts';
 export { BrepBuilder, type BuilderOptions } from './builder.ts';
 export { transformBrep } from './bake.ts';
 export { SIMILARITY_TOLERANCE } from './transform.ts';
 export { sha256WordsJs } from './sha256.ts';
 export * as decode from './decode.ts';
 export { type BrepJson, brepFromJson, brepToJson } from './json.ts';
-export { type BrepDiagnostic, MAX_DIAGNOSTICS, UNIT_TOLERANCE, validateBrep } from './validate.ts';
+export { type BrepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData, MAX_DIAGNOSTICS, UNIT_TOLERANCE,
+  validateBrep } from './validate.ts';
 export type * from './types.ts';
 export { curveEvaluator, curveEvaluatorOf, type CurveEvaluator, edgeParams, fullKnots, nearestParam, nearestParams,
   normalAt, type Patch, PATCH_TREE_MIN, surfaceEvaluator, type SurfaceEvaluator } from './geometry.ts';

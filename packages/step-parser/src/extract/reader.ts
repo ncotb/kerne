@@ -2,7 +2,8 @@
 // diagnostics. Extractors never throw over file content; they record a diagnostic and carry on.
 
 import type { BoundInstance, StepModel } from '../bind.ts';
-import { listItems, ParseError, type Diagnostic, type Value } from '../model.ts';
+import { listItems, ParseError, type Diagnostic, type StepDiagnosticCode, type StepDiagnosticData, stepCoded,
+  type Value } from '../model.ts';
 
 export class Reader {
   readonly model: StepModel;
@@ -28,7 +29,7 @@ export class Reader {
         b = null;
       }
       this.cache.set(p, b);
-      if (b) this.diagnostics.push(...b.repairs);
+      if (b) for (const x of b.repairs) this.diagnostics.push(x);
     }
     return b ?? undefined;
   }
@@ -95,6 +96,12 @@ export class Reader {
 
   warn(message: string, p?: number, severity: Diagnostic['severity'] = 'warning'): void {
     this.diagnostics.push(p === undefined ? { severity, message } : { severity, message, id: this.id(p) });
+  }
+
+  /** A warning of `code` (model.ts's StepDiagnosticData), at `p` where given. */
+  warnCoded<C extends StepDiagnosticCode>(code: C, data: StepDiagnosticData[C], p?: number): void {
+    const d = stepCoded('warning', code, data);
+    this.diagnostics.push(p === undefined ? d : { ...d, id: this.id(p) });
   }
 }
 

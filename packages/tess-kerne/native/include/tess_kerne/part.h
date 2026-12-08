@@ -392,6 +392,18 @@ struct PartOptions {
 /** FaceMesh::thinByAngle's bins: under 1, 2, 5, 8 and 10 degrees, and the rest. */
 constexpr int kThinBins = 6;
 
+/**
+ * Whether a face failed for its boundary: its boundary not a domain in (u, v) (two points at one, through its own
+ * point, crossing itself, ...), an edge not sampled, a seam's side unsettled. No metric mends those:
+ * PartOptions::retryStretch doesn't retry such a face.
+ */
+bool failedForBoundary(FaceCause c);
+/**
+ * Whether a face failed for its boundary crossing itself in (u, v) or running through its own point: the faces whose
+ * uses the loosen pass fits again (EdgeMesh::loosen).
+ */
+bool failedForCrossing(FaceCause c);
+
 /** FaceMesh::inserted's kinds: size, thinness, mesh2d's refusal kinds 0 to 7, and kept from the last mesh. */
 constexpr int kInsertionKinds = 11;
 
@@ -408,6 +420,8 @@ struct FaceMesh {
    * the mesher's segments that cross, its criteria), else empty.
    */
   std::string cause;
+  /** The cause's kind (edges.h's FaceCause; none where cause is empty). */
+  FaceCause code = FaceCause::none;
   /** The face's vertices: its boundary's points first (edges' samples, exactly), then the mesher's. */
   std::vector<Vec3> points;
   /** Unit normals, the face's (the surface's, turned where the face's sense is false); at a pole, the limit. */

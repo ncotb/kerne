@@ -6,21 +6,24 @@
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
 import { weld } from './mesh.ts';
 import type { TessellationResult } from './tessellator.ts';
+import { coded, hasCode, messageOf } from './codes.ts';
 import type { Diagnostic } from './scene.ts';
 
-/** The error for a result open along `n` model edges (every backend's wording). */
+/** The error's message for a result open along `n` model edges (every backend's wording: codes.ts's). */
 export function openEdgesMessage(n: number): string {
-  return `${n} edges along which the meshes of the faces they join don't meet: the mesh is open there`;
+  return messageOf('mesh.openEdges', { count: n });
 }
 
-/** The open edges an error diagnostic of openEdgesMessage's counts, summed over `diagnostics` (0 if none). */
+/** The error for a result open along the model edges `edges` (ids), or along `edges` of them where only counted. */
+export function openEdgesError(edges: readonly number[] | number): Diagnostic {
+  return coded('error', 'mesh.openEdges', typeof edges === 'number' ? { count: edges }
+    : { count: edges.length, edges: [...edges] });
+}
+
+/** The open edges the open-edge errors (mesh.openEdges) count, summed over `diagnostics` (0 if none). */
 export function openEdgesCount(diagnostics: readonly Diagnostic[]): number {
   let n = 0;
-  for (const d of diagnostics) {
-    const m = d.severity === 'error' ? /^(\d+) edges along which the meshes of the faces they join don't meet/
-      .exec(d.message) : null;
-    if (m) n += Number(m[1]);
-  }
+  for (const d of diagnostics) if (d.severity === 'error' && hasCode(d, 'mesh.openEdges')) n += d.data.count;
   return n;
 }
 
@@ -105,5 +108,5 @@ export function openEdges(d: BrepData, r: Pick<TessellationResult, 'positions' |
 export function openEdgesDiagnostic(model: BrepData | Uint8Array, r: Parameters<typeof openEdges>[1]):
   Diagnostic | undefined {
   const { open } = openEdges(model instanceof Uint8Array ? openBrep(model) : model, r);
-  return open.length ? { severity: 'error', message: openEdgesMessage(open.length) } : undefined;
+  return open.length ? openEdgesError(open) : undefined;
 }

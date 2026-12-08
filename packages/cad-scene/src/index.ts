@@ -1,6 +1,8 @@
 export type * from './scene.ts';
 export type * from './tessellator.ts';
-export { failedPart, TessellationError } from './errors.ts';
+export { failedPart, NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields,
+  TessellationError } from './errors.ts';
+export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
   partInstances, validate, type ComponentInstance,
@@ -11,12 +13,16 @@ export { areaOracle, type AreaOracle, type FaceArea, modelFaceArea, OFF_SURFACE,
   ORACLE_RELATIVE, ORACLE_REPLACE, oracleAreas, oracleMeasures, setAreaOracle, TS_AREA_ORACLE, type OracleArea, type OracleFlag,
   type OracleOptions, type OracleResult, type OracleSurface, type OracleUnsupported, trustedArea }
   from './area-oracle.ts';
-export { edgeUsers, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesMessage } from './open-edges.ts';
-export { notManifoldCount, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects, shellsManifold,
-  type ShellDefects } from './manifold.ts';
+export { edgeUsers, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesError, openEdgesMessage }
+  from './open-edges.ts';
+export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type CriterionFinding, type DefectEdgeUse,
+  DIAGNOSTIC_MESSAGES, type DiagnosticCode, type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect,
+  hasCode, IDS_NAMED, KEPT_HEAD, messageOf, namedIds, type TargetWords } from './codes.ts';
+export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
+  shellsManifold, type ShellDefects } from './manifold.ts';
 export { composeResults } from './compose.ts';
-export { failedMessage, faceTolerance, FILL_WIDTH, filledMessage, fillFaces, fillResult, type Filled }
-  from './fill.ts';
+export { failedError, failedMessage, faceTolerance, FILL_WIDTH, filledMessage, fillFaces, fillResult, type Filled,
+  isFailedError } from './fill.ts';
 export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECTED, faceRecords, ORIENTATION, type RecordInputs,
   recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected } from './records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,

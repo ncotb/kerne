@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { FallbackTessellator, judgeResult, notManifoldCount, openEdgesMessage, notManifoldDiagnostic, notManifoldMessage, reported,
-  shellDefects, shellsManifold, tessellateScene, type Scene, type TessellationResult, type Tessellator }
-  from '../src/index.ts';
+import { coded, FallbackTessellator, judgeResult, notManifoldCount, notManifoldData, notManifoldDiagnostic,
+  notManifoldMessage, openEdgesError, openEdgesMessage, reported, type Scene, shellDefects, shellsManifold,
+  tessellateScene, type TessellationResult, type Tessellator } from '../src/index.ts';
 
 const d = cube().finish();
 /** The cube's faces (cad-brep's test cube): 21 the bottom (z 0), 22 the top, 23 to 26 the sides. */
@@ -15,6 +15,10 @@ const PRISTINE = { shells: 1, open: 0, misoriented: 0, nonManifold: 0, vertices:
 const WOUND = 'not a closed, oriented manifold over its closed shells: 4 mesh edges (4 used twice the same way: '
   + 'on edge #9, by #21 and #25; on edge #12, by #21 and #23; on edge #10, by #21 and #24; ...); faces #21, #23, '
   + '#24, #25, #26';
+/** WOUND's data: face 21 against each of its four neighbours, along the edge they share. */
+const WOUND_DATA = { open: 0, misoriented: 4, nonManifold: 0, vertices: 0, faces: [21, 23, 24, 25, 26],
+  edges: ([[25, 9], [23, 12], [24, 10], [26, 11]] as const).map(([f, e]) => ({ kind: 'misoriented' as const,
+    uses: [[21, 1], [f, 1]] as [number, number][], on: [e] })) };
 
 /** `r` with face `id`'s triangles wound the other way. */
 function flipped(r: TessellationResult, id: number): TessellationResult {
@@ -48,10 +52,13 @@ test('manifold: a face wound against its neighbours: its four sides used twice t
   assert.deepEqual(x.edges.map((e) => [e.kind, e.on.length, e.uses.map(([f, n]) => [f === 21, n])]),
     Array(4).fill(['misoriented', 1, [[true, 1], [false, 1]]]));
   const msg = WOUND;
-  assert.deepEqual(notManifoldDiagnostic(d, flipped(quads(d), 21)), { severity: 'error', message: msg });
-  assert.equal(notManifoldCount([{ severity: 'error', message: msg }]), 4);
-  assert.equal(notManifoldCount([{ severity: 'warning', message: msg }]), 4);
-  assert.equal(notManifoldCount([{ severity: 'info', message: msg }]), 0);
+  assert.deepEqual(notManifoldDiagnostic(d, flipped(quads(d), 21)), { severity: 'error', message: msg,
+    code: 'mesh.notManifold', data: WOUND_DATA });
+  const wound = notManifoldDiagnostic(d, flipped(quads(d), 21))!;
+  assert.equal(notManifoldCount([wound]), 4);
+  assert.equal(notManifoldCount([{ ...wound, severity: 'warning' }]), 4);
+  // (Its words alone count nothing; nor does an info.)
+  assert.equal(notManifoldCount([{ severity: 'error', message: msg }, { ...wound, severity: 'info' }]), 0);
 });
 
 test('manifold: a defect edge between faces sharing two model edges is put on the one whose polyline has it, else on '
@@ -151,7 +158,7 @@ test('manifold: a vertex where two closed fans touch, every edge sound: told by 
   const msg = notManifoldMessage(reported(x, false));
   assert.equal(msg, 'not a closed, oriented manifold over its closed shells: 1 vertex whose triangles aren\'t one '
     + 'fan; faces #21, #22');
-  assert.equal(notManifoldCount([{ severity: 'error', message: msg }]), 1);
+  assert.equal(notManifoldCount([coded('error', 'mesh.notManifold', notManifoldData(reported(x, false)))]), 1);
 });
 
 /** A one-part scene of the cube. */
@@ -176,7 +183,8 @@ test('tessellateScene: an error where a part\'s mesh, as kept, isn\'t a closed, 
   const opts = { measures: false, join: false, fill: false, orient: false, linearDeflection: 0.1 };
   const sc = scene();
   const r = await tessellateScene(sc, backend(bad), opts);
-  assert.deepEqual(r.diagnostics, [{ severity: 'error', message: msg, source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(r.diagnostics, [{ severity: 'error', message: msg, code: 'mesh.notManifold', data: WOUND_DATA,
+    source: { format: 'step', id: 7 } }]);
   assert.deepEqual(sc.parts[0]!.lods[0]!.mesh.defectFaces, [21, 23, 24, 25, 26]);
   // Its four sides' segments, each on the cube's corners.
   const seg = sc.parts[0]!.lods[0]!.mesh.defectEdgePositions!;
@@ -199,17 +207,16 @@ test('tessellateScene: a mesh open along edges, said by the open-edge error: a w
   + 'warns, else an error; its open mesh edges on the mesh (defectEdgePositions) and their faces (defectFaces)',
 async () => {
   // Face 24's first corner moved in its own mesh alone: 4 mesh edges used once, the backend saying the edges open.
-  const open = { ...quads(d, { face: 24, corner: 0, by: [0, 0, 1e-3] }), diagnostics: [{ severity: 'error' as const,
-    message: openEdgesMessage(2) }] };
+  const open = { ...quads(d, { face: 24, corner: 0, by: [0, 0, 1e-3] }), diagnostics: [openEdgesError(2)] };
   const opts = { measures: false, join: false, fill: false, orient: false, linearDeflection: 0.1 };
   for (const [target, severity] of [[undefined, 'error'], ['rendering', 'warning'], ['manufacturing', 'error']] as
     const) {
     const sc = scene();
     const r = await tessellateScene(sc, backend(open, 'fake', true), { ...opts, ...(target ? { target } : {}) });
-    const said = r.diagnostics.filter((x) => x.message === openEdgesMessage(2));
+    const said = r.diagnostics.filter((x) => x.code === 'mesh.openEdges');
     assert.deepEqual(said.map((x) => x.severity), [severity], String(target));
     // Not told twice: the shell check leaves edges used once to the open-edge diagnostic.
-    assert.ok(!r.diagnostics.some((x) => x.message.startsWith('not a closed')), String(target));
+    assert.ok(!r.diagnostics.some((x) => x.code === 'mesh.notManifold'), String(target));
     const lod = sc.parts[0]!.lods[0]!, mesh = lod.mesh;
     if (target === 'manufacturing') {
       // There face 24's (a) is an error: it's withheld, its shell then open by design, so no defects on the mesh.

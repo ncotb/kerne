@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { type BrepData, BrepBuilder, writeAnalysis } from '@ncotb/cad-brep';
 import { box } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { againstHealedMessage, FallbackTessellator, orientResult, shellsOriented, tessellateScene, turnedMessage,
+import { againstHealedMessage, coded, FallbackTessellator, orientResult, shellsOriented, tessellateScene, turnedMessage,
   wrongShells, type Scene, type TessellationResult, type Tessellator } from '../src/index.ts';
 
 /**
@@ -57,7 +57,7 @@ test('orient: a void facing into the material, and an outer shell facing in, tur
     const o = orientResult(d, r, 0.1);
     assert.equal(volume(o, outside), 64);
     assert.equal(volume(o, inVoid), -1);
-    assert.deepEqual(o.diagnostics, [{ severity: 'warning', message: turnedMessage(w) }]);
+    assert.deepEqual(o.diagnostics, [coded('warning', 'mesh.turned', { shells: w.map((x) => x.id) })]);
     assert.deepEqual(wrongShells(d, o, 0.1), []);
     // With a degenerate triangle (two corners at one position, as backends give them) in a face: judged the same.
     const f = r.faces.find((x) => x.entityId === 1021 || (x.entityId === 21 && wrong[0] === 0))!;
@@ -203,7 +203,8 @@ test('a healed model whose shells healing oriented: a mesh turned is the backend
   assert.match(message, /^1 shell of solids meshed by fake 1 facing into the material, against the healed model's /);
   const o = orientResult(d, r, 0.1, { backend: 'fake 1' });
   assert.equal(volume(o, inVoid), -1);
-  assert.deepEqual(o.diagnostics, [{ severity: 'warning', message }]);
+  assert.deepEqual(o.diagnostics, [{ severity: 'warning', message, code: 'mesh.turned',
+    data: { shells: w.map((x) => x.id), healed: 'fake 1' } }]);
   // tessellateScene names its backend; the fallback the tessellator that meshed it.
   const s: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},

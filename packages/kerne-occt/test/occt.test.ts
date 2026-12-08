@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AREA_ORACLE_ID } from '@ncotb/cad-oracle';
-import { failedPart, meshDeflections, openEdgesMessage, partInstances, type Part, tessellateScene
+import { failedPart, hasCode, meshDeflections, openEdgesMessage, partInstances, type Part, tessellateScene
   } from '@ncotb/cad-scene';
 import { buildSubset, parseStep } from '@ncotb/step-parser';
 import { STEP_ADAPTER, STEP_WRITER_VERSION, StepTessellator } from '@ncotb/step-export';
@@ -134,7 +134,8 @@ test('unreadable input: an error diagnostic, an empty result', { skip: built ? f
   assert.deepEqual(r.diagnostics, [
     { severity: 'warning', message: 'OCCT: ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: unexpected TYPE,'
       + ' expecting STEP' },
-    { severity: 'error', message: 'OCCT: read failed' },
+    { severity: 'error', message: 'OCCT: read failed', code: 'mesh.partFailed',
+      data: { backend: 'OCCT', kind: 'readFailed', reason: 'read failed' } },
   ]);
   await assert.rejects(new OcctTessellator().tessellate(
     { format: 'step', data: new Uint8Array(), linearDeflection: 1, angularDeflection: 0.5 }), /init/);
@@ -267,7 +268,7 @@ test("our patch 0001: a cone whose seam pcurves slope by 3e-14 in U meshed (OCCT
   const a = cone.reduce((t, f) => t + area({ positions: r.positions, indices: r.indices.subarray(f.start,
     f.start + f.count) }), 0);
   assert.ok(Math.abs(a - 0.69515) < 0.01 * 0.69515, `${a}`);
-  assert.ok(!r.diagnostics.some((d) => /failed to mesh/.test(d.message)), JSON.stringify(r.diagnostics));
+  assert.ok(!r.diagnostics.some((d) => hasCode(d, 'mesh.facesFailed')), JSON.stringify(r.diagnostics));
 });
 
 const oneFails = step('trj7_b1-ec-214.stp');
@@ -281,8 +282,9 @@ test('a face that fails to mesh is an error, in a part meshed otherwise (not a f
   const r = await tess.tessellate({ format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
     ...meshDeflections({ profile: 'medium' }) });
   tess.dispose();
-  assert.deepEqual(r.diagnostics.filter((d) => /failed to mesh/.test(d.message)),
-    [{ severity: 'error', message: '1 faces failed to mesh' }]);
+  assert.deepEqual(r.diagnostics.filter((d) => d.code === 'mesh.facesFailed'),
+    [{ severity: 'error', message: '1 faces failed to mesh', code: 'mesh.facesFailed',
+      data: { count: 1, faces: [] } }]);
   assert.ok(r.indices.length > 0 && !failedPart(r));
 });
 
@@ -310,7 +312,8 @@ test('faces whose meshes miss each other along 2 edges: an error saying so, edge
   { skip: skip || (!fs.existsSync(open) && 'corpus not fetched') }, async () => {
   const { scene } = await load(open);
   const p = scene.parts.find((q) => q.brep && rootOf(q) === 11)!;
-  const want = { severity: 'error', message: openEdgesMessage(2) };
+  const want = { severity: 'error', message: openEdgesMessage(2), code: 'mesh.openEdges',
+    data: { count: 2, edges: [4093, 4161] } };
   const req = { format: 'cad-brep' as const, data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
     ...meshDeflections({ profile: 'medium' }) };
   const native = new OcctTessellator();
@@ -442,9 +445,12 @@ test("a host's module: the glue and module given by URL, bytes, factory or compi
     delete m._occt_ids_u32;
     return m;
   }, wasm: bytes, version: 'x' }), /lacks _occt_ids_u32:/);
-  // The wrong glue for the module (SMLib's): instantiation fails, and init rejects.
+  // The wrong glue for the module (SMLib's): its exports aren't OCCT's, and init rejects.
   const other = path.join(root, 'packages/kerne-smlib/dist/kerne_smlib.wasm');
-  if (fs.existsSync(other)) await assert.rejects(new OcctTessellator().init({ glue, wasm: fs.readFileSync(other) }));
+  if (fs.existsSync(other)) {
+    await assert.rejects(new OcctTessellator().init({ glue, wasm: fs.readFileSync(other) }),
+      /the module lacks _malloc/);
+  }
   // In a worker pool: the options are posted to each worker, a compiled module included.
   const { WorkerTessellator } = await import('@ncotb/tess-workers');
   const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),

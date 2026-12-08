@@ -224,7 +224,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
       return t && !t.object.components ? { object: t.object, matrix: inMm(item!.transform, root.unit) } : undefined;
     }, (m) => warn(m), own);
     if (ours) {
-      diagnostics.push(...ours.diagnostics);
+      for (const d of ours.diagnostics) diagnostics.push(d);
       ours.scene.diagnostics = diagnostics;
       return { scene: ours.scene, diagnostics };
     }

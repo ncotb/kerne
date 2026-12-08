@@ -91,7 +91,7 @@ function merge(all: Result, r: Result): void {
   for (const k of ['files', 'parts', 'built', 'facesBoth', 'facesSame', 'curvesBoth', 'curvesSame', 'pointParts',
     'pointPartsSame', 'timeStep', 'timeNative', 'probeParts', 'probePoints'] as const) all[k] += r[k];
   r.probeHist.forEach((n, k) => (all.probeHist[k]! += n));
-  all.probeFarthest.push(...r.probeFarthest);
+  for (const x of r.probeFarthest) all.probeFarthest.push(x);
   for (const [k, t] of r.tally) {
     const a = all.tally.get(k) ?? { n: 0, ex: [] };
     a.n += t.n;

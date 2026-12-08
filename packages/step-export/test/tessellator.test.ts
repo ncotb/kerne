@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
-import { openEdgesMessage, oracleMeasures, type TessellationRequest, type TessellationResult, type Tessellator } from
+import { openEdgesError, oracleMeasures, type TessellationRequest, type TessellationResult, type Tessellator } from
   '@ncotb/cad-scene';
 import { parseStep } from '@ncotb/step-parser';
 import { cube, spheres, withoutIds } from '../../cad-brep/test/models.ts';
@@ -140,7 +140,7 @@ test('the mesh judged for open edges by the model: edges asked of the backend al
       angularDeflection: 0.5, edges });
     assert.equal(inner.seen.at(-1)!.edges, true);
     assert.deepEqual(r.diagnostics.filter((x) => x.severity === 'error'),
-      [{ severity: 'error', message: openEdgesMessage(2) }]);
+      [openEdgesError([9, 12])]);
     assert.equal(r.edges !== undefined && r.edgePositions !== undefined, edges);
   }
   // Closed: no error. With measures, the area oracle's areas (none without).

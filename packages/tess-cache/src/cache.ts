@@ -31,7 +31,7 @@ export interface CacheStore {
 }
 
 /** Changes whenever the key's contents or the encoding change, so old entries are never read. */
-const FORMAT = 7;
+const FORMAT = 9;
 const MAGIC = 0x37524354; // "TCR7", little-endian
 /**
  * The start of every key of this format. Keys of earlier formats never start so (those before 4 are lower case), so a
@@ -106,7 +106,7 @@ export type CacheEntry =
   | { at: number; thrown: { message: string; timeoutMs?: number } };
 
 type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'curves' | 'pointIds'
-  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics'>> & {
+  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'smlib' | 'kerne'>> & {
   at: number;
   /** What a result's request asked for. */
   asked?: { edges: boolean; measures: boolean; records?: number };
@@ -138,6 +138,7 @@ export function encodeEntry(e: CacheEntry): Uint8Array {
       r.outlines ? { outlines: r.outlines } : {}, r.measures ? { measures: r.measures } : {},
       r.oracle ? { oracle: r.oracle } : {}, r.defects ? { defects: r.defects } : {},
       r.backend !== undefined ? { backend: r.backend } : {}, r.reported ? { reported: r.reported } : {},
+      r.kerne ? { kerne: r.kerne } : {}, r.smlib ? { smlib: r.smlib } : {},
       r.records ? { records: recordsJson(r.records) } : {});
   }
   else if ('thrown' in e) header.thrown = e.thrown;
@@ -214,6 +215,8 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   if (header.defects) r.defects = header.defects;
   if (header.backend !== undefined) r.backend = header.backend;
   if (header.reported) r.reported = header.reported;
+  if (header.smlib) r.smlib = header.smlib;
+  if (header.kerne) r.kerne = header.kerne;
   const records = header.records ? recordsFromJson(header.records) : undefined;
   if (records) r.records = records;
   return { at: header.at, result: r, edges: header.asked!.edges, measures: header.asked!.measures,
@@ -254,7 +257,7 @@ export interface CacheStats {
 
 /**
  * A Tessellator that caches `inner`'s results in `store`, failures included: failed parts' results (isFailure), and
- * requests that throw a TessellationError (`cad-scene`; backend traps) or a WebAssembly trap. Timeouts aren't cached:
+ * requests that throw a TessellationError 'trap' (`cad-scene`) or a WebAssembly trap. Timeouts aren't cached:
  * how long a part takes depends on the machine and its load as much as on the part, so the next request tries again
  * (an entry of one stored before is ignored). Other errors (a worker that died, a pool disposed) aren't the part's,
  * and aren't cached. A cached failure says so in a diagnostic (a result) or its message (a throw). A store holding
@@ -323,7 +326,7 @@ export class CachedTessellator implements Tessellator {
     try {
       r = await this.inner.tessellate(req, onProgress);
     } catch (e) {
-      if (e instanceof TessellationError && e.timeoutMs === undefined) await this.put(key,
+      if (e instanceof TessellationError && e.code === 'trap') await this.put(key,
         { at: Date.now(), thrown: { message: e.message } }, took());
       else if (e instanceof WebAssembly.RuntimeError) await this.put(key,
         { at: Date.now(), thrown: { message: `${e.name}: ${e.message}` } }, took());
@@ -412,7 +415,9 @@ export class CachedTessellator implements Tessellator {
 function answer(e: CacheEntry, req: TessellationRequest): TessellationResult {
   const when = new Date(e.at).toISOString();
   if ('thrown' in e) throw new TessellationError(
-    `${e.thrown.message} (a cached failure from ${when}; retryFailures retries it)`, e.thrown.timeoutMs);
+    `${e.thrown.message} (a cached failure from ${when}; retryFailures retries it)`,
+    e.thrown.timeoutMs === undefined ? 'trap' : 'timeout', e.thrown.timeoutMs === undefined ? {} : {
+      timeoutMs: e.thrown.timeoutMs });
   let r = e.result;
   if (!req.edges && (r.edges || r.edgePositions)) {
     const { edges: _e, edgePositions: _p, ...rest } = r;

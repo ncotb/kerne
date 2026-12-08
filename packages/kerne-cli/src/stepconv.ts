@@ -641,7 +641,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   let meshes = new Map<number, unknown>();
   if (m.value) {
     meshes = m.value.meshes;
-    diagnostics.push(...m.value.diagnostics);
+    for (const d of m.value.diagnostics) diagnostics.push(d);
   }
   // (Meshed: healing's wall time is in tessellation's, the two overlapping; `work` splits them.)
   lap(tess ? 'tessellate' : 'heal');
@@ -697,7 +697,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
     }
     if (out !== io.stdout) await new Promise<void>((resolve) => out.end(() => resolve()));
     if (outError) throw outError;
-    diagnostics.push(...(w.diagnostics ?? []));
+    for (const d of w.diagnostics ?? []) diagnostics.push(d);
   } catch (e) {
     io.stderr.write(`stepconv: can't write ${o.output}: ${(e as Error).message}\n`);
     abandon();

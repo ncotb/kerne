@@ -284,7 +284,7 @@ export function loopTurns(model: BrepData): { turn: Map<number, number[]>; left:
         }
       }
       const ones = group.filter((f) => colour.get(f) === 1), zeros = group.filter((f) => colour.get(f) === 0);
-      out.push(...(ones.length <= zeros.length ? ones : zeros));
+      for (const f of ones.length <= zeros.length ? ones : zeros) out.push(f);
     }
     if (!ok) left.push({ shell: s, why: 'no turning of its faces uses every edge once each way' });
     else if (out.some((f) => users.get(f)! > 1)) left.push({ shell: s, why: 'a face to turn is another shell\'s too' });

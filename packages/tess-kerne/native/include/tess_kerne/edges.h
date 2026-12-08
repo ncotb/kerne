@@ -44,6 +44,55 @@ struct Pcurve;
 namespace tesskerne {
 
 using cadgeom::Status;
+
+/**
+ * Why a face has no mesh, beside its prose cause (FaceBoundary::code, part.h's FaceMesh::code): what the mesher's own
+ * decisions test (the stretch retry, the loosen pass) and what the API names (causeName). none where the face has a
+ * mesh or no cause is given. The API gives names, not values (consumers match those); noTriangles stays last
+ * (causeName's check).
+ */
+enum class FaceCause : uint8_t {
+  none,
+  surfaceNotMade,        // its surface not made (a kind or form cad-geom lacks)
+  noCriteria,            // no criteria for it (its (u, v) box not finite)
+  noBoundaryPoints,      // its boundary gives no points in (u, v)
+  expectedOnly,          // PartOptions::expectedOnly
+  holesWithoutExtent,    // its edge loops all holes, its surface with no natural extent to bound them
+  seamSideUnsettled,     // a seam's side in (u, v) not settled by its neighbours
+  windsBothPeriods,      // its loops wind round both periods
+  windingLoopsUnpaired,  // two loops winding round a period, not once each and opposite
+  windingWithoutPole,    // a loop winding round a period with no pole on the face's side to cut to
+  windingLoopsMany,      // more than two loops winding round a period
+  windsMoreThanOnce,     // a loop winding round a period more than once
+  noCut,                 // no cut crossing each winding loop once away from a pole
+  cutCrossingNotFound,   // a winding loop's crossing of the cut not found once along its edges
+  cutCrossingNotSampled, // a winding loop's crossing of the cut not among its samples
+  edgeNotSampled,        // an edge not sampled (its curve not made or not bounded), a loop with such an edge
+  edgeSamplingCapped,    // an edge's sampling stopped at its depth or sample cap
+  edgeOffSurface,        // a use of an edge whose curve is far off its face's surface
+  useNotSampled,         // a use of an edge with no samples on its face
+  useNotPlaced,          // a use of an edge not placed on its face (its p-curve or inversion)
+  loopNotJoined,         // a loop's coedges not joined in (u, v)
+  loopsAtPole,           // its edge loops all within the tolerance of a pole
+  noLoopsNoExtent,       // no edge loops, its surface's natural extent not closing (a whole plane)
+  loopAtPole,            // its edge loop wholly at a pole, not fanned
+  boundaryCoincident,    // two of its boundary's points at one (u, v)
+  boundaryThroughPoint,  // its boundary in (u, v) through its own point
+  boundaryCrossing,      // its boundary in (u, v) crossing itself
+  boundaryNotDomain,     // its boundary not a domain in (u, v) (a loop under 3 points, a segment not closed)
+  capped,                // refinement stopped at its point cap
+  pastDeflection,        // meshed past its deflection, past keepDeviation's limit
+  offSurfacePastLimit,   // an edge or vertex off its surface past keepDeviation's limit
+  poleFanFolded,         // a pole's fan folding over itself
+  turnedTriangles,       // triangles turned against its surface, not mended
+  windingFault,          // kept with a defect, but an edge used twice the same way or more than twice
+  outOfMemory,           // its meshing ran out of memory
+  exception,             // its meshing stopped by another exception
+  noTriangles,           // meshed to no triangles (the API's: status ok, nothing meshed)
+};
+
+/** FaceCause's name as the API gives it ("boundaryCrossing"); "none" for none and values out of range. */
+const char* causeName(FaceCause c);
 using cadgeom::Vec2;
 using cadgeom::Vec3;
 
@@ -229,6 +278,8 @@ struct FaceBoundary {
   Status status = Status::unsupported;
   /** Why, where the status isn't ok: a short cause for diagnostics (the first found), else empty. */
   std::string cause;
+  /** The cause's kind (none where cause is empty). */
+  FaceCause code = FaceCause::none;
   /**
    * A loop runs against the face's sense: a projected seam use's side, by its direction and the face's sense, has
    * the loop's other points on its other side (a face turned while its loop isn't). Meshed as the face's sense has

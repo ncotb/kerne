@@ -1,19 +1,82 @@
-// Errors a tessellator throws for a request, and how a result tells of a part that failed.
+// Errors a tessellator or a worker pool throws for a request or job, and how a result tells of a part that failed.
 
-import type { TessellationResult } from './tessellator.ts';
+import type { Mat4 } from './scene.ts';
+import type { TessellationProgress, TessellationResult } from './tessellator.ts';
 
 /**
- * A request that failed because of its part, not the host: a backend trap, or a time limit reached (`timeoutMs`, the
- * limit). The same request to the same backend would fail the same way, so a cache may keep it; a timeout, only for a
- * limit no longer than this one.
+ * What stopped a request or job in a worker pool (tess-workers' PoolTessellator), for callers to tell apart without
+ * reading messages: `timeout` its wall-time limit, `cpuTimeout` its limit on its worker thread's CPU time, `trap` a
+ * backend trap (WebAssembly) on the part, `jobFailed` the job (or a backend's request) threw, `workerLost` its worker
+ * failed, exited or couldn't start, `disposed` the pool was disposed.
  */
-export class TessellationError extends Error {
-  readonly timeoutMs?: number;
+export type PoolErrorCode = 'timeout' | 'cpuTimeout' | 'disposed' | 'workerLost' | 'jobFailed' | 'trap';
 
-  constructor(message: string, timeoutMs?: number) {
+/** A PoolError's or TessellationError's fields beside its message. */
+export interface PoolErrorFields {
+  /** A job's function (JobSpec's `export`); absent for a tessellation request. */
+  job?: string;
+  /** A timeout's limit, in milliseconds (wall or CPU time, as `code` says). */
+  timeoutMs?: number;
+  /** Where the request or job was when it stopped: the backend's last progress, or a job's last message. */
+  lastProgress?: TessellationProgress;
+}
+
+/**
+ * A request or job a worker pool couldn't complete for a reason other than its part (TessellationError): a job's
+ * failure or timeout, a worker lost, the pool disposed. `code` says which.
+ */
+export class PoolError extends Error implements PoolErrorFields {
+  readonly code: PoolErrorCode;
+  readonly job?: string;
+  readonly timeoutMs?: number;
+  readonly lastProgress?: TessellationProgress;
+
+  constructor(message: string, code: PoolErrorCode, fields: PoolErrorFields = {}) {
+    super(message);
+    this.name = 'PoolError';
+    this.code = code;
+    if (fields.job !== undefined) this.job = fields.job;
+    if (fields.timeoutMs !== undefined) this.timeoutMs = fields.timeoutMs;
+    if (fields.lastProgress !== undefined) this.lastProgress = fields.lastProgress;
+  }
+}
+
+/**
+ * A request that failed because of its part, not the host: a backend trap (`code` 'trap'), or a time limit reached
+ * ('timeout' or 'cpuTimeout', `timeoutMs` the limit). The same request to the same backend would fail the same way,
+ * so a cache may keep it; a timeout, only for a limit no longer than this one.
+ */
+export class TessellationError extends Error implements PoolErrorFields {
+  readonly code: 'timeout' | 'cpuTimeout' | 'trap';
+  readonly timeoutMs?: number;
+  readonly lastProgress?: TessellationProgress;
+
+  constructor(message: string, code: 'timeout' | 'cpuTimeout' | 'trap', fields: Omit<PoolErrorFields, 'job'> = {}) {
     super(message);
     this.name = 'TessellationError';
-    if (timeoutMs !== undefined) this.timeoutMs = timeoutMs;
+    this.code = code;
+    if (fields.timeoutMs !== undefined) this.timeoutMs = fields.timeoutMs;
+    if (fields.lastProgress !== undefined) this.lastProgress = fields.lastProgress;
+  }
+}
+
+/** Whether `e` is a PoolError or TessellationError with one of `codes`. */
+export const poolErrorIs = (e: unknown, ...codes: PoolErrorCode[]): e is PoolError | TessellationError =>
+  (e instanceof PoolError || e instanceof TessellationError) && codes.includes(e.code);
+
+/**
+ * A placement that isn't rigid (a rotation and a translation) where one must be: `where` names it (`root 0`,
+ * `component 2 (asm), child 1`), `transform` its matrix. Thrown: a bug of the caller (assertRigid, SceneBuilder).
+ */
+export class NotRigidError extends RangeError {
+  readonly where: string;
+  readonly transform: Mat4;
+
+  constructor(message: string, where: string, transform: Mat4) {
+    super(message);
+    this.name = 'NotRigidError';
+    this.where = where;
+    this.transform = transform;
   }
 }
 

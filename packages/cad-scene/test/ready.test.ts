@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tagged, tagOf } from './models.ts';
-import { dispatchFirst, dispatchOrder, partFeed, type PartOrder, type Scene, tessellateScene, type TessellationRequest,
-  type TessellationResult, type Tessellator, workTimes } from '../src/index.ts';
+import { dispatchFirst, dispatchOrder, partFeed, type PartOrder, PoolError, type Scene, tessellateScene,
+  type TessellationRequest, type TessellationResult, type Tessellator, workTimes } from '../src/index.ts';
 
 // Five brep parts (0, 1, 2, 4, 5; tags 0-4) and a mesh part (3).
 function scene(): Scene {
@@ -165,7 +165,8 @@ test('tessellateScene: a signal stops the dispatch, with or without `ready`; its
   // A run stopped early leaves no time from an earlier one on the parts it didn't reach.
   const s = scene(), c2 = new AbortController();
   await tessellateScene(s, fake(), D);
-  await assert.rejects(tessellateScene(s, fake(), { ...D, signal: c2.signal, onPart: () => c2.abort(new Error('x')) }));
+  await assert.rejects(tessellateScene(s, fake(), { ...D, signal: c2.signal, onPart: () => c2.abort(new Error('x')) }),
+    (e) => (e as Error).message === 'x');
   assert.deepEqual(s.parts.map((p) => !!p.work?.mesh), [true, false, false, false, false, false]);
   // (Aborted while waiting for the feed, nothing given.)
   const c = new AbortController(), t = fake();
@@ -174,6 +175,23 @@ test('tessellateScene: a signal stops the dispatch, with or without `ready`; its
   c.abort(new Error('stopped'));
   await assert.rejects(run, /stopped/);
   assert.deepEqual(t.seen, []);
+});
+
+test('tessellateScene: a pool disposed under it (a PoolError \'disposed\') stops it, not as a part\'s failure: with '
+  + 'the signal aborted, its reason thrown, the part not told; without, the pool\'s error thrown', async () => {
+  const disposed = new PoolError('PoolTessellator: disposed', 'disposed');
+  for (const aborted of [true, false]) {
+    const t = fake(), c = new AbortController(), told: number[] = [];
+    const tessellate = t.tessellate.bind(t);
+    t.tessellate = async (req) => {
+      if (tagOf(req.data) !== 1) return tessellate(req);
+      if (aborted) c.abort(new Error('stopped'));
+      throw disposed;
+    };
+    await assert.rejects(tessellateScene(scene(), t, { ...D, signal: c.signal, onPart: (i) => told.push(i) }),
+      (e) => (aborted ? (e as Error).message === 'stopped' : e === disposed));
+    assert.deepEqual(told, [0], `aborted ${aborted}`);
+  }
 });
 
 test('tessellateScene: each part\'s meshing time (Part.work.mesh), its jobs\' as its meter is told, else the call\'s; '

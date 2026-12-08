@@ -211,9 +211,9 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
-    const pool = (pkg: string, cls: string) => new WorkerTessellator({
-      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls }, workers });
-    smlib = pool('kerne-smlib', 'SmlibTessellator');
+    const pool = (pkg: string, cls: string, options?: Record<string, unknown>) => new WorkerTessellator({
+      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, options }, workers });
+    smlib = pool('kerne-smlib', 'SmlibTessellator', process.env.SMLIB_TIMES ? { times: true } : undefined);
     occt = pool('kerne-occt', 'OcctTessellator');
     await Promise.all([smlib.init(), occt.init()]);
   },
@@ -268,16 +268,14 @@ export const check: FileCheck<undefined, Tallies> = {
         continue;
       }
       const sa = a.r;
-      for (const d of sa.diagnostics) {
-        const t = /^times (\S+) (\S+) (\S+)$/.exec(d.message);
-        if (t) { T.msBuild += Number(t[1]); T.msTess += Number(t[2]); T.msMeasures += Number(t[3]); continue; }
-        const q = /^(\d+) faces meshed badly .* \((\d+) better so\)$/.exec(d.message);
-        if (q) { T.retried += Number(q[1]); T.improved += Number(q[2]); }
-        const u = /^(\d+) edges along which the meshes/.exec(d.message);
-        if (u) { T.open.said.parts++; T.open.said.edges += Number(u[1]); }
-        note(`${d.severity}: ${d.message.replace(/\d+/g, 'N')}`, where);
+      const st = sa.smlib;
+      if (st?.times) {
+        T.msBuild += st.times.buildMs; T.msTess += st.times.tessellateMs; T.msMeasures += st.times.measuresMs;
       }
-      const said = sa.diagnostics.filter((d) => !/^times /.test(d.message)).map((d) => `${d.severity}: ${d.message}`);
+      if (st) { T.retried += st.retried; T.improved += st.improved; }
+      if (st?.unjoined) { T.open.said.parts++; T.open.said.edges += st.unjoined; }
+      for (const d of sa.diagnostics) note(`${d.severity}: ${d.message.replace(/\d+/g, 'N')}`, where);
+      const said = sa.diagnostics.map((d) => `${d.severity}: ${d.message}`);
       const partLine = (status: string) => lines.push(JSON.stringify({ where, status, faces: of.size, said }));
       // (Errors with a mesh, faces failed or edges open, don't fail the part.)
       if (failedPart(sa)) {

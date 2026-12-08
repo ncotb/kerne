@@ -21,8 +21,8 @@ import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
   shellBox, solidShells, STATUS } from '@ncotb/cad-oracle';
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
-import { type Brep, type Diagnostic, dispatchOrder, partMeter, type PartOrder, type Scene, type SourceId, spanOf,
-  type Vec3, type WorkMeter } from '@ncotb/cad-scene';
+import { type Brep, type Diagnostic, dispatchOrder, partMeter, type PartOrder, poolErrorIs, type Scene, type SourceId,
+  spanOf, type Vec3, type WorkMeter } from '@ncotb/cad-scene';
 import { type CurvesRecord, healCurves } from './curves.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
@@ -46,7 +46,7 @@ import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shel
 import { fixesMask, fixesOn, HEAL_VERSION, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
 
 export { FIX_ALIASES, FIXES_OFF_BY_DEFAULT, fixesMask, fixesNamed, fixesOn, HEAL_BY_DEFAULT, HEAL_FIXES, HEAL_VERSION,
-  type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
+  type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE, UnknownFixError } from './options.ts';
 export { compactCurves } from './compact.ts';
 
 export interface HealedPart {
@@ -359,7 +359,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       const x = fluxes.get(f);
       return x && x.c.every((k, i) => k === c[i]) ? x.flux : undefined;
     });
-    diagnostics.push(...v.diagnostics);
+    for (const x of v.diagnostics) diagnostics.push(x);
     const wrong = v.verdicts.filter((x) => x.wrong);
     shells = { verdicts: v.verdicts, flipped, turnedFaces, ...(perm ? { perm } : {}) };
     if (wrong.length) {
@@ -429,7 +429,8 @@ function tightSaid(d: BrepData, t: Tight, fit: number, diagnostics: Diagnostic[]
   const list = (fs: number[]) => `${fs.slice(0, 10).map(name).join(', ')}${fs.length > 10 ? ', ...' : ''}`;
   const caught = [...t.fit.keys()];
   if (caught.length) {
-    const tightest = Math.min(...t.fit.values());
+    let tightest = Infinity;
+    for (const x of t.fit.values()) tightest = Math.min(tightest, x);
     diagnostics.push({ severity: 'warning', message: `pcurveTight: ${caught.length} ${caught.length === 1 ? 'face'
       : 'faces'} whose bare uses' projections at the face API's tolerance bound almost nothing in (u, v) where their `
       + `exact feet bound a region given p-curves fitted within ${fit} mm`
@@ -511,7 +512,7 @@ function movePoles(model: BrepData, edit: ModelEdit, diagnostics: Diagnostic[]):
   const moves = strayPoles(model, (c) => byCurve.get(c) ?? tol.part, tol.size, tol.lo, tol.hi);
   if (!moves.length) return 0;
   for (const m of moves) for (let k = 0; k < 3; k++) edit.set('pool', 'curveReal', m.at + k, m.to[k]!);
-  const curves = new Set(moves.map((m) => m.curve)).size, far = Math.max(...moves.map((m) => m.out));
+  const curves = new Set(moves.map((m) => m.curve)).size, far = moves.reduce((m, x) => Math.max(m, x.out), -Infinity);
   const name = (c: number) => model.curve.id[c] ? `curve #${model.curve.id[c]}` : `curve row ${c}`;
   const ex = moves.slice(0, 5).map((m) => `${name(m.curve)} pole ${m.pole} (${m.out.toPrecision(3)} mm out)`);
   diagnostics.push({ severity: 'warning', message: `strayPole: ${moves.length} poles of ${curves} curves moved onto `
@@ -666,7 +667,7 @@ function trimmedRecord(r: CurvesRecord, trim: TrimResult): CurvesRecord {
 
 /** trimOvershoot's diagnostic: a warning with the trims' count, the largest move and the tolerances it left. */
 function overshootSaid(r: TrimResult, diagnostics: Diagnostic[]): void {
-  const n = r.trimmed.length, most = Math.max(...r.trimmed.map((t) => t.moved));
+  const n = r.trimmed.length, most = r.trimmed.reduce((m, t) => Math.max(m, t.moved), -Infinity);
   const ex = r.trimmed.slice(0, 5).map((t) => `face #${t.face}'s #${t.edges[0]} and #${t.edges[1]} at #${t.vertex} `
     + `(moved ${t.moved.toPrecision(3)} mm, tails ${t.tails[0].toPrecision(2)} and ${t.tails[1].toPrecision(2)}, `
     + `tolerance ${t.tolBefore.toPrecision(3)} -> ${t.tolAfter.toPrecision(3)})`);
@@ -738,7 +739,7 @@ function closeSaid(r: CloseResult, diagnostics: Diagnostic[]): void {
 
 /** shortEdgeCollapse's diagnostic: a warning with the edges collapsed, their lengths, the faces removed. */
 function collapseSaid(r: CollapseResult, diagnostics: Diagnostic[]): void {
-  const n = r.collapsed.length, longest = Math.max(...r.collapsed.map((c) => c.length));
+  const n = r.collapsed.length, longest = r.collapsed.reduce((m, c) => Math.max(m, c.length), -Infinity);
   const id = (x: number) => x ? `#${x}` : 'one without an id';
   const list = r.collapsed.slice(0, 10).map((c) => `${id(c.edge)} (${c.length.toPrecision(2)} mm)`).join(', ');
   const faces = r.removed.length ? `; ${r.removed.length} ${r.removed.length === 1 ? 'face' : 'faces'} left with no `
@@ -810,8 +811,9 @@ function sliversSaid(r: SliverResult, diagnostics: Diagnostic[]): void {
 /** coincidentEdges' diagnostic: a warning with the merges' count, the longest stretch and largest growth, the faces
  * removed. */
 function coincidentSaid(r: CoincidentResult, part: number, diagnostics: Diagnostic[]): void {
-  const n = r.merged.length, longest = Math.max(...r.merged.map((m) => m.length));
-  const grown = r.merged.filter((m) => Number.isFinite(m.grown)), most = Math.max(0, ...grown.map((m) => m.grown));
+  const n = r.merged.length, longest = r.merged.reduce((m, x) => Math.max(m, x.length), -Infinity);
+  const grown = r.merged.filter((m) => Number.isFinite(m.grown));
+  const most = grown.reduce((m, x) => Math.max(m, x.grown), 0);
   const ex = r.merged.slice(0, 5).map((m) => `face #${m.face}'s #${m.edges[0]} and #${m.edges[1]} `
     + `(${m.length.toPrecision(3)} mm, within ${m.distance.toPrecision(2)} of ${m.tolerance.toPrecision(2)})`);
   const removed = r.removed.length ? `; ${r.removed.length} ${r.removed.length === 1 ? 'face' : 'faces'} left with no `
@@ -1006,8 +1008,9 @@ export interface HealSceneOptions extends HealOptions {
  * from the healed model (a moved pole moves it), and its diagnostics added to the scene's in the parts' order however
  * many heal at once. A part healed before (its analysis says so) heals again from its source's values, and with
  * healing off is put back as its source (healPart's rules). `progress` is told each part as it starts, and where
- * healing is in it after the part's name. A part a healer elsewhere fails on (its worker crashed, say) keeps its
- * model as it was, with a warning; healing here throws.
+ * healing is in it after the part's name. A part a healer elsewhere fails on (its worker crashed, a time limit)
+ * keeps its model as it was, with a warning; healing here throws, as does a pool disposed (tess-workers' PoolError
+ * 'disposed') unless the signal stopped healing.
  */
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
   // Healing off: only the parts healed before, put back as their sources.
@@ -1038,10 +1041,19 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
           (w) => progress?.(`${where}: ${w}`), meter);
       } catch (e) {
         if (!healer) throw e;
+        // (The pool disposed: healing stopped, not this part's failure. With the signal aborted, healScene throws its
+        // reason below; else the pool's error.)
+        if (poolErrorIs(e, 'disposed')) {
+          if (signal?.aborted) return;
+          throw e;
+        }
         timed();
         delete brep.healMs;
-        said[k] = [{ severity: 'warning', message: `healing failed (${(e as Error).message ?? e}): the model as `
-          + 'imported', ...(source ? { source } : {}) }];
+        // (A timeout says its limit and where healing was; a lost worker or a job's own error, its message.)
+        const why = poolErrorIs(e, 'timeout', 'cpuTimeout') ? `healing timed out after ${e.timeoutMs} ms`
+          + `${e.code === 'cpuTimeout' ? ' of CPU time' : ''}${e.lastProgress ? ` (last: ${e.lastProgress.message})`
+          : ''}` : `healing failed (${(e as Error).message ?? e})`;
+        said[k] = [{ severity: 'warning', message: `${why}: the model as imported`, ...(source ? { source } : {}) }];
         onPart?.(++done, parts.length);
         onReady?.(i);
         continue;
@@ -1059,7 +1071,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(concurrency ?? 1), parts.length)) }, run));
-  for (const d of said) if (d) scene.diagnostics.push(...d);
+  for (const d of said) if (d) for (const x of d) scene.diagnostics.push(x);
   if (signal?.aborted) throw signal.reason;
 }
 

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BrepBuilder, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from '../../cad-brep/src/index.ts';
+import { BrepBuilder, BrepFormatError, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from '../../cad-brep/src/index.ts';
 import { curveEvaluator, surfaceEvaluator } from '../../cad-brep/src/geometry.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { CERTAINTY, Geometry, init, meshDeviationJudge, STATUS } from '../src/index.ts';
@@ -190,7 +190,8 @@ test('batches: shapes, statuses per item and per row, alternatives from the scra
 
 test('a buffer that isn\'t a model throws; use after dispose throws; a host\'s glue and wasm', { skip }, async () => {
   const module = await init();
-  assert.throws(() => new Geometry(module, new Uint8Array(64)), /not a B-rep buffer/);
+  assert.throws(() => new Geometry(module, new Uint8Array(64)),
+    (e) => e instanceof BrepFormatError && e.code === 'refused');
   const g = new Geometry(module, new Uint8Array(MODELS.cube().finish().buffer));
   g.dispose();
   assert.throws(() => g.curveInfo(0), /after dispose/);

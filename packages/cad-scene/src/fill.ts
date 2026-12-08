@@ -7,6 +7,7 @@
 // the deflection) whose fill would fold aren't filled (said why).
 
 import { type BrepData, decode } from '@ncotb/cad-brep';
+import { coded, hasCode, messageOf } from './codes.ts';
 import { faceFailures } from './mesh.ts';
 import { recordFilled } from './records.ts';
 import type { Diagnostic } from './scene.ts';
@@ -60,10 +61,19 @@ const polyDist = (q: V3, P: readonly V3[]) => {
   return d;
 };
 
-/** Faces failed to mesh, as the backends say it (the ids listed, at most 10). */
+/** Faces failed to mesh, as the backends say it (codes.ts's mesh.facesFailed: the ids listed, at most 10). */
 export function failedMessage(ids: readonly number[]): string {
-  return `${ids.length} faces failed to mesh: ${ids.slice(0, 10).map((i) => `#${i}`).join(', ')}`
-    + (ids.length > 10 ? ', ...' : '');
+  return messageOf('mesh.facesFailed', { count: ids.length, faces: [...ids] });
+}
+
+/** The error for the faces `ids` failed to mesh. */
+export function failedError(ids: readonly number[]): Diagnostic {
+  return coded('error', 'mesh.facesFailed', { count: ids.length, faces: [...ids] });
+}
+
+/** Whether `d` is an error that faces failed to mesh (mesh.facesFailed). */
+export function isFailedError(d: Diagnostic): boolean {
+  return d.severity === 'error' && hasCode(d, 'mesh.facesFailed');
 }
 
 /** A face's tolerance (by row): the largest of its own, its edges' and their vertices' (0 where none is given). */
@@ -141,7 +151,7 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
       const ps = e ? polylines.get(e) : undefined;
       if (!ps) { drawn = false; break; }
       // (A polyline all one point, an edge collapsed where the sliver pinches, adds nothing to the rim.)
-      pieces.push(...ps.filter((q) => q.some((x) => key(x) !== key(q[0]!))));
+      for (const q of ps) if (q.some((x) => key(x) !== key(q[0]!))) pieces.push(q);
     }
     if (!drawn || !pieces.length) { skipped.set(id, 'an edge of it not drawn'); continue; }
     let rim = pieces[0]!;
@@ -300,16 +310,8 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
  * The note for faces filled; `wide` those of them filled for being narrower than their tolerance, `folded` those whose
  * fill has a triangle turned over.
  */
-export function filledMessage(ids: readonly number[], wide: readonly number[] = [], folded: readonly number[] = []):
-  string {
-  const n = ids.length, list = (x: readonly number[]) => x.slice(0, 10).map((i) => `#${i}`).join(', ')
-    + (x.length > 10 ? ', ...' : '');
-  return `${n} ${n === 1 ? 'face' : 'faces'} no backend meshed filled from ${n === 1 ? 'its' : 'their'} neighbours' `
-    + `points along ${n === 1 ? 'its' : 'their'} edges (narrower than the deflection`
-    + (wide.length ? `, or than ${wide.length === 1 ? 'its' : 'their'} tolerance: ${list(wide)}` : '') + `): `
-    + list(ids) + (folded.length ? `; ${folded.length === 1 ? 'its' : 'their'} rim's sides crossing within `
-    + `${folded.length === 1 ? 'its' : 'their'} tolerance, a triangle of the fill turned over: ${list(folded)}` : '');
-}
+export const filledMessage = (faces: number[], wide: number[] = [], folded: number[] = []): string =>
+  messageOf('mesh.filled', { faces, wide, folded });
 
 /**
  * fillFaces on a result, its diagnostics made to say what is left: its errors for faces that failed to mesh replaced by
@@ -317,14 +319,15 @@ export function filledMessage(ids: readonly number[], wide: readonly number[] = 
  */
 export function fillResult(d: BrepData, r: TessellationResult, deflection: number,
   opts: { byTolerance?: boolean } = {}): TessellationResult {
-  if (!r.diagnostics.some((x) => x.severity === 'error' && /^\d+ faces failed to mesh/.test(x.message))) return r;
+  if (!r.diagnostics.some(isFailedError)) return r;
   const f = fillFaces(d, r, deflection, opts);
   if (!f.filled.length) return r;
   const meshed = new Set(f.result.faces.filter((x) => x.count > 0).map((x) => x.entityId));
   const left = [...new Set(d.face.id)].filter((id) => id && !meshed.has(id)).sort((a, b) => a - b);
-  const diagnostics: Diagnostic[] = [{ severity: 'warning', message: filledMessage(f.filled, f.byTolerance, f.folded) },
-    ...r.diagnostics.filter((x) => !(x.severity === 'error' && /^\d+ faces failed to mesh/.test(x.message)))];
-  if (left.length) diagnostics.push({ severity: 'error', message: failedMessage(left) });
+  const diagnostics: Diagnostic[] = [coded('warning', 'mesh.filled', { faces: f.filled, wide: f.byTolerance,
+    folded: f.folded }),
+    ...r.diagnostics.filter((x) => !isFailedError(x))];
+  if (left.length) diagnostics.push(failedError(left));
   // (Triage records judge (k) and the rest on the filled mesh: records.ts's recordFilled.)
   return { ...f.result, diagnostics, ...(r.records ? { records: recordFilled(r.records, f.result, d, deflection) }
     : {}) };

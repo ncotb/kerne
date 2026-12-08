@@ -8,12 +8,36 @@ import { test } from 'node:test';
 import { BrepBuilder, brepFromJson, brepToJson, CURVE_KIND, ITEM_KIND, LOOP_KIND, openBrep, rowCount
   } from '@ncotb/cad-brep';
 import type { Curve } from '@ncotb/cad-brep';
+import { coded, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { WorkerTessellator } from '@ncotb/tess-workers';
 import { box, MODELS } from '../../cad-brep/test/models.ts';
-import { OcctTessellator } from '../src/index.ts';
+import { builderWarnings, OcctTessellator } from '../src/index.ts';
+
+/** A builder warning as a test expects it: its kind, the entity it's of and its id, its fields. */
+interface Warned { kind: string; entity: string; id: number; fields?: Record<string, string> }
+
+/**
+ * The builder's warnings are `want`, in order: by their data, or from a module built before the kinds, by their text
+ * being the words src/builder.ts gives them (so the table is checked against the module's own words).
+ */
+function assertWarned(r: TessellationResult, want: Warned[], what?: string): void {
+  const got = r.diagnostics.filter((d) => hasCode(d, 'build.warning'));
+  assert.equal(got.length, want.length, `${what}: ${JSON.stringify(r.diagnostics)}`);
+  got.forEach((d, i) => {
+    const w = want[i]!;
+    if (!hasCode(d, 'build.warning')) return;
+    if (d.data.kind === 'text') {
+      assert.equal(d.message, builderWarnings([{ kind: w.kind, entity: w.entity, ids: [w.id], ...w.fields }])[0]!
+        .message, what);
+    } else {
+      assert.deepEqual([d.data.kind, d.data.entity, d.data.ids, d.data.fields ?? {}], [w.kind, w.entity, [w.id],
+        w.fields ?? {}], what);
+    }
+  });
+}
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const built = fs.existsSync(path.join(import.meta.dirname, '../dist/kerne_occt.wasm'));
@@ -152,8 +176,10 @@ test('the native route: a part with a kind not built yet fails with an error and
     const r = await native.tessellate(request(new Uint8Array(b.finish().buffer)));
     assert.equal(r.indices.length, 0);
     assert.deepEqual(r.faces, []);
-    assert.deepEqual(r.diagnostics.filter((d) => d.severity === 'error').map((d) => d.message),
-      ['native builder: not built yet: a composite curve']);
+    assert.deepEqual(r.diagnostics.filter((d) => d.severity === 'error'), [coded('error', 'mesh.partFailed',
+      { backend: 'native builder', kind: 'builder', reason: 'not built yet: a composite curve' })]);
+    assert.equal(r.diagnostics.find((d) => d.severity === 'error')!.message,
+      'native builder: not built yet: a composite curve');
   });
 
 test('the native route: ids above 2^31 come back as they are (u32), a face or edge without one as null', { skip },
@@ -197,9 +223,9 @@ test('the native route: a face on a swept surface (no counterpart in OCCT) left 
     b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: set, sense: true }] }) });
     const r = await native.tessellate(request(new Uint8Array(b.finish().buffer)));
     assert.deepEqual(r.faces.map((f) => [f.entityId, f.count / 3]), [[7, 2]]);
-    const warnings = r.diagnostics.filter((d) => d.severity === 'warning').map((d) => d.message);
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0]!, /^native builder: .*#8.*no counterpart in OCCT/);
+    assert.equal(r.diagnostics.filter((d) => d.severity === 'warning').length, 1);
+    assertWarned(r, [{ kind: 'surfaceNoCounterpart', entity: 'face', id: 8,
+      fields: { surfaceKind: 'surface curve swept surface' } }]);
     assert.equal(r.diagnostics.filter((d) => d.severity === 'error').length, 0);
   });
 
@@ -519,8 +545,7 @@ test('the native route, loops and edges as OCCT\'s STEP translator makes them: n
       same(a, n, 'a sphere bounded by a vertex loop', 1e-9, req.data);
       assert.ok(Math.abs(faces(n).get(5)!.area - 16 * Math.PI) < 0.01 * 16 * Math.PI);
     } else {
-      assert.deepEqual(warnings(n).filter((w) => w.startsWith('native builder')),
-        [`native builder: face #5: a vertex loop on a ${kind} left out (as OCCT's STEP reader leaves it out)`]);
+      assertWarned(n, [{ kind: 'vertexLoop', entity: 'face', id: 5, fields: { on: kind } }]);
     }
   }
   // A degenerate torus (the tube through its axis: an outer part and an inner one) bounded by itself alone: no loops,
@@ -537,11 +562,10 @@ test('the native route, loops and edges as OCCT\'s STEP translator makes them: n
     sheet(b, [face]);
     const n = await native.tessellate(request(new Uint8Array(b.finish().buffer)));
     const what = `selectOuter ${selectOuter}${loop ? ', a vertex loop' : ''}`;
-    const expected = [...(loop ? ['native builder: face #5: a vertex loop on a torus left out (as OCCT\'s STEP reader '
-      + 'leaves it out)'] : []), ...(selectOuter === undefined ? [] : ['native builder: face #5: bounded by its '
-      + 'degenerate torus alone: both of the torus\'s parts, which part is meant (select_outer) set aside, as OCCT\'s '
-      + 'STEP reader sets it aside'])];
-    assert.deepEqual(warnings(n), expected, what);
+    const expected: Warned[] = [...(loop ? [{ kind: 'vertexLoop', entity: 'face', id: 5, fields: { on: 'torus' } }]
+      : []), ...(selectOuter === undefined ? [] : [{ kind: 'degenerateTorusAlone', entity: 'face', id: 5 }])];
+    assert.equal(warnings(n).length, expected.length, what);
+    assertWarned(n, expected, what);
     if (selectOuter === undefined) continue;
     const parts = new Set<string>();
     for (let i = 0; i < n.positions.length; i += 3) {
@@ -568,7 +592,12 @@ test('the native route, loops and edges as OCCT\'s STEP translator makes them: n
     }));
     assert.equal(tori.size, 4);
     const n = await native.tessellate({ ...request(data), origin: part.origin });
-    assert.deepEqual(warnings(n).filter((w) => /torus/.test(w)), []);
+    // No torus warned of (a module built before the kinds: no warning of the words they'd have).
+    const torusWords = builderWarnings([...tori.keys()].flatMap((id) => [{ kind: 'degenerateTorusAlone',
+      entity: 'face', ids: [id] }, { kind: 'vertexLoop', entity: 'face', ids: [id], on: 'torus' }]))
+      .map((d) => d.message);
+    assert.deepEqual(n.diagnostics.filter((d) => hasCode(d, 'build.warning') && (d.data.kind === 'degenerateTorusAlone'
+      || d.data.fields?.on === 'torus' || torusWords.includes(d.message))), []);
     for (const f of n.faces) {
       const t = tori.get(f.entityId ?? -1);
       if (!t) continue;
@@ -646,12 +675,12 @@ test('the native route, edges as OCCT\'s STEP translator makes them: a line besi
     return b.addCurve({ kind: 'line', point: [p[0] + off[0], p[1] + off[1], p[2] + off[2]],
       direction: d.map((x) => x / l), magnitude: 1 });
   };
-  const check = async (what: string, b: BrepBuilder, warning?: RegExp) => {
+  const check = async (what: string, b: BrepBuilder, warning?: Warned) => {
     const req = request(new Uint8Array(b.finish().buffer));
     const r1 = await step.tessellate(req), r2 = await native.tessellate(req);
     const ws = r2.diagnostics.filter((x) => x.severity !== 'info').map((x) => x.message);
-    if (warning) assert.ok(ws.length === 1 && warning.test(ws[0]!), `${what}: ${ws}`);
-    else assert.deepEqual(ws, [], what);
+    assert.equal(ws.length, warning ? 1 : 0, `${what}: ${ws}`);
+    assertWarned(r2, warning ? [warning] : [], what);
     same(r1, r2, what, 1e-9, req.data);
     return faces(r2);
   };
@@ -660,7 +689,7 @@ test('the native route, edges as OCCT\'s STEP translator makes them: a line besi
     const b = new BrepBuilder();
     square(b, (j, p, q) => line(b, p, q, j === 0 ? [0, -0.01, 0] : [0, 0, 0]));
     const f = await check('a line beside its vertices', b,
-      /^native builder: edge #11: its line moved through its vertices/);
+      { kind: 'lineMoved', entity: 'edge', id: 11 });
     assert.ok(Math.abs(f.get(5)!.area - 1) < 1e-9);
   }
   // A full circle bounding a disc, its edge's two ends two vertices at one point.

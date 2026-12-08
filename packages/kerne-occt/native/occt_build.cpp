@@ -124,9 +124,19 @@
 namespace
 {
 // Not built yet: fails the part (decision 13).
+// A kind the builder doesn't build yet: its kind (BuiltPart's unbuilt) and at most one field.
 struct Unbuilt
 {
-  std::string what;
+  const char* kind;
+  const char* key   = "";
+  std::string value = "";
+};
+
+// What a warning is of: the entity's kind (curve, edge, face, surface) and its source id.
+struct Entity
+{
+  const char* kind;
+  uint32_t    id;
 };
 
 struct Reader
@@ -151,12 +161,6 @@ const char* curveKindName(int k)
                                 "trimmed curve", "composite curve", "offset curve"};
   return k >= 0 && k <= 10 ? names[k] : "?";
 }
-// "a B-spline", "an extrusion".
-std::string withArticle(const char* name)
-{
-  return std::string(std::strchr("aeiou", name[0]) ? "an " : "a ") + name;
-}
-
 const char* surfaceKindName(int k)
 {
   static const char* names[] = {"?", "plane", "cylinder", "cone", "sphere", "torus", "B-spline surface",
@@ -224,7 +228,7 @@ BSplineCurve bsplineCurve(const double* re, const int32_t* in, int dim)
     }
   b.n = n - lead - trail;
   if (b.n <= 0)
-    throw Unbuilt{"a B-spline curve with no poles left"};
+    throw Unbuilt{"bsplineNoPoles"};
   for (int i = lead; i < n - trail; ++i)
   {
     b.poles.insert(b.poles.end(), re + nk + dim * i, re + nk + dim * (i + 1));
@@ -258,6 +262,11 @@ struct Builder
   double precision = DESTEP_Parameters().ReadPrecisionVal;
 
   Builder(BuiltPart& o) : out(o) {}
+
+  void warn(const char* kind, const Entity& of, const char* key = "", const std::string& value = "")
+  {
+    out.warnings.push_back({kind, of.kind, of.id, key, value});
+  }
 
   // Faces built as curve-bounded surfaces (curveBounded): the loose faces (a face item in no shell, its loops edge
   // loops), which the STEP writer writes as CURVE_BOUNDED_SURFACEs as STEP has them, and faces whose edges all lack
@@ -378,7 +387,7 @@ struct Builder
     if (it != curves.end())
       return it->second;
     if (r.u8(CBR_CURVE_DIM)[k] != 3)
-      throw Unbuilt{"an edge whose curve is 2D"};
+      throw Unbuilt{"edgeCurve2d"};
     const int     kind = r.u8(CBR_CURVE_KIND)[k];
     const double* re   = r.f64(CBR_POOL_CURVE_REAL) + r.i32(CBR_CURVE_REAL)[k];
     const int32_t* in  = r.i32(CBR_POOL_CURVE_INT) + r.i32(CBR_CURVE_INT)[k];
@@ -454,7 +463,7 @@ struct Builder
         c = new Geom_OffsetCurve(curve(in[0]), re[0], dir(re + 1));
         break;
       default:
-        throw Unbuilt{withArticle(curveKindName(kind))};
+        throw Unbuilt{"curveKind", "curveKind", curveKindName(kind)};
     }
     curves.emplace(k, c);
     return c;
@@ -491,7 +500,7 @@ struct Builder
       else if (hasPoint)
         project();
       else
-        throw Unbuilt{"a trimmed curve without a trim"};
+        throw Unbuilt{"trimmedNoTrim"};
     };
     double t1 = 0, t2 = 0;
     trim(0, t1);
@@ -514,7 +523,7 @@ struct Builder
           t1 -= cl;
       }
       else
-        throw Unbuilt{"a trimmed curve of no length"};
+        throw Unbuilt{"trimmedNoLength"};
     }
     (void)k;
     return in[1] ? occ::handle<Geom_Curve>(new Geom_TrimmedCurve(basis, t1, t2, true))
@@ -554,8 +563,7 @@ struct Builder
       BRepBuilderAPI_MakeEdge me(c, c->FirstParameter(), c->LastParameter());
       if (!me.IsDone())
       {
-        out.warnings.push_back("curve #" + std::to_string(id)
-                               + ": no edge along it (unbounded?); left out (as OCCT's STEP reader leaves it out)");
+        out.warnings.push_back({"curveNoEdge", "curve", id});
         continue;
       }
       TopoDS_Edge e = me.Edge();
@@ -578,7 +586,7 @@ struct Builder
   occ::handle<Geom2d_Curve> plain2d(int k)
   {
     if (r.u8(CBR_CURVE_DIM)[k] != 2)
-      throw Unbuilt{"a p-curve that isn't 2D"};
+      throw Unbuilt{"pcurveNot2d"};
     const int      kind = r.u8(CBR_CURVE_KIND)[k];
     const double*  re   = r.f64(CBR_POOL_CURVE_REAL) + r.i32(CBR_CURVE_REAL)[k];
     const int32_t* in   = r.i32(CBR_POOL_CURVE_INT) + r.i32(CBR_CURVE_INT)[k];
@@ -656,7 +664,7 @@ struct Builder
         double f, shift;
         curveParam(in[0], f, shift);
         if (!std::isfinite(re[0]) || !std::isfinite(re[1]))
-          throw Unbuilt{"a trimmed p-curve trimmed by points"};
+          throw Unbuilt{"pcurveTrimmedByPoints"};
         double t1 = shift + f * re[0], t2 = shift + f * re[1];
         if (!in[1])
           std::swap(t1, t2);
@@ -668,7 +676,7 @@ struct Builder
         c = new Geom2d_OffsetCurve(plain2d(in[0]), re[0]);
         break;
       default:
-        throw Unbuilt{std::string("a p-curve that is ") + withArticle(curveKindName(kind))};
+        throw Unbuilt{"pcurveKind", "curveKind", curveKindName(kind)};
     }
     return c;
   }
@@ -686,7 +694,7 @@ struct Builder
       return c;
     double fu, su, fv, sv;
     if (!surfaceParams(si, fu, su, fv, sv))
-      throw Unbuilt{"a p-curve on a surface whose curve has no affine parameterization"};
+      throw Unbuilt{"pcurveNotAffine"};
     if (fu == 1. && su == 0. && fv == 1. && sv == 0.)
       return c;
     gp_GTrsf2d t;
@@ -761,7 +769,7 @@ struct Builder
           return basis;
         double fu, su, fv, sv;
         if (!surfaceParams(in[0], fu, su, fv, sv))
-          throw Unbuilt{"a trimmed surface whose basis's curve has no affine parameterization"};
+          throw Unbuilt{"trimmedBasisNotAffine"};
         s = new Geom_RectangularTrimmedSurface(basis, fu * re[0] + su, fu * re[1] + su, fv * re[2] + sv,
                                                fv * re[3] + sv, in[1] != 0, in[2] != 0);
         break;
@@ -804,7 +812,7 @@ struct Builder
       case CBR_SURFACE_FIXED_REFERENCE_SWEPT:
         return s;
       default:
-        throw Unbuilt{withArticle(surfaceKindName(kind))};
+        throw Unbuilt{"surfaceKind", "surfaceKind", surfaceKindName(kind)};
     }
     return s;
   }
@@ -821,10 +829,10 @@ struct Builder
       return it->second;
     const int ci = r.i32(CBR_EDGE_CURVE)[e], si = r.i32(CBR_EDGE_START)[e], ei = r.i32(CBR_EDGE_END)[e];
     const uint32_t id = r.u32(CBR_EDGE_ID)[e];
-    const std::string what = "edge #" + std::to_string(id);
+    const Entity what{"edge", id};
     BRep_Builder bb;
     if (si < 0 || ei < 0)
-      throw Unbuilt{"an edge without a vertex"};
+      throw Unbuilt{"edgeNoVertex"};
     if (ci < 0)
     {
       // Its p-curves alone (STEP's PCURVE as an edge's geometry): a bare edge between its vertices, as the translator
@@ -866,7 +874,7 @@ struct Builder
       gp_Lin l = occ::down_cast<Geom_Line>(c)->Lin();
       l.SetLocation(pa.XYZ() - l.Position().Direction().XYZ() * u1);
       c = new Geom_Line(l);
-      out.warnings.push_back(what + ": its line moved through its vertices (as OCCT's STEP reader moves it)");
+      warn("lineMoved", what);
     }
     bb.UpdateVertex(va, 1.000001 * da);
     bb.UpdateVertex(vb, 1.000001 * db);
@@ -900,14 +908,13 @@ struct Builder
       else if (!va.IsSame(vb))
       {
         // No length: a line between its vertices.
-        out.warnings.push_back(what + ": of no length along its curve; a line between its vertices (as OCCT's STEP "
-                               "reader makes it)");
+        warn("noLengthLine", what);
         const gp_Pnt p1 = BRep_Tool::Pnt(va), p2 = BRep_Tool::Pnt(vb);
         ed = direct(new Geom_Line(p1, gp_Dir(gp_Vec(p1, p2))), va, vb, 0., p1.Distance(p2));
       }
       else
       {
-        out.warnings.push_back(what + ": of no length, at one vertex; left out (as OCCT's STEP reader leaves it out)");
+        warn("noLengthLeftOut", what);
         edges.emplace(e, TopoDS_Edge());
         return TopoDS_Edge();
       }
@@ -933,11 +940,10 @@ struct Builder
     const int                 si = r.i32(CBR_FACE_SURFACE)[f];
     occ::handle<Geom_Surface> s  = surface(si);
     const uint32_t            id = r.u32(CBR_FACE_ID)[f];
-    const std::string         what = "face #" + std::to_string(id);
+    const Entity              what{"face", id};
     if (s.IsNull())
     {
-      out.warnings.push_back(what + ": its surface (" + withArticle(surfaceKindName(r.u8(CBR_SURFACE_KIND)[si]))
-                             + ") has no counterpart in OCCT; left out (as OCCT's STEP reader leaves it out)");
+      warn("surfaceNoCounterpart", what, "surfaceKind", surfaceKindName(r.u8(CBR_SURFACE_KIND)[si]));
       faces.emplace(f, TopoDS_Face());
       return TopoDS_Face();
     }
@@ -965,8 +971,7 @@ struct Builder
     }
     // (Healing bounds a face without wires by its surface: on a degenerate torus, both its parts.)
     if (r.u8(CBR_SURFACE_KIND)[si] == CBR_SURFACE_TORUS && degenerateTorus(si) && !TopoDS_Iterator(fc).More())
-      out.warnings.push_back(what + ": bounded by its degenerate torus alone: both of the torus's parts, which part is "
-                                    "meant (select_outer) set aside, as OCCT's STEP reader sets it aside");
+      warn("degenerateTorusAlone", what);
     fc.Orientation(same ? TopAbs_FORWARD : TopAbs_REVERSED);
     if (id)
       out.faceIds.emplace(fc.TShape().get(), id);
@@ -991,13 +996,13 @@ struct Builder
     bool      implicitOuter = count > 0;
     for (int l = first; l < first + count; ++l)
       implicitOuter = implicitOuter && r.u8(CBR_LOOP_BOUND)[l] == CBR_BOUND_INNER;
-    const std::string what = "face #" + std::to_string(r.u32(CBR_FACE_ID)[f]);
+    const Entity what{"face", r.u32(CBR_FACE_ID)[f]};
     if (implicitOuter)
     {
       if (s->IsKind(STANDARD_TYPE(Geom_BoundedSurface)))
         fc = BRepBuilderAPI_MakeFace(s, Precision::Confusion()).Face();
       else
-        out.warnings.push_back(what + ": no natural bounds on an unbounded surface (as OCCT's STEP reader makes none)");
+        warn("noNaturalBounds", what);
     }
     for (int l = first; l < first + count; ++l)
     {
@@ -1033,8 +1038,7 @@ struct Builder
             }
             if (pe.IsNull())
             {
-              out.warnings.push_back(what + ": a boundary segment that can't be made an edge; left out (as OCCT's "
-                                     "STEP reader leaves it out)");
+              warn("segmentNotEdge", what);
               continue;
             }
             if (const uint32_t id = r.u32(CBR_EDGE_ID)[e])
@@ -1089,8 +1093,7 @@ struct Builder
         }
         if (ed.IsNull())
         {
-          out.warnings.push_back(what + ": a boundary segment that can't be made an edge; left out (as OCCT's STEP "
-                                 "reader leaves it out)");
+          warn("segmentNotEdge", what);
           continue;
         }
         const uint32_t id = r.u32(CBR_EDGE_ID)[e];
@@ -1136,8 +1139,7 @@ struct Builder
     occ::handle<Geom_Surface> s = surface(k, false);
     if (s.IsNull() || !s->IsKind(STANDARD_TYPE(Geom_BoundedSurface)))
     {
-      out.warnings.push_back("surface #" + std::to_string(id)
-                             + ": unbounded; left out (as OCCT's STEP reader leaves it out)");
+      out.warnings.push_back({"surfaceUnbounded", "surface", id});
       return TopoDS_Face();
     }
     BRepBuilderAPI_MakeFace mf;
@@ -1266,13 +1268,12 @@ struct Builder
 
   // A vertex loop, as OCCT's STEP translator takes one: left out on a plane or a torus; the face's natural bounds on a
   // sphere or B-spline surface where it's the face's only loop; otherwise a degenerate edge at its vertex.
-  void vertexLoop(TopoDS_Face& fc, const occ::handle<Geom_Surface>& s, int l, int loops, const std::string& what)
+  void vertexLoop(TopoDS_Face& fc, const occ::handle<Geom_Surface>& s, int l, int loops, const Entity& what)
   {
     BRep_Builder bb;
     if (s->IsKind(STANDARD_TYPE(Geom_Plane)) || s->IsKind(STANDARD_TYPE(Geom_ToroidalSurface)))
     {
-      out.warnings.push_back(what + ": a vertex loop on a " + (s->IsKind(STANDARD_TYPE(Geom_Plane)) ? "plane" : "torus")
-                             + " left out (as OCCT's STEP reader leaves it out)");
+      warn("vertexLoop", what, "on", s->IsKind(STANDARD_TYPE(Geom_Plane)) ? "plane" : "torus");
       return;
     }
     if ((s->IsKind(STANDARD_TYPE(Geom_SphericalSurface)) || s->IsKind(STANDARD_TYPE(Geom_BSplineSurface)))
@@ -1360,7 +1361,7 @@ BuiltPart buildPart(const uint8_t* buf, size_t len)
   Builder   b(out);
   if (cbr_open(buf, len, b.r.v) != 0)
   {
-    out.error = "not a cad-brep buffer";
+    out.error = "notModel";
     return out;
   }
   const double unc = b.r.rows(CBR_PART_UNCERTAINTY) ? b.r.f64(CBR_PART_UNCERTAINTY)[0] : NAN;
@@ -1398,8 +1399,7 @@ BuiltPart buildPart(const uint8_t* buf, size_t len)
         }
         catch (const Standard_Failure& e)
         {
-          out.warnings.push_back("curve #" + std::to_string(id) + ": OCCT failed on it (" + e.what()
-                                 + "); left out");
+          out.warnings.push_back({"occtFailed", "curve", id, "what", e.what()});
         }
       }
       else if (kind == CBR_ITEM_POINT)
@@ -1422,8 +1422,7 @@ BuiltPart buildPart(const uint8_t* buf, size_t len)
         }
         catch (const Standard_Failure& e)
         {
-          out.warnings.push_back(std::string(kind == CBR_ITEM_FACE ? "face #" : "surface #")
-                                 + std::to_string(id) + ": OCCT failed on it (" + e.what() + "); left out");
+          out.warnings.push_back({"occtFailed", kind == CBR_ITEM_FACE ? "face" : "surface", id, "what", e.what()});
         }
       }
       else
@@ -1434,11 +1433,15 @@ BuiltPart buildPart(const uint8_t* buf, size_t len)
   }
   catch (const Unbuilt& u)
   {
-    out.error = "not built yet: " + u.what;
+    out.error        = "notBuilt";
+    out.unbuilt      = u.kind;
+    out.unbuiltKey   = u.key;
+    out.unbuiltValue = u.value;
   }
   catch (const Standard_Failure& e)
   {
-    out.error = std::string("OCCT: ") + e.what();
+    out.error = "occtFailed";
+    out.what  = e.what();
   }
   return out;
 }

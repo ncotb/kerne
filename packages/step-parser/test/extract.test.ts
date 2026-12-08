@@ -158,6 +158,15 @@ test('units and contexts', async () => {
   close([cubic.factor!], [0.0254 ** 3]);
   assert.deepEqual(r.diagnostics, []);
 
+  // A 3D context without a length unit: warned of, coded.
+  const m0 = await openModel(file(`#1=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#2))
+REPRESENTATION_CONTEXT('',''));
+#2=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));`));
+  const r0 = new Reader(m0);
+  assert.equal(new Units(r0).context(m0.resolve(1))!.lengthUnit, undefined);
+  assert.deepEqual(r0.diagnostics, [{ severity: 'warning', message: '3D geometric context without a length unit',
+    code: 'step.noLengthUnit', data: { what: 'context' }, id: 1 }]);
+
   // Writers that declare area and volume units as length units: read as their square and cube.
   const m2 = await openModel(file(`#1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
 #2=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#1);

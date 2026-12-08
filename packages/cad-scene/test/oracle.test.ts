@@ -59,7 +59,8 @@ test('measures: the oracle\'s where the backend\'s are off by more than ORACLE_D
   assert.deepEqual([m.faces.get(24)!.area, m.faces.get(24)!.valid], [1, true]);
   assert.equal(m.by, 'fake 1, the area oracle\'s for 2 faces');
   assert.deepEqual(diagnostics, [{ severity: 'warning', message: '2 faces\' measured area replaced by the area '
-    + 'oracle\'s (the backend\'s more than 1% off, or unsound)', source: { format: 'step', id: 7 } }]);
+    + 'oracle\'s (the backend\'s more than 1% off, or unsound)', code: 'mesh.measuresReplaced',
+    data: { count: 2, beyond: ORACLE_DISAGREE }, source: { format: 'step', id: 7 } }]);
   // Just past the threshold: replaced.
   const past = await run(fake({ 23: 1 + ORACLE_DISAGREE * 1.01 }));
   assert.equal(past.part.measures!.faces.get(23)!.area, 1);
@@ -119,8 +120,11 @@ test('faces meshed short of or over their area are errors, by the measures, the 
   const errors = diagnostics.filter((d) => d.severity === 'error');
   // (The corner pulled out in face 24's mesh alone opens the mesh there too.)
   assert.deepEqual(errors, [{ severity: 'error', message: 'not a closed, oriented manifold over its closed shells: '
-    + '4 mesh edges (4 used once); faces #24, #21, #25', source: { format: 'step', id: 7 } }, { severity: 'error',
-    message: '1 face meshed short of or over its measured area: #24', source: { format: 'step', id: 7 } }]);
+    + '4 mesh edges (4 used once); faces #24, #21, #25', code: 'mesh.notManifold', data: { open: 4, misoriented: 0,
+    nonManifold: 0, vertices: 0, faces: [24, 21, 25], edges: [] }, source: { format: 'step', id: 7 } }, {
+    severity: 'error',
+    message: '1 face meshed short of or over its measured area: #24', code: 'mesh.areaOff', data: { faces: [24] },
+    source: { format: 'step', id: 7 } }]);
   // Measures from the source (an export's) judge the mesh too; this run measures nothing.
   const t = fake();
   const given = scene({ by: 'source', faces: new Map(FACES.map((id) => [id, { area: id === 21 ? 0.5 : 1,

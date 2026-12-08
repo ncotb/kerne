@@ -7,6 +7,7 @@
 
 import { openBrep, type BrepData } from '@ncotb/cad-brep';
 import { composeResults } from './compose.ts';
+import { PoolError } from './errors.ts';
 import { fillResult } from './fill.ts';
 import { joinEdges, joinResult } from './join.ts';
 import { orientResult } from './orient.ts';
@@ -94,16 +95,20 @@ export function tidyingOf(req: TidyRequest): string {
 
 /**
  * A Tidier running tidyJob in `pool`'s workers under the pool's limits; `module` the specifier the workers import
- * cad-scene by (a URL, or the key a bundled worker entry gives it). Its errors name the tidying, as a backend's
- * timeout names the tessellation (`tidying (join, fill, orient) timed out after 900000 ms of CPU time`).
+ * cad-scene by (a URL, or the key a bundled worker entry gives it). Its errors are the pool's PoolErrors, code and
+ * fields kept, their messages naming the tidying as a backend's timeout names the tessellation (`tidying (join,
+ * fill, orient) timed out after 900000 ms of CPU time`).
  */
 export function poolTidier(pool: TidyRunner, module: string): Tidier {
   const job = { module, export: 'tidyJob' };
   return (req, meter) => pool.run<Tidied>(job, req, { ...(meter ? { meter } : {}),
     ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}), ...(pool.cpuTimeoutMs ? { cpuTimeoutMs:
     pool.cpuTimeoutMs } : {}) }).catch((e: unknown) => {
-    const m = e instanceof Error ? e.message : String(e), what = tidyingOf(req);
-    throw new Error(m.startsWith('job tidyJob ') ? `${what} ${m.slice('job tidyJob '.length)}`
-      : `${what} failed: ${m}`);
+    const what = tidyingOf(req);
+    if (!(e instanceof PoolError)) throw new PoolError(`${what} failed: ${e instanceof Error ? e.message : e}`,
+      'jobFailed', { job: job.export });
+    const last = e.lastProgress ? ` (last: ${e.lastProgress.message})` : '';
+    throw new PoolError(e.code === 'timeout' || e.code === 'cpuTimeout' ? `${what} timed out after ${e.timeoutMs} ms`
+      + `${e.code === 'cpuTimeout' ? ' of CPU time' : ''}${last}` : `${what} failed: ${e.message}`, e.code, e);
   });
 }

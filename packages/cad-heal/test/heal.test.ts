@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder } from '../../cad-brep/src/index.ts';
+import { BrepBuilder, BrepFormatError } from '../../cad-brep/src/index.ts';
 import { box } from '../../cad-brep/test/models.ts';
-import { fixesOn, HEAL_FIXES, healPart, healScene } from '../src/index.ts';
+import { fixesOn, HEAL_FIXES, healPart, healScene, UnknownFixError } from '../src/index.ts';
 
 test('fixesOn: every fix but the pcurveMissing ones and shortEdgeCollapse by default, none with heal false, each '
   + 'one off by name, unknown names refused', () => {
@@ -18,7 +18,8 @@ test('fixesOn: every fix but the pcurveMissing ones and shortEdgeCollapse by def
       HEAL_FIXES.filter((g) => g !== f), f);
   }
   assert.deepEqual(fixesOn({ fixes: { edgeTolerance: true } }), byDefault);
-  assert.throws(() => fixesOn({ fixes: { noSuchFix: false } as never }), /no fix named noSuchFix/);
+  assert.throws(() => fixesOn({ fixes: { noSuchFix: false } as never }),
+    (e) => e instanceof UnknownFixError && e.fix === 'noSuchFix');
 });
 
 test('healPart with heal false gives the model as it is', async () => {
@@ -162,7 +163,9 @@ test('healScene: a throw healing here propagates (a caller bug or a trap), unlik
   const { healTestScene } = await import('./scene.ts');
   const scene = healTestScene();
   scene.parts[1]!.brep!.model = { ...scene.parts[1]!.brep!.model, buffer: new ArrayBuffer(3) };
-  await assert.rejects(healScene(scene));
+  // (A buffer of 3 bytes, under any header: cad-geom's refusal.)
+  await assert.rejects(healScene(scene), 
+    (e) => e instanceof BrepFormatError && e.code === 'refused');
 });
 
 test('poolHealer: healJob in the pool by the module given, its progress passed, within HEAL_CPU_TIMEOUT_MS of CPU '

@@ -77,6 +77,6 @@ test('healScene: a part past its time in a worker stays as imported, its warning
   assert.equal(h.parts[1]!.model, before.parts[1]!.model);
   const w = h.diagnostics.find((d) => d.source?.id === 101)!;
   assert.equal(w.severity, 'warning');
-  assert.equal(w.message, 'healing failed (job fakeJob timed out after 300 ms (last: step 2)): the model as imported');
+  assert.equal(w.message, 'healing timed out after 300 ms (last: step 2): the model as imported');
   assert.notEqual(h.parts[0]!.model, before.parts[0]!.model);
 });

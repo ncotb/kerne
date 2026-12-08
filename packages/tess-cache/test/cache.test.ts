@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { FallbackTessellator, faceRecords, oracleMeasures, RECORDS_VERSION, TARGETS, TessellationError,
+import { coded, FallbackTessellator, faceRecords, oracleMeasures, RECORDS_VERSION, TARGETS, TessellationError,
   type Diagnostic, type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo }
   from '@ncotb/cad-scene';
 import { cube } from '../../cad-brep/test/models.ts';
@@ -37,8 +37,17 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     r.outlinePositions = new Float32Array([2, 2, 2, 3, 3, 3]);
     r.outlines = [{ entityId: 13, start: 0, count: 2 }];
     // A face kept with a defect (tess-kerne's keepDefects), and the backend a chooser named.
-    r.defects = [{ entityId: 12, pastLimits: true, what: '3 triangles turned' }];
+    r.defects = [{ entityId: 12, pastLimits: true, what: '3 triangles turned', turned: 3, deviation: 0, capped: false,
+      offSurface: { kind: 'vertex', id: 4, distance: 0.25 } }];
     r.backend = 'a 1, with 1 face by b 1';
+    // A backend's account of its run (kerne-smlib's).
+    r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, folded: 4, unjoined: 5,
+      times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
+    // tess-kerne's account of its run.
+    r.kerne = { failedFaces: [{ entityId: 13, status: 'invalidModel', kind: 'boundaryCrossing', cause: 'x; y' }],
+      unsplit: [12], capped: [], unsettled: [], sampled: [12], splitsDropped: [{ entityId: 12, count: 2 }],
+      refused: { faces: [12], triangles: 3, poleSlivers: 1, by: { deviationSampled: 3 } },
+      projections: { within: 1, past: 0, byInversion: 0 }, loosened: [], rounds: 2, expected: [12, 5, 4] };
   }
   return r;
 };
@@ -57,7 +66,8 @@ test('a result survives encoding, with or without normals, edges, curves and poi
     assert.equal('curves' in resultOf(back) && 'points' in resultOf(back), full);
     assert.equal('outlines' in resultOf(back) && 'outlinePositions' in resultOf(back), full);
     assert.equal('oracle' in resultOf(back), full);
-    assert.equal('defects' in resultOf(back) && 'backend' in resultOf(back), full);
+    assert.equal('defects' in resultOf(back) && 'backend' in resultOf(back) && 'kerne' in resultOf(back), full);
+    assert.equal('smlib' in resultOf(back), full);
     resultOf(back).positions[0] = 99;
     assert.equal(resultOf(decodeEntry(bytes)).positions[0], 0);
     // Decoding works on a view into a larger buffer, at any offset.
@@ -107,22 +117,22 @@ test('keys are the same where crypto.subtle is missing (insecure contexts), and 
     assert.equal(await cacheKey(info, req), k);
     assert.deepEqual(await keyPrefix(info), p);
   } finally { Object.defineProperty(globalThis, 'crypto', own); }
-  const prefix = createHash('sha256').update(JSON.stringify([7, 'fake', '1'])).digest('hex').slice(0, 12);
-  assert.equal(p.version, `F7_fake_${prefix}_`);
-  assert.equal(FORMAT_TAG, 'F7_');
+  const prefix = createHash('sha256').update(JSON.stringify([9, 'fake', '1'])).digest('hex').slice(0, 12);
+  assert.equal(p.version, `F9_fake_${prefix}_`);
+  assert.equal(FORMAT_TAG, 'F9_');
 });
 
 test('the key changes with the backend, every request option and the payload, and only with them', async () => {
   const k = await cacheKey(info, req);
-  assert.match(k, /^F7_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
+  assert.match(k, /^F9_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
   const p = await keyPrefix(info);
-  assert.equal(p.backend, 'F7_fake_');
+  assert.equal(p.backend, 'F9_fake_');
   assert.ok(k.startsWith(p.version) && p.version.startsWith(p.backend));
-  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F7_fake_');
+  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F9_fake_');
   assert.notEqual((await keyPrefix({ ...info, version: '2' })).version, p.version);
-  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F7_occt-8-1-x-y_');
-  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F7_-_');
-  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F7_${'a'.repeat(32)}_`);
+  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F9_occt-8-1-x-y_');
+  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F9_-_');
+  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F9_${'a'.repeat(32)}_`);
   assert.equal(await cacheKey({ ...info }, { ...req, data: new Uint8Array([1, 2, 3]) }), k);
   // Nor do edges and measures (an entry records whether its request asked for them).
   assert.equal(await cacheKey(info, { ...req, measures: true }), k);
@@ -215,9 +225,9 @@ class Fake implements Tessellator {
     this.calls++;
     const [mode, arg = 0] = r.data;
     if (mode === 2) throw new Error('boom');
-    if (mode === 3) throw new TessellationError('bad part');
+    if (mode === 3) throw new TessellationError('bad part', 'trap');
     if (mode === 4) throw new WebAssembly.RuntimeError('unreachable');
-    if (mode === 5) throw new TessellationError('timed out', arg * 10);
+    if (mode === 5) throw new TessellationError('timed out', 'timeout', { timeoutMs: arg * 10 });
     const res = result(true, mode === 1 ? [{ severity: 'error', message: 'panicked' }]
       : mode === 7 ? [{ severity: 'error', message: '1 faces failed to mesh' }]
       : [{ severity: 'info', message: `call ${this.calls}` }]);
@@ -308,8 +318,14 @@ test('packEntry: encodeEntry\'s bytes deflated, unpackEntry the same entry back;
   assert.ok(packed.length < 0.75 * encodeEntry(e).length, `${packed.length} of ${encodeEntry(e).length}`);
   const failure: CacheEntry = { at: 4, thrown: { message: 'x' } };
   assert.deepEqual(await unpackEntry(await packEntry(failure)), failure);
-  await assert.rejects(unpackEntry(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])));
-  await assert.rejects(unpackEntry(packed.subarray(0, packed.length >> 1)));
+  // (Bytes not deflated, or cut short: the decompressor's own TypeError.)
+  await assert.rejects(unpackEntry(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), TypeError);
+  await assert.rejects(unpackEntry(packed.subarray(0, packed.length >> 1)), TypeError);
+  // Diagnostics' codes and data kept.
+  const ds = [coded('error', 'mesh.facesFailed', { count: 3, faces: [7, 8] }), { severity: 'info' as const,
+    message: 'plain' }];
+  const back = await unpackEntry(await packEntry({ ...e, result: { ...r, diagnostics: ds } }));
+  assert.deepEqual('result' in back ? back.result.diagnostics : undefined, ds);
 });
 
 test('a result asked for edges answers a request without them, the edges taken off; not the other way round',
@@ -375,17 +391,15 @@ test('a store holding an older format\'s entries is cleared on first use, once; 
     }
   });
 
-test('an entry stored under format 6\'s key (not compressed) is never served: the store is cleared, the backend '
-  + 'asked', async () => {
+test('an entry stored under format 8\'s key (diagnostics without the target\'s, the fallback\'s and the mesh '
+  + 'notes\' codes) is never served: the store is cleared, the backend asked', async () => {
     const store = new MemoryStore();
     const fake = new Fake();
     const now = await cacheKey(fake.info, r0());
-    const old = now.replace(/^F7_/, 'F6_');
+    const old = now.replace(/^F9_/, 'F8_');
     assert.notEqual(old, now);
     // (A well-formed entry, so only its key keeps it from being read.)
     await store.set(old, encodeEntry({ at: 1, result: result(true), edges: true, measures: true }));
-    // (Nor would its bytes read as this format's: uncompressed.)
-    await assert.rejects(unpackEntry(encodeEntry({ at: 1, result: result(true), edges: true, measures: true })));
     await new CachedTessellator(fake, store).tessellate(r0());
     assert.equal(fake.calls, 1);
     assert.equal(await store.get(old), undefined);
@@ -458,8 +472,8 @@ test("failures are cached: error results, TessellationErrors and traps, each sai
     await assert.rejects(t.tessellate(data(mode)),
       (e) => (e as Error).message === (mode === 3 ? 'bad part' : 'unreachable'));
     const calls: number = fake.calls;
-    await assert.rejects(t.tessellate(data(mode)), (e) => e instanceof TessellationError && e.timeoutMs === undefined
-      && e.message.startsWith(`${message} (a cached failure from `) && e.message.endsWith(
+    await assert.rejects(t.tessellate(data(mode)), (e) => e instanceof TessellationError && e.code === 'trap'
+      && e.timeoutMs === undefined && e.message.startsWith(`${message} (a cached failure from `) && e.message.endsWith(
         '; retryFailures retries it)'));
     assert.equal(fake.calls, calls);
   }
@@ -481,11 +495,12 @@ test('retryFailures sends cached failures to the backend again, and caches what 
   const fake = new Fake();
   const store = new MemoryStore();
   await new CachedTessellator(fake, store).tessellate(data(1));
-  await assert.rejects(new CachedTessellator(fake, store).tessellate(data(3)));
+  const badPart = (e: unknown) => e instanceof TessellationError && e.code === 'trap' && e.message === 'bad part';
+  await assert.rejects(new CachedTessellator(fake, store).tessellate(data(3)), badPart);
   await new CachedTessellator(fake, store).tessellate(data(0));
   const t = new CachedTessellator(fake, store, { retryFailures: true });
   assert.deepEqual((await t.tessellate(data(1))).diagnostics, [{ severity: 'error', message: 'panicked' }]);
-  await assert.rejects(t.tessellate(data(3)), (e) => (e as Error).message === 'bad part');
+  await assert.rejects(t.tessellate(data(3)), badPart);
   // Successes still come from the store.
   await t.tessellate(data(0));
   assert.equal(fake.calls, 5);
@@ -495,7 +510,7 @@ test('retryFailures sends cached failures to the backend again, and caches what 
   const [a1, a3] = [await at(1), await at(3)];
   await new Promise((r) => setTimeout(r, 5));
   await new CachedTessellator(fake, store, { retryFailures: true }).tessellate(data(1));
-  await assert.rejects(new CachedTessellator(fake, store, { retryFailures: true }).tessellate(data(3)));
+  await assert.rejects(new CachedTessellator(fake, store, { retryFailures: true }).tessellate(data(3)), badPart);
   assert.ok((await at(1)) > a1 && (await at(3)) > a3);
   assert.equal(fake.calls, 7);
 });
@@ -508,7 +523,8 @@ test('a timeout is never cached: each request tries again, and an entry of one s
   assert.equal(t.timeoutMs, 50);
   for (let i = 1; i <= 3; i++) {
     await assert.rejects(t.tessellate(data(5, 5)),
-      (e) => e instanceof TessellationError && e.timeoutMs === 50 && e.message === 'timed out');
+      (e) => e instanceof TessellationError && e.code === 'timeout' && e.timeoutMs === 50
+        && e.message === 'timed out');
     assert.equal(fake.calls, i);
   }
   assert.equal(await store.get(await cacheKey(fake.info, data(5, 5))), undefined);
