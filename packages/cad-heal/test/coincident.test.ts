@@ -6,6 +6,8 @@ import { healPart } from '../src/index.ts';
 import { AT_VERTEX, LENGTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE } from '../src/fix/coincident.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
+import { healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -295,18 +297,18 @@ test('coincidentEdges in healPart: said, switched off by name, healed again from
     const d = cusp(0.01, 0.01);
     const on = await healPart(d, {}, module);
     assert.ok(on.changed);
-    const said = on.diagnostics.filter((x) => x.message.startsWith('coincidentEdges'));
+    const said = on.diagnostics.filter((x) => healFix(x) === 'coincidentEdges');
     assert.equal(said.length, 1);
     assert.equal(said[0]!.severity, 'warning');
-    assert.match(said[0]!.message, new RegExp(String.raw`^coincidentEdges: 1 stretch of consecutive edges within `
-      + String.raw`their tolerance of each other merged, up to 0\.316 mm long \(face #1's #11 and #12 \(0\.316 mm, `
-      + String.raw`within 0\.0010 of 0\.010\)\)$`));
+    assert.deepEqual(rounded(dataOf(said[0], 'heal.coincidentEdges')), { merged: [{ face: 1, edges: [11, 12],
+      length: 0.316, distance: 0.001, tolerance: 0.01, grown: null, onImages: false }], removed: [], pcurvesDropped: 0,
+    part: 1e-6 });
     const a = await analysisFor(on.model, on.analysis!);
     // The source kept whole.
     assert.deepEqual(new Uint8Array(a.source.model), new Uint8Array(d.buffer));
     assert.equal(a.vertex.givenTolerance.length, on.model.vertex.id.length);
     const off = await healPart(d, { fixes: { coincidentEdges: false } }, module);
-    assert.ok(!off.diagnostics.some((x) => x.message.startsWith('coincidentEdges')));
+    assert.ok(!off.diagnostics.some((x) => healFix(x) === 'coincidentEdges'));
     assert.equal(off.model.edge.id.length, d.edge.id.length);
     // heal(heal(m, A), B) = heal(m, B), both ways, and healing off gives the source back.
     const again = await healPart(on.model, { fixes: { coincidentEdges: false } }, module, undefined, on.analysis);
@@ -474,9 +476,8 @@ test('coincidentEdges on the images: not where they retrace each other for under
 
 test('coincidentEdges on the images: healPart says how many were merged by their images', async () => {
   const h = await healPart(retrace(1), {}, module);
-  const said = h.diagnostics.find((x) => x.message.startsWith('coincidentEdges'))?.message ?? '';
-  assert.match(said,
-    /1 stretch of .*; 1 of them by their images on the face retracing each other \(the curves apart\)/);
+  const said = dataOf(h.diagnostics.find((x) => healFix(x) === 'coincidentEdges'), 'heal.coincidentEdges');
+  assert.deepEqual(said.merged.map((m) => m.onImages), [true]);
 });
 
 test('coincidentEdges on the images: a pair the curves measure is theirs', () => {

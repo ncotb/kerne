@@ -9,6 +9,7 @@ import { settleEnds } from '../src/fix/settle.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { cylinderSide, line2, planeArc, planeDisk, rationalArc } from './models.ts';
 import { sameParameterGap } from './util.ts';
+import { hasCode } from '@ncotb/cad-scene';
 
 const module = await init();
 const TWO_PI = 2 * Math.PI;
@@ -33,12 +34,12 @@ test('an off p-curve kept (replacement off) that is an affine map of its curve\'
   async () => {
   const o = { fixes: { pcurveReplace: false } };
   const h1 = await settles(offAffine(), o, 'replacement off');
-  assert.ok(h1.diagnostics.some((x) => x.message.startsWith('pcurveReparam: 1 p-curves given')), 'rewritten');
+  assert.ok(h1.diagnostics.some((x) => (hasCode(x, 'heal.pcurvesReparam') && x.data.count === 1)), 'rewritten');
   assert.ok(sameParameterGap(module, h1.model, 0, [0, TWO_PI]) < 1.01e-5, 'in the curve\'s parameter');
   assert.ok(h1.model.edge.tolerance[0]! >= GROWTH * 1e-5 * (1 - 1e-9), `grown: ${h1.model.edge.tolerance[0]}`);
   // Along the circle by 3e-6 as well: at the map 1.044e-5 off, past its distance (1e-5), within GROWTH x it.
   const along = await settles(offAffine(1.5e-6), o, 'shifted along');
-  assert.ok(along.diagnostics.some((x) => x.message.startsWith('pcurveReparam: 1 p-curves given')), 'rewritten');
+  assert.ok(along.diagnostics.some((x) => (hasCode(x, 'heal.pcurvesReparam') && x.data.count === 1)), 'rewritten');
   // pcurveReparam off as well: kept as it is, and still nothing to do the second time.
   await settles(offAffine(), { fixes: { pcurveReplace: false, pcurveReparam: false } }, 'reparam off');
 });
@@ -50,14 +51,14 @@ test('an off p-curve that is an affine map within the tolerance it grows its edg
   const pc = { kind: 'circle' as const, position: { origin: [0, 0], xDir: [Math.cos(0.3), Math.sin(0.3)] },
     radius: 1 + 1e-5 };
   const o = { fixes: { pcurveReplace: false } }, h1 = await settles(planeDisk(pc).finish(), o, 'a circle');
-  assert.ok(h1.diagnostics.some((x) => x.message.startsWith('pcurveReparam: 1 p-curves parameterized')), 'said');
+  assert.ok(h1.diagnostics.some((x) => (hasCode(x, 'heal.pcurvesReparamKind') && x.data.count === 1)), 'said');
   assert.ok(h1.model.edge.tolerance[0]! >= 1e-5, `grown: ${h1.model.edge.tolerance[0]}`);
 });
 
 test('the defaults on the same model: replaced by the projection (nearer), and nothing to do the second time',
   async () => {
   const h1 = await settles(offAffine(), {}, 'defaults');
-  assert.ok(h1.diagnostics.some((x) => x.message.startsWith('pcurveReplace: 1 p-curves replaced')), 'replaced');
+  assert.ok(h1.diagnostics.some((x) => (hasCode(x, 'heal.pcurvesReplaced') && x.data.replaced === 1)), 'replaced');
 });
 
 test('settleEnds measures a p-curve not in its curve\'s parameter at its own ends, as the curves\' fixes do', () => {

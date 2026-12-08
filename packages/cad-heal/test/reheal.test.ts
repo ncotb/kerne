@@ -3,7 +3,7 @@ import test from 'node:test';
 import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, BrepFormatError, CURVE_KIND, rowCount }
   from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
-import type { Scene } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, hasCode, healFix, type Scene } from '@ncotb/cad-scene';
 import { ModelEdit } from '../src/edit.ts';
 import { compactCurves, fixesMask, HEAL_FIXES, HEAL_VERSION, healPart, healScene, type HealOptions } from
   '../src/index.ts';
@@ -39,7 +39,10 @@ const SETS: Record<string, HealOptions> = {
 };
 
 const bytes = (x: { buffer: ArrayBuffer }) => new Uint8Array(x.buffer);
-const said = (r: { diagnostics: { message: string }[] }) => r.diagnostics.map((d) => d.message);
+/** What healing said, by its data: each diagnostic's severity, code, data and source. */
+const said = (r: { diagnostics: Diagnostic[] }, keep: (d: Diagnostic) => boolean = () => true) => r.diagnostics
+  .filter(keep).map((d) => JSON.stringify([d.severity, d.code, d.data, d.source]));
+const stray = (d: Diagnostic) => healFix(d) === 'strayPole';
 
 /** The curve rows from `from` on that no coedge references (healing's rows nothing uses). */
 function unreferenced(m: BrepData, from: number): number[] {
@@ -114,22 +117,22 @@ test('strayPole\'s moved poles stay moved when healed again, with it off or on, 
   const m = strayPole().finish(), off = { fixes: { strayPole: false } }, other = { fixes: { pcurveReplace: false } };
   const a = await healPart(m, {}, module), b = await healPart(m, off, module), twice = await again(a, off);
   const n = (await analysisFor(a.model, a.analysis!)).healing.strayPoles[0]!;
-  assert.ok(n > 0 && said(a).some((x) => x.startsWith(`strayPole: ${n} poles`)), 'moved, counted');
+  assert.ok(n > 0 && a.diagnostics.some((x) => hasCode(x, 'heal.strayPoles') && x.data.moves.length === n),
+    'moved, counted');
   assert.notDeepEqual([...twice.model.pool.curveReal], [...b.model.pool.curveReal], 'the poles as a left them');
   assert.deepEqual([...twice.model.pool.curveReal], [...a.model.pool.curveReal]);
   assert.deepEqual([...twice.model.coedge.pcurve], [...b.model.coedge.pcurve]);
   const t = await analysisFor(twice.model, twice.analysis!);
   assert.deepEqual([...t.edge.givenTolerance], [...m.edge.tolerance], 'grown from the source\'s tolerances');
   assert.equal(t.healing.strayPoles[0], n, 'still counted');
-  const keptSaid = `strayPole: ${n} stray poles moved by an earlier healing kept`;
-  assert.deepEqual(said(twice).filter((x) => x.startsWith('strayPole')), [keptSaid], 'said as kept, off');
+  const keptSaid = said({ diagnostics: [coded('warning', 'heal.strayPoleKept', { count: n })] });
+  assert.deepEqual(said(twice, stray), keptSaid, 'said as kept, off');
   // strayPole on again (another fix off): the model and analysis as healing the source, the poles said as kept.
   const on = await again(a, other), direct = await healPart(m, other, module);
   assert.deepEqual(bytes(on.model), bytes(direct.model));
   assert.deepEqual(bytes(on.analysis!), bytes(direct.analysis!));
-  assert.deepEqual(said(on).filter((x) => x.startsWith('strayPole')), [keptSaid], 'said as kept, on');
-  assert.deepEqual(said(on).filter((x) => !x.startsWith('strayPole')),
-    said(direct).filter((x) => !x.startsWith('strayPole')), 'the rest said as healing the source');
+  assert.deepEqual(said(on, stray), keptSaid, 'said as kept, on');
+  assert.deepEqual(said(on, (d) => !stray(d)), said(direct, (d) => !stray(d)), 'the rest said as healing the source');
   // The same options again: given back, nothing said.
   assert.deepEqual(said(await again(twice, off)), []);
 });
@@ -181,9 +184,10 @@ test('healing off on a healed model: the source as it was, but for moved poles (
   }
   const m = strayPole().finish(), a = await healPart(m, {}, module), off = await again(a, { heal: false });
   assert.deepEqual([...off.model.pool.curveReal], [...a.model.pool.curveReal], 'the poles kept');
-  assert.match(said(off).join(), /^strayPole: \d+ stray poles moved by an earlier healing kept$/);
-  assert.match(said(await again(off, {})).join('\n'), /^strayPole: \d+ stray poles moved by an earlier healing kept/,
-    'healed again: still said');
+  const kept = (r: { diagnostics: Diagnostic[] }) => r.diagnostics.filter((d) => hasCode(d, 'heal.strayPoleKept'))
+    .map((d) => d.severity);
+  assert.deepEqual([kept(off), off.diagnostics.length], [['warning'], 1]);
+  assert.deepEqual(kept(await again(off, {})), ['warning'], 'healed again: still said');
   // A model never healed, healing off, its analysis none: as it is.
   assert.equal((await healPart(m, { heal: false }, module)).model, m);
 });

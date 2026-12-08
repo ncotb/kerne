@@ -523,7 +523,10 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       if (!(g > 1e-9 * l) || ![...a, ...b, ...c].every(Number.isFinite)) always.push(i);
     });
     const near = new WithinBoxes(boxes);
-    const within = (p: V3, w: number) => (i: number) => !(triDist(p, ...newTris[i]!) > w);
+    const within = (p: V3, w: number) => (i: number) => {
+      const [a, b, c] = newTris[i]!;
+      return !(triDist(p, a, b, c) > w);
+    };
     let off = false;
     for (const i of oldPts) {
       const p = at(i), w = wAt(p, vs), ok = within(p, w);

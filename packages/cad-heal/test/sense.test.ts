@@ -6,6 +6,8 @@ import { healPart } from '../src/index.ts';
 import { faceBounds, faceWinding, senseLoops } from '../src/fix/sense.ts';
 import { type FaceMeasure, init as initOracle } from '@ncotb/cad-oracle';
 import { cylinderSide, line2 } from './models.ts';
+import { type Diagnostic, healFix } from '@ncotb/cad-scene';
+import { rounded } from './util.ts';
 
 const module = await init();
 const on = { fixes: { loopSense: true } };
@@ -115,8 +117,10 @@ function hemisphere(): BrepData {
   return b.finish();
 }
 
-const said = (r: { diagnostics: { message: string }[] }) => r.diagnostics.filter((x) =>
-  x.message.startsWith('loopSense')).map((x) => x.message);
+/** loopSense's diagnostics: each code with its data (to 3 significant digits). */
+const said = (r: { diagnostics: Diagnostic[] }) => r.diagnostics.filter((x) => healFix(x) === 'loopSense')
+  .map((x) => ({ code: x.code, ...rounded(x.data as object) }) as Record<string, unknown>);
+const face1 = { id: 1, row: 0 };
 const winding = (d: BrepData, id: number) => {
   using g = new Geometry(module, new Uint8Array(d.buffer));
   return faceWinding(g, d, [...d.face.id].indexOf(id))!.w;
@@ -139,15 +143,14 @@ test('the windings: 0 for a half cylinder, -1 with its bottom arc the other way;
 test('a free arc the wrong way round: taken the other way, its sense turned', async () => {
   const d = halfCylinder({ wrong: true });
   const r = await healPart(d, on, module);
-  assert.deepEqual(said(r), ['loopSense: face #1\'s loops wound -1.00 times round its surface\'s period, bounding '
-    + 'no region: edge #11 taken the other way round its curve']);
+  assert.deepEqual(said(r), [{ code: 'heal.loopWound', face: 1, winding: -1, edge: 11 }]);
   const e = [...r.model.edge.id].indexOf(11);
   assert.equal(r.model.edge.sameSense[e], 1);
   assert.ok(Math.abs(winding(r.model, 1)) < 1e-9);
   assert.deepEqual(validateBrep(r.model).filter((x) => x.severity === 'error'), []);
   // With a p-curve on its use, mended as well.
   const p = await healPart(halfCylinder({ wrong: true, pcurve: true }), on, module);
-  assert.match(said(p)[0]!, /edge #11 taken the other way round its curve/);
+  assert.deepEqual([said(p)[0]!.code, said(p)[0]!.edge], ['heal.loopWound', 11]);
   assert.ok(Math.abs(winding(p.model, 1)) < 1e-9);
   // On by default; and given back as healing the source so gives, healed again with it off.
   assert.deepEqual(said(await healPart(d, {}, module)), said(r));
@@ -159,10 +162,9 @@ test('a free arc the wrong way round: taken the other way, its sense turned', as
 test('a cap\'s loop running the wrong way round its pole: no edge to take the other way; its loop reversed, as no '
   + 'neighbour can say (the rest of the sphere winds)', async () => {
   const r = await healPart(sphereCap({ wrong: true }), on, module);
-  assert.deepEqual(said(r), ['loopSense: face #1 left (no edge of it alone on a closed curve makes it bound a region '
-    + 'taken the other way)', 'loopSense: 1 face whose loops ran against its sense (a seam use\'s side or a jump '
-    + 'along a pole line, cad-geom\'s loopSense) settled by its neighbours; loops reversed, the sense kept (the '
-    + 'neighbours agreeing with it, or none to tell: #1): #1']);
+  assert.deepEqual(said(r), [{ code: 'heal.faceLeft', fix: 'loopSense', face: 1, why: 'no edge of it alone on a closed '
+    + 'curve makes it bound a region taken the other way' }, { code: 'heal.loopsSettled', turned: [], reversed: [face1],
+    alone: [face1] }]);
   // As the cap built right: the circle backwards, then the seam down and up (rows rotated: the loop's start moves).
   const uses = (d: BrepData) => {
     const f = [...d.face.id].indexOf(1), l = d.face.firstLoop[f]!;
@@ -192,7 +194,8 @@ test('left: faces that bound a region, and a face two changes would each mend', 
   assert.deepEqual(r.refused, [{ face: 1, why: '2 edges each make it bound a region taken the other way' }]);
   assert.equal(rowCount(r.model, 'edge'), 4);
   assert.deepEqual(said(await healPart(halfCylinder({ wrong: true, topFree: true }), on, module)),
-    ['loopSense: face #1 left (2 edges each make it bound a region taken the other way)']);
+    [{ code: 'heal.faceLeft', fix: 'loopSense', face: 1, why: '2 edges each make it bound a region taken the other '
+      + 'way' }]);
 });
 
 /**
@@ -237,10 +240,12 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none' }: { 
   if (!alone) {
     const down = { origin: [0, 0, 0], axis: [0, 0, -1], xDir: [1, 0, 0] };
     faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: down }), sameSense: !bottom, id: 3,
-      loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, bottom ? 'forward' : 'reversed')] }] }), sense: true });
+      loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, bottom ? 'forward' : 'reversed')] }] }),
+      sense: true });
   }
   const shell = b.addShell({ kind: alone ? 'open' : 'closed', faces });
-  b.addItem({ kind: 'body', ref: b.addBody({ kind: alone ? 'sheet' : 'solid', members: [{ ref: shell, sense: true }] }) });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: alone ? 'sheet' : 'solid',
+    members: [{ ref: shell, sense: true }] }) });
   return b.finish();
 }
 
@@ -273,8 +278,9 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
     const f = [...r.model.face.id].indexOf(1);
     assert.equal(r.model.face.sameSense[f], 1);
     assert.equal(r.analysis!.face.turned[f], bit);
-    assert.ok(said(r).some((x) => x.includes(side === 'sense' ? '; turned, the loops agreeing with the neighbours\': #1'
-      : '; loops reversed, the sense kept (the neighbours agreeing with it): #1')), said(r).join('\n'));
+    assert.deepEqual(said(r).filter((x) => x.code === 'heal.loopsSettled'), [side === 'sense'
+      ? { code: 'heal.loopsSettled', turned: [face1], reversed: [], alone: [] }
+      : { code: 'heal.loopsSettled', turned: [], reversed: [face1], alone: [] }], side);
     assert.deepEqual(validateBrep(r.model).filter((x) => x.severity === 'error'), []);
     // The shell's volume as built (pi 2^2 5): the turned side's measures not the ones made before it turned.
     const v = openAnalysis(new Uint8Array(r.analysis!.buffer)).shell.volume[0]!;
@@ -298,7 +304,8 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
   assert.deepEqual(bounds(can({ dome: 'built' })), none);
   assert.deepEqual(bounds(can({ side: 'loops', dome: 'loops' })), { ...none, reversed: [1, 2], alone: [2] });
   const both = await healPart(can({ side: 'loops', dome: 'loops' }), on, module);
-  assert.deepEqual(said(both).filter((x) => x.includes('settled')).map((x) => x.replace(/.*: /, '')), ['#1', '#2']);
+  assert.deepEqual(said(both).filter((x) => x.code === 'heal.loopsSettled')
+    .flatMap((x) => (x.reversed as { id: number }[]).map((f) => f.id)), [1, 2]);
   assert.deepEqual([1, 2].map((id) => both.analysis!.face.turned[[...both.model.face.id].indexOf(id)]), [4, 4]);
   assert.deepEqual(bounds(both.model), none);
   // Healed again from the analysis with other options, as the source healed with them (the passes' coedge maps

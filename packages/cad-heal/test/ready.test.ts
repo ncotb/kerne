@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PoolError, workTimes } from '@ncotb/cad-scene';
+import { PoolError, type Scene, type SourceId, workTimes } from '@ncotb/cad-scene';
 import { HEAL_CPU_TIMEOUT_MS, HEAL_TIMEOUT_MS, type HealedPart, healScene, type PartHealer, poolHealer }
   from '../src/index.ts';
 import { healTestScene } from './scene.ts';
+
+/** A scene's diagnostics: a coded one's code, data and part, else (the fake healers' own) its part alone. */
+const said = (s: Scene) => s.diagnostics.map((d) => d.code ? [d.code, d.data, d.source?.id] : d.source?.id);
 
 test('healScene: each part told ready once its model, analysis and time are set, in the order healed', async () => {
   const s = healTestScene(), ready: number[] = [];
@@ -38,7 +41,7 @@ test('healScene: a part whose healer elsewhere fails told ready too (as imported
   await healScene(s, { healer, concurrency: 2, onReady: (i) => ready.push(i) });
   assert.deepEqual([...ready].sort(), [0, 1, 2, 3]);
   assert.deepEqual(s.parts[1]!.work!.heal, { startMs: 100, endMs: s.parts[1]!.work!.heal!.endMs, ms: 3 });
-  assert.match(s.diagnostics[0]!.message, /^healing failed \(lost\)/);
+  assert.deepEqual(said(s), [['heal.failed', { error: 'lost' }, 101]]);
 });
 
 test('healScene: each part\'s time its job\'s as its meter is told (not its wait), summed by workTimes', async () => {
@@ -67,11 +70,11 @@ test('healScene: a signal stops healing; the parts healed keep their models and 
   async () => {
   const s = healTestScene(), ready: number[] = [], c = new AbortController();
   const healer: PartHealer = async (req) => ({ model: req.model, changed: false, ms: 1,
-    diagnostics: [{ severity: 'info', message: `healed ${req.source!.id}` }] });
+    diagnostics: [{ severity: 'info', message: 'healed', source: req.source! }] });
   await assert.rejects(healScene(s, { healer, signal: c.signal, onReady: (i) => ready.push(i),
     onPart: () => c.abort(new Error('stopped')) }), /stopped/);
   assert.deepEqual(ready, [0]);
-  assert.deepEqual(s.diagnostics.map((d) => d.message), ['healed 100']);
+  assert.deepEqual(said(s), [100]);
   // (Healed before, stopped early again: no time left from the earlier healing on the parts it didn't reach.)
   const c2 = new AbortController();
   await healScene(s, { healer });
@@ -84,8 +87,8 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
   + 'aborted, its reason thrown; without, the pool\'s error. A time limit says itself and where healing was',
   async () => {
   const disposed = new PoolError('PoolTessellator: disposed', 'disposed');
-  const ok = (req: { model: HealedPart['model']; source?: { id: number } }): HealedPart => ({ model: req.model,
-    changed: false, ms: 1, diagnostics: [{ severity: 'info', message: `healed ${req.source!.id}` }] });
+  const ok = (req: { model: HealedPart['model']; source?: SourceId }): HealedPart => ({ model: req.model,
+    changed: false, ms: 1, diagnostics: [{ severity: 'info', message: 'healed', source: req.source! }] });
   for (const aborted of [true, false]) {
     const s = healTestScene(), c = new AbortController();
     const healer: PartHealer = async (req) => {
@@ -95,7 +98,7 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
     };
     await assert.rejects(healScene(s, { healer, signal: c.signal }),
       (e) => (aborted ? (e as Error).message === 'stopped' : e === disposed));
-    assert.deepEqual(s.diagnostics.map((d) => d.message), aborted ? ['healed 100'] : []);
+    assert.deepEqual(said(s), aborted ? [100] : []);
   }
   const s = healTestScene();
   await healScene(s, { healer: async (req) => {
@@ -105,9 +108,8 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
       { job: 'healJob', timeoutMs: 8 });
     return ok(req);
   } });
-  assert.deepEqual(s.diagnostics.map((d) => d.message), ['healed 100',
-    'healing timed out after 9 ms of CPU time (last: step): the model as imported',
-    'healing timed out after 8 ms: the model as imported', 'healed 103']);
+  assert.deepEqual(said(s), [100, ['heal.failed', { timeoutMs: 9, cpu: true, last: 'step' }, 101],
+    ['heal.failed', { timeoutMs: 8, cpu: false }, 102], 103]);
 });
 
 test('poolHealer: each part\'s job run with its meter, limits and progress', async () => {

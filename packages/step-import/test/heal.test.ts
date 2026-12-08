@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { healFix } from '@ncotb/cad-scene';
 import { HEAL_BY_DEFAULT } from '../../cad-heal/src/index.ts';
 import { healTestScene, stepOf } from '../../cad-heal/test/scene.ts';
 import { importStep, type ImportOptions, type ImportProgress } from '../src/index.ts';
@@ -11,8 +12,9 @@ async function imported(opts: ImportOptions = {}) {
   const { scene } = await importStep(file, { ...opts, onProgress: (p) => progress.push(p) });
   const parts = new Map(scene.parts.map((p) => [p.name, p]));
   return { scene, parts, healing: progress.filter((p) => p.phase === 'healing'),
-    said: scene.diagnostics.filter((d) => /^(strayPole|edgeTolerance|pcurve|vertexTolerance|tolerances grown)/.test(
-      d.message)).map((d) => d.message.split(':')[0]) };
+    said: scene.diagnostics.map((d) => (d.code === 'heal.tolerancesGrown' ? 'tolerances grown'
+      : d.code === 'heal.tolerancesGrownSmall' ? 'tolerances grown within' : healFix(d) ?? ''))
+      .filter((x) => /^(strayPole|edgeTolerance|pcurve|vertexTolerance|tolerances grown)/.test(x)) };
 }
 const asImported = await imported({ heal: { heal: false } });
 

@@ -11,8 +11,8 @@
 //
 // A source whose composite curves give their segments the wrong senses (bm2_pe_t4-B: every segment `same_sense .F.`
 // though the chain runs forwards) or out of order. Runs before the other topology fixes: the face API derives no
-// range for an edge with a curve and no vertices, so every later fix (and every mesher) needs the joins. Rows are added and reordered; the result
-// carries each row's given row, as coincidentEdges' does.
+// range for an edge with a curve and no vertices, so every later fix (and every mesher) needs the joins. Rows are
+// added and reordered; the result carries each row's given row, as coincidentEdges' does.
 
 import { BOUND, type BrepData, decode, LOOP_KIND, ORIENTATION, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';

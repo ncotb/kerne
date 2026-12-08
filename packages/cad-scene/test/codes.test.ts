@@ -52,13 +52,13 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   assert.deepEqual(failedError(twelve).data, { count: 12, faces: twelve });
   assert.deepEqual(openEdgesError(twelve).data, { count: 12, edges: twelve });
   assert.deepEqual(openEdgesError(3).data, { count: 3 });
-  // Every code has a builder.
-  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).sort(), ['build.warning', 'face.noTriangles', 'face.verdict',
-    'fallback.face', 'fallback.faces', 'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
-    'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
-    'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.partFailed',
-    'mesh.shellsTurned',
-    'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'smlib.folded', 'smlib.retried', 'target.summary',
+  // Every code has a builder (healing's: heal-codes.test.ts).
+  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !k.startsWith('heal.')).sort(), ['build.warning',
+    'face.noTriangles', 'face.verdict', 'fallback.face', 'fallback.faces', 'fallback.failedToo', 'fallback.noBetter',
+    'fallback.part', 'fallback.wire', 'mesh.areaOff', 'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed',
+    'mesh.filled', 'mesh.joined', 'mesh.keptDefects', 'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold',
+    'mesh.openEdges', 'mesh.partFailed', 'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped',
+    'smlib.folded', 'smlib.retried', 'target.summary',
     'tessellation.failed']);
 });
 

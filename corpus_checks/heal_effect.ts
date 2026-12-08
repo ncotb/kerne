@@ -25,7 +25,7 @@
 // Usage: CHILDREN=3 MESH_WORKERS=2 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
 //   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
-import { joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells } from
+import { hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells } from
   '../packages/cad-scene/src/index.ts';
 import { analysisRowCount, openBrep, rowCount } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
@@ -90,15 +90,11 @@ function causes(r: TessellationResult | Error): Map<number, string> {
   const out = new Map<number, string>();
   if (r instanceof Error) return out;
   for (const d of r.diagnostics) {
-    if (!d.message.startsWith(BY_CAUSE)) continue;
-    for (const k of d.message.slice(BY_CAUSE.length).split('; ')) {
-      const m = /^(.*) \d+ \((#\d+(?:, #\d+)*)\)$/.exec(k);
-      if (m) for (const id of m[2]!.split(', ')) out.set(Number(id.slice(1)), m[1]!);
-    }
+    if (!hasCode(d, 'mesh.causes')) continue;
+    for (const c of d.data.causes) out.set(c.face, `${c.status}: ${c.cause ?? 'cause not given'}`);
   }
   return out;
 }
-const BY_CAUSE = 'faces failed to mesh, by cause: ';
 
 /** Each source face's triangle count in a result. */
 function facesMeshed(r: TessellationResult): Map<number, number> {
@@ -149,7 +145,7 @@ export const check: FileCheck<undefined, Result> = {
       R.severity[d.severity] = (R.severity[d.severity] ?? 0) + 1;
       const where = `${name}${d.source ? ` ${JSON.stringify(d.source).slice(0, 80)}` : ''}`;
       add(R.messages, `${d.severity}: ${fold(d.message)}`, where);
-      if (/healing (failed|stopped)|timed out|CPU/.test(d.message)) R.capped++;
+      if (d.code === 'heal.failed') R.capped++;
       if (d.severity === 'error' && R.errorParts.length < EXAMPLES) {
         R.errorParts.push(`${where}: ${d.message.slice(0, 160)}`);
       }

@@ -3,14 +3,14 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { analysisFor, type BrepAnalysis, PROVENANCE, TRACE_STATUS, TRACE_STOP } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
-import { type Diagnostic, MESH_PROFILES, type Scene } from '@ncotb/cad-scene';
+import { type Diagnostic, hasCode, MESH_PROFILES, type Scene } from '@ncotb/cad-scene';
 import { type CurvesRecord, healCurves, MESH_FIT } from '../src/curves.ts';
 import { ModelEdit } from '../src/edit.ts';
 import { fixesOn, healPart, healScene, PCURVE_FIT_TOLERANCE, traceRows } from '../src/index.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { stubTracer, type Trace, type Tracer } from '../src/trace.ts';
 import { bsplineCylinder, cylinderSide, line2 } from './models.ts';
-import { sameParameterGap } from './util.ts';
+import { dataOf, sameParameterGap } from './util.ts';
 
 const module = await init();
 // bsplineCylinder's coedges: 0 the bottom circle (no p-curve), 1 the seam up, 2 the top circle (none), 3 the seam
@@ -44,7 +44,7 @@ test('a curve off its B-spline by 0.05, bare: traced, its p-curve kept and its e
   // Grown to GROWTH times the larger of the curve's distance and the fit's error (its |S(p(t)) - C(t)|, a little more).
   const t = r.model.edge.tolerance[0]!;
   assert.ok(t >= GROWTH * off && t <= GROWTH * 0.0501, `${t}`);
-  assert.match(r.diagnostics.find((x) => x.message.includes('traced'))!.message, /, 1 of them with their edges' /);
+  assert.equal(dataOf(r.diagnostics.find((x) => x.code === 'heal.tracesKept'), 'heal.tracesKept').grown, 1);
 });
 
 test('closed-form surfaces aren\'t traced (their inversion is no global search); edgeTolerance off traces nothing',
@@ -84,9 +84,9 @@ test('a trace that stops: no p-curve (even with a fit), where and why recorded a
   assert.equal(model.coedge.pcurve[BOTTOM], -1);
   assert.deepEqual(recorded(record, BOTTOM), { coedge: BOTTOM, status: TRACE_STATUS.stopped, tol: 1e-6,
     offSurface: 0.08, stopAt: 1.25, stopWhy: TRACE_STOP.jump });
-  assert.match(diagnostics.find((x) => x.message.includes('stopped before'))!.message,
-    /^edgeTolerance: 1 traces stopped before their curves' ends: coedge #21 \(edge #11\) at t = 1\.25000 \(jump\)/);
-  assert.match(diagnostics.find((x) => x.message.includes('left without'))!.message, /\(stopped\)/);
+  // (Where and why it stopped: the record's, above.)
+  assert.equal(dataOf(diagnostics.find((x) => x.code === 'heal.tracesStopped'), 'heal.tracesStopped').count, 1);
+  assert.equal(dataOf(diagnostics.find((x) => x.code === 'heal.tracesBare'), 'heal.tracesBare').why, 'stopped');
   assert.ok(Math.abs(model.edge.tolerance[0]! - GROWTH * 0.08) < 1e-12, 'the stopped trace\'s measure grows the edge');
 });
 
@@ -97,7 +97,7 @@ test('a finished trace whose fit missed the tolerance, or whose fit is in severa
       fit });
     assert.equal(model.coedge.pcurve[BOTTOM], -1, why);
     assert.equal(recorded(record, BOTTOM).status, TRACE_STATUS.ok);
-    assert.ok(diagnostics.some((x) => x.message.includes(`left without a p-curve (${why})`)), why);
+    assert.ok(diagnostics.some((x) => hasCode(x, 'heal.tracesBare') && x.data.why === why), why);
   }
 });
 
@@ -116,13 +116,15 @@ test('a fit a period over on a surface closed in fact, which the face API can\'t
   // u in fact, as the face API reads it once healed. Clamped, the fit would collapse onto u = 1, a move its measure,
   // the surface evaluated clamped there too, would call none.)
   // (A linear B-spline over the circle's [0, 2 pi], u from 1 to 2.)
-  const over = { ...fitted, curve: { kind: 6, reals: [0, 2 * Math.PI, 1, 0, 2, 0], ints: [1, 2, 2, 0, 0, 0, 0, 2, 2] } };
+  const over = { ...fitted, curve: { kind: 6, reals: [0, 2 * Math.PI, 1, 0, 2, 0],
+    ints: [1, 2, 2, 0, 0, 0, 0, 2, 2] } };
   const { model, diagnostics } = withTracer({ status: 'ok', offSurface: 0.08, stopAt: NaN, stopWhy: 0, fit: over });
   const pc = model.coedge.pcurve[BOTTOM]!;
   assert.ok(pc >= 0);
   const at = model.curve.real[pc]!;
   assert.deepEqual(Array.from(model.pool.curveReal.subarray(at, at + 6)), over.curve.reals);
-  assert.ok(!diagnostics.some((x) => x.message.includes('domains')), diagnostics.map((x) => x.message).join(' // '));
+  assert.ok(!diagnostics.some((x) => ['heal.pcurvesOnDomain', 'heal.pcurvesUndecided', 'heal.pcurvesToRange']
+    .includes(x.code ?? '')), JSON.stringify(diagnostics));
   assert.ok(Math.abs(model.edge.tolerance[0]! - GROWTH * 0.08) < 1e-12, `${model.edge.tolerance[0]}`);
   // Closed only within the face's tolerance (its seam 0.005 apart, the face's 0.01, the part's 1e-6): the same.
   const loose = bsplineCylinder(line2([1, 0], [0, 1]), undefined, 2.05, undefined, { seamGap: 0.005,
