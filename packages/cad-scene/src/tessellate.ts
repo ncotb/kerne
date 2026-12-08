@@ -15,7 +15,7 @@ import { meshBox, sceneBounds } from './bounds.ts';
 import type { BrepData } from '@ncotb/cad-brep';
 import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene } from './scene.ts';
 import { meshDeflections, type MeshProfile } from './profiles.ts';
-import type { FaceRecords, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
+import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
 import { ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
 import { faceRecords } from './records.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, type FaceClass, resolveTarget, type Target,
@@ -287,7 +287,7 @@ export function judgeByTarget(r: TessellationResult, target: Target, ctx: { line
     const theirs = err ? also.get(f.entityId) : undefined;
     // A face without triangles: that alone (its other criteria follow from it), and who didn't mesh it.
     if (err && f.criteria.k.class === 'error' && !(f.criteria.k.value! > 0)) {
-      const names = fe && theirs?.includes('k') ? [w, fe.by] : w.includes('+') ? w.split('+') : [w];
+      const names = fe && theirs?.includes('k') ? [w, fe.by] : [w];
       diagnostics.push({ ...coded('error', 'face.noTriangles', { face: f.entityId, by: names, target: words,
         ...(fe && theirs && !theirs.includes('k') && theirs.length ? { fallback: { by: fe.by, criteria: theirs } }
           : {}) }), source: { format, id: f.entityId } });
@@ -382,6 +382,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   const found: (Mesh | undefined)[] = [];
   // Which backend made each part's result: the tessellator, or the one a result names.
   const madeBy: string[] = [];
+  // And whose triangles each face has, where the result says (FallbackTessellator's meshedBy).
+  const whose: (MeshedBy | undefined)[] = [];
   const recordsOf: (FaceRecords | undefined)[] = [];
   const withheldOf: (number[] | undefined)[] = [];
   // (A result may name another: FallbackTessellator's say which of its backends made them.)
@@ -428,6 +430,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       }
       if ((join || fill) && !opts.edges) { r = { ...r }; delete r.edges; delete r.edgePositions; }
       by = r.backend ?? backend;
+      whose[k] = r.meshedBy;
       if (records) recordsOf[k] = r.records;
       if (target && r.records) {
         const judged = judgeByTarget(r, target, { linearDeflection, angularDeflection, backend: tess.info.name,
@@ -615,7 +618,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   todo.forEach((i, k) => {
     const part = scene.parts[i]!;
     const lod = { from: 'tessellated' as const, linearDeflection, angularDeflection, edgeAngularDeflection,
-      ...(minAngle !== undefined ? { minAngle } : {}), backend: madeBy[k]!,
+      ...(minAngle !== undefined ? { minAngle } : {}), backend: madeBy[k]!, ...(whose[k] ? { meshedBy: whose[k] } : {}),
       ...(target ? { target: target.name } : {}), ...(recordsOf[k] ? { records: recordsOf[k] } : {}),
       ...(withheldOf[k]?.length ? { withheld: withheldOf[k] } : {}) };
     if (found[k]) {
