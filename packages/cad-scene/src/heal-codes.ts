@@ -187,7 +187,9 @@ const idOr = (x: number) => (x ? `#${x}` : 'one without an id');
 const p3 = (x: number) => x.toPrecision(3), p2 = (x: number) => x.toPrecision(2);
 /** The first ten, then ", ..." where there are more. */
 const tenOf = (rs: readonly Row[]) => `${rs.slice(0, 10).map(ref).join(', ')}${rs.length > 10 ? ', ...' : ''}`;
-const coedgeOf = (x: CoedgeRef) => `coedge #${x.coedge} (edge #${x.edge})`;
+/** "edge #5", or "edge without an id" for a row without one. */
+const kindId = (kind: string, id: number) => (id ? `${kind} #${id}` : `${kind} without an id`);
+const coedgeOf = (x: CoedgeRef) => `${kindId('coedge', x.coedge)} (${kindId('edge', x.edge)})`;
 /** The examples, then how many more. */
 const said = <E>(c: Counted<E>, word: (x: E) => string = coedgeOf as never) => `${c.examples.map(word).join(', ')}${
   c.count > c.examples.length ? `, ${c.count - c.examples.length} more` : ''}`;
@@ -219,7 +221,7 @@ function faceLeftWhy(w: FaceLeftWhy): string {
 }
 /** A tolerance in a growth's message. */
 const gmm = (x: number) => `${x >= 1e-3 ? x.toPrecision(3) : x.toExponential(2)} mm`;
-const what = (g: HealGrowth) => `${g.kind} #${g.id}`;
+const what = (g: HealGrowth) => kindId(g.kind, g.id);
 const ratio = (g: HealGrowth) => g.grown / g.start;
 
 /** "2 edges and 1 vertex (edgeTolerance 2 edges, vertexTolerance 1 vertex)": the growths counted, by fix. */

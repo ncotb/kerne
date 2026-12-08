@@ -5,6 +5,7 @@ import { coded, DIAGNOSTIC_MESSAGES, type FaceLeftWhy, HEAL_MESSAGES, healFix, m
 
 // Healing's wording, word for word, from data written out (cad-heal's tests check the data its fixes give).
 test('heal codes: each builder\'s message from its data', () => {
+  const ce0 = (coedge: number, edge: number) => ({ coedge, edge });
   const pinned = new Set<string>(), ex = [1, 2, 3, 4, 5].map((k) => ({ coedge: 20 + k, edge: 10 + k })), a = [ex[0]!];
   const m: typeof messageOf = (code, data) => (pinned.add(code), messageOf(code, data));
   assert.equal(m('heal.tracesKept', { count: 7, grown: 2, worst: 0.0123456, examples: ex }), 'edgeTolerance: 7 '
@@ -63,6 +64,14 @@ test('heal codes: each builder\'s message from its data', () => {
     fixes: ['vertexTolerance'], error: false }], within: 0.001, factor: 1.1, growers, afterTopology: true }),
   'after the topology fixes: tolerances grown within 0.00100 mm: 1 vertex (vertexTolerance 1 vertex), each to 1.1 '
     + 'times what\'s measured; the largest 2.00e-4 mm (vertex #3, from 1.00e-6 mm)');
+  // Rows without an id (0) said so, not as #0.
+  assert.equal(m('heal.tolerancesGrownSmall', { growths: [{ kind: 'vertex', id: 0, start: 1e-6, grown: 2e-4,
+    fixes: ['vertexTolerance'], error: false }], within: 0.001, factor: 1.1, growers }),
+  'tolerances grown within 0.00100 mm: 1 vertex (vertexTolerance 1 vertex), each to 1.1 times what\'s measured; the '
+    + 'largest 2.00e-4 mm (vertex without an id, from 1.00e-6 mm)');
+  assert.equal(m('heal.tracesBare', { count: 2, why: 'stopped', examples: [ce0(0, 11), ce0(21, 0)] }),
+    'edgeTolerance: 2 coedges\' curves traced onto their surfaces left without a p-curve (stopped): coedge without '
+      + 'an id (edge #11), coedge #21 (edge without an id)');
   assert.equal(m('heal.tolerancesGrown', { growths: [{ kind: 'edge', id: 7, start: 0.001, grown: 1,
     fixes: ['edgeTolerance', 'pcurveEnds'], error: true }, { kind: 'vertex', id: 2, start: 0.01, grown: 0.02,
     fixes: ['vertexTolerance'], error: false }], factor: 1.1, errorRatio: 5, sizeShare: 0.01, size: 10, growers }),
