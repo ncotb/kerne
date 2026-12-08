@@ -365,10 +365,17 @@ test('init({checkDeviation}): a face left farther from its surface than the defl
       return t.tessellate({ ...req('cube'), data, linearDeflection: 0.1 });
     };
     const strict = await run(true), never = await run(false);
-    const failed = (r: TessellationResult) => r.diagnostics.some((x) => /faces failed to mesh/.test(x.message));
+    const failed = (r: TessellationResult) => r.diagnostics.some((x) => hasCode(x, 'mesh.facesFailed'));
     assert.ok(failed(strict), JSON.stringify(strict.diagnostics));
     assert.ok(!failed(never), JSON.stringify(never.diagnostics));
     assert.ok(strict.indices.length < never.indices.length);
+    // (The figures its cause states, as numbers: at least that x d, past 1 x max(d, tol) = 1 x 0.1 mm, without
+    // keepDefects.)
+    const [f] = strict.kerne!.failedFaces;
+    assert.equal(f?.kind, 'pastDeflection');
+    assert.ok(f!.deviation!.timesD > 1, JSON.stringify(f));
+    assert.deepEqual([f!.deviation!.limit, f!.deviation!.within], [1, 0.1]);
+    assert.deepEqual(never.kerne!.failedFaces, []);
   });
 
 test('init({maxPointsPerFace}): a face that reaches it fails, said as capped, not as an unsettled seam', { skip },
@@ -380,6 +387,12 @@ test('init({maxPointsPerFace}): a face that reaches it fails, said as capped, no
   const k = r.kerne!;
   assert.ok(k.capped.length > 0, JSON.stringify(r.diagnostics));
   assert.deepEqual(k.failedFaces.map((x) => [x.entityId, x.kind]), k.capped.map((id) => [id, 'capped']));
+  // (Each one's cap as numbers: the triangles it stopped at, its cap, the expected count; no memory budget lowered it.)
+  for (const x of k.failedFaces) {
+    assert.ok(x.capped!.triangles > 0 && x.capped!.cap > 0 && x.capped!.expected > 0, JSON.stringify(x));
+    assert.equal(x.capped!.capBefore, undefined);
+    assert.deepEqual([x.turned, x.deviation, x.thrown], [undefined, undefined, undefined]);
+  }
   assert.deepEqual(k.unsettled, []);
   assert.ok(r.diagnostics.some((x) => hasCode(x, 'mesh.facesFailed') && x.severity === 'error'
     && x.data.count === k.capped.length));
@@ -395,7 +408,7 @@ test('init({failCapped, failTurnedOver, keepDefects}): false keeps a capped face
     const t = new KerneTessellator();
     await t.init({ maxPointsPerFace: 20, checkDeviation: false, ...opts });
     const r = await t.tessellate({ ...req('spheres'), linearDeflection: 1e-3 });
-    return { failed: r.diagnostics.some((x) => x.severity === 'error' && /faces failed to mesh/.test(x.message)),
+    return { failed: r.diagnostics.some((x) => hasCode(x, 'mesh.facesFailed')),
       kept: keptDefects(r) };
   };
   assert.equal((await faces({ keepDefects: false })).failed, true);
@@ -498,6 +511,8 @@ test('an edge off its face\'s surface past max(d, tol): the face kept, the edge 
   assert.equal([...failedCauses(failed).values()][0],
     'invalidModel: an edge (#0) 0.5 mm off its surface, 50 x max(d, tol)');
   assert.deepEqual([...failedKinds(failed)], [[0, 'offSurfacePastLimit']]);
+  assert.deepEqual(failed.kerne!.failedFaces.map(({ entityId, offSurface }) => ({ entityId, offSurface })),
+    [{ entityId: 0, offSurface: { kind: 'edge', id: 0, distance: 0.5, ratio: 50 } }]);
 });
 
 test('init({countAngles}): the faces\' triangles under the minimum angle said, by angle; none without it',

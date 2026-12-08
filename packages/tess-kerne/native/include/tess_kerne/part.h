@@ -394,7 +394,8 @@ constexpr int kThinBins = 6;
 
 /**
  * Whether a face failed for its boundary: its boundary not a domain in (u, v) (two points at one, through its own
- * point, crossing itself, ...), an edge not sampled, a seam's side unsettled. No metric mends those:
+ * point, crossing itself, ...), an edge not sampled, a seam's side unsettled, a use through a point its surface's
+ * (u, v) degenerates at. No metric mends those:
  * PartOptions::retryStretch doesn't retry such a face.
  */
 bool failedForBoundary(FaceCause c);
@@ -422,6 +423,18 @@ struct FaceMesh {
   std::string cause;
   /** The cause's kind (edges.h's FaceCause; none where cause is empty). */
   FaceCause code = FaceCause::none;
+  /**
+   * The figures its cause states, as numbers, each -1 (or NaN) where it states none: what consumers read, never the
+   * words. turned, triangles turned against its surface; deviation, at least that x d, past deviationLimit x
+   * max(d, tol) = within mm; foldedEdges, a pole's fan's edges used twice the same way; windingFaults, edges used
+   * twice the same way or more than twice; cappedTriangles, where it states its point cap, the triangles it stopped
+   * at (the cap in cap, capExpected, capBeforeMemory); memoryGiB, out of memory in WebAssembly, the memory in use.
+   * An edge or vertex off its surface: offSurface, offSurfaceWithin and their rows, below.
+   */
+  struct CauseFigures {
+    int turned = -1, foldedEdges = -1, windingFaults = -1;
+    double deviation = NAN, deviationLimit = NAN, within = NAN, cappedTriangles = -1, memoryGiB = -1;
+  } figures;
   /** The face's vertices: its boundary's points first (edges' samples, exactly), then the mesher's. */
   std::vector<Vec3> points;
   /** Unit normals, the face's (the surface's, turned where the face's sense is false); at a pole, the limit. */
