@@ -36,7 +36,7 @@ bool failedForBoundary(FaceCause c) {
   switch (c) {
     case FaceCause::boundaryCoincident: case FaceCause::boundaryThroughPoint: case FaceCause::boundaryCrossing:
     case FaceCause::boundaryNotDomain: case FaceCause::noBoundaryPoints: case FaceCause::edgeNotSampled:
-    case FaceCause::seamSideUnsettled:
+    case FaceCause::seamSideUnsettled: case FaceCause::useAtDegeneracy:
       return true;
     default:
       return false;

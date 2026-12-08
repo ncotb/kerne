@@ -231,11 +231,11 @@ TEST_CASE("each cause kind's name (causeName, what the API gives and consumers m
 TEST_CASE("the kinds the mesher decides by (failedForBoundary: not retried at the capped stretch; failedForCrossing: "
   "its uses fitted again at their edges' tolerance), each kind on its side") {
   // (Written out, not taken from the code: a boundary that isn't a domain in (u, v), or isn't sampled, or whose
-  // seam's side is unsettled, isn't mended by another metric; only a boundary crossing itself, or through a point,
-  // is by uses fitted closer.)
+  // seam's side is unsettled, or with a use through a point its surface's (u, v) degenerates at, isn't mended by
+  // another metric; only a boundary crossing itself, or through a point, is by uses fitted closer.)
   const std::set<FaceCause> boundary{FaceCause::boundaryCoincident, FaceCause::boundaryThroughPoint,
     FaceCause::boundaryCrossing, FaceCause::boundaryNotDomain, FaceCause::noBoundaryPoints,
-    FaceCause::edgeNotSampled, FaceCause::seamSideUnsettled};
+    FaceCause::edgeNotSampled, FaceCause::seamSideUnsettled, FaceCause::useAtDegeneracy};
   const std::set<FaceCause> crossing{FaceCause::boundaryCrossing, FaceCause::boundaryThroughPoint};
   for (int k = 0; k <= static_cast<int>(FaceCause::noTriangles); k++) {
     const FaceCause c = static_cast<FaceCause>(k);

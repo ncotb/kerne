@@ -1991,6 +1991,17 @@ TEST_CASE("real data: an edge against its sameSense flag meshed; an edge of no l
   CHECK(pz.edges().edge(4).status == cadgeom::Status::invalidModel);
   CHECK(pz.face(0).status == cadgeom::Status::invalidModel);
   CHECK(pz.face(0).triangles.empty());
+  CHECK(pz.face(0).code == FaceCause::edgeNotSampled);
+  // (As a hole: the outer loop's points make the face's criteria, its boundary failing when meshed.)
+  cadgeom::Model zh = load("zeroEdgeHole");
+  REQUIRE(zh.ok());
+  PartMesher ph(zh, options(0.1, 0.26));
+  const FaceMesh& fh = ph.face(0);
+  if (fh.code != FaceCause::edgeNotSampled)
+    std::printf("  zeroEdgeHole: %s (%s)\n", causeName(fh.code), fh.cause.c_str());
+  CHECK(fh.status == cadgeom::Status::invalidModel);
+  CHECK(fh.triangles.empty());
+  CHECK(fh.code == FaceCause::edgeNotSampled);
 }
 
 TEST_CASE("a band's cut in the span through its circles' vertex (nist_ftc_10's bore at the medium profile)") {

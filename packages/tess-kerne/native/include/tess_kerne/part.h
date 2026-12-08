@@ -394,7 +394,8 @@ constexpr int kThinBins = 6;
 
 /**
  * Whether a face failed for its boundary: its boundary not a domain in (u, v) (two points at one, through its own
- * point, crossing itself, ...), an edge not sampled, a seam's side unsettled. No metric mends those:
+ * point, crossing itself, ...), an edge not sampled, a seam's side unsettled, a use through a point its surface's
+ * (u, v) degenerates at. No metric mends those:
  * PartOptions::retryStretch doesn't retry such a face.
  */
 bool failedForBoundary(FaceCause c);

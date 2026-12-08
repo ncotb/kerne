@@ -1077,3 +1077,19 @@ TEST_CASE("retryStretch: a face failed at its point cap (not a boundary failure,
   CHECK(retried.face(0).code == FaceCause::none);
   CHECK(retried.face(0).retried);
 }
+TEST_CASE("retryStretch: a face failed by its boundary (crossing itself in (u, v)) not retried, the split rounds "
+  "mending it: retryBoundaryCut (bug24383_224013 #11's #10152) at the medium profile, meshed; were boundary failures "
+  "retried, it would end failed so") {
+  cadgeom::Model m = load("retryBoundaryCut");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartMesher pm(m, o);
+  const FaceMesh& fm = pm.face(0);
+  if (fm.status != cadgeom::Status::ok) std::printf("  retryBoundaryCut: %s\n", fm.cause.c_str());
+  CHECK(fm.status == cadgeom::Status::ok);
+  CHECK(fm.code == FaceCause::none);
+  CHECK(!fm.retried);
+  CHECK(fm.triangles.size() > 300);
+  CHECK(pm.rounds() > 1);
+}

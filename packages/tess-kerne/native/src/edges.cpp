@@ -33,7 +33,8 @@ const char* causeName(FaceCause c) {
   static const char* const names[] = {"none", "surfaceNotMade", "noCriteria", "noBoundaryPoints", "expectedOnly",
     "holesWithoutExtent", "seamSideUnsettled", "windsBothPeriods", "windingLoopsUnpaired", "windingWithoutPole",
     "windingLoopsMany", "windsMoreThanOnce", "noCut", "cutCrossingNotFound", "cutCrossingNotSampled", "edgeNotSampled",
-    "edgeSamplingCapped", "edgeOffSurface", "useNotSampled", "useNotPlaced", "loopNotJoined", "loopsAtPole",
+    "edgeSamplingCapped", "edgeOffSurface", "useNotSampled", "useNotPlaced", "useAtDegeneracy", "loopNotJoined",
+    "loopsAtPole",
     "noLoopsNoExtent", "loopAtPole", "boundaryCoincident", "boundaryThroughPoint", "boundaryCrossing",
     "boundaryNotDomain", "capped", "pastDeflection", "offSurfacePastLimit", "poleFanFolded", "turnedTriangles",
     "windingFault", "outOfMemory", "exception", "noTriangles"};
@@ -2508,8 +2509,10 @@ struct EdgeMesh::Impl {
         return E.s.t.empty()
           ? std::pair{FaceCause::edgeNotSampled, "an edge not sampled (its curve not made or not bounded)"}
           : std::pair{FaceCause::edgeSamplingCapped, "an edge's sampling stopped at its depth or sample cap"};
+      // (A use's own samples singular: one's inversion found the surface's normal matrix degenerate there, beside a
+      // pole or on a collapsed patch; a sample at a pole the face knows is placed, not so.)
       if (s.status == Status::singular)
-        return {FaceCause::seamSideUnsettled, "a seam's side in (u, v) not settled by its neighbours"};
+        return {FaceCause::useAtDegeneracy, "a use of an edge through a point where its surface's (u, v) degenerates"};
       if (s.status != Status::ok &&
         coedges[c].offSurface > offSurfaceLimit(tols.edge(m.coedgeEdge(c)), o.deflection))
         return {FaceCause::edgeOffSurface, "a use of an edge whose curve is far off its face's surface"};
