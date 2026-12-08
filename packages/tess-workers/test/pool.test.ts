@@ -493,25 +493,42 @@ test("idle workers don't keep Node running when the pool isn't disposed", () => 
 
 test('workers start whatever flags the process has: process-wide ones, and --input-type with node -e', () => {
   const script = `
-    import { WorkerTessellator } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url).href)};
+    import { WorkerTessellator, workerArgvUsed } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url)
+      .href)};
     const t = new WorkerTessellator({ backend: ${JSON.stringify(backend)}, workers: 1 });
     await t.init();
     await t.tessellate({ format: 'step', data: new Uint8Array([0]), linearDeflection: 0.1, angularDeflection: 0.5 });
     t.dispose();
-    console.log('done');`;
+    console.log('done', JSON.stringify(workerArgvUsed() ?? null));`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tess-workers-'));
   const file = path.join(dir, 'flags.mjs');
   fs.writeFileSync(file, script);
-  const flags = ['--max-old-space-size=4096', '--stack-size=2000'];
+  const flags = ['--max-old-space-size=4096', '--stack-size=2000', '--no-deprecation'];
   try {
-    for (const args of [[...flags, file], [...flags, '--input-type=module', '-e', script],
-      ['--input-type=module', '-e', script]]) {
+    // (Inherited, nothing passed; under --input-type the process-wide flags left out, the rest passed.)
+    for (const [args, passed] of [[[...flags, file], null], [[...flags, '--input-type=module', '-e', script],
+      ['--no-deprecation']], [['--input-type=module', '-e', script], []]] as const) {
       const out = execFileSync(process.execPath, args, { timeout: 20_000, encoding: 'utf8' });
-      assert.equal(out.trim(), 'done', args.slice(0, 3).join(' '));
+      assert.equal(out.trim(), `done ${JSON.stringify(passed)}`, args.slice(0, 3).join(' '));
     }
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
+});
+
+test('workerFlags: the flags Node takes for a worker, each tried alone, by the error\'s code', async () => {
+  const { workerFlags } = await import('../src/node.ts');
+  // (A process-wide flag refused, a per-thread one kept, in their order.)
+  assert.deepEqual(workerFlags(['--max-old-space-size=4096', '--no-warnings', '--max-semi-space-size=16',
+    '--no-deprecation']), ['--no-warnings', '--no-deprecation']);
+  assert.deepEqual(workerFlags([]), []);
+});
+
+test('withoutEntry: the process\'s flags without its entry (--input-type, and the code -e or -p gives)', async () => {
+  const { withoutEntry } = await import('../src/node.ts');
+  assert.deepEqual(withoutEntry(['--a', '--input-type=module', '-e', 'x', '--b', '--eval', 'y', '-p', '1', '--print',
+    '2', '--eval=z', '--print=3', '--c']), ['--a', '--b', '--c']);
+  assert.deepEqual(withoutEntry(['--evaluate', '-ex']), ['--evaluate', '-ex']);
 });
 
 test("serve: a backend module passed in `modules` is used as it is, not imported", async () => {

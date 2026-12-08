@@ -2,6 +2,10 @@
 
 For work on `tess-workers`. What it does is in its [`README.md`](../README.md).
 
+## Node workers' flags
+
+Workers inherit the process's flags (`new Worker(entry)`), except under `--input-type` (`node -e`), which makes a file entry fail: there the flags are passed explicitly, without the process's entry (`--input-type` and the code `-e`, `--eval`, `-p` or `--print` gives: `withoutEntry`). Node refuses process-wide flags in a worker's `execArgv` (`--max-old-space-size`, `--stack-size`, `--expose-gc`, ...) with `ERR_WORKER_INVALID_EXEC_ARGV`, naming them only in its message; so where it refuses, each flag is tried alone on an empty worker and kept unless that throws the code (`workerFlags`), once per process (under a millisecond for a few flags), and every later worker starts with the flags found (`workerArgvUsed`).
+
 ## Threads and SharedArrayBuffer (not used)
 
 The backends are single-threaded modules, one per worker, the pool giving the parallelism. Threads inside a module (Emscripten pthreads) and `SharedArrayBuffer` need a cross-origin isolated page (COOP `same-origin` and COEP `require-corp` or `credentialless`). GitHub Pages can't set headers, but a service worker can add them to every response it answers (https://github.com/gzuidhof/coi-serviceworker; the page reloads once when the worker first controls it), and the viewer already has one, so it's tractable when a backend needs it.

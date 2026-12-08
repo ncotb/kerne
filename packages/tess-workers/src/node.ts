@@ -12,22 +12,61 @@ export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@
 
 const entry = new URL('./worker.node.ts', import.meta.url);
 
+/** The process's flags a worker takes, found once (by `workerFlags`) where Node refused them all together. */
+let workerArgv: string[] | undefined;
+
+/** The flags workers were started with, where they had to be passed (under --input-type); else undefined. */
+export const workerArgvUsed = (): readonly string[] | undefined => workerArgv;
+
+/**
+ * Of `flags`, those Node takes for a worker: each tried alone on an empty worker, kept unless its construction throws
+ * ERR_WORKER_INVALID_EXEC_ARGV (the code, not the message, which names the flags only in words).
+ */
+export function workerFlags(flags: readonly string[]): string[] {
+  return flags.filter((flag) => {
+    try {
+      void new Worker('', { eval: true, execArgv: [flag] }).terminate();
+      return true;
+    } catch (e) {
+      if ((e as { code?: string }).code === 'ERR_WORKER_INVALID_EXEC_ARGV') return false;
+      throw e;
+    }
+  });
+}
+
+/**
+ * The process's flags without its own entry: --input-type, and the code -e, --eval, -p or --print gives (a flag and
+ * its argument, or one `--eval=...`), which aren't a worker's.
+ */
+export function withoutEntry(argv: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a.startsWith('--input-type') || /^--(eval|print)=/.test(a)) continue;
+    if (a === '-e' || a === '--eval' || a === '-p' || a === '--print') { i++; continue; }
+    out.push(a);
+  }
+  return out;
+}
+
 /**
  * A worker on the entry. Workers inherit the process's flags, but --input-type (for `node -e`) makes a file entry
- * fail, so with it the flags are passed explicitly without it; Node then rejects process-wide flags it would
- * otherwise drop (such as --max-old-space-size), and the ones it names are left out too.
+ * fail, so with it the flags are passed explicitly, without the process's entry; Node then rejects process-wide
+ * flags it would otherwise drop (such as --max-old-space-size), so where it does, the flags it takes are found once
+ * by trying each.
  */
 function startWorker(): Worker {
   if (!process.execArgv.some((a) => a.startsWith('--input-type'))) return new Worker(entry);
-  const execArgv = process.execArgv.filter((a) => !a.startsWith('--input-type'));
+  if (workerArgv) return new Worker(entry, { execArgv: workerArgv });
+  const execArgv = withoutEntry(process.execArgv);
   try {
-    return new Worker(entry, { execArgv });
+    const w = new Worker(entry, { execArgv });
+    workerArgv = execArgv;
+    return w;
   } catch (e) {
-    const m = (e as { code?: string; message: string }).code === 'ERR_WORKER_INVALID_EXEC_ARGV' && /flags: (.*)$/.exec(
-      (e as Error).message);
-    if (!m) throw e;
-    const invalid = new Set(m[1]!.split(', '));
-    return new Worker(entry, { execArgv: execArgv.filter((a) => !invalid.has(a)) });
+    if ((e as { code?: string }).code !== 'ERR_WORKER_INVALID_EXEC_ARGV') throw e;
+    workerArgv = workerFlags(execArgv);
+    return new Worker(entry, { execArgv: workerArgv });
   }
 }
 
