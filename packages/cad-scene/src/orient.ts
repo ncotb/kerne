@@ -8,6 +8,7 @@
 // material, which encloses positive volume inside another piece.)
 
 import { analysisRowCount, BODY_KIND, type BrepAnalysis, type BrepData, openAnalysis } from '@ncotb/cad-brep';
+import { coded, messageOf } from './codes.ts';
 import { weld } from './mesh.ts';
 import { recordOriented } from './records.ts';
 import type { Diagnostic } from './scene.ts';
@@ -100,12 +101,8 @@ export function wrongShells(d: BrepData, r: Pick<TessellationResult, 'positions'
 }
 
 /** The warning for shells turned over (`turned` not empty). */
-export function turnedMessage(turned: readonly Turned[]): string {
-  const n = turned.length, ids = turned.filter((t) => t.id !== null).slice(0, 10).map((t) => `#${t.id}`);
-  return `${n} ${n === 1 ? 'shell' : 'shells'} of solids facing into the material turned over in the mesh (its `
-    + `volume of the wrong sign: the source gives ${n === 1 ? 'it' : 'them'} facing the wrong way; the B-rep keeps `
-    + `the source's orientation)${ids.length ? `: ${ids.join(', ')}${n > ids.length ? ', ...' : ''}` : ''}`;
-}
+export const turnedMessage = (turned: readonly Turned[]): string =>
+  messageOf('mesh.turned', { shells: turned.map((t) => t.id) });
 
 /**
  * Whether healing oriented the model's shells (its analysis's shell rows say how each faced: cad-heal's orientShells),
@@ -119,12 +116,8 @@ export function shellsOriented(analysis: BrepAnalysis | Uint8Array | undefined):
 }
 
 /** The warning for shells a backend meshed facing into the material where healing oriented the model's. */
-export function againstHealedMessage(turned: readonly Turned[], backend: string): string {
-  const n = turned.length, ids = turned.filter((t) => t.id !== null).slice(0, 10).map((t) => `#${t.id}`);
-  return `${n} ${n === 1 ? 'shell' : 'shells'} of solids meshed by ${backend} facing into the material, against the `
-    + `healed model's orientation, turned over in the mesh${ids.length ? `: ${ids.join(', ')}${n > ids.length
-      ? ', ...' : ''}` : ''}`;
-}
+export const againstHealedMessage = (turned: readonly Turned[], backend: string): string =>
+  messageOf('mesh.turned', { shells: turned.map((t) => t.id), healed: backend });
 
 /**
  * `r` with the meshes of the shells wrongShells finds turned over (triangles wound the other way, normals negated;
@@ -169,8 +162,8 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
       for (let j = 0; j < 3; j++) indices[k + j] = copy.get(indices[k + j]!) ?? indices[k + j]!;
     }
   }
-  const note: Diagnostic = { severity: 'warning', message: healed ? againstHealedMessage(turned, healed.backend)
-    : turnedMessage(turned) };
+  const note = coded('warning', 'mesh.turned', { shells: turned.map((t) => t.id),
+    ...(healed ? { healed: healed.backend } : {}) });
   return { ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics, note],
     ...records };
 }

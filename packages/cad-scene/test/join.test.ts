@@ -3,12 +3,14 @@ import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
 import { quads, withPoint, withPolygon } from './meshes.ts';
-import { FallbackTessellator, JOIN_CORNER, JOIN_SNAP, joinedMessage, joinEdges, openEdges, openEdgesMessage,
-  tessellateScene, type Scene, type TessellationRequest, type TessellationResult, type Tessellator, type TidyRequest,
-  tidyJob } from '../src/index.ts';
+import { coded, FallbackTessellator, hasCode, JOIN_CORNER, JOIN_SNAP, joinEdges, openEdges, openEdgesError,
+  openEdgesMessage, type Scene, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
+  tidyJob, type TidyRequest } from '../src/index.ts';
 
 const d = cube().finish();
 const D = 0.1;
+/** The note for model edges `edges` joined. */
+const joinedNote = (edges: number[]) => coded('info', 'mesh.joined', { edges });
 
 /** The edge ids of a face (by id), as its loop uses them. */
 function edgesOf(m: BrepData, face: number): number[] {
@@ -158,7 +160,7 @@ test('join: an edge\'s polyline in pieces (either way round) made one; nothing o
   assert.equal(joinEdges(d, plain, D).result, plain);
   const bare = { ...r, edges: undefined, edgePositions: undefined };
   assert.deepEqual(joinEdges(d, bare, D),
-    { result: bare, joined: [], open: [], skipped: new Map(), culprits: new Map() });
+    { result: bare, joined: [], open: [], skipped: new Map(), culprits: new Map(), visited: 0 });
 });
 
 test('join: normals for the new points; a face in two ranges made one; faces without an id kept as they are', () => {
@@ -318,7 +320,7 @@ function backend(r: TessellationResult) {
     tessellate: async (req) => {
       asked.push(req);
       const n = openEdges(d, r).open.length;
-      return { ...r, diagnostics: n ? [{ severity: 'error', message: openEdgesMessage(n) }] : [] };
+      return { ...r, diagnostics: n ? [openEdgesError(n)] : [] };
     },
     dispose: () => {} };
   return t;
@@ -328,7 +330,7 @@ test('tessellateScene with a tidier: each part joined, filled and oriented by it
   + 'fails the part, an error naming its tidying, nothing tidied here instead', async () => {
   const tj = withPoint(quads(d), 21, 0);
   const s0 = scene(), here = await tessellateScene(s0, backend(tj), { linearDeflection: D });
-  assert.ok(here.diagnostics.some((x) => x.message === joinedMessage(1)));
+  assert.ok(here.diagnostics.some((x) => hasCode(x, 'mesh.joined') && x.data.edges.length === 1));
   const asked: TidyRequest[] = [];
   const tidier = async (q: TidyRequest) => { asked.push(q); return structuredClone(tidyJob(structuredClone(q))); };
   const s1 = scene(), there = await tessellateScene(s1, backend(tj), { linearDeflection: D, tidier });
@@ -349,8 +351,9 @@ test('tessellateScene with a tidier: each part joined, filled and oriented by it
   const s2 = scene();
   const failed = await tessellateScene(s2, backend(tj), { linearDeflection: D,
     tidier: async () => { throw new Error(timedOut); } });
-  assert.deepEqual(failed.diagnostics, [{ severity: 'error', message: `tessellation failed: ${timedOut}`,
+  assert.deepEqual(failed.diagnostics, [{ ...coded('error', 'tessellation.failed', { error: timedOut }),
     source: { format: 'step', id: 7 } }]);
+  assert.equal(failed.diagnostics[0]!.message, `tessellation failed: ${timedOut}`);
   assert.deepEqual(s2.parts[0]!.lods, []);
   assert.equal(failed.meshes.size, 0);
   // (As a backend that times out leaves it.)
@@ -367,7 +370,7 @@ test('tessellateScene joins each part (edges asked for, kept only if asked), the
   const t = backend(tj), s = scene();
   const { diagnostics } = await tessellateScene(s, t, { measures: false, linearDeflection: D });
   assert.equal(t.asked[0]!.edges, true);
-  assert.deepEqual(diagnostics, [{ severity: 'info', message: joinedMessage(1), source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(diagnostics, [{ ...joinedNote(joinEdges(d, tj, D).joined), source: { format: 'step', id: 7 } }]);
   const mesh = s.parts[0]!.lods[0]!.mesh;
   assert.equal(mesh.edges, undefined);
   // Asked for edges: the joined polylines kept.
@@ -378,15 +381,15 @@ test('tessellateScene joins each part (edges asked for, kept only if asked), the
   const both = withPoint(quads(d, { face: 22, corner: 0, by: [0, 0, 3 * D] }), 21, 0);
   const s3 = scene();
   const r3 = await tessellateScene(s3, backend(both), { measures: false, linearDeflection: D });
-  const left = openEdges(d, joinEdges(d, both, D).result).open.length;
-  assert.ok(left > 0);
-  assert.deepEqual(r3.diagnostics.map((x) => [x.severity, x.message]),
-    [['info', joinedMessage(1)], ['error', openEdgesMessage(left)]]);
+  const left = openEdges(d, joinEdges(d, both, D).result).open;
+  assert.ok(left.length > 0);
+  assert.deepEqual(r3.diagnostics, [{ ...joinedNote(joinEdges(d, both, D).joined), source: { format: 'step', id: 7 } },
+    { ...openEdgesError(left), source: { format: 'step', id: 7 } }]);
   // Opted out (and the fill): as the backend gave it, edges not asked for.
   const off = backend(tj), s4 = scene();
   const r4 = await tessellateScene(s4, off, { measures: false, linearDeflection: D, join: false, fill: false });
   assert.equal(off.asked[0]!.edges, undefined);
-  assert.deepEqual(r4.diagnostics.map((x) => x.message), [openEdgesMessage(1)]);
+  assert.deepEqual(r4.diagnostics.map((x) => [x.code, x.data]), [['mesh.openEdges', { count: 1 }]]);
 });
 
 test('the fallback judges joined results: a primary open only where a join closes it isn\'t sent to the fallback',
@@ -398,7 +401,7 @@ test('the fallback judges joined results: a primary open only where a join close
     linearDeflection: D, angularDeflection: 0.5 };
   const r = await t.tessellate(req);
   assert.equal(b.asked.length, 0);
-  assert.deepEqual(r.diagnostics, [{ severity: 'info', message: joinedMessage(1) }]);
+  assert.deepEqual(r.diagnostics, [joinedNote(joinEdges(d, withPoint(quads(d), 21, 0), D).joined)]);
   assert.equal(r.edges, undefined);
   // Without the join, the primary is open and the fallback (closed) kept.
   const off = new FallbackTessellator(backend(withPoint(quads(d), 21, 0)), b, { join: false });
@@ -628,27 +631,21 @@ function boxes(n: number) {
   return { m, r };
 }
 
-test('join: its time grows with the part\'s size, not its size times its open edges (each edge\'s flip check takes '
+test('join: its work grows with the part\'s size, not its size times its open edges (each edge\'s flip check takes '
   + 'only the triangles at the points it moves)', () => {
-  const time = (n: number) => {
+  const work = (n: number) => {
     const { m, r } = boxes(n);
-    let best = Infinity, j: ReturnType<typeof joinEdges> | undefined;
-    for (let k = 0; k < 2; k++) {
-      const t0 = performance.now();
-      j = joinEdges(m, r, D);
-      best = Math.min(best, performance.now() - t0);
-    }
+    const j = joinEdges(m, r, D);
     assert.equal(openEdges(m, r).open.length, 2 * n);
-    assert.deepEqual([j!.joined.length, j!.open], [2 * n, []]);
+    assert.deepEqual([j.joined.length, j.open], [2 * n, []]);
     // (Every box's moved corner back on its edges' end.)
-    for (const f of j!.result.faces) if (f.entityId! % 100 === 21) {
-      const i = j!.result.indices[f.start]!, k = Math.floor(f.entityId! / 100);
-      assert.deepEqual(Array.from(j!.result.positions.subarray(3 * i, 3 * i + 3)), [2 * k, 0, 0]);
+    for (const f of j.result.faces) if (f.entityId! % 100 === 21) {
+      const i = j.result.indices[f.start]!, k = Math.floor(f.entityId! / 100);
+      assert.deepEqual(Array.from(j.result.positions.subarray(3 * i, 3 * i + 3)), [2 * k, 0, 0]);
     }
-    return best;
+    return j.visited;
   };
-  time(10);
-  // (Four times the boxes: about four times the time; checked through the whole part an edge at a time, sixteen.)
-  const t1 = time(40), t4 = time(160);
-  assert.ok(t4 < 9 * t1, `40 boxes ${t1.toFixed(1)} ms, 160 boxes ${t4.toFixed(1)} ms`);
+  // (Counted, not timed: on a loaded host the times of the linear and the quadratic are too close to tell apart.)
+  const w1 = work(40), w4 = work(160);
+  assert.ok(w4 <= 4.2 * w1, `40 boxes ${w1}, 160 boxes ${w4}`);
 });

@@ -12,6 +12,7 @@
 // triangles cover what the face's mesh covered, as close to its points.
 
 import type { BrepData } from '@ncotb/cad-brep';
+import { coded, messageOf } from './codes.ts';
 import { joinEdges, type Joined } from './join.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
@@ -513,20 +514,10 @@ export function manyFacesGap(Ps: readonly (readonly V3[])[]): number {
 }
 
 /** The note for open edges of three or more faces, which the zip leaves to the join. */
-export function manyFacesMessage(edges: Zipped['manyFaces']): string {
-  const n = edges.length;
-  return `${n} open ${n === 1 ? 'edge' : 'edges'} of three or more faces not zipped (not a manifold in the model: `
-    + `left to the join): ${edges.slice(0, 10).map((e) => `#${e.edge} (${e.polylines < 2 ? `${e.polylines} `
-      + `${e.polylines === 1 ? 'polyline' : 'polylines'}` : `its ${e.polylines} polylines up to ${e.gap.toFixed(3)} `
-      + 'apart'})`).join(', ')}${n > 10 ? ', ...' : ''}`;
-}
+export const manyFacesMessage = (edges: Zipped['manyFaces']): string => messageOf('mesh.manyFaces', { edges });
 
 /** The note for edges zipped. */
-export function zippedMessage(n: number, faces: readonly number[]): string {
-  return `${n} ${n === 1 ? 'edge' : 'edges'} zipped: ${faces.length === 1 ? 'a face\'s mesh' : 'faces\' meshes'} from `
-    + `the other backend made again along ${n === 1 ? 'it' : 'them'} to meet the neighbours' points (`
-    + `${faces.slice(0, 10).map((f) => `#${f}`).join(', ')}${faces.length > 10 ? ', ...' : ''})`;
-}
+export const zippedMessage = (edges: number[], faces: number[]): string => messageOf('mesh.zipped', { edges, faces });
 
 /**
  * zipFaces on a result whose diagnostics say it's open along edges (openEdgesCount), before it's joined: of `faces`,
@@ -552,10 +543,10 @@ export function zipJoin(d: BrepData, r: TessellationResult, deflection: number, 
   for (const e of joined.open) for (const f of users.get(e) ?? []) if (faces.has(f)) need.add(f);
   if (!need.size) return { result: r, joined };
   const z = zipFaces(d, r, deflection, need);
-  const many: Diagnostic[] = z.manyFaces.length ? [{ severity: 'info', message: manyFacesMessage(z.manyFaces) }] : [];
+  const many: Diagnostic[] = z.manyFaces.length ? [coded('info', 'mesh.manyFaces', { edges: z.manyFaces })] : [];
   // (Nothing zipped: the result's mesh as it was, so the join made of it still holds.)
   if (!z.zipped.length) return { result: many.length ? { ...r, diagnostics: [...r.diagnostics, ...many] } : r, joined };
-  const diagnostics: Diagnostic[] = [{ severity: 'info', message: zippedMessage(z.zipped.length, z.faces) }, ...many,
+  const diagnostics: Diagnostic[] = [coded('info', 'mesh.zipped', { edges: z.zipped, faces: z.faces }), ...many,
     ...r.diagnostics.filter((x) => !openEdgesCount([x]))];
   if (z.open.length) diagnostics.push(openEdgesError(z.open));
   const out = { ...z.result, diagnostics };

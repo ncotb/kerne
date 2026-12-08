@@ -15,14 +15,14 @@ export { areaOracle, type AreaOracle, type FaceArea, modelFaceArea, OFF_SURFACE,
   from './area-oracle.ts';
 export { edgeUsers, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesError, openEdgesMessage }
   from './open-edges.ts';
-export { CAUSES_HEAD, coded, type CodedDiagnostic, type DefectEdgeUse, DIAGNOSTIC_MESSAGES, type DiagnosticCode,
-  type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect, hasCode, IDS_NAMED, KEPT_HEAD, messageOf,
-  namedIds } from './codes.ts';
+export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type CriterionFinding, type DefectEdgeUse,
+  DIAGNOSTIC_MESSAGES, type DiagnosticCode, type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect,
+  hasCode, IDS_NAMED, KEPT_HEAD, messageOf, namedIds, type TargetWords } from './codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
 export { composeResults } from './compose.ts';
-export { failedError, failedMessage, faceTolerance, FILL_WIDTH, filledMessage, fillFaces, fillResult, type Filled }
-  from './fill.ts';
+export { failedError, failedMessage, faceTolerance, FILL_WIDTH, filledMessage, fillFaces, fillResult, type Filled,
+  isFailedError } from './fill.ts';
 export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECTED, faceRecords, ORIENTATION, type RecordInputs,
   recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected } from './records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,

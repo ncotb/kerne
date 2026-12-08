@@ -194,9 +194,9 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     { linearDeflection: 0.1, angularDeflection: 0.5, onPart: (_p, m) => seen.push(m!) });
   assert.deepEqual(r.diagnostics, [
     { severity: 'warning', message: '2 closed shells turned over (inside out, and inside no other shell)',
-      source: { format: 'step', id: 10 } },
+      code: 'mesh.shellsTurned', data: { count: 2 }, source: { format: 'step', id: 10 } },
     { severity: 'info', message: '1 degenerate triangle dropped (two corners at one position)',
-      source: { format: 'step', id: 11 } },
+      code: 'mesh.degenerate', data: { count: 1 }, source: { format: 'step', id: 11 } },
   ]);
   assert.deepEqual(Array.from(r.meshes.get(1)!.indices), Array.from(box.indices));
   assert.deepEqual(problems(r.meshes.get(0)!), []);
@@ -356,8 +356,8 @@ test('scaleMesh: positions of every kind, origin and box times k, normals and th
   assert.deepEqual(part.measures!.faces.get(4), { area: 200, perimeter: 30, valid: true, uses: 2 });
 });
 
-test('weld: as fast on round coordinates as on others (a grid of eighths, each point twice, against it times pi)',
-  () => {
+test('weld: as few probes on round coordinates as on others (a grid of eighths, each point twice, against it times '
+  + 'pi)', () => {
   const n = 300;
   const grid = (s: number) => {
     const p = new Float32Array(6 * n * n);
@@ -366,19 +366,15 @@ test('weld: as fast on round coordinates as on others (a grid of eighths, each p
     }
     return p;
   };
-  const time = (p: Float32Array) => {
-    let best = Infinity;
-    for (let k = 0; k < 3; k++) {
-      const t0 = performance.now();
-      const w = weld(p);
-      best = Math.min(best, performance.now() - t0);
-      assert.equal(w.positions.length, 3 * n * n);
-      assert.deepEqual([w.remap[0], w.remap[1], w.remap[2 * n * n - 1]], [0, 0, n * n - 1]);
-    }
-    return best;
+  const probes = (p: Float32Array) => {
+    const w = weld(p);
+    assert.equal(w.positions.length, 3 * n * n);
+    assert.deepEqual([w.remap[0], w.remap[1], w.remap[2 * n * n - 1]], [0, 0, n * n - 1]);
+    return w.probes;
   };
-  // (Hashed by their bits' low ends alone, round coordinates' (all zero) crowd into a few slots: hundreds of times
-  // slower.)
-  const others = time(grid(Math.PI)), round = time(grid(1));
-  assert.ok(round < 5 * others, `round ${round.toFixed(1)} ms, others ${others.toFixed(1)} ms`);
+  // (Counted, not timed: a loaded host's times don't tell them apart. Hashed by their bits' low ends alone, round
+  // coordinates' (all zero) crowd into a few slots: thousands of probes per vertex.)
+  const others = probes(grid(Math.PI)), round = probes(grid(1));
+  // (At most one probe past the first per vertex on average, round or not.)
+  assert.ok(others < 2 * n * n && round < 2 * n * n, `round ${round}, others ${others}`);
 });

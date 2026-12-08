@@ -5,6 +5,7 @@
 // other units.
 
 import type { Measures, Mesh, Part } from './scene.ts';
+import { messageOf } from './codes.ts';
 
 /** A mesh scaled by `k` (millimetres per its unit): positions, origin and box; normals as they are. */
 export function scaleMesh(mesh: Mesh, k: number): Mesh {
@@ -33,8 +34,11 @@ export function scalePart(part: Part, k: number): void {
     [f, { ...x, area: x.area * k * k, perimeter: x.perimeter * k }])) };
 }
 
-/** Welded vertices: each vertex's index among the distinct positions, and those positions. */
-export function weld(positions: Float32Array): { remap: Uint32Array; positions: Float32Array } {
+/**
+ * Welded vertices: each vertex's index among the distinct positions, and those positions; `probes` the slots the
+ * hash table was probed at past each vertex's first (its work beyond one per vertex, counted for tests).
+ */
+export function weld(positions: Float32Array): { remap: Uint32Array; positions: Float32Array; probes: number } {
   const n = positions.length / 3;
   const bits = new Uint32Array(positions.buffer, positions.byteOffset, positions.length);
   // -0 and 0 are one position.
@@ -44,6 +48,7 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
   const table = new Int32Array(size).fill(-1);
   const remap = new Uint32Array(n);
   const out: number[] = [];
+  let probes = 0;
   for (let v = 0; v < n; v++) {
     const x = key(3 * v), y = key(3 * v + 1), z = key(3 * v + 2);
     // (The high bits mixed into the low ones the slot takes: a product's low bits are only its factor's, and round
@@ -61,10 +66,10 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
         break;
       }
       if (key(3 * w) === x && key(3 * w + 1) === y && key(3 * w + 2) === z) { remap[v] = remap[w]!; break; }
-      slot = (slot + 1) & (size - 1);
+      slot = (slot + 1) & (size - 1), probes++;
     }
   }
-  return { remap, positions: Float32Array.from(out) };
+  return { remap, positions: Float32Array.from(out), probes };
 }
 
 /**
@@ -111,8 +116,7 @@ export function manifoldProblems(positions: Float32Array, triangles: Uint32Array
 export const INSIDE_OUT = 'inside out (negative volume)';
 
 /** The diagnostic's message for `n` triangles dropped by dropDegenerate. */
-export const degenerateMessage = (n: number) =>
-  `${n} degenerate ${n === 1 ? 'triangle' : 'triangles'} dropped (two corners at one position)`;
+export const degenerateMessage = (n: number) => messageOf('mesh.degenerate', { count: n });
 
 /**
  * How a face failed to mesh (the package's README.md): `failed`, no triangles for a face with something to mesh;
