@@ -6,13 +6,14 @@
 // (trimmed, composite, offset), are left without.
 
 import { type BrepData, CURVE_KIND } from '@ncotb/cad-brep';
+import type { PcurveWhy } from '@ncotb/cad-scene';
 import type { Curve2 } from '../edit.ts';
 
 /** The image of 3D curve row `k` by the map `affine` (a, b, o: 9 reals), or why there's none. */
-export function planeImage(d: BrepData, k: number, affine: ArrayLike<number>): Curve2 | { why: string } {
+export function planeImage(d: BrepData, k: number, affine: ArrayLike<number>): Curve2 | { why: PcurveWhy } {
   const kind = d.curve.kind[k]!, at = d.curve.real[k]!, R = d.pool.curveReal;
-  if (d.curve.dim[k] !== 3) return { why: 'not a 3D curve' };
-  if (![0, 1, 2, 3, 4, 5].some((i) => affine[i] !== 0)) return { why: 'no map given' };
+  if (d.curve.dim[k] !== 3) return { why: 'not3d' };
+  if (![0, 1, 2, 3, 4, 5].some((i) => affine[i] !== 0)) return { why: 'noMap' };
   const a = [affine[0]!, affine[1]!, affine[2]!], b = [affine[3]!, affine[4]!, affine[5]!];
   const o = [affine[6]!, affine[7]!, affine[8]!];
   const dot = (p: number[], q: ArrayLike<number>, i = 0) => p[0]! * q[i]! + p[1]! * q[i + 1]! + p[2]! * q[i + 2]!;
@@ -33,12 +34,12 @@ export function planeImage(d: BrepData, k: number, affine: ArrayLike<number>): C
     case CURVE_KIND.line: {
       // The parameter is distance / magnitude: the image's direction made unit, its magnitude scaled to match.
       const v = vector(at + 3), m = Math.hypot(v[0]!, v[1]!);
-      if (!(m > 0)) return { why: 'a line square to the plane' };
+      if (!(m > 0)) return { why: 'lineSquare' };
       return { kind, reals: [...point(at), v[0]! / m, v[1]! / m, R[at + 6]! * m], ints: [] };
     }
     case CURVE_KIND.circle: case CURVE_KIND.ellipse: case CURVE_KIND.hyperbola: case CURVE_KIND.parabola: {
       const p = placement(at);
-      if (!p) return { why: 'a conic turning the other way in (u, v)' };
+      if (!p) return { why: 'conicReversed' };
       const rest = kind === CURVE_KIND.circle || kind === CURVE_KIND.parabola ? 1 : 2;
       return { kind, reals: [...p, ...Array.from({ length: rest }, (_, j) => R[at + 9 + j]!)], ints: [] };
     }
@@ -56,6 +57,6 @@ export function planeImage(d: BrepData, k: number, affine: ArrayLike<number>): C
       for (let j = 0; j < n; j++) reals.push(...point(at + 3 * j));
       return { kind, reals, ints: [n] };
     }
-    default: return { why: 'a kind with no point-by-point image (trimmed, composite, offset)' };
+    default: return { why: 'noPointImage' };
   }
 }
