@@ -1,10 +1,10 @@
-// Lines and dots drawn in front of what they lie on: the selection's and the highlight's lines over the edges they
-// tint (selection.ts, marks.ts), at the same depth otherwise, and the B-rep vertices' dots (vertex-points.ts), flat
-// discs the faces beside them would cut into at a concave corner. WebGL's polygon offset moves only filled triangles
-// (the faces are pushed back by it), never lines or points, so a bias in the vertex shader moves them toward the
-// camera instead, by pixels of the view in world units (set each frame: the Viewer), so it holds at any zoom. Lines
-// by EDGE_BIAS_PIXELS (`depthBias`); dots by the render settings' depthOffset (`dotBias`), 0 by default: what lies behind a
-// face by less than the bias shows through it, as a zoomed-out view's thin walls, which dots made conspicuous. Thin
+// Lines and dots drawn in front of what they lie on: the selection's and the highlight's lines over the edges they tint
+// (selection.ts, marks.ts), at the same depth otherwise, and the B-rep vertices' dots (vertex-points.ts), flat discs
+// the faces beside them would cut into at a concave corner. WebGL's polygon offset moves only filled triangles (the
+// faces are pushed back by it), never lines or points, so a bias in the vertex shader moves them toward the camera
+// instead, by pixels of the view in world units (set each frame: the Viewer), so it holds at any zoom. Lines by
+// EDGE_BIAS_PIXELS (`depthBias`); dots by the render settings' depthOffset (`dotBias`), 0 by default: what lies behind
+// a face by less than the bias shows through it, as a zoomed-out view's thin walls, which dots made conspicuous. Thin
 // lines (LineBasicMaterial) and fat ones (LineMaterial) alike.
 
 import type * as THREE from 'three';

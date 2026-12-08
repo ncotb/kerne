@@ -5,6 +5,7 @@
 
 import type { Properties, PropertyValue } from '@ncotb/cad-scene';
 import { showDialog } from './dialog.ts';
+import { pushAll } from './arrays.ts';
 
 /** A key as a label: `originatingSystem` as Originating system; a name with capitals or other marks as it is. */
 export function label(key: string): string {
@@ -32,7 +33,7 @@ export function propertyRows(p: Properties, prefix = ''): [string, string][] {
   const rows: [string, string][] = [];
   for (const [k, v] of Object.entries(p)) {
     const name = prefix + label(k);
-    if (v !== null && typeof v === 'object' && !Array.isArray(v)) rows.push(...propertyRows(v, `${name} / `));
+    if (v !== null && typeof v === 'object' && !Array.isArray(v)) pushAll(rows, propertyRows(v, `${name} / `));
     else {
       const t = text(v);
       if (t !== undefined) rows.push([name, t]);
@@ -41,7 +42,9 @@ export function propertyRows(p: Properties, prefix = ''): [string, string][] {
   return rows;
 }
 
-/** The comment our published models carry after `HEADER;` (scripts/mcad-step.ts): its first line, then ` * Key: value`. */
+/**
+ * The comment our published models carry after `HEADER;` (scripts/mcad-step.ts): its first line, then ` * Key: value`.
+ */
 const PUBLISHED = /\/\* mcad-step: (\S+)\r?\n([^]*?)\*\//;
 
 /** The provenance in a STEP file's start (fileHead's), as rows, the dataset first; undefined without our comment. */

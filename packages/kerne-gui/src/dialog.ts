@@ -1,9 +1,9 @@
 // Modal dialogs (docs/dev-notes.md): the native <dialog> shown with showModal(), so the page behind is inert, one at a
-// time, removed when closed: by a button or its x, never Escape (desktop browsers leave fullscreen on Escape, so a habit
-// of pressing it to close dialogs would throw users out of fullscreen: `closedby="none"`, and the cancel event
-// refused where that isn't known). A message with buttons, and a URL to type or paste, and About
-// (about.ts), or controls of the caller's own. Dragged by the title (to see what's under it), kept with its title in
-// the window. Styled in index.html (.cv-dialog).
+// time, removed when closed: by a button or its x, never Escape (desktop browsers leave fullscreen on Escape, so a
+// habit of pressing it to close dialogs would throw users out of fullscreen: `closedby="none"`, and the cancel event
+// refused where that isn't known). A message with buttons, and a URL to type or paste, and About (about.ts), or
+// controls of the caller's own. Dragged by the title (to see what's under it), kept with its title in the window.
+// Styled in index.html (.cv-dialog).
 
 import { coarse } from './input-modes.ts';
 

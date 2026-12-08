@@ -224,7 +224,8 @@ async () => {
   assert.equal(wantedOf(s({ backend: 'occt', keepFailing: true })).target, 'rendering');
   // A backend the viewer no longer has (in an older recording): the default's, quietly; the rest kept.
   const { knownBackends } = await import('../src/tessellation.ts');
-  assert.deepEqual(knownBackends({ backend: 'gone', fallback: 'gone', profile: 'fine' } as unknown as Partial<typeof d>),
+  assert.deepEqual(knownBackends({ backend: 'gone', fallback: 'gone', profile: 'fine' } as unknown as
+    Partial<typeof d>),
     { backend: 'kerne', fallback: 'smlib', profile: 'fine' });
   assert.deepEqual(knownBackends({ backend: 'occt', fallback: 'none' }), { backend: 'occt', fallback: 'none' });
   assert.deepEqual(knownBackends({ profile: 'coarse' } as Partial<typeof d>), { profile: 'coarse' });

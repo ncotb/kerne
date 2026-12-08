@@ -1260,8 +1260,8 @@ await check('override appearance', async () => {
   expect(JSON.stringify(a.childOwn) === '{"hidden":false,"transparent":false,"triangleEdges":true}' &&
     JSON.stringify(a.childLook) === '{"hidden":false,"triangleEdges":true}', `the child's override: ${j}`);
   expect(a.refreshed === 'inherit' && a.reshown === 'show', `refreshed: ${j}`);
-  expect(JSON.stringify(a.follows) === '["other","focus kept","other","other","child","other selected"]', `the panel following `
-    + `the selection: ${JSON.stringify(a.follows)}`);
+  expect(JSON.stringify(a.follows) === '["other","focus kept","other","other","child","other selected"]',
+    `the panel following the selection: ${JSON.stringify(a.follows)}`);
   expect((a.childMeshes as number) > 0 && a.wires === a.childMeshes, `the child's triangle edges: ${j}`);
   expect(!!a.xClosed && !!a.escKeptPanel && !!a.escKept, `closed by its x and a press elsewhere, not Escape: ${j}`);
   // (The child has an override of its own by then.)
@@ -1873,9 +1873,9 @@ await check('menu scrolls', async () => {
   expect(big.box && !big.scrolls && big.scrolled === 0, `in a tall window, no scrolling: ${j}`);
   return undefined;
 });
-// The tree menu's Expand all and Collapse all: only on a node with rows below it (not a part without the tree's detail),
-// not in the view's menu; each on that node's subtree alone (not the selection's), the rest of the tree's folding
-// left as it was.
+// The tree menu's Expand all and Collapse all: only on a node with rows below it (not a part without the tree's
+// detail), not in the view's menu; each on that node's subtree alone (not the selection's), the rest of the tree's
+// folding left as it was.
 await check('tree menu expand and collapse', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;
@@ -2345,7 +2345,8 @@ await check('pick list', async () => {
   const n = rows.length;
   expect(a.peeled.length >= 3 && ids(rows.map((x) => x.id)) === ids(a.peeled), `the rows, nearest first: ${j}`);
   expect(a.title === `Pick: ${n} items` && !a.modal && a.drag &&
-    rows.every((x, i) => x.name === a.names[i] && !!x.icon && x.icon === a.treeIcons[i]), `the dialog, the rows as the tree's: ${j}`);
+    rows.every((x, i) => x.name === a.names[i] && !!x.icon && x.icon === a.treeIcons[i]),
+    `the dialog, the rows as the tree's: ${j}`);
   const blue = 'rgb(31, 63, 255)';
   // (A row's highlight an inset outline in the highlight's colour, not its background: the selection's shows.)
   const ring = (shadow: string, colour: string) => shadow.startsWith(`${colour} `) && shadow.endsWith('inset');
@@ -3590,7 +3591,8 @@ await check('tree', async () => {
       display, label, afterClicks, picked, collapsed, shift };
   })()`) as { after?: { shift: { range: number[];
     fromNone: number[]; fromThat: number[]; parts: number[];
-    all3: number[]; lessOne: number[]; lessSpan: number[]; inView: number[]; told: number }; initial: string[]; all: number; nodes: number; selected: number; hiddenObjects: number;
+    all3: number[]; lessOne: number[]; lessSpan: number[]; inView: number[]; told: number }; initial: string[];
+    all: number; nodes: number; selected: number; hiddenObjects: number;
     greyed: number; same: number; sameHidden: number; invisibleGroups: number; invisibleAfter: number;
     greyAfter: number; display: string; label: string; afterClicks: number; picked: boolean; collapsed: number } };
   const a = r.after!;
@@ -4075,7 +4077,8 @@ await check('problems dialog', async () => {
     && clean.fromAbout.copyWarnings === true, `a file without: ${j}`);
   expect(warned.warnings > 0 && warned.errors === 0 && !warned.open, `a file with warnings alone: ${j}`);
   const rows = face.auto?.errors.rows ?? [];
-  expect(face.errors >= 1 && face.open && !!face.auto?.title?.startsWith(`face-failed.stp: ${face.errors} error${face.errors === 1 ? '' : 's'}`)
+  expect(face.errors >= 1 && face.open
+    && !!face.auto?.title?.startsWith(`face-failed.stp: ${face.errors} error${face.errors === 1 ? '' : 's'}`)
     && rows.some(([w, m]) => w === 'error #20019' && m!.startsWith('face #20019: folded')),
   `a face failed: ${j}`);
   // (Its faces' rendering target warnings listed apart, not counted in the title or status line: `shown`, `said`.)
@@ -4872,8 +4875,8 @@ await check('failed faces', async () => {
   })()`) as { after: { outlines: number; partly: number; faces: number; red: number; failedParts: number;
     thin: { red: number; black: number; all: number }; fat: { red: number; black: number; all: number };
     rows: number; rowsRed: number } }).after;
-  console.log(`failed faces: the bicycle's outlines at ${b.thin.all} midpoints: red ${b.thin.red}, black ${b.thin.black} `
-    + `thin; red ${b.fat.red}, black ${b.fat.black} fat`);
+  console.log(`failed faces: the bicycle's outlines at ${b.thin.all} midpoints: red ${b.thin.red}, `
+    + `black ${b.thin.black} thin; red ${b.fat.red}, black ${b.fat.black} fat`);
   expect(b.rows > 0 && b.rowsRed === b.rows, `broken rows not all red: ${b.rowsRed} of ${b.rows}`);
   expect(b.outlines > 0 && b.partly > 0 && b.faces >= b.partly && b.red > 0 && b.failedParts === 0,
     `the bicycle's failed faces: ${JSON.stringify(b)}`);
@@ -5463,8 +5466,8 @@ await check('device', async () => {
   const { start, tablet, fine, custom, edge, meshed, alone, defaults } = r.after;
   const j = JSON.stringify({ ...r.after, ...r.then });
   expect(start!.detected === 'desktop' && start!.used === 'desktop' && start!.profile === 'medium' &&
-    start!.mm === 0.1 && start!.deg === 15 && start!.edge === 7.5 && start!.stored === null && start!.auto === 'Auto (desktop)' &&
-    start!.triangles === triangles, `a desktop, medium: ${j}`);
+    start!.mm === 0.1 && start!.deg === 15 && start!.edge === 7.5 && start!.stored === null &&
+    start!.auto === 'Auto (desktop)' && start!.triangles === triangles, `a desktop, medium: ${j}`);
   expect(tablet!.used === 'tablet' && tablet!.profile === 'coarse' && tablet!.mm === 0.2 && tablet!.deg === 30 &&
     tablet!.edge === 15 && tablet!.stored === 'tablet' && tablet!.edges === 'thin', `overridden as a tablet: ${j}`);
   expect((start!.workers as number) > 3 && (tablet!.workers as number) <= 3 && tablet!.triangles === coarseTriangles,
@@ -5475,7 +5478,8 @@ await check('device', async () => {
   expect(meshed!.edge === 5 && meshed!.link === '5', `meshed with the edge angle, linked: ${j}`);
   expect(alone!.profile === 'custom' && alone!.deg === 22 && alone!.edge === 5, `the faces' angle alone: ${j}`);
   expect(custom!.profile === 'custom' && custom!.mm === 0.07 && custom!.deg === 7.5, `custom: ${j}`);
-  expect(defaults!.profile === 'coarse' && defaults!.mm === 0.2 && defaults!.edge === 15, `the tablet's defaults: ${j}`);
+  expect(defaults!.profile === 'coarse' && defaults!.mm === 0.2 && defaults!.edge === 15,
+    `the tablet's defaults: ${j}`);
   const { again, auto } = r.then;
   expect(again!.used === 'tablet' && again!.detected === 'desktop' && again!.choice === 'tablet' &&
     auto!.used === 'desktop' && auto!.profile === 'medium' && auto!.stored === null && auto!.edges === 'fat',
@@ -7406,10 +7410,10 @@ await check('key hints on touch screens', async () => {
 // The controls' folders: File opening, saving and exporting, About... and Settings...; View the tree's checkboxes,
 // what's drawn, Screenshot..., Link to this view... and one fullscreen button, the zooms, Section and the views;
 // Selection, picking and selecting, hiding and showing, transparency; no Rendering; Settings its controls, then its
-// folders. The fullscreen button says which way it goes: pressed (as a user's gesture), the page full screen and the button Exit fullscreen; pressed again,
-// back, Enter fullscreen. Every pulldown's every choice shown whole in it (lil-gui's display wraps a choice too wide
-// out of sight: Pick's "Face, edge, curve, vertex" lost "vertex"), each control's name whole too, on a desktop and on a
-// phone.
+// folders. The fullscreen button says which way it goes: pressed (as a user's gesture), the page full screen and the
+// button Exit fullscreen; pressed again, back, Enter fullscreen. Every pulldown's every choice shown whole in it
+// (lil-gui's display wraps a choice too wide out of sight: Pick's "Face, edge, curve, vertex" lost "vertex"), each
+// control's name whole too, on a desktop and on a phone.
 await check('pulldowns fit', async () => {
   const look = `(async () => {
     await cadViewer.ready;
@@ -9322,11 +9326,12 @@ await check('hover highlights', async () => {
   return undefined;
 });
 
-// Vertices (View's Render vertices, vertex-points.ts): off by default; on, a disc at each B-rep vertex of each placement
-// (its model's vertex table, placed by the placement's group, projected here), round and as wide as asked: thin edges'
-// 1 device pixel plus 2 CSS pixels, fat ones' width 1.5 times but at least 3 CSS pixels more (measured across a disc
-// with edges off, by how much it darkens each pixel), each whole where it's seen (the faces at a corner not cutting
-// into it); in the edges' colour, a selection's tint too; gone with a hidden part and where a section plane cuts.
+// Vertices (View's Render vertices, vertex-points.ts): off by default; on, a disc at each B-rep vertex of each
+// placement (its model's vertex table, placed by the placement's group, projected here), round and as wide as asked:
+// thin edges' 1 device pixel plus 2 CSS pixels, fat ones' width 1.5 times but at least 3 CSS pixels more (measured
+// across a disc with edges off, by how much it darkens each pixel), each whole where it's seen (the faces at a corner
+// not cutting into it); in the edges' colour, a selection's tint too; gone with a hidden part and where a section plane
+// cuts.
 await check('vertices', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&ao=0&smaa=0&edgeStyle=fat`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -11179,7 +11184,8 @@ await check('automation', async () => {
   expect(a.link.includes('#') && !/[?&](hide|select|camera)=/.test(a.link.split('#')[0]!) &&
     /[#&]hide=/.test(a.link), `the view after #: ${a.link}`);
   const at = a.link.indexOf('#');
-  const linked = await page(a.link.slice(a.link.indexOf('?'), at) + '&check' + a.link.slice(at), `cadViewer.ready.then(() => cadViewer.idle())
+  const linked = await page(a.link.slice(a.link.indexOf('?'), at) + '&check' + a.link.slice(at),
+    `cadViewer.ready.then(() => cadViewer.idle())
     .then(() => cadViewer.state())`) as { after: State };
   const b = linked.after;
   const near = (x: number[], y: number[]) => x.every((v, k) => Math.abs(v - y[k]!) < 1e-4);
@@ -11972,8 +11978,9 @@ await check('replay in real time', async () => {
   const at = (name: string, value?: unknown) => a.log.find((l) => l[1] === 'control' && l[2] === name &&
     (value === undefined || l[3] === value))?.[0];
   const rel = (t: number | undefined) => t === undefined ? NaN : Math.round(t - a.t0);
-  const times = { edgesOff: rel(at('Render edges', false)), edgesOn: rel(at('Render edges', true)), ao: rel(at('Ambient occlusion')),
-    meshed: rel(a.meshed), smaa: rel(at('Antialiasing (SMAA)')), shininess: rel(at('Shininess')), end: rel(a.end) };
+  const times = { edgesOff: rel(at('Render edges', false)), edgesOn: rel(at('Render edges', true)),
+    ao: rel(at('Ambient occlusion')), meshed: rel(a.meshed), smaa: rel(at('Antialiasing (SMAA)')),
+    shininess: rel(at('Shininess')), end: rel(a.end) };
   const j = JSON.stringify({ times, report: a.report, stopped: a.stopped, after: a.after });
   console.log(`replay in real time: ${j}`);
   const close = (t: number, want: number) => Math.abs(t - want) <= 150;
@@ -12050,10 +12057,10 @@ await check('open errors', async () => {
 });
 // Screenshot..., in View between Mesh edge detection... and Link to this view...: disabled with no model; the model at
 // its default width, the square of its sphere's circle within the view between the tree and the controls (worked out
-// here from the camera), and at twice that (or the view's width), as wide and as tall as the dialog said; with a transparent background (over the
-// view's, the opaque image again); JPEG (no transparency offered); the whole window redrawn, as wide as
-// the window, the controls' pixels in it and the view's; the browser's tab capture where headless Chrome gives one; the
-// choices remembered; Cancel saving nothing; the model out of view: only the window offered.
+// here from the camera), and at twice that (or the view's width), as wide and as tall as the dialog said; with a
+// transparent background (over the view's, the opaque image again); JPEG (no transparency offered); the whole window
+// redrawn, as wide as the window, the controls' pixels in it and the view's; the browser's tab capture where headless
+// Chrome gives one; the choices remembered; Cancel saving nothing; the model out of view: only the window offered.
 await check('screenshot', async () => {
   const r = await page(`?check`, `(async () => {
     await cadViewer.ready;
@@ -12245,8 +12252,8 @@ await check('screenshot', async () => {
   expect(near(m.image.px[0], m.view[0], 24), `the model's pixels the view's: ${j}`);
   const c = a.clear;
   expect(a.clearShown && c.size[0] === c.size[2] && c.size[1] === c.size[3] && c.none > c.pixels / 20 &&
-    c.full > c.pixels / 20 && c.off <= c.pixels / 500 && a.bg[0] === a.bg[1] && a.twice.shown.clearAtOpen === true, `a transparent background (over the view's, the `
-    + `opaque image again): ${JSON.stringify(c)} ${JSON.stringify(a.bg)}`);
+    c.full > c.pixels / 20 && c.off <= c.pixels / 500 && a.bg[0] === a.bg[1] && a.twice.shown.clearAtOpen === true,
+    `a transparent background (over the view's, the opaque image again): ${JSON.stringify(c)} ${JSON.stringify(a.bg)}`);
   const t = a.twice, said = /^Height: (\d+) pixels/.exec(t.shown.height);
   expect(t.image.width > m.image.width && t.image.width <= 2 * m.image.width && !!said &&
     t.image.height === +said[1]!, `wider: as wide and tall as the dialog said: ${t.image.width} x ` +

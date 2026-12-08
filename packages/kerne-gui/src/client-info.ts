@@ -9,6 +9,7 @@ import { classifyDevice, DEVICE_CLASSES, deviceSignals, type DeviceClass } from 
 import { readSettings } from './settings-store.ts';
 import { showDialog } from './dialog.ts';
 import { VERSION } from './version.ts';
+import { pushAll } from './arrays.ts';
 
 export interface ClientInfo {
   viewer: { version: string };
@@ -137,7 +138,8 @@ export function clientText(info: ClientInfo): string {
   const lines: string[] = [];
   const walk = (o: unknown, path: string) => {
     if (Array.isArray(o) && o.every((x) => typeof x === 'string')) {
-      lines.push(`${path}: (${o.length})`, ...o.map((x) => `  ${x}`));
+      lines.push(`${path}: (${o.length})`);
+      pushAll(lines, o.map((x) => `  ${x}`));
     } else if (Array.isArray(o)) lines.push(`${path}: ${o.join(', ')}`);
     else if (o && typeof o === 'object') {
       for (const [k, v] of Object.entries(o)) walk(v, path ? `${path}.${k}` : k);

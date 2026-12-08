@@ -59,24 +59,30 @@ test('problem rows: a failed-faces error\'s causes on a line after its message, 
     [446, 'singular: a seam\'s side'], [447, 'noConvergence: meshed past its deflection'], [12, 'invalidModel: x']]);
 });
 
-test('the target\'s warnings: listed apart, not counted; the other warnings as before', () => {
+test('the target\'s warnings, by code: listed apart, not counted; the other warnings as before', () => {
   const src = (id: number) => ({ format: 'step', id });
+  const target = { name: 'rendering', minAngle: 0.1 };
+  const finding = [{ criterion: 'f' as const, value: 0.01, limit: 0.1 }];
   const d: Diagnostic[] = [
-    { severity: 'warning', message: '14 faces warned of (f 14) under the rendering target', source: src(3812) },
-    { severity: 'warning', message: 'face #64: folded (tess-kerne\'s mesh, under the analysis target)',
+    { ...coded('warning', 'target.summary', { target, withheld: [], warned: [1, 2], errors: [],
+      warnings: [{ criterion: 'f', faces: [1, 2] }] }), source: src(3812) },
+    { ...coded('warning', 'face.verdict', { face: 64, target, error: false, by: 'tess-kerne', findings: finding }),
       source: src(64) },
     { severity: 'warning', message: 'reference beyond the largest instance id', source: src(69) },
     // (An error under the target is an error.)
-    { severity: 'error', message: 'face #65: no triangles (tess-kerne\'s mesh, withheld, under the rendering target)',
-      source: src(65) },
-    { severity: 'warning', message: 'meshed under the plain target' },
+    { ...coded('error', 'face.noTriangles', { face: 65, by: ['tess-kerne'], target }), source: src(65) },
+    { ...coded('error', 'face.verdict', { face: 67, target, error: true, by: 'tess-kerne', findings: finding }),
+      source: src(67) },
+    // (The target's words without its code: another warning.)
+    { severity: 'warning', message: 'face #66: folded (tess-kerne\'s mesh, under the rendering target)' },
+    { ...coded('warning', 'fallback.faces', { primary: 'tess-kerne', fallback: 'smlib', target: 'rendering',
+      problems: 'folded', faces: [70] }), source: src(70) },
   ];
-  assert.deepEqual(d.map(targetWarning), [true, true, false, false, false]);
-  assert.equal(problemCounts(d), '1 error, 2 warnings');
-  assert.deepEqual(problemRows(d, 'warning'), [['warning #69', 'reference beyond the largest instance id'],
-    ['warning', 'meshed under the plain target']]);
-  assert.deepEqual(problemRows(d, 'target').map((r) => r[0]), ['warning #3812', 'warning #64']);
-  assert.deepEqual(problemIds(d, 'target'), [3812, 64]);
+  assert.deepEqual(d.map(targetWarning), [true, true, false, false, false, false, true]);
+  assert.equal(problemCounts(d), '2 errors, 2 warnings');
+  assert.deepEqual(problemRows(d, 'warning'), [['warning #69', d[2]!.message], ['warning', d[5]!.message]]);
+  assert.deepEqual(problemRows(d, 'target').map((r) => r[0]), ['warning #3812', 'warning #64', 'warning #70']);
+  assert.deepEqual(problemIds(d, 'target'), [3812, 64, 70]);
   assert.equal(problemCounts(d.slice(0, 2)), '');
 });
 

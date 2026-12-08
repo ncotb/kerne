@@ -23,7 +23,8 @@ test('isStep: what replay acts on, and what it keeps only for reading', () => {
     { type: 'control', path: 'Settings/Device' }, { type: 'control', path: 'File/Device' },
     { type: 'control', path: 'B-Rep Meshing/Device' }, { type: 'control', path: 'Settings/Axes' },
     { type: 'control', path: 'Settings/B-Rep Meshing/Profile' }, { type: 'control', path: 'View/Render edges' },
-    { type: 'control', path: 'View/Mesh edge detection...' }, { type: 'control', path: 'View/Section/Cut along X' }].map(ev);
+    { type: 'control', path: 'View/Mesh edge detection...' },
+    { type: 'control', path: 'View/Section/Cut along X' }].map(ev);
   const others = [{ type: 'control', path: 'File/Open file...' }, { type: 'control', path: 'File/Theme' },
     { type: 'control', path: 'File/Devices' }, { type: 'control', path: 'Settings/Theme' },
     { type: 'control', path: 'Settings/Layout' }, { type: 'control', path: 'Settings/Touch behaviours' },

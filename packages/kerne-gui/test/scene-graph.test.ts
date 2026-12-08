@@ -190,8 +190,8 @@ test('the fallback: SMLib for tess-kerne by default; none, the backend itself or
   assert.equal(fallbackOf({ backend: 'occt' } as Parameters<typeof fallbackOf>[0]), undefined);
 });
 
-test('faces that failed to mesh: outlines per placement (drawn by the alerts), marked failed, hidden with their face, picked as it',
-  async () => {
+test('faces that failed to mesh: outlines per placement (drawn by the alerts), marked failed, hidden with their face, '
+  + 'picked as it', async () => {
     const { NodeModel } = await import('../src/model.ts');
     const { alertForNode, nodeForPick, piecesOf } = await import('../src/selection.ts');
     const { OUTLINE } = await import('../src/scene-graph.ts');

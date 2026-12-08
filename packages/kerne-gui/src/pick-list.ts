@@ -1,13 +1,13 @@
 // Pick... (the 3D view's context menu: ui.ts): everything along the line of sight through the point clicked, nearest
 // first, as a flat list of the tree's rows (tree-panel.ts's drawRow) in a panel that floats over the page without
-// blocking it (the view can be turned meanwhile), dragged by its title, closed by its x (not Escape: dialog.ts); one at a time,
-// asked for again while it's open, the same panel shows the new list (where it was moved to). The list draws only the
-// rows in view (a fixed row height, rows absolutely placed over a spacer, as headless-tree-view.ts does), so it holds
-// any number. Clicks, shift-clicks, ctrl/cmd-clicks and multi-select select as the tree's rows do (listClick); the row
-// under the mouse is marked `hovered`. A cursor, the tree's focus outline, starts on the first row and stays on one
-// row until the panel closes (or shows another list): the arrows move it, Enter and Shift+Enter click and shift-click
-// its row, a click moves it there, a drag of its row takes it along the rows (cursor-drag.ts); its row is marked
-// `alert` too (drawn in the alert colour: index.html).
+// blocking it (the view can be turned meanwhile), dragged by its title, closed by its x (not Escape: dialog.ts); one at
+// a time, asked for again while it's open, the same panel shows the new list (where it was moved to). The list draws
+// only the rows in view (a fixed row height, rows absolutely placed over a spacer, as headless-tree-view.ts does), so
+// it holds any number. Clicks, shift-clicks, ctrl/cmd-clicks and multi-select select as the tree's rows do (listClick);
+// the row under the mouse is marked `hovered`. A cursor, the tree's focus outline, starts on the first row and stays on
+// one row until the panel closes (or shows another list): the arrows move it, Enter and Shift+Enter click and
+// shift-click its row, a click moves it there, a drag of its row takes it along the rows (cursor-drag.ts); its row is
+// marked `alert` too (drawn in the alert colour: index.html).
 
 import { cursorDrag } from './cursor-drag.ts';
 import { draggable } from './dialog.ts';
