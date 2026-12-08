@@ -227,11 +227,6 @@ export interface SmlibStats {
 }
 
 /**
- * tess-kerne's account of its own run on a part (TessellationResult.kerne), as data: what its diagnostics say in words.
- * Face ids as the source names them (0: none). A composed result (FallbackTessellator, compose.ts) keeps the primary's,
- * which describes the primary's run, not the composed mesh.
- */
-/**
  * The figures a tess-kerne failed face's cause states, each only where it states it: triangles turned against the
  * surface; past the deflection, at least `timesD` x d, past `limit` x max(d, tol) = `within` mm; an edge or vertex
  * off its surface, `distance` mm, `ratio` x max(d, tol); a pole's fan's edges used twice the same way; edges used
@@ -248,6 +243,11 @@ export interface KerneCauseFigures {
   thrown?: { cap: number; expected: number; capBefore?: number; memoryGiB?: number };
 }
 
+/**
+ * tess-kerne's account of its own run on a part (TessellationResult.kerne), as data: what its diagnostics say in words.
+ * Face ids as the source names them (0: none). A composed result (FallbackTessellator, compose.ts) keeps the primary's,
+ * which describes the primary's run, not the composed mesh.
+ */
 export interface KerneStats {
   /**
    * Where the part failed whole (no faces' results, every list empty): why, by kind (`notModel`, the data not a
@@ -283,6 +283,16 @@ export interface KerneStats {
   projections: { within: number; past: number; byInversion: number };
   /** Faces whose uses were fitted again at their edges' tolerance after their boundary crossed itself. */
   loosened: number[];
+  /**
+   * Faces no larger than the part's tolerance fanned from their boundary's samples, not meshed (fanUnderTolerance).
+   * Always given by tess-kerne; optional for results cached before it was.
+   */
+  fanned?: number[];
+  /**
+   * Faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed
+   * (fanUnderTolerance), each with its width (mm); as `fanned`, always given.
+   */
+  stripped?: { entityId: number; width: number }[];
   /** With countInsertions: the points inserted, by what queued their triangle (tess-kerne's INSERTED_KINDS). */
   inserted?: Record<string, number>;
   /** With countRounds: the part's rounds of splitting edges and meshing their faces again. */
