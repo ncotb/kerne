@@ -22,8 +22,8 @@
 import { BODY_KIND, type BrepData, LOOP_KIND, ORIENTATION, rowCount, writeBrep } from '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
 import { coded, type Diagnostic, type EdgeTwiceWhy, type Row } from '@ncotb/cad-scene';
-import { type Estimate, type FaceMeasure, Oracle, type OracleModule, shellVolumes, type ShellVolume
-  } from '@ncotb/cad-oracle';
+import { type Estimate, type FaceMeasure, Oracle, ORACLE_WHY_WORDS, type OracleModule, shellVolumes,
+  shellVolumeWhyWords, type ShellVolume } from '@ncotb/cad-oracle';
 import type { ShellSide } from '@ncotb/cad-oracle/shell-side';
 import { spaced } from '../measure.ts';
 
@@ -365,7 +365,8 @@ export function shellVerdicts(model: BrepData, module: OracleModule, sides?: She
       // (One method alone, where the other was asked: said where it turns the shell.)
       if (wrong && by !== 'both' && !(by === 'volume' && !sides)) {
         diagnostics.push(coded('warning', 'heal.shellOrientedBy', { shell: name(s), by,
-          why: (by === 'volume' ? v.sideWhy : v.why) ?? 'unknown' }));
+          why: by === 'volume' ? v.sideWhy ? ORACLE_WHY_WORDS[v.sideWhy] : 'unknown'
+            : v.why ? shellVolumeWhyWords(v.why) : 'unknown' }));
       }
       if (wrong && [...new Set(facesOf(model, s))].some((f) => users.get(f)! > 1)) {
         diagnostics.push(coded('warning', 'heal.shellShares', { shell: name(s) }));

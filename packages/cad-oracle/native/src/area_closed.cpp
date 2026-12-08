@@ -70,24 +70,24 @@ ClosedFace closedFace(Oracle::Impl& I, int f) {
   if (E.kind == CBR_SURFACE_CONE || E.kind == CBR_SURFACE_TORUS) E.b = R[10];
   if (E.kind == CBR_SURFACE_CONE) {
     E.tanB = std::tan(E.b), E.sinB = std::sin(E.b);
-    if (std::fabs(E.sinB) < 1e-15) return out.why = "a cone with zero semi-angle", out;
+    if (std::fabs(E.sinB) < 1e-15) return out.why = Why::coneZeroAngle, out;
   }
   if (E.kind == CBR_SURFACE_TORUS && (model.surfaceInts(s)[0] != 0 || E.b >= E.a)) {
-    return out.why = "a degenerate torus", out;
+    return out.why = Why::degenerateTorus, out;
   }
   for (int l = model.faceFirstLoop(f); l < model.faceFirstLoop(f) + model.faceLoopCount(f); l++) {
     if (model.loopKind(l) == CBR_LOOP_VERTEX) continue;
-    if (model.loopKind(l) != CBR_LOOP_EDGE) return out.why = "a loop kind not supported", out;
+    if (model.loopKind(l) != CBR_LOOP_EDGE) return out.why = Why::loopKind, out;
     std::vector<Run> runs;
     for (int k = model.loopFirst(l); k < model.loopFirst(l) + model.loopCount(l); k++) {
       const int e = model.coedgeEdge(k);
-      if (model.edgeCurve(e) < 0) return out.why = "an edge without a 3D curve", out;
+      if (model.edgeCurve(e) < 0) return out.why = Why::edgeNo3dCurve, out;
       const Curve* c = I.curve(model.edgeCurve(e));
-      if (!c) return out.why = "an edge curve not supported", out;
+      if (!c) return out.why = Why::edgeCurveKind, out;
       double t0, t1;
-      if (!I.edgeParams(e, t0, t1)) return out.why = "an edge's parameters not found", out;
+      if (!I.edgeParams(e, t0, t1)) return out.why = Why::edgeParams, out;
       if (c->domain().period == 0 && (t1 - t0) * (model.edgeSameSense(e) ? 1 : -1) < 0) {
-        return out.why = "an edge's vertices against its curve's sense", out;
+        return out.why = Why::edgeAgainstSense, out;
       }
       const bool forward = model.coedgeOrientation(k) != CBR_ORIENTATION_REVERSED;
       const double ta = forward ? t0 : t1, tb = forward ? t1 : t0;
@@ -282,7 +282,7 @@ FaceMeasure Oracle::Impl::closedForm(int f) {
   FaceMeasure m;
   m.method = Method::closedForm;
   const ClosedFace face = closedFace(*this, f);
-  if (*face.why) {
+  if (face.why != Why::none) {
     m.area = {NAN, INFINITY, Status::unsupported};
     m.why = face.why;
     return m;
@@ -342,7 +342,7 @@ FaceMeasure Oracle::Impl::closedForm(int f) {
     }
     if (E.kind != CBR_SURFACE_TORUS || net != 0) {
       m.area = {NAN, INFINITY, Status::unsupported};
-      m.why = kWindsWhy;
+      m.why = Why::winds;
       return m;
     }
     const double J = kTwoPi * E.a * E.b;
