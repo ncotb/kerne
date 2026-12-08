@@ -155,9 +155,10 @@ test('the key changes with the backend, every request option and the payload, an
   const opted = await cacheKey({ ...info, meshOptions: { develop: false, areaBalance: 0 } }, req);
   assert.notEqual(opted, k);
   assert.equal(await cacheKey({ ...info, meshOptions: { areaBalance: 0, develop: false } }, req), opted);
-  const others: Record<string, boolean | number>[] = [{ develop: true, areaBalance: 0 }, { develop: false, areaBalance: 0.5 },
-    { develop: false }, { develop: false, areaBalance: 0, stepOverTangles: false },
-    { develop: false, 'fallback.areaBalance': 0 }, { develop: 0, areaBalance: false }];
+  const others: Record<string, boolean | number>[] = [{ develop: true, areaBalance: 0 },
+    { develop: false, areaBalance: 0.5 }, { develop: false },
+    { develop: false, areaBalance: 0, stepOverTangles: false }, { develop: false, 'fallback.areaBalance': 0 },
+    { develop: 0, areaBalance: false }];
   for (const meshOptions of others) {
     assert.notEqual(await cacheKey({ ...info, meshOptions }, req), opted, JSON.stringify(meshOptions));
   }

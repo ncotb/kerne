@@ -303,8 +303,8 @@ export const check: FileCheck<undefined, Result> = {
               // along its image), and OCCT's measure (where valid) as a third opinion.
               const om = occt?.get(id);
               const strip = (Number.isFinite(d.part.uncertainty[0]!) ? d.part.uncertainty[0]! : 1e-5) * t.perimeter;
-              const third = diff <= slack ? '' : `${diff <= strip ? ' within the tolerance strip' : ''}${!om || !om.valid
-                ? ', OCCT not measured' : Math.abs(om.area - m.area.value) < Math.abs(om.area - t.area)
+              const third = diff <= slack ? '' : `${diff <= strip ? ' within the tolerance strip' : ''}${
+                !om || !om.valid ? ', OCCT not measured' : Math.abs(om.area - m.area.value) < Math.abs(om.area - t.area)
                 ? ', OCCT nearer ours' : ', OCCT nearer today\'s'}`;
               add(R.vsToday, diff <= slack ? `both trust, areas agree${onCurves ? '' : ' (vertices off their curves)'}`
                 : `both trust, areas DISAGREE${third}`, `${at}: ${m.area.value} vs ${t.area} (+/- ${

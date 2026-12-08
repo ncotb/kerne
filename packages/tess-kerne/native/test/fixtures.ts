@@ -34,7 +34,8 @@ lines.push('struct Model {', '  const char* name;', '  const uint8_t* data;', ' 
   '', 'inline const Analysis analyses[] = {',
   ...analyses.map((n) => `  {"${n}", "${ANALYSES[n]!.model}", analysis_${n}, sizeof analysis_${n}},`), '};', '',
   '/** The analysis of that name, null if there\'s none. */', 'inline const Analysis* analysis(const char* name) {',
-  '  for (const Analysis& a : analyses)', '    if (std::strcmp(a.name, name) == 0) return &a;', '  return nullptr;', '}',
+  '  for (const Analysis& a : analyses)', '    if (std::strcmp(a.name, name) == 0) return &a;', '  return nullptr;',
+  '}',
   '',
   '} // namespace tessfixtures', '');
 fs.mkdirSync(path.dirname(out), { recursive: true });

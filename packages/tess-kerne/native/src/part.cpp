@@ -1240,7 +1240,8 @@ struct PartMesher::Impl {
   FaceState saveFace(int f) const {
     return {stateOf(faces, f), stateOf(refused, f), stateOf(last, f), stateOf(wanted, f), stateOf(splitsDropped, f),
       stateOf(crossingRuns, f), stateOf(ringBlocked, f), stateOf(crossingsBefore, f), stateOf(mesherTriangles, f),
-      stateOf(creaseSplits, f), stateOf(creases, f), stateOf(edgesOf, f), stateOf(capKeep, f), stateOf(patchRatio, f), stateOf(retriedKept, f),
+      stateOf(creaseSplits, f), stateOf(creases, f), stateOf(edgesOf, f), stateOf(capKeep, f), stateOf(patchRatio, f),
+      stateOf(retriedKept, f),
       stateOf(lantern, f), stateOf(sliver, f), stateOf(meshedAt, f), stateOf(faceBox, f), stateOf(collapseInfo, f)};
   }
   void restoreFace(int f, const FaceState& x) {
@@ -2108,7 +2109,8 @@ struct PartMesher::Impl {
     auto movable = [&](int32_t v) { return static_cast<size_t>(v) < np && si.sample[v].first == -1 && !pinned[v]; };
     auto length = [&](int32_t a, int32_t b) { return norm(fm.points[b] - fm.points[a]); };
     auto needle = [&](int32_t i, int32_t j, int32_t k) {
-      const Vec3 p[3] = {fm.points[i], fm.points[j], fm.points[k]}, n[3] = {fm.normals[i], fm.normals[j], fm.normals[k]};
+      const Vec3 p[3] = {fm.points[i], fm.points[j], fm.points[k]},
+                 n[3] = {fm.normals[i], fm.normals[j], fm.normals[k]};
       return isNeedle(p, n, floor);
     };
     // (Turned as shipped or in double; refused by the face's criteria; within the deviation.)

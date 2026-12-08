@@ -493,8 +493,8 @@ private:
   }
   /**
    * The face's width (setBoundaryLoops), and with Deflections::narrowSize on a narrow face or widthSize on any the size
-   * it caps the metric at: INFINITY where it's not narrow, or not so held. Measured once, on the loops of the face's first meshing, so
-   * the metric is the same in every meshing (PartOptions::reuseVerdicts answers from the last ones').
+   * it caps the metric at: INFINITY where it's not narrow, or not so held. Measured once, on the loops of the face's
+   * first meshing, so the metric is the same in every meshing (PartOptions::reuseVerdicts answers from the last ones').
    */
   double width_ = INFINITY, narrowSize_ = INFINITY;
   bool measured_ = false;

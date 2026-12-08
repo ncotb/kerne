@@ -74,8 +74,8 @@ const DATA = `
 const outline = async (faces?: number[]) => {
   const { scene } = await importStep(file(DATA));
   const part = scene.parts[0]!;
-  const o = part.brep!.outline!({ linearDeflection: 0.01, angularDeflection: 0.1, ...(faces ? { faces: new Set(faces) } :
-    {}) });
+  const o = part.brep!.outline!({ linearDeflection: 0.01, angularDeflection: 0.1,
+    ...(faces ? { faces: new Set(faces) } : {}) });
   // Back in the file's coordinates.
   const pts = (k: number) => Array.from({ length: o.outlines[k]!.count }, (_, i) => [0, 1, 2].map((j) =>
     o.positions[(o.outlines[k]!.start + i) * 3 + j]! + part.origin[j]!));

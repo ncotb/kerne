@@ -197,7 +197,8 @@ export const check: FileCheck<undefined, Result> = {
             // (Every failed part named with what it said: a throw's message, else its errors, else nothing meshed.)
             const errs = r instanceof Error ? [r.message] : r.diagnostics.filter((d) => d.severity === 'error')
               .map((d) => d.message);
-            s.failedEx.push(`${where}: ${errs.length ? errs.join('; ').slice(0, 300) : 'nothing meshed, no error said'}`);
+            s.failedEx.push(`${where}: `
+              + `${errs.length ? errs.join('; ').slice(0, 300) : 'nothing meshed, no error said'}`);
             return new Map<number, number>();
           }
           const m = facesMeshed(r);
