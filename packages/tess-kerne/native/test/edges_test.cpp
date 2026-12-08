@@ -1353,7 +1353,7 @@ TEST_CASE("a local foot stuck where it started while its point moved falls back 
   const CoedgeSamples& cs = em.coedge(0);
   REQUIRE(cs.uv.size() > 8);
   int stuck = 0;
-  for (const TraceFallback& f : em.traceFallbacks()) stuck += std::strstr(f.why, "didn't move") != nullptr;
+  for (const TraceFallback& f : em.traceFallbacks()) stuck += f.kind == FallbackKind::footStuck;
   CHECK_EQ(stuck, static_cast<int>(cs.uv.size()) - 2);
   CHECK_EQ(checkCoedges(m, em, 1e-9, "uFoldFlat stuck"), 0);
 }
@@ -1421,7 +1421,7 @@ TEST_CASE("a use without p-curve traced from sample to sample: its feet stay on 
   REQUIRE(!ef.traceFallbacks().empty());
   for (const TraceFallback& f : ef.traceFallbacks()) {
     CHECK_EQ(f.coedge, 0);
-    CHECK(std::string(f.why).find("farther") != std::string::npos);
+    CHECK(f.kind == FallbackKind::footFarther);
     CHECK(f.distance > 0.1);
   }
   CHECK_EQ(ef.traces().local + ef.traces().global, static_cast<int>(ef.coedge(0).uv.size()));
