@@ -74,18 +74,23 @@ export function progressReporter(onProgress: (p: TessellationProgress) => void, 
     const face = `${faceId === null ? 'a face with no id' : `face #${faceId}`} (row ${row})`;
     const pass = round ? `split round ${round}` : 'first pass';
     const faces = { faceId, row, round, facesDone: done, facesTotal: total };
-    switch (PHASES[phase]) {
-      case 'surfaces': return onProgress({ message: `making surfaces: ${face}, ${done} of ${total} done`, ...faces });
+    const named = PHASES[phase] ?? 'meshing';
+    switch (named) {
+      case 'surfaces': return onProgress({ message: `making surfaces: ${face}, ${done} of ${total} done`,
+        phase: named, ...faces });
       case 'edges': {
         const on = row >= 0 ? `a use on ${face}` : 'an edge';
-        return onProgress({ message: `sampling edges: ${on}, ${done} of ${total} edges and uses done`,
-          ...(row >= 0 ? { faceId, row } : {}), round });
+        return onProgress({ message: `sampling edges: ${on}, ${done} of ${total} edges and uses done`, phase: named,
+          ...(row >= 0 ? { faceId, row } : {}), round, edgesDone: done, edgesTotal: total });
       }
-      case 'criteria': return onProgress({ message: `criteria: ${face}, ${done} of ${total} done`, ...faces });
-      case 'splitting': return onProgress({ message: `${pass}: splitting ${total} edge spans`, round });
+      case 'criteria': return onProgress({ message: `criteria: ${face}, ${done} of ${total} done`, phase: named,
+        ...faces });
+      case 'splitting': return onProgress({ message: `${pass}: splitting ${total} edge spans`, phase: named, round,
+        spans: total });
       case 'deviation': return onProgress({ message: `checking meshes' deviation: ${face}, ${done} of ${total} faces `
-        + 'done', ...faces });
-      default: return onProgress({ message: `${face}, ${pass}, ${done} of ${total} faces done`, ...faces });
+        + 'done', phase: named, ...faces });
+      default: return onProgress({ message: `${face}, ${pass}, ${done} of ${total} faces done`, phase: named,
+        ...faces });
     }
   };
 }
