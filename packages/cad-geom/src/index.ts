@@ -5,6 +5,8 @@
 // result says so in `status` (makeCurve's), with nothing else in it. Per-item statuses and certainties are codes, the
 // indices of STATUS and CERTAINTY.
 
+import { BrepFormatError } from '@ncotb/cad-brep';
+
 /** result.h's Status, by code. */
 export const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'] as const;
 export type Status = (typeof STATUS)[number];
@@ -385,7 +387,7 @@ export class Geometry {
     this.x.HEAPU8.set(bytes, p);
     // The model owns the copy from here, freeing it if it isn't a model.
     this.handle = this.fn('model_new')(p, bytes.length);
-    if (this.handle < 0) throw new TypeError('cad-geom: not a B-rep buffer (cad-brep\'s format)');
+    if (this.handle < 0) throw new BrepFormatError('refused', 'cad-geom: not a B-rep buffer (cad-brep\'s format)');
     this.curves = this.fn('model_curves')(this.handle);
     this.surfaces = this.fn('model_surfaces')(this.handle);
   }

@@ -5,6 +5,8 @@
 // What each means and how it's computed: native/include/cad_oracle/oracle.h; the module's C API is
 // native/src/cad_oracle_api.cpp.
 
+import { BrepFormatError } from '@ncotb/cad-brep';
+
 /** result.h's Status, by code. */
 export const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'] as const;
 export type Status = (typeof STATUS)[number];
@@ -249,7 +251,7 @@ export class Oracle {
       opts.refuseRelative ?? 0);
     if (q) this.x._free(q);
     if (r) this.x._free(r);
-    if (this.h < 0) throw new Error('cad-oracle: not a B-rep model buffer');
+    if (this.h < 0) throw new BrepFormatError('refused', 'cad-oracle: not a B-rep model buffer');
   }
 
   /** An Oracle on the default module (init()). */

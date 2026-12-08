@@ -43,10 +43,11 @@ export const headerBytes = (columns: number) => 8 + 8 * columns;
  * What's wrong with a buffer that isn't a model's or an analysis's (`tooShort` under its header, `magic`, `columns`
  * their count, `columnFit` a column past the buffer or misaligned, `columnWidth` not whole rows, `tableRows` a
  * table's columns of different rows, `single` not one row of its single table), or an analysis not of its model
- * (`otherModel` its hash, `analysisRows` a table's rows, `traceRows` its trace's coedges).
+ * (`otherModel` its hash, `analysisRows` a table's rows, `traceRows` its trace's coedges); `refused`, a native
+ * reader's refusal (cad_brep.h's, which says no more).
  */
 export type BrepFormatCode = 'tooShort' | 'magic' | 'columns' | 'columnFit' | 'columnWidth' | 'tableRows' | 'single'
-  | 'otherModel' | 'analysisRows' | 'traceRows';
+  | 'otherModel' | 'analysisRows' | 'traceRows' | 'refused';
 
 /** A buffer that isn't one (a model's or an analysis's), `code` saying how. Thrown: a bug of whoever made it. */
 export class BrepFormatError extends Error {

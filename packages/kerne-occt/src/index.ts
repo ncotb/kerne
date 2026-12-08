@@ -4,6 +4,9 @@
 import type { Diagnostic, EdgeKind, TessellationRequest, TessellationResult, Tessellator,
   TessellatorInfo } from '@ncotb/cad-scene';
 import { coded, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { builderWarnings, partFailed } from './builder.ts';
+
+export { builderWarnings, FAILURE_KINDS, partFailed } from './builder.ts';
 
 interface OcctModule {
   HEAPU8: Uint8Array;
@@ -65,11 +68,7 @@ export const MAX_MESSAGES = 10;
 export const MAX_MESSAGE_CHARS = 1000;
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 5;
-
-/** A whole part's failure (mesh.partFailed's kind) by the wrapper's return code (native/occt_tess.cpp). */
-export const FAILURE_KINDS: Readonly<Record<number, string>> = { [-1]: 'readFailed', [-2]: 'noShape',
-  [-3]: 'occtFailure', [-4]: 'exception', [-5]: 'builder' };
+const ADAPTER = 6;
 
 /** Collects one tessellate call's messages, within the limits. Exported for the tests. */
 export class Messages {
@@ -248,13 +247,10 @@ export class OcctTessellator implements Tessellator {
     const diag = JSON.parse(diagText) as Record<string, unknown>;
     const diagnostics = messages.diagnostics();
     // The builder's: faces it left out.
-    for (const w of Array.isArray(diag.builder) ? diag.builder as string[] : []) diagnostics.push(
-      { severity: 'warning', message: `native builder: ${w}` });
+    for (const d of builderWarnings(diag.builder)) diagnostics.push(d);
     if (rc !== 0) {
       m._occt_free();
-      diagnostics.push(coded('error', 'mesh.partFailed', { backend: rc === -5 ? 'native builder' : 'OCCT',
-        kind: FAILURE_KINDS[rc] ?? `rc ${rc}`,
-        reason: `${String(diag.error)}${diag.what ? `: ${String(diag.what)}` : ''}` }));
+      diagnostics.push(partFailed(rc, diag));
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
     }
     // Copy out of the heap: it can move on the next allocation.

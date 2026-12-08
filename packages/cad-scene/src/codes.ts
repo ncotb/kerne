@@ -113,6 +113,13 @@ export interface DiagnosticData {
   'mesh.wiresMissing': { curves: number[]; points: number[]; backend: string };
   /** A part a backend failed whole: `kind` the backend's own class of failure, `reason` in words. */
   'mesh.partFailed': { backend: string; kind: string; reason: string };
+  /**
+   * A backend's builder's warning (kerne-smlib's, kerne-occt's): `kind` the builder's own, `left` what it left out
+   * (SMLib's), `entity` what it's of (OCCT's), `ids` those entities' ids, `fields` the kind's own (a curve's or
+   * surface's kind, a status), `reason` in words (the backend's table, from the rest).
+   */
+  'build.warning': { builder: string; kind: string; left?: string; entity?: string; ids: number[];
+    fields?: Record<string, string | number>; reason: string };
   /** A part's tessellation threw (a backend's failure or time limit): its error's message. */
   'tessellation.failed': { error: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
@@ -323,6 +330,7 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'mesh.wiresMissing': ({ curves, points, backend }) => `${describeWires({ curves, points })} not meshed by `
     + `${backend} (left out of its result)`,
   'mesh.partFailed': ({ backend, reason }) => `${backend}: ${reason}`,
+  'build.warning': ({ builder, reason }) => `${builder}: ${reason}`,
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,
   'face.verdict': ({ face, target, error, by, findings, fallback }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `

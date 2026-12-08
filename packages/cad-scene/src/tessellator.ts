@@ -224,6 +224,8 @@ export interface SmlibStats {
   unjoined: number;
   /** SMLib's own times in milliseconds (building, meshing, measuring), with the `times` init option. */
   times?: { buildMs: number; tessellateMs: number; measuresMs: number };
+}
+
 /**
  * tess-kerne's account of its own run on a part (TessellationResult.kerne), as data: what its diagnostics say in words.
  * Face ids as the source names them (0: none). A composed result (FallbackTessellator, compose.ts) keeps the primary's,

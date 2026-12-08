@@ -250,7 +250,8 @@ int occt_probe_read(const char* data, int len, int rootId)
 }
 
 // Builds a part's cad-brep buffer (8-byte aligned) by the native builder, unhealed, and keeps its faces and edges by
-// their source ids (the first of each); 0 on success, -1 where the builder fails (the reason in the diagnostic).
+// their source ids (the first of each); 0 on success, -1 where the builder fails (the diagnostic its refusal as JSON,
+// {error, unbuilt?, <unbuilt's field>?, what?}, as occt_tess.cpp gives it).
 int occt_probe_build(const uint8_t* buf, int len)
 {
   p = Probe();
@@ -260,7 +261,19 @@ int occt_probe_build(const uint8_t* buf, int len)
     BuiltPart b = buildPart(buf, (size_t)len);
     if (!b.error.empty())
     {
-      p.diag = b.error;
+      auto str = [](const std::string& t)
+      {
+        std::string o = "\"";
+        for (char c : t)
+          if (c == '"' || c == '\\') o += std::string("\\") + c;
+          else if ((unsigned char)c >= 0x20) o += c;
+        return o + "\"";
+      };
+      p.diag = "{\"error\":" + str(b.error);
+      if (!b.unbuilt.empty()) p.diag += ",\"unbuilt\":" + str(b.unbuilt);
+      if (!b.unbuiltKey.empty()) p.diag += "," + str(b.unbuiltKey) + ":" + str(b.unbuiltValue);
+      if (!b.what.empty()) p.diag += ",\"what\":" + str(b.what);
+      p.diag += "}";
       return -1;
     }
     p.shape = b.shape;

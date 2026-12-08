@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder } from '../../cad-brep/src/index.ts';
+import { BrepBuilder, BrepFormatError } from '../../cad-brep/src/index.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { fixesOn, HEAL_FIXES, healPart, healScene, UnknownFixError } from '../src/index.ts';
 
@@ -164,7 +164,8 @@ test('healScene: a throw healing here propagates (a caller bug or a trap), unlik
   const scene = healTestScene();
   scene.parts[1]!.brep!.model = { ...scene.parts[1]!.brep!.model, buffer: new ArrayBuffer(3) };
   // (A buffer of 3 bytes, under any header: cad-geom's refusal.)
-  await assert.rejects(healScene(scene), (e) => e instanceof TypeError && /not a B-rep buffer/.test(e.message));
+  await assert.rejects(healScene(scene), 
+    (e) => e instanceof BrepFormatError && e.code === 'refused');
 });
 
 test('poolHealer: healJob in the pool by the module given, its progress passed, within HEAL_CPU_TIMEOUT_MS of CPU '
