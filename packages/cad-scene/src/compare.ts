@@ -2,6 +2,7 @@
 // compared node for node in tree order, by what's drawn, not how the scene says it (a part's colours by part, reference
 // or override; its origin in its transform or its mesh). Positions up to a tolerance (lossy compression).
 
+import { KeyIndex } from './coincident.ts';
 import { placedName, type ExportNode, type ExportPart, type ExportView } from './export.ts';
 import type { Mat4, Scene } from './scene.ts';
 import { identity, multiply } from './walk.ts';
@@ -100,14 +101,16 @@ function unmatched(a: Drawn[], b: Drawn[], tolerance: number): { a: Drawn[]; b: 
     for (let i = k; i < d.pts.length; i += 3) s += d.pts[i]!;
     return s / (d.pts.length / 3);
   });
-  const cellKey = (c: number[]) => c.map((x) => Math.floor(x / cell)).join(',');
-  const grid = new Map<string, Drawn[]>();
-  for (const d of b) {
-    const k = `${d.meta}|${cellKey(centre(d))}`;
-    let list = grid.get(k);
-    if (!list) grid.set(k, (list = []));
-    list.push(d);
-  }
+  // b's items by their kind and the cell of their centre: numbered (KeyIndex), not keyed by strings in a Map, for a
+  // part's triangles past a Map's limit. (A cell's numbers as 32-bit words: cells that share them only add
+  // candidates, which the distance check drops.)
+  const metas = new Map<string, number>(), meta = (m: string) => metas.get(m) ?? metas.set(m, metas.size).get(m)!;
+  const cellOf = (d: Drawn) => centre(d).map((x) => Math.floor(x / cell));
+  const cells = new KeyIndex(4), grid: number[][] = [];
+  b.forEach((d, j) => {
+    const [x, y, z] = cellOf(d), k = cells.add(meta(d.meta), x!, y!, z!);
+    (grid[k] ??= []).push(j);
+  });
   // Every pair within the tolerance, by how far apart (the worse point), then paired nearest first: with items
   // smaller than the tolerance, the first one near isn't always the right one.
   const distance = (x: number[], y: number[]) => {
@@ -116,25 +119,25 @@ function unmatched(a: Drawn[], b: Drawn[], tolerance: number): { a: Drawn[]; b: 
     for (let i = 0; i < x.length; i++) worst = Math.max(worst, Math.abs(x[i]! - y[i]!));
     return worst;
   };
-  const pairs: { d: Drawn; e: Drawn; dist: number }[] = [];
-  for (const d of a) {
-    const c = centre(d).map((x) => Math.floor(x / cell));
+  const pairs: { d: number; e: number; dist: number }[] = [];
+  a.forEach((d, i) => {
+    const c = cellOf(d), m = meta(d.meta);
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
-      for (const e of grid.get(`${d.meta}|${c[0]! + dx},${c[1]! + dy},${c[2]! + dz}`) ?? []) {
-        const dist = Math.min(...rotations(d).map((r) => distance(r, e.pts)));
-        if (dist <= tolerance) pairs.push({ d, e, dist });
+      const k = cells.get(m, c[0]! + dx, c[1]! + dy, c[2]! + dz);
+      for (const j of k < 0 ? [] : grid[k]!) {
+        const e = b[j]!, dist = Math.min(...rotations(d).map((r) => distance(r, e.pts)));
+        if (dist <= tolerance) pairs.push({ d: i, e: j, dist });
       }
     }
-  }
+  });
   pairs.sort((x, y) => x.dist - y.dist);
-  const used = new Set<Drawn>(), done = new Set<Drawn>();
+  const done = new Uint8Array(a.length), used = new Uint8Array(b.length);
   for (const { d, e } of pairs) {
-    if (done.has(d) || used.has(e)) continue;
-    done.add(d);
-    used.add(e);
+    if (done[d] || used[e]) continue;
+    done[d] = 1;
+    used[e] = 1;
   }
-  const left = a.filter((d) => !done.has(d));
-  return { a: left, b: b.filter((d) => !used.has(d)) };
+  return { a: a.filter((_, i) => !done[i]), b: b.filter((_, j) => !used[j]) };
 }
 
 /**

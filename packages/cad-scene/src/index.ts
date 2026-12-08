@@ -4,6 +4,7 @@ export { failedPart, NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, 
   TessellationError } from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
+export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
   partInstances, validate, type ComponentInstance,
   type PartInstance } from './walk.ts';
@@ -37,7 +38,7 @@ export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type Zipp
   zipResult } from './zip.ts';
 export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,
   tidyResult, type TidyRunner } from './tidy.ts';
-export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, wrongShells }
+export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
 export { tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';
 export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections,

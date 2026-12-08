@@ -1,6 +1,7 @@
 // A point's nearest point on a polyline, exactly as a scan of its segments in order finds it (the same arithmetic,
 // the first segment of equal distances), but through a tree of the segments' boxes on long polylines, so that
 // projecting every point of a face's boundary onto an edge's polyline isn't quadratic in their lengths.
+// And a point's nearest among points, as a scan in order finds it, through a tree of the points.
 
 type V3 = [number, number, number];
 
@@ -96,4 +97,80 @@ export function nearestOnPolyline(P: readonly V3[], q: V3): Nearest | undefined 
   };
   visit(t.levels.length - 2, 0);
   return best;
+}
+
+/**
+ * Points' nearest to a query by `Math.hypot` of their differences, as a scan in order keeping only a strictly nearer
+ * point finds it: the first of equal distances, none whose distance is NaN or infinite. Through a tree of the points'
+ * boxes (each node's box its points', split at the median along its widest axis), so that finding the nearest for
+ * each of many points isn't quadratic. `visited` counts the nodes and points looked at.
+ */
+export class NearestPoints {
+  private readonly points: readonly V3[];
+  /** The points' numbers, each node's a run of them. */
+  private readonly order: Int32Array;
+  /** Per node: its run's start and end in `order`, its children (-1 for a leaf); its box (padded) in `box`. */
+  private readonly node: Int32Array;
+  private readonly box: Float64Array;
+  visited = 0;
+
+  constructor(points: readonly V3[]) {
+    this.points = points;
+    const n = points.length, most = 2 * n + 1;
+    this.order = Int32Array.from({ length: n }, (_, i) => i);
+    this.node = new Int32Array(4 * most);
+    this.box = new Float64Array(6 * most);
+    let nodes = 0;
+    const build = (from: number, to: number): number => {
+      const k = nodes++, o = 6 * k;
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = from; i < to; i++) for (let c = 0; c < 3; c++) {
+        const x = points[this.order[i]!]![c]!;
+        lo[c] = Math.min(lo[c]!, x); hi[c] = Math.max(hi[c]!, x);
+      }
+      // (Padded beyond the rounding of the distances, so a box's distance never exceeds a point's in it; a NaN
+      // coordinate makes the box's distance NaN, never pruned.)
+      let pad = 1;
+      for (let c = 0; c < 3; c++) pad = Math.max(pad, Math.abs(lo[c]!), Math.abs(hi[c]!));
+      for (let c = 0; c < 3; c++) this.box[o + c] = lo[c]! - 1e-9 * pad, this.box[o + 3 + c] = hi[c]! + 1e-9 * pad;
+      this.node[4 * k] = from, this.node[4 * k + 1] = to, this.node[4 * k + 2] = -1, this.node[4 * k + 3] = -1;
+      if (to - from <= LEAF) return k;
+      let axis = 0;
+      for (let c = 1; c < 3; c++) if (hi[c]! - lo[c]! > hi[axis]! - lo[axis]!) axis = c;
+      const run = Array.from(this.order.subarray(from, to)).sort((a, b) => points[a]![axis]! - points[b]![axis]!
+        || a - b);
+      this.order.set(run, from);
+      const mid = (from + to) >> 1;
+      this.node[4 * k + 2] = build(from, mid);
+      this.node[4 * k + 3] = build(mid, to);
+      return k;
+    };
+    if (n) build(0, n);
+  }
+
+  /** The nearest point's number, -1 if no point's distance is a number below infinity. */
+  nearest(q: V3): number {
+    let best = -1, bd = Infinity;
+    const P = this.points;
+    // (A box farther than the best by more than the rounding of q's distances is skipped, never one as near: the
+    // first of equal distances may lie in it.)
+    const slack = 1e-9 * Math.max(1, Math.abs(q[0]), Math.abs(q[1]), Math.abs(q[2]));
+    const visit = (k: number) => {
+      this.visited++;
+      if (boxDist(this.box, 6 * k, q) > bd + slack) return;
+      const a = this.node[4 * k + 2]!, b = this.node[4 * k + 3]!;
+      if (a < 0) {
+        for (let j = this.node[4 * k]!; j < this.node[4 * k + 1]!; j++) {
+          const i = this.order[j]!, p = P[i]!, d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+          this.visited++;
+          if (d < bd || (d === bd && best >= 0 && i < best)) best = i, bd = d;
+        }
+        return;
+      }
+      if (boxDist(this.box, 6 * b, q) < boxDist(this.box, 6 * a, q)) visit(b), visit(a);
+      else visit(a), visit(b);
+    };
+    if (P.length) visit(0);
+    return best;
+  }
 }
