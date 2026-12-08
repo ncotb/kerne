@@ -113,7 +113,7 @@ test('a face with its loops against its sense: unknown where a ray meets it or i
   + 'none does', { skip }, async () => {
   // The cube with one face's sense turned in the buffer, its loop left: the face's measure is flagged orientation, and
   // a ray through its plane would count its complement. The rays' first direction is (-0.81, -0.51, 0.28).
-  const why = 'a face the rays meet has its loops against its sense';
+  const why = 'loopsAgainstSense';
   const turned = (f: number) => {
     const d = MODELS.cube().finish();
     d.face.sameSense[f] = 0;
@@ -285,7 +285,7 @@ test('a narrow face whose loop has a gap wider than its tolerance: no point in a
       if (short) d.pool.curveReal[d.curve.real[d.edge.curve[0]!]! + 6] = 0.4;
       using o = new Oracle(await init(), d.buffer);
       const r = o.shellSide(0, 0, -1e-3);
-      assert.deepEqual([r.side, r.why ?? ''], short ? ['unknown', 'no point well inside the face'] : ['inside', ''],
+      assert.deepEqual([r.side, r.why ?? ''], short ? ['unknown', 'noInteriorPoint'] : ['inside', ''],
         `${short}`);
     }
   });
@@ -315,7 +315,7 @@ test('the points off both sides of a face on the same side of the shell: neither
   const f = Array.from(d.face.id).indexOf(999);
   for (const eps of [0.3, -0.05]) {
     const r = o.shellSide(0, f, eps);
-    const why = 'the points off both sides of the face on the same side of the shell';
+    const why = 'bothSidesSame';
     assert.deepEqual([r.side, r.why], ['unknown', why], `${eps}`);
   }
   assert.equal(o.shellSide(0, Array.from(d.face.id).indexOf(21), 0.3).side, 'outside');
@@ -383,6 +383,21 @@ test('nesting: a box inside another a hair above its bottom, past the tolerance:
   assert.deepEqual(o.nesting(0), [-1, 0]);
 });
 
+test('shellSide: the classified point\'s why with its own, a face of a shell with no finite box', { skip },
+  async () => {
+  // The unit cube's faces and a plane with no loops (the plane's whole extent) as one closed shell.
+  const b = new BrepBuilder();
+  box(b, [1, 1, 1]);
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 5], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const face = b.addFace({ surface: plane, sameSense: true, loops: [] });
+  const s = b.addShell({ kind: 'closed', faces: [0, 1, 2, 3, 4, 5, face].map((f) => ({ face: f, sense: true })) });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: s, sense: true }] }) });
+  using o = new Oracle(await init(), b.finish().buffer);
+  const r = o.shellSide(s, 0, 1e-3);
+  assert.deepEqual([r.side, r.why, r.classified.side, r.classified.why], ['unknown', 'noFiniteBox', 'unknown',
+    'noFiniteBox']);
+});
+
 test('classify: a shell with no finite box unknown, said why, however often asked', { skip }, async () => {
   // A closed shell of one face on a plane with no loops: the plane's whole extent, no box.
   const b = new BrepBuilder();
@@ -393,6 +408,6 @@ test('classify: a shell with no finite box unknown, said why, however often aske
   using o = new Oracle(await init(), b.finish().buffer);
   for (let k = 0; k < 2; k++) {
     const c = o.classify(0, [0, 0, 1]);
-    assert.deepEqual([c.side, c.why], ['unknown', 'the shell has no finite box'], `asked ${k + 1}`);
+    assert.deepEqual([c.side, c.why], ['unknown', 'noFiniteBox'], `asked ${k + 1}`);
   }
 });

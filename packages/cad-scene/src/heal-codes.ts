@@ -187,7 +187,9 @@ const idOr = (x: number) => (x ? `#${x}` : 'one without an id');
 const p3 = (x: number) => x.toPrecision(3), p2 = (x: number) => x.toPrecision(2);
 /** The first ten, then ", ..." where there are more. */
 const tenOf = (rs: readonly Row[]) => `${rs.slice(0, 10).map(ref).join(', ')}${rs.length > 10 ? ', ...' : ''}`;
-const coedgeOf = (x: CoedgeRef) => `coedge #${x.coedge} (edge #${x.edge})`;
+/** "edge #5", or "edge without an id" for a row without one. */
+const kindId = (kind: string, id: number) => (id ? `${kind} #${id}` : `${kind} without an id`);
+const coedgeOf = (x: CoedgeRef) => `${kindId('coedge', x.coedge)} (${kindId('edge', x.edge)})`;
 /** The examples, then how many more. */
 const said = <E>(c: Counted<E>, word: (x: E) => string = coedgeOf as never) => `${c.examples.map(word).join(', ')}${
   c.count > c.examples.length ? `, ${c.count - c.examples.length} more` : ''}`;
@@ -208,9 +210,9 @@ function faceLeftWhy(w: FaceLeftWhy): string {
     case 'itemNames': return 'an item names it';
     case 'shellsOnlyFace': return 'its shell\'s only face';
     case 'endsMerge': return 'its ends would merge into one vertex';
-    case 'edgeMovedFar': return `an edge at it (#${w.edge}, ${p2(w.length)} mm) would have its end moved `
+    case 'edgeMovedFar': return `an edge at it (${idOr(w.edge)}, ${p2(w.length)} mm) would have its end moved `
       + `${p2(w.moved)} mm`;
-    case 'crossesInUv': return `face #${w.face} would cross itself in (u, v)`;
+    case 'crossesInUv': return `${kindId('face', w.face)} would cross itself in (u, v)`;
     case 'sidesNotEvaluated': return 'its sides\' points not evaluated';
     case 'sidesUvNotFound': return 'its sides\' (u, v) not found';
     case 'surfaceNotEvaluated': return 'its surface between the sides not evaluated';
@@ -219,7 +221,7 @@ function faceLeftWhy(w: FaceLeftWhy): string {
 }
 /** A tolerance in a growth's message. */
 const gmm = (x: number) => `${x >= 1e-3 ? x.toPrecision(3) : x.toExponential(2)} mm`;
-const what = (g: HealGrowth) => `${g.kind} #${g.id}`;
+const what = (g: HealGrowth) => kindId(g.kind, g.id);
 const ratio = (g: HealGrowth) => g.grown / g.start;
 
 /** "2 edges and 1 vertex (edgeTolerance 2 edges, vertexTolerance 1 vertex)": the growths counted, by fix. */
@@ -284,7 +286,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
   },
   'heal.trimOvershoot': ({ trimmed, dropped }) => {
     const n = trimmed.length, most = trimmed.reduce((a, t) => Math.max(a, t.moved), -Infinity);
-    const ex = trimmed.slice(0, 5).map((t) => `face #${t.face}'s #${t.edges[0]} and #${t.edges[1]} at #${t.vertex} `
+    const ex = trimmed.slice(0, 5).map((t) => `${kindId('face', t.face)}'s ${idOr(t.edges[0])} and `
+      + `${idOr(t.edges[1])} at ${idOr(t.vertex)} `
       + `(moved ${p3(t.moved)} mm, tails ${p2(t.tails[0])} and ${p2(t.tails[1])}, tolerance ${p3(t.tolBefore)} -> `
       + `${p3(t.tolAfter)})`);
     return `trimOvershoot: ${counted(n, 'pair', 'pairs')} of consecutive edges crossing near their vertex trimmed at `
@@ -315,7 +318,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
   'heal.vertexOnEdge': ({ touched, pcurvesDropped }) => {
     const split = touched.filter((t) => t.kind === 'split'), merged = touched.filter((t) => t.kind === 'merged');
     const list = (xs: typeof touched, say: (t: (typeof touched)[number]) => string) => `${xs.slice(0, 5)
-      .map((t) => `face #${t.face}'s ${say(t)} (${p2(t.gap)} mm)`).join('; ')}${xs.length > 5 ? `; ${xs.length - 5} `
+      .map((t) => `${kindId('face', t.face)}'s ${say(t)} (${p2(t.gap)} mm)`).join('; ')}${xs.length > 5
+        ? `; ${xs.length - 5} `
         + 'more' : ''}`;
     const parts: string[] = [];
     if (split.length) parts.push(`${counted(split.length, 'edge', 'edges')} split at a vertex of another loop of the `
@@ -328,7 +332,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
   },
   'heal.poleClose': ({ closed }) => {
     const n = closed.length;
-    const list = closed.slice(0, 5).map((c) => `face #${c.face} (edge #${c.edge}, its ends ${p2(c.distances[0])} and `
+    const list = closed.slice(0, 5).map((c) => `${kindId('face', c.face)} (${kindId('edge', c.edge)}, its ends `
+      + `${p2(c.distances[0])} and `
       + `${p2(c.distances[1])} mm from the pole, the lines at most ${p2(Math.max(...c.offSurface))} mm off the `
       + `surface, at a tolerance of ${p2(c.tolerance)} mm)`).join('; ');
     return `poleClose: ${counted(n, 'face', 'faces')} whose one loop was left open at a pole closed through it by `
@@ -372,7 +377,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
   'heal.coincidentEdges': ({ merged, removed, pcurvesDropped, part }) => {
     const n = merged.length, longest = merged.reduce((a, m) => Math.max(a, m.length), -Infinity);
     const grown = merged.flatMap((m) => (m.grown !== null && Number.isFinite(m.grown) ? [m.grown] : []));
-    const ex = merged.slice(0, 5).map((m) => `face #${m.face}'s #${m.edges[0]} and #${m.edges[1]} (${p3(m.length)} `
+    const ex = merged.slice(0, 5).map((m) => `${kindId('face', m.face)}'s ${idOr(m.edges[0])} and ${idOr(m.edges[1])} `
+      + `(${p3(m.length)} `
       + `mm, within ${p2(m.distance)} of ${p2(m.tolerance)})`);
     const images = merged.filter((m) => m.onImages).length;
     return `coincidentEdges: ${counted(n, 'stretch', 'stretches')} of consecutive edges within their tolerance of `

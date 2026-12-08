@@ -52,7 +52,7 @@ struct LoopPieces {
   std::vector<SweptPiece> pieces;
   std::vector<double> windU, windV;
   /** Where the face can't be taken (static storage), with its status; empty when it can. */
-  const char* why = "";
+  Why why = Why::none;
   Status status = Status::ok;
 };
 
@@ -78,7 +78,7 @@ struct SweptFace {
   /** flagProjectedBoundary, flagWinds. */
   uint32_t flags = 0;
   /** Where the face can't be taken (static storage), with its status; empty when it can. */
-  const char* why = "";
+  Why why = Why::none;
   Status status = Status::ok;
 };
 

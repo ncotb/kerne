@@ -3,7 +3,7 @@
 // each part's B-rep model, heals it and meshes it; our wrapper is AGPL-3.0-only, as the module is as a whole.
 
 import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
-import { edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
 
 export { builderWarnings, FAILURE_KINDS, meshDiagnostics, partFailed } from './builder.ts';
@@ -135,8 +135,9 @@ export class SmlibTessellator implements Tessellator {
     if (this.m) return;
     const { glue, wasm, version } = opts;
     this.times = opts.times ?? false;
-    if (wasm instanceof WebAssembly.Module && version === undefined) throw new TypeError(
-      'kerne-smlib: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash');
+    if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
+      'kerne-smlib: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
+      'needsVersion');
     const glueUrl = glue === undefined ? new URL('../dist/kerne_smlib.mjs', import.meta.url).href : String(glue);
     const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as SmlibFactory;
     let bytes: BufferSource | undefined;
@@ -164,8 +165,8 @@ export class SmlibTessellator implements Tessellator {
     const missing = REQUIRED_EXPORTS.filter((k) => (this.m as unknown as Record<string, unknown>)[k] === undefined);
     if (missing.length) {
       this.m = undefined;
-      throw new Error(`kerne-smlib: the module lacks ${missing.join(', ')}: is native/smlib_tess.cpp linked in, with `
-        + 'the exports packages/kerne-smlib/build.sh lists?');
+      throw new BackendError(`kerne-smlib: the module lacks ${missing.join(', ')}: is native/smlib_tess.cpp linked in, `
+        + 'with the exports packages/kerne-smlib/build.sh lists?', 'moduleLacks', { missing });
     }
     this.info.version = `${version ?? SOURCE}${id ? `, wasm ${id}` : ''}, adapter ${ADAPTER}`
       + (this.heal ? '' : ', unhealed') + (this.scale === 1 ? '' : `, scale ${String(this.scale)}`);
@@ -173,8 +174,11 @@ export class SmlibTessellator implements Tessellator {
 
   async tessellate(req: TessellationRequest): Promise<TessellationResult> {
     const m = this.m;
-    if (!m) throw new Error('SmlibTessellator: call init() first');
-    if (req.format !== 'cad-brep') throw new Error(`SmlibTessellator: format '${req.format}' isn't taken`);
+    if (!m) throw new BackendError('SmlibTessellator: call init() first', 'notInitialized');
+    if (req.format !== 'cad-brep') {
+      throw new BackendError(`SmlibTessellator: format '${req.format}' isn't taken`, 'formatRefused',
+        { format: req.format });
+    }
     const origin = req.origin ?? [0, 0, 0];
     // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB.)
     const ptr = m._malloc(req.data.length) >>> 0;

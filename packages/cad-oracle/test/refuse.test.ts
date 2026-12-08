@@ -23,7 +23,7 @@ test('refuseRelative: refused past the boundary over the upper estimate, measure
   // Past the limit (10% inside it): not integrated, its boundary kept, never trusted.
   const r = measure(0.9 * edge);
   assert.ok(Number.isNaN(r.area.value) && r.area.error === Infinity && r.area.status === 'ok', JSON.stringify(r));
-  assert.equal(r.why, 'the boundary\'s error past the limit');
+  assert.equal(r.why, 'boundaryError');
   assert.equal(r.method, 'freeForm');
   assert.equal(r.boundary, b);
   assert.deepEqual(r.perimeter, full.perimeter);

@@ -105,7 +105,7 @@ test('join: a point off the side within the deflection is a point of both; beyon
   // 0.2 off (beyond it): the face's boundary leaves the edge, not joined.
   const far = withPoint(base, 21, 0, 0.5, dir.map((x) => 0.2 * x) as [number, number, number]);
   const k = joinEdges(d, far, D);
-  assert.deepEqual([k.joined, k.open, k.skipped.get(side!)], [[], [side], 'a face\'s boundary leaves the edge']);
+  assert.deepEqual([k.joined, k.open, k.skipped.get(side!)], [[], [side], 'boundaryLeaves']);
   assert.equal(k.result, far);
 });
 
@@ -128,10 +128,10 @@ test('join: a corner within the snap distance or JOIN_CORNER moved onto the edge
   const big = quads(d, { face: 21, corner: 0, by: [0, 0, 1.1 * JOIN_CORNER * D] });
   const k = joinEdges(d, big, D);
   assert.deepEqual(k.joined, []);
-  assert.equal(k.skipped.get(ids[0]!), 'the faces\' corners apart by more than the corner distance');
+  assert.equal(k.skipped.get(ids[0]!), 'cornersApart');
   // Beyond the deflection: the corner off the edge's end.
   const off = joinEdges(d, quads(d, { face: 21, corner: 0, by: [0, 0, 2 * D] }), D);
-  assert.equal(off.skipped.get(ids[0]!), 'a face\'s corner off the edge\'s end');
+  assert.equal(off.skipped.get(ids[0]!), 'cornerOffEnd');
   // (The face whose corner it is named for each edge it leaves open.)
   assert.equal(off.culprits.get(ids[0]!), 21);
 });
@@ -344,7 +344,7 @@ test('join: where moving the point would turn a triangle over and inserting it w
   const { side, r } = bulge(0.3);
   assert.deepEqual(openEdges(d, r).open, [side]);
   const j = joinEdges(d, r, 0.5);
-  assert.equal(j.skipped.get(side), 'a split would turn a triangle over');
+  assert.equal(j.skipped.get(side), 'splitFlips');
   assert.ok(!j.joined.includes(side));
 });
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coded, type Diagnostic, DIAGNOSTIC_MESSAGES, type DiagnosticCode, failedError, hasCode, type MeshProblem,
-  messageOf, namedIds, problemsWords,
-  openEdgesError } from '../src/index.ts';
+import { coded, type Diagnostic, DIAGNOSTIC_MESSAGES, type DiagnosticCode, failedError, FILL_SKIP_WORDS, hasCode,
+  JOIN_SKIP_WORDS, type MeshProblem, messageOf, namedIds, problemsWords, openEdgesError, zipSkipWords }
+  from '../src/index.ts';
 
 // Each code's message, word for word (the wording under test: nothing reads it back).
 test('codes: each builder\'s message from its data', () => {
@@ -55,8 +55,9 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   assert.deepEqual(failedError(twelve).data, { count: 12, faces: twelve });
   assert.deepEqual(openEdgesError(twelve).data, { count: 12, edges: twelve });
   assert.deepEqual(openEdgesError(3).data, { count: 3 });
-  // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts).
-  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !k.startsWith('heal.') && !k.startsWith('import.'))
+  // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts; the exporters':
+  // export-codes.test.ts).
+  assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !/^(heal|import|export)\./.test(k))
     .sort(), ['build.warning', 'cache.cachedFailure', 'face.noTriangles', 'face.verdict', 'fallback.face',
     'fallback.faces', 'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
@@ -188,4 +189,17 @@ test('problemsWords: each kind of a mesh\'s problems in words, joined', () => {
   for (const [p, w] of cases) assert.equal(problemsWords([p]), w, p.kind);
   assert.equal(problemsWords(cases.slice(1, 3).map(([p]) => p)), 'no triangles; 1 face without triangles');
   assert.equal(problemsWords([]), '');
+});
+
+// The skip reasons' words (joinEdges', fillFaces', zipFaces'), pinned: nothing reads them back.
+test('skip reasons: each kind\'s words, a zip\'s band\'s with it', () => {
+  assert.equal(JOIN_SKIP_WORDS.cornersApart, 'the faces\' corners apart by more than the corner distance');
+  assert.equal(JOIN_SKIP_WORDS.stillOpen, 'joined, still open');
+  assert.equal(FILL_SKIP_WORDS.widerThanTolerance, 'wider than the deflection and its tolerance');
+  assert.equal(FILL_SKIP_WORDS.rimManyPoints, 'its rim of too many points');
+  assert.equal(zipSkipWords({ kind: 'manyFaces' }), 'an open edge of three or more faces');
+  assert.equal(zipSkipWords({ kind: 'bandNotZipped', band: 'closedRun' }), 'its band not zipped (a closed run)');
+  assert.equal(zipSkipWords({ kind: 'bandNotZipped' }), 'its band not zipped ()');
+  assert.equal(zipSkipWords({ kind: 'neitherZipped', band: 'ringFacesNoWay' }), 'neither its band (a ring whose band '
+    + 'faces no way throughout) nor its loop (no triangle facing the face\'s way) zipped');
 });

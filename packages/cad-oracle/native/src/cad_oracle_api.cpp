@@ -52,7 +52,10 @@ Integrand fluxIntegrand(Vec3 c) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t co_api_version() { return 8; }
+int32_t co_api_version() { return 9; }
+
+/** Why `k`'s name (oracle.h's whyName), "" past the last: for the wrapper's test of its numbering. */
+const char* co_why_name(int32_t k) { return k >= 0 ? whyName(static_cast<Why>(k)) : ""; }
 
 /**
  * The oracle of `size` bytes at `buffer` (from malloc; owned from now on, freed by co_model_free or here if it isn't
@@ -98,16 +101,16 @@ int32_t co_edge_length(int32_t h, int32_t edge, double* out) {
 /**
  * Face `face`'s measure into out[0..9]: area (value, error, status), perimeter (the same), method, flags, offSurface,
  * boundary;
- * its `why` (a static string) into *why. 0, or -1 for a bad handle.
+ * its `why` (oracle.h's Why) into *why. 0, or -1 for a bad handle.
  */
-int32_t co_face(int32_t h, int32_t face, double* out, const char** why) {
+int32_t co_face(int32_t h, int32_t face, double* out, int32_t* why) {
   Entry* e = entry(h);
   if (!e) return -1;
   FaceMeasure m = e->oracle->face(face);
   put(out, m.area), put(out + 3, m.perimeter);
   out[6] = static_cast<double>(m.method), out[7] = static_cast<double>(m.flags), out[8] = m.offSurface;
   out[9] = m.boundary;
-  *why = m.why;
+  *why = static_cast<int32_t>(m.why);
   return 0;
 }
 
@@ -161,7 +164,7 @@ int32_t co_face_flux(int32_t h, int32_t face, double cx, double cy, double cz, d
  * free-form face) co_face_flux's components about (cx, cy, cz) into out[10..18], the same bits, out[19] 1; else
  * out[19] 0. Its `why` into *why. 0, or -1 for a bad handle.
  */
-int32_t co_face_and_flux(int32_t h, int32_t face, double cx, double cy, double cz, double* out, const char** why) {
+int32_t co_face_and_flux(int32_t h, int32_t face, double cx, double cy, double cz, double* out, int32_t* why) {
   Entry* e = entry(h);
   if (!e) return -1;
   const Integrand g = fluxIntegrand({cx, cy, cz});
@@ -172,32 +175,33 @@ int32_t co_face_and_flux(int32_t h, int32_t face, double cx, double cy, double c
   out[9] = m.boundary;
   out[19] = v.size() == 3 ? 1 : 0;
   for (int k = 0; k < 3 && out[19]; k++) put(out + 10 + 3 * k, v[k]);
-  *why = m.why;
+  *why = static_cast<int32_t>(m.why);
   return 0;
 }
 
 /** Point (px, py, pz) against closed shell `shell` (oracle.h's classify) into out[0..12] (putClass), its why. */
-int32_t co_classify(int32_t h, int32_t shell, double px, double py, double pz, double* out, const char** why) {
+int32_t co_classify(int32_t h, int32_t shell, double px, double py, double pz, double* out, int32_t* why) {
   Entry* e = entry(h);
   if (!e) return -1;
   const PointClass c = e->oracle->classify(shell, {px, py, pz});
   putClass(out, c);
-  *why = c.why;
+  *why = static_cast<int32_t>(c.why);
   return 0;
 }
 
 /**
  * Face `face`'s side of closed shell `shell` (oracle.h's shellSide) into out[0..20]: side, from (3), point (3), eps,
- * then the point's classification (putClass) from out[8]; its why. 0, or -1 for a bad handle.
+ * then the point's classification (putClass) from out[8]; its why into why[0], the classification's into why[1]. 0,
+ * or -1 for a bad handle.
  */
-int32_t co_shell_side(int32_t h, int32_t shell, int32_t face, double eps, double* out, const char** why) {
+int32_t co_shell_side(int32_t h, int32_t shell, int32_t face, double eps, double* out, int32_t* why) {
   Entry* e = entry(h);
   if (!e) return -1;
   const ShellSide s = e->oracle->shellSide(shell, face, eps);
   out[0] = s.side, out[1] = s.from.x, out[2] = s.from.y, out[3] = s.from.z, out[4] = s.point.x, out[5] = s.point.y;
   out[6] = s.point.z, out[7] = s.eps;
   putClass(out + 8, s.classified);
-  *why = s.why;
+  why[0] = static_cast<int32_t>(s.why), why[1] = static_cast<int32_t>(s.classified.why);
   return 0;
 }
 

@@ -469,11 +469,21 @@ export interface TessellationResult {
  */
 export interface TessellationProgress {
   message: string;
+  /**
+   * The backend's phase, where it says one, what consumers read (never the message): tess-kerne's `surfaces`,
+   * `edges`, `criteria`, `meshing`, `splitting`, `deviation` (part.h's PartProgress).
+   */
+  phase?: string;
   faceId?: number | null;
   row?: number;
   round?: number;
   facesDone?: number;
   facesTotal?: number;
+  /** In a phase over edges and their uses (tess-kerne's `edges`): how many done, of how many. */
+  edgesDone?: number;
+  edgesTotal?: number;
+  /** In a phase over edge spans (tess-kerne's `splitting`): how many spans. */
+  spans?: number;
 }
 
 export interface Tessellator {

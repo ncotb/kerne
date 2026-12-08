@@ -3,7 +3,8 @@
 // tess-workers' worker sets it as cad-scene's area oracle, so every backend's adapter gives these in its results.
 
 import { analysisRowCount, openAnalysis, sha256WordsJs } from '@ncotb/cad-brep';
-import { type FaceMeasure, flagsOf, METHOD, type OracleModule, Oracle, STATUS, trusted } from './index.ts';
+import { type FaceMeasure, flagsOf, METHOD, type OracleModule, Oracle, type OracleWhy, STATUS, trusted }
+  from './index.ts';
 
 /**
  * The relative error (the boundary's bound included) a face's area must be within to judge a mesh by it: a third of
@@ -46,9 +47,6 @@ export interface ModelLike { buffer: ArrayBuffer; face: { id: ArrayLike<number> 
  */
 export const JUDGE_PROJECT_BARE = true;
 
-/** The oracle's reason for a face it can't measure for a coedge without a p-curve (oracle.cpp's face status 100). */
-const NO_PCURVE = 'a coedge without a p-curve';
-
 /**
  * An area oracle on `module`: `areas(model, analysis?, projections?)` measures every face of the model (the analysis,
  * where given, supplying healed p-curves' deviations: OracleOptions.analysis; coedges without p-curves projected where
@@ -81,8 +79,8 @@ export function areaOracle(module: OracleModule, opts: { relative?: number; relT
       };
       // The analysis's own measures where it holds them, of this model, taken with these options; else measured.
       const stored = a && storedMeasures(model, a, relTol, projectMissing);
-      // The faces not trusted, each with its reason where known (a stored measure gives none).
-      const untrusted: { f: number; why?: string }[] = [];
+      // The faces not trusted, each with its reason, where it has one, if known (a stored measure doesn't say).
+      const untrusted: { f: number; known: boolean; why?: OracleWhy }[] = [];
       {
         using o = stored ? undefined : new Oracle(module, model.buffer, { relTol, refuseRelative, projectMissing,
           ...(a ? { analysis: a } : {}) });
@@ -92,26 +90,26 @@ export function areaOracle(module: OracleModule, opts: { relative?: number; relT
           if (seen.has(id)) { shared.add(id); continue; }
           seen.add(id);
           const m = stored ? stored(f) : o!.face(f);
-          if (!keep(id, m)) untrusted.push({ f, ...(stored ? {} : { why: m.why }) });
+          if (!keep(id, m)) untrusted.push({ f, known: !stored, ...(!stored && m.why ? { why: m.why } : {}) });
         }
       }
       // Measured again through the projections given (or, a reason not known, to learn it); then those still wanting
       // a p-curve through the oracle's own projections. Each pass only the faces left (an Oracle projects per face
       // asked).
       const own = projectBare && !projectMissing;
-      let left = untrusted.filter((x) => projections?.length || (own && (x.why === undefined || x.why === NO_PCURVE)));
-      if (left.length && (projections?.length || left.some((x) => x.why === undefined))) {
+      let left = untrusted.filter((x) => projections?.length || (own && (!x.known || x.why === 'noPcurve')));
+      if (left.length && (projections?.length || left.some((x) => !x.known))) {
         using o = new Oracle(module, model.buffer, { relTol, refuseRelative, projectMissing: false,
           ...(a ? { analysis: a } : {}),
           ...(projections?.length ? { projections } : {}) });
         const next: typeof left = [];
         for (const x of left) {
           const m = o.face(x.f);
-          if (!keep(model.face.id[x.f]!, m)) next.push({ f: x.f, why: m.why });
+          if (!keep(model.face.id[x.f]!, m)) next.push({ f: x.f, known: true, ...(m.why ? { why: m.why } : {}) });
         }
         left = next;
       }
-      left = own ? left.filter((x) => x.why === NO_PCURVE) : [];
+      left = own ? left.filter((x) => x.why === 'noPcurve') : [];
       if (left.length) {
         using o = new Oracle(module, model.buffer, { relTol, refuseRelative, projectMissing: true,
           ...(a ? { analysis: a } : {}),
@@ -146,9 +144,9 @@ export function storedMeasures(model: ModelLike, analysis: Uint8Array, relTol: n
   const F = a.face, none = { value: NaN, error: Infinity, status: 'unsupported' as const };
   const status = (k: number) => STATUS[k] ?? 'unsupported';
   return (f) => F.areaStatus[f] === 255 ? { area: none, perimeter: none, method: 'none', flags: [], offSurface: NaN,
-    boundary: NaN, why: 'not measured' } : {
+    boundary: NaN, why: 'notMeasured' } : {
     area: { value: F.area[2 * f]!, error: F.area[2 * f + 1]!, status: status(F.areaStatus[f]!) },
     perimeter: { value: F.perimeter[2 * f]!, error: F.perimeter[2 * f + 1]!, status: status(F.perimeterStatus[f]!) },
     method: METHOD[F.method[f]!] ?? 'none', flags: flagsOf(F.flags[f]!), offSurface: F.offSurface[f]!,
-    boundary: F.boundary[f]!, why: '' };
+    boundary: F.boundary[f]! };
 }
