@@ -21,7 +21,9 @@ const SKIP: [string, string][] = [
 
 let files: string[] | undefined;
 try {
-  files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter((f) => f);
+  // (Tracked files and new ones not ignored: a file is checked before its first commit.)
+  files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+    { cwd: root, encoding: 'utf8' }).split('\0').filter((f) => f);
 } catch {
   files = undefined;
 }

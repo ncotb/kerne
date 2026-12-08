@@ -100,7 +100,6 @@ const dimOf = (c: Curve, specs: Curve[]): number => {
   }
 };
 
-/** The B-rep of a shape representation's items (positions), in its unit. */
 /** Each CARTESIAN_POINT that is a VERTEX_POINT's, to the first such VERTEX_POINT: made once per file, when a part has
  * a poly loop (whose corners are points). */
 const vertexPoints = new WeakMap<Reader['model'], Map<number, number>>();
@@ -117,8 +116,23 @@ function vertexPointsOf(r: Reader): Map<number, number> {
   return m;
 }
 
+/** Each file's largest instance id: a model's fresh ids (its copies') start above it, so none is a real entity's. */
+const largestIds = new WeakMap<Reader['model'], number>();
+function largestIdOf(r: Reader): number {
+  let n = largestIds.get(r.model);
+  if (n === undefined) {
+    n = 0;
+    const ids = r.model.file.index.ids;
+    for (let k = 0; k < ids.length; k++) if (ids[k]! > n) n = ids[k]!;
+    largestIds.set(r.model, n);
+  }
+  return n;
+}
+
+/** The B-rep of a shape representation's items (positions), in its unit. */
 export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: Warn): StepBrepResult {
-  const b = new BrepBuilder(o.uncertainty !== undefined ? { uncertainty: o.uncertainty } : {});
+  const b = new BrepBuilder(o.uncertainty !== undefined ? { uncertainty: o.uncertainty } : {},
+    { firstFreshId: largestIdOf(r) + 1 });
   const A = o.angle, L = o.length;
   const counts: Record<string, number> = {};
   const count = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };

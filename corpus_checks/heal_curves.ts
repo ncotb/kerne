@@ -445,7 +445,10 @@ function countTraces(diagnostics: Diagnostic[], where: string, R: Result) {
       if (count - grown) add('p-curve kept, within the edge\'s tolerance', count - grown);
       if (grown) add('p-curve kept, the edge\'s tolerance grown', grown);
     }
-    if (hasCode(x, 'heal.tracesBare')) add(`no p-curve: ${x.data.why}`, x.data.count);
+    if (hasCode(x, 'heal.tracesBare')) {
+      const why = x.data.why;
+      add(`no p-curve: ${typeof why === 'string' ? why : `projection ${why.projection}`}`, x.data.count);
+    }
     if (hasCode(x, 'heal.tracesStopped')) add('stopped (among the above)', x.data.count);
   }
 }

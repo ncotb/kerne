@@ -359,6 +359,7 @@ const TOPOLOGY = `
 #198=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#197);
 #199=BOUNDARY_CURVE('',(#198),.F.);
 #200=CURVE_BOUNDED_SURFACE('',#141,(#199),.T.);
+#5000=CARTESIAN_POINT('',(0.,0.,0.));
 `;
 
 test('topology: shared edges, p-curves per face, orientations, voids, loops, ids', async () => {
@@ -374,6 +375,8 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   const a = byId(75), b = faces[sheet.faces[1]!.face]!;
   const copies = Array.from({ length: rowCount(d, 'copy') }, (_, k) => decode.copy(d, k));
   assert.ok(copies.some((c) => c.id === b.id && c.source === 82 && !c.path.length), `${b.id}`);
+  // Fresh ids above the file's largest (#5000, outside the part), so none is a real entity's.
+  assert.ok(copies.length && copies.every((c) => c.id > 5000), `${copies.map((c) => c.id)}`);
   const la = a.loops[0]!, lb = b.loops[0]!;
   assert.ok(la.kind === 'edge' && lb.kind === 'edge');
   const [ca, cb] = [la.coedges, lb.coedges];
