@@ -12,7 +12,7 @@ import { MODELS } from '../../cad-brep/test/models.ts';
 import { judgeByTarget } from '../../cad-scene/src/tessellate.ts';
 import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
-import { type BrepData, BrepBuilder, curveEvaluator, openBrep } from '../../cad-brep/src/index.ts';
+import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, openBrep } from '../../cad-brep/src/index.ts';
 import { type KerneFactory, KerneTessellator, EXPECTED_HEAD, INSERTED_HEAD, INSERTED_KINDS, POLES_HEAD,
   memoryCappedMessage, overBudgetMessage, progressReporter,
   ROUNDS_HEAD, STRETCH_BUDGET, VERSION } from '../src/index.ts';
@@ -597,7 +597,9 @@ test('init({maxEdge}): no triangle edge longer than that fraction of the part\'s
   const t = new KerneTessellator();
   await t.init();
   assert.ok(Math.abs(t.partSize(data) - size) <= 1e-9 * size, String(t.partSize(data)));
-  assert.throws(() => t.partSize(new Uint8Array(16)), /not a cad-brep model/);
+  assert.throws(() => t.partSize(new Uint8Array(16)), (e) => e instanceof BrepFormatError && e.code === 'refused');
+  assert.throws(() => t.expectedCounts({ data: new Uint8Array(16), linearDeflection: 0.01, angularDeflection: 0.26 }),
+    (e) => e instanceof BrepFormatError && e.code === 'refused');
   const limit = 0.03 * size, capped = await longest(0.03);
   assert.ok(capped <= limit * (1 + 1e-6) && capped > 0.5 * limit, `${capped} against ${limit}`);
   for (const off of [undefined, 0]) assert.ok(await longest(off) > 4 * limit);

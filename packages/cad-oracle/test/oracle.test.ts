@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { type BrepData, BrepBuilder, curveEvaluator, decode, edgeParams, type Loop, openBrep, rowCount
-  } from '@ncotb/cad-brep';
+import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, edgeParams, type Loop, openBrep,
+  rowCount } from '@ncotb/cad-brep';
 import { modelFaceArea, trustedArea } from '../../cad-scene/src/area-oracle.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
@@ -628,7 +628,8 @@ test('the same areas as today\'s area oracle wherever it trusts a face', { skip 
 
 test('a buffer that isn\'t a model, and a disposed oracle', { skip }, async () => {
   const module = await init();
-  assert.throws(() => new Oracle(module, new Uint8Array(16)), /not a B-rep model/);
+  assert.throws(() => new Oracle(module, new Uint8Array(16)),
+    (e) => e instanceof BrepFormatError && e.code === 'refused');
   const o = new Oracle(module, lune(1, 1, false).buffer);
   o.dispose();
   assert.throws(() => o.face(0), /disposed/);
