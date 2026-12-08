@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type BrepAnalysis, BrepBuilder, rowCount } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
-import { describeStretched, identity, partInstances, rigidPart, rigidPlacements, stretchWords, type Mat4, type Mesh,
-  type Part, type Scene } from '../src/index.ts';
+import { describeStretched, hasCode, identity, partInstances, rigidPart, rigidPlacements, stretchWords, type Mat4,
+  type Mesh, type Part, type Scene } from '../src/index.ts';
 
 const M = (l: number[], t = [0, 0, 0]): Mat4 => Float64Array.of(l[0]!, l[1]!, l[2]!, 0, l[3]!, l[4]!, l[5]!, 0, l[6]!,
   l[7]!, l[8]!, 0, t[0]!, t[1]!, t[2]!, 1);
@@ -168,7 +168,11 @@ test('copies: one per part and distinct stretch, components copied per stretch, 
   rigidPlacements(t);
   assert.deepEqual(t.parts.map((p) => p.stretched && Array.from(p.stretched.stretch)), s.parts.map((p) =>
     p.stretched && Array.from(p.stretched.stretch)));
-  assert.match(s.diagnostics.map((d) => d.message).join(), /placements mirrored, scaled or sheared: their stretches /);
+  // (Said once, with the copies: the parts' above, and one component, sub's second.)
+  const baked = s.diagnostics.filter((d) => hasCode(d, 'import.stretchesBaked'));
+  assert.deepEqual(baked.map((d) => d.severity), ['info']);
+  assert.deepEqual(hasCode(baked[0]!, 'import.stretchesBaked') && [baked[0].data.parts, baked[0].data.components],
+    [copies.length, 1]);
 });
 
 test('a B-rep part\'s copy is another model: the original keeps its analysis, the copy has none', () => {
@@ -184,6 +188,29 @@ test('a B-rep part\'s copy is another model: the original keeps its analysis, th
   }
 });
 
+test('a mirrored B-rep part: what rebuilding its model says passed on to the scene, coded, at its severity', () => {
+  // A face on a cylinder whose p-curve is a circle (run the other way round under a mirror: left out, with a warning),
+  // its segment an untrimmed line (no curve-bounded face's joins: said again by each build).
+  const c = new BrepBuilder();
+  const cyl = c.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
+    radius: 1 });
+  const e = c.addEdge({ curve: c.addCurve({ kind: 'line', point: [0, 0, 0], direction: [0, 0, 1], magnitude: 1 }),
+    sameSense: true });
+  const pc = c.addCurve({ kind: 'circle', position: { origin: [1, 1], xDir: [1, 0] }, radius: 0.5, id: 77 });
+  c.addItem({ kind: 'face', ref: c.addFace({ surface: cyl, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
+    sense: true, coedges: [{ edge: e, orientation: 'forward', pcurve: pc }] }] }) });
+  const s = scene();
+  s.parts[1] = { ...s.parts[1]!, sources: [{ format: 'step', id: 5 }], brep: { model: c.finish(), format: 'step' } };
+  s.rootParts = [{ part: 1, transform: M(MIRROR_X) }];
+  s.roots = [];
+  s.components = [];
+  rigidPlacements(s);
+  assert.deepEqual(s.diagnostics.filter((d) => hasCode(d, 'import.brepStretched')).map((d) => [d.severity,
+    hasCode(d, 'import.brepStretched') && [d.data.code, d.data.data], d.source]), [
+    ['warning', ['brep.faceSegmentNoEnds', { id: 0 }], { format: 'step', id: 5 }],
+    ['warning', ['brep.curve2Refused', { row: pc, id: 77, why: 'conicMirrored' }], { format: 'step', id: 5 }]]);
+});
+
 test('a shear on a B-rep part: an error, its exact geometry left out; on a mesh, baked exactly', () => {
   const s = scene();
   const shear = M([1, 0, 0, 0.5, 1, 0, 0, 0, 1], [0, 0, 0]);
@@ -194,7 +221,8 @@ test('a shear on a B-rep part: an error, its exact geometry left out; on a mesh,
   const after = world(s);
   const b = s.parts[s.rootParts[0]!.part]!;
   assert.equal(b.brep, undefined);
-  assert.ok(s.diagnostics.some((d) => d.severity === 'error' && /sheared or scaled unevenly/.test(d.message)));
+  assert.deepEqual(s.diagnostics.filter((d) => hasCode(d, 'import.brepNotStretched')).map((d) => [d.severity,
+    d.source]), [['error', s.parts[1]!.sources[0]]]);
   assert.ok(after[1]!.pts.every((p, i) => near(p, before[1]!.pts[i]!, 1e-5)), 'the mesh where it was');
   assert.ok(after[1]!.normals.every((n, i) => near(n, before[1]!.normals[i]!, 1e-6)), 'normals');
 });

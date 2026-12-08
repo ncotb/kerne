@@ -30,7 +30,7 @@ test('meshDeflections: a profile, each value replaced if given; an unknown profi
     angularDeflection: MESH_PROFILES.coarse.angularDeflection, edgeAngularDeflection: 0.1 });
   assert.deepEqual(meshDeflections({ angularDeflection: 0.5, edgeAngularDeflection: 0.4 }),
     { linearDeflection: 0.1, angularDeflection: 0.5, edgeAngularDeflection: 0.4 });
-  assert.throws(() => meshDeflections({ profile: 'rough' as 'fine' }), /unknown meshing profile: rough/);
+  assert.throws(() => meshDeflections({ profile: 'rough' as 'fine' }), RangeError);
 });
 
 test('meshProfileOf: the profile with exactly these deflections, else none (custom)', () => {

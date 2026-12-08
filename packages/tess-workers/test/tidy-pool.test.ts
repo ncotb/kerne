@@ -61,7 +61,8 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
     const D = { linearDeflection: 0.1 };
     const own = scene(), r = await tessellateScene(own, pool, { ...D, tidier: slow });
     assert.deepEqual(r.diagnostics, [{ severity: 'error', message: `tessellation failed: ${timedOut}`,
-      code: 'tessellation.failed', data: { error: timedOut }, source: { format: 'step', id: 7 } }]);
+      code: 'tessellation.failed', data: { error: timedOut, errorCode: 'cpuTimeout', timeoutMs: 200 },
+      source: { format: 'step', id: 7 } }]);
     assert.deepEqual([r.meshes.size, own.parts[0]!.lods.length], [0, 0]);
     // (The fallback's tidy of the primary's result times out first: the part fails, the fallback not asked.)
     let asked = 0;

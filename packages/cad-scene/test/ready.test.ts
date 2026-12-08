@@ -62,18 +62,20 @@ test('partFeed: the parts in the order pushed, then the end; a failure thrown to
   f.end();
   await read;
   assert.deepEqual(got, [3, 1, 3]);
-  assert.throws(() => f.push(2), /after the feed ended/);
-  assert.throws(() => f.end(), /after the feed ended/);
-  assert.throws(() => f[Symbol.asyncIterator](), /read twice/);
+  assert.throws(() => f.push(2), TypeError);
+  assert.throws(() => f.end(), TypeError);
+  assert.throws(() => f[Symbol.asyncIterator](), TypeError);
   const g = partFeed();
   const seen: number[] = [];
   const reading = (async () => { for await (const i of g) seen.push(i); })();
   g.push(0);
   await tick();
-  g.fail(new Error('healing broke'));
-  await assert.rejects(reading, /healing broke/);
+  const broke = new Error('healing broke');
+  g.fail(broke);
+  await assert.rejects(reading, (e) => e === broke);
   assert.deepEqual(seen, [0]);
-  assert.throws(() => g.fail(new Error('again')), /after the feed ended/);
+  // (A caller's bug.)
+  assert.throws(() => g.fail(new Error('again')), TypeError);
 });
 
 test('dispatchFirst: taking the first of the parts waiting, again and again, is dispatchOrder', () => {
@@ -144,8 +146,9 @@ test('tessellateScene with `ready`: a feed that fails stops the dispatch, the pa
   f.push(0);
   f.push(1);
   await tick(5);
-  f.fail(new Error('healing broke'));
-  await assert.rejects(run, /healing broke/);
+  const broke = new Error('healing broke');
+  f.fail(broke);
+  await assert.rejects(run, (e) => e === broke);
   assert.deepEqual(t.seen, [0]);
   assert.ok(s.parts.every((p) => !p.lods.length));
 });
@@ -154,42 +157,44 @@ test('tessellateScene: a signal stops the dispatch, with or without `ready`; its
   async () => {
   for (const fed of [false, true]) {
     const t = fake(() => 10);
-    const c = new AbortController(), s = scene(), f = partFeed();
+    const c = new AbortController(), s = scene(), f = partFeed(), stopped = new Error('stopped');
     const run = tessellateScene(s, t, { ...D, signal: c.signal, ...(fed ? { ready: f } : {}),
-      onPart: () => c.abort(new Error('stopped')) });
+      onPart: () => c.abort(stopped) });
     if (fed) f.push(0);
-    await assert.rejects(run, /stopped/);
+    await assert.rejects(run, (e) => e === stopped);
     assert.deepEqual(t.seen, [0], `fed ${fed}`);
     assert.ok(s.parts.every((p) => !p.lods.length));
   }
   // A run stopped early leaves no time from an earlier one on the parts it didn't reach.
   const s = scene(), c2 = new AbortController();
   await tessellateScene(s, fake(), D);
-  await assert.rejects(tessellateScene(s, fake(), { ...D, signal: c2.signal, onPart: () => c2.abort(new Error('x')) }),
-    (e) => (e as Error).message === 'x');
+  const x = new Error('x');
+  await assert.rejects(tessellateScene(s, fake(), { ...D, signal: c2.signal, onPart: () => c2.abort(x) }),
+    (e) => e === x);
   assert.deepEqual(s.parts.map((p) => !!p.work?.mesh), [true, false, false, false, false, false]);
   // (Aborted while waiting for the feed, nothing given.)
   const c = new AbortController(), t = fake();
   const run = tessellateScene(scene(), t, { ...D, signal: c.signal, ready: partFeed() });
   await tick(5);
-  c.abort(new Error('stopped'));
-  await assert.rejects(run, /stopped/);
+  const stopped = new Error('stopped');
+  c.abort(stopped);
+  await assert.rejects(run, (e) => e === stopped);
   assert.deepEqual(t.seen, []);
 });
 
 test('tessellateScene: a pool disposed under it (a PoolError \'disposed\') stops it, not as a part\'s failure: with '
   + 'the signal aborted, its reason thrown, the part not told; without, the pool\'s error thrown', async () => {
-  const disposed = new PoolError('PoolTessellator: disposed', 'disposed');
+  const disposed = new PoolError('PoolTessellator: disposed', 'disposed'), stopped = new Error('stopped');
   for (const aborted of [true, false]) {
     const t = fake(), c = new AbortController(), told: number[] = [];
     const tessellate = t.tessellate.bind(t);
     t.tessellate = async (req) => {
       if (tagOf(req.data) !== 1) return tessellate(req);
-      if (aborted) c.abort(new Error('stopped'));
+      if (aborted) c.abort(stopped);
       throw disposed;
     };
     await assert.rejects(tessellateScene(scene(), t, { ...D, signal: c.signal, onPart: (i) => told.push(i) }),
-      (e) => (aborted ? (e as Error).message === 'stopped' : e === disposed));
+      (e) => e === (aborted ? stopped : disposed));
     assert.deepEqual(told, [0], `aborted ${aborted}`);
   }
 });
