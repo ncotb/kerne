@@ -47,8 +47,9 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
   while (size < 2 * n) size *= 2;
   const table = new Int32Array(size).fill(-1);
   const remap = new Uint32Array(n);
-  const out: number[] = [];
-  let probes = 0;
+  // (Typed: every vertex its own, three per corner, would pass a number[]'s limit on a large part.)
+  const out = new Float32Array(3 * n);
+  let count = 0, probes = 0;
   for (let v = 0; v < n; v++) {
     const x = key(3 * v), y = key(3 * v + 1), z = key(3 * v + 2);
     // (The high bits mixed into the low ones the slot takes: a product's low bits are only its factor's, and round
@@ -61,15 +62,16 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
       const w = table[slot]!;
       if (w < 0) {
         table[slot] = v;
-        remap[v] = out.length / 3;
-        out.push(positions[3 * v]! + 0, positions[3 * v + 1]! + 0, positions[3 * v + 2]! + 0);
+        remap[v] = count;
+        out[3 * count] = positions[3 * v]! + 0, out[3 * count + 1] = positions[3 * v + 1]! + 0;
+        out[3 * count + 2] = positions[3 * v + 2]! + 0, count++;
         break;
       }
       if (key(3 * w) === x && key(3 * w + 1) === y && key(3 * w + 2) === z) { remap[v] = remap[w]!; break; }
       slot = (slot + 1) & (size - 1), probes++;
     }
   }
-  return { remap, positions: Float32Array.from(out), probes };
+  return { remap, positions: out.slice(0, 3 * count), probes };
 }
 
 /**
