@@ -16,7 +16,7 @@ import { KeyIndex, pointKey } from './coincident.ts';
 import { coded, messageOf } from './codes.ts';
 import { joinEdges, type Joined } from './join.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
-import { NearestPoints, nearestOnPolyline } from './nearest.ts';
+import { NearestPoints, nearestOnPolyline, WithinBoxes } from './nearest.ts';
 import { recordSewn } from './records.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
@@ -61,6 +61,15 @@ const pairTo = (s: KeyIndex, a: number, b: number) => (a < b ? s.add(a, b) : s.a
 function project(P: readonly V3[], q: V3): { d: number } {
   if (P.length === 1) return { d: dist(P[0]!, q) };
   return { d: nearestOnPolyline(P, q)?.d ?? Infinity };
+}
+
+/** Segments' boxes, for WithinBoxes. */
+function segmentBoxes(segs: readonly (readonly [V3, V3])[]): WithinBoxes {
+  const b = new Float64Array(6 * segs.length);
+  segs.forEach(([p, q], i) => {
+    for (let c = 0; c < 3; c++) b[6 * i + c] = Math.min(p[c]!, q[c]!), b[6 * i + 3 + c] = Math.max(p[c]!, q[c]!);
+  });
+  return new WithinBoxes(b);
 }
 
 /** p's distance from triangle abc. */
@@ -246,7 +255,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     // (open by openEdges), a boundary within the width of every point of it (a neighbour meshed a hair off the
     // polyline: the face zipped to the polyline, the join closes the rest; ohmm-ap242 #1201's at 0.003 mm). Else
     // zipping this face can't close it, or (the meshes meeting off the polyline) would open it.
-    const segsOf = new Map<number, { all: KeyIndex; rim: [V3, V3][] }>();
+    const segsOf = new Map<number, { all: KeyIndex; rim: [V3, V3][]; near?: WithinBoxes }>();
     const meets = (c: Use) => {
       const g = users.get(c.id)!.find((x) => x !== face)!;
       if (!segsOf.has(g)) {
@@ -257,7 +266,16 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       const s = segsOf.get(g)!;
       if (c.P!.every((p, i) => i + 1 === c.P!.length || kp(p) === kp(c.P![i + 1]!)
         || pairIn(s.all, kp(p), kp(c.P![i + 1]!)) >= 0)) return true;
-      return open.has(c.id) && c.P!.every((p) => s.rim.some(([a, b]) => project([a, b], p).d <= wAt(p, c.ends)));
+      if (!open.has(c.id)) return false;
+      // (The rim's segments within the width of each point: found in a tree of their boxes.)
+      const near = s.near ??= segmentBoxes(s.rim);
+      const v0 = near.visited;
+      const all = c.P!.every((p) => {
+        const w = wAt(p, c.ends);
+        return near.some(p, w, (k) => project(s.rim[k]!, p).d <= w);
+      });
+      if (work) work.visited += near.visited - v0;
+      return all;
     };
     if (runs.some((run) => run.uses.some((c) => c.kind === 'open' && !meets(c)))) {
       fail('its neighbour\'s mesh not on the polyline'); continue;
@@ -290,11 +308,15 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     for (let k = 0; k < runs.length && !bad; k++) {
       const run = runs[k]!, segs = along[k]!, vs = vertices(run.uses);
       if (!segs.length) { bad = 'no boundary along an open edge'; break; }
+      // (Whether some segment lies within the width: those near found in a tree of their boxes.)
+      const ends = segs.map((x) => [at(x.a), at(x.b)] as [V3, V3]), near = segmentBoxes(ends);
       for (const p of run.A) {
-        let m = Infinity;
-        for (const s of segs) m = Math.min(m, project([at(s.a), at(s.b)], p).d);
-        if (m > wAt(p, vs)) { bad = 'a polyline off its old boundary by more than the width'; break; }
+        const w = wAt(p, vs);
+        if (!near.some(p, w, (i) => project(ends[i]!, p).d <= w)) {
+          bad = 'a polyline off its old boundary by more than the width'; break;
+        }
       }
+      if (work) work.visited += near.visited;
     }
     if (bad) { fail(bad); continue; }
     const pos = (x: Corner): V3 => (typeof x === 'number' ? at(x) : x);
@@ -393,8 +415,9 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       return best;
     };
     // The bands, run by run: the dropped triangles' boundary not along the run as one path, from near its start.
-    const drop = new Set<number>();
-    for (const segs of along) for (const s of segs) drop.add(s.tri);
+    // (Each triangle's mark by its first corner's place in `t`, and the triangles in the order first marked.)
+    const drop = new Uint8Array(t.length), dropOrder: number[] = [];
+    for (const segs of along) for (const s of segs) if (!drop[s.tri]) drop[s.tri] = 1, dropOrder.push(s.tri);
     // (A closed run: the whole loop, from its polylines alone, below.)
     let made: Corner[][] | undefined = runs.some((x) => x.closed) ? undefined : [];
     let band = runs.some((x) => x.closed) ? 'a closed run' : '';
@@ -437,10 +460,10 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       for (const x of zipped1) made.push(x);
     }
     let keep: number[] = [];
-    let dropped = [...drop];
+    let dropped = dropOrder;
     let vs = vertices(runs.flatMap((x) => x.uses));
     if (made) {
-      for (let k = 0; k < t.length; k += 3) if (!drop.has(k)) keep.push(t[k]!, t[k + 1]!, t[k + 2]!);
+      for (let k = 0; k < t.length; k += 3) if (!drop[k]) keep.push(t[k]!, t[k + 1]!, t[k + 2]!);
     }
     // Else a ring (two loops, each one closed run): the band between the loops' polylines, from their nearest points,
     // the second the way whose point a quarter round lies nearer the first's (ohmm-ap242 #1201's four bands between
@@ -488,13 +511,26 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     // (Each position once: the last vertex there.)
     const oldAt = new KeyIndex(1), oldPts: number[] = [];
     for (const k of dropped) for (let j = 0; j < 3; j++) oldPts[oldAt.add(key(t[k + j]!))] = t[k + j]!;
+    // (A point is off where every new triangle's distance is a number beyond the width there. The triangles near
+    // found in a tree of their boxes; those whose distance may not be a number, of no area to rounding or with a
+    // coordinate not finite, tried for every point.)
+    const boxes = new Float64Array(6 * newTris.length), always: number[] = [];
+    newTris.forEach(([a, b, c], i) => {
+      for (let x = 0; x < 3; x++) {
+        boxes[6 * i + x] = Math.min(a[x]!, b[x]!, c[x]!), boxes[6 * i + 3 + x] = Math.max(a[x]!, b[x]!, c[x]!);
+      }
+      const ab = sub(b, a), ac = sub(c, a), l = dot(ab, ab) * dot(ac, ac), g = l - dot(ab, ac) ** 2;
+      if (!(g > 1e-9 * l) || ![...a, ...b, ...c].every(Number.isFinite)) always.push(i);
+    });
+    const near = new WithinBoxes(boxes);
+    const within = (p: V3, w: number) => (i: number) => !(triDist(p, ...newTris[i]!) > w);
     let off = false;
     for (const i of oldPts) {
-      const p = at(i);
-      let m = Infinity;
-      for (const [a, b, c] of newTris) { m = Math.min(m, triDist(p, a, b, c)); if (m <= width) break; }
-      if (m > wAt(p, vs)) { off = true; break; }
+      const p = at(i), w = wAt(p, vs), ok = within(p, w);
+      if (work) work.visited += always.length;
+      if (!always.some(ok) && !near.some(p, w, ok)) { off = true; break; }
     }
+    if (work) work.visited += near.visited;
     if (off) { fail('its old points off the new triangles by more than the width'); continue; }
     // New vertices for the polylines' points (each its nearest old point's normal).
     const freshAt = new KeyIndex(1), fresh: number[] = [];

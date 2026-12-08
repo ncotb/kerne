@@ -3,6 +3,7 @@
 // without changing what anything does. Each code's message is made by its builder here (DIAGNOSTIC_MESSAGES), shared
 // by every producer, so the same thing is said the same way whichever backend says it.
 
+import type { SourceId } from './scene.ts';
 import type { Criterion } from './targets.ts';
 import { describeWires, type MissingWires } from './wires.ts';
 
@@ -396,6 +397,8 @@ export function messageOf<C extends DiagnosticCode>(code: C, data: DiagnosticDat
 export type CodedDiagnostic<C extends DiagnosticCode = DiagnosticCode> = { [K in C]: {
   severity: 'error' | 'warning' | 'info';
   message: string;
+  /** As a Diagnostic's: kept through hasCode's narrowing. */
+  source?: SourceId;
   code: K;
   data: DiagnosticData[K];
 } }[C];
