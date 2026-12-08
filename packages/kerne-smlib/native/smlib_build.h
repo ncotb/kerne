@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 class SmBrep;
@@ -33,6 +34,29 @@ struct BuiltBrep
 // Edge kinds, as the wrapper reports them; an SMLib edge's SM_AI_EDGE_ID attribute is (edge row + 1) x 4 + kind.
 enum { EDGE_SHARED = 0, EDGE_SEAM = 1, EDGE_FREE = 2, EDGE_DEGENERATE = 3 };
 
+// Why something wasn't built: a kind (a camelCase token, never changed once shipped; kerne-smlib's src/builder.ts
+// says each in words) and at most one field (its key and value; `number` where the value is a number).
+struct Why
+{
+  std::string kind, key, value;
+  bool number = false;
+  Why() = default;
+  Why(const char* k) : kind(k) {}
+  Why(const char* k, const char* field, std::string v, bool isNumber = false)
+    : kind(k), key(field), value(std::move(v)), number(isNumber) {}
+  bool empty() const { return kind.empty(); }
+};
+
+// A builder's warning: why, what was left out because of it (`left`: faces, curveItems, wireEdges, looseSurfaces,
+// facesWithoutLoops, coedges), and those entities' source ids (0 never listed), gathered over the warnings of the same
+// why and left, each id once in the order met.
+struct BuildWarning
+{
+  Why why;
+  std::string left;
+  std::vector<uint32_t> ids;
+};
+
 struct BuiltPart
 {
   std::vector<BuiltBrep> breps;
@@ -51,8 +75,8 @@ struct BuiltPart
   };
   std::vector<Polyline> curves, points;
   // What was left out or approximated, said as warnings.
-  std::vector<std::string> warnings;
-  // Non-empty: the part wasn't built, and why.
+  std::vector<BuildWarning> warnings;
+  // Non-empty: the part wasn't built, and why (a kind: notModel).
   std::string error;
   ~BuiltPart();
 };

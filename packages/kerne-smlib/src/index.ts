@@ -2,9 +2,11 @@
 // native/smlib_tess.cpp (build with ./build-smlib.sh, then ./build.sh). SMLib (NVIDIA's usd-brep, Apache-2.0) builds
 // each part's B-rep model, heals it and meshes it; our wrapper is AGPL-3.0-only, as the module is as a whole.
 
-import type { EdgeKind, SmlibStats, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo }
-  from '@ncotb/cad-scene';
-import { coded, edgeAngle, openEdgesError, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
+import { edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
+
+export { builderWarnings, FAILURE_KINDS, meshDiagnostics, partFailed } from './builder.ts';
 
 interface SmlibModule {
   HEAPU8: Uint8Array;
@@ -50,13 +52,8 @@ interface SmlibModule {
 const KINDS: EdgeKind[] = ['shared', 'seam', 'free', 'degenerate'];
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 11;
+const ADAPTER = 12;
 
-/**
- * A whole part's failure (mesh.partFailed's kind) by the wrapper's return code (native/smlib_tess.cpp): the builder's
- * refusal, or a throw (out of memory among them; the reason says which).
- */
-export const FAILURE_KINDS: Readonly<Record<number, string>> = { [-3]: 'exception', [-5]: 'builder' };
 
 /** The upstream source the module is built from (third_party/pull.sh). */
 const SOURCE = 'SMLib (usd-brep 1.0.1, 3fd5b95)';
@@ -198,12 +195,10 @@ export class SmlibTessellator implements Tessellator {
     }
     const diag = JSON.parse(m.UTF8ToString(m._smlib_diag() >>> 0)) as Record<string, unknown>;
     const diagnostics: TessellationResult['diagnostics'] = [];
-    for (const w of Array.isArray(diag.builder) ? diag.builder as string[] : []) diagnostics.push(
-      { severity: 'warning', message: `SMLib builder: ${w}` });
+    diagnostics.push(...builderWarnings(diag.builder));
     if (rc !== 0) {
       m._smlib_free();
-      diagnostics.push(coded('error', 'mesh.partFailed', { backend: rc === -5 ? 'SMLib builder' : 'SMLib',
-        kind: FAILURE_KINDS[rc] ?? `rc ${rc}`, reason: String(diag.error) }));
+      diagnostics.push(partFailed(rc, diag));
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice(p >>> 2, (p >>> 2) + n);
@@ -263,24 +258,15 @@ export class SmlibTessellator implements Tessellator {
       result.pointIds = Array.from(u32(m._smlib_point_ids(), np), id);
     }
     m._smlib_free();
-    // (The faces the builder left out among them: a face without triangles is a failure, whatever the cause, which
-    // the builder's warnings say.)
-    const failures = Number(diag.failures ?? 0) + Number(diag.leftOut ?? 0);
-    if (failures) diagnostics.push(coded('error', 'mesh.facesFailed', { count: failures, faces: [] }));
-    const stats: SmlibStats = { failures: Number(diag.failures ?? 0), leftOut: Number(diag.leftOut ?? 0),
-      retried: Number(diag.retried ?? 0), improved: Number(diag.improved ?? 0), folded: Number(diag.folded ?? 0),
-      unjoined: Number(diag.unjoined ?? 0) };
+    // (The faces the builder left out among the failed: a face without triangles is a failure, whatever the cause,
+    // which the builder's warnings say.)
+    const { stats, diagnostics: meshed } = meshDiagnostics(diag);
+    diagnostics.push(...meshed);
     if (this.times) {
       stats.times = { buildMs: Number(diag.msBuild ?? 0), tessellateMs: Number(diag.msTessellate ?? 0),
         measuresMs: Number(diag.msMeasures ?? 0) };
     }
     result.smlib = stats;
-    if (stats.retried) {
-      diagnostics.push(coded('info', 'smlib.retried', { retried: stats.retried, improved: stats.improved }));
-    }
-    if (stats.folded) diagnostics.push(coded('info', 'smlib.folded', { count: stats.folded }));
-    if (stats.unjoined) diagnostics.push(openEdgesError(stats.unjoined));
-    if (diag.tessError) diagnostics.push({ severity: 'warning', message: `SMLib: ${String(diag.tessError)}` });
     return result;
   }
 

@@ -631,13 +631,25 @@ int occt_tessellate_model(const uint8_t* data, int len, double linDefl, double a
     std::vector<double> aligned(((size_t)len + 7) / 8);
     std::memcpy(aligned.data(), data, (size_t)len);
     BuiltPart b = buildPart(reinterpret_cast<const uint8_t*>(aligned.data()), (size_t)len);
+    // Each warning {kind, entity, ids: [its id] (none for 0), field}; a refusal {error, unbuilt, field, what}.
+    auto str = [](const std::string& t) { return "\"" + jsonEscape(t) + "\""; };
     std::string builder = "[";
     for (size_t i = 0; i < b.warnings.size(); ++i)
-      builder += (i ? ",\"" : "\"") + jsonEscape(b.warnings[i]) + "\"";
+    {
+      const BuiltPart::Warning& w = b.warnings[i];
+      builder += std::string(i ? "," : "") + "{\"kind\":" + str(w.kind) + ",\"entity\":" + str(w.entity)
+        + ",\"ids\":[" + (w.id ? std::to_string(w.id) : "") + "]";
+      if (!w.key.empty()) builder += "," + str(w.key) + ":" + str(w.value);
+      builder += "}";
+    }
     builder += "]";
     if (!b.error.empty())
     {
-      g.diag = "{\"error\":\"" + jsonEscape(b.error) + "\",\"builder\":" + builder + "}";
+      g.diag = "{\"error\":" + str(b.error);
+      if (!b.unbuilt.empty()) g.diag += ",\"unbuilt\":" + str(b.unbuilt);
+      if (!b.unbuiltKey.empty()) g.diag += "," + str(b.unbuiltKey) + ":" + str(b.unbuiltValue);
+      if (!b.what.empty()) g.diag += ",\"what\":" + str(b.what);
+      g.diag += ",\"builder\":" + builder + "}";
       return -5;
     }
     DE_ShapeFixParameters fix = DESTEP_Parameters::GetDefaultShapeFixParameters();
