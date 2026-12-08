@@ -57,9 +57,9 @@ The package exports `.` (`src/index.ts`, with `src/judge.ts`'s and `src/shells.t
 | `relTol` | `1e-10` | the quadrature's relative tolerance on each edge's and loop's integral |
 | `checkSecondRay` | `false` | `classify` and `shellSide` need a second usable ray to agree, else unknown ("rays disagree"): for checks |
 | `analysis` | none | the model's analysis buffer (cad-brep's): the deviations of p-curves healing made, which `boundary` takes instead of measuring them; the caller pairs it with its model |
-| `projectMissing` | `true` | the face API projects coedges without p-curves (their faces then flagged `projectedBoundary`); `false`: such a face's area isn't computed (status not ok, why "a coedge without a p-curve"), the projections' cost spared |
+| `projectMissing` | `true` | the face API projects coedges without p-curves (their faces then flagged `projectedBoundary`); `false`: such a face's area isn't computed (status not ok, why `noPcurve`), the projections' cost spared |
 | `projections` | none | projections of coedges without p-curves made elsewhere (tess-kerne's, as cad-geom's `writePcurve` records: a coedge's row, the count of numbers that follow, those), taken in place of the face API's own whatever `projectMissing` says |
-| `refuseRelative` | `0` (off) | above 0, a free-form face whose boundary bound alone is past this fraction of an upper estimate of its area isn't integrated: area `NaN`, error `Infinity`, status ok, why "the boundary's error past the limit" (`trusted` at that fraction would refuse it anyway) |
+| `refuseRelative` | `0` (off) | above 0, a free-form face whose boundary bound alone is past this fraction of an upper estimate of its area isn't integrated: area `NaN`, error `Infinity`, status ok, why `boundaryError` (`trusted` at that fraction would refuse it anyway) |
 
 ### Measures
 
@@ -76,7 +76,7 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 | `flags` | names from `FLAGS`, below |
 | `offSurface` | the largest distance of a loop's point from the surface over the loops' size (closed forms; free-form faces: a coedge's ends on the surface from its edge's vertices); else `NaN` |
 | `boundary` | how far the area can be off for its loops not being where its edges' curves are (mm^2): over the edge loops' uses, each p-curve's deviation from its edge's curve plus the edge's vertex gap, times the edge's length; `NaN` where a deviation couldn't be had (then `trusted` refuses the face) |
-| `why` | a short phrase where the area isn't computed or not ok; else `''` |
+| `why` | where the area isn't computed or not ok, why: an `OracleWhy` kind (`noPcurve`, `winds`, `surfaceKind`, ...: `WHYS` the module's, in the C API's numbering, and this layer's `notMeasured`, `noClassification`, `noFaceWithLoops`), its words `ORACLE_WHY_WORDS[why]`, for people only: decisions test the kind; absent otherwise. A `PointClass`'s and a `FaceSide`'s `why` the same |
 
 - **The flags** (`FLAGS`, bit values; `flagsOf(bits)` names them):
 
@@ -114,7 +114,7 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 
 ### Shell volumes (`src/shells.ts`)
 
-- **`shellVolumes(module, model, { sides?, eps?, relTol?, faces?, flux? }): ShellVolume[]`** for every shell of the model's solids (`solidShells`): its signed volume by the divergence theorem (`faceFlux` about the shell's vertex box centre) and error, `known` where the shell is closed, every face's area trusted within 1e-3 and |V| > 4 x the error (else `why`); and `side`, the answer of `sides` (a `ShellSide`; none: `'unknown'`) for its first face with loops at `eps` (default 10 x that face's tolerance, else 1e-2). Positive: the shell faces out of what it encloses. The error is the fluxes' plus, per face, `boundary` x the box's half-diagonal / 3. `relTol` defaults to `JUDGE_REL_TOL`; `faces` and `flux` let a caller reuse measures already taken at that `relTol`.
+- **`shellVolumes(module, model, { sides?, eps?, relTol?, faces?, flux? }): ShellVolume[]`** for every shell of the model's solids (`solidShells`): its signed volume by the divergence theorem (`faceFlux` about the shell's vertex box centre) and error, `known` where the shell is closed, every face's area trusted within 1e-3 and |V| > 4 x the error (else `why`, a `ShellVolumeWhy`: `notClosed`, `areaUntrusted` or `momentsFailed` with the face row, `signUnsure` with the margin; `shellVolumeWhyWords` its words); and `side`, the answer of `sides` (a `ShellSide`; none: `'unknown'`) for its first face with loops at `eps` (`sideWhy` where unknown) (default 10 x that face's tolerance, else 1e-2). Positive: the shell faces out of what it encloses. The error is the fluxes' plus, per face, `boundary` x the box's half-diagonal / 3. `relTol` defaults to `JUDGE_REL_TOL`; `faces` and `flux` let a caller reuse measures already taken at that `relTol`.
 - **`solidShells(model)`** the shells of the model's solids, each once; **`shellBox(model, shell)`** a shell's faces, its first face with loops, its vertices' box centre `c` and half-diagonal `reach`.
 - Types: `ShellModel` (the tables these read), `ShellVolume`.
 
@@ -165,16 +165,17 @@ For embedders of the WebAssembly module (or of `libcadoracle.a` with cad-geom's 
 
 | Function | What |
 |---|---|
-| `int32_t co_api_version()` | 8 |
+| `int32_t co_api_version()` | 9 |
+| `const char* co_why_name(int32_t k)` | why `k`'s name as in `oracle.h`'s `Why` (`""` past the last), for the wrapper's test of `WHYS` |
 | `int32_t co_model_new(uint8_t* buffer, uint32_t size, double relTol, const uint8_t* analysis, uint32_t analysisSize, int32_t flags, const double* projections, uint32_t projectionsSize, double refuseRelative)` | an oracle on the model at `buffer` (from `malloc`; owned from then on, freed by `co_model_free`, or here if it isn't a model); `relTol` 0 for the default; `analysis` and `projections` read here, the caller's to free (none: null, 0); `flags` bit 1 no projections (`projectMissing` false), bit 2 `checkSecondRay`; `refuseRelative` 0 off. Its handle, or -1 |
 | `void co_model_free(int32_t h)` | frees the oracle and its buffer |
 | `int32_t co_edge_length(int32_t h, int32_t edge, double* out)` | `out[0..2]`: the length's estimate |
-| `int32_t co_face(int32_t h, int32_t face, double* out, const char** why)` | `out[0..9]`: area (3), perimeter (3), method, flags, offSurface, boundary; `*why` a static string |
+| `int32_t co_face(int32_t h, int32_t face, double* out, int32_t* why)` | `out[0..9]`: area (3), perimeter (3), method, flags, offSurface, boundary; `*why` the `Why` (0 none) |
 | `int32_t co_face_moments(int32_t h, int32_t face, double cx, double cy, double cz, int32_t degree, double* out)` | per exponent of degree at most `degree` (ordered as `faceMoments`) and j = x, y, z, an estimate at `out[3 (3 m + j)]`; -2 for a degree outside 0 to 4 |
 | `int32_t co_face_flux(int32_t h, int32_t face, double cx, double cy, double cz, double* out)` | `out[0..8]`: the three flux components' estimates |
-| `int32_t co_face_and_flux(int32_t h, int32_t face, double cx, double cy, double cz, double* out, const char** why)` | `co_face`'s `out[0..9]`, the flux at `out[10..18]` and `out[19]` 1 where it came with the area's pass, else `out[19]` 0 |
-| `int32_t co_classify(int32_t h, int32_t shell, double px, double py, double pz, double* out, const char** why)` | `out[0..12]`: side, direction (3), length, crossings, tried, rejected (5: boundary, tangency, overlap, budget, near), checked |
-| `int32_t co_shell_side(int32_t h, int32_t shell, int32_t face, double eps, double* out, const char** why)` | `out[0..20]`: side, from (3), point (3), eps, then the classification as `co_classify`'s |
+| `int32_t co_face_and_flux(int32_t h, int32_t face, double cx, double cy, double cz, double* out, int32_t* why)` | `co_face`'s `out[0..9]`, the flux at `out[10..18]` and `out[19]` 1 where it came with the area's pass, else `out[19]` 0 |
+| `int32_t co_classify(int32_t h, int32_t shell, double px, double py, double pz, double* out, int32_t* why)` | `out[0..12]`: side, direction (3), length, crossings, tried, rejected (5: boundary, tangency, overlap, budget, near), checked |
+| `int32_t co_shell_side(int32_t h, int32_t shell, int32_t face, double eps, double* out, int32_t* why)` | `out[0..20]`: side, from (3), point (3), eps, then the classification as `co_classify`'s; `why[0]` the side's `Why`, `why[1]` the classification's |
 | `int32_t co_nesting(int32_t h, int32_t body, int32_t* out, int32_t max)` | up to `max` parents into `out`; returns the count (more than `max`: call again with room) |
 
 In C++, `cadoracle::Oracle` (`oracle.h`) is the same over a buffer it views without copying, with `faceIntegral(face, Integrand)` for any integrand of the point and the area vector and `rayFace(face, o, d, range)` for a line against a trimmed face.

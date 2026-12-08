@@ -71,24 +71,24 @@ test('fill: not a face wider than the deflection, off its exact area, with an ed
   // A face of the unit cube: 1 wide, wider than 0.1; at a deflection of 2, a sliver, filled.
   const r = { ...quads(c), faces: quads(c).faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f)),
     oracle: oracleMeasures(c), diagnostics: [failed] };
-  assert.equal(fillFaces(c, r, 0.1).skipped.get(23), 'wider than the deflection and its tolerance');
-  assert.equal(fillFaces(c, r, 0.1, { byTolerance: false }).skipped.get(23), 'wider than the deflection');
+  assert.equal(fillFaces(c, r, 0.1).skipped.get(23), 'widerThanTolerance');
+  assert.equal(fillFaces(c, r, 0.1, { byTolerance: false }).skipped.get(23), 'wider');
   assert.deepEqual(fillFaces(c, r, 2).filled, [23]);
   // Its exact area said to be 30 (its fill's is 1): off it, beyond what faceFailures allows at a deflection of 1.5.
   const wrong = { ...r, oracle: r.oracle.map((o) => (o.entityId === 23 ? { ...o, area: 30 } : o)) };
-  assert.equal(fillFaces(c, wrong, 1.5).skipped.get(23), 'its fill off its exact area');
+  assert.equal(fillFaces(c, wrong, 1.5).skipped.get(23), 'offArea');
   assert.deepEqual(fillFaces(c, r, 1.5).filled, [23]);
   // An edge of the side without its polyline.
   const base = without(quads(d), side);
   const loop = decode.face(d, [...d.face.id].indexOf(side)).loops[0]!;
   const first = loop.kind === 'edge' ? decode.edge(d, loop.coedges[0]!.edge).id : 0;
   const undrawn = { ...base, edges: base.edges!.filter((e) => e.entityId !== first) };
-  assert.equal(fillFaces(d, undrawn, 0.1).skipped.get(side), 'an edge of it not drawn');
+  assert.equal(fillFaces(d, undrawn, 0.1).skipped.get(side), 'edgeNotDrawn');
   // That polyline moved off the others' ends: the rim no loop.
   const k = base.edges!.findIndex((e) => e.entityId === first);
   const ep = Float32Array.from(base.edgePositions!);
   for (let j = 0; j < 3; j++) ep[3 * base.edges![k]!.start + j] = ep[3 * base.edges![k]!.start + j]! + 0.5;
-  assert.equal(fillFaces(d, { ...base, edgePositions: ep }, 0.1).skipped.get(side), 'its rim not a loop');
+  assert.equal(fillFaces(d, { ...base, edgePositions: ep }, 0.1).skipped.get(side), 'rimNotLoop');
   // A result with nothing to fill, or that says no face failed, comes back as it is.
   const whole = quads(d);
   assert.equal(fillFaces(d, whole, 0.1).result, whole);
@@ -219,7 +219,7 @@ test('fill: a polyline of no points (an edge a backend couldn\'t draw) is none',
     edges: [...r.edges!, { entityId: first ?? null, start: 0, count: 0, kind: 'shared' as const }] };
   assert.deepEqual(fillFaces(d, extra, 0.1).filled, [side]);
   const only = { ...r, edges: r.edges!.map((e) => (e.entityId === first ? { ...e, count: 0 } : e)) };
-  assert.equal(fillFaces(d, only, 0.1).skipped.get(side), 'an edge of it not drawn');
+  assert.equal(fillFaces(d, only, 0.1).skipped.get(side), 'edgeNotDrawn');
 });
 
 /** The thin box with tolerances set: the side face's own, one of its edges', or one of their vertices'. */
@@ -253,16 +253,15 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   + 'leaves it; tessellateScene\'s fillTolerance and the fallback\'s the same', async () => {
   // The side 0.05 wide at a deflection of 0.02: wider. With a tolerance of 0.06 on an edge of it, narrower than that.
   const r = without(quads(d), side), D = 0.02;
-  assert.equal(fillFaces(d, r, D).skipped.get(side), 'wider than the deflection and its tolerance');
-  assert.equal(fillFaces(tolerant('edge', 0.04), r, D).skipped.get(side), 'wider than the deflection and its '
-    + 'tolerance');
+  assert.equal(fillFaces(d, r, D).skipped.get(side), 'widerThanTolerance');
+  assert.equal(fillFaces(tolerant('edge', 0.04), r, D).skipped.get(side), 'widerThanTolerance');
   const m = tolerant('edge', 0.06);
   const f = fillFaces(m, r, D);
   assert.deepEqual([f.filled, f.byTolerance], [[side], [side]]);
   assert.ok(closedOriented(f.result));
   assert.deepEqual(fillResult(m, r, D).diagnostics, [filled([side], [side])]);
   assert.match(filledMessage([side], [side]), new RegExp(`or than its tolerance: #${side}\\): #${side}$`));
-  assert.equal(fillFaces(m, r, D, { byTolerance: false }).skipped.get(side), 'wider than the deflection');
+  assert.equal(fillFaces(m, r, D, { byTolerance: false }).skipped.get(side), 'wider');
   // Narrower than the deflection too: filled, not by its tolerance.
   assert.deepEqual(fillFaces(m, r, 0.1).byTolerance, []);
   // tessellateScene and the fallback.
@@ -309,7 +308,7 @@ test('fill: a sliver whose rim\'s sides cross filled, said turned over, only whe
   });
   const bent = { ...r, edges, edgePositions: Float32Array.from(ep) };
   assert.ok(crossed);
-  assert.equal(fillFaces(d, bent, 0.1).skipped.get(side), 'its fill would turn a triangle over');
+  assert.equal(fillFaces(d, bent, 0.1).skipped.get(side), 'fillFlips');
   const m = tolerant('edge', 0.06);
   const f = fillFaces(m, bent, 0.02);
   assert.deepEqual([f.filled, f.byTolerance, f.folded], [[side], [side], [side]]);

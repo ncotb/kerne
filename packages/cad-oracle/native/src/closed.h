@@ -165,7 +165,7 @@ struct ClosedFace {
   Elementary E;
   std::vector<std::vector<Run>> loops;
   /** Where the face can't be taken (static storage); empty when it can. */
-  const char* why = "";
+  Why why = Why::none;
 };
 
 /**

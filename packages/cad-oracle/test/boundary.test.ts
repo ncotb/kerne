@@ -212,7 +212,7 @@ test('trusted(): the boundary\'s error unknown (NaN) refuses the face, whatever 
   + 'and winds (a computed area: its seam\'s term taken) don\'t; other flags do', () => {
   const m = (boundary: number, flags: string[] = []) => ({ area: { value: 1, error: 1e-12, status: 'ok' as const },
     perimeter: { value: 4, error: 0, status: 'ok' as const }, method: 'freeForm' as const, flags: flags as never,
-    offSurface: NaN, boundary, why: '' });
+    offSurface: NaN, boundary });
   assert.equal(trusted(m(0)), true);
   assert.equal(trusted(m(NaN)), false);
   assert.equal(trusted(m(0, ['projectedBoundary'])), true);

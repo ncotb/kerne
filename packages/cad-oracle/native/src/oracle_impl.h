@@ -127,11 +127,8 @@ private:
   std::vector<uint8_t> lengths_done_;
 };
 
-/** Status codes the face API returns beyond result.h's Status, as one phrase (FaceMeasure::why). */
-const char* faceStatusWhy(int32_t code);
-
-/** Why a face whose loop winds a period the method has no term for is unsupported (FaceMeasure::why). */
-inline constexpr const char* kWindsWhy = "a loop winds a period the method has no term for";
+/** Status codes the face API returns beyond result.h's Status, as a Why (FaceMeasure::why). */
+Why faceStatusWhy(int32_t code);
 
 /** seamTerm's result: the area, in [0, whole), and the whole surfaces taken off to get it. */
 struct SeamResult {

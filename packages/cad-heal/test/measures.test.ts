@@ -3,7 +3,8 @@ import test from 'node:test';
 import { analysisFor, MEASURE_TRUST, openAnalysis } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { areaOracle, FLAGS, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle, shellBox, solidShells,
-  STATUS } from '@ncotb/cad-oracle';
+  STATUS, trusted } from '@ncotb/cad-oracle';
+import { storedMeasures } from '../../cad-oracle/src/judge.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { healPart } from '../src/index.ts';
 import { bsplineCylinder, line2, planeArc } from './models.ts';
@@ -72,4 +73,22 @@ test('the judge reads an analysis\'s measures only where they\'re of the model, 
     'another relTol');
   assert.equal(areaOracle(om, { project: !JUDGE_PROJECT }).areas(m, bytes).get(id)!.area, measured.get(id)!.area,
     'another projection');
+});
+
+test('the judge through stored measures: a face wanting a p-curve measured again, with the oracle\'s projections, as '
+  + 'without them; a face not measured said so', async () => {
+  // The B-spline cylinder's circles have no p-curves, healing makes none (by default), so its stored measure isn't
+  // trusted, its reason not stored: learned by measuring again, then measured through the oracle's own projections.
+  const r = await healPart(bsplineCylinder(line2([1, 0], [0, 1])).finish(), {}, module), m = r.model;
+  assert.equal([...m.coedge.pcurve].filter((c) => c < 0).length, 2);
+  const bytes = new Uint8Array(r.analysis!.buffer).slice();
+  const stored = storedMeasures(m, bytes, JUDGE_REL_TOL, JUDGE_PROJECT)!;
+  assert.equal(trusted(stored(0), 1e-2), false);
+  const judge = areaOracle(om);
+  assert.deepEqual([...judge.areas(m).keys()], [9]);
+  assert.deepEqual(judge.areas(m, bytes), judge.areas(m));
+  // A face the analysis holds no measure of (status 255): unsupported, not measured.
+  openAnalysis(bytes).face.areaStatus[0] = 255;
+  const none = storedMeasures(m, bytes, JUDGE_REL_TOL, JUDGE_PROJECT)!(0);
+  assert.deepEqual([none.area.status, none.why], ['unsupported', 'notMeasured']);
 });

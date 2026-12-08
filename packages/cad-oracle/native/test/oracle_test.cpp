@@ -109,7 +109,7 @@ TEST_CASE("every reference face's area, by kind, at every variant") {
       CHECK(!(m.area.error < (1 - 1e-9) * kFloor * std::fabs(m.area.value)));
       if (!trusted(m, kConverged)) {
         ::check::fail(__FILE__, __LINE__, what + ": not trusted: status " + std::to_string(int(m.area.status))
-          + ", flags " + std::to_string(m.flags) + ", error " + ::check::show(m.area.error) + ", " + m.why);
+          + ", flags " + std::to_string(m.flags) + ", error " + ::check::show(m.area.error) + ", " + whyName(m.why));
         continue;
       }
       if (!agrees(m.area, fa.area, fa.tol, fa.abs)) {

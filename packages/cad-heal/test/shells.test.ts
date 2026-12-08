@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type BrepData, BrepBuilder, openAnalysis, openBrep } from '@ncotb/cad-brep';
-import { init as initOracle, shellVolumes } from '@ncotb/cad-oracle';
+import { init as initOracle, ORACLE_WHY_WORDS, shellVolumes } from '@ncotb/cad-oracle';
 import { box } from '../../cad-brep/test/models.ts';
 import { healPart } from '../src/index.ts';
 import { faceSenses, facesOf, loopTurns, loopWinding, shellVerdicts, turnShells } from '../src/fix/shells.ts';
@@ -252,12 +252,12 @@ test('a void the volume alone says faces the wrong way: turned, with a warning t
   // The void facing into the material (volume +1, inside the outer shell): with point classification unable to tell,
   // turned by the volume, said; with it answering as the volume does, turned by both.
   const d = model(true, true);
-  const unsure = { side: () => ({ side: 'unknown' as const, why: 'no offset clear of the shell\'s other faces' }) };
+  const unsure = { side: () => ({ side: 'unknown' as const, why: 'noClearOffset' as const }) };
   const alone = shellVerdicts(d, oracle, unsure as never);
   assert.deepEqual(alone.verdicts.map((v) => [v.wrong, v.by]), [[false, 'volume'], [true, 'volume']]);
   assert.ok(alone.diagnostics.some((x) => x.severity === 'warning' && hasCode(x, 'heal.shellOrientedBy')
     && x.data.shell.row === 1 && x.data.shell.id === 0 && x.data.by === 'volume'
-    && x.data.why === 'no offset clear of the shell\'s other faces'),
+    && x.data.why === ORACLE_WHY_WORDS.noClearOffset),
   JSON.stringify(alone.diagnostics));
   const sure = { side: () => ({ side: 'outside' as const }) };
   const turned = shellVerdicts(d, oracle, sure as never);

@@ -82,7 +82,7 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
   double relTol) {
   FreeTotals T;
   T.value.assign(K, 0), T.error.assign(K, 0);
-  auto fail = [&](Status st, const char* why) {
+  auto fail = [&](Status st, Why why) {
     T.status = st, T.why = why;
     return T;
   };
@@ -90,7 +90,7 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
   const int s = model.faceSurface(f);
   Status st = Status::ok;
   std::unique_ptr<cadgeom::Surface> S = cadgeom::makeSurface(model, s, st);
-  if (!S) return fail(st == Status::ok ? Status::invalidModel : st, "a surface kind not supported");
+  if (!S) return fail(st == Status::ok ? Status::invalidModel : st, Why::surfaceKind);
   const double tol = I.tols.face(f);
   S = cadgeom::closeInFact(std::move(S), tol);
   // An offset folds where its normal turns against its basis's: H's strips must not cross such a place.
@@ -225,7 +225,7 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
   };
 
   const LoopPieces L = loopPieces(I, f, Pu, Pv);
-  if (*L.why) return fail(L.status, L.why);
+  if (L.why != Why::none) return fail(L.status, L.why);
 
   if (L.pieces.empty()) {
     // Bounded by nothing: the whole surface where its domain is finite (or periodic) both ways; else unbounded.
@@ -284,7 +284,7 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
         segs.push_back(gap);
       }
     }
-    if (!ok) return fail(Status::invalidModel, "a p-curve not evaluated");
+    if (!ok) return fail(Status::invalidModel, Why::pcurveNotEvaluated);
     for (size_t l = 0; l < L.windU.size(); l++) {
       windA.push_back(fr.swap ? L.windV[l] : L.windU[l]), windB.push_back(fr.swap ? L.windU[l] : L.windV[l]);
     }
@@ -315,7 +315,7 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
       bLo = std::fmin(bLo, ab.y), bHi = std::fmax(bHi, ab.y), aLo = std::fmin(aLo, ab.x), aHi = std::fmax(aHi, ab.x);
     }
   }
-  if (!ok) return fail(Status::invalidModel, "a p-curve not evaluated");
+  if (!ok) return fail(Status::invalidModel, Why::pcurveNotEvaluated);
   // Each coedge's ends on the surface against its edge's vertices (either way round: a run of pieces that comes back
   // to where it started is off at one end whichever), over the loops' size (their points' box).
   {
@@ -422,7 +422,7 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
   struct Run {
     std::vector<double> value, error;
     Status status = Status::ok;
-    const char* why = "";
+    Why why = Why::none;
   };
   auto run = [&](int n) {
     Run R;
@@ -595,7 +595,7 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
           break;
         }
         if (side < 0) {
-          R.status = Status::noConvergence, R.why = "a row not classified";
+          R.status = Status::noConvergence, R.why = Why::rowUnclassified;
           continue;
         }
         if (side == 0) {
@@ -612,7 +612,7 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
       bool alternate = N % 2 == 0;
       for (size_t k = 0; k + 1 < N && alternate; k++) alternate = x[k].s != x[k + 1].s;
       if (!alternate || (!(Pa > 0) && x[0].s == sigmaT)) {
-        R.status = Status::noConvergence, R.why = "a row's crossings not paired";
+        R.status = Status::noConvergence, R.why = Why::rowUnpaired;
         continue;
       }
       for (size_t k = 0; k < N; k++) {
@@ -632,10 +632,10 @@ FreeTotals freeIntegral(Oracle::Impl& I, int f, int K, int area,
   for (int n = 1;; n = n == 1 ? 4 : 2 * n) {
     bad = false, cache.clear();
     R = run(n);
-    if (!ok) return fail(Status::invalidModel, "a p-curve not evaluated");
+    if (!ok) return fail(Status::invalidModel, Why::pcurveNotEvaluated);
     if (!bad || n >= kMaxBands) {
       if (n > 1) T.flags |= flagCells;
-      if (bad && R.status == Status::ok) R.status = Status::singular, R.why = "the surface not sound near the face";
+      if (bad && R.status == Status::ok) R.status = Status::singular, R.why = Why::surfaceUnsound;
       break;
     }
   }
@@ -691,10 +691,11 @@ FaceMeasure Oracle::Impl::freeForm(int f, const Integrand* g, std::vector<Estima
   // A loop winding the outer direction with no pole for the face to hold leaves out a term no estimate bounds.
   if (T.flags & flagWinds) {
     m.area = {NAN, INFINITY, Status::unsupported};
-    m.why = kWindsWhy;
+    m.why = Why::winds;
     return m;
   }
-  if (*T.why && T.status != Status::ok && T.status != Status::noConvergence && T.status != Status::singular) {
+  if (T.why != Why::none && T.status != Status::ok && T.status != Status::noConvergence
+      && T.status != Status::singular) {
     m.area = {NAN, INFINITY, T.status};
     m.why = T.why;
     return m;
@@ -714,7 +715,7 @@ double Oracle::Impl::freeUpper(int f) {
   if (cg_face_info(h, f, NAN, info)) return NAN;
   const double Pu = info[1], Pv = info[2];
   const LoopPieces L = loopPieces(*this, f, Pu, Pv);
-  if (*L.why || L.pieces.empty()) return NAN;
+  if (L.why != Why::none || L.pieces.empty()) return NAN;
   double uLo = INFINITY, uHi = -INFINITY, vLo = INFINITY, vHi = -INFINITY;
   for (const SweptPiece& p : L.pieces) {
     for (int j = 0; j <= kUpperSamples; j++) {
