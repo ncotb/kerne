@@ -355,21 +355,37 @@ test('zip: a face of one loop all open, curled past where its farthest point fro
   for (let start = 0; start < 5; start++) check(curledStrip(300, 5, [0.9], start), `tapered, from ${start}`, false);
 });
 
-test('zip: the old point or triangle nearest each new point or triangle found in a tree, not among them all (its work '
-  + 'grows with the face, not with its square), with or without vertex normals', () => {
-  for (const normals of [false, true]) {
+test('zip: the old points and triangles, the boundary segments and the neighbours\' rims near each point or triangle '
+  + 'found in trees, not among them all (its work grows with the face, not with its square); with or without vertex '
+  + 'normals, the neighbours on the polylines or a hair off them', () => {
+  for (const [normals, off] of [[false, 0], [true, 0], [false, 1e-3]] as const) {
     const work = (sweep: number) => {
       const { d, r, ids } = curledStrip(sweep), w = { visited: 0 };
       if (normals) r.normals = Float32Array.from({ length: r.positions.length }, (_, k) => (k % 3 === 2 ? 1 : 0));
+      // (The arcs' neighbours' copies of their polylines' middle points lifted: their meshes off the polylines, within
+      // the width. A line's three points moved so would leave its edge open by neither mesh.)
+      if (off) {
+        const own = new Set(Array.from(r.indices.subarray(0, r.faces[0]!.count))), e = r.edgePositions!;
+        const mid = (x: { start: number; count: number }) => 3 * (x.start + (x.count >> 1));
+        const mids = r.edges!.filter((x) => x.count > 3).map((x) => Array.from(e.subarray(mid(x), mid(x) + 3)).join());
+        r.positions = Float32Array.from(r.positions);
+        for (let i = 0; i < r.positions.length / 3; i++) {
+          if (!own.has(i) && mids.includes(Array.from(r.positions.subarray(3 * i, 3 * i + 3)).join())) {
+            r.positions[3 * i + 2]! += off;
+          }
+        }
+      }
       const z = zipFaces(d, r, D, new Set([21]), w);
-      assert.deepEqual([[...z.zipped].sort((x, y) => x - y), z.skipped.size], [ids, 0]);
+      // (Zipped; the arcs off their neighbours' meshes left for the join to close.)
+      assert.deepEqual([z.faces, [...z.zipped].sort((x, y) => x - y), [...z.skipped]],
+        [[21], off ? [12, 14] : ids, []]);
       assert.deepEqual(faceMesh(z.result, 21, [0, 0, 1]).turned, 0);
       return w.visited;
     };
     // Four times the sweep (short of its curl, split at its farthest point either way): four times the points and
     // triangles; a scan of all of them for each is sixteen.
     const w1 = work(40), w4 = work(160);
-    assert.ok(w1 > 0 && w4 < 8 * w1, `${normals}: ${w1} ${w4}`);
+    assert.ok(w1 > 0 && w4 < 8 * w1, `${normals} ${off}: ${w1} ${w4}`);
   }
 });
 

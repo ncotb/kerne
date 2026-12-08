@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NearestPoints, nearestOnPolyline } from '../src/nearest.ts';
+import { NearestPoints, nearestOnPolyline, WithinBoxes } from '../src/nearest.ts';
 
 type V3 = [number, number, number];
 
@@ -142,4 +142,40 @@ test('NearestPoints: its work per query grows with the log of the points, not wi
   const w1 = work(1000), w16 = work(16000);
   // (And few per query: of 16000 points, under 100 nodes and points for each of the 100.)
   assert.ok(w16 < 3 * w1 && w16 < 100 * 100, `${w1} ${w16}`);
+});
+
+test('WithinBoxes: an item within the distance found as by a scan of them all, its work per query growing with the '
+  + 'log of the items (a tree, split along the axis they spread most), boxes not finite never passed over', () => {
+  let seed = 11;
+  const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
+  // Unit boxes along z alone, out of order: each item's distance from a point its box's.
+  const boxesOf = (n: number) => {
+    const b = new Float64Array(6 * n);
+    for (let i = 0; i < n; i++) {
+      const z = 3 * ((i * 37) % n);
+      b.set([0, 0, z, 1, 1, z + 1], 6 * i);
+    }
+    return b;
+  };
+  const gap = (b: Float64Array, i: number, q: V3) => Math.hypot(...[0, 1, 2].map((c) => Math.max(b[6 * i + c]! - q[c]!,
+    0, q[c]! - b[6 * i + 3 + c]!)));
+  const work = (n: number) => {
+    const b = boxesOf(n), t = new WithinBoxes(b);
+    for (let k = 0; k < 100; k++) {
+      const q: V3 = [rnd() * 2, rnd() * 2, rnd() * 3 * n], w = rnd() * 1.5;
+      assert.equal(t.some(q, w, (i) => gap(b, i, q) <= w), Array.from({ length: n }, (_, i) => i)
+        .some((i) => gap(b, i, q) <= w), `${q} ${w}`);
+    }
+    return t.visited;
+  };
+  const w1 = work(1000), w16 = work(16000);
+  assert.ok(w16 < 3 * w1 && w16 < 100 * 100, `${w1} ${w16}`);
+  // A box with a coordinate not a number: tried wherever the query is.
+  const odd = boxesOf(40);
+  odd[6 * 7] = NaN;
+  const tried: number[] = [];
+  new WithinBoxes(odd).some([0, 0, 1e6], 1, (i) => (tried.push(i), false));
+  // (With the others in its leaf.)
+  assert.ok(tried.includes(7) && tried.length <= 8, `${tried}`);
+  assert.equal(new WithinBoxes(new Float64Array(0)).some([0, 0, 0], Infinity, () => true), false);
 });
