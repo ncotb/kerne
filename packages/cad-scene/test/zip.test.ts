@@ -177,6 +177,18 @@ test('zip: a face\'s corner off its edges\' end by more than JOIN_CORNER, within
   for (const f of z.result.faces) if (f.entityId !== 21) assert.equal(f.count, 6);
 });
 
+test('zip: not a face whose open run\'s polylines don\'t meet end to end', () => {
+  // The corner-off face (zipped as it is), its first edge's polyline's start moved 1e-4 off its neighbour's end.
+  const d = cubeModel();
+  const r = cornerOff(d, 0.8);
+  assert.deepEqual(zipFaces(d, r, D, new Set([21])).faces, [21]);
+  const [e0] = edgesOf(d, 21);
+  const e = r.edges!.find((x) => x.entityId === e0)!, ep = Float32Array.from(r.edgePositions!);
+  ep[3 * e.start + 2] = ep[3 * e.start + 2]! + 1e-4;
+  const z = zipFaces(d, { ...r, edgePositions: ep }, D, new Set([21]));
+  assert.deepEqual([z.faces, z.skipped.get(21)], [[], { kind: 'polylinesUnchained' }]);
+});
+
 test('zip: a corner off by more than the width not zipped; within its vertex\'s tolerance of it, zipped', () => {
   const d = cubeModel();
   const r = cornerOff(d, 1.5 * ZIP_WIDTH);
