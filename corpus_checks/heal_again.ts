@@ -131,8 +131,8 @@ export const check: FileCheck<undefined, Result> = {
             if (twice.model !== a.model || twice.analysis !== a.analysis) why.push('the same options: not given back');
             if (twice.diagnostics.length) why.push('the same options: something said');
           } else {
-            why.push(...differ(TABLES, twice.model, b.model, 'model'));
-            why.push(...differ(ANALYSIS_TABLES, twice.analysis, b.analysis, 'analysis'));
+            for (const x of differ(TABLES, twice.model, b.model, 'model')) why.push(x);
+            for (const x of differ(ANALYSIS_TABLES, twice.analysis, b.analysis, 'analysis')) why.push(x);
             const moved = (a.analysis?.healing.strayPoles[0] ?? 0) > 0;
             if (said(twice.diagnostics, moved) !== said(b.diagnostics, moved)) why.push('the diagnostics');
             if (moved) {

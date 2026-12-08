@@ -345,7 +345,7 @@ export function canonical(x: CanonicalInput): Canonical {
     for (const m of b.members) {
       const s = x.shells[m.ref]!;
       if ((s.declared ?? s.kind) === 'closed') pieces(uses(m)).forEach((g, i) => members.push(shellOf(g, i === 0)));
-      else rest.push(...uses(m));
+      else for (const u of uses(m)) rest.push(u);
     }
     const seen = new Set<number | undefined>();
     for (const g of pieces(rest)) {

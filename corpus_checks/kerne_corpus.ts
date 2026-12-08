@@ -401,10 +401,11 @@ if (import.meta.main) {
   };
   const fx = (x: number) => (x >= 10 ? x.toFixed(0) : x.toFixed(2));
   const tr = ratios.map((r) => r.tris), mr = ratios.map((r) => r.ms);
+  const min = (a: number[]) => a.reduce((m, x) => Math.min(m, x), Infinity);
+  const max = (a: number[]) => a.reduce((m, x) => Math.max(m, x), -Infinity);
   console.log(`  ours / OCCT over the parts both mesh: triangles ${fx(T.both.trisKerne / T.both.trisOcct)}, time `
     + `${fx(T.both.msKerne / T.both.msOcct)}; per file (${ratios.length}) triangles median ${fx(med(tr))}, `
-    + `${fx(Math.min(...tr))} to ${fx(Math.max(...tr))}, time median ${fx(med(mr))}, ${fx(Math.min(...mr))} to `
-    + `${fx(Math.max(...mr))}`);
+    + `${fx(min(tr))} to ${fx(max(tr))}, time median ${fx(med(mr))}, ${fx(min(mr))} to ${fx(max(mr))}`);
   console.log(`  triangles our criteria still refuse: ${T.refused.triangles} in ${T.refused.faces} faces, `
     + `${T.refused.poleSlivers} of them slivers in a pole's fan`);
   const P = T.projections;

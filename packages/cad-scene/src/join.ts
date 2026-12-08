@@ -171,8 +171,8 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     // boundary there, every mesh edge with an end in the box, is all a path can take, each point's neighbours as on
     // the whole boundary, found by comparing numbers rather than keying every mesh edge of a large face for each of
     // its edges. A walk cut short by the box's boundary's size, as long as its points, is done again on the whole.)
-    const lo = [0, 1, 2].map((c) => Math.min(...P.map((p) => p[c]!)) - tol);
-    const hi = [0, 1, 2].map((c) => Math.max(...P.map((p) => p[c]!)) + tol);
+    const lo = [0, 1, 2].map((c) => P.reduce((m, p) => Math.min(m, p[c]!), Infinity) - tol);
+    const hi = [0, 1, 2].map((c) => P.reduce((m, p) => Math.max(m, p[c]!), -Infinity) + tol);
     const near = (i: number) => {
       const x = positions[3 * i]!, y = positions[3 * i + 1]!, z = positions[3 * i + 2]!;
       return x >= lo[0]! && x <= hi[0]! && y >= lo[1]! && y <= hi[1]! && z >= lo[2]! && z <= hi[2]!;
@@ -416,7 +416,11 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         facesOf?.set(used, [face]);
         flat.push(used++);
       }
-      t.splice(tri, 3, ...flat);
+      // (Not splice's spread arguments: a fan's points are as many as the edge's samples.)
+      const tail = t.splice(tri + 3);
+      t.length = tri;
+      for (const x of flat) t.push(x);
+      for (const x of tail) t.push(x);
       byCorner.delete(face);
     }
     // The edge's polylines one: the joined points.
@@ -438,10 +442,13 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     outFaces.push({ ...f, start: indices.length, count: t.length });
     for (const i of t) indices.push(i);
   }
-  const ep: number[] = [];
-  edges = edges.map((e, k) => { const s = ep.length / 3; ep.push(...edgePoints[k]!); return { ...e, start: s }; });
+  // (Set, not pushed as spread arguments: an edge's points at analysis density pass the stack's limit on arguments.)
+  const ep = new Float32Array(edgePoints.reduce((n, p) => n + p.length, 0));
+  let put = 0;
+  edges = edges.map((e, k) => { const s = put / 3; ep.set(edgePoints[k]!, put), put += edgePoints[k]!.length;
+    return { ...e, start: s }; });
   const result: TessellationResult = { ...r, positions: positions.slice(0, 3 * used),
-    indices: Uint32Array.from(indices), faces: outFaces, edges, edgePositions: Float32Array.from(ep),
+    indices: Uint32Array.from(indices), faces: outFaces, edges, edgePositions: ep,
     ...(normals ? { normals: normals.slice(0, 3 * used) } : {}) };
   const still = openEdges(d, result).open.sort((a, b) => a - b);
   for (const id of joined) if (still.includes(id)) skipped.set(id, 'joined, still open');

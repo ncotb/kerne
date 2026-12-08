@@ -157,7 +157,7 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
   // (Said in the scene too, as the scene's diagnostics are what readers keep.)
   const empty = () => {
     const { scene } = sceneFromTree({ name: '', matrix: identity(), visible: true, meshes: [], children: [] });
-    scene.diagnostics.push(...diagnostics);
+    for (const d of diagnostics) scene.diagnostics.push(d);
     return { scene, diagnostics: scene.diagnostics };
   };
   let doc: Document;
@@ -307,7 +307,10 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
   const own = { format: input instanceof Uint8Array ? 'glb' : 'gltf',
     ...(asset && typeof asset === 'object' && !Array.isArray(asset) ? { asset: asset as Properties } : {}) };
   const built = sceneFromTree(top, { container: !oursOld, properties: own });
-  built.scene.diagnostics.unshift(...diagnostics);
+  // (In place, without spread arguments: a scene's diagnostics can be many.)
+  const after = built.scene.diagnostics.splice(0);
+  for (const d of diagnostics) built.scene.diagnostics.push(d);
+  for (const d of after) built.scene.diagnostics.push(d);
   // Placements a rotation and a translation, their stretches baked into copies (cad-scene's rigid.ts).
   rigidPlacements(built.scene, { keepMeasures: true });
   dropEmptyAssemblies(built.scene);

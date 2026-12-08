@@ -220,7 +220,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
           if (run.A.length && kp(run.A[run.A.length - 1]!) !== kp(c.P[0]!)) {
             bad = 'polylines that don\'t chain'; break;
           }
-          run.A.push(...(run.A.length ? c.P.slice(1) : c.P));
+          for (const x of run.A.length ? c.P.slice(1) : c.P) run.A.push(x);
           run.uses.push(c);
         }
         if (bad) break;
@@ -397,7 +397,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       if (dist(b0, A0) + dist(b1, A1) > dist(b0, A1) + dist(b1, A0)) B.reverse();
       const zipped1 = zip(run.A, B);
       if (!zipped1) { made = undefined; band = 'no triangle facing the face\'s way'; break; }
-      made.push(...zipped1);
+      for (const x of zipped1) made.push(x);
     }
     let keep: number[] = [];
     let dropped = [...drop];
@@ -433,7 +433,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         if (!corners.length || corners[corners.length - 1] !== Math.max(L.length - 1, 0)) {
           corners.push(Math.max(L.length - 1, 0));
         }
-        L.push(...(L.length ? c.P!.slice(1) : c.P!));
+        for (const x of L.length ? c.P!.slice(1) : c.P!) L.push(x);
       }
       if (bad || kp(L[0]!) !== kp(L[L.length - 1]!)) { fail('polylines that don\'t chain'); continue; }
       made = zipLoop(L.slice(0, -1), corners.filter((i) => i < L.length - 1));
@@ -467,7 +467,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       return fresh.get(s)!;
     };
     const now = [...keep];
-    for (const c of made) now.push(...c.map(vertex));
+    for (const c of made) for (const x of c) now.push(vertex(x));
     // An oriented manifold then: each mesh edge in at most two of its triangles, run opposite ways.
     const runs2 = new Map<string, number>();
     let crossed = false;

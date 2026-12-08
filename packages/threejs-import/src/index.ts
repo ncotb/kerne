@@ -46,7 +46,7 @@ export function importThreejs(input: string | Uint8Array | object, opts: Threejs
     if (json) diagnostics.push({ severity: 'error', message: 'no object: not three.js JSON (Object Scene format)' });
     // (Said in the scene too, as the scene's diagnostics are what readers keep.)
     const { scene } = sceneFromTree({ name: '', matrix: identity(), visible: true, meshes: [], children: [] });
-    scene.diagnostics.push(...diagnostics);
+    for (const d of diagnostics) scene.diagnostics.push(d);
     return { scene, diagnostics: scene.diagnostics };
   }
 
@@ -155,7 +155,10 @@ export function importThreejs(input: string | Uint8Array | object, opts: Threejs
   const { scene } = sceneFromTree(tree, { ...(old ? { frame: identity() } : {}), container: root.type === 'Scene',
     properties: own });
   // The reader's, then the tree's (the scene's own list).
-  scene.diagnostics.unshift(...diagnostics);
+  // (In place, without spread arguments: a scene's diagnostics can be many.)
+  const after = scene.diagnostics.splice(0);
+  for (const d of diagnostics) scene.diagnostics.push(d);
+  for (const d of after) scene.diagnostics.push(d);
   // Placements a rotation and a translation, their stretches baked into copies (cad-scene's rigid.ts).
   rigidPlacements(scene, { keepMeasures: true });
   dropEmptyAssemblies(scene);

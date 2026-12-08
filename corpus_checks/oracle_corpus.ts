@@ -371,7 +371,7 @@ function merge(all: Result, r: Result) {
   addInto(all.areaHist, r.areaHist), addInto(all.perimHist, r.perimHist), addInto(all.freeHist, r.freeHist);
   if (r.freeSlowest > all.freeSlowest) { all.freeSlowest = r.freeSlowest; all.freeSlowestAt = r.freeSlowestAt; }
   if (r.worstToday > all.worstToday) { all.worstToday = r.worstToday; all.worstTodayAt = r.worstTodayAt; }
-  all.failed.push(...r.failed);
+  for (const x of r.failed) all.failed.push(x);
   all.plantedMissed.push(...r.plantedMissed.slice(0, EXAMPLES - all.plantedMissed.length));
 }
 

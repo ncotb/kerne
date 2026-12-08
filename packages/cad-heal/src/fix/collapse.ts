@@ -117,7 +117,8 @@ export function collapseShortEdges(module: GeomModule, given: BrepData): Collaps
     let vertices = 0;
     for (const [v, ms] of members) {
       vertices += ms.length - 1;
-      const need = Math.max(...ms.map((u) => dist(p, 3 * v, p, 3 * u) + (u === v ? 0 : tol.vertex(u))));
+      const need = ms.reduce((m, u) => Math.max(m, dist(p, 3 * v, p, 3 * u) + (u === v ? 0 : tol.vertex(u))),
+        -Infinity);
       if (need > tol.vertex(v)) t.v[v]!.tol = need;
     }
     const removed = [...t.removedFaces].map((f) => d.face.id[f]!);

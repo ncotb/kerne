@@ -676,7 +676,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
           ...(pcurve !== undefined ? { pcurve } : {}), ...(oe !== q ? { id: id(oe) } : {}) });
       }
       if (!coedges.length) return note('an empty edge loop (left out)', bound);
-      seamUses.push(...coedges.filter((c) => c.pcurve !== undefined));
+      for (const c of coedges) if (c.pcurve !== undefined) seamUses.push(c);
       return { kind: 'edge', coedges, ...base };
     }
     if (r.is(l, 'VERTEX_LOOP')) {
