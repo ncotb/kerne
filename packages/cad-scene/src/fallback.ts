@@ -20,8 +20,8 @@ import { notManifoldData, reported, shellDefects, shellsManifold } from './manif
 import type { Diagnostic } from './scene.ts';
 import { faceUses } from './tessellate.ts';
 import { addWires, missingWires, noneMissing } from './wires.ts';
-import type { TessellationProgress, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from
-  './tessellator.ts';
+import type { MeshedBy, TessellationProgress, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo }
+  from './tessellator.ts';
 
 /** What judgeResult found wrong with a result. */
 export interface Verdict {
@@ -157,6 +157,12 @@ export function pastLimits(r: TessellationResult): number[] {
   return (r.defects ?? []).filter((x) => x.pastLimits).map((x) => x.entityId);
 }
 
+/** The faces a result has triangles for, by id, each once, ascending. */
+function facesMeshed(r: TessellationResult): number[] {
+  return [...new Set(r.faces.filter((x) => x.count > 0 && x.entityId !== null).map((x) => x.entityId!))]
+    .sort((x, y) => x - y);
+}
+
 /**
  * The primary tessellator, and where its result for a part isn't sound (judgeResult), the fallback's for the whole
  * part, whichever is the better (compareVerdicts: kind by kind, a face missing worst; the primary's on a tie), or the
@@ -219,7 +225,8 @@ export class FallbackTessellator implements Tessellator {
   get info(): TessellatorInfo {
     const p = this.primary.info, f = this.fallback.info;
     return {
-      name: `${p.name}+${f.name}`, version: `${p.version}; fallback ${f.name} ${f.version}`,
+      name: `${p.name}+${f.name}`, backends: { primary: p.name, fallback: f.name },
+      version: `${p.version}; fallback ${f.name} ${f.version}`,
       license: p.license === f.license ? p.license : `${p.license}; ${f.license}`,
       formats: p.formats.filter((x) => f.formats.includes(x)),
       supportsFaceIds: p.supportsFaceIds && f.supportsFaceIds, supportsEdges: p.supportsEdges && f.supportsEdges,
@@ -394,7 +401,7 @@ export class FallbackTessellator implements Tessellator {
           const n = swapped.length;
           Object.assign(held, { faces: swapped, why, unjudged });
           return this.finish({ ...c, backend: `${described(this.primary.info)}, with ${n} ${n === 1 ? 'face' : 'faces'}`
-            + ` by ${described(this.fallback.info)}` }, this.primary, req, []);
+            + ` by ${described(this.fallback.info)}` }, this.primary, req, [], swapped);
         }
       }
     }
@@ -430,9 +437,7 @@ export class FallbackTessellator implements Tessellator {
     const aFailed = a instanceof Error || failedPart(a);
     const wanting = aFailed ? [] : [...classes(a as TessellationResult).values()].filter((x) =>
       wantsFallback(x, target));
-    const mine = { primary: p, fallback: f, faces: [] };
-    if (!aFailed && !wanting.length) return this.finish({ ...a as TessellationResult, meshedBy: mine }, this.primary,
-      req, []);
+    if (!aFailed && !wanting.length) return this.finish(a as TessellationResult, this.primary, req, []);
     const why: MeshProblem[] = [aFailed ? (a instanceof Error ? threw(a) : { kind: 'noTriangles' })
       : { kind: 'target', count: wanting.length, on: target.fallbackOn, target: target.name }];
     let b = await (held.fallback = run(this.fallback));
@@ -443,20 +448,17 @@ export class FallbackTessellator implements Tessellator {
     }
     if (aFailed) {
       // (The fallback's where it has triangles, or where the primary's threw: a result, if one without triangles.)
-      if (!(b instanceof Error) && (a instanceof Error || !failedPart(b))) return this.finish({ ...b, meshedBy: {
-        primary: p, fallback: f, faces: b.faces.filter((x) => x.count > 0 && x.entityId !== null)
-          .map((x) => x.entityId!).filter((x, i, all) => all.indexOf(x) === i).sort((x, y) => x - y) } },
-      this.fallback, req, [coded('warning', 'fallback.part', { primary: p, fallback: f, problems: why })]);
+      if (!(b instanceof Error) && (a instanceof Error || !failedPart(b))) return this.finish(b, this.fallback, req,
+        [coded('warning', 'fallback.part', { primary: p, fallback: f, problems: why })]);
       if (a instanceof Error) return this.finish(this.bothFailed(req, a, b as Error), this.primary, req, []);
-      return this.finish({ ...a, meshedBy: mine }, this.primary, req, []);
+      return this.finish(a, this.primary, req, []);
     }
     const ra = a as TessellationResult;
     // (The faces kept as the primary's though the fallback meshed them, with the criteria its mesh fails: for the
     // withheld message, tessellateScene's.)
     const fallbackErrors = new Map<number, Criterion[]>();
     const inError = (x: FaceClasses) => CRITERIA.filter((k) => x.criteria[k].class === 'error');
-    const noted = (r: TessellationResult, taken: number[] = []): TessellationResult => ({ ...r,
-      meshedBy: { primary: p, fallback: f, faces: taken },
+    const noted = (r: TessellationResult): TessellationResult => ({ ...r,
       ...(fallbackErrors.size ? { fallbackErrors: { by: f, faces: [...fallbackErrors].sort(([x], [y]) => x - y)
         .map(([entityId, criteria]) => ({ entityId, criteria })) } } : {}) });
     const kept = () => this.finish(noted(ra), this.primary, req, [coded('info', 'fallback.noBetter', { primary: p,
@@ -489,8 +491,8 @@ export class FallbackTessellator implements Tessellator {
     const n = taken.length;
     const backend = `${described(this.primary.info)}, with ${n} ${n === 1 ? 'face' : 'faces'} by `
       + described(this.fallback.info);
-    return this.finish(noted({ ...c, backend }, taken), this.primary, req, [coded('warning', 'fallback.faces', {
-      primary: p, fallback: f, target: target.name, problems: why, faces: taken })]);
+    return this.finish(noted({ ...c, backend }), this.primary, req, [coded('warning', 'fallback.faces', {
+      primary: p, fallback: f, target: target.name, problems: why, faces: taken })], taken);
   }
 
   /**
@@ -503,10 +505,17 @@ export class FallbackTessellator implements Tessellator {
         { fallback: this.fallback.info.name, ...thrownData(b) })] };
   }
 
-  /** The result as the request asked for it, saying who made it, with `notes` first. */
-  private finish(r: TessellationResult, by: Tessellator, req: TessellationRequest, notes: Diagnostic[]):
-    TessellationResult {
-    const out: TessellationResult = { ...r, backend: r.backend ?? described(by.info),
+  /**
+   * The result as the request asked for it, saying who made it (`backend`, and `meshedBy`: `taken` the fallback's
+   * faces in the primary's, or all with triangles where it's the fallback's whole; a backend's own meshedBy, a nested
+   * FallbackTessellator's, replaced), with `notes` first.
+   */
+  private finish(r: TessellationResult, by: Tessellator, req: TessellationRequest, notes: Diagnostic[],
+    taken: number[] = []): TessellationResult {
+    const meshedBy: MeshedBy = by === this.fallback ? { primary: this.primary.info.name,
+      fallback: this.fallback.info.name, faces: facesMeshed(r), whole: true }
+      : { primary: this.primary.info.name, fallback: this.fallback.info.name, faces: taken };
+    const out: TessellationResult = { ...r, backend: r.backend ?? described(by.info), meshedBy,
       diagnostics: [...notes, ...r.diagnostics] };
     if (!req.measures) { delete out.measures; delete out.oracle; }
     if (!req.edges) { delete out.edges; delete out.edgePositions; }

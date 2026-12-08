@@ -254,8 +254,8 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   const a = fake('a', () => withoutFace(sound(), 23)), b = fake('b', sound);
   const t = new FallbackTessellator(a, b, whole);
   await t.init();
-  assert.deepEqual(t.info, { name: 'a+b', version: '1; fallback b 1', license: 'A; B', formats: ['cad-brep'],
-    supportsFaceIds: true, supportsEdges: true, supportsCurves: false });
+  assert.deepEqual(t.info, { name: 'a+b', backends: { primary: 'a', fallback: 'b' }, version: '1; fallback b 1',
+    license: 'A; B', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true, supportsCurves: false });
   assert.equal(t.timeoutMs, 1000);
   assert.equal(new FallbackTessellator(fake('a', sound), fake('a', sound)).info.license, 'A');
   // (A memory budget an init gave: the primary's, else the fallback's, for a cache's key.)
@@ -288,6 +288,9 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
       origin: [0, 0, 0], lods: [], brep: { format: 'step', model } }] };
   const r = await tessellateScene(scene, t);
   assert.equal(scene.parts[0]!.lods[0]!.backend, 'b 1');
+  // Whose triangles: every face the fallback's (its whole), on the level too.
+  const all = [...new Set(sound().faces.filter((x) => x.count > 0).map((x) => x.entityId!))].sort((x, y) => x - y);
+  assert.deepEqual(scene.parts[0]!.lods[0]!.meshedBy, { primary: 'a', fallback: 'b', faces: all, whole: true });
   assert.equal(scene.parts[0]!.measures!.by, 'b 1');
   assert.equal(r.diagnostics[0]!.severity, 'warning');
   t.dispose();
@@ -296,7 +299,13 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   const inner = new FallbackTessellator(fake('b', () => withoutFace(sound(), 23)), fake('c', sound), whole);
   const outer = new FallbackTessellator(fake('a', () => withoutFace(withoutFace(sound(), 23), 24)), inner, whole);
   await outer.init();
-  assert.equal((await outer.tessellate(request())).backend, 'c 1');
+  const nested = await outer.tessellate(request());
+  assert.equal(nested.backend, 'c 1');
+  // (Whose by the outer one's backends: the inner one's meshedBy replaced.)
+  assert.deepEqual(nested.meshedBy, { primary: 'a', fallback: 'b+c', faces: all, whole: true });
+  // The primary's sound: none of its faces the fallback's.
+  const own = await new FallbackTessellator(fake('a', sound), fake('b', sound), whole).tessellate(request());
+  assert.deepEqual(own.meshedBy, { primary: 'a', fallback: 'b', faces: [] });
 });
 
 test('per face: a face the primary leaves out is the fallback\'s alone, the rest the primary\'s', async () => {
@@ -305,6 +314,7 @@ test('per face: a face the primary leaves out is the fallback\'s alone, the rest
   await t.init();
   const r = await t.tessellate(request());
   assert.equal(r.backend, 'a 1, with 1 face by b 1');
+  assert.deepEqual(r.meshedBy, { primary: 'a', fallback: 'b', faces: [23] });
   assert.deepEqual(r.diagnostics.map((d) => [d.severity, d.code ?? d.message, d.data]), [['warning', 'fallback.face',
     { face: 23, primary: 'a', fallback: 'b', problems: [faces('failed')] }], ['info', 'a meshed', undefined]]);
   assert.ok(judgeResult(r, model, 0.01).ok);

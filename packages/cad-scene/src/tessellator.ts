@@ -9,8 +9,20 @@ import type { Criterion, Target } from './targets.ts';
 /** `cad-brep`: a B-rep model's buffer (cad-brep's BrepData.buffer) as bytes. */
 export type PayloadFormat = 'cad-brep' | 'step' | 'iges' | 'brep';
 
+/** Whose triangles a result's faces have (TessellationResult's and Lod's `meshedBy`). */
+export interface MeshedBy {
+  primary: string;
+  fallback: string;
+  /** The faces whose mesh is the fallback's, by id, ascending. */
+  faces: number[];
+  /** The fallback's whole result taken (its faces with triangles all listed). */
+  whole?: true;
+}
+
 export interface TessellatorInfo {
   name: string;
+  /** A FallbackTessellator's two backends, by name (its `name` joins them for people). */
+  backends?: { primary: string; fallback: string };
   version: string;
   license: string;
   formats: PayloadFormat[];
@@ -401,10 +413,11 @@ export interface TessellationResult {
    */
   fallbackErrors?: { by: string; faces: { entityId: number; criteria: Criterion[] }[] };
   /**
-   * With a target, whose triangles each face has where FallbackTessellator made the result: the primary's and the
-   * fallback's names, and the faces whose mesh is the fallback's (every face, where it took the fallback's whole).
+   * Whose triangles each face has, wherever FallbackTessellator made the result: the primary's and the fallback's
+   * names, and the faces whose mesh is the fallback's (none where it's the primary's; every face with triangles where
+   * it took the fallback's whole). What to count by: `backend` is for people.
    */
-  meshedBy?: { primary: string; fallback: string; faces: number[] };
+  meshedBy?: MeshedBy;
   /** tess-kerne's own account of its run, as data (its diagnostics say it in words). */
   kerne?: KerneStats;
   /** B-rep edges as polylines, when requested; points coincide with mesh vertices. All polylines concatenated. */
