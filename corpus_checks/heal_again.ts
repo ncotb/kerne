@@ -1,7 +1,8 @@
 // Healing again with other options (cad-heal's healPart given a healed model's analysis): on every B-rep part, its
 // model healed by each option set (SETS), then each healed model healed again by every other set, which must give
 // what healing the source with that set does, byte for byte (the model and its analysis) and saying the same (but
-// where the first healing moved stray poles: said kept in strayPole's place, which the check counts apart); healed
+// where the first healing moved stray poles and its analysis holds no source model: said kept in strayPole's place,
+// which the check counts apart); healed
 // again by its own set, the model and analysis given back, nothing said; and no curve row healing appended left
 // unreferenced. Per pair: parts compared, parts differing, and per difference (a table and column of the model or the
 // analysis, or the diagnostics) its count and examples. Parts whose first healing takes over CAP_S seconds (default
@@ -13,8 +14,8 @@
 //   error), and its defaults' healed model, where it has two shells or more, with a face use swapped between two
 //   shells (a shell in pieces), to show the check sees them.
 import fs from 'node:fs';
-import { ANALYSIS_TABLES, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, openAnalysis, openBrep, rowCount,
-  TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
+import { ANALYSIS_TABLES, analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND,
+  openAnalysis, openBrep, rowCount, TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
 import { init, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
 import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
@@ -64,12 +65,24 @@ function differ(tables: Record<string, readonly (readonly [string, string, numbe
 const said = (ds: Diagnostic[], strayPoles = false) => ds.filter((d) => !strayPoles || healFix(d) !== 'strayPole')
   .map((d) => JSON.stringify([d.severity, d.code, d.data, d.source])).join('\n');
 
-/** The curve rows from `from` on that no coedge references. */
+/**
+ * The curve rows from `from` on that nothing references: no coedge as its p-curve, no edge as its curve, and no
+ * referenced curve as its basis (trimmed, offset) or segment (composite). Walked here, not by cad-heal's own
+ * compactCurves, which this checks.
+ */
 function unreferenced(m: BrepData, from: number): number {
-  const used = new Set(m.coedge.pcurve);
-  let n = 0;
-  for (let k = from; k < rowCount(m, 'curve'); k++) if (!used.has(k)) n++;
-  return n;
+  const n = rowCount(m, 'curve'), used = new Uint8Array(n), I = m.pool.curveInt;
+  for (const k of m.coedge.pcurve) if (k >= 0) used[k] = 1;
+  for (const k of m.edge.curve) if (k >= 0) used[k] = 1;
+  for (let k = n - 1; k >= 0; k--) {
+    if (!used[k]) continue;
+    const at = m.curve.int[k]!;
+    if (m.curve.kind[k] === CURVE_KIND.trimmed || m.curve.kind[k] === CURVE_KIND.offset) used[I[at]!] = 1;
+    else if (m.curve.kind[k] === CURVE_KIND.composite) for (let j = 0; j < I[at]!; j++) used[I[at + 2 + 3 * j]!] = 1;
+  }
+  let out = 0;
+  for (let k = from; k < n; k++) if (!used[k]) out++;
+  return out;
 }
 
 /** validateBrep's diagnostics of a model by severity and code. */
@@ -180,7 +193,10 @@ export const check: FileCheck<undefined, Result> = {
           } else {
             for (const x of differ(TABLES, twice.model, b.model, 'model')) why.push(x);
             for (const x of differ(ANALYSIS_TABLES, twice.analysis, b.analysis, 'analysis')) why.push(x);
-            const moved = (a.analysis?.healing.strayPoles[0] ?? 0) > 0;
+            // (Poles an earlier healing moved stay moved, said kept, where healing again starts from the source's
+            // values; where the analysis holds the source model (a fix changed the rows), from that model, moving
+            // them again as healing the source does, said as it says them.)
+            const moved = (a.analysis?.healing.strayPoles[0] ?? 0) > 0 && !analysisRowCount(a.analysis!, 'source');
             if (said(twice.diagnostics, moved) !== said(b.diagnostics, moved)) why.push('the diagnostics');
             if (moved) {
               R.keptSaid++;
