@@ -4,7 +4,7 @@
 import { type BrepData, CURVE_KIND, LOOP_KIND, PROVENANCE, rowCount, SURFACE_KIND, TRACE_STATUS, TRACE_STOP } from
   '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
-import type { Diagnostic } from '@ncotb/cad-scene';
+import { coded, type Diagnostic } from '@ncotb/cad-scene';
 import type { Curve2, ModelEdit } from './edit.ts';
 import { reparameterize, reparameterized } from './fix/reparam.ts';
 import { projected, replacement } from './fix/replace.ts';
@@ -45,9 +45,6 @@ class Tally {
   add(what: string) {
     this.n++;
     if (this.ex.length < EXAMPLES) this.ex.push(what);
-  }
-  more() {
-    return this.n > this.ex.length ? `, ${this.n - this.ex.length} more` : '';
   }
 }
 
@@ -537,75 +534,54 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   }
   diagnostics.push(...growth.diagnostics());
   if (tracedAtTol.n || tracedGrown.n) {
-    const ex = [...tracedAtTol.ex, ...tracedGrown.ex].slice(0, EXAMPLES);
-    diagnostics.push({ severity: 'warning', message: `edgeTolerance: ${tracedAtTol.n + tracedGrown.n} coedges' curves `
-      + `traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, `
-      + `${tracedGrown.n} of them with their edges' tolerances grown to cover it (up to ${worstTraced.toPrecision(3)} `
-      + `mm): ${ex.join(', ')}${tracedAtTol.n + tracedGrown.n > ex.length
-        ? `, ${tracedAtTol.n + tracedGrown.n - ex.length} more` : ''}` });
+    diagnostics.push(coded('warning', 'heal.tracesKept', { count: tracedAtTol.n + tracedGrown.n,
+      examples: [...tracedAtTol.ex, ...tracedGrown.ex].slice(0, EXAMPLES), grown: tracedGrown.n, worst: worstTraced }));
   }
   for (const [why, t] of tracedBare) {
-    diagnostics.push({ severity: 'warning', message: `edgeTolerance: ${t.n} coedges' curves traced onto their `
-      + `surfaces left without a p-curve (${why}): ${t.ex.join(', ')}${t.more()}` });
+    diagnostics.push(coded('warning', 'heal.tracesBare', { count: t.n, examples: [...t.ex], why }));
   }
   if (stopped.n) {
-    diagnostics.push({ severity: 'warning', message: `edgeTolerance: ${stopped.n} traces stopped before their `
-      + `curves' ends: ${stopped.ex.join(', ')}${stopped.more()}` });
+    diagnostics.push(coded('warning', 'heal.tracesStopped', { count: stopped.n, examples: [...stopped.ex] }));
   }
   for (const [fix, { t, worst }] of made) {
-    diagnostics.push({ severity: 'warning', message: `${fix}: ${t.n} p-curves made by projecting their edges' `
-      + `curves (off by up to ${worst.toPrecision(3)} mm): ${t.ex.join(', ')}${t.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesMade', { count: t.n, examples: [...t.ex], fix, worst }));
   }
   for (const [fix, why, t] of [...notMade].flatMap(([fix, m]) => [...m].map(([w, t]) => [fix, w, t] as const))) {
-    diagnostics.push({ severity: 'warning', message: `${fix}: ${t.n} coedges left without a p-curve (the `
-      + `projection ${why}): ${t.ex.join(', ')}${t.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesNotMade', { count: t.n, examples: [...t.ex], fix, why }));
   }
   if (madeOnPlane.n) {
-    diagnostics.push({ severity: 'warning', message: `pcurveMissingOnPlane: ${madeOnPlane.n} p-curves made on planes, `
-      + `their edges' curves' images by the planes' maps (the curves off their planes by up to `
-      + `${worstOnPlane.toPrecision(3)} mm): ${madeOnPlane.ex.join(', ')}${madeOnPlane.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesOnPlane', { count: madeOnPlane.n, examples: [...madeOnPlane.ex],
+      worst: worstOnPlane }));
   }
   for (const [why, t] of notMadeOnPlane) {
-    diagnostics.push({ severity: 'warning', message: `pcurveMissingOnPlane: ${t.n} coedges on planes left without a `
-      + `p-curve (${why}): ${t.ex.join(', ')}${t.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesNotOnPlane', { count: t.n, examples: [...t.ex], why }));
   }
   if (reparam.n) {
-    diagnostics.push({ severity: 'warning', message: `pcurveReparam: ${reparam.n} p-curves given their edges' `
-      + `curves' parameter (theirs an affine function of it): ${reparam.ex.join(', ')}${reparam.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesReparam', { count: reparam.n, examples: [...reparam.ex] }));
   }
   if (toRange.n) {
-    diagnostics.push({ severity: 'warning', message: `pcurveReparam: ${toRange.n} p-curves' edges' ranges put on their `
-      + `domains (past them by rounding): ${toRange.ex.join(', ')}${toRange.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesToRange', { count: toRange.n, examples: [...toRange.ex] }));
   }
   if (undecided.n) {
-    diagnostics.push({ severity: 'info', message: `${undecided.n} written p-curves left past a side of their `
-      + `surfaces' domains (whether the surface closes there not evaluated): ${undecided.ex.join(', ')}`
-      + undecided.more() });
+    diagnostics.push(coded('info', 'heal.pcurvesUndecided', { count: undecided.n, examples: [...undecided.ex] }));
   }
   for (const [by, o] of onDomain) {
-    diagnostics.push({ severity: 'warning', message: `${by}: ${o.t.n} of its p-curves put on their surfaces' `
-      + `domains (poles past a side by up to ${o.past.toPrecision(3)} in (u, v), moving them up to `
-      + `${o.moved.toPrecision(3)} mm, which their edges' tolerances cover): ${o.t.ex.join(', ')}${o.t.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesOnDomain', { count: o.t.n, examples: [...o.t.ex], fix: by,
+      past: o.past, moved: o.moved }));
   }
   if (reparamKind.n) {
-    diagnostics.push({ severity: 'warning', message: `pcurveReparam: ${reparamKind.n} p-curves parameterized as an `
-      + `affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so `
-      + `replaced where they can be: ${reparamKind.ex.join(', ')}${reparamKind.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesReparamKind', { count: reparamKind.n,
+      examples: [...reparamKind.ex] }));
   }
-  const mm = (x: number) => `${x.toPrecision(3)} mm`;
   if (replaced.n || dropped.n) {
-    diagnostics.push({ severity: 'warning', message: `pcurveReplace: ${replaced.n} p-curves replaced by their edges' `
-      + `curves projected, ${dropped.n} on planes dropped (the projection nearer: the given ones up to `
-      + `${mm(worstGiven)} off, the projections up to ${mm(worstNew)}): `
-      + `${[...replaced.ex, ...dropped.ex].slice(0, EXAMPLES).join(', ')}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesReplaced', { replaced: replaced.n, dropped: dropped.n, worstGiven,
+      worstNew, examples: [...replaced.ex, ...dropped.ex].slice(0, EXAMPLES) }));
   }
   for (const [why, t] of notReplaced) {
-    diagnostics.push({ severity: 'warning', message: `pcurveReplace: ${t.n} p-curves off their edges' curves kept `
-      + `(the projection ${why}): ${t.ex.join(', ')}${t.more()}` });
+    diagnostics.push(coded('warning', 'heal.pcurvesKept', { count: t.n, examples: [...t.ex], why }));
   }
   for (const [why, t] of notReplacedSmall) {
-    diagnostics.push({ severity: 'info', message: `pcurveReplace: ${t.n} p-curves off their edges' curves by at most `
-      + `${small.toPrecision(3)} mm kept (the projection ${why}): ${t.ex.join(', ')}${t.more()}` });
+    diagnostics.push(coded('info', 'heal.pcurvesKeptSmall', { count: t.n, examples: [...t.ex], small, why }));
   }
   return record;
 }

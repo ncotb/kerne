@@ -22,7 +22,8 @@ function rng(seed: number) {
 const hyp = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) =>
   Math.hypot(a[i]! - b[j]!, a[i + 1]! - b[j + 1]!, a[i + 2]! - b[j + 2]!);
 
-test('firstCoincident: the pair a scan of every pair of loops and vertices finds first, ties and NaN points too', () => {
+test('firstCoincident: the pair a scan of every pair of loops and vertices finds first, ties and NaN points too',
+  () => {
   const r = rng(1);
   let found = 0;
   for (let trial = 0; trial < 3000; trial++) {

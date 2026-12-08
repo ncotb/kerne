@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { partFeed, type Scene, tessellateScene, type TessellationRequest, type Tessellator, workTimes }
+import { healFix, partFeed, type Scene, tessellateScene, type TessellationRequest, type Tessellator, workTimes }
   from '../../cad-scene/src/index.ts';
 import { healScene, type PartHealer, poolHealer } from '../../cad-heal/src/index.ts';
 import { healTestScene } from '../../cad-heal/test/scene.ts';
@@ -36,7 +36,7 @@ test('healing and meshing overlapped in one pool (each part meshed once healed, 
     await healScene(serial);
     const expected = outcome(serial, await tessellateScene(serial, pool, D));
     assert.equal(expected.meshes.length, 4);
-    assert.ok(expected.scene.some((d) => /strayPole/.test(d.message)));
+    assert.ok(expected.scene.some((d) => healFix(d) === 'strayPole'));
     for (const seed of [1, 2, 3]) {
       let x = seed;
       const delay = () => sleep((x = (x * 1103515245 + 12345) % 2 ** 31) % 40);

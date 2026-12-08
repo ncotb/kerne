@@ -19,7 +19,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs,
   partFeed, tessellateScene, classifyAll, CRITERIA, type Criterion, type Deflections, type Lod, type Diagnostic,
-  type ExportView, type LengthUnitName,
+  type ExportView, hasCode, type LengthUnitName,
   type Scene, type TargetName, type Tessellator, type Tidier, workTimes, type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
@@ -903,8 +903,10 @@ export function listed(diagnostics: readonly Diagnostic[], all = false): string 
   const listing = kinds.flatMap((k) => diagnostics.filter((d) => d.severity === k));
   const shown = all ? listing : listing.slice(0, 20);
   let text = '';
-  // (A face's own diagnostic names it first: its id not said twice.)
-  const id = (d: Diagnostic) => d.source && !d.message.startsWith(`face #${d.source.id}:`) ? `#${d.source.id}: ` : '';
+  // (A face's own verdict names it first: its id not said twice.)
+  const own = (d: Diagnostic) => (hasCode(d, 'face.verdict') || hasCode(d, 'face.noTriangles'))
+    && d.data.face === d.source?.id;
+  const id = (d: Diagnostic) => d.source && !own(d) ? `#${d.source.id}: ` : '';
   for (const d of shown) text += `  ${d.severity}: ${id(d)}${d.message}\n`;
   return shown.length < listing.length ? `${text}  ...\n` : text;
 }

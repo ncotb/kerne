@@ -3,6 +3,7 @@
 // without changing what anything does. Each code's message is made by its builder here (DIAGNOSTIC_MESSAGES), shared
 // by every producer, so the same thing is said the same way whichever backend says it.
 
+import { HEAL_MESSAGES, type HealDiagnosticData } from './heal-codes.ts';
 import type { SourceId } from './scene.ts';
 import type { Criterion } from './targets.ts';
 import { describeWires, type MissingWires } from './wires.ts';
@@ -66,7 +67,7 @@ export interface CriterionFaces {
 }
 
 /** Each code's data. Lists are whole (a message may name only the first few). */
-export interface DiagnosticData {
+export interface DiagnosticData extends HealDiagnosticData {
   /**
    * Faces that failed to mesh: `count` of them, `faces` the ids known (every one, or fewer where a backend only
    * counts, none where it gives no ids).
@@ -281,6 +282,7 @@ const listed = (ids: readonly (number | null)[], n = IDS_NAMED) => ids.slice(0, 
 
 /** Each code's message from its data: the one wording every producer gives. */
 export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => string } = {
+  ...HEAL_MESSAGES,
   'mesh.facesFailed': ({ count, faces }) => `${count} faces failed to mesh`
     + (faces.length ? `: ${namedIds(faces)}` : ''),
   'mesh.openEdges': ({ count }) => `${count} edges along which the meshes of the faces they join don't meet: the mesh `

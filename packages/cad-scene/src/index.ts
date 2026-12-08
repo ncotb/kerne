@@ -19,6 +19,7 @@ export { edgeUsers, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesErr
 export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type CriterionFinding, type DefectEdgeUse,
   DIAGNOSTIC_MESSAGES, type DiagnosticCode, type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect,
   hasCode, IDS_NAMED, KEPT_HEAD, messageOf, namedIds, type TargetWords } from './codes.ts';
+export { HEAL_MESSAGES, type HealDiagnosticData, healFix, type HealGrowth, type Row } from './heal-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
 export { composeResults } from './compose.ts';

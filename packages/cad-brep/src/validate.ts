@@ -21,7 +21,10 @@ export interface BrepDiagnostic {
 }
 
 /** Each code's data (`brep.`): a code is added with the first consumer that needs a fact from a diagnostic. */
-export interface BrepDiagnosticData {}
+export interface BrepDiagnosticData {
+  /** A loop's coedge (row) ends at a vertex (row) other than the one the next starts at. */
+  'brep.loopOpen': { loop: number; coedge: number; end: number; start: number };
+}
 
 export type BrepDiagnosticCode = keyof BrepDiagnosticData;
 
@@ -33,8 +36,9 @@ export const UNIT_TOLERANCE = 1e-9;
 export function validateBrep(d: BrepData): BrepDiagnostic[] {
   const out: BrepDiagnostic[] = [];
   let more = 0;
-  const say = (severity: BrepDiagnostic['severity'], message: string) => {
-    if (out.length < MAX_DIAGNOSTICS) out.push({ severity, message });
+  const say = <C extends BrepDiagnosticCode>(severity: BrepDiagnostic['severity'], message: string,
+    coded?: { code: C; data: BrepDiagnosticData[C] }) => {
+    if (out.length < MAX_DIAGNOSTICS) out.push({ severity, message, ...coded });
     else more++;
   };
   const n = Object.fromEntries((['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face', 'shell', 'body',
@@ -413,7 +417,8 @@ export function validateBrep(d: BrepData): BrepDiagnostic[] {
         if (c.orientation[a]! > ORIENTATION.reversed || c.orientation[b]! > ORIENTATION.reversed) continue;
         const end = ends(a)[1], start = ends(b)[0];
         if (end !== -1 && start !== -1 && end !== start) {
-          say('error', `${what}: coedge ${a} ends at vertex ${end}, the next starts at ${start}`);
+          say('error', `${what}: coedge ${a} ends at vertex ${end}, the next starts at ${start}`,
+            { code: 'brep.loopOpen', data: { loop: k, coedge: a, end, start } });
           joined = false;
         }
       }

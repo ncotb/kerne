@@ -9,6 +9,8 @@ import { looseAgainstSense, looseFaces, looseSides, openPatch } from '../src/fix
 import { turnFaces } from '../src/fix/shells.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { type BallOpts, ballWithFlat } from './models.ts';
+import { type Diagnostic, healFix } from '@ncotb/cad-scene';
+import { dataOf } from './util.ts';
 
 const module = await init(), oracle = await initOracle();
 const model = (o: BallOpts = {}) => ballWithFlat(o).finish();
@@ -19,6 +21,12 @@ const area = (d: BrepData, f = 0) => {
 };
 /** The sphere's loop's coedge orientation (0 forward, 1 reversed). */
 const sphereUse = (d: BrepData) => d.coedge.orientation[d.loop.first[d.face.firstLoop[0]!]!]!;
+
+/** A looseSide diagnostic's severity, how its faces were settled, and their ids. */
+const loose = (x: Diagnostic) => {
+  const d = dataOf(x, 'heal.looseSide');
+  return [x.severity, d.how, d.faces.map((f) => f.id)];
+};
 
 test('looseSide: the sphere on the side away from its flat, whichever way either loop runs', () => {
   for (const cap of [true, false]) {
@@ -65,15 +73,13 @@ test('looseSide: neighbours on either side of the loop cancel, deciding nothing;
 test('looseSide in healPart: its diagnostics, its switch, healing again, and healing off putting the loop back',
   async () => {
     const d = model({ cap: true }), r = await healPart(d, {}, module);
-    const said = r.diagnostics.filter((x) => x.message.startsWith('looseSide'));
-    assert.deepEqual(said.map((x) => [x.severity, x.message]), [['warning', 'looseSide: 1 loose face on spheres or '
-      + 'tori whose one loop ran the other way from the side their neighbours say (Part 42 puts a face to its loop\'s '
-      + 'left) given that side, its loop reversed: #1']]);
+    const said = r.diagnostics.filter((x) => healFix(x) === 'looseSide');
+    assert.deepEqual(said.map(loose), [['warning', 'byNeighbours', [1]]]);
     assert.ok(r.changed);
     assert.notEqual(sphereUse(r.model), sphereUse(d));
     assert.ok(Math.abs(area(r.model) - REST) < 1e-6 * REST);
     const off = await healPart(d, { fixes: { looseSide: false } }, module);
-    assert.equal(off.diagnostics.find((x) => x.message.startsWith('looseSide')), undefined);
+    assert.equal(off.diagnostics.find((x) => healFix(x) === 'looseSide'), undefined);
     assert.equal(sphereUse(off.model), sphereUse(d));
     assert.ok(Math.abs(area(off.model) - CAP) < 1e-6 * CAP);
     const again = await healPart(r.model, {}, module, undefined, r.analysis);
@@ -95,12 +101,12 @@ test('looseSide in healPart: its diagnostics, its switch, healing again, and hea
     assert.deepEqual([...undone.model.coedge.range], [...two.coedge.range]);
     // No neighbour: an info, the loop left.
     const alone = await healPart(model({ cap: true, flat: 'none' }), {}, module);
-    assert.deepEqual(alone.diagnostics.filter((x) => x.message.startsWith('looseSide')).map((x) => [x.severity,
-      x.message]), [['info', 'looseSide: 1 loose face on spheres or tori with one loop left on the side its loop says '
-      + '(no neighbour with a region of its own decides): #1']]);
+    assert.deepEqual(alone.diagnostics.filter((x) => healFix(x) === 'looseSide').map(loose),
+      [['info', 'undecided', [1]]]);
   });
 
-test('the oracle\'s loose flag: only a loose face on a closed surface whose side looseSide didn\'t settle', async () => {
+test('the oracle\'s loose flag: only a loose face on a closed surface whose side looseSide didn\'t settle',
+  async () => {
   const flags = (d: BrepData, f: number, analysis?: ArrayBuffer) => {
     using o = new Oracle(oracle, d.buffer, analysis ? { analysis } : {});
     const m = o.face(f);
@@ -145,9 +151,8 @@ test('looseSide against the sense: a loose face\'s loops reversed where they run
   const m = measure(r.model, 1);
   assert.deepEqual(m.flags, []);
   assert.ok(trusted(m) && Math.abs(m.area.value - DISK) < 1e-6 * DISK, `${m.area.value}`);
-  assert.deepEqual(r.diagnostics.filter((x) => x.message.startsWith('looseSide')).map((x) => [x.severity, x.message]),
-    [['warning', 'looseSide: 1 loose face on surfaces not closed both ways whose loops ran against its sense (the '
-      + 'region they bound the only bounded one there) given that region, its loops reversed: #2']]);
+  assert.deepEqual(r.diagnostics.filter((x) => healFix(x) === 'looseSide').map(loose),
+    [['warning', 'againstSense', [2]]]);
   assert.equal((await analysisFor(r.model, r.analysis!)).face.turned[1], 4);
   // The sphere is still the neighbours' (the rest of the ball, its loop kept), the flat's turn not changing its vote.
   assert.equal(sphereUse(r.model), sphereUse(back));

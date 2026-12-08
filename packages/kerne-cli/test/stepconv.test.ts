@@ -9,7 +9,7 @@ import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { exportView, meshDeflections, tessellateScene } from '@ncotb/cad-scene';
+import { type Diagnostic, exportView, meshDeflections, tessellateScene } from '@ncotb/cad-scene';
 import { threejsJson } from '@ncotb/threejs-export';
 import { exportStep, StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -528,11 +528,14 @@ test('stepconv: the summary lists the first 20 errors and warnings, errors first
     message: `${severity} ${n}`, ...(id ? { source: { format: 'step' as const, id } } : {}) });
   assert.equal(listed([d('warning', 1, 5), d('info', 1), d('error', 1), d('warning', 2), d('error', 2, 7)]),
     '  error: error 1\n  error: #7: error 2\n  warning: #5: warning 1\n  warning: warning 2\n');
-  // A face's own diagnostic names it first: its id not said again; another id still said.
-  const face = (id: number, named: number) => ({ severity: 'error' as const, message: `face #${named}: why`,
-    source: { format: 'step' as const, id } });
-  assert.equal(listed([face(9, 9), face(9, 90), face(90, 9)]),
-    '  error: face #9: why\n  error: #9: face #90: why\n  error: #90: face #9: why\n');
+  // A face's own verdict names it first (its data's face its source): its id not said again; another id still said,
+  // and said for a message that only reads so.
+  const face = (id: number, named: number, code = true) => {
+    const x: Diagnostic = { severity: 'error', message: `face #${named}: why`, source: { format: 'step', id } };
+    return code ? { ...x, code: 'face.noTriangles', data: { face: named } } as Diagnostic : x;
+  };
+  assert.equal(listed([face(9, 9), face(9, 90), face(90, 9), face(9, 9, false)]),
+    '  error: face #9: why\n  error: #9: face #90: why\n  error: #90: face #9: why\n  error: #9: face #9: why\n');
   // 20 shown, then "..." for the rest; the errors among them all.
   const many = [...Array.from({ length: 25 }, (_, i) => d('warning', i)), d('error', 0)];
   const lines = listed(many).split('\n');
