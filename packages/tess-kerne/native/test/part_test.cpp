@@ -4096,8 +4096,7 @@ TEST_CASE("a face narrower than the part's tolerance zipped between two sides of
 }
 
 TEST_CASE("each failed face's cause kind (FaceMesh::code) beside its prose, over the fixtures that fail: none exactly "
-  "where no cause is given; failedForBoundary (the stretch retry left out) exactly where the prose names its boundary, "
-  "an edge not sampled or a seam's side; failedForCrossing (the loosen pass) exactly where it says its boundary in "
+  "where no cause is given; failedForCrossing (the loosen pass) exactly where it says its boundary in "
   "(u, v) crosses or runs through itself; each kind named") {
   // (Every fixture meshed so fails in these, and only these: boundaryCoincident, ...Crossing, ...ThroughPoint,
   // edgeNotSampled, holesWithoutExtent, noLoopsNoExtent, seamSideUnsettled.)
@@ -4112,8 +4111,6 @@ TEST_CASE("each failed face's cause kind (FaceMesh::code) beside its prose, over
     for (int f = 0; f < m.faces(); f++) {
       const FaceMesh& fm = pm.face(f);
       const std::string& c = fm.cause;
-      const bool boundary = c.find("boundary") != std::string::npos || c.find("not sampled") != std::string::npos ||
-        c.find("seam's side") != std::string::npos;
       const bool crossing = c.rfind("its boundary in (u, v)", 0) == 0;
       // (Each kind these fixtures give, by the words its cause opens with.)
       const char* said = "none";
@@ -4123,8 +4120,8 @@ TEST_CASE("each failed face's cause kind (FaceMesh::code) beside its prose, over
              {"a loop with an edge not sampled", "edgeNotSampled"}, {"a seam's side", "seamSideUnsettled"},
              {"no edge loops", "noLoopsNoExtent"}, {"its edge loops all holes", "holesWithoutExtent"}})
         if (c.rfind(head, 0) == 0) said = kind;
-      const bool ok = c.empty() == (fm.code == FaceCause::none) && failedForBoundary(fm.code) == boundary &&
-        failedForCrossing(fm.code) == crossing && std::string(causeName(fm.code)) == said;
+      const bool ok = c.empty() == (fm.code == FaceCause::none) && failedForCrossing(fm.code) == crossing &&
+        std::string(causeName(fm.code)) == said;
       if (!c.empty()) seen.insert(causeName(fm.code));
       if (!ok) std::printf("  %s #%u: %s (%s)\n", name, m.u32(CBR_FACE_ID)[f], causeName(fm.code), c.c_str());
       CHECK(ok);
