@@ -400,6 +400,13 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
     .cv-dialog .demo > div { min-width: 0; }
     .cv-dialog .demo-title { font-weight: 600; }
     .cv-dialog .demo-who, .cv-dialog .demo-figures { font-size: 12px; opacity: 0.75; }
+    /* The content root's rows (demo.ts): its heading, then a path and its size per row, the path wrapping anywhere. */
+    .cv-dialog .demo-head { padding: 6px 8px; font-weight: 600; border-bottom: 1px solid var(--border); }
+    .cv-dialog .demo.content { justify-content: space-between; padding: 3px 8px; }
+    .cv-dialog .demo-path { overflow-wrap: anywhere; }
+    .cv-dialog .demo[hidden], .cv-dialog .demo-head[hidden] { display: none; }
+    .cv-dialog input.demo-filter { margin: 0 0 6px; }
+    .cv-dialog .demo.content .demo-figures { flex: none; }
     .cv-dialog .demo select { margin-top: 2px; padding: 1px 4px; font-size: 12px; }
     :root[data-theme="light"] .cv-dialog p.failed { color: #b00020; }
     .cv-dialog p.warning { color: #ffb43c; }

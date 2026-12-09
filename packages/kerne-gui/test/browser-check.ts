@@ -33,6 +33,7 @@ import { KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import { HEAL_BY_DEFAULT, HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { healTestScene, stepOf } from '../../cad-heal/test/scene.ts';
 import { hostLine } from '../../../scripts/host.ts';
+import { writeContentListing } from '../../../scripts/content-listing.ts';
 import { main } from '../bin/viewer.ts';
 import { defaultChrome, launchChrome } from '../server/headless.ts';
 
@@ -8720,6 +8721,91 @@ await check('transforms', async () => {
 // with a chooser, AP242 first; a row clicked or its format chosen fills the URL field, a double-click loads it; Cancel
 // loads nothing; a catalog that can't be fetched is said, the field still there; a demo link of old
 // (?model=demo/<file>) loads the dataset's model.
+// The content root's files in Load Demo or URL... (its listing, content/content-listing.json, a static file:
+// scripts/content-listing.ts's), below the demo models: a row per file listed, its path and size, in the listing's
+// order; chosen as a demo's (its URL in the field), a double-click loading it; without a listing, none.
+await check('content root listing', async () => {
+  const listed = writeContentListing(content);
+  const look = `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const wait = async (f, ms = 60000) => { for (let t = 0; t < ms / 50; t++) { const v = f(); if (v) return v;
+      await new Promise((res) => setTimeout(res, 50)); } return undefined; };
+    const got = await fetch('content/content-listing.json');
+    const listing = got.ok ? await got.json() : { files: [] };
+    ui.controls().find((c) => c.key === 'Load Demo or URL...').$button.click();
+    const d = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
+    // (The demos' fetch over, whether or not it found them, and the listing's after it.)
+    await wait(() => !d.querySelector('.demos p').textContent.startsWith('Fetching'), 15000);
+    if (listing.files.length) await wait(() => d.querySelector('.demo.content'), 15000);
+    else await new Promise((res) => setTimeout(res, 1000));
+    const rows = [...d.querySelectorAll('.demo.content')];
+    const out = { status: got.status, listed: listing.files.map((f) => f.path), rows: rows.map((x) => x.dataset.path),
+      texts: rows.slice(0, 1).map((x) => [...x.children].map((c) => c.textContent)),
+      head: d.querySelector('.demo-head')?.textContent ?? null,
+      said: d.querySelector('.demos p').textContent, demoRows: d.querySelectorAll('.demo:not(.content)').length,
+      after: [...d.querySelector('.demo-list').children].indexOf(d.querySelector('.demo-head')) ===
+        d.querySelectorAll('.demo:not(.content)').length,
+      expected: new URL('content/as1.stp', document.baseURI).href,
+      shown: !d.querySelector('.demo-list').hidden };
+    // Filtered, ignoring case: the rows (demos' and files') with it, the heading counting them; nothing, no heading;
+    // Enter in it loads nothing; cleared, all again.
+    const filter = d.querySelector('input.demo-filter');
+    out.typing = ['autocapitalize', 'autocorrect', 'autocomplete', 'spellcheck'].map((k) => filter.getAttribute(k));
+    const type = (text) => { filter.value = text; filter.dispatchEvent(new Event('input')); };
+    const visible = () => [...d.querySelectorAll('.demo')].filter((x) => !x.hidden);
+    type('AS1');
+    out.filtered = { rows: visible().map((x) => x.dataset.path ?? x.dataset.name),
+      head: d.querySelector('.demo-head')?.textContent ?? null };
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    out.enterKept = d.isConnected;
+    type('no-such-file-anywhere');
+    out.nothing = { rows: visible().length, head: !!d.querySelector('.demo-head') && !d.querySelector('.demo-head')
+      .hidden };
+    type('');
+    out.cleared = visible().length === d.querySelectorAll('.demo').length;
+    const as1 = rows.find((x) => x.dataset.path === 'as1.stp');
+    if (!as1) {
+      d.querySelector('.buttons button:not(.primary)').click();
+      return out;
+    }
+    as1.click();
+    out.value = d.querySelector('input[type="text"]').value;
+    out.selected = as1.getAttribute('aria-selected');
+    as1.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    out.loaded = !!await wait(() => viewer.model?.name === 'as1.stp' && !viewer.loading);
+    await cadViewer.idle();
+    return out;
+  })()`;
+  type Looked = { status: number; listed: string[]; rows: string[]; texts: string[][]; head: string | null;
+    said: string; demoRows: number;
+    after: boolean; expected: string; shown: boolean; value?: string; selected?: string; loaded?: boolean;
+    filtered: { rows: string[]; head: string | null }; typing: (string | null)[]; enterKept: boolean; nothing: { rows: number; head: boolean };
+    cleared: boolean };
+  const a = ((await page('?check', look)) as { after: Looked }).after, j = JSON.stringify(a);
+  // Without it (deleted): no rows.
+  fs.rmSync(listed.file);
+  const none = ((await page('?check', look)) as { after: Looked }).after;
+  expect(a.listed.length === listed.count && a.listed.includes('as1.stp') && a.listed.includes('bare.json'),
+    `the listing as written: ${j}`);
+  expect(JSON.stringify(a.rows) === JSON.stringify(a.listed) && a.head === `Content root (${a.listed.length} files):`
+    && a.after && a.shown, `a row per file, below the demo models: ${j}`);
+  // (The demos are the dataset's here, fetched or not: where they couldn't be, that's what's said.)
+  expect(a.said === `Demo models (${a.demoRows + a.listed.length}):` || a.said.startsWith('Could not fetch'),
+    `the count, of the demos and the files: ${j}`);
+  expect(a.texts[0]?.[0] === a.listed[0] && /^\d+(\.\d)?[BkMG]$/.test(a.texts[0]?.[1] ?? ''), `path and size: ${j}`);
+  expect(a.value === a.expected && a.selected === 'true' && !!a.loaded,
+    `chosen: its URL; a double-click loads it: ${j}`);
+  const as1s = a.listed.filter((p) => p.toLowerCase().includes('as1'));
+  expect(as1s.length > 1 && a.filtered.rows.length === as1s.length && a.filtered.rows.every((p) => as1s.includes(p))
+    && a.filtered.head === `Content root (${as1s.length} of ${a.listed.length} files):`,
+  `filtered by AS1, ignoring case: ${j}`);
+  expect(JSON.stringify(a.typing) === '["off","off","off","false"]', `no capitals or corrections: ${j}`);
+  expect(a.enterKept && a.nothing.rows === 0 && !a.nothing.head && a.cleared,
+    `Enter loads nothing; nothing matching, no rows nor heading; cleared, all: ${j}`);
+  expect(none.status === 404 && !none.rows.length && none.head === null,
+    `no listing, no rows: ${JSON.stringify(none)}`);
+  return undefined;
+});
 await check('demo models', async () => {
   const mcad = path.join(content, 'mcad');
   fs.mkdirSync(path.join(mcad, 'models'), { recursive: true });
@@ -8763,7 +8849,7 @@ await check('demo models', async () => {
       await new Promise((res) => requestAnimationFrame(res));
       const filled = size(d);
       const field = d.querySelector('input[type="text"]');
-      const rows = [...d.querySelectorAll('.demo')];
+      const rows = [...d.querySelectorAll('.demo:not(.content)')];
       const form = d.querySelector('form');
       return { d, said, field, rows, key: d.dataset.key, opened, filled, fetching, listAtOpen,
         listHidden: d.querySelector('.demo-list').hidden,
@@ -8776,6 +8862,12 @@ await check('demo models', async () => {
       who: row.querySelector('.demo-who').textContent, figures: row.querySelector('.demo-figures').textContent,
       img: row.querySelector('img').src, formats: [...row.querySelectorAll('option')].map((o) => o.textContent),
       format: row.querySelector('select')?.value }));
+    // The filter on what a demo's row says, ignoring case: its license, a format, its figures; cleared, both.
+    const filter = first.d.querySelector('input.demo-filter');
+    const shownFor = (text) => { filter.value = text; filter.dispatchEvent(new Event('input'));
+      return first.rows.filter((x) => !x.hidden).map((x) => x.dataset.name).join(); };
+    const filtered = { license: shownFor('cc by-sa'), format: shownFor('ap203'), figures: shownFor('2.0M'),
+      name: shownFor('BOLTS'), none: shownFor('x-y-z'), all: shownFor('') };
     first.rows[0].click();
     const clicked = { value: first.field.value, selected: first.rows.map((x) => x.getAttribute('aria-selected')) };
     const select = first.rows[1].querySelector('select');
@@ -8803,7 +8895,7 @@ await check('demo models', async () => {
     const catalogs = fetched.filter((f) => f.url.endsWith('${demos}'));
     return { key: first.key, said: first.said(), layout: first.layout, opened: first.opened,
       filled: first.filled, fetching: first.fetching, listAtOpen: first.listAtOpen,
-      described, clicked, chosen, loaded: !!loaded,
+      described, filtered, clicked, chosen, loaded: !!loaded,
       url: cadViewer.state().model?.url, againRows: again.rows.length, modelFetches, missingSaid,
       catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
   })()`) as { after: { key: string; said: string; opened: number[]; filled: number[]; fetching: string;
@@ -8811,6 +8903,7 @@ await check('demo models', async () => {
     focused: boolean; primaryFocused: boolean }; described: { title: string; who: string; figures: string;
     img: string; formats: string[]; format?: string }[]; clicked: { value: string; selected: string[] };
     chosen: { value: string; selected: string[]; figures: string }; loaded: boolean; url?: string; againRows: number;
+    filtered: Record<'license' | 'format' | 'figures' | 'name' | 'none' | 'all', string>;
     modelFetches: number; missingSaid: { said: string; failed: boolean; hidden: boolean; field: boolean;
     load: boolean }; catalogs: number; noStore: boolean } };
   const a = r.after;
@@ -8821,6 +8914,8 @@ await check('demo models', async () => {
   expect(a.fetching === 'Fetching the demo models...' && Math.abs(a.listAtOpen - 1) < 0.01 &&
     a.opened.every((v, k) => Math.abs(v - a.filled[k]!) < 0.5),
     `the dialog's size as it opens kept once the list is in: ${j}`);
+  expect(JSON.stringify(a.filtered) === JSON.stringify({ license: 'as1', format: 'bolts', figures: 'bolts',
+    name: 'bolts', none: '', all: 'as1,bolts' }), `the filter on what a demo's row says, ignoring case: ${j}`);
   expect(a.layout.second && a.layout.label === '' && a.layout.aria === 'URL' && !a.layout.focused &&
     a.layout.primaryFocused, `the URL field at the top, unlabelled, not focused: ${j}`);
   // (The figures written here independently: 12.3k, 1,234 triangles as 1.2k, 2 x 100 mm.)

@@ -185,8 +185,10 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
     // focused (Settings' Theme popped its list open), so the dialog itself takes the focus.
     const control = o.content?.querySelector<HTMLElement>('select, input');
     const own = control && coarse() && !(o.input && !o.input.noFocus);
-    const first: HTMLElement | null = own ? dialog : (o.input?.noFocus ? undefined : field) ?? control ??
-      buttons.querySelector<HTMLButtonElement>('button.primary');
+    // (With the field's noFocus, no field of the content's either, such as the demo picker's filter: the main button,
+    // so a phone's keyboard comes up only when one is tapped.)
+    const primary = buttons.querySelector<HTMLButtonElement>('button.primary');
+    const first: HTMLElement | null = own ? dialog : o.input?.noFocus ? primary : field ?? control ?? primary;
     if (own) dialog.tabIndex = -1;
     // (Marked autofocus, so showModal focuses it rather than the first field: focusing that first would bring up a
     // phone's keyboard or picker even if focus moved on at once.)
