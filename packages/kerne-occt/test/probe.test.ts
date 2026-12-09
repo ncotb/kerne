@@ -19,7 +19,7 @@ interface Probe { HEAPU8: Uint8Array; HEAPF64: Float64Array; _malloc(n: number):
   _occt_probe_num_faces(): number; _occt_probe_edges(): number; _occt_probe_num_edges(): number;
   _occt_probe_eval(q: number, n: number, out: number): void; _occt_probe_build(p: number, n: number): number;
   _occt_probe_diag(): number; _occt_probe_face_reversed(): number; _occt_probe_num_face_reversed(): number;
-  HEAP32: Int32Array; UTF8ToString(p: number): string }
+  UTF8ToString(p: number): string }
 
 test('the probe: faces and edges by id, their boxes and ranges, OCCT\'s points on them', { skip }, async () => {
   const m = await ((await import(probePath)) as { default: () => Promise<Probe> }).default();
@@ -215,9 +215,11 @@ async () => {
   const m = await ((await import(probePath)) as { default: () => Promise<Probe> }).default();
   const reversed = (rc: number) => {
     assert.equal(rc, 0, m.UTF8ToString(m._occt_probe_diag()));
-    const p = m._occt_probe_face_reversed() >> 2, n = m._occt_probe_num_face_reversed();
+    const n = m._occt_probe_num_face_reversed();
+    // (Through HEAPU8's buffer: the probe exports no HEAP32.)
+    const pairs = new Int32Array(m.HEAPU8.buffer, m._occt_probe_face_reversed(), 2 * n);
     const out = new Map<number, number>();
-    for (let k = 0; k < n; k++) out.set(m.HEAP32[p + 2 * k]!, m.HEAP32[p + 2 * k + 1]!);
+    for (let k = 0; k < n; k++) out.set(pairs[2 * k]!, pairs[2 * k + 1]!);
     return out;
   };
   const load = (bytes: Uint8Array, root?: number) => {
