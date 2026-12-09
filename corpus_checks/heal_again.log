@@ -1,20 +1,46 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 14.9; speed 4965 on 1 thread, 39931 on 18
-517 files, 3258 B-rep parts; 2992 changed by some set, 8 skipped (the defaults' healing over 30 s: gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10, gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383, gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10, gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10); 60880 healings, 2294 s wall, 6876 s in files
-Sets: defaults {}; allOn {"fixes":{"pcurveMissingOnPlane":true,"pcurveMissingOnElementary":true,"pcurveMissingOnFreeForm":true}}; fineFit {"fixes":{"pcurveMissingOnFreeForm":true},"pcurveFitTolerance":0.0001}; tolerancesOff {"fixes":{"edgeTolerance":false,"vertexTolerance":false,"pcurveEnds":false}}
-12 healings again of parts whose stray poles an earlier healing moved (said kept, their diagnostics compared but for strayPole's)
-  h(h(m, defaults), defaults): 0 of 2992 parts differ
-  h(h(m, defaults), allOn): 0 of 2992 parts differ
-  h(h(m, defaults), fineFit): 0 of 2992 parts differ
-  h(h(m, defaults), tolerancesOff): 0 of 2992 parts differ
-  h(h(m, allOn), defaults): 0 of 2992 parts differ
-  h(h(m, allOn), allOn): 0 of 2992 parts differ
-  h(h(m, allOn), fineFit): 0 of 2992 parts differ
-  h(h(m, allOn), tolerancesOff): 0 of 2992 parts differ
-  h(h(m, fineFit), defaults): 0 of 2992 parts differ
-  h(h(m, fineFit), allOn): 0 of 2992 parts differ
-  h(h(m, fineFit), fineFit): 0 of 2992 parts differ
-  h(h(m, fineFit), tolerancesOff): 0 of 2992 parts differ
-  h(h(m, tolerancesOff), defaults): 0 of 2992 parts differ
-  h(h(m, tolerancesOff), allOn): 0 of 2992 parts differ
-  h(h(m, tolerancesOff), fineFit): 0 of 2992 parts differ
-  h(h(m, tolerancesOff), tolerancesOff): 0 of 2992 parts differ
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.6; speed 5667 on 1 thread, 68203 on 18
+517 files, 3258 B-rep parts; 2996 changed by some set, 7 skipped (the defaults' healing over 30 s: gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #69799, gkv311-opencascade-dataset/step/OCC5157.stp #11, gkv311-opencascade-dataset/step/bug31711.stp #11, gkv311-opencascade-dataset/step/bug32239.STEP #116154); 91206 healings, 15130 s wall, 30226 s in files
+Sets: defaults {}; allOn {"fixes":{"pcurveMissingOnPlane":true,"pcurveMissingOnElementary":true,"pcurveMissingOnFreeForm":true}}; fineFit {"fixes":{"pcurveMissingOnFreeForm":true},"pcurveFitTolerance":0.0001}; tolerancesOff {"fixes":{"edgeTolerance":false,"vertexTolerance":false,"pcurveEnds":false}}; shellsOff {"fixes":{"orientShells":false}}
+PLANT=1: 44 planted, 44 seen; 3 shells planted, 3 seen (each checked apart: the counts below are of the unplanted healings alone)
+Healed models invalid (more of a validateBrep code than the source has, or a JSON round trip changing them), per set:
+  allOn: none
+  defaults: none
+  fineFit: none
+  tolerancesOff: none
+  shellsOff: none
+0 healings again of parts whose stray poles an earlier healing moved (said kept, their diagnostics compared but for strayPole's)
+  h(h(m, defaults), defaults): 0 of 2996 parts differ
+  h(h(m, defaults), allOn): 5 of 2996 parts differ
+        5  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16505; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705; gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11; gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, defaults), fineFit): 1 of 2996 parts differ
+        1  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, defaults), tolerancesOff): 0 of 2996 parts differ
+  h(h(m, defaults), shellsOff): 0 of 2996 parts differ
+  h(h(m, allOn), defaults): 0 of 2996 parts differ
+  h(h(m, allOn), allOn): 5 of 2996 parts differ
+        5  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16505; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705; gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11; gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, allOn), fineFit): 1 of 2996 parts differ
+        1  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, allOn), tolerancesOff): 0 of 2996 parts differ
+  h(h(m, allOn), shellsOff): 0 of 2996 parts differ
+  h(h(m, fineFit), defaults): 0 of 2996 parts differ
+  h(h(m, fineFit), allOn): 5 of 2996 parts differ
+        5  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16505; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705; gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11; gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, fineFit), fineFit): 1 of 2996 parts differ
+        1  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, fineFit), tolerancesOff): 0 of 2996 parts differ
+  h(h(m, fineFit), shellsOff): 0 of 2996 parts differ
+  h(h(m, tolerancesOff), defaults): 0 of 2996 parts differ
+  h(h(m, tolerancesOff), allOn): 5 of 2996 parts differ
+        5  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16505; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705; gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11; gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, tolerancesOff), fineFit): 1 of 2996 parts differ
+        1  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, tolerancesOff), tolerancesOff): 0 of 2996 parts differ
+  h(h(m, tolerancesOff), shellsOff): 0 of 2996 parts differ
+  h(h(m, shellsOff), defaults): 0 of 2996 parts differ
+  h(h(m, shellsOff), allOn): 5 of 2996 parts differ
+        5  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16505; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705; gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11; gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, shellsOff), fineFit): 1 of 2996 parts differ
+        1  curve rows healing appended unreferenced  (gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075)
+  h(h(m, shellsOff), tolerancesOff): 0 of 2996 parts differ
+  h(h(m, shellsOff), shellsOff): 0 of 2996 parts differ
