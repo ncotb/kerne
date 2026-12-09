@@ -2063,9 +2063,11 @@ export const meridianHemisphere = (): BrepBuilder => greatCircleHalf(1);
  * ways, as OCCT and BREP files have a hemisphere; with `degenerate`, a degenerate edge at the pole between the seam's
  * uses (no curve, its p-curve the row v = pi / 2, as the cone's apex). The seam's p-curves given, at u = 2 pi going up
  * and u = 0 coming down: the loop's equator and pole row each span the period, the jump across the pole a whole one.
- * Area 2 pi.
+ * Area 2 pi. seamHemisphereSame: both seam p-curves at u = 0, the loop meeting the pole with no jump there and
+ * winding the period through the one between the equator's end and the seam's start (the mesher's chain and the face
+ * API's addLoop unwind a loop at a pole by different tests: a pole junction, a closure along the pole line).
  */
-function seamHemisphere(degenerate: boolean): BrepBuilder {
+function seamHemisphere(degenerate: boolean, same = false): BrepBuilder {
   const b = new BrepBuilder();
   const v0 = b.addVertex({ point: [1, 0, 0] }), vp = b.addVertex({ point: [0, 0, 1] });
   const equator = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: AXIS, radius: 1 }), start: v0, end: v0,
@@ -2075,7 +2077,7 @@ function seamHemisphere(degenerate: boolean): BrepBuilder {
     xDir: [1, 0, 0] }, radius: 1 }), start: v0, end: vp, sameSense: true, range: [0, Math.PI / 2] });
   const coedges: Coedge[] = [
     { edge: equator, orientation: 'forward' },
-    { edge: seam, orientation: 'forward', pcurve: b.addCurve(line2([2 * Math.PI, 0], [0, 1])) }];
+    { edge: seam, orientation: 'forward', pcurve: b.addCurve(line2([same ? 0 : 2 * Math.PI, 0], [0, 1])) }];
   if (degenerate)
     coedges.push({ edge: b.addEdge({ start: vp, end: vp, sameSense: true, degenerate: true, tolerance: 1e-7 }),
       orientation: 'forward', pcurve: b.addCurve(line2([2 * Math.PI, Math.PI / 2], [-1, 0])),
@@ -4452,6 +4454,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   tubeGapBySize, tubeGapOpen, torusOuterHalf, lanternBand: () => lanternBand(),
   lanternSliver: () => lanternBand(0.3), meridianHemisphereLoose, offPoleRest: () => offPoleRest(),
   seamHemisphere: () => seamHemisphere(true), seamHemisphereBare: () => seamHemisphere(false),
+  seamHemisphereSame: () => seamHemisphere(false, true),
   seamCone: () => seamCone(true), seamConeBare: () => seamCone(false),
   seamEdgePair: () => seamEdgePair(false), seamEdgePairPole: () => seamEdgePair(true),
   offPoleRestLoose: () => offPoleRest(1e-3), wigglyBand, notchBand, bsplineTube, tubeQuarterPeriodUp, coarseProjection,

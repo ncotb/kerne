@@ -1085,6 +1085,24 @@ TEST_CASE("classify2: a whole sphere's loop, down one seam, across a pole, up th
     CHECK(classify2(face, p, per, 1e-9, st) == Side::in);
 }
 
+TEST_CASE("classify2: a hemisphere bounded by its equator and a seam to the pole, the seam's uses at u = 2 pi and 0 "
+  "(a jump along the pole) or both at 0 (none there, the equator's end and the seam's start a period apart): the "
+  "same face, in above the equator, out below") {
+  // (The second winds the period with no closure along the pole line, so addLoop takes nothing off it: a loop
+  // around the period with the pole beyond it bounds the same region.)
+  const double h = pi / 2;
+  Periods per{2 * pi, 0, {}, {-h, h}};
+  std::vector<Loop2> jump{Loop2{{{line({0, 0}, {2 * pi, 0}), {0, 1}, false}, {line({2 * pi, 0}, {2 * pi, h}), {0, 1},
+    false}, {line({0, h}, {0, 0}), {0, 1}, false}}}};
+  std::vector<Loop2> same{Loop2{{{line({0, 0}, {2 * pi, 0}), {0, 1}, false}, {line({0, 0}, {0, h}), {0, 1}, false},
+    {line({0, h}, {0, 0}), {0, 1}, false}}}};
+  for (const auto* f : {&jump, &same}) {
+    Status st;
+    for (Vec2 p : {Vec2{1, 1.2}, Vec2{5, 0.4}, Vec2{3, 1.5}}) CHECK(classify2(*f, p, per, 1e-9, st) == Side::in);
+    for (Vec2 p : {Vec2{1, -0.5}, Vec2{3, -1.5}}) CHECK(classify2(*f, p, per, 1e-9, st) == Side::out);
+  }
+}
+
 TEST_CASE("classify2: a sliver's loop, there and back along one line: out everywhere off it") {
   // Kuka.step #4099's cone face #28094: a spline and an arc within tolerance, their p-curves on one line v = c. Every
   // ray from off it meets both pieces at once with opposite verdicts; the first found decided, so points far away

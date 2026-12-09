@@ -50,6 +50,7 @@ TEST_CASE("curved faces (a seam cylinder, a band, a hemisphere, a cap, a lune): 
          Case{"meridianHemisphere", 0, 2 * M_PI, 1, {0, 0, 0}, false, 0.1},
          Case{"seamHemisphere", 0, 2 * M_PI, 1, {0, 0, 0}, false},
          Case{"seamHemisphereBare", 0, 2 * M_PI, 1, {0, 0, 0}, false},
+         Case{"seamHemisphereSame", 0, 2 * M_PI, 1, {0, 0, 0}, false},
          Case{"meridianHemisphereLoose", 0, 2 * M_PI * 3.81 * 3.81, 3.81, {0, 0, 0}, false, 0.4},
          Case{"offPoleArc", 0, M_PI, 1, {0, 0, 0}, false, 0.1},
          Case{"offPoleArcLoose", 0, M_PI, 1, {0, 0, 0}, false, 0.1},
