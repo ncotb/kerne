@@ -27,10 +27,10 @@
 //     point shifted by a period, and whether it's near the seam; the rest listed).
 // Pole lines and periods: the face's surface's as it closes in fact (cad_geom_api.cpp: cad-geom's closeInFact, its
 // periods and its singularities' poles and apexes).
-// Planted bugs in about one part in 10 (corpus.ts's plantedPart), on its first face the check judges, each of which
-// must show (those that don't are listed), judged against the unplanted model's boundary: PLANT=orient reverses the
-// orientation of the coedges of the face's first edge loop (its in and out swap), PLANT=gap moves the first line
-// p-curve of a face on a plane by 10 x the face's tolerance along u (a gap in its loop).
+// Planted bugs in about one part in 10 (corpus.ts's plantedPart), on its first face the check judges a point of,
+// each of which must show (those that don't are listed), judged against the unplanted model's boundary: PLANT=orient
+// reverses the orientation of the coedges of the face's first edge loop (its in and out swap), PLANT=gap moves the
+// first line p-curve of a face on a plane by 10 x the face's tolerance along u (a gap in its loop).
 // Usage: node --max-old-space-size=8192 corpus_checks/geom2d_corpus.ts [file-list.txt] [max MB]
 //   OCCT=1 the OCCT comparison (a native build per part). Several files at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
@@ -360,6 +360,13 @@ export const check: FileCheck<undefined, Result> = {
             wrong ? `${at}: ${wrong} of ${right + wrong}: ${wrongAt.join('; ')}` : undefined);
           if (cls !== 'agree') for (let i = 0; i < wrong; i++) tally(R.side, 'disagrees (listed by face below)');
           if (planted && wrong) seen = true;
+          // (A planted face with no point judged and nothing else said, such as one under 8 x tol across, can't
+          // show the plant: it moves to the part's next face judged.)
+          if (planted && !seen && right + wrong === 0) {
+            R.planted--;
+            R.plantedAt.pop();
+            plantedFace = -1;
+          }
           // OCCT on the same moved points.
           if (built && !planted) {
             const map = sk === SURFACE_KIND.cone ? 1 / Math.cos(d.pool.surfaceReal[d.surface.real[d.face.surface[f]!]!

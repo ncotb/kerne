@@ -7,9 +7,9 @@
 // [model checks: all | none, default all; anything else, such as the size a round passes every check, is all]
 import fs from 'node:fs';
 import { rowCount, validateBrep } from '../packages/cad-brep/src/index.ts';
-import { instances, partInstances, validate } from '../packages/cad-scene/src/index.ts';
+import { instances, partInstances, sceneProblems } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, shortName as short } from './corpus.ts';
+import { corpusFiles, diagnosticKey, shortName as short } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -46,7 +46,7 @@ export const check: FileCheck<undefined, Result> = {
     const { scene, semantics } = await importStep(fs.readFileSync(path), importProgress(ctx));
     t.time += performance.now() - start;
     t.files++;
-    for (const p of validate(scene)) note(`invalid scene: ${p.replace(/\d+/g, 'N')}`, name);
+    for (const p of sceneProblems(scene)) note(`invalid scene: ${p.kind}`, `${name}: ${p.message}`);
     // Products: the components, and the leaf products placed as part references (each once, by its sources).
     // Occurrences: the components' children and their placed products (a root's placement is no NAUO).
     const placedProducts = [...scene.components.flatMap((c) => c.parts), ...scene.rootParts ?? []].flatMap((r) =>
@@ -78,9 +78,11 @@ export const check: FileCheck<undefined, Result> = {
     }
     for (const pi of partInstances(scene)) { t.partInstances++; if (!pi.visible) t.hidden++; }
     if ([...instances(scene)].length === 0 && scene.components.length) note('no instances', name);
-    for (const d of scene.diagnostics) if (
-      d.code === 'import.noLengthUnit' || d.code === 'import.styleContext') note(
-      `diagnostic: ${d.message}`, `${name} #${d.source?.id}`);
+    for (const d of scene.diagnostics) {
+      if (d.code === 'import.noLengthUnit' || d.code === 'import.styleContext') {
+        note(`diagnostic: ${diagnosticKey(d)}`, `${name} #${d.source?.id}: ${d.message}`);
+      }
+    }
     return R;
   },
 };

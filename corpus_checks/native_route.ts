@@ -26,7 +26,7 @@ import { failedPart, meshDeflections, type TessellationRequest, type Tessellatio
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -185,18 +185,23 @@ function points(r: TessellationResult): string {
     .join(',')}`).sort().join(';');
 }
 
-async function mesh(req: TessellationRequest): Promise<{ r?: TessellationResult; error?: string; ms: number }> {
+/**
+ * A meshing's result, or its failure's words and what it tallies by (`why`: the failing diagnostic's code and kind,
+ * or the thrown error's class and code).
+ */
+async function mesh(req: TessellationRequest):
+  Promise<{ r?: TessellationResult; error?: string; why?: string; ms: number }> {
   const t0 = performance.now();
   try {
     const r = await pool.tessellate(req);
     const e = failedPart(r) ? r.diagnostics.find((d) => d.severity === 'error') : undefined;
-    return e ? { error: e.message, ms: performance.now() - t0 } : { r, ms: performance.now() - t0 };
+    const ms = performance.now() - t0;
+    return e ? { error: e.message, why: diagnosticKey(e), ms } : { r, ms };
   } catch (e) {
-    return { error: (e as Error).message, ms: performance.now() - t0 };
+    return { error: (e as Error).message, why: errorKey(e), ms: performance.now() - t0 };
   }
 }
 
-const norm = (s: string) => s.replace(/#\d+/g, '#').replace(/\d+(\.\d+)?(e[-+]?\d+)?/g, 'N').slice(0, 120);
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
@@ -238,12 +243,12 @@ export const check: FileCheck<undefined, Result> = {
       const b = await mesh({ ...base, format: 'cad-brep', data: native });
       R.timeStep += a.ms;
       R.timeNative += b.ms;
-      if (b.error && !a.error) note(`native route fails: ${norm(b.error)}`, where);
-      else if (a.error && !b.error) note(`STEP route fails: ${norm(a.error)}`, where);
-      else if (a.error) note(`both fail: STEP route ${norm(a.error)}; native ${norm(b.error!)}`, where);
+      if (b.error && !a.error) note(`native route fails: ${b.why}`, `${where}: ${b.error}`);
+      else if (a.error && !b.error) note(`STEP route fails: ${a.why}`, `${where}: ${a.error}`);
+      else if (a.error) note(`both fail: STEP route ${a.why}; native ${b.why}`, `${where}: ${a.error}; ${b.error}`);
       if (!b.error) R.built++;
       for (const d of b.r?.diagnostics ?? []) {
-        if (d.severity !== 'info') note(`native ${d.severity}: ${norm(d.message)}`, where);
+        if (d.severity !== 'info') note(`native ${diagnosticKey(d)}`, `${where}: ${d.message}`);
       }
       if (a.r && b.r) {
         const fa = faces(a.r), fb = faces(b.r);
@@ -306,7 +311,10 @@ export const check: FileCheck<undefined, Result> = {
       // (b) The probe's points at the same parameters.
       if (!probe) continue;
       const pr = probeLoad(w.data, w.rootId);
-      if (pr.rc !== 0) { note(`(b) the probe can't read the written part: ${norm(pr.diag)}`, where); continue; }
+      if (pr.rc !== 0) {
+        note(`(b) the probe can't read the written part: rc ${pr.rc}`, `${where}: ${pr.diag}`);
+        continue;
+      }
       const qs: number[] = [];
       for (let k = 0; k < pr.faces.length; k += 5) {
         const [f, u0, u1, v0, v1] = pr.faces.slice(k, k + 5) as number[];

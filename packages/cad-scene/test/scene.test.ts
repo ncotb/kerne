@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { identity, instances, multiply, partInstances, scaling, validate, type Mat4,
+import { identity, instances, multiply, partInstances, scaling, sceneProblems, validate, type Mat4,
   type Scene } from '../src/index.ts';
 
 const translation = (x: number, y: number, z: number): Mat4 => {
@@ -91,13 +91,17 @@ test('validate', () => {
     'components[1].parts[1]: material 9 out of range',
     'component 1 contains itself',
   ]);
+  const kinds = () => sceneProblems(s).map((p) => [p.kind, p.at]);
+  assert.deepEqual(kinds(), [['partRange', 'components[1].parts[1]'],
+    ['transformNotFinite', 'components[1].parts[1]'], ['materialRange', 'components[1].parts[1]'], ['cycle', '']]);
   // Placements are rigid: a scale, a mirror said.
   s.components[1]!.parts[1]!.transform = scaling(2);
   s.roots[0]!.transform = Float64Array.of(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-  assert.deepEqual(validate(s).filter((x) => /rotation/.test(x)), [
-    'roots[0]: transform isn\'t a rotation and a translation',
-    'components[1].parts[1]: transform isn\'t a rotation and a translation',
-  ]);
+  assert.deepEqual(kinds().filter(([k]) => k === 'transformNotRigid'), [['transformNotRigid', 'roots[0]'],
+    ['transformNotRigid', 'components[1].parts[1]']]);
+  assert.deepEqual(sceneProblems(s).filter((p) => p.kind === 'transformNotRigid').map((p) => p.message),
+    ['roots[0]: transform isn\'t a rotation and a translation',
+    'components[1].parts[1]: transform isn\'t a rotation and a translation']);
   s.roots[0]!.transform = identity();
   // The cycle doesn't make the walk loop.
   s.components[1]!.parts.pop();
@@ -125,4 +129,20 @@ test('an override for one part reference: only that placement; validate checks p
   assert.deepEqual(validate(s), ['overrides[0]: path 0/5 leads nowhere',
     'overrides[1]: part reference 2 out of range', 'overrides[2]: path  leads nowhere',
     'overrides[3]: material 9 out of range']);
+  assert.deepEqual(sceneProblems(s).map((p) => p.kind), ['pathNowhere', 'partRefRange', 'pathNowhere',
+    'materialRange']);
+});
+
+test('sceneProblems: the indices out of range, by kind', () => {
+  const s = scene();
+  s.roots.push({ component: 7, transform: identity(), sources: [], properties: {} });
+  s.components[0]!.children.push({ component: -1, transform: identity(), sources: [], properties: {} });
+  s.rootParts = [{ part: 4, transform: identity() }];
+  s.overrides.push({ path: [], ref: 3, sources: [] });
+  assert.deepEqual(sceneProblems(s).map((p) => [p.kind, p.at, p.message]), [
+    ['componentRange', 'roots[1]', 'roots[1]: component 7 out of range'],
+    ['partRange', 'rootParts[0]', 'rootParts[0]: part 4 out of range'],
+    ['componentRange', 'components[0].children[2]', 'components[0].children[2]: component -1 out of range'],
+    ['rootPartRefRange', 'overrides[0]', 'overrides[0]: root part reference 3 out of range'],
+  ]);
 });

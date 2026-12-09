@@ -4,7 +4,8 @@
 // this reads the file through step-parser alone, so the two checked against each other check the model's conversion.
 import type { StepFile, Value } from '../packages/step-parser/src/index.ts';
 import { CONIC_SAMPLES, cross, dist, dot, elementarySurf, faceIntegral, MAX_EDGE_SAMPLES, MIN_CURVED_SAMPLES, norm,
-  type OracleArea, type OracleLoop, type OracleResult, type OracleSurface, OracleUnsupportedError as Unsupported,
+  type OracleArea, type OracleLoop, type OracleResult, type OracleSurface, type OracleUnsupported,
+  OracleUnsupportedError as Unsupported,
   SAME_POINT, scale, SPLINE_SPAN_SAMPLES, sub, type Surf, TWO_PI, type V3 } from
   '../packages/cad-scene/src/area-oracle.ts';
 
@@ -30,6 +31,9 @@ interface Curve {
 }
 
 /** The oracle for one file (or one part's subset): faces by id. */
+/** What an unsupported face tallies by: why (its kind) and the type it names, not its reason's words. */
+export const unsupportedKey = (r: OracleUnsupported): string => `${r.kind}${r.type !== undefined ? ` ${r.type}` : ''}`;
+
 export class AreaOracle {
   file: StepFile;
   /** Radians per unit of the file's plane angle. */
@@ -45,7 +49,7 @@ export class AreaOracle {
     try {
       return this.face(id);
     } catch (e) {
-      if (e instanceof Unsupported) return { ok: false, reason: e.message };
+      if (e instanceof Unsupported) return e.result();
       throw e;
     }
   }
@@ -54,50 +58,53 @@ export class AreaOracle {
 
   private parts(id: number): Record[] {
     const i = this.file.instance(id);
-    if (!i) throw new Unsupported(`missing #${id}`);
+    if (!i) throw new Unsupported(`missing #${id}`, 'missing');
     return 'type' in i ? [{ type: i.type, attrs: i.attrs }] : i.parts;
   }
   private one(id: number): Record {
     const p = this.parts(id);
-    if (p.length !== 1) throw new Unsupported(`complex ${p.map((x) => x.type).join('+')}`);
+    if (p.length !== 1) {
+      const types = p.map((x) => x.type).join('+');
+      throw new Unsupported(`complex ${types}`, 'complex', types);
+    }
     return p[0]!;
   }
   private ref(v: Value | undefined): number {
-    if (v?.k !== 'ref') throw new Unsupported('expected a reference');
+    if (v?.k !== 'ref') throw new Unsupported('expected a reference', 'reference');
     return v.v;
   }
   private num(v: Value | undefined): number {
     if (v?.k === 'real') return v.v;
     if (v?.k === 'int') return Number(v.v);
     if (v?.k === 'typed') return this.num(v.v);
-    throw new Unsupported('expected a number');
+    throw new Unsupported('expected a number', 'number');
   }
   private list(v: Value | undefined): Value[] {
     if (v?.k === 'list') return v.v;
     if (v?.k === 'refs') return Array.from(v.v as ArrayLike<number>, (x): Value => ({ k: 'ref', v: x }));
     if (v?.k === 'reals') return Array.from(v.v as ArrayLike<number>, (x): Value => ({ k: 'real', v: x }));
     if (v?.k === 'ints') return Array.from(v.v as ArrayLike<number>, (x): Value => ({ k: 'int', v: x }));
-    throw new Unsupported('expected a list');
+    throw new Unsupported('expected a list', 'list');
   }
   private bool(v: Value | undefined): boolean {
     return v?.k === 'enum' ? v.v === 'T' : true;
   }
   private point(id: number): V3 {
     const p = this.one(id);
-    if (p.type !== 'CARTESIAN_POINT') throw new Unsupported(p.type);
+    if (p.type !== 'CARTESIAN_POINT') throw new Unsupported(p.type, 'entity', p.type);
     const c = this.list(p.attrs[1]).map((x) => this.num(x));
     return [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0];
   }
   private direction(id: number): V3 {
     const p = this.one(id);
-    if (p.type !== 'DIRECTION') throw new Unsupported(p.type);
+    if (p.type !== 'DIRECTION') throw new Unsupported(p.type, 'entity', p.type);
     const c = this.list(p.attrs[1]).map((x) => this.num(x));
     return norm([c[0] ?? 0, c[1] ?? 0, c[2] ?? 0]);
   }
   /** AXIS2_PLACEMENT_3D as an origin and orthonormal axes (Part 42's build_axes). */
   private frame(id: number): { o: V3; x: V3; y: V3; z: V3 } {
     const p = this.one(id);
-    if (p.type !== 'AXIS2_PLACEMENT_3D') throw new Unsupported(p.type);
+    if (p.type !== 'AXIS2_PLACEMENT_3D') throw new Unsupported(p.type, 'entity', p.type);
     const o = this.point(this.ref(p.attrs[1]));
     const z: V3 = p.attrs[2]?.k === 'ref' ? this.direction(p.attrs[2].v) : [0, 0, 1];
     const fallback: V3 = Math.abs(z[0]) > 0.9 ? [0, 1, 0] : [1, 0, 0];
@@ -138,7 +145,7 @@ export class AreaOracle {
           this.list(attrs[6]).map((x) => this.num(x)), this.list(attrs[7]).map((x) => this.num(x)));
       }
       if (type === 'TRIMMED_CURVE') return this.curve(this.ref(attrs[1]));
-      throw new Unsupported(type);
+      throw new Unsupported(type, 'curve', type);
     }
     const bs = parts.find((p) => p.type === 'B_SPLINE_CURVE');
     const wk = parts.find((p) => p.type === 'B_SPLINE_CURVE_WITH_KNOTS');
@@ -148,16 +155,17 @@ export class AreaOracle {
         ra ? this.list(ra.attrs[0]).map((x) => this.num(x)) : null,
         this.list(wk.attrs[0]).map((x) => this.num(x)), this.list(wk.attrs[1]).map((x) => this.num(x)));
     }
-    throw new Unsupported(`complex ${parts.map((p) => p.type).join('+')}`);
+    const types = parts.map((p) => p.type).join('+');
+    throw new Unsupported(`complex ${types}`, 'complex', types);
   }
 
   /** An edge's points from its start vertex to its end (the curve's sense applied), for a sampling level n. */
   private edge(edgeId: number): { kind: string; sample: (n: number) => V3[] } {
     const e = this.one(edgeId);
-    if (e.type !== 'EDGE_CURVE') throw new Unsupported(e.type);
+    if (e.type !== 'EDGE_CURVE') throw new Unsupported(e.type, 'entity', e.type);
     const vertex = (id: number) => {
       const v = this.one(id);
-      if (v.type !== 'VERTEX_POINT') throw new Unsupported(v.type);
+      if (v.type !== 'VERTEX_POINT') throw new Unsupported(v.type, 'entity', v.type);
       return this.point(this.ref(v.attrs[1]));
     };
     const vs = this.ref(e.attrs[1]), ve = this.ref(e.attrs[2]);
@@ -174,7 +182,9 @@ export class AreaOracle {
       else { while (t1 >= t0) t1 -= P; while (t0 - t1 > P) t1 += P; }
     } else {
       if (closedEdge && c.closed) { t0 = sense ? c.lo : c.hi; t1 = sense ? c.hi : c.lo; }
-      if ((t1 - t0) * (sense ? 1 : -1) < 0) throw new Unsupported('vertices against the curve\'s sense');
+      if ((t1 - t0) * (sense ? 1 : -1) < 0) {
+        throw new Unsupported('vertices against the curve\'s sense', 'againstSense');
+      }
     }
     return { kind: c.kind, sample: (n) => {
       const m = Math.min(MAX_EDGE_SAMPLES * n,
@@ -190,7 +200,7 @@ export class AreaOracle {
   private surface(id: number): Surf {
     const { type, attrs } = this.one(id);
     const kind = SURFACE_TYPES[type];
-    if (!kind) throw new Unsupported(type);
+    if (!kind) throw new Unsupported(type, 'surface', type);
     const F = this.frame(this.ref(attrs[1]));
     const nums = kind === 'plane' ? [] : kind === 'cone' ? [this.num(attrs[2]), this.num(attrs[3]) * this.angleUnit]
       : kind === 'torus' ? [Math.abs(this.num(attrs[2])), Math.abs(this.num(attrs[3]))] : [this.num(attrs[2])];
@@ -201,20 +211,22 @@ export class AreaOracle {
 
   private face(id: number): OracleArea {
     const f = this.one(id);
-    if (f.type !== 'ADVANCED_FACE' && f.type !== 'FACE_SURFACE') throw new Unsupported(f.type);
+    if (f.type !== 'ADVANCED_FACE' && f.type !== 'FACE_SURFACE') throw new Unsupported(f.type, 'entity', f.type);
     const S = this.surface(this.ref(f.attrs[2]));
     const same = this.bool(f.attrs[3]);
     const curves = new Set<string>();
     const loops: OracleLoop[] = [];
     for (const b of this.list(f.attrs[1])) {
       const bound = this.one(this.ref(b));
-      if (bound.type !== 'FACE_BOUND' && bound.type !== 'FACE_OUTER_BOUND') throw new Unsupported(bound.type);
+      if (bound.type !== 'FACE_BOUND' && bound.type !== 'FACE_OUTER_BOUND') {
+        throw new Unsupported(bound.type, 'entity', bound.type);
+      }
       const loop = this.one(this.ref(bound.attrs[1]));
       if (loop.type === 'VERTEX_LOOP') continue;
-      if (loop.type !== 'EDGE_LOOP') throw new Unsupported(loop.type);
+      if (loop.type !== 'EDGE_LOOP') throw new Unsupported(loop.type, 'entity', loop.type);
       const edges = this.list(loop.attrs[1]).map((x) => {
         const oe = this.one(this.ref(x));
-        if (oe.type !== 'ORIENTED_EDGE') throw new Unsupported(oe.type);
+        if (oe.type !== 'ORIENTED_EDGE') throw new Unsupported(oe.type, 'entity', oe.type);
         const e = this.edge(this.ref(oe.attrs[3]));
         curves.add(e.kind);
         return { sample: e.sample, forward: this.bool(oe.attrs[4]) };
@@ -231,8 +243,8 @@ const SURFACE_TYPES: { [type: string]: OracleSurface } = { PLANE: 'plane', CYLIN
 function splineCurve(degree: number, cps: V3[], weights: number[] | null, mults: number[], ks: number[]): Curve {
   const knots: number[] = [];
   mults.forEach((m, i) => { for (let j = 0; j < m; j++) knots.push(ks[i]!); });
-  if (knots.length !== cps.length + degree + 1) throw new Unsupported('B-spline knot count');
-  if (weights && weights.length !== cps.length) throw new Unsupported('B-spline weight count');
+  if (knots.length !== cps.length + degree + 1) throw new Unsupported('B-spline knot count', 'knotCount');
+  if (weights && weights.length !== cps.length) throw new Unsupported('B-spline weight count', 'weightCount');
   const n = cps.length, lo = knots[degree]!, hi = knots[n]!;
   const at = (t: number): V3 => {
     t = Math.min(Math.max(t, lo), hi);

@@ -27,7 +27,8 @@ import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
 import { differences, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { readBack } from '../packages/step-export/test/readback.ts';
-import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, partSubset, plantedPart, plantVerdict, shortName }
+  from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 
 // Medium, the default, as users get it.
@@ -132,17 +133,20 @@ function faces(r: TessellationResult, k = 1) {
   return out;
 }
 
-async function mesh(req: TessellationRequest): Promise<{ r?: TessellationResult; error?: string; ms: number }> {
+/** A meshing's result, or its error's words and its class and code (`why`, what tallies read). */
+async function mesh(req: TessellationRequest):
+  Promise<{ r?: TessellationResult; error?: string; why?: string; ms: number }> {
   const t0 = performance.now();
   try {
     const r = await pool.tessellate(req);
     return { r, ms: performance.now() - t0 };
   } catch (e) {
-    return { error: (e as Error).message, ms: performance.now() - t0 };
+    return { error: (e as Error).message, why: errorKey(e), ms: performance.now() - t0 };
   }
 }
 
-const norm = (s: string) => s.replace(/#\d+/g, '#').replace(/^\d+ x /, '').replace(/\[\d+\]/g, '[]');
+/** Where a difference is, its indices left out, so differences at like places tally together. */
+const stepsKey = (steps: (string | number)[]) => steps.map((x) => (typeof x === 'number' ? '[]' : `.${x}`)).join('');
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
@@ -179,27 +183,29 @@ export const check: FileCheck<undefined, Result> = {
       if (plantedHere.length) R.planted.parts++;
       for (const f of plantedHere) R.planted.faces.add(`${where} #${f}`);
       R.writtenBytes += data.length;
-      for (const x of w.diagnostics) note(`writer ${x.severity}: ${norm(x.message)}`, where);
+      for (const x of w.diagnostics) note(`writer ${diagnosticKey(x)}`, `${where}: ${x.message}`);
 
       // (b) Bound against AP242, values checked.
       const bound = await openModel(parseStep(data));
-      for (const x of bound.diagnostics) note(`bind: ${norm(x.message)}`, where);
+      for (const x of bound.diagnostics) note(`bind: ${diagnosticKey(x)}`, `${where}: ${x.message}`);
       for (let p = 0; p < bound.file.count; p++) {
         for (const x of bound.bind(p, { check: true }).diagnostics) {
-          note(`bind ${x.severity}: ${norm(x.message)}`, `${where} #${bound.file.index.ids[p]}`);
+          note(`bind ${diagnosticKey(x)}`, `${where} #${bound.file.index.ids[p]}: ${x.message}`);
         }
       }
 
       // (c) Read back.
       const back = await readBack(data, w.rootId);
-      for (const x of back.warnings) note(`read back: ${norm(x)}`, where);
+      for (const x of back.warnings) {
+        note(`read back: ${diagnosticKey({ ...x, code: 'import.brep' })}`, `${where}: ${x.message}`);
+      }
       const diffs = differences(walk(m0), walk(back.brep), '', [], modelSize(m0));
       if (!diffs.length) R.readSame++;
       else if (diffs.every((x) => x.bits)) R.readBits++;
       for (const x of diffs) {
         if (x.nearZero) continue;
         if (x.bits) R.worstBits = Math.max(R.worstBits, x.rel ?? 0);
-        else note(`read back differs: ${norm(x.path)}`, where);
+        else note(`read back differs: ${stepsKey(x.steps)}${x.length ? '.length' : ''}`, `${where}: ${x.path}`);
       }
       if (diffs.some((x) => x.nearZero)) {
         note('read back: points within 1e-12 of the model\'s size only (computed again on reading: joined vertices)',
@@ -224,7 +230,8 @@ export const check: FileCheck<undefined, Result> = {
       R.timeSubset += a.ms;
       R.timeModel += b.ms;
       if (a.error || b.error) {
-        note(`OCCT failed: subset ${a.error ?? 'ok'}, model ${b.error ?? 'ok'}`.slice(0, 160), where);
+        note(`OCCT failed: subset ${a.why ?? 'ok'}, model ${b.why ?? 'ok'}`,
+          `${where}: subset ${a.error ?? 'ok'}, model ${b.error ?? 'ok'}`);
         continue;
       }
       const fa = faces(a.r!, unit), fb = faces(b.r!, unit);

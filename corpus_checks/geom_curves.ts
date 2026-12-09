@@ -159,8 +159,9 @@ export const check: FileCheck<undefined, Result> = {
         const p = plantVertex(m0);
         if (p) d = ours = p;
       }
+      // (A length plant counts once it's on an edge: a part whose edges' lengths are all unmeasured takes none.)
       const isPlanted = pick && (plant === 'length' || ours !== m0);
-      if (isPlanted) { R.planted++; R.plantedAt.push(where); }
+      if (isPlanted && plant !== 'length') { R.planted++; R.plantedAt.push(where); }
       let seen = false;
       const tol = Number.isFinite(d.part.uncertainty[0]) ? d.part.uncertainty[0]! : 1e-6;
       const evs = new Map<number, CurveEvaluator | undefined>();
@@ -402,6 +403,7 @@ export const check: FileCheck<undefined, Result> = {
           if (cls === 'agree within 1e-6' || cls === 'other') record(R.perimeterDiff, REL, rel, at);
         }
       }
+      if (isPlanted && plant === 'length' && sampledPlant) { R.planted++; R.plantedAt.push(where); }
       if (seen) R.caught.push(where);
     }
     return R;
