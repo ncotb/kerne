@@ -2017,11 +2017,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Each control's key, greyed after its name (index.html's .cv-key; not on touch screens).
   const hint = (c: unknown, key: string) => (c as { $name: HTMLElement }).$name.append(Object.assign(
     document.createElement('span'), { className: 'cv-key', textContent: key }));
-  // The gnomon's menu (a right-click or a long press on its axes or its cube): View's zoom buttons and Look Along an
-  // Axis's views, each pressing its button (recorded as that control).
+  // The gnomon's menu (a right-click or a long press on its axes or its cube): View's zoom and roll buttons and Look
+  // Along an Axis's views, each pressing its button (recorded as that control).
   viewer.onGnomonMenu = ({ clientX, clientY }) => showMenu(clientX, clientY, [
     { key: 'zoomAll', label: 'Zoom all', action: () => press(zoomAll) },
     { key: 'zoomSelected', label: 'Zoom selected', disabled: !selected.length, action: () => press(zoomSelected) },
+    { key: 'rollPlus', label: 'Roll +45\u00b0', action: () => press(rollPlus) },
+    { key: 'rollMinus', label: 'Roll -45\u00b0', action: () => press(rollMinus) },
     ...AXIS_VIEWS.map(({ view: v, name }, i) => ({ key: `view.${v}`, label: name, divider: i === 0,
       action: () => pressView(v, false) })),
   ]);

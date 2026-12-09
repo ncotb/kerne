@@ -11267,6 +11267,14 @@ await check('gnomon menu', async () => {
     control('Front').$button.click();
     await cadViewer.idle();
     out.fromButton = viewer.cameraState();
+    // Roll -45 from the menu, in the front view: clockwise, recorded as the button.
+    cadViewer.record(true);
+    await rightClick(face);
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'rollMinus')
+      .click();
+    await cadViewer.idle();
+    out.rolled = { up: viewer.camera.up.toArray().map((v) => Math.round(v * 1000) / 1000),
+      recorded: cadViewer.recording().events.filter((e) => e.type === 'control').map((e) => e.path) };
     cadViewer.view('isoZ');
     await cadViewer.idle();
     viewer.draw();
@@ -11294,11 +11302,14 @@ await check('gnomon menu', async () => {
   const a = r.after, j = JSON.stringify(a);
   const views = ['Front', 'Back', 'Left', 'Right', 'Top', 'Bottom', 'Iso (top, front, right)', 'Iso (top, right, back)',
     'Iso (top, back, left)', 'Iso (top, left, front)'];
-  const want = ['Zoom all', 'Zoom selected', ...views];
+  const want = ['Zoom all', 'Zoom selected', 'Roll +45\u00b0', 'Roll -45\u00b0', ...views];
   const items = (m: { items: { text: string }[] }) => m?.items.map((i) => i.text).join(' | ');
   expect(JSON.stringify(a.targets.face) === '{"cube":[0,-1,0]}' && a.targets.z === 'z', `the targets: ${j}`);
   expect(items(a.onFace) === want.join(' | ') && a.onFace.items[1].disabled && !a.onFace.items[0].disabled &&
-    a.onFace.items[2].divider && !a.onFace.header, `on the cube: ${j}`);
+    a.onFace.items[4].divider && !a.onFace.items[2].divider && !a.onFace.header, `on the cube: ${j}`);
+  const s2 = Math.SQRT1_2;
+  expect(a.rolled.up.every((v: number, k: number) => Math.abs(v - [-s2, 0, s2][k]!) < 1e-3) &&
+    JSON.stringify(a.rolled.recorded) === '["View/Roll -45"]', `Roll -45 from the menu: ${j}`);
   expect(a.cursorKept, `nothing picked: ${j}`);
   const near = (x: any, y: any) => ['position', 'target', 'up'].every((k) => x[k].every((v: number, i: number) =>
     Math.abs(v - y[k][i]) < 1e-6)) && Math.abs(x.height - y.height) < 1e-6;
