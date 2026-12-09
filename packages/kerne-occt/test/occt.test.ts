@@ -147,6 +147,27 @@ test('unreadable input: an error diagnostic, an empty result', { skip: built ? f
     backendError('notInitialized'));
 });
 
+test('a part OCCT throws on: its text in the diag as given, quotes and backslashes escaped (the builder alone: no '
+  + 'input is known to make OCCT say one)', { skip: built ? false : 'kerne-occt not built' }, async () => {
+  const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as unknown as
+    (arg: object) => Promise<{ HEAPU8: Uint8Array; _malloc(n: number): number; _free(p: number): void;
+      _occt_test_failure_diag(p: number): void; _occt_diag(): number; UTF8ToString(p: number): string }>;
+  const module = await WebAssembly.compile(fs.readFileSync(new URL('../dist/kerne_occt.wasm', import.meta.url)));
+  const instantiateWasm = (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => {
+    void WebAssembly.instantiate(module, imports).then(done);
+    return {};
+  };
+  const m = await factory({ instantiateWasm, print: () => {}, printErr: () => {} });
+  const what = 'BRep_API: "command" not done at C:\\occt\\x';
+  const bytes = new TextEncoder().encode(what);
+  const p = m._malloc(bytes.length + 1);
+  m.HEAPU8.set(bytes, p);
+  m.HEAPU8[p + bytes.length] = 0;
+  m._occt_test_failure_diag(p);
+  m._free(p);
+  assert.deepEqual(JSON.parse(m.UTF8ToString(m._occt_diag())), { error: 'Standard_Failure', what });
+});
+
 test("OCCT's messages: warnings on the part, never printed", { skip }, async () => {
   const tess = new OcctTessellator();
   await tess.init();

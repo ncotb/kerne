@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { parseStep, type Value } from '../packages/step-parser/src/index.ts';
 import { Schema, dictionaryForFileSchema, type SchemaDictionary } from '../packages/step-schemas/src/index.ts';
-import { corpusFiles, repoDir, shortName as short } from './corpus.ts';
+import { corpusFiles, diagnosticKey, repoDir, shortName as short } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
 
 console.log(await hostLine());
@@ -25,15 +25,15 @@ for (const f of corpusFiles(process.argv[2])) {
   let t = performance.now();
   const file = parseStep(bytes);
   tScan += performance.now() - t;
-  for (const d of file.diagnostics) note(`diag ${d.severity}: ${d.message.replace(/#\d+/g, '#N')}`, short(f));
+  for (const d of file.diagnostics) note(`diag ${diagnosticKey(d)}`, `${short(f)}: ${d.message}`);
   const id = dictionaryForFileSchema(file.schemaNames);
   const st = (stats[id ?? 'none'] ??= { files: 0, inst: 0, ok: 0, bad: 0 });
   st.files++;
   const sch = id ? schemas[id] : undefined;
   t = performance.now();
   for (const inst of file.instances(
-    (p, e) => { decodeErrors++; note(`decode error: ${e.message.replace(/ at byte \d+/, '')}`,
-    `${short(f)} ${file.sourceAt(p).slice(0, 100)}`); })) {
+    (p, e) => { decodeErrors++; note(`decode error: ${e.code}`,
+    `${short(f)}: ${e.message}: ${file.sourceAt(p).slice(0, 100)}`); })) {
     instTotal++;
     if (!sch) continue;
     st.inst++;

@@ -16,6 +16,7 @@ import { Growth, smallLimit } from './fix/growth.ts';
 import { type HealFix, PCURVE_FIT_TOLERANCE } from './options.ts';
 import { edgeRange, type GivenFit, givenEndGaps, measureGiven, spaced, tolerances } from './measure.ts';
 import { stubTracer, type Trace, type Tracer } from './trace.ts';
+import type { HealProgress } from './progress.ts';
 
 /** What the pass did, for the analysis buffer: per coedge its p-curve's provenance and measured deviation. */
 export interface CurvesRecord {
@@ -76,7 +77,7 @@ export const PROGRESS_EVERY = 200;
  * pcurveFitTolerance).
  */
 export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>, edit: ModelEdit,
-  diagnostics: Diagnostic[], tracer: Tracer = stubTracer(g), progress: (what: string) => void = () => {},
+  diagnostics: Diagnostic[], tracer: Tracer = stubTracer(g), progress: (p: HealProgress) => void = () => {},
   fitTolerance: number = PCURVE_FIT_TOLERANCE, tight: ReadonlyMap<number, number> = new Map()): CurvesRecord {
   const nc = rowCount(d, 'coedge'), tol = tolerances(d), nan = () => new Float64Array(nc).fill(NaN);
   const record: CurvesRecord = { pcurveFrom: new Uint8Array(nc), deviation: nan(),
@@ -206,8 +207,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
       if (d.loop.kind[l] !== LOOP_KIND.edge) continue;
       for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) {
         if (++visited % PROGRESS_EVERY === 0) {
-          progress(`curves: coedge ${visited} of ${nc} (face ${f}, coedge #${d.coedge.id[c]} (edge `
-            + `#${d.edge.id[d.coedge.edge[c]!]}))`);
+          progress({ stage: 'curves', done: visited, total: nc, face: f, coedge: d.coedge.id[c]!,
+            edge: d.edge.id[d.coedge.edge[c]!]! });
         }
         const e = d.coedge.edge[c]!, pc = d.coedge.pcurve[c]!;
         if (pc >= 0) record.pcurveFrom[c] = PROVENANCE.given;
@@ -498,7 +499,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     edit.set('edge', 'range', 2 * e, up ? lo : hi), edit.set('edge', 'range', 2 * e + 1, up ? hi : lo);
     record.edgeRangeFrom[e] = PROVENANCE.healed;
   }
-  progress('ranges and vertexTolerance');
+  progress({ stage: 'ranges' });
   // vertexTolerance: each edge's curve's ends against its vertices, over the range its p-curves are in.
   const vNeed = new Float64Array(rowCount(d, 'vertex')), vNeedE = new Float64Array(rowCount(d, 'edge'));
   if (fixes.has('vertexTolerance')) {

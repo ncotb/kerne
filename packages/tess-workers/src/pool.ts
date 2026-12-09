@@ -46,7 +46,8 @@ export interface WorkerTessellatorOptions extends PoolOptions {
  * the pool's `cpuPollMs` timer (only where the host gives thread CPU time: keep `timeoutMs` as the backstop).
  */
 export interface RunOptions {
-  onProgress?: (message: string) => void;
+  /** Told the job's progress: its words, and its data where the job gives some (what a consumer reads). */
+  onProgress?: (message: string, data?: unknown) => void;
   timeoutMs?: number;
   cpuTimeoutMs?: number;
   /** Told the job's time in a worker (cad-scene's WorkMeter), as a request's `meter` is. */
@@ -60,7 +61,7 @@ interface Job {
   resolve: (r: never) => void;
   reject: (e: Error) => void;
   onProgress?: (p: TessellationProgress) => void;
-  onJobProgress?: (message: string) => void;
+  onJobProgress?: (message: string, data?: unknown) => void;
   /** The last progress (the backend's, or a job's message as one), for a timeout to say how far it got. */
   last?: TessellationProgress;
   timeoutMs: number;
@@ -238,7 +239,7 @@ export class PoolTessellator implements Tessellator {
         if (s.job && s.job.id === msg.id) {
           const job = s.job;
           job.last = { message: msg.message };
-          job.onJobProgress?.(msg.message);
+          job.onJobProgress?.(msg.message, msg.data);
           if (msg.cpuMs !== undefined) this.checkCpu(s, job, msg.cpuMs);
         }
         return;

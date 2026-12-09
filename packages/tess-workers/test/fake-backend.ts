@@ -75,9 +75,9 @@ export class FakeTessellator implements Tessellator {
  */
 const jobInstance = Math.random().toString(36).slice(2);
 export async function fakeJob(input: { mode: string; n?: number; progress?: number; ms?: number },
-  progress: (message: string) => void): Promise<unknown> {
+  progress: (message: string, data?: unknown) => void): Promise<unknown> {
   if (input.mode === 'throw') throw new Error('job refused');
-  for (let k = 1; k <= (input.progress ?? 0); k++) progress(`step ${k}`);
+  for (let k = 1; k <= (input.progress ?? 0); k++) progress(`step ${k}`, { step: k });
   if (input.mode === 'hang') for (;;);
   if (input.mode === 'wait') await new Promise((r) => setTimeout(r, input.ms));
   if (input.mode === 'spin') {

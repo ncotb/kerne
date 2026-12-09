@@ -28,7 +28,8 @@ EXPORTS='["_occt_tessellate","_occt_positions","_occt_normals","_occt_num_vertic
 '"_occt_curve_positions","_occt_num_curve_points","_occt_curves","_occt_num_curves","_occt_points",'\
 '"_occt_point_ids","_occt_num_points","_occt_patches","_occt_measures","_occt_num_measures",'\
 '"_occt_set_measures","_occt_outline_positions","_occt_tessellate_model",'\
-'"_occt_num_outline_points","_occt_outlines","_occt_num_outlines","_occt_ids_u32","_malloc","_free"]'
+'"_occt_num_outline_points","_occt_outlines","_occt_num_outlines","_occt_ids_u32","_occt_test_failure_diag",'\
+'"_malloc","_free"]'
 # The patches the libraries were built with, comma-separated (build-occt.sh writes them; none before it did).
 PATCHES=$(paste -sd, - < "$B/patches.txt" 2>/dev/null || true)
 # -DNo_Exception as OCCT's release libraries are built (BUILD_RELEASE_DISABLE_EXCEPTIONS): its headers' inline checks

@@ -118,8 +118,13 @@ test('poolHealer: each part\'s job run with its meter, limits and progress', asy
     asked.push({ job, opts });
     return input as T;
   } };
-  const meter = { add: () => {} }, progress = () => {};
-  await poolHealer(pool, 'm')({ model: healTestScene().parts[0]!.brep!.model, options: {} }, progress, meter);
-  assert.deepEqual(asked, [{ job: { module: 'm', export: 'healJob' }, opts: { onProgress: progress,
-    timeoutMs: HEAL_TIMEOUT_MS, cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS, meter } }]);
+  const meter = { add: () => {} }, told: unknown[] = [];
+  await poolHealer(pool, 'm')({ model: healTestScene().parts[0]!.brep!.model, options: {} }, (p) => told.push(p),
+    meter);
+  const { onProgress, ...opts } = (asked[0] as { opts: { onProgress: (m: string, d: unknown) => void } }).opts;
+  assert.deepEqual(asked, [{ job: { module: 'm', export: 'healJob' }, opts: { onProgress, ...opts } }]);
+  assert.deepEqual(opts, { timeoutMs: HEAL_TIMEOUT_MS, cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS, meter });
+  // The job's data passed on, its words not.
+  onProgress('the words', { fix: 'looseSide' });
+  assert.deepEqual(told, [{ fix: 'looseSide' }]);
 });

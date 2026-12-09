@@ -130,7 +130,7 @@ export function outputBuffers(output: unknown): ArrayBuffer[] {
   return [...out];
 }
 
-type JobFunction = (input: unknown, progress: (message: string) => void) => unknown;
+type JobFunction = (input: unknown, progress: (message: string, data?: unknown) => void) => unknown;
 
 /** Answers the pool's requests on `port`. `modules`: backend modules already imported, by specifier. */
 export function serve(port: WorkerPort, modules: Record<string, Record<string, unknown>> = {}): void {
@@ -163,8 +163,8 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         const f = (await load(msg.job))[msg.job.export] as JobFunction | undefined;
         if (typeof f !== 'function') throw new Error(`${msg.job.module} has no function '${msg.job.export}'`);
         const t0 = threadCpu?.();
-        const output = await f(msg.input, (message) => port.post({ type: 'jobProgress', id, message,
-          ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
+        const output = await f(msg.input, (message, data) => port.post({ type: 'jobProgress', id, message,
+          ...(data === undefined ? {} : { data }), ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
         port.post({ type: 'output', id, output }, outputBuffers(output));
       } catch (e) {
         port.post({ type: 'error', id, message: message(e), code: 'jobFailed' }, []);

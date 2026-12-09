@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileDocument, parseStep, readJson, readJsonLines, writeJson, writeJsonLines, writeStep, type Instance,
   type StepFile } from '../packages/step-parser/src/index.ts';
-import { corpusFiles, shortName as short } from './corpus.ts';
+import { corpusFiles, diagnosticKey, errorKey, shortName as short } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
 
 console.log(await hostLine());
@@ -46,7 +46,7 @@ for (const path of corpusFiles(process.argv[2])) {
   try {
     JSON.parse(decoder.decode(json));
   } catch (e) {
-    note(`not standard JSON: ${(e as Error).message}`, short(path));
+    note(`not standard JSON: ${errorKey(e)}`, `${short(path)}: ${(e as Error).message}`);
   }
 
   t = performance.now();
@@ -65,7 +65,9 @@ for (const path of corpusFiles(process.argv[2])) {
     'NDJSON: loads to something other than B', short(path));
 
   const c = parseStep(writeStep(b));
-  for (const d of c.diagnostics) if (d.severity !== 'info') note(`C: ${d.message}`, short(path));
+  for (const d of c.diagnostics) {
+    if (d.severity !== 'info') note(`C: ${diagnosticKey(d)}`, `${short(path)}: ${d.message}`);
+  }
   if (!isDeepStrictEqual(c.header, a.header)) note('C: header differs', short(path));
   if (!isDeepStrictEqual(c.dataSections.map((d) => [d.name, d.schemas]),
     a.dataSections.map((d) => [d.name, d.schemas]))) note('C: DATA sections differ', short(path));

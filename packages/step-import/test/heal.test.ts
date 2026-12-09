@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { healFix } from '@ncotb/cad-scene';
-import { HEAL_BY_DEFAULT } from '../../cad-heal/src/index.ts';
+import { HEAL_BY_DEFAULT, type HealSceneProgress, healSceneProgressWords } from '../../cad-heal/src/index.ts';
 import { healTestScene, stepOf } from '../../cad-heal/test/scene.ts';
 import { importStep, type ImportOptions, type ImportProgress } from '../src/index.ts';
 
@@ -31,25 +31,31 @@ test('heal: true heals every part, an analysis on each, its diagnostics the scen
   for (const p of h.parts.values()) assert.ok(p.brep!.analysis, p.name);
   assert.notEqual(h.parts.get('stray')!.brep!.model, asImported.parts.get('stray')!.brep!.model);
   assert.ok(h.said.includes('strayPole') && h.said.includes('tolerances grown'), h.said.join());
-  // Each part done, and between them where healing is within a part (`detail`, as healScene's progress says it).
-  const counts = h.healing.filter((p) => p.detail === undefined), details = h.healing.filter((p) => p.detail);
+  // Each part done, and between them where healing is within a part (`healing`, healScene's progress; `detail` its
+  // words).
+  const counts = h.healing.filter((p) => p.healing === undefined), details = h.healing.filter((p) => p.healing);
   assert.deepEqual(counts.map((p) => p.done), [0, 1, 2, 3, 4]);
   assert.ok(h.healing.every((p) => p.total === 4));
   assert.ok(details.length >= 4 * 6, `${details.length}`);
-  for (const p of details) assert.match(p.detail!, /^part \d+ of \d+(: .+)?$/);
-  assert.ok(details.some((p) => /: orientShells: faces$/.test(p.detail!)));
+  for (const { healing: x } of details) {
+    assert.ok(Number.isInteger(x!.part) && x!.part >= 0 && x!.part < x!.parts && x!.parts === h.scene.parts.length,
+      JSON.stringify(x));
+  }
+  assert.ok(details.some((p) => p.healing?.at?.fix === 'orientShells' && p.healing.at.stage === 'faces'));
   // A detail's done is the parts done when it was said: never past the next count.
   let k = 0;
   for (const p of h.healing) {
-    if (p.detail === undefined) k = p.done!;
+    if (p.healing === undefined) k = p.done!;
     else assert.equal(p.done, k);
   }
 });
 
-test('heal.progress is still told healing\'s own progress beside the import\'s', async () => {
-  const told: string[] = [];
-  const h = await imported({ heal: { heal: true, progress: (w) => told.push(w) } });
-  assert.deepEqual(told, h.healing.filter((p) => p.detail).map((p) => p.detail));
+test('heal.progress is still told healing\'s own progress beside the import\'s, its words the detail', async () => {
+  const told: HealSceneProgress[] = [];
+  const h = await imported({ heal: { heal: true, progress: (p) => told.push(p) } });
+  assert.ok(told.length);
+  assert.deepEqual(told, h.healing.filter((p) => p.healing).map((p) => p.healing));
+  assert.deepEqual(told.map(healSceneProgressWords), h.healing.filter((p) => p.detail).map((p) => p.detail));
 });
 
 test('the default is HEAL_BY_DEFAULT\'s', async () => {

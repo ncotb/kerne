@@ -48,10 +48,12 @@ import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
   './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
+import { type HealProgress, healProgressWords, type HealSceneProgress } from './progress.ts';
 
 export { FIX_ALIASES, FIXES_OFF_BY_DEFAULT, fixesMask, fixesNamed, fixesOn, HEAL_BY_DEFAULT, HEAL_FIXES, HEAL_VERSION,
   type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE, UnknownFixError } from './options.ts';
 export { compactCurves } from './compact.ts';
+export { type HealProgress, healProgressWords, type HealSceneProgress, healSceneProgressWords } from './progress.ts';
 
 export interface HealedPart {
   /** The healed model, or the model given where nothing changed. */
@@ -115,7 +117,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const diagnostics: Diagnostic[] = [];
   // The curves' own fixes first, into a model of their own, so the face API measures the curves as fixed.
   const progress = opts.progress ?? (() => {}), pre = new ModelEdit(given);
-  progress('strayPole');
+  progress({ fix: 'strayPole' });
   const kept = before?.source ? 0 : before?.strayPoles ?? 0;
   if (kept) diagnostics.push(keptPoles(kept));
   const moved = fixes.has('strayPole') ? movePoles(given, pre, diagnostics) : 0;
@@ -125,7 +127,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // for an edge with a curve and no vertices, so every later fix needs the joins (rows change).
   let join: JoinResult | undefined;
   if (fixes.has('segmentJoin')) {
-    progress('segmentJoin');
+    progress({ fix: 'segmentJoin' });
     join = joinSegments(geom, fixed);
     if (join) joinSaid(join, diagnostics), fixed = join.model;
   }
@@ -133,7 +135,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // vertexTolerance grows them to cover the gap (rows change from here; the curves' fixes run on the split rows).
   let split: SplitResult | undefined;
   if (fixes.has('vertexSplit')) {
-    progress('vertexSplit');
+    progress({ fix: 'vertexSplit' });
     split = splitVertices(geom, fixed);
     if (split) splitSaid(split, diagnostics), fixed = split.model;
   }
@@ -141,7 +143,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // change).
   let close: CloseResult | undefined;
   if (fixes.has('poleClose')) {
-    progress('poleClose');
+    progress({ fix: 'poleClose' });
     close = closeAtPoles(geom, fixed);
     if (close) closeSaid(close, diagnostics), fixed = close.model;
   }
@@ -149,7 +151,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // edges at the merged vertices (rows change).
   let collapse: CollapseResult | undefined;
   if (fixes.has('shortEdgeCollapse')) {
-    progress('shortEdgeCollapse');
+    progress({ fix: 'shortEdgeCollapse' });
     collapse = collapseShortEdges(geom, fixed);
     if (collapse) collapseSaid(collapse, diagnostics), fixed = collapse.model;
   }
@@ -157,7 +159,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // merged edges and moved vertices (rows change).
   let slivers: SliverResult | undefined;
   if (fixes.has('sliverCollapse')) {
-    progress('sliverCollapse');
+    progress({ fix: 'sliverCollapse' });
     const r = collapseSlivers(geom, fixed);
     if (r) sliversSaid(r, diagnostics);
     if (r?.slivers.length) slivers = r, fixed = r.model;
@@ -166,7 +168,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // the curves' fixes so they measure the edges as mended (senses change).
   let sense: SenseResult | undefined;
   if (fixes.has('loopSense')) {
-    progress('loopSense');
+    progress({ fix: 'loopSense' });
     const r = senseLoops(geom, fixed);
     if (r) senseSaid(r, diagnostics);
     if (r?.sensed.length) sense = r, fixed = r.model;
@@ -184,14 +186,14 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // pcurveTight's faces first, on the projections the curves' fixes then reuse.
   let tight: Tight | undefined;
   if (fixes.has('pcurveTight')) {
-    progress('pcurveTight');
+    progress({ fix: 'pcurveTight' });
     tight = tightFaces(g, fixed, fit);
     tightSaid(fixed, tight, fit, diagnostics);
   }
   curves = healCurves(g, fixed, fixes, edit, diagnostics, undefined, progress, fit, tight?.fit);
   healed = compactCurves(edit.finish(), sourceCurves);
   if (fixes.has('coincidentEdges')) {
-    progress('coincidentEdges');
+    progress({ fix: 'coincidentEdges' });
     merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed });
   }
   if (merge) {
@@ -202,7 +204,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // Edges overshooting each other's crossing near their vertex trimmed there, on the merged rows (no rows change).
   let trim: TrimResult | undefined;
   if (fixes.has('trimOvershoot')) {
-    progress('trimOvershoot');
+    progress({ fix: 'trimOvershoot' });
     trim = trimOvershoots(geom, healed, curves.ranges);
     if (trim?.trimmed.length) {
       overshootSaid(trim, diagnostics);
@@ -213,7 +215,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // Loops of one face meeting at a point to rounding made to share a vertex there, on the trimmed rows (rows change).
   let touch: TouchResult | undefined;
   if (fixes.has('vertexOnEdge')) {
-    progress('vertexOnEdge');
+    progress({ fix: 'vertexOnEdge' });
     touch = mendTouches(geom, healed, curves.ranges);
     if (touch) {
       touchSaid(touch, diagnostics);
@@ -234,7 +236,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // judge them (rows change).
   let flat: FlatResult | undefined;
   if (fixes.has('flatPieceDrop')) {
-    progress('flatPieceDrop');
+    progress({ fix: 'flatPieceDrop' });
     flat = dropFlatPieces(geom, await initOracle(), healed);
     if (flat) {
       flatSaid(flat, diagnostics);
@@ -252,8 +254,8 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const bounds: BoundsResult[] = [];
   let lateBounds: BoundsResult | undefined;  // (the pass after the faces step: its coedge map after loopTurns')
   const boundsOm = fixes.has('loopSense') ? await initOracle() : undefined;
-  const faceBoundsStep = (step: string, opts?: BoundsOptions) => {
-    progress(`loopSense: face bounds${step}`);
+  const faceBoundsStep = (flagged: boolean, opts?: BoundsOptions) => {
+    progress({ fix: 'loopSense', stage: 'faceBounds', flagged });
     const r = faceBounds(geom, boundsOm!, healed, opts);
     if (r) boundsSaid(healed, r, diagnostics);
     if (!r || (!r.turned.length && !r.reversed.length)) return undefined;
@@ -262,12 +264,12 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   };
   // (Again while it acts: a face whose loops it reversed may now clash with a neighbour that ran against its sense
   // too, ec_turbine-A #11034's cap beside #10986. Each face acts at most once: after, its loops agree with its sense.)
-  if (boundsOm && fixes.has('orientShells')) while (faceBoundsStep('', { gate: (_, clash) => clash }));
-  else if (boundsOm) faceBoundsStep('');
+  if (boundsOm && fixes.has('orientShells')) while (faceBoundsStep(false, { gate: (_, clash) => clash }));
+  else if (boundsOm) faceBoundsStep(false);
   // Shells facing into their material turned, last: the curves' fixes made on the faces as the source oriented them.
   let shells: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] } | undefined;
   if (fixes.has('orientShells')) {
-    progress('orientShells');
+    progress({ fix: 'orientShells' });
     const om = await initOracle();
     // Faces turned whole where a shell uses an edge twice the same way, first: the faces then agree.
     const lt = loopTurns(healed), turnedFaces = [...lt.turn.values()].flat();
@@ -279,7 +281,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     }
     // Faces whose loops run against their sense, where their neighbours agree with the loops, flipped first: a
     // shell's volume and sides are by its faces' senses.
-    progress('orientShells: faces');
+    progress({ fix: 'orientShells', stage: 'faces' });
     // (Told again at most every PROGRESS_MS as the faces are measured: a large part's take a while, LMP1 #172440's
     // over 10 s, and a viewer and a pool's CPU limit hear from it meanwhile.)
     const nf = rowCount(healed, 'face');
@@ -308,7 +310,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       // tori of 1e-14 mm^2 flagged, and flipping them turned OCCT's mesh of the whole shell inside out.)
       const tol = tolerances(healed).part;
       return faceSenses(healed, (f) => {
-        tickFaces(() => `orientShells: faces, ${sensed} of ${nf} measured`);
+        tickFaces(() => ({ fix: 'orientShells', stage: 'faces', done: sensed, total: nf }));
         sensed++;
         const c = centre.get(f);
         const both = c ? o.faceAndFlux(f, c) : undefined, m = both ? both.measure : o.face(f);
@@ -333,19 +335,19 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       for (const f of flipped) measured.delete(f), fluxes.delete(f);
     }
     if (boundsOm) {
-      const b = faceBoundsStep(' (the faces flagged)', { measure: (f) => measured.get(f),
+      const b = faceBoundsStep(true, { measure: (f) => measured.get(f),
         gate: (f) => measured.get(f)?.flags.includes('orientation') ?? false });
       if (b) lateBounds = b;
       for (const f of [...b?.turned ?? [], ...b?.reversed ?? []]) measured.delete(f), fluxes.delete(f);
     }
     sensesSaid(healed, fs, diagnostics, 'left');
-    progress('orientShells: shells');
+    progress({ fix: 'orientShells', stage: 'shells' });
     using sides = new RayShellSide(om, { checkSecondRay: true, relTol: JUDGE_REL_TOL });
     // (Told again at most every PROGRESS_MS, as each face's measure is asked for the shells' volumes.)
     let asked = 0;
     const tickShells = ticker(progress);
     const v = shellVerdicts(healed, om, sides, (f) => {
-      tickShells(() => `orientShells: shells, ${asked} faces' measures asked`);
+      tickShells(() => ({ fix: 'orientShells', stage: 'shells', done: asked }));
       asked++;
       return measured.get(f);
     }, (f, c) => {
@@ -367,7 +369,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // without loose faces measures nothing here.
   let loose: SideResult | undefined;
   if (fixes.has('looseSide')) {
-    progress('looseSide');
+    progress({ fix: 'looseSide' });
     const lf = looseFaces(healed);
     loose = looseSides(geom, healed, lf.length ? looseAgainstSense(await initOracle(), healed, lf) : []);
     if (loose) {
@@ -378,9 +380,9 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   }
   // The oracle's measure of every face as judging takes it (its relTol and projection, the model alone), kept in the
   // analysis so a judge of the healed model's meshes reads it rather than measuring again.
-  progress('judging measures');
+  progress({ stage: 'judging' });
   const judged = await judgingMeasures(healed, progress, [...loose?.reversed ?? [], ...loose?.kept ?? []]);
-  progress('the healed model and its analysis');
+  progress({ stage: 'finishing' });
   const changed = before ? !sameBytes(healed, model) : pre.edited || edit.edited || !!split || !!close || !!collapse
     || !!join || !!slivers || !!sense || !!merge || !!trim || !!touch || !!flat || !!shells?.perm
     || !!shells?.flipped.length
@@ -652,7 +654,7 @@ type JudgedRows = Awaited<ReturnType<typeof judgingMeasures>>;
  * its flux about its first solid shell's vertices' box centre where it has one (the shells step's terms), as the
  * analysis's face columns.
  */
-async function judgingMeasures(model: BrepData, progress: (what: string) => void, settled: number[] = []) {
+async function judgingMeasures(model: BrepData, progress: (p: HealProgress) => void, settled: number[] = []) {
   const n = rowCount(model, 'face'), om = await initOracle();
   const area = new Float64Array(2 * n).fill(NaN), perimeter = new Float64Array(2 * n).fill(NaN);
   const areaStatus = new Uint8Array(n).fill(255), perimeterStatus = new Uint8Array(n).fill(255);
@@ -669,7 +671,7 @@ async function judgingMeasures(model: BrepData, progress: (what: string) => void
   using o = new Oracle(om, model.buffer, { relTol: JUDGE_REL_TOL, projectMissing: JUDGE_PROJECT });
   const settledSet = new Set(settled);
   for (let f = 0; f < n; f++) {
-    tick(() => `judging measures: ${f} of ${n} faces`);
+    tick(() => ({ stage: 'judging', done: f, total: n }));
     const c = centre.get(f), both = c ? o.faceAndFlux(f, c) : undefined, m = both ? both.measure : o.face(f);
     area[2 * f] = m.area.value, area[2 * f + 1] = m.area.error, areaStatus[f] = STATUS.indexOf(m.area.status);
     perimeter[2 * f] = m.perimeter.value, perimeter[2 * f + 1] = m.perimeter.error;
@@ -721,12 +723,14 @@ export interface HealRequest {
 }
 
 /** Heals one part wherever it runs (a pool's worker, running healJob), telling `progress` where it is. */
-export type PartHealer = (req: HealRequest, progress: (what: string) => void, meter?: WorkMeter) =>
+export type PartHealer = (req: HealRequest, progress: (p: HealProgress) => void, meter?: WorkMeter) =>
   Promise<HealedPart>;
 
 /** healPart for a worker: tess-workers' pool runs it as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`. */
-export function healJob(req: HealRequest, progress: (what: string) => void): Promise<HealedPart> {
-  return healPart(req.model, { ...req.options, progress }, undefined, req.source, req.analysis);
+export function healJob(req: HealRequest, progress: (message: string, data: HealProgress) => void):
+  Promise<HealedPart> {
+  return healPart(req.model, { ...req.options, progress: (p) => progress(healProgressWords(p), p) }, undefined,
+    req.source, req.analysis);
 }
 
 /** The least time between the progress messages a step sends from within (the faces and shells steps'). */
@@ -736,7 +740,7 @@ export const PROGRESS_MS = 1000;
  * A step's progress from within: told `what()` at most every PROGRESS_MS (the first one PROGRESS_MS after the step
  * began, so a quick step adds nothing).
  */
-function ticker(progress: (what: string) => void): (what: () => string) => void {
+function ticker(progress: (p: HealProgress) => void): (what: () => HealProgress) => void {
   let last = performance.now();
   return (what) => {
     const now = performance.now();
@@ -758,8 +762,8 @@ export const HEAL_TIMEOUT_MS = 2 * HEAL_CPU_TIMEOUT_MS;
 /** What poolHealer needs of a pool: tess-workers' PoolTessellator.run. */
 export interface JobRunner {
   run<T>(job: { module: string; export: string }, input: unknown,
-    opts?: { onProgress?: (message: string) => void; timeoutMs?: number; cpuTimeoutMs?: number; meter?: WorkMeter }):
-    Promise<T>;
+    opts?: { onProgress?: (message: string, data?: unknown) => void; timeoutMs?: number; cpuTimeoutMs?: number;
+      meter?: WorkMeter }): Promise<T>;
 }
 
 /**
@@ -769,11 +773,15 @@ export interface JobRunner {
  */
 export function poolHealer(pool: JobRunner, module: string): PartHealer {
   const job = { module, export: 'healJob' };
-  return (req, progress, meter) => pool.run<HealedPart>(job, req, { onProgress: progress, timeoutMs: HEAL_TIMEOUT_MS,
+  // (The job sends its progress's words and data (healJob): the data passed on.)
+  return (req, progress, meter) => pool.run<HealedPart>(job, req, {
+    onProgress: (_, data) => progress(data as HealProgress), timeoutMs: HEAL_TIMEOUT_MS,
     cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS, ...(meter ? { meter } : {}) });
 }
 
-export interface HealSceneOptions extends HealOptions {
+export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
+  /** Told each part as it starts, and where healing is in it (healPart's progress) after (HealSceneProgress). */
+  progress?: (p: HealSceneProgress) => void;
   /** Where each part heals: by default here, healPart with healScene's module. */
   healer?: PartHealer;
   /** How many parts heal at once (with a healer elsewhere: in parallel). Default 1. */
@@ -821,7 +829,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
   const run = async () => {
     while (next < parts.length && !signal?.aborted) {
       const k = sequence[next++]!, i = parts[k]!, part = scene.parts[i]!, brep = part.brep!, source = part.sources[0];
-      const where = `part ${i} of ${scene.parts.length}`;
+      const where = { part: i, parts: scene.parts.length };
       progress?.(where);
       let r: HealedPart;
       // (Its time: its job's in a worker, else the call's here.)
@@ -830,7 +838,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
       try {
         r = await heal({ model: brep.model, options, ...(source ? { source } : {}),
           ...(brep.analysis ? { analysis: brep.analysis } : {}) },
-          (w) => progress?.(`${where}: ${w}`), meter);
+          (at) => progress?.({ ...where, at }), meter);
       } catch (e) {
         if (!healer) throw e;
         // (The pool disposed: healing stopped, not this part's failure. With the signal aborted, healScene throws its

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { fileDocument, parseStep, writeStep, type Instance, type StepFile } from '../packages/step-parser/src/index.ts';
-import { corpusFiles, shortName as short } from './corpus.ts';
+import { corpusFiles, diagnosticKey, errorKey, shortName as short } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
 
 console.log(await hostLine());
@@ -33,7 +33,7 @@ for (const path of corpusFiles(process.argv[2])) {
   try {
     out = writeStep(fileDocument(a, () => skipped++));
   } catch (e) {
-    note(`write error: ${(e as Error).message}`, short(path));
+    note(`write error: ${errorKey(e)}`, `${short(path)}: ${(e as Error).message}`);
     continue;
   }
   tWrite += performance.now() - t;
@@ -42,7 +42,9 @@ for (const path of corpusFiles(process.argv[2])) {
     note('non-ASCII output byte', short(path)); break; }
 
   const c = parseStep(out);
-  for (const d of c.diagnostics) if (d.severity !== 'info') note(`rewritten file: ${d.message}`, short(path));
+  for (const d of c.diagnostics) {
+    if (d.severity !== 'info') note(`rewritten file: ${diagnosticKey(d)}`, `${short(path)}: ${d.message}`);
+  }
   if (!isDeepStrictEqual(c.header, a.header)) note('header differs', short(path));
   if (!isDeepStrictEqual(c.dataSections.map((d) => [d.name, d.schemas]),
     a.dataSections.map((d) => [d.name, d.schemas]))) note('DATA sections differ', short(path));
