@@ -276,13 +276,38 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
     /* An item that would change nothing (context-menu.ts's disabled): greyed. */
     .cv-menu button:disabled { opacity: 0.45; cursor: default; background: none; }
     .cv-menu button.divider { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 6px; }
+    /* Its top row: the x (context-menu.ts), then the view's menu's header. Kept in sight as the items scroll, covering
+       them (sticky holds it inside the menu's padding: -4px, its top). */
+    .cv-menu-top {
+      display: flex; align-items: center; position: sticky; top: -4px; z-index: 1; margin: -4px 0 4px;
+      padding-top: 2px; border-bottom: 1px solid var(--border); background: var(--panel-bg);
+      /* Its handle for dragging (context-menu.ts): the whole row but the x. */
+      cursor: move; touch-action: none;
+    }
+    .cv-menu .cv-menu-top button.close {
+      flex: none; width: auto; padding: 2px 10px 4px; font-size: 18px; line-height: 1; opacity: 0.7;
+    }
+    .cv-menu .cv-menu-top button.close::before { content: '\00d7'; }
+    .cv-menu .cv-menu-top button.close:hover { opacity: 1; }
+    :root.cv-coarse .cv-menu .cv-menu-top button.close { padding: 6px 14px 8px; font-size: 22px; }
     /* The view's menu's header: what was clicked, as its tree row shows it (tree-panel.ts's nodeLabel). */
     .cv-menu-header {
-      display: flex; align-items: center; gap: 4px; max-width: 320px; padding: 2px 14px 6px; margin-bottom: 4px;
-      border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap;
-      /* Kept in sight as the items scroll, covering them (sticky holds it inside the menu's padding: -4px, its top). */
-      position: sticky; top: -4px; z-index: 1; margin-top: -4px; padding-top: 6px; background: var(--panel-bg);
+      display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 320px; padding: 2px 14px 4px 0;
+      font-weight: 600; white-space: nowrap;
     }
+    /* A group's button, its triangle saying whether it's open (the tree's expander's, .tree-expander: its size and
+       colour), and its items under it, indented as far as the label. */
+    .cv-menu button.group { position: relative; padding-left: 30px; }
+    .cv-menu button.group::before {
+      content: ""; position: absolute; left: 19px; top: calc(50% - 4px); border: 4px solid transparent;
+      border-left: 6px solid var(--expander); border-right: 0;
+    }
+    .cv-menu button.group[aria-expanded="true"]::before {
+      border: 4px solid transparent; border-top: 6px solid var(--expander); border-bottom: 0; left: 18px;
+      top: calc(50% - 2px);
+    }
+    .cv-menu .cv-menu-group button { padding-left: 30px; }
+    .cv-menu .cv-menu-group[hidden] { display: none; }
     .cv-menu-header .tree-name { overflow: hidden; text-overflow: ellipsis; }
     .cv-menu-header.failed { color: var(--failed-fg); }
     /* Modal dialogs (dialog.ts). */

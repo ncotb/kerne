@@ -1095,14 +1095,18 @@ await check('hide others and transparency', async () => {
 // the page stays usable; closed by its x, not by Escape (nor the menu, which a press elsewhere closes: desktop
 // browsers leave fullscreen on Escape); a long press on a touch screen opening the menu too; recorded
 // and replayed in a fresh page with the same overrides.
-// The tree's context menu ends with Selection's actions: what's before them (else the whole menu, so it doesn't match).
-const SELECT_ITEMS = ['Select parent', 'Select children', 'Select none', 'Select all', 'Invert selection',
-  'Select by ID...', 'Hide selected', 'Show selected', 'Reveal selected'];
+// The tree's context menu: Pick... (the view's) and Details first, then the node's own items, Visibility and
+// appearance's among them (its group's button left out), then Selection's group last: the node's own items alone
+// (else the whole menu, so it doesn't match).
+const SELECT_ITEMS = ['Selection', 'Select parent', 'Select children', 'Select none', 'Select all', 'Invert selection',
+  'Select by ID...', 'Hide selected', 'Show selected', 'Reveal selected', 'Selected details'];
 // (A node's problems item, last where it has any, healing's warnings among them, left out too.)
 const ownItems = (all: string[]) => {
-  const items = /^\d+ Errors?, \d+ Warnings?\.\.\.$/.test(all.at(-1) ?? '') ? all.slice(0, -1) : all;
-  return JSON.stringify(items.slice(-SELECT_ITEMS.length)) === JSON.stringify(SELECT_ITEMS)
-    ? items.slice(0, -SELECT_ITEMS.length) : items;
+  let items = /^\d+ Errors?, \d+ Warnings?\.\.\.$/.test(all.at(-1) ?? '') ? all.slice(0, -1) : all;
+  if (JSON.stringify(items.slice(-SELECT_ITEMS.length)) !== JSON.stringify(SELECT_ITEMS)) return items;
+  items = items.slice(0, -SELECT_ITEMS.length);
+  const first = items.indexOf('Details');
+  return items.slice(first + 1).filter((x) => x !== 'Visibility and appearance');
 };
 await check('override appearance', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&record`, `(async () => {
@@ -1120,12 +1124,12 @@ await check('override appearance', async () => {
       const allowed = row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true,
         clientX: b.left + 20, clientY: b.top + 5 }));
       // (The browser's own menu not shown.)
-      return [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent).concat(allowed ? ['shown']
+      return [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent).concat(allowed ? ['shown']
         : []);
     };
     const panel = async (id) => {
       await menuFor(id);
-      [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === 'overrideAppearance')
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === 'overrideAppearance')
         .click();
       await frame();
       const d = document.querySelector('dialog.cv-dialog.floating');
@@ -1209,7 +1213,7 @@ await check('override appearance', async () => {
     const cb = childRow.getBoundingClientRect();
     childRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: cb.left + 20,
       clientY: cb.top + 5 }));
-    [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === 'overrideAppearance')
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === 'overrideAppearance')
       .click();
     await frame();
     follows.push(titled(), ui.selected().join() === String(other) ? 'other selected' : 'selection changed');
@@ -1223,7 +1227,7 @@ await check('override appearance', async () => {
     row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: b.left + 20,
       clientY: b.top + 5 }));
     await new Promise((res) => setTimeout(res, 700));
-    const pressed = [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
+    const pressed = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent);
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     // (The rows were selected here through the interface, which replay doesn't repeat: none at the end.)
     ui.select([]);
@@ -1239,7 +1243,7 @@ await check('override appearance', async () => {
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
   expect(JSON.stringify(ownItems(a.items as string[])) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity","Expand all",' +
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Expand all",' +
       '"Collapse all"]' && !!a.closed, `the menu (an assembly's: its subtree's folding too): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
@@ -1268,8 +1272,8 @@ await check('override appearance', async () => {
   // (The child has an override of its own by then.)
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
     '["Hide","Show","Reveal","Hide others",' +
-        '"Show others","Show all","Override Appearance...","Remove Appearance Override",' +
-        '"Make transparent","Restore opacity"]',
+        '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
+        '"Override Appearance..."]',
     `a long press: ${j}`);
   // Recorded once each change was made (the box's input not, its change yes), Hide and Show selected as buttons.
   expect(a.rec.events.filter((e) => e.type === 'appearance').length === 7, `recorded: ${JSON.stringify(
@@ -1312,8 +1316,8 @@ await check('tree menu others and selected', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      const items = [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
-      [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === choose).click();
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent);
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === choose).click();
       await frame();
       const st = cadViewer.state();
       return { items, hidden: [...st.hidden].sort(), shown: [...st.shown].sort() };
@@ -1361,11 +1365,13 @@ await check('tree menu others and selected', async () => {
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined });
   const same = (x: { hidden: string[]; shown: string[] }, y: { hidden: string[]; shown: string[] }) =>
     JSON.stringify([x.hidden, x.shown]) === JSON.stringify([y.hidden, y.shown]);
-  const items = a.othersSel.items as string[];
+  // (The node's own items: Details and the groups' buttons left out.)
+  const items = (a.othersSel.items as string[]).filter((x) => !['Details', 'Visibility and appearance', 'Selection']
+    .includes(x));
   expect(JSON.stringify(items.slice(0, 6)) === '["Hide 2","Show 2","Reveal 2","Hide others",' +
       '"Show others","Show all"]' &&
-    JSON.stringify(items.slice(-3)) === '["Hide selected","Show selected","Reveal selected"]' &&
-    items.at(-4) === 'Select by ID...',
+    JSON.stringify(items.slice(-4)) === '["Hide selected","Show selected","Reveal selected","Selected details"]' &&
+    items.at(-5) === 'Select by ID...',
   `the items: ${j}`);
   expect(same(a.othersSel, a.want.othersSel) && a.othersSel.hidden.length > 0 &&
     !a.othersSel.hidden.some((p: string) => a.paths.slice(0, 2).includes(p)), `Hide others on the selection: ${j}`);
@@ -1411,9 +1417,11 @@ await check('reveal', async () => {
     // A node's menu (the tree's): its items, greyed or not; one chosen.
     const menu = async (id, choose) => {
       ui.panel().onContextMenu(id, 100, 100);
-      const items = [...document.querySelectorAll('.cv-menu button')].map((b) => (b.disabled ? '-' : '') +
-        b.textContent);
-      if (choose) [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === choose).click();
+      // (The node's own items: Details and the groups' buttons left out.)
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].filter((b) => !['details',
+        'pick', 'appearanceGroup', 'selectionGroup'].includes(b.dataset.action)).map((b) => (b.disabled ? '-' : '')
+        + b.textContent);
+      if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === choose).click();
       else document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       await frame();
       await cadViewer.idle();
@@ -1538,7 +1546,7 @@ await check('reveal', async () => {
     // gone, the selection's or not; then Reveal selected again, r revealing the selection.
     const names = () => {
       ui.panel().onContextMenu(rod, 100, 100);
-      const items = [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => b.textContent);
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       const c = ui.controls().find((x) => x.object === ui && x.property === 'revealSelected');
       return [items.find((x) => /^(Reveal selected|Exit reveal)$/.test(x)) ?? null, c._name, c.$name.textContent];
@@ -1679,8 +1687,8 @@ await check('tree menu hide and show', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      const items = [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
-      if (choose) [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === choose).click();
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent);
+      if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === choose).click();
       await frame();
       return { items, open: !!document.querySelector('.cv-menu'), own: m.ownOverride(part) ?? null,
         hidden: m.hiddenInTree(part), drawn: viewer.nodes.nodes[part].object.visible };
@@ -1724,27 +1732,27 @@ await check('tree menu hide and show', async () => {
   const a = r.after;
   const j = JSON.stringify({ ...a, rec: undefined });
   expect(JSON.stringify(ownItems(a.plain!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]' && !a.plain!.open &&
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' && !a.plain!.open &&
     JSON.stringify(a.plain!.own) === '{"hidden":true}' && a.plain!.hidden && !a.plain!.drawn, `Hide: ${j}`);
   expect(JSON.stringify(ownItems(a.shown!.items)) ===
     '["Hide","Show","Reveal","Hide others",' +
-        '"Show others","Show all","Override Appearance...","Remove Appearance Override",' +
-        '"Make transparent","Restore opacity"]' &&
+        '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
+        '"Override Appearance..."]' &&
     JSON.stringify(a.shown!.own) === '{"hidden":false}' && !a.shown!.hidden && a.shown!.drawn, `Show: ${j}`);
   expect(JSON.stringify(a.hidden!.own) === '{"transparent":true,"alpha":0.5,"triangleEdges":true,"hidden":true}' &&
     a.hidden!.panel === 'hide', `Hide keeping the rest, the panel following: ${j}`);
   expect(a.removed!.own === null && !a.removed!.hidden && a.removed!.drawn && a.removed!.panel === 'inherit',
     `removed: ${j}`);
   expect(JSON.stringify(ownItems(a.after!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]',
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]',
     `no Remove without: ${j}`);
   type Several = { items: string[]; open: boolean; owns: unknown[]; selected: number[]; focused: number };
   const mu = a.multi as unknown as { hide: Several; show: Several; remove: Several; outside: Several; opened: Several;
     panel: string; name: string; p: number[] };
   // (How many, on several: Remove's those with an override, one of the two at first.)
   const all = '["Hide 2","Show 2","Reveal 2","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Remove Appearance Override 1",' +
-      '"Make transparent 2","Restore opacity 2"]';
+      '"Show others","Show all","Make transparent 2","Restore opacity 2","Remove Appearance Override 1",' +
+      '"Override Appearance..."]';
   const both = JSON.stringify(mu.p.slice(0, 2));
   expect(JSON.stringify(ownItems(mu.hide.items)) === all && JSON.stringify(mu.hide.owns) ===
     '[{"hidden":true},{"transparent":true,"alpha":0.5,"hidden":true},null]' && JSON.stringify(mu.hide.selected) ===
@@ -1753,12 +1761,11 @@ await check('tree menu hide and show', async () => {
     `Show on the selection: ${j}`);
   expect(mu.panel === `Override Appearance: ${mu.name}`, `Override Appearance... on the one clicked: ${j}`);
   expect(JSON.stringify(ownItems(mu.remove.items)) === '["Hide 2","Show 2","Reveal 2","Hide others",' +
-      '"Show others","Show all","Override Appearance...",' +
-    '"Remove Appearance Override 2",' +
-    '"Make transparent 2","Restore opacity 2"]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
+      '"Show others","Show all","Make transparent 2","Restore opacity 2",' +
+    '"Remove Appearance Override 2","Override Appearance..."]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
     `Remove on the selection: ${j}`);
   expect(JSON.stringify(ownItems(mu.outside.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]' &&
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
   // The focus (the outlined row) moved to each row right-clicked, the selection kept.
@@ -1795,7 +1802,7 @@ await check('menu transparency', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === choose).click();
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === choose).click();
       await frame();
       return [p1, p2, p3].map((p) => m.ownOverride(p) ?? null);
     };
@@ -1826,6 +1833,96 @@ await check('menu transparency', async () => {
     JSON.stringify(a.restored), `replayed: ${j}`);
   return undefined;
 });
+// The context menu's x (top left) closes it; its groups (Visibility and appearance, Selection) start closed and open
+// in place; Details shows the node right-clicked's details, whatever Selected details says, the selection as it was,
+// until the selection changes; Selected details (Selection's, greyed with nothing selected) shows the selection's.
+await check('menu details and groups', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const m = viewer.nodes, details = document.getElementById('details');
+    const parts = m.nodes.filter((n) => n.kind === 'part').map((n) => n.id);
+    const open = async (id) => { ui.panel().onContextMenu(id, 100, 100); await frame(); };
+    const menu = () => document.querySelector('.cv-menu');
+    const item = (key) => menu().querySelector('[data-action="' + key + '"]');
+    const shown = (b) => !!b && b.offsetParent !== null;
+    ui.control('Settings/Selected details').setValue('off');
+    ui.select([parts[0]]);
+    await frame();
+    const out = { hiddenAtFirst: details.hidden };
+    await open(parts[1]);
+    out.groupsClosed = !shown(item('selectParent')) && !shown(item('overrideAppearance')) && !shown(item('hide'))
+      && item('selectionGroup').getAttribute('aria-expanded') === 'false';
+    // (Its closed triangle the tree's closed expander's, as drawn.)
+    const tri = (el) => { const c = getComputedStyle(el, '::before');
+      return [c.borderLeftWidth, c.borderTopWidth, c.borderLeftColor]; };
+    const expander = document.querySelector('#tree .tree-expander.closed');
+    out.triangle = expander ? [tri(item('appearanceGroup')), tri(expander)] : null;
+    item('appearanceGroup').click();
+    await frame();
+    // (Hide and Show first in their group, Override Appearance... last.)
+    const inGroup = [...item('appearanceGroup').nextElementSibling.querySelectorAll('button')].map((b) =>
+      b.dataset.action);
+    out.appearance = [inGroup[0], inGroup[1], inGroup.at(-1)];
+    item('appearanceGroup').click();
+    // Dragged by its top row: the menu follows the pointer.
+    const top = menu().querySelector('.cv-menu-top'), before = menu().getBoundingClientRect();
+    const tr = top.getBoundingClientRect(), x0 = tr.right - 8, y0 = tr.top + tr.height / 2;
+    const send = (type, x, y) => top.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7,
+      isPrimary: true, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x,
+      clientY: y }));
+    send('pointerdown', x0, y0);
+    send('pointermove', x0 + 30, y0 + 20);
+    send('pointerup', x0 + 30, y0 + 20);
+    const after = menu().getBoundingClientRect();
+    out.dragged = [Math.round(after.left - before.left), Math.round(after.top - before.top), !!menu()];
+    item('selectionGroup').click();
+    await frame();
+    out.opened = shown(item('selectParent')) && !!menu() && item('selectionGroup').getAttribute('aria-expanded')
+      === 'true' && !shown(item('overrideAppearance'));
+    out.selectedDetailsOn = !item('selectedDetails').disabled;
+    item('close').click();
+    await frame();
+    out.closed = !menu();
+    await open(parts[1]);
+    item('details').click();
+    await frame();
+    out.details = { shown: !details.hidden, text: details.textContent, selected: [...ui.selected()] };
+    await open(parts[1]);
+    item('selectedDetails').click();
+    await frame();
+    out.selectedDetails = { shown: !details.hidden, text: details.textContent };
+    ui.select([parts[2]]);
+    await frame();
+    out.afterSelecting = details.hidden;
+    ui.select([]);
+    await open(parts[1]);
+    out.greyed = item('selectedDetails').disabled;
+    item('close').click();
+    out.names = [m.nodes[parts[0]].name, m.nodes[parts[1]].name];
+    out.ids = parts.slice(0, 3);
+    return out;
+  })()`) as { after: { hiddenAtFirst: boolean; groupsClosed: boolean; opened: boolean; selectedDetailsOn: boolean;
+    appearance: string[]; dragged: [number, number, boolean]; triangle: string[][] | null;
+    closed: boolean; details: { shown: boolean; text: string; selected: number[] };
+    selectedDetails: { shown: boolean; text: string }; afterSelecting: boolean; greyed: boolean; names: string[];
+    ids: number[] } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.hiddenAtFirst && a.groupsClosed && a.opened && a.selectedDetailsOn, `the groups, closed at first: ${j}`);
+  expect(a.closed, `the x closes the menu: ${j}`);
+  expect(JSON.stringify(a.appearance) === '["hide","show","overrideAppearance"]', `Visibility and appearance: ${j}`);
+  expect(JSON.stringify(a.dragged) === '[30,20,true]', `dragged by its top row: ${j}`);
+  expect(!!a.triangle && JSON.stringify(a.triangle[0]) === JSON.stringify(a.triangle[1]),
+    `a group's triangle the tree's: ${j}`);
+  // (The details' Name line names the node: Details', the one right-clicked; Selected details', the selection's.)
+  expect(a.details.shown && a.details.text.includes(`Name: ${a.names[1]} `) && JSON.stringify(a.details.selected)
+    === JSON.stringify([a.ids[0]]), `Details: the node right-clicked's, with Selected details off: ${j}`);
+  expect(a.selectedDetails.shown && a.selectedDetails.text.includes(`Name: ${a.names[0]} `),
+    `Selected details: the selection's: ${j}`);
+  expect(a.afterSelecting, `gone (Selected details off) once the selection changes: ${j}`);
+  expect(a.greyed, `Selected details greyed with nothing selected: ${j}`);
+  return undefined;
+});
 // A context menu taller than the window: within it, scrolling to its last item, its header kept at the top; a wheel
 // over it doesn't close it, one elsewhere does. In a window it fits, no scrolling.
 await check('menu scrolls', async () => {
@@ -1848,9 +1945,13 @@ await check('menu scrolls', async () => {
     await frame();
     const menu = document.querySelector('.cv-menu'), h = menu?.querySelector('.cv-menu-header');
     if (!menu || !h) return { spot, menu: !!menu };
+    // (Its groups opened: the menu at its tallest, kept in the window as it grows.)
+    for (const g of menu.querySelectorAll('button.group')) g.click();
+    await frame();
     const box = () => { const r = menu.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
     const out = { spot, inner: innerHeight, box: box(), scrolls: menu.scrollHeight > menu.clientHeight };
-    const last = [...menu.querySelectorAll('button')].at(-1);
+    // (The last shown: a closed group's items aren't.)
+    const last = [...menu.querySelectorAll('button')].filter((b) => b.offsetParent !== null).at(-1);
     last.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
     out.wheelInside = !!document.querySelector('.cv-menu');
     menu.scrollTop = menu.scrollHeight;
@@ -1859,7 +1960,8 @@ await check('menu scrolls', async () => {
     out.scrolled = menu.scrollTop;
     out.last = { top: lr.top - mr.top, bottom: mr.bottom - lr.bottom,
       seen: document.elementFromPoint(lr.left + 10, (lr.top + lr.bottom) / 2) === last };
-    out.header = { top: hr.top - mr.top, seen: document.elementFromPoint(hr.left + 10, (hr.top + hr.bottom) / 2)
+    // (The top row's: the x and the header, kept at the top together.)
+    out.header = { top: menu.querySelector('.cv-menu-top').getBoundingClientRect().top - mr.top, seen: document.elementFromPoint(hr.left + 10, (hr.top + hr.bottom) / 2)
       ?.closest('.cv-menu-header') === h };
     canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
     out.wheelOutside = !document.querySelector('.cv-menu');
@@ -1884,7 +1986,7 @@ await check('tree menu expand and collapse', async () => {
     await cadViewer.idle();
     const m = viewer.nodes, p = ui.panel();
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
-    const items = () => [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
+    const items = () => [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent);
     const close = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     // Every assembly at or below a node (the parts have no rows below them without the detail).
     const below = (id) => { const n = m.nodes[id]; return n.kind === 'assembly' && n.children?.length
@@ -1900,7 +2002,7 @@ await check('tree menu expand and collapse', async () => {
     const menu = async (id, choose) => {
       p.onContextMenu(id, 100, 100);
       const got = items();
-      if (choose) [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === choose).click();
+      if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === choose).click();
       else close();
       await frame();
       return got.filter((t) => /^(Expand|Collapse) all$/.test(t));
@@ -1965,7 +2067,7 @@ await check('view context menu', async () => {
       send('pointerup', x, y, { button: 0, buttons: 0 }); };
     const look = async () => {
       await frame();
-      const menu = [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
+      const menu = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => b.textContent);
       const f = document.querySelector('#tree .tree-row.focused');
       const h = viewer.highlights.highlight;
       return { menu, focused: f ? +f.dataset.id : null, selected: [...ui.selected()],
@@ -1987,7 +2089,7 @@ await check('view context menu', async () => {
     await frame();
     rightClick(spot.x, spot.y);
     out.right = await look();
-    [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'hide').click();
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'hide').click();
     await frame();
     out.hid = { part: !!m.ownOverride(part)?.hidden, other: !!m.ownOverride(other)?.hidden };
     ui.setOverride(part, {});
@@ -2038,19 +2140,22 @@ await check('view context menu', async () => {
     'left' | 'leftEmpty' | 'detail', { menu: string[]; focused: number | null; selected: number[]; lit: number }> };
   const a = r.after, j = JSON.stringify(a);
   const other = JSON.stringify([a.other]);
-  expect(a.right?.menu[0] === 'Hide' && a.right.menu.includes('Select children') && a.right.focused === a.part &&
+  expect(a.right?.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance'
+    && a.right.menu.includes('Select children') && a.right.focused === a.part &&
     JSON.stringify(a.right.selected) === other, `a right-click on a part: ${j}`);
   expect(JSON.stringify(a.hid) === '{"part":true,"other":false}', `its Hide: ${j}`);
   expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.length === 0 && a.rightEmpty.focused === a.part
     && a.rightEmpty.lit === 0, `a right-click on nothing: the cursor where it was, its highlight gone: ${j}`);
   expect(a.drag.menu.length === 0, `a right-drag: ${j}`);
-  expect(a.press.menu[0] === 'Hide' && a.press.focused === a.part && JSON.stringify(a.lifted.selected) === other &&
+  expect(a.press.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance' && a.press.focused === a.part
+    && JSON.stringify(a.lifted.selected) === other &&
     (a.liftedAfter as number) < 600,
     `a long press: ${j}`);
   expect(a.turned.menu.length === 0, `a finger that moves: ${j}`);
   expect(a.left.focused === a.part && JSON.stringify(a.left.selected) === JSON.stringify([a.part]) &&
     a.leftEmpty.focused === a.part && a.leftEmpty.selected.length === 0, `left clicks: ${j}`);
-  expect(a.detail.menu[0] === 'Hide' && ['face', 'edge', 'curve', 'vertex', 'point'].includes(a.detailKind as string) &&
+  expect(a.detail.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance'
+    && ['face', 'edge', 'curve', 'vertex', 'point'].includes(a.detailKind as string) &&
     a.detail.selected.length === 0, `at the detail level: ${j}`);
   return undefined;
 });
@@ -2123,7 +2228,7 @@ await check('pick list', async () => {
       if (spot.ids.length >= 3) break;
     }
     const out = { peeled: spot.ids };
-    const items = () => [...document.querySelectorAll('.cv-menu button')].map((b) => ({ text: b.textContent,
+    const items = () => [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => ({ text: b.textContent,
       divider: b.classList.contains('divider') }));
     // The tree's menu: no Pick....
     ui.panel().onContextMenu(spot.ids[0], 100, 100);
@@ -2151,7 +2256,7 @@ await check('pick list', async () => {
     send('pointerup', spot.x, spot.y, { button: 2, buttons: 0 });
     await frame();
     out.viewMenu = items();
-    [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'pick').click();
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'pick').click();
     await frame();
     await frame();
     const dialog = document.querySelector('dialog.cv-dialog[open]');
@@ -2289,7 +2394,7 @@ await check('pick list', async () => {
     send('pointerdown', spot.x, spot.y, { button: 2, buttons: 2 });
     send('pointerup', spot.x, spot.y, { button: 2, buttons: 0 });
     await frame();
-    [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'pick').click();
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'pick').click();
     await frame();
     await frame();
     out.again = { panels: document.querySelectorAll('dialog.cv-dialog[open]').length, same: document.querySelector(
@@ -2340,9 +2445,12 @@ await check('pick list', async () => {
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined });
   const ids = (x: number[]) => JSON.stringify(x);
   const menu = a.viewMenu as { text: string; divider: boolean }[];
-  const at = menu.findIndex((i) => i.text === 'Pick...');
-  expect(at > 0 && menu[at + 1]?.text === 'Select parent' && menu[at]!.divider && !menu[at + 1]!.divider &&
-    !(a.treeMenu as string[]).includes('Pick...'), `the menus: ${j}`);
+  // (Pick... first in the view's, Details after it, then a line before Visibility and appearance; Details first in
+  // the tree's.)
+  expect(menu.slice(0, 3).map((i) => i.text).join() === 'Pick...,Details,Visibility and appearance'
+    && !menu[0]!.divider
+    && menu[2]!.divider && !(a.treeMenu as string[]).includes('Pick...') && (a.treeMenu as string[])[0] === 'Details',
+  `the menus: ${j}`);
   const rows = a.rows as { id: number; name: string; icon: string }[];
   const n = rows.length;
   expect(a.peeled.length >= 3 && ids(rows.map((x) => x.id)) === ids(a.peeled), `the rows, nearest first: ${j}`);
@@ -2689,7 +2797,7 @@ await check('tree cursor drag', async () => {
       send('pointerdown', { button: 2, buttons: 2 });
       send('pointerup', { button: 2, buttons: 0 });
       await frame();
-      [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'pick').click();
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'pick').click();
       await frame();
       await frame();
       const d = document.querySelector('dialog.cv-dialog[open]');
@@ -2833,7 +2941,7 @@ await check('dialog drag', async () => {
     const b = row.getBoundingClientRect();
     row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
       clientY: b.top + 5 }));
-    [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === 'overrideAppearance')
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === 'overrideAppearance')
       .click();
     await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     return true;
@@ -4255,7 +4363,7 @@ await check('item errors and warnings', async () => {
       // (A face's id is its part's too.)
       return hs.some((h) => !h.face && under(h.id, n.id)) || n.parent < 0 && hs.filter((h) => !h.face).length === 0;
     });
-    const items = () => [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
+    const items = () => [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => b.textContent);
     const close = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const label = (e, w) => e + ' Error' + (e === 1 ? '' : 's') + ', ' + w + ' Warning' + (w === 1 ? '' : 's') + '...';
     const out = { nodes: [], counts: { errors: diagnostics.filter((d) => d.severity === 'error').length,
@@ -4301,9 +4409,9 @@ await check('item errors and warnings', async () => {
       const row = document.querySelector('#tree .tree-row[data-id="' + spot.id + '"] .tree-content');
       out.view = { id: spot.id, selectable: h ? getComputedStyle(h).userSelect : null,
         header: h ? { icon: h.querySelector('.tree-icon')?.outerHTML,
-        name: h.querySelector('.tree-name')?.textContent, first: h === document.querySelector('.cv-menu')
+        name: h.querySelector('.tree-name')?.textContent, first: h.parentElement === document.querySelector('.cv-menu')
           .firstElementChild } : null, rowIcon: row?.querySelector('.tree-icon')?.outerHTML ?? null,
-        name: m.nodes[spot.id].name, focused: document.querySelector('.cv-menu button') === document.activeElement };
+        name: m.nodes[spot.id].name, focused: document.querySelector('.cv-menu button[role=menuitem]') === document.activeElement };
       close();
     }
     return out;
@@ -4667,7 +4775,7 @@ await check('selection buttons in the tree', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      const off = [...document.querySelectorAll('.cv-menu button')].filter((x) => x.disabled).map((x) => x.textContent);
+      const off = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].filter((x) => x.disabled).map((x) => x.textContent);
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       return off;
     };
@@ -4691,7 +4799,7 @@ await check('selection buttons in the tree', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      const items = [...document.querySelectorAll('.cv-menu button')];
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')];
       const divided = items.find((x) => x.dataset.action === 'selectParent')?.classList.contains('divider');
       items.find((x) => x.dataset.action === choose).click();
       return { divided, selected: [...ui.selected()] };
@@ -4701,7 +4809,8 @@ await check('selection buttons in the tree', async () => {
     const other = m.nodes.find((n) => n.kind === 'part' && n.parent !== asm && n.parent >= 0).id;
     ui.select([other]);
     const mp = await menu(part, 'selectParent');
-    out.menuParent = mp.divided && JSON.stringify(mp.selected) === JSON.stringify([asm]);
+    // (No line above it: Selection's group has none.)
+    out.menuParent = !mp.divided && JSON.stringify(mp.selected) === JSON.stringify([asm]);
     ui.select([other]);
     const mc = await menu(asm, 'selectChildren');
     out.menuChildren = JSON.stringify(mc.selected) === JSON.stringify(m.children(asm));
@@ -4727,7 +4836,8 @@ await check('selection buttons in the tree', async () => {
     o.exitReveal === false, `nothing selected, Selection's buttons greyed but Exit reveal: ${j}`);
   // (Hide or Show greyed where they'd change nothing: the root is shown.)
   expect(JSON.stringify(o.menuGreyed) === JSON.stringify(['Show', 'Select none', 'Invert selection', 'Hide selected',
-    'Show selected', 'Reveal selected']) && JSON.stringify(o.menuUngreyed) === '["Show"]' && o.menuExitReveal === false,
+    'Show selected', 'Reveal selected', 'Selected details']) && JSON.stringify(o.menuUngreyed) === '["Show"]'
+    && o.menuExitReveal === false,
   `nothing selected, the tree's menu's items on the selection greyed: ${j}`);
   return undefined;
 });
@@ -5234,7 +5344,7 @@ await check('phone', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === 'overrideAppearance')
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === 'overrideAppearance')
         .click();
       await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
       const d = document.querySelector('dialog.cv-dialog.floating');
@@ -10825,7 +10935,7 @@ await check('gnomon menu', async () => {
     const control = (name) => ui.controls().find((x) => x.key === name);
     const send = (type, p, o = {}) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1,
       isPrimary: true, pointerType: 'mouse', clientX: p.x, clientY: p.y, ...o }));
-    const menu = () => [...document.querySelectorAll('.cv-menu button')].map((b) => ({ text: b.textContent,
+    const menu = () => [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => ({ text: b.textContent,
       disabled: b.disabled, divider: b.classList.contains('divider') }));
     const header = () => !!document.querySelector('.cv-menu .cv-menu-header');
     const elsewhere = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -10850,7 +10960,7 @@ await check('gnomon menu', async () => {
     out.onFace = await rightClick(face);
     out.cursorKept = ui.panel().cursor() === cursor && ui.selected().length === 0;
     // Front, from the menu: the Front button's camera.
-    [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'view.front').click();
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'view.front').click();
     await cadViewer.idle();
     out.fromMenu = viewer.cameraState();
     cadViewer.view('isoZ');
@@ -10897,7 +11007,7 @@ await check('gnomon menu', async () => {
   expect(items(a.onZ) === want.join(' | '), `on the Z label: ${j}`);
   expect(items(a.selected) === want.join(' | ') && !a.selected.items[1].disabled, `something selected: ${j}`);
   expect(items(a.press) === want.join(' | '), `a long press: ${j}`);
-  expect(!!a.model && a.model.items[0]?.text === 'Hide' && a.model.header, `the model's own menu: ${j}`);
+  expect(!!a.model && a.model.items[0]?.text === 'Pick...' && a.model.header, `the model's own menu: ${j}`);
   return undefined;
 });
 // The lights and specular (Settings): the ambient light's and the headlight's intensities and every Phong face's

@@ -1190,22 +1190,34 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   dismiss.setAttribute('aria-label', 'Close the details');
   dismiss.addEventListener('click', () => detailsElement.classList.add('faded'));
   detailsElement.replaceChildren(dismiss, detailsText);
+  // Details asked for by the context menu (Details, Selected details): shown whatever Selected details says, until the
+  // selection changes.
+  let asked: { ids: number[]; heading: string } | undefined;
   const describe = () => {
     const was = detailsElement.hidden;
-    detailsElement.hidden = !detailsOn();
-    if (!detailsOn() || !viewer.nodes) return;
+    const on = !!asked || detailsOn();
+    detailsElement.hidden = !on;
+    if (!on || !viewer.nodes) return;
     // (Nothing selected: what's highlighted, kept shown while it is.)
-    const lit = !selected.length && hoveredNode !== undefined;
-    const ids = lit ? [hoveredNode!] : selected;
-    const text = details(viewer.nodes, ids, causes(), viewer.graph?.sources, lit ? 'Highlighted' : 'Selected')
-      .join('\n');
+    const lit = !asked && !selected.length && hoveredNode !== undefined;
+    const ids = asked?.ids ?? (lit ? [hoveredNode!] : selected);
+    const text = details(viewer.nodes, ids, causes(), viewer.graph?.sources, asked?.heading ?? (lit ? 'Highlighted'
+      : 'Selected')).join('\n');
     if (text !== detailsText.textContent || was) detailsShown(ids.length > 0);
     detailsText.textContent = text;
+  };
+  /** The context menu's Details and Selected details: these nodes' details, shown (again, if dismissed). */
+  const showDetailsOf = (ids: readonly number[], heading: string) => {
+    asked = { ids: [...ids], heading };
+    detailsElement.classList.remove('faded');
+    detailsText.textContent = '';
+    describe();
   };
   /** Sets the selection; from the 3D view (or code), the tree follows. */
   const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' = 'api',
     reveal = true) => {
     selected = [...new Set(ids)];
+    asked = undefined;
     // A selection made while meshing again replaces the one being restored.
     if (source !== 'api' && restore) restore.selected = [];
     if (source !== 'tree') panel?.select(selected, reveal);
@@ -1279,46 +1291,56 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // Every node revealed already: Exit reveal in Reveal's place, every reveal gone, as Selection's.)
     const looks = targets.map((t) => nodes.look(t));
     showMenu(x, y, [
-      // Hide takes away a reveal first (a node can't be both).
-      { key: 'hide', label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden),
-        action: () => each((t) => {
-        const { reveal: _, ...own } = nodes.ownOverride(t) ?? {};
-        return { ...own, hidden: true };
-      }) },
-      { key: 'show', label: many('Show', targets.length), disabled: looks.every((l) => !l.hidden),
-        action: () => each((t) => ({ ...nodes.ownOverride(t), hidden: false })) },
-      looks.every((l) => l.reveal === true) ? { key: 'exitReveal', label: 'Exit reveal',
-        action: () => press(revealControl) }
-        : { key: 'reveal', label: many('Reveal', targets.length),
-          action: () => each((t) => ({ ...nodes.ownOverride(t), reveal: true })) },
-      { key: 'hideOthers', label: 'Hide others', action: () => othersRecorded(true, targets) },
-      { key: 'showOthers', label: 'Show others', action: () => othersRecorded(false, targets) },
-      { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
-      { key: 'overrideAppearance', label: 'Override Appearance...', action: () => editAppearance(id) },
-      ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
-        action: () => each(() => ({})) }] : []),
-      // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
-      { key: 'makeTransparent', label: many('Make transparent', targets.length),
-        action: () => opacityRecorded(targets, transparency.opacity) },
-      { key: 'restoreOpacity', label: many('Restore opacity', targets.length),
-        action: () => opacityRecorded(targets, undefined) },
+      // What it's for first: everything along the line of sight (the view's), its details.
+      ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
+      { key: 'details', label: 'Details', action: () => showDetailsOf([id], 'Details') },
+      // Visibility and appearance, folded: Hide and Show first, Override Appearance... last.
+      { key: 'appearanceGroup', label: 'Visibility and appearance', divider: true, items: [
+        // Hide takes away a reveal first (a node can't be both).
+        { key: 'hide', label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden),
+          action: () => each((t) => {
+            const { reveal: _, ...own } = nodes.ownOverride(t) ?? {};
+            return { ...own, hidden: true };
+          }) },
+        { key: 'show', label: many('Show', targets.length), disabled: looks.every((l) => !l.hidden),
+          action: () => each((t) => ({ ...nodes.ownOverride(t), hidden: false })) },
+        looks.every((l) => l.reveal === true) ? { key: 'exitReveal', label: 'Exit reveal',
+          action: () => press(revealControl) }
+          : { key: 'reveal', label: many('Reveal', targets.length),
+            action: () => each((t) => ({ ...nodes.ownOverride(t), reveal: true })) },
+        { key: 'hideOthers', label: 'Hide others', action: () => othersRecorded(true, targets) },
+        { key: 'showOthers', label: 'Show others', action: () => othersRecorded(false, targets) },
+        { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
+        // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
+        { key: 'makeTransparent', label: many('Make transparent', targets.length),
+          action: () => opacityRecorded(targets, transparency.opacity) },
+        { key: 'restoreOpacity', label: many('Restore opacity', targets.length),
+          action: () => opacityRecorded(targets, undefined) },
+        ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
+          action: () => each(() => ({})) }] : []),
+        { key: 'overrideAppearance', label: 'Override Appearance...', action: () => editAppearance(id) },
+      ] },
       // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
       ...(!header && nodes.hasChildren(id) ? [
         { key: 'expandAll', label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
         { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
-      ...(pick ? [{ key: 'pick', label: 'Pick...', divider: true, action: pick }] : []),
-      { key: 'selectParent', label: 'Select parent', divider: !pick, action: () => ui.selectParent(targets) },
-      { key: 'selectChildren', label: 'Select children', action: () => ui.selectChildren(targets) },
-      // (Those acting on the selection greyed while nothing is selected, as their buttons are; Exit reveal not.)
-      { key: 'selectNone', label: 'Select none', disabled: !selected.length, action: selectNone },
-      { key: 'selectAll', label: 'Select all', action: () => ui.selectAll() },
-      { key: 'invertSelection', label: 'Invert selection', disabled: !selected.length,
-        action: () => ui.invertSelection() },
-      { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
-      { key: 'hideSelected', label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
-      { key: 'showSelected', label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
-      { key: 'revealSelected', label: revealName(), disabled: !selected.length && !nodes.revealing,
-        action: () => press(revealControl) },
+      // What acts on the selection, folded. (Those acting on it greyed while nothing is selected, as their buttons
+      // are; Exit reveal not.)
+      { key: 'selectionGroup', label: 'Selection', items: [
+        { key: 'selectParent', label: 'Select parent', action: () => ui.selectParent(targets) },
+        { key: 'selectChildren', label: 'Select children', action: () => ui.selectChildren(targets) },
+        { key: 'selectNone', label: 'Select none', disabled: !selected.length, action: selectNone },
+        { key: 'selectAll', label: 'Select all', action: () => ui.selectAll() },
+        { key: 'invertSelection', label: 'Invert selection', disabled: !selected.length,
+          action: () => ui.invertSelection() },
+        { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
+        { key: 'hideSelected', label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
+        { key: 'showSelected', label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
+        { key: 'revealSelected', label: revealName(), disabled: !selected.length && !nodes.revealing,
+          action: () => press(revealControl) },
+        { key: 'selectedDetails', label: 'Selected details', disabled: !selected.length,
+          action: () => showDetailsOf(selected, 'Selected') },
+      ] },
       ...(errors + warnings ? [{ key: 'problems', label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
         divider: true, action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
           : `${name} and everything in it`) }] : []),
