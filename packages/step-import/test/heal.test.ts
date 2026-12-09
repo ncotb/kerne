@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { healFix } from '@ncotb/cad-scene';
-import { HEAL_BY_DEFAULT } from '../../cad-heal/src/index.ts';
+import { HEAL_BY_DEFAULT, type HealSceneProgress, healSceneProgressWords } from '../../cad-heal/src/index.ts';
 import { healTestScene, stepOf } from '../../cad-heal/test/scene.ts';
 import { importStep, type ImportOptions, type ImportProgress } from '../src/index.ts';
 
@@ -46,10 +46,12 @@ test('heal: true heals every part, an analysis on each, its diagnostics the scen
   }
 });
 
-test('heal.progress is still told healing\'s own progress beside the import\'s', async () => {
-  const told: string[] = [];
-  const h = await imported({ heal: { heal: true, progress: (w) => told.push(w) } });
-  assert.deepEqual(told, h.healing.filter((p) => p.detail).map((p) => p.detail));
+test('heal.progress is still told healing\'s own progress beside the import\'s, its words the detail', async () => {
+  const told: HealSceneProgress[] = [];
+  const h = await imported({ heal: { heal: true, progress: (p) => told.push(p) } });
+  assert.ok(told.length);
+  assert.deepEqual(told, h.healing.filter((p) => p.healing).map((p) => p.healing));
+  assert.deepEqual(told.map(healSceneProgressWords), h.healing.filter((p) => p.detail).map((p) => p.detail));
 });
 
 test('the default is HEAL_BY_DEFAULT\'s', async () => {

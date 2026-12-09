@@ -15,8 +15,9 @@ export interface BackendSpec {
 
 /**
  * A job a worker runs: the function `export` of `module` (a specifier the worker can import, or one its entry passed
- * in `modules`), called as `f(input, progress)` with `progress(message)`, resolving to its output (structured-clonable;
- * its typed arrays' buffers are transferred).
+ * in `modules`), called as `f(input, progress)` with `progress(message, data?)` (`data` structured-clonable, what a
+ * consumer reads; `message` its words), resolving to its output (structured-clonable; its typed arrays' buffers are
+ * transferred).
  */
 export interface JobSpec {
   module: string;
@@ -38,7 +39,7 @@ export type FromWorker =
   | { type: 'progress'; id: number; progress: TessellationProgress; cpuMs?: number }
   /** Job `id`'s output, and where it is meanwhile (`cpuMs` as a request's). */
   | { type: 'output'; id: number; output: unknown }
-  | { type: 'jobProgress'; id: number; message: string; cpuMs?: number }
+  | { type: 'jobProgress'; id: number; message: string; data?: unknown; cpuMs?: number }
   /**
    * `code`: 'trap' (a WASM trap), or a TessellationError's own (with its `timeoutMs`): the part's failure; else
    * 'jobFailed', the job or request threw.

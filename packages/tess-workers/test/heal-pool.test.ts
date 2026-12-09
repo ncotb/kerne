@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { healFix, type Scene } from '@ncotb/cad-scene';
-import { healScene, type HealedPart, type HealSceneOptions, poolHealer } from '../../cad-heal/src/index.ts';
+import { type HealedPart, type HealProgress, healScene, type HealSceneOptions, type HealSceneProgress, poolHealer }
+  from '../../cad-heal/src/index.ts';
 import { healTestScene } from '../../cad-heal/test/scene.ts';
 import { WorkerTessellator } from '../src/node.ts';
 
@@ -19,9 +20,9 @@ for (const [what, opts] of [['the default fixes', {}], ['pcurveMissingOnElementa
     await healScene(serial, opts);
     const pool = new WorkerTessellator({ workers: 3 });
     await pool.init();
-    const said: string[] = [], done: number[] = [];
+    const said: HealSceneProgress[] = [], done: number[] = [];
     try {
-      await healScene(parallel, { ...opts, concurrency: 3, progress: (w) => said.push(w),
+      await healScene(parallel, { ...opts, concurrency: 3, progress: (p) => said.push(p),
         onPart: (n, total) => { assert.equal(total, 4); done.push(n); },
         healer: poolHealer(pool, job.module) });
     } finally {
@@ -34,8 +35,9 @@ for (const [what, opts] of [['the default fixes', {}], ['pcurveMissingOnElementa
     assert.notEqual(s.parts[0]!.model, before.parts[0]!.model);
     assert.equal(s.parts[3]!.model, before.parts[3]!.model);
     assert.ok(s.diagnostics.some((d) => healFix(d) === 'strayPole'));
-    // Progress from inside the workers, after the part's name.
-    assert.ok(said.includes('part 0 of 4: strayPole'), said.join('\n'));
+    // Progress from inside the workers, as data, after the part's.
+    assert.ok(said.some((p) => p.part === 0 && p.parts === 4 && p.at?.fix === 'strayPole' && !p.at.stage));
+    assert.ok(said.some((p) => p.part === 0 && p.at?.stage === 'finishing'));
   });
 }
 
@@ -47,7 +49,8 @@ test('healScene: a healer elsewhere that fails leaves that part as imported with
   await pool.init();
   try {
     await healScene(scene, { concurrency: 2, healer: (req, progress) => req.source?.id === 100
-      ? pool.run({ ...job, export: 'noSuchJob' }, req) : pool.run<HealedPart>(job, req, { onProgress: progress }) });
+      ? pool.run({ ...job, export: 'noSuchJob' }, req)
+      : pool.run<HealedPart>(job, req, { onProgress: (_, d) => progress(d as HealProgress) }) });
   } finally {
     pool.dispose();
   }
@@ -70,7 +73,7 @@ test('healScene: a part past its time in a worker stays as imported, its warning
   const hang = { module: new URL('./fake-backend.ts', import.meta.url).href, export: 'fakeJob' };
   try {
     await healScene(scene, { concurrency: 2, healer: (req, progress) => req.source?.id === 101
-      ? pool.run(hang, { mode: 'hang', progress: 2 }, { onProgress: progress, timeoutMs: 300 })
+      ? pool.run(hang, { mode: 'hang', progress: 2 }, { timeoutMs: 300 })
       : poolHealer(pool, job.module)(req, progress) });
   } finally {
     pool.dispose();
