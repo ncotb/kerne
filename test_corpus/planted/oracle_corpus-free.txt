@@ -1,0 +1,10 @@
+gkv311-opencascade-dataset/step/bug22821_test.step
+gkv311-opencascade-dataset/step/bug29478.stp
+gkv311-opencascade-dataset/step/cax_stepLib/s1-tu-203/headback.stp
+gkv311-opencascade-dataset/step/trj3_as1-id-203.stp
+gkv311-opencascade-dataset/step/trj5_k1-id-214.stp
+gkv311-opencascade-dataset/step/trj6_c1-id-214.stp
+gkv311-opencascade-dataset/step/trj7_as1-id-214.stp
+gkv311-opencascade-dataset/step/trj8_as1-tu-214.stp
+gkv311-opencascade-dataset/step/trj8_k1-ac-203.stp
+gkv311-opencascade-dataset/step/trj9_c2-pe-203.stp

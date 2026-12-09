@@ -11,6 +11,7 @@ import { sha256 } from '@ncotb/cad-scene';
 import { formatOf, type Format } from './formats.ts';
 import type { ModelInput } from './model-load.ts';
 import { filesOf, type FileHandle } from './file-handles.ts';
+import { OpenError } from './outcomes.ts';
 
 /**
  * A model's file: where it's read from (a local File, or a URL), its size and SHA-256 as it loaded, and where the files
@@ -96,11 +97,11 @@ async function fetchBytes(url: string): Promise<{ name: string; bytes: ArrayBuff
     r = await fetch(abs);
   } catch (e) {
     // (The browser says only "Failed to fetch": the server unreachable, or not letting this page read it.)
-    throw new Error(`could not fetch ${abs} (${(e as Error).message}): the server can't be reached, or doesn't let ` +
-      'this page read it (CORS)');
+    throw new OpenError('unreachable', `could not fetch ${abs} (${(e as Error).message}): the server can't be reached, `
+      + 'or doesn\'t let this page read it (CORS)');
   }
-  if (!r.ok) throw new Error(`${r.status === 404 ? 'not found' : 'the server refused it'} (${r.status} ` +
-    `${r.statusText}): ${abs}`);
+  if (!r.ok) throw new OpenError(r.status === 404 ? 'notFound' : 'refused', `${r.status === 404 ? 'not found'
+    : 'the server refused it'} (${r.status} ${r.statusText}): ${abs}`, r.status);
   return { name: urlName(abs), bytes: await r.arrayBuffer(), url: abs };
 }
 
@@ -127,11 +128,11 @@ export async function readAgain(src: Source): Promise<{ bytes: ArrayBuffer; same
     try {
       bytes = await src.file.arrayBuffer();
     } catch (e) {
-      throw new Error(`${src.name} can't be read again (${(e as Error).message}): it was moved, deleted or changed ` +
-        'since it was opened; open it again');
+      throw new OpenError('unreadable', `${src.name} can't be read again (${(e as Error).message}): it was moved, `
+        + 'deleted or changed since it was opened; open it again');
     }
   } else if (src.url) bytes = (await fetchBytes(src.url)).bytes;
-  else throw new Error(`${src.name}: nowhere to read it again from`);
+  else throw new OpenError('nowhere', `${src.name}: nowhere to read it again from`);
   return { bytes, same: bytes.byteLength === src.size && await hashOf(bytes) === src.sha256 };
 }
 
@@ -157,7 +158,7 @@ export async function modelInput(src: Source, format: Format): Promise<ModelInpu
     const local = src.siblings?.get(decodeURIComponent(uri.split('/').pop() ?? ''));
     if (local) resources[uri] = new Uint8Array(await local.arrayBuffer());
     else if (src.url) resources[uri] = new Uint8Array((await fetchBytes(new URL(uri, src.url).href)).bytes);
-    else throw new Error(`${src.name} needs ${uri}: open it together with the .gltf`);
+    else throw new OpenError('missingResource', `${src.name} needs ${uri}: open it together with the .gltf`);
   }
   return { format, bytes, resources };
 }

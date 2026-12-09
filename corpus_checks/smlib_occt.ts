@@ -22,7 +22,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
 import { thrownClass } from './kerne_causes.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { corpusFiles, diagnosticKey, errorKey, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -264,7 +264,7 @@ export const check: FileCheck<undefined, Tallies> = {
         const c = thrownClass(a.r), k: Status = c === 'cpuTimeout' ? 'timeout' : c;
         T.status[k]++;
         T.facesMissing += of.size;
-        note(`SMLib ${k}: ${m.replace(/\d+/g, 'N').slice(0, 120)}`, where);
+        note(`SMLib ${k}: ${errorKey(a.r)}`, `${where}: ${m.split('\n')[0]!.slice(0, 200)}`);
         lines.push(JSON.stringify({ where, status: k, message: m.slice(0, 300), faces: of.size }));
         continue;
       }
@@ -275,7 +275,7 @@ export const check: FileCheck<undefined, Tallies> = {
       }
       if (st) { T.retried += st.retried; T.improved += st.improved; }
       if (st?.unjoined) { T.open.said.parts++; T.open.said.edges += st.unjoined; }
-      for (const d of sa.diagnostics) note(`${d.severity}: ${d.message.replace(/\d+/g, 'N')}`, where);
+      for (const d of sa.diagnostics) note(diagnosticKey(d), `${where}: ${d.message}`);
       const said = sa.diagnostics.map((d) => `${d.severity}: ${d.message}`);
       const partLine = (status: string) => lines.push(JSON.stringify({ where, status, faces: of.size, said }));
       // (Errors with a mesh, faces failed or edges open, don't fail the part.)

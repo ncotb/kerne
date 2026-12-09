@@ -8,7 +8,7 @@ export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
-  partInstances, validate, type ComponentInstance,
+  partInstances, sceneProblems, type SceneProblem, type SceneProblemKind, validate, type ComponentInstance,
   type PartInstance } from './walk.ts';
 export { badFaces, compareVerdicts, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
 export { type DeviationJudge, deviationJudge, setDeviationJudge } from './deviation.ts';
@@ -27,6 +27,7 @@ export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, typ
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
   type NestedRepaired, type StyleByContext, type TessellatedProblem } from './import-codes.ts';
 export { EXPORT_MESSAGES, type ExportDiagnosticData, type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
+export { KERNE_MESSAGES, KERNE_REFUSAL_WORDS, type KerneDiagnosticData, type KerneRefusal } from './kerne-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
 export { composeResults } from './compose.ts';

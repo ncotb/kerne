@@ -56,6 +56,7 @@ import { classifyDevice, DEVICE_PROFILES, deviceSignals, type DeviceClass } from
 import { axisView, Gnomon, sameTurn, type GnomonTarget } from './gnomon.ts';
 import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
+import { OpenError } from './outcomes.ts';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -159,6 +160,23 @@ export interface Stats { objects: number; meshes: number; triangles: number; seg
 
 const drawable = (o: THREE.Object3D): o is THREE.Mesh | THREE.Line | THREE.Points =>
   (o as THREE.Mesh).isMesh === true || (o as THREE.Line).isLine === true || (o as THREE.Points).isPoints === true;
+
+/**
+ * What a load or Mesh again is doing, as data (what the status line says in words): importing (STEP's `step`, its
+ * parts' count while making parts), healing (parts healed and meshed at once), meshing, finding edges, showing the
+ * parts, read, or meshing again; `done` and `total` its count, `failed` its parts that failed, `healed` and `healTotal`
+ * healing's, `edges` the edge finding beside meshing.
+ */
+export interface LoadProgress {
+  phase: 'idle' | 'importing' | 'healing' | 'meshing' | 'edges' | 'showing' | 'read' | 'meshingAgain';
+  step?: ImportProgress['phase'];
+  done?: number;
+  total?: number;
+  failed?: number;
+  healed?: number;
+  healTotal?: number;
+  edges?: { done: number; total: number };
+}
 
 /** The world box of what's drawn: visible objects whose ancestors are visible too. */
 /**
@@ -284,6 +302,27 @@ export class Viewer {
    * The status line's count while parts are healed and meshed at once: `healed 119/121, meshed 37/121 parts` (`, 2
    * failed`); undefined once healing has ended (or none began).
    */
+  /** The healing phase's counts as data, as healingCount says them; undefined as it is. */
+  private healingProgress(meshed: { done: number; total: number; failed: number }): LoadProgress | undefined {
+    if (this.phase !== 'healing' || !this.healTotal) return undefined;
+    return { phase: 'healing', healed: this.healTotal - this.unhealed.size, healTotal: this.healTotal,
+      done: meshed.done, total: meshed.total, failed: meshed.failed };
+  }
+
+  /** What the load is doing: the status line's words and the same as data (`progress()`, `onProgress`). */
+  private tell(words: string, p: LoadProgress): void {
+    this.progressNow = p;
+    this.onProgress?.(p);
+    this.onStatus?.(words);
+  }
+  private progressNow: LoadProgress = { phase: 'idle' };
+  /** Told each change of what a load or Mesh again is doing, as data (beside onStatus's words). */
+  onProgress?: (p: LoadProgress) => void;
+  /** What the load or Mesh again under way is doing, else what the last one did last. */
+  progress(): LoadProgress {
+    return { ...this.progressNow };
+  }
+
   private healingCount(meshed: { done: number; total: number; failed: number }): string | undefined {
     if (this.phase !== 'healing' || !this.healTotal) return undefined;
     return `healed ${this.healTotal - this.unhealed.size}/${this.healTotal}, meshed ${meshed.done}/${meshed.total} `
@@ -1266,7 +1305,7 @@ export class Viewer {
    */
   async load(src: Source, opts: { keep?: boolean } = {}): Promise<void> {
     const format = formatOf(src.name);
-    if (!format) throw new Error(`unknown format: ${src.name}`);
+    if (!format) throw new OpenError('unknownFormat', `unknown format: ${src.name}`);
     const gen = ++this.generation;
     if (this.meshing) {
       // Stop the last load's meshing (wherever it runs), and end its events.
@@ -1617,7 +1656,7 @@ export class Viewer {
     this.healExpected = !!this.settings.heal;
     this.setUnhealed([]);
     this.setPhase('loading');
-    this.onStatus?.(`${importing}...`);
+    this.tell(`${importing}...`, { phase: 'importing' });
     // Let the page show that first.
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     if (gen !== this.generation) return;
@@ -1644,12 +1683,16 @@ export class Viewer {
     const progress = () => {
       const p = model!.parts!;
       const both = this.healingCount(p);
-      if (both) return void this.onStatus?.(`${src.name}: ${both}`);
+      if (both) return void this.tell(`${src.name}: ${both}`, this.healingProgress(p)!);
       const meshing = p.total && p.done < p.total ? `meshed ${p.done} of ${p.total} parts${p.failed ? `, ${p.failed} ` +
         'failed' : ''}` : '';
       const finding = edges.done < edges.total ? `found edges for ${edges.done} of ${edges.total} parts` : '';
-      this.onStatus?.(`${src.name}: ${[meshing, finding].filter(Boolean).join('; ') || (p.total ? `meshed ${p.done} ` +
-        `of ${p.total} parts${p.failed ? `, ${p.failed} failed` : ''}` : 'read')}`);
+      const counts = { done: p.done, total: p.total, failed: p.failed };
+      const data: LoadProgress = meshing ? { phase: 'meshing', ...counts, ...(finding ? { edges: { ...edges } } : {}) }
+        : finding ? { phase: 'edges', done: edges.done, total: edges.total }
+          : p.total ? { phase: 'meshing', ...counts } : { phase: 'read' };
+      this.tell(`${src.name}: ${[meshing, finding].filter(Boolean).join('; ') || (p.total ? `meshed ${p.done} ` +
+        `of ${p.total} parts${p.failed ? `, ${p.failed} failed` : ''}` : 'read')}`, data);
     };
     let ended: Extract<ModelEvent, { type: 'done' }> | undefined;
     this.meshing = true;
@@ -1668,7 +1711,8 @@ export class Viewer {
         }
         if (ev.type === 'importing') {
           // STEP's phases (a large file said only "importing" for seconds).
-          this.onStatus?.(`${importing}: ${importPhase(ev.progress)}...`);
+          this.tell(`${importing}: ${importPhase(ev.progress)}...`, { phase: 'importing', step: ev.progress.phase,
+            ...(ev.progress.total ? { done: ev.progress.done ?? 0, total: ev.progress.total } : {}) });
           continue;
         }
         if (ev.type === 'scene') {
@@ -1706,7 +1750,8 @@ export class Viewer {
               added(i, lod.mesh);
             }
             if (performance.now() - slice > this.sliceMs && k + 1 < parts.length) {
-              this.onStatus?.(`${src.name}: showing ${k + 1} of ${parts.length} parts`);
+              this.tell(`${src.name}: showing ${k + 1} of ${parts.length} parts`, { phase: 'showing', done: k + 1,
+                total: parts.length });
               this.redraw();
               await new Promise((r) => setTimeout(r, 0));
               if (gen !== this.generation) return;
@@ -1803,8 +1848,10 @@ export class Viewer {
     model.diagnostics = [...graph.scene.diagnostics];
     delete model.meshing;
     this.moved = true;
-    const status = () => this.onStatus?.(`${model.name}: meshing again: ${this.healingCount(parts) ?? `meshed `
-      + `${parts.done} of ${parts.total} parts${parts.failed ? `, ${parts.failed} failed` : ''}`}`);
+    const status = () => this.tell(`${model.name}: meshing again: ${this.healingCount(parts) ?? `meshed `
+      + `${parts.done} of ${parts.total} parts${parts.failed ? `, ${parts.failed} failed` : ''}`}`,
+    { ...this.healingProgress(parts) ?? { done: parts.done, total: parts.total, failed: parts.failed },
+      phase: 'meshingAgain' });
     status();
     let ended: Extract<ModelEvent, { type: 'done' }> | undefined;
     this.meshing = true;

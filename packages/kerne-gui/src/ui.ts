@@ -6,6 +6,8 @@
 
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+import { controlPath, installControlKeys, keyOf } from './control-keys.ts';
+import { OpenError, openErrorCode, type Outcome } from './outcomes.ts';
 import { AXIS_VIEWS, type Look, type LookMotion, type ViewName } from './camera.ts';
 import { details } from './details.ts';
 import { showAbout } from './about.ts';
@@ -56,6 +58,9 @@ import { showLink } from './link-dialog.ts';
 import { canCaptureTab, captureTab, encode, freeArea, heightFor, modelRect, modelShot, redrawWindow, snapped,
   type Rect } from './screenshot.ts';
 import { filesOf, type FileHandle } from './file-handles.ts';
+
+/** How many outcomes Ui.outcomes keeps. */
+const OUTCOMES_KEPT = 50;
 
 /** What the browser check reaches through `globalThis.ui`. */
 export interface Ui {
@@ -162,7 +167,7 @@ export interface Ui {
    * What an operation that finished has to say beyond the status line, in a modal with a list of `items` (not in the
    * browser check's plain ?check pages); resolves when it's closed. Never the console.
    */
-  notice(title: string, intro: string, items?: readonly string[], error?: boolean): Promise<void>;
+  notice(key: string, title: string, intro: string, items?: readonly string[], error?: boolean): Promise<void>;
   /**
    * Whether Link to this view... spells out the settings whose defaults depend on the device (its Include device
    * defaults: the meshing profile and the edge style), even where they're this device's.
@@ -182,6 +187,16 @@ export interface Ui {
   controls(): ReturnType<GUI['controllersRecursive']>;
   /** Every folder, the panel's and the settings'. */
   folders(): GUI[];
+  /** The control at a path of keys (control-keys.ts's controlPath: `View/Render edges`), if there's one. */
+  control(path: string): ReturnType<GUI['controllersRecursive']>[number] | undefined;
+  /** The folder at a path of keys (`View/Section`), if there's one. */
+  folder(path: string): GUI | undefined;
+  /** Every folder's and control's path of keys, folders first, in the panel's order (the browser check pins it). */
+  keys(): string[];
+  /** How the operations ended (outcomes.ts), oldest first: the last OUTCOMES_KEPT. */
+  outcomes(): Outcome[];
+  /** Records how an operation ended (one of the automation layer's: a replay). */
+  record(o: Outcome): void;
   /** Opens the Settings dialog; resolves when it's closed. */
   showSettings(): Promise<void>;
   /** Settings changed through their controls remembered (off while a replay sets them). */
@@ -266,6 +281,7 @@ function layOut(folder: GUI, order: readonly (Control | GUI)[]): void {
 
 export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLElement, detailsElement: HTMLElement):
   Ui {
+  installControlKeys();
   const gui = new GUI({ title: `kerne ${VERSION}`.trim() });
   // The settings (File's Settings...): a lil-gui of their own, not placed on the page (the dialog shows it), its
   // controls above its folders, each remembered once the user changes it (the end of this function).
@@ -338,9 +354,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
    * A model that couldn't be opened: said in the status line and in an error modal (not in the browser check's plain
    * ?check pages, as the problems dialog).
    */
-  const failed = (what: string, message: string) => {
+  // How operations ended, as data (outcomes.ts): the status line and the dialogs say the same in words.
+  const outcomes: Outcome[] = [];
+  const record = (o: Outcome) => {
+    outcomes.push(o);
+    if (outcomes.length > OUTCOMES_KEPT) outcomes.shift();
+  };
+  const failed = (what: string, e: unknown) => {
+    const message = (e as Error).message;
+    record({ op: 'open', name: what, ok: false, code: openErrorCode(e),
+      ...(e instanceof OpenError && e.status !== undefined ? { status: e.status } : {}) });
     say(`${what}: ${message}`, true);
-    if (problemsDialog) void showDialog({ title: `Could not open ${what}`, error: true, body: [message],
+    if (problemsDialog) void showDialog({ key: 'openFailed', title: `Could not open ${what}`, error: true,
+      body: [message],
       buttons: [{ label: 'OK', value: 'ok', primary: true }] });
   };
   /**
@@ -348,10 +374,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
    * again, replay's divergences...), in a modal, a list scrolling on its own; never in the console. Gated as the
    * problems dialog (?check pages: only with ?check=dialogs). Resolves when it's closed (at once where not shown).
    */
-  const notice = async (title: string, intro: string, items: readonly string[] = [], error = false):
+  const notice = async (key: string, title: string, intro: string, items: readonly string[] = [], error = false):
     Promise<void> => {
     if (!problemsDialog) return;
-    await showDialog({ title, error, body: [intro, ...(items.length ? [items.map((i) => [i])] : [])],
+    await showDialog({ key, title, error, body: [intro, ...(items.length ? [items.map((i) => [i])] : [])],
       buttons: [{ label: 'OK', value: 'ok', primary: true }] });
   };
   const report = (r: object) => { if (check) document.body.dataset.report = JSON.stringify(r); };
@@ -443,7 +469,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         return await saveTarget(name, type);
       } catch (e) {
         if (!['SecurityError', 'NotAllowedError'].includes((e as Error).name)) throw e;
-        const r = await showDialog({ title: 'Save the screenshot', body: [`${name} is taken.`],
+        const r = await showDialog({ key: 'saveScreenshot', title: 'Save the screenshot', body: [`${name} is taken.`],
           buttons: [{ label: 'Save...', value: 'save', primary: true }, { label: 'Cancel', value: 'cancel' }] });
         return r.button === 'save' ? saveTarget(name, type) : undefined;
       }
@@ -470,7 +496,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       say(`${t.how} ${name} (${image.width} x ${image.height})`);
     } catch (e) {
       say(`screenshot ${name}: ${(e as Error).message}`, true);
-      void showDialog({ title: `Could not take ${name}`, error: true, body: [(e as Error).message],
+      void showDialog({ key: 'screenshotFailed', title: `Could not take ${name}`, error: true,
+        body: [(e as Error).message],
         buttons: [{ label: 'OK', value: 'ok', primary: true }] });
     }
   };
@@ -503,7 +530,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const name = `${base}${f.ext}`;
     const fail = (e: unknown) => {
       say(`exporting ${name}: ${(e as Error).message}`, true);
-      void showDialog({ title: `Could not export ${name}`, error: true, body: [(e as Error).message,
+      void showDialog({ key: 'exportFailed', title: `Could not export ${name}`, error: true,
+        body: [(e as Error).message,
         ...(e instanceof WorkerLost ? [`The model's meshes were with it, so ${src.name} is being loaded and meshed ` +
           'again, the view as it was.'] : [])], buttons: [{ label: 'OK', value: 'ok', primary: true }] });
     };
@@ -513,7 +541,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       say(`exporting ${name}...`);
       const edits = shown ? shownEdits(graph.scene, nodes, graph, viewer.render.revealAlpha) : undefined;
       // (The page blocked meanwhile: its meshes are lent to the model worker, Viewer.exportModel.)
-      const done = showBusy(`Exporting ${name}`, 'The view is paused until the file is made.');
+      const done = showBusy('exporting', `Exporting ${name}`, 'The view is paused until the file is made.');
       let r;
       try {
         r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`,
@@ -528,7 +556,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       let bin = '';
       if (r.bin) {
         // (A second click, for the save dialog of its .bin.)
-        const again = await showDialog({ title: `Save ${base}.bin`, body: [`${name} names its buffer ${base}.bin: ` +
+        const again = await showDialog({ key: 'saveBin', title: `Save ${base}.bin`,
+          body: [`${name} names its buffer ${base}.bin: ` +
           'save it beside it, in the same folder.'], buttons: [{ label: 'Save .bin...', value: 'save', primary: true },
           { label: 'Skip', value: 'skip' }] });
         const t = again.button === 'save' ? await saveTarget(`${base}.bin`, { description: 'glTF buffer',
@@ -538,12 +567,17 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           bin = ` and ${base}.bin`;
         } else bin = ` (not its ${base}.bin)`;
       }
+      record({ op: 'export', name, ok: true, how: target.how === 'saved' ? 'saved' : 'downloaded', bytes: size,
+        ...(r.bin ? { bin: bin.startsWith(' and') ? 'saved' as const : 'skipped' as const } : {}),
+        warnings: warnings.length });
       const amount = size < 1e6 ? `${Math.max(1, Math.round(size / 1e3))} KB` : `${(size / 1e6).toFixed(1)} MB`;
       say(`${target.how === 'saved' ? 'exported' : 'downloaded'} ${name}${bin}, ${amount}` +
         (warnings.length ? `; ${count(warnings.length, 'warning')}: ${warnings[0]}` : ''), warnings.length > 0);
-      if (warnings.length) void notice(`Exported ${name}: ${count(warnings.length, 'warning')}`, 'What couldn\'t be '
+      if (warnings.length) void notice('exportWarnings', `Exported ${name}: ${count(warnings.length, 'warning')}`,
+        'What couldn\'t be '
         + 'written as the view shows it, and the exporter\'s warnings:', warnings);
     } catch (e) {
+      record({ op: 'export', name, ok: false, ...(e instanceof WorkerLost ? { lost: true as const } : {}) });
       fail(e);
       // The model worker lost with the page's meshes (Viewer.exportModel): the model made again as it was.
       // (The error dialog says so; the status line then follows the load.)
@@ -629,10 +663,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (errors && problemsDialog) {
         modals.push(() => showProblems(src.name, m.diagnostics ?? [], undefined, m.meshing, m.summary));
       }
-      if (notRestored) modals.push(() => notice(`${src.name}: not found again`, 'Meshed again, these weren\'t found '
+      if (notRestored) modals.push(() => notice('notFoundAgain', `${src.name}: not found again`,
+        'Meshed again, these weren\'t found '
         + 'in the new meshes (such as the faces of a part that failed this time), so they were let go:',
       [...lost.overrides.map((p) => `appearance override: ${p}`), ...lost.selected.map((p) => `selected: ${p}`)]));
-      if (fellBack) modals.push(() => notice(`${src.name}: loaded again`, 'Meshing again from the models already '
+      if (fellBack) modals.push(() => notice('loadedAgain', `${src.name}: loaded again`,
+        'Meshing again from the models already '
         + `read failed, so the file was read and meshed again: ${fellBack}`));
       void modals.reduce((p, f) => p.then(f), Promise.resolve());
       const box = visibleBox(viewer.display);
@@ -640,12 +676,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         stats: s, box: [box.min.toArray(), box.max.toArray()],
         camera: { top: viewer.camera.top, target: viewer.controls.target.toArray() },
         ...(notRestored ? { notRestored: lost } : {}) };
+      record({ op: 'open', name: src.name, ok: true, ...(changed ? { changed: true as const } : {}),
+        ...(notRestored ? { notFoundAgain: lost } : {}), ...(fellBack ? { fellBack: true as const } : {}) });
       report(r);
       hooks.onEvent?.({ type: 'loaded', report: r });
       return r;
     } catch (e) {
-      failed(what, (e as Error).message);
-      report({ error: (e as Error).message });
+      failed(what, e);
+      report({ error: (e as Error).message, errorCode: openErrorCode(e) });
       hooks.onEvent?.({ type: 'loaded', report: { error: (e as Error).message } });
       return { error: (e as Error).message };
     } finally {
@@ -658,7 +696,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const openFiles = (files: File[], read?: Source) => files.length ? (hooks.onEvent?.({ type: 'load', files }),
     open(async () => {
     const src = read ?? await fromFiles(files);
-    if (!src) throw new Error('no model among the files (.stp, .step, .stpz, .glb, .gltf, .json, .3mf)');
+    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .stpz, .glb, .gltf, .json, .3mf)');
     return src;
   }, files.map((f) => f.name).join(', '))) : undefined;
   // Link to this view...'s option, off at first, kept for this page: the device's defaults spelled out in the link
@@ -685,7 +723,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     try {
       files = await pickFiles();
     } catch (e) {
-      return failed('a file', (e as Error).message);
+      return failed('a file', e);
     }
     return openFiles(files);
   } }, 'open').name('Open file...');
@@ -698,7 +736,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     lastTyped = typed;
     const url = typedUrl(typed);
     if (url) await openUrl(url);
-    else failed(typed, 'not a URL, nor a path within the content root');
+    else failed(typed, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
   } }, 'load').name('Load Demo or URL...');
   // The open model's file (not an export), read again from its File or URL, where the user chooses, its name
   // suggested (the file's, or the URL's last segment); a .gltf's .bin and images aren't saved with it.
@@ -711,25 +749,34 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       try {
         again = await readAgain(src);
       } catch (e) {
+        record({ op: 'save', name: src.name, how: 'unreadable' });
         say(`saving ${src.name}: ${(e as Error).message}`, true);
-        void showDialog({ title: `Could not read ${src.name}`, error: true, body: [(e as Error).message],
+        void showDialog({ key: 'readFailed', title: `Could not read ${src.name}`, error: true,
+          body: [(e as Error).message],
           buttons: [{ label: 'OK', value: 'ok', primary: true }] });
         return;
       }
       if (!again.same) {
-        const r = await showDialog({ title: `${src.name} has changed`, error: true, body: [`${src.name} isn't what ` +
+        const r = await showDialog({ key: 'sourceChanged', title: `${src.name} has changed`, error: true,
+          body: [`${src.name} isn't what ` +
           `was loaded: ${src.file ? 'the file has changed on disk' : 'the server now gives another file'} since ` +
           '(another size or SHA-256). The model shown is the one loaded; saving writes the file as it is now.'],
           buttons: [{ label: 'Save anyway', value: 'save' }, { label: 'Cancel', value: 'cancel', primary: true }] });
-        if (r.button !== 'save') return say(`${src.name}: not saved (it has changed since it was loaded)`);
+        if (r.button !== 'save') {
+          record({ op: 'save', name: src.name, how: 'notSaved' });
+          return say(`${src.name}: not saved (it has changed since it was loaded)`);
+        }
       }
       const how = await saveFile(src.name, again.bytes);
+      record({ op: 'save', name: src.name, how });
       if (how === 'cancelled') return;
       const others = formatOf(src.name) === 'gltf' ? ' (only the .gltf: not its .bin or images)' : '';
       say(`${how === 'saved' ? 'saved' : 'downloaded'} ${src.name}${others}`);
     } catch (e) {
+      record({ op: 'save', name: src.name, how: 'failed' });
       say(`saving ${src.name}: ${(e as Error).message}`, true);
-      void showDialog({ title: `Could not save ${src.name}`, error: true, body: [(e as Error).message],
+      void showDialog({ key: 'saveFailed', title: `Could not save ${src.name}`, error: true,
+        body: [(e as Error).message],
         buttons: [{ label: 'OK', value: 'ok', primary: true }] });
     }
   } }, 'save').name('Save original...').disable();
@@ -906,16 +953,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
   const runDetection = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun> => {
-    if (!viewer.model) return { text: 'No model open.', error: true };
-    if (viewer.loading) return { text: 'Still loading: detect once it\'s meshed.', error: true };
+    if (!viewer.model) return { text: 'No model open.', error: true, outcome: 'noModel' };
+    if (viewer.loading) return { text: 'Still loading: detect once it\'s meshed.', error: true, outcome: 'loading' };
     const parts = selectionOnly ? partsOf(selected) : undefined;
-    if (parts && !parts.length) return { text: 'Nothing selected.', error: true };
+    if (parts && !parts.length) return { text: 'Nothing selected.', error: true, outcome: 'nothingSelected' };
     const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on);
-    if (r.stopped) return { text: `Stopped after ${r.parts} parts (another run, or another model).` };
+    if (r.stopped) {
+      return { text: `Stopped after ${r.parts} parts (another run, or another model).`, outcome: 'stopped',
+        parts: r.parts };
+    }
     const text = `Detected ${r.segments.toLocaleString()} edge segments on ${r.parts.toLocaleString()} ` +
       `${r.parts === 1 ? 'part' : 'parts'}.`;
     say(text.toLowerCase().replace(/\.$/, ''));
-    return { text };
+    return { text, outcome: 'detected', parts: r.parts, segments: r.segments };
   };
   // (Shown in the panel and recorded as it begins, so what's selected meanwhile comes after it in a recording.)
   const detectEdges = (d: EdgeDetection, selectionOnly: boolean, on: DetectOn = 'bare') => {
@@ -1216,40 +1266,46 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const looks = targets.map((t) => nodes.look(t));
     showMenu(x, y, [
       // Hide takes away a reveal first (a node can't be both).
-      { label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden), action: () => each((t) => {
+      { key: 'hide', label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden),
+        action: () => each((t) => {
         const { reveal: _, ...own } = nodes.ownOverride(t) ?? {};
         return { ...own, hidden: true };
       }) },
-      { label: many('Show', targets.length), disabled: looks.every((l) => !l.hidden),
+      { key: 'show', label: many('Show', targets.length), disabled: looks.every((l) => !l.hidden),
         action: () => each((t) => ({ ...nodes.ownOverride(t), hidden: false })) },
-      looks.every((l) => l.reveal === true) ? { label: 'Exit reveal', action: () => press(revealControl) }
-        : { label: many('Reveal', targets.length),
+      looks.every((l) => l.reveal === true) ? { key: 'exitReveal', label: 'Exit reveal',
+        action: () => press(revealControl) }
+        : { key: 'reveal', label: many('Reveal', targets.length),
           action: () => each((t) => ({ ...nodes.ownOverride(t), reveal: true })) },
-      { label: 'Hide others', action: () => othersRecorded(true, targets) },
-      { label: 'Show others', action: () => othersRecorded(false, targets) },
-      { label: 'Show all', action: () => press(showAllControl) },
-      { label: 'Override Appearance...', action: () => editAppearance(id) },
-      ...(overridden ? [{ label: many('Remove Appearance Override', overridden),
+      { key: 'hideOthers', label: 'Hide others', action: () => othersRecorded(true, targets) },
+      { key: 'showOthers', label: 'Show others', action: () => othersRecorded(false, targets) },
+      { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
+      { key: 'overrideAppearance', label: 'Override Appearance...', action: () => editAppearance(id) },
+      ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
         action: () => each(() => ({})) }] : []),
       // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
-      { label: many('Make transparent', targets.length), action: () => opacityRecorded(targets, transparency.opacity) },
-      { label: many('Restore opacity', targets.length), action: () => opacityRecorded(targets, undefined) },
+      { key: 'makeTransparent', label: many('Make transparent', targets.length),
+        action: () => opacityRecorded(targets, transparency.opacity) },
+      { key: 'restoreOpacity', label: many('Restore opacity', targets.length),
+        action: () => opacityRecorded(targets, undefined) },
       // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
       ...(!header && nodes.hasChildren(id) ? [
-        { label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
-        { label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
-      ...(pick ? [{ label: 'Pick...', divider: true, action: pick }] : []),
-      { label: 'Select parent', divider: !pick, action: () => ui.selectParent(targets) },
-      { label: 'Select children', action: () => ui.selectChildren(targets) },
+        { key: 'expandAll', label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
+        { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
+      ...(pick ? [{ key: 'pick', label: 'Pick...', divider: true, action: pick }] : []),
+      { key: 'selectParent', label: 'Select parent', divider: !pick, action: () => ui.selectParent(targets) },
+      { key: 'selectChildren', label: 'Select children', action: () => ui.selectChildren(targets) },
       // (Those acting on the selection greyed while nothing is selected, as their buttons are; Exit reveal not.)
-      { label: 'Select none', disabled: !selected.length, action: selectNone },
-      { label: 'Select all', action: () => ui.selectAll() },
-      { label: 'Invert selection', disabled: !selected.length, action: () => ui.invertSelection() },
-      { label: 'Select by ID...', action: () => void selectById() },
-      { label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
-      { label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
-      { label: revealName(), disabled: !selected.length && !nodes.revealing, action: () => press(revealControl) },
-      ...(errors + warnings ? [{ label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
+      { key: 'selectNone', label: 'Select none', disabled: !selected.length, action: selectNone },
+      { key: 'selectAll', label: 'Select all', action: () => ui.selectAll() },
+      { key: 'invertSelection', label: 'Invert selection', disabled: !selected.length,
+        action: () => ui.invertSelection() },
+      { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
+      { key: 'hideSelected', label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
+      { key: 'showSelected', label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
+      { key: 'revealSelected', label: revealName(), disabled: !selected.length && !nodes.revealing,
+        action: () => press(revealControl) },
+      ...(errors + warnings ? [{ key: 'problems', label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
         divider: true, action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
           : `${name} and everything in it`) }] : []),
     ], header ? nodeLabel(nodes, id) : undefined);
@@ -1359,7 +1415,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     detailToPick(nodes, panel);
     const ids = nodesAlong(nodes, picks, selection.level);
     if (!ids.length) {
-      void showDialog({ title: 'Pick', body: ['Nothing is drawn along the line of sight there.'],
+      void showDialog({ key: 'pickNothing', title: 'Pick', body: ['Nothing is drawn along the line of sight there.'],
         buttons: [{ label: 'OK', value: 'ok', primary: true }] });
       return;
     }
@@ -1518,7 +1574,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const selectNone = () => select([]);
   // STEP ids typed or pasted (as the problems dialog's Copy IDs copies them).
   const selectById = async () => {
-    const r = await showDialog({ title: 'Select by ID', body: ['STEP instance ids, separated by spaces: #123 or ' +
+    const r = await showDialog({ key: 'selectById', title: 'Select by ID',
+      body: ['STEP instance ids, separated by spaces: #123 or ' +
       '123. Every placement of a part is selected, and faces through the tree\'s detail.'],
     input: { label: 'IDs', placeholder: '#123 #456 789', lines: 4 },
     buttons: [{ label: 'Select', value: 'select', primary: true }, { label: 'Cancel', value: 'cancel' }] });
@@ -1606,6 +1663,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         (missing.length ? `; not found: ${formatIds(missing, 60)}` : '') +
         (bad.length ? `; not IDs: ${bad.slice(0, 5).join(' ')}${bad.length > 5 ? ' ...' : ''}` : ''),
       !!(missing.length || bad.length) && !found.length);
+      record({ op: 'selectById', found: [...hit], missing, bad });
       return { selected: found.length, found: [...hit], missing, bad };
     },
     details: () => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources) : []),
@@ -1677,6 +1735,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     settings: sgui,
     controls: () => [...gui.controllersRecursive(), ...sgui.controllersRecursive()],
     folders: () => [...gui.foldersRecursive(), ...sgui.foldersRecursive()],
+    control: (path) => [...gui.controllersRecursive(), ...sgui.controllersRecursive()].find((c) =>
+      controlPath(c) === path),
+    folder: (path) => [...gui.foldersRecursive(), ...sgui.foldersRecursive()].find((f) => controlPath(f) === path),
+    outcomes: () => outcomes.map((o) => structuredClone(o)),
+    record,
+    keys: () => [...gui.foldersRecursive(), ...sgui.foldersRecursive(), ...gui.controllersRecursive(),
+      ...sgui.controllersRecursive()].map(controlPath),
     showSettings: () => showSettings(),
     remember: true,
     meshAgain: async () => {
@@ -1704,7 +1769,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const hideControl = selFolder.add(ui, 'hideSelected').name('Hide selected');
   const showControl = selFolder.add(ui, 'showSelected').name('Show selected');
   const revealControl = selFolder.add(ui, 'revealSelected').name('Reveal selected');
-  // Reveal selected, or Exit reveal while anything is revealed (the name recorded as pressed); its key's hint kept.
+  // Reveal selected, or Exit reveal while anything is revealed (recorded by its key, Reveal selected's); its shortcut
+  // key's hint kept.
   const revealName = () => viewer.nodes?.revealing ? 'Exit reveal' : 'Reveal selected';
   const nameReveal = () => {
     const name = revealName();
@@ -1771,10 +1837,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.
+  // (By the controls' and folders' keys, which a label reworded keeps: control-keys.ts.)
   const pathIn = (c: { _name: string; parent: unknown }) => {
-    const names = [c._name];
+    const names = [keyOf(c)];
     for (let f = c.parent as { _title: string; parent?: unknown }; f.parent; f = f.parent as typeof f) {
-      names.unshift(f._title);
+      names.unshift(keyOf(f));
     }
     return names.join('/');
   };
@@ -1834,13 +1901,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     box.className = 'cv-settings-box';
     box.append(sgui.domElement);
     const askDefaults = async () => {
-      const { button } = await showDialog({ title: 'Defaults',
+      const { button } = await showDialog({ key: 'defaults', title: 'Defaults',
         body: ['Set every setting back to its default and forget the ones you changed?'],
         // (Cancel the default, Enter's: what it does can't be undone.)
         buttons: [{ label: 'Set defaults', value: 'defaults' }, { label: 'Cancel', value: 'cancel', primary: true }] });
       if (button === 'defaults') resetSettings();
     };
-    await showDialog({ title: 'Settings', body: [], content: box,
+    await showDialog({ key: 'settings', title: 'Settings', body: [], content: box,
       buttons: [{ label: 'Defaults', value: 'defaults', action: () => void askDefaults() },
         { label: 'Close', value: 'close', primary: true }] });
   };
@@ -1858,9 +1925,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // The gnomon's menu (a right-click or a long press on its axes or its cube): View's zoom buttons and Look Along an
   // Axis's views, each pressing its button (recorded as that control).
   viewer.onGnomonMenu = ({ clientX, clientY }) => showMenu(clientX, clientY, [
-    { label: 'Zoom all', action: () => press(zoomAll) },
-    { label: 'Zoom selected', disabled: !selected.length, action: () => press(zoomSelected) },
-    ...AXIS_VIEWS.map(({ view: v, name }, i) => ({ label: name, divider: i === 0, action: () => pressView(v, false) })),
+    { key: 'zoomAll', label: 'Zoom all', action: () => press(zoomAll) },
+    { key: 'zoomSelected', label: 'Zoom selected', disabled: !selected.length, action: () => press(zoomSelected) },
+    ...AXIS_VIEWS.map(({ view: v, name }, i) => ({ key: `view.${v}`, label: name, divider: i === 0,
+      action: () => pressView(v, false) })),
   ]);
   hint(zoomAll, 'f');
   hint(zoomSelected, 'f');

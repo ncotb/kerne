@@ -38,7 +38,18 @@ export interface OracleArea {
   /** The kinds of edge curve the face's loops use. */
   curves: string[];
 }
-export interface OracleUnsupported { ok: false; reason: string }
+/**
+ * Why the oracle can't compute a face: a surface or curve of a kind it doesn't take (`type` that kind, or the file's
+ * entity type), an entity of another type than it expects, a complex entity (`type` its partials joined by +), an
+ * entity missing, an attribute not a reference, number or list, or what the geometry is (a cone's zero semi-angle, a
+ * degenerate torus, an edge without vertices, a 3D curve or an evaluation, vertices against the curve's sense, a poly
+ * loop, a B-spline's knot or weight count wrong).
+ */
+export type OracleUnsupportedKind = 'surface' | 'curve' | 'entity' | 'complex' | 'missing' | 'reference' | 'number'
+  | 'list' | 'coneZeroAngle' | 'degenerateTorus' | 'edgeNoVertices' | 'edgeNoCurve' | 'edgeNotEvaluated'
+  | 'againstSense' | 'polyLoop' | 'knotCount' | 'weightCount';
+/** A face the oracle can't compute: why (`kind`, `type`), and `reason`, the same in words for people. */
+export interface OracleUnsupported { ok: false; reason: string; kind: OracleUnsupportedKind; type?: string }
 export type OracleResult = OracleArea | OracleUnsupported;
 
 /**
@@ -73,7 +84,22 @@ export const MAX_EDGE_SAMPLES = 200_000;
 export const OFF_SURFACE = 1e-2;
 
 /** What the oracle can't compute (its message the reason): thrown inside, returned as OracleUnsupported. */
-export class OracleUnsupportedError extends Error {}
+export class OracleUnsupportedError extends Error {
+  readonly kind: OracleUnsupportedKind;
+  readonly type?: string;
+  constructor(message: string, kind: OracleUnsupportedKind, type?: string) {
+    super(message);
+    this.name = 'OracleUnsupportedError';
+    this.kind = kind;
+    if (type !== undefined) this.type = type;
+  }
+
+  /** As a result. */
+  result(): OracleUnsupported {
+    return { ok: false, reason: this.message, kind: this.kind,
+      ...(this.type !== undefined ? { type: this.type } : {}) };
+  }
+}
 
 export interface Surf {
   kind: OracleSurface;
@@ -116,7 +142,7 @@ export function elementarySurf(kind: OracleSurface, F: { o: V3; x: V3; y: V3; z:
       // rho(v) = r + v tan(a); dA = |rho| / cos(a) du dv; P = -rho |rho| / (2 sin a), zero at the apex.
       const r = nums[0]!, a = nums[1]!;
       const t = Math.tan(a), s = Math.sin(a);
-      if (Math.abs(s) < 1e-15) throw new OracleUnsupportedError('cone with zero semi-angle');
+      if (Math.abs(s) < 1e-15) throw new OracleUnsupportedError('cone with zero semi-angle', 'coneZeroAngle');
       return { kind: 'cone', modulus: 0, periodicV: false,
         // (The apex where within SAME_POINT of the axis relative to the cone's extent from its origin to its apex: a
         // thin cone's radius at v = 0 is no scale for its points, which miss the apex by its length's last digits.)
@@ -146,7 +172,7 @@ export function elementarySurf(kind: OracleSurface, F: { o: V3; x: V3; y: V3; z:
     }
     // Torus: dA = r (R + r cos v) du dv; P = -r (R v + r sin v).
     const R = nums[0]!, r = nums[1]!;
-    if (r >= R) throw new OracleUnsupportedError('degenerate torus');
+    if (r >= R) throw new OracleUnsupportedError('degenerate torus', 'degenerateTorus');
     return { kind: 'torus', modulus: 0, periodicV: true,
       uv: (p) => { const q = local(p); return [angle(q), Math.atan2(q[2], Math.hypot(q[0], q[1]) - R)]; },
       off: (p) => { const q = local(p); return Math.abs(Math.hypot(Math.hypot(q[0], q[1]) - R, q[2]) - r); },
@@ -257,7 +283,7 @@ export function modelFaceArea(d: BrepData, f: number, opts: OracleOptions = {}):
   try {
     return modelFace(d, f, opts.curves ?? new Map(), opts.params ?? new Map(), opts.density ?? 1);
   } catch (e) {
-    if (e instanceof OracleUnsupportedError) return { ok: false, reason: e.message };
+    if (e instanceof OracleUnsupportedError) return e.result();
     throw e;
   }
 }
@@ -281,15 +307,17 @@ function modelFace(d: BrepData, f: number, cache: Map<number, CurveEvaluator | u
   params: Map<number, [number, number] | undefined>, scale: number): OracleArea {
   const s = decode.surface(d, d.face.surface[f]!);
   if (s.kind !== 'plane' && s.kind !== 'cylinder' && s.kind !== 'cone' && s.kind !== 'sphere' && s.kind !== 'torus') {
-    throw new OracleUnsupportedError(s.kind);
+    throw new OracleUnsupportedError(s.kind, 'surface', s.kind);
   }
   const { origin, axis, xDir } = s.position;
   const F = { o: origin as V3, x: xDir as V3, y: cross(axis as V3, xDir as V3), z: axis as V3 };
-  if (s.kind === 'torus' && s.selectOuter !== undefined) throw new OracleUnsupportedError('degenerate torus');
+  if (s.kind === 'torus' && s.selectOuter !== undefined) {
+    throw new OracleUnsupportedError('degenerate torus', 'degenerateTorus');
+  }
   const S = elementarySurf(s.kind, F, s.kind === 'plane' ? [] : s.kind === 'cone' ? [s.radius, s.semiAngle]
     : s.kind === 'torus' ? [s.majorRadius, s.minorRadius] : [s.radius]);
   const vertex = (v: number): V3 => {
-    if (v < 0) throw new OracleUnsupportedError('an edge without vertices');
+    if (v < 0) throw new OracleUnsupportedError('an edge without vertices', 'edgeNoVertices');
     return [d.vertex.point[3 * v]!, d.vertex.point[3 * v + 1]!, d.vertex.point[3 * v + 2]!];
   };
   /** The kind of curve an edge is sampled on (a trimmed curve's basis's), as the file's oracle names them. */
@@ -298,7 +326,7 @@ function modelFace(d: BrepData, f: number, cache: Map<number, CurveEvaluator | u
     if (x.kind === 'trimmed') return kindOf(x.basis);
     if (x.kind === 'bspline') return x.weights ? 'rational-bspline' : 'bspline';
     if (x.kind === 'line' || x.kind === 'circle' || x.kind === 'ellipse') return x.kind;
-    throw new OracleUnsupportedError(x.kind);
+    throw new OracleUnsupportedError(x.kind, 'curve', x.kind);
   };
   const density = (c: number, ev: CurveEvaluator): number => {
     const x = decode.curve(d, c);
@@ -311,17 +339,17 @@ function modelFace(d: BrepData, f: number, cache: Map<number, CurveEvaluator | u
   };
   const edge = (e: number) => {
     const c = d.edge.curve[e]!;
-    if (c < 0) throw new OracleUnsupportedError('an edge without a 3D curve');
+    if (c < 0) throw new OracleUnsupportedError('an edge without a 3D curve', 'edgeNoCurve');
     const kind = kindOf(c), ps = vertex(d.edge.start[e]!), pe = vertex(d.edge.end[e]!);
     if (kind === 'line') return { kind, sample: () => [ps, pe] };
     const ev = curveEvaluator(d, c, cache);
     // (Each edge's once: the search for its vertices' parameters is most of the oracle's time.)
     if (ev && !params.has(e)) params.set(e, edgeParams(d, e, ev));
     const r = ev && params.get(e);
-    if (!ev || !r) throw new OracleUnsupportedError('an edge not evaluated');
+    if (!ev || !r) throw new OracleUnsupportedError('an edge not evaluated', 'edgeNotEvaluated');
     const [t0, t1] = r, sense = d.edge.sameSense[e] === 1;
     if (!ev.period && (t1 - t0) * (sense ? 1 : -1) < 0) {
-      throw new OracleUnsupportedError('vertices against the curve\'s sense');
+      throw new OracleUnsupportedError('vertices against the curve\'s sense', 'againstSense');
     }
     const k = density(c, ev);
     return { kind, sample: (n: number) => {
@@ -336,7 +364,7 @@ function modelFace(d: BrepData, f: number, cache: Map<number, CurveEvaluator | u
   const loops: OracleLoop[] = [];
   for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
     if (d.loop.kind[l] === LOOP_KIND.vertex) continue;
-    if (d.loop.kind[l] !== LOOP_KIND.edge) throw new OracleUnsupportedError('POLY_LOOP');
+    if (d.loop.kind[l] !== LOOP_KIND.edge) throw new OracleUnsupportedError('POLY_LOOP', 'polyLoop');
     const edges = [];
     for (let k = d.loop.first[l]!; k < d.loop.first[l]! + d.loop.count[l]!; k++) {
       const e = edge(d.coedge.edge[k]!);

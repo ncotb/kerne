@@ -81,6 +81,7 @@ function panel(): NonNullable<typeof shown> {
   if (shown) return shown;
   const dialog = document.createElement('dialog');
   dialog.className = 'cv-dialog floating pick';
+  dialog.dataset.key = 'pickList';
   const h = document.createElement('h2');
   h.className = 'drag';
   const title = document.createElement('span');

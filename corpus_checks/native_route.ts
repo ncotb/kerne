@@ -8,15 +8,17 @@
 //       warnings and errors (faces that failed to mesh) where the part meshed, and time;
 //   (b) OCCT's points on every face's surface and every edge's curve at the same parameters, unhealed, from both
 //       routes' shapes (kerne-occt's probe, build-probe.sh, skipped unbuilt: the written part read without shape
-//       processing, the model built by the builder), apart by bucket relative to the part's size, over 1e-9 listed.
+//       processing, the model built by the builder), apart by bucket relative to the part's size, over 1e-9 listed;
+//       each face's orientation in the two shapes, unfixed, faces apart listed.
 //       The parameters are the STEP route's (each face's box from its vertices, each edge's range); the builder takes
 //       OCCT's parameterizations, so equal geometry gives equal points.
 // (a) differing with (b) the same points to the builder's topology or tolerances, or to healing; (b) differing to its
 // geometry. Planted bugs in the native route's model only, in about one part in 10 (by a hash of its file and id):
 // PLANT=angle converts the part's cones' semi-angles twice (their faces must show in (a) and (b)); PLANT=nudge moves
 // the part's first elementary surface along its axis by 1e-7 of the part's size (its faces must show in (b));
-// PLANT=sense turns over the part's first face (it must show in (a), as inverted, unless healing turns it back to
-// agree with its closed shell). Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
+// PLANT=sense turns over the part's first face (it must show in (b), oriented apart; in (a), as inverted, only where
+// OCCT's fixing doesn't turn it back to agree with its closed shell). Several files at once (runner.ts: CHILDREN,
+// MESH_WORKERS).
 // Usage: node --max-old-space-size=12000 corpus_checks/native_route.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,7 +28,7 @@ import { failedPart, meshDeflections, type TessellationRequest, type Tessellatio
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -45,7 +47,8 @@ interface ProbeModule { HEAPU8: Uint8Array; HEAPF64: Float64Array; _malloc(n: nu
   _occt_probe_read(p: number, n: number, root: number): number; _occt_probe_build(p: number, n: number): number;
   _occt_probe_faces(): number; _occt_probe_num_faces(): number; _occt_probe_edges(): number;
   _occt_probe_num_edges(): number; _occt_probe_diag(): number;
-  _occt_probe_eval(q: number, n: number, out: number): void; UTF8ToString(p: number): string }
+  _occt_probe_eval(q: number, n: number, out: number): void; UTF8ToString(p: number): string;
+  _occt_probe_face_reversed?(): number; _occt_probe_num_face_reversed?(): number }
 let probe: ProbeModule | undefined;
 const PROBE = path.join(import.meta.dirname, '../packages/kerne-occt/dist/occt_probe.mjs');
 /** The probe on a written part (root: its representation's id) or a model (root undefined). */
@@ -55,10 +58,32 @@ const probeLoad = (bytes: Uint8Array, root?: number) => {
   const rc = root === undefined ? m._occt_probe_build(ptr, bytes.length) : m._occt_probe_read(ptr, bytes.length, root);
   m._free(ptr);
   const f = m._occt_probe_faces() >> 3, e = m._occt_probe_edges() >> 3;
-  return { rc, diag: m.UTF8ToString(m._occt_probe_diag()),
+  // (Each face's orientation as its shape holds it, before any fixing: face id to 1 reversed, 0 forward; undefined
+  // from a probe built without it.)
+  let reversed: Map<number, number> | undefined;
+  if (m._occt_probe_face_reversed && m._occt_probe_num_face_reversed) {
+    const n = m._occt_probe_num_face_reversed();
+    const pairs = new Int32Array(m.HEAPU8.buffer, m._occt_probe_face_reversed(), 2 * n);
+    reversed = new Map();
+    for (let k = 0; k < n; k++) reversed.set(pairs[2 * k]!, pairs[2 * k + 1]!);
+  }
+  return { rc, diag: m.UTF8ToString(m._occt_probe_diag()), reversed,
     faces: Array.from(m.HEAPF64.subarray(f, f + 5 * m._occt_probe_num_faces())),
     edges: Array.from(m.HEAPF64.subarray(e, e + 3 * m._occt_probe_num_edges())) };
 };
+/**
+ * A failed probe load's tally key: its diagnostic's kind (the probe's JSON, {kind, ...}: readFailed, noShape,
+ * standardFailure, the builder's refusal's), else its return code (a probe built before it said one).
+ */
+function probeFailure(rc: number, diag: string): string {
+  let kind: unknown;
+  try {
+    kind = (JSON.parse(diag) as { kind?: unknown }).kind;
+  } catch {
+    kind = undefined;
+  }
+  return typeof kind === 'string' ? kind : `rc ${rc}`;
+}
 const probeEval = (qs: number[]): number[] => {
   const m = probe!, n = qs.length / 4;
   if (!n) return [];
@@ -185,18 +210,23 @@ function points(r: TessellationResult): string {
     .join(',')}`).sort().join(';');
 }
 
-async function mesh(req: TessellationRequest): Promise<{ r?: TessellationResult; error?: string; ms: number }> {
+/**
+ * A meshing's result, or its failure's words and what it tallies by (`why`: the failing diagnostic's code and kind,
+ * or the thrown error's class and code).
+ */
+async function mesh(req: TessellationRequest):
+  Promise<{ r?: TessellationResult; error?: string; why?: string; ms: number }> {
   const t0 = performance.now();
   try {
     const r = await pool.tessellate(req);
     const e = failedPart(r) ? r.diagnostics.find((d) => d.severity === 'error') : undefined;
-    return e ? { error: e.message, ms: performance.now() - t0 } : { r, ms: performance.now() - t0 };
+    const ms = performance.now() - t0;
+    return e ? { error: e.message, why: diagnosticKey(e), ms } : { r, ms };
   } catch (e) {
-    return { error: (e as Error).message, ms: performance.now() - t0 };
+    return { error: (e as Error).message, why: errorKey(e), ms: performance.now() - t0 };
   }
 }
 
-const norm = (s: string) => s.replace(/#\d+/g, '#').replace(/\d+(\.\d+)?(e[-+]?\d+)?/g, 'N').slice(0, 120);
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
@@ -238,12 +268,12 @@ export const check: FileCheck<undefined, Result> = {
       const b = await mesh({ ...base, format: 'cad-brep', data: native });
       R.timeStep += a.ms;
       R.timeNative += b.ms;
-      if (b.error && !a.error) note(`native route fails: ${norm(b.error)}`, where);
-      else if (a.error && !b.error) note(`STEP route fails: ${norm(a.error)}`, where);
-      else if (a.error) note(`both fail: STEP route ${norm(a.error)}; native ${norm(b.error!)}`, where);
+      if (b.error && !a.error) note(`native route fails: ${b.why}`, `${where}: ${b.error}`);
+      else if (a.error && !b.error) note(`STEP route fails: ${a.why}`, `${where}: ${a.error}`);
+      else if (a.error) note(`both fail: STEP route ${a.why}; native ${b.why}`, `${where}: ${a.error}; ${b.error}`);
       if (!b.error) R.built++;
       for (const d of b.r?.diagnostics ?? []) {
-        if (d.severity !== 'info') note(`native ${d.severity}: ${norm(d.message)}`, where);
+        if (d.severity !== 'info') note(`native ${diagnosticKey(d)}`, `${where}: ${d.message}`);
       }
       if (a.r && b.r) {
         const fa = faces(a.r), fb = faces(b.r);
@@ -306,7 +336,10 @@ export const check: FileCheck<undefined, Result> = {
       // (b) The probe's points at the same parameters.
       if (!probe) continue;
       const pr = probeLoad(w.data, w.rootId);
-      if (pr.rc !== 0) { note(`(b) the probe can't read the written part: ${norm(pr.diag)}`, where); continue; }
+      if (pr.rc !== 0) {
+        note(`(b) the probe can't read the written part: ${probeFailure(pr.rc, pr.diag)}`, `${where}: ${pr.diag}`);
+        continue;
+      }
       const qs: number[] = [];
       for (let k = 0; k < pr.faces.length; k += 5) {
         const [f, u0, u1, v0, v1] = pr.faces.slice(k, k + 5) as number[];
@@ -320,7 +353,20 @@ export const check: FileCheck<undefined, Result> = {
       }
       const pa = probeEval(qs);
       const pn = probeLoad(native);
-      if (pn.rc !== 0) continue;
+      if (pn.rc !== 0) {
+        note(`(b) the probe can't build the native route's model: ${probeFailure(pn.rc, pn.diag)}`,
+          `${where}: ${pn.diag}`);
+        continue;
+      }
+      // Each face's orientation in the two shapes, unfixed: the same model gives the same.
+      if (pr.reversed && pn.reversed) {
+        for (const [id, rev] of pr.reversed) {
+          const other = pn.reversed.get(id);
+          if (other === undefined || other === rev) continue;
+          if (R.planted.faces.has(`${where} #${id}`)) R.planted.seenB.add(`${where} #${id}`);
+          else note('(b) faces oriented apart in the two shapes, unfixed', `${where} face #${id}`);
+        }
+      }
       // What each has that the other hasn't (ids the written file made up aside: they're in the read only).
       const readIds = (xs: number[], step: number, kind: number) => new Set(xs.filter((_, k) => k % step === 0)
         .map((id) => kind * 1e12 + id));
@@ -415,9 +461,9 @@ if (import.meta.main) {
       + `at ${seenB.size}, by either at ${[...fs_].filter((x) => seenA.has(x) || seenB.has(x)).length}`);
     console.log(`  not seen by (a): ${[...fs_].filter((x) => !seenA.has(x)).slice(0, 10).join('; ') || 'none'}`);
     console.log(`  not seen by (b): ${[...fs_].filter((x) => !seenB.has(x)).slice(0, 10).join('; ') || 'none'}`);
-    // Seen where the plant must show: nudge in (b), sense in (a), angle in both.
-    plantVerdict(fs_.size, [...fs_].filter((x) => (plant === 'nudge' ? seenB.has(x) : plant === 'sense' ? seenA.has(x)
-      : seenA.has(x) && seenB.has(x))).length);
+    // Seen where the plant must show: nudge and sense in (b), angle in both.
+    plantVerdict(fs_.size, [...fs_].filter((x) => (plant === 'angle' ? seenA.has(x) && seenB.has(x)
+      : seenB.has(x))).length);
   }
   for (const [k, v] of [...r.tally].sort((x, y) => y[1].n - x[1].n)) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));

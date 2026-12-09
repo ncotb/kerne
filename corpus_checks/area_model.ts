@@ -11,7 +11,7 @@ import { type BrepData, type CurveEvaluator, openBrep, rowCount, SURFACE_KIND } 
   '../packages/cad-brep/src/index.ts';
 import { parseStep } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { AreaOracle, modelFaceArea, trusted } from './area_oracle.ts';
+import { AreaOracle, modelFaceArea, trusted, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 
@@ -109,11 +109,11 @@ export const check: FileCheck<undefined, Result> = {
         } else if (ta) {
           if (rows.has(f)) R.plantedCaught++;
           else {
-            const why = b.ok ? `untrusted (${b.flags.join(', ') || 'error'})` : `unsupported: ${b.reason}`;
-            note(`file trusted, model ${why}`, where);
+            const why = b.ok ? `untrusted (${b.flags.join(', ') || 'error'})` : `unsupported: ${unsupportedKey(b)}`;
+            note(`file trusted, model ${why}`, b.ok ? where : `${where}: ${b.reason}`);
           }
         } else if (tb) note(`model trusted, file ${a.ok ? `untrusted (${a.flags.join(', ') || 'error'})`
-          : `unsupported: ${a.reason.replace(/#\d+/g, '#N')}`}`, where);
+          : `unsupported: ${unsupportedKey(a)}`}`, a.ok ? where : `${where}: ${a.reason}`);
       }
     }
     return R;

@@ -126,32 +126,36 @@ Every option is set once for the tessellator and passed to the module before eac
 
 ### Diagnostics
 
-Each `{ severity, message }`, and where cad-scene has a code for it, `code` and `data` (codes.ts): what code reads, the message being for people. None throws. The run is in `result.kerne` too, as data (cad-scene's `KerneStats`: the failed faces with status, cause and its kind, and the figures the cause states as numbers (`KerneCauseFigures`: triangles turned, the deviation as a multiple of d, the edge or vertex off its surface, the cap), the faces unsplit, capped, unsettled, sampled, refused and loosened, those fanned or zipped under the tolerance (`fanned`, `stripped` with each one's width), and every other warning's and info's facts (the wireframe curves left out or unconverged, ring-blocked faces, the free-form and memory budgets' faces, graded faces, the angle counts, the global search's fallbacks by kind, tangles, folds, holes-only, against-sense and curled faces), the splits dropped, the projections, and the debug options' counts). In the order they're added:
+Each `{ severity, message, code, data }`, the code and its data cad-scene's (`codes.ts`; tess-kerne's own, `kerne.*`, in `kerne-codes.ts`, each message built from its data): what code reads, the message being for people. None throws. The run is in `result.kerne` too, as data (cad-scene's `KerneStats`: the failed faces with status, cause and its kind, and the figures the cause states as numbers (`KerneCauseFigures`: triangles turned, the deviation as a multiple of d, the edge or vertex off its surface, the cap), the faces unsplit, capped, unsettled, sampled, refused and loosened, those fanned or zipped under the tolerance (`fanned`, `stripped` with each one's width), and every other warning's and info's facts (the wireframe curves left out or unconverged, ring-blocked faces, the free-form and memory budgets' faces, graded faces, the angle counts, the global search's fallbacks by kind, tangles, folds, holes-only, against-sense and curled faces), the splits dropped, the projections, and the debug options' counts). In the order they're added:
 
 | Severity | Message | When |
 |---|---|---|
 | error | `tess-kerne: <why>` (`mesh.partFailed`, its kind `notModel`, `outOfMemory` or `exception`, as `result.kerne.failedPart` too) | the call failed (`not a cad-brep model`, `out of memory meshing the part (...)`, `the part's meshing stopped by an exception (...)`); nothing else follows |
 | error | `<n> faces failed to mesh: #id, ...` (`mesh.facesFailed`) | faces left without triangles (the first 10 ids; every one in its data) |
 | info | `faces failed to mesh, by cause: <status>: <cause> <n> (#id, ...); ...` (`mesh.causes`) | each failed face's status (`ok`, `unsupported`, `outOfDomain`, `singular`, `noConvergence`, `invalidModel`), cause and its kind (`edges.h`'s `FaceCause` by name: `boundaryCrossing`, `edgeOffSurface`, `outOfMemory`, ...; `noTriangles` where it meshed to none); `failedCauses` and `failedKinds` read its data |
-| warning | `<n> faces meshed with triangles their criteria still refuse: ...` | triangles left refused, by why (deviation in closed form, sampled, bounded or near a pole; a normal against the facet; normals apart), with those in a pole's fan |
-| info | `<n> faces with triangles under the minimum angle: ...` | with `countAngles` |
-| warning | `<n> wireframe curves left out, ...` / `... sampled past the deflection ...` | loose curves unbounded, not made, or whose sampling ran out |
-| warning | `<n> faces still wanting their edges split when the rounds ran out` | |
-| warning | `<n> faces with refinement blocked by a fixed ring segment: ...` | a face asked a pole ring's segment split (rings never are) |
-| warning | `<n> faces with split requests dropped ...` | a request no edge, crease or ring segment takes: a bug, said |
+| warning | `<n> faces meshed with triangles their criteria still refuse: ...` (`kerne.refused`) | triangles left refused, by why (deviation in closed form, sampled, bounded or near a pole; a normal against the facet; normals apart), with those in a pole's fan |
+| info | `<n> faces with triangles under the minimum angle: ...` (`kerne.thinTriangles`) | with `countAngles` |
+| warning | `<n> wireframe curves left out, ...` (`kerne.curvesLeftOut`) / `... sampled past the deflection ...` (`kerne.curvesUnconverged`) | loose curves unbounded, not made, or whose sampling ran out |
+| warning | `<n> faces still wanting their edges split when the rounds ran out` (`kerne.unsplit`) | |
+| warning | `<n> faces with refinement blocked by a fixed ring segment: ...` (`kerne.ringBlocked`) | a face asked a pole ring's segment split (rings never are) |
+| warning | `<n> faces with split requests dropped ...` (`kerne.splitsDropped`) | a request no edge, crease or ring segment takes: a bug, said |
+| warning | `face #id: meshed with long, thin triangles, as an even mesh of it would take about <n> triangles, past the free-form budget ...` (`kerne.overBudget`) | a free-form face `freeFormStretchBudget` left its own stretch, one warning each |
+| warning | `<n> faces whose point cap was lowered to fit the part's memory budget ...` (`kerne.memoryCapped`) | faces `memoryBudget` held back, each one's cap from and to |
+| info | `<n> elementary faces whose size metric expected more triangles than the budget meshed at a larger stretch cap ...` (`kerne.graded`) | `elementaryStretchBudget`, each face's stretch |
 | warning | `faces kept with defects: <n> (#id (defects), ...)` (`mesh.keptDefects`) | `keepDefects`; its data the result's `defects` (in words and numbers: triangles turned, deviation, capped, the edge or vertex off its surface); `keptDefects` reads them |
-| info | `<n> faces meshed with their deviation from the surface sampled, not bounded ...` | faces whose surface's derivative bounds weren't used |
-| warning | `<n> faces with a seam whose side in (u, v) their neighbours didn't settle` | |
-| warning | `<n> faces smaller than the part's tolerance fanned ... (fanUnderTolerance): #id, ...` | |
-| warning | `<n> faces narrower than the part's tolerance zipped between two sides of their boundary ... (fanUnderTolerance): #id (<w> mm wide), ...` | |
-| warning | `<n> faces overlapping themselves ... (meshCurls): #id, ...` | |
-| warning | `<n> faces failed with refinement stopped at their point cap` | |
-| info | `<n> uses without p-curves: ...` | where any use was projected within more than 0.05 x the deflection (fitted near its feet past it, or at the edge's tolerance) or inverted |
-| info | `<n> faces whose boundary crossed itself in (u, v) ...: faces id, ...` | the faces whose uses were fitted again at their edges' tolerance (`EdgeMesh::loosen`) |
-| info | `<n> samples of uses traced sample by sample fell back on the global search ...` | |
-| info | `<n> boundary folds repaired in <m> faces ...` | a boundary point convex in (u, v) but turning the other way in 3D, moved onto its neighbours' chord within the tolerance |
-| info | `<n> faces bounded by holes only, meshed as their surface's natural extent less them ...` | |
-| warning | `<n> faces with a loop against the face's sense ...` | meshed as the face's sense has it |
+| info | `<n> faces meshed with their deviation from the surface sampled, not bounded ...` (`kerne.sampled`) | faces whose surface's derivative bounds weren't used |
+| warning | `<n> faces with a seam whose side in (u, v) their neighbours didn't settle` (`kerne.unsettled`) | |
+| warning | `<n> faces smaller than the part's tolerance fanned ... (fanUnderTolerance): #id, ...` (`kerne.fanned`) | |
+| warning | `<n> faces narrower than the part's tolerance zipped between two sides of their boundary ... (fanUnderTolerance): #id (<w> mm wide), ...` (`kerne.stripped`) | |
+| warning | `<n> faces overlapping themselves ... (meshCurls): #id, ...` (`kerne.curled`) | |
+| warning | `<n> faces failed with refinement stopped at their point cap` (`kerne.capped`) | |
+| info | `<n> uses without p-curves: ...` (`kerne.projections`) | where any use was projected within more than 0.05 x the deflection (fitted near its feet past it, or at the edge's tolerance) or inverted |
+| info | `<n> faces whose boundary crossed itself in (u, v) ...: faces id, ...` (`kerne.loosened`) | the faces whose uses were fitted again at their edges' tolerance (`EdgeMesh::loosen`) |
+| info | `<n> samples of uses traced sample by sample fell back on the global search ...` (`kerne.traceFallbacks`) | |
+| warning | `<n> tangles of edges whose curve crosses itself beyond its tolerance stepped over ...` (`kerne.tangles`) | `stepOverTangles` (the default) |
+| info | `<n> boundary folds repaired in <m> faces ...` (`kerne.folded`) | a boundary point convex in (u, v) but turning the other way in 3D, moved onto its neighbours' chord within the tolerance |
+| info | `<n> faces bounded by holes only, meshed as their surface's natural extent less them ...` (`kerne.holesOnly`) | |
+| warning | `<n> faces with a loop against the face's sense ...` (`kerne.againstSense`) | meshed as the face's sense has it |
 | error | cad-scene's open-edges message | faces' meshes that don't meet along an edge they share |
 
 ### Other exports

@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode, openEdges, oracleMeasures,
-  setAreaOracle, TARGETS, type TessellationProgress, type TessellationResult } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode, KERNE_MESSAGES, openEdges,
+  oracleMeasures, setAreaOracle, TARGETS, type TessellationProgress, type TessellationResult } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
 const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
@@ -17,7 +17,7 @@ import { judgeByTarget } from '../../cad-scene/src/tessellate.ts';
 import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
 import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, openBrep } from '../../cad-brep/src/index.ts';
-import { type KerneFactory, KerneTessellator, INSERTED_KINDS, memoryCappedMessage, overBudgetMessage,
+import { type KerneFactory, KerneTessellator, INSERTED_KINDS,
   progressReporter, STRETCH_BUDGET, VERSION } from '../src/index.ts';
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, bentApex, bsplineApexHole, bsplineDome, bumpPatch, cap,
@@ -30,6 +30,79 @@ const dist = path.join(import.meta.dirname, '..', 'dist', 'tess_kerne.wasm');
 const skip = fs.existsSync(dist) ? false : 'tess-kerne\'s module not built (run packages/tess-kerne/build.sh module)';
 const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')) as
   { version: string; license: string };
+
+/**
+ * What a result's `kerne.*` diagnostics must say, written from its run's stats (result.kerne): each code where its
+ * list isn't empty, its data those stats. Every tessellation in this file is checked so (the prototype wrapped
+ * below), the codes said counted for the last test.
+ */
+function kerneSaid(r: TessellationResult): [string, string, unknown][] {
+  const k = r.kerne!, want: [string, string, unknown][] = [];
+  const w = (severity: string, code: string, data: unknown) => want.push([severity, code, data]);
+  const faces = (xs: number[] | undefined) => xs ?? [];
+  if (k.refused.faces.length) w('warning', 'kerne.refused', k.refused);
+  if (k.angles?.length) {
+    const sum = (f: (a: NonNullable<typeof k.angles>[number]) => number) => k.angles!.reduce((n, a) => n + f(a), 0);
+    w('info', 'kerne.thinTriangles', { faces: k.angles.map((a) => a.entityId), triangles: sum((a) => a.triangles),
+      byDegrees: [0, 1, 2, 3, 4, 5].map((j) => sum((a) => a.byDegrees[j]!)), area: sum((a) => a.area),
+      boundary: sum((a) => a.boundary), frozen: sum((a) => a.frozen), floor: sum((a) => a.floor),
+      beside: sum((a) => a.beside), exempt: sum((a) => a.exempt) });
+  }
+  if (faces(k.curvesLeftOut).length) w('warning', 'kerne.curvesLeftOut', { curves: k.curvesLeftOut });
+  if (faces(k.curvesUnconverged).length) w('warning', 'kerne.curvesUnconverged', { curves: k.curvesUnconverged });
+  for (const c of ['unsplit', 'unsettled', 'capped'] as const) {
+    if (k[c].length) w('warning', `kerne.${c}`, { faces: k[c] });
+  }
+  if (k.ringBlocked?.length) {
+    w('warning', 'kerne.ringBlocked', { faces: k.ringBlocked.map((x) => ({ face: x.entityId, rounds: x.rounds })) });
+  }
+  for (const x of k.overBudget ?? []) {
+    w('warning', 'kerne.overBudget', { face: x.entityId, expected: x.expected, budget: x.budget });
+  }
+  if (k.memoryCapped?.length) {
+    w('warning', 'kerne.memoryCapped', { faces: k.memoryCapped.map((x) => ({ face: x.entityId, from: x.from,
+      to: x.to })), budget: k.memoryBudget });
+  }
+  if (k.graded?.length) {
+    w('info', 'kerne.graded', { faces: k.graded.map((x) => ({ face: x.entityId, stretch: x.stretch })) });
+  }
+  if (k.splitsDropped.length) {
+    w('warning', 'kerne.splitsDropped', { faces: k.splitsDropped.map((x) => ({ face: x.entityId, count: x.count })) });
+  }
+  if (k.sampled.length) w('info', 'kerne.sampled', { faces: k.sampled });
+  if (k.fanned?.length) w('warning', 'kerne.fanned', { faces: k.fanned });
+  if (k.stripped?.length) {
+    w('warning', 'kerne.stripped', { faces: k.stripped.map((x) => ({ face: x.entityId, width: x.width })) });
+  }
+  if (k.curled?.length) w('warning', 'kerne.curled', { faces: k.curled });
+  if (k.projections.past + k.projections.byInversion > 0) w('info', 'kerne.projections', k.projections);
+  if (k.loosened.length) w('info', 'kerne.loosened', { faces: k.loosened });
+  if (k.traceFallbacks?.length) {
+    w('info', 'kerne.traceFallbacks', { samples: k.traceFallbacks, local: k.traced!.local });
+  }
+  if (k.tangles?.length) w('warning', 'kerne.tangles', { tangles: k.tangles });
+  if (k.folded?.length) w('info', 'kerne.folded', { folds: k.folds, faces: k.folded });
+  if (k.holesOnly?.length) w('info', 'kerne.holesOnly', { faces: k.holesOnly });
+  if (k.againstSense?.length) w('warning', 'kerne.againstSense', { faces: k.againstSense });
+  return want;
+}
+/** The kerne.* codes said in this file's tessellations. */
+const kerneCodesSaid = new Set<string>();
+{
+  const tessellate = KerneTessellator.prototype.tessellate;
+  KerneTessellator.prototype.tessellate = async function (this: KerneTessellator, ...a) {
+    const r = await tessellate.apply(this, a);
+    if (r.kerne) {
+      const key = (x: [string, string, unknown]) => JSON.stringify(x);
+      const got = r.diagnostics.filter((d) => d.code?.startsWith('kerne.')).map((d) => [d.severity, d.code!,
+        d.data] as [string, string, unknown]);
+      for (const [, c] of got) kerneCodesSaid.add(c);
+      assert.deepEqual(got.map(key).sort(), kerneSaid(r).map(key).sort(), 'kerne.* diagnostics against result.kerne');
+      for (const d of r.diagnostics) assert.ok(d.code !== undefined, `a diagnostic without a code: ${d.message}`);
+    }
+    return r;
+  };
+}
 
 async function tessellator(): Promise<KerneTessellator> {
   const t = new KerneTessellator();
@@ -290,6 +363,17 @@ test('loose items as the other backends give them: curve items and wire edges as
     linearDeflection: 0.01, angularDeflection: 0.26 });
   assert.equal(bad.curves, undefined);
   assert.deepEqual(bad.kerne!.curvesLeftOut, [9], JSON.stringify(bad.diagnostics));
+  // A curve item whose sampling runs out: a circle of radius 1e6 mm at d = 1e-6 needs 2 pi sqrt(R / 8d), about 2.2
+  // million spans (the floor, 0.1 d, far under their length), past edges.cpp's cap of a million samples: kept as
+  // sampled, said unconverged.
+  const big = new BrepBuilder({ uncertainty: 1e-9 });
+  big.addItem({ kind: 'curve', id: 11, ref: big.addCurve({ kind: 'circle', position: { origin: [0, 0, 0],
+    axis: [0, 0, 1], xDir: [1, 0, 0] }, radius: 1e6 }) });
+  const runOut = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(big.finish().buffer),
+    linearDeflection: 1e-6, angularDeflection: 0 });
+  assert.deepEqual([runOut.kerne!.curvesUnconverged, runOut.kerne!.curvesLeftOut], [[11], []],
+    JSON.stringify(runOut.diagnostics));
+  assert.ok(runOut.curves![0]!.count > 1e6);
 });
 
 test('the seam cylinder: its seam a seam; a sphere\'s faces: the whole one (no loops) and the hemisphere meshed',
@@ -1417,12 +1501,12 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
   };
   const id = model.face.id[0]!;
   const over = await judged(1000);
-  // (result.kerne's overBudget: the face, an even mesh's expected count past the budget; its warning those words.)
+  // (result.kerne's overBudget: the face, an even mesh's expected count past the budget; its warning that data.)
   const ob = over.result.kerne!.overBudget!;
   assert.deepEqual(ob.map((x) => [x.entityId, x.budget]), [[id, 1000]], JSON.stringify(over.result.diagnostics));
   assert.ok(ob[0]!.expected > 1000);
-  assert.ok(over.result.diagnostics.some((d) => d.severity === 'warning'
-    && d.message === overBudgetMessage(id, ob[0]!.expected, 1000)));
+  assert.deepEqual(over.result.diagnostics.filter((d) => hasCode(d, 'kerne.overBudget')).map((d) => [d.severity,
+    d.data]), [['warning', { face: id, expected: ob[0]!.expected, budget: 1000 }]]);
   assert.deepEqual(over.withheld, [id]);
   // (Withheld for its smallest angle: triage's verdict on it an error, criterion f.)
   const error = over.diagnostics.find((d) => hasCode(d, 'face.verdict') && d.data.face === id);
@@ -1432,10 +1516,6 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
   assert.equal(STRETCH_BUDGET, 200_000);
   assert.deepEqual(within.withheld, []);
   assert.deepEqual(within.result.kerne!.overBudget, []);
-  assert.equal(overBudgetMessage(7, 5_266_210.4, 200_000), 'face #7: meshed with long, thin triangles, as an even '
-    + 'mesh of it would take about 5,266,210 triangles, past the free-form budget of 200,000 (freeFormStretchBudget); '
-    + 'it will likely miss the smallest angle. A screw thread, say: defeature it, or raise the budget for a slow, '
-    + 'heavy tessellation');
 });
 
 test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps lowered, a warning naming them; an '
@@ -1458,13 +1538,13 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   const budget = 256 * 2 ** 20 + 128 * all / 2;
   const tight = await run({ memoryBudget: budget });
   assert.ok(tight.indices.length < none.indices.length);
-  // (result.kerne's memoryCapped and the budget; its warning those words. Each cap lowered from the default.)
+  // (result.kerne's memoryCapped and the budget; its warning that data. Each cap lowered from the default.)
   const w = capped(tight);
   assert.ok(w.length > 0, JSON.stringify(tight.diagnostics));
   assert.equal(tight.kerne!.memoryBudget, budget);
   for (const x of w) assert.ok(x.from === 200_000 && x.to < x.from, JSON.stringify(x));
-  assert.ok(tight.diagnostics.some((d) => d.severity === 'warning' && d.message === memoryCappedMessage(
-    w.map((x) => x.entityId), w.map((x) => x.from), w.map((x) => x.to), budget)));
+  assert.deepEqual(tight.diagnostics.filter((d) => hasCode(d, 'kerne.memoryCapped')).map((d) => [d.severity,
+    d.data]), [['warning', { faces: w.map((x) => ({ face: x.entityId, from: x.from, to: x.to })), budget }]]);
   // (Only faces stopped at their lowered cap, each kept at its point cap; those whose lowered cap their mesh didn't
   // reach, the earlier faces', unnamed. Counted, not matched: sphereGrid's faces share an id.)
   assert.equal(w.length, (tight.defects ?? []).filter((d) => d.capped).length);
@@ -1490,10 +1570,6 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   assert.equal('meshOptions' in u.info, false);
   await assert.rejects(u.init({ capFloor: [1] as unknown as number }),
     backendError('badOption', (e) => e.option === 'capFloor'));
-  assert.equal(memoryCappedMessage([3, 9], [200_000, 200_000], [1_500, 0], 2 ** 31), '2 faces whose point cap was '
-    + 'lowered to fit the part\'s memory budget (2.00 GiB, memoryBudget), refined only to it: #3 (1,500 triangles, '
-    + 'not 200,000), #9 (0 triangles, not 200,000). Defeature them, mesh at a lower stretch cap, or raise the budget '
-    + 'where there is the memory');
 });
 
 test('elementaryStretchBudget: widthCylinder isotropic past a budget of 1 says its graded stretch cap, 1.5, in its '
@@ -1507,4 +1583,9 @@ test('elementaryStretchBudget: widthCylinder isotropic past a budget of 1 says i
   const graded = await said(1);
   assert.deepEqual(graded?.map((x) => x.stretch), [1.5]);
   assert.deepEqual(await said(), []);
+});
+
+// (Last: the codes the tessellations above said, each checked against result.kerne: every one.)
+test('kerne.* diagnostics: every code said by a tessellation above, agreeing with result.kerne', { skip }, () => {
+  assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).sort());
 });

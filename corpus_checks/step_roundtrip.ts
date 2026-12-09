@@ -38,8 +38,9 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
-import { AreaOracle, trusted } from './area_oracle.ts';
-import { checkHeader, corpusDir, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
+import { checkHeader, corpusDir, corpusFiles, diagnosticKey, partSubset, plantedPart, plantVerdict, shortName }
+  from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
 
 const EXAMPLES = 3;
@@ -69,7 +70,6 @@ const concat = (cs: Iterable<Uint8Array>) => {
   for (const c of all) { out.set(c, at); at += c.length; }
   return out;
 };
-const norm = (m: string) => m.replace(/#\d+/g, '#').replace(/\d+(\.\d+)?(e-?\d+)?/g, 'N');
 
 /** Each placed part: path, names, world transform, and how it's drawn (visibility, each face's colour in order). */
 function placements(s: Scene) {
@@ -318,14 +318,16 @@ export const check: FileCheck<undefined, Result> = {
     const written = concat(x.chunks);
     R.exportMs += performance.now() - t0;
     R.bytes += written.length;
-    for (const d of x.diagnostics) note(`export ${d.severity}: ${norm(d.message)}`, name);
+    for (const d of x.diagnostics) note(`export ${diagnosticKey(d)}`, `${name}: ${d.message}`);
     const bound = await openModel(parseStep(written));
-    for (const d of bound.diagnostics) note(`bind: ${norm(d.message)}`, name);
+    for (const d of bound.diagnostics) note(`bind: ${diagnosticKey(d)}`, `${name}: ${d.message}`);
     for (let p = 0; p < bound.file.count; p++) for (const d of bound.bind(p, { check: true }).diagnostics) {
-      note(`bind ${d.severity}: ${norm(d.message)}`, `${name} #${bound.file.index.ids[p]}`);
+      note(`bind ${diagnosticKey(d)}`, `${name} #${bound.file.index.ids[p]}: ${d.message}`);
     }
     const { scene: b, model: modelB } = await importStep(written, importProgress(ctx));
-    for (const d of b.diagnostics) if (d.severity !== 'info') note(`read back ${d.severity}: ${norm(d.message)}`, name);
+    for (const d of b.diagnostics) {
+      if (d.severity !== 'info') note(`read back ${diagnosticKey(d)}`, `${name}: ${d.message}`);
+    }
 
     // (1) The scenes.
     const after = placements(b);
@@ -612,8 +614,8 @@ export const check: FileCheck<undefined, Result> = {
       if (m.surface.kind[m.face.surface[f]!] === SURFACE_KIND.cone) trustedCone = true;
       if (!trusted(q)) {
         if (planted) seen[2] = true;
-        else note(`(3) trusted on the original only: ${q.ok ? q.flags.join(', ') || 'error' : norm(q.reason)}`,
-          `${name} #${id}`);
+        else note(`(3) trusted on the original only: ${q.ok ? q.flags.join(', ') || 'error' : unsupportedKey(q)}`,
+          `${name} #${id}${q.ok ? '' : `: ${q.reason}`}`);
         continue;
       }
       R.oracleBoth++;

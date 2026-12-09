@@ -36,8 +36,8 @@ import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { fixesNamed, type JobRunner, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
-import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
-import { failedCauses } from './kerne_causes.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
+import { failedCauseKeys, failedCauses } from './kerne_causes.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 
 const EXAMPLES = 4;
@@ -88,10 +88,6 @@ const add = (t: Tally, k: string, ex: string) => {
   e.n++;
   if (e.ex.length < EXAMPLES) e.ex.push(ex);
 };
-/** A diagnostic's message with its numbers, ids and lists folded, so like messages tally together. */
-const fold = (m: string) => m.replace(/#\d+/g, '#N').replace(/\d+(\.\d+)?(e[-+]?\d+)?/g, 'N')
-  .replace(/: (coedge|edge|vertex|face|curve) #.*$/, '')
-  .slice(0, 200);
 
 let maxBytes = 1e9, module: OracleModule;
 const pools = {} as Partial<Record<Backend | 'heal', WorkerTessellator>> & { heal: WorkerTessellator };
@@ -149,7 +145,7 @@ export const check: FileCheck<undefined, Result> = {
     for (const d of after.diagnostics.slice(nDiag)) {
       R.severity[d.severity] = (R.severity[d.severity] ?? 0) + 1;
       const where = `${name}${d.source ? ` ${JSON.stringify(d.source).slice(0, 80)}` : ''}`;
-      add(R.messages, `${d.severity}: ${fold(d.message)}`, where);
+      add(R.messages, diagnosticKey(d), `${where}: ${d.message}`);
       if (hasCode(d, 'heal.failed')) {
         const why = 'timeoutMs' in d.data ? d.data.cpu ? 'cpuTimeout' : 'timeout' : d.data.pool ?? 'error';
         add(R.healFailed, why, where);
@@ -236,15 +232,16 @@ export const check: FileCheck<undefined, Result> = {
           M.gained++;
           M.gainedEx.push(`${where} face #${id}${cbOf(id)}`);
         }
-        const ca = causes(ra);
+        const ca = causes(ra), ka = ra instanceof Error ? new Map<number, string>() : failedCauseKeys(ra);
         for (const id of mb.keys()) if (!ma.has(id)) {
           M.lost++;
-          const why = ra instanceof Error ? `the part: ${fold(ra.message)}` : partFailedAfter ? 'the part failed'
-            : ca.has(id) ? fold(ca.get(id)!) : 'no cause given';
-          M.lostEx.push(`${where} face #${id}: ${ca.has(id) ? ca.get(id) : why}`);
+          const why = ra instanceof Error ? `the part: ${errorKey(ra)}` : partFailedAfter ? 'the part failed'
+            : ka.get(id) ?? 'no cause given';
+          const words = ra instanceof Error ? ra.message.split('\n')[0]! : ca.get(id) ?? why;
+          M.lostEx.push(`${where} face #${id}: ${words}`);
           const t = M.lostBy[why] ??= { n: 0, ex: [] };
           t.n++;
-          if (t.ex.length < 2) t.ex.push(`${where} face #${id}`);
+          if (t.ex.length < 2) t.ex.push(`${where} face #${id}: ${words}`);
         }
         // Shells meshed facing into the material by the mesh rule, joined as tessellateScene joins them.
         for (const [r, d, k2] of [[rb, db, 'before'], [ra, da, 'after']] as const) {

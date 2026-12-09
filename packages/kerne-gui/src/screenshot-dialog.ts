@@ -123,7 +123,7 @@ export async function askScreenshot(sizes: ScreenshotSizes): Promise<ScreenshotC
     show();
   });
   show();
-  const r = await showDialog({ title: 'Screenshot', body: [], content: box,
+  const r = await showDialog({ key: 'screenshot', title: 'Screenshot', body: [], content: box,
     buttons: [{ label: 'Save...', value: 'save', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   if (r.button !== 'save') return undefined;
   const choice: ScreenshotChoice = { format: format.value as ImageFormat, what: what.value as ScreenshotWhat,

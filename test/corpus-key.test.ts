@@ -14,6 +14,11 @@ test('diagnosticKey: the code and its kind fields; ids, counts, names and words 
   // A nested problem's kind, its counts and ids left out.
   assert.equal(d('warning', 'import.brep', { problem: { kind: 'missing', what: 'curve' }, count: 3, ids: [1, 2, 3] }),
     'warning import.brep problem.kind=missing problem.what=curve');
+  // A problem named by a string is a kind too (what the writer left out), its part and ids not.
+  assert.equal(d('info', 'export.stepWrite', { problem: 'edgeRanges', count: 3, ids: [1, 2, 3], part: 0,
+    partName: 'P' }), 'info export.stepWrite problem=edgeRanges');
+  assert.notEqual(d('info', 'export.stepWrite', { problem: 'edgeRanges', count: 1, ids: [1] }),
+    d('info', 'export.stepWrite', { problem: 'vertexTolerances', count: 1, ids: [1] }));
   // A list of types (strings) is a kind; a boolean too.
   assert.equal(d('info', 'import.tessellationUnread', { type: 'X', curved: true }),
     'info import.tessellationUnread type=X curved=true');

@@ -22,6 +22,8 @@
 
 `third_party/pull.sh` (runnable from any directory) makes the checkouts, or updates them if they exist: the git repositories are shallow-cloned and later fast-forwarded, and each NIST package is downloaded and extracted again only when the server's Last-Modified date changes. About 1.5 GB in all.
 
+`planted/<check>-<plant>.txt` list files of `third_party.txt` where a corpus check's rarely landing plant lands, for quick planted runs (`../corpus_checks/README.md`).
+
 Then run the corpus checks in `corpus_checks/`, for example `node corpus_checks/writer_corpus.ts`. Each check takes an optional list file in place of `third_party.txt`, and stops with a hint to run `pull.sh` if corpus files are missing.
 
 The package tests (`npm test`) don't need the corpus.

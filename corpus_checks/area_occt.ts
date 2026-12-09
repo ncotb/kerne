@@ -26,7 +26,7 @@ import { parseStep, type Instance, type Semantics, type StepModel } from '../pac
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { AreaOracle, trusted, type OracleResult } from './area_oracle.ts';
+import { AreaOracle, trusted, type OracleResult, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 
@@ -147,7 +147,7 @@ export const check: FileCheck<undefined, Tallies> = {
         const r0 = oracle.faceArea(inst.id);
         const r = r0.ok ? { ...r0, area: r0.area * u * u, error: r0.error * u * u, perimeter: r0.perimeter * u } : r0;
         results.set(inst.id, r);
-        inc(coverage, !r.ok ? `unsupported: ${r.reason.replace(/#\d+/g, '#')}`
+        inc(coverage, !r.ok ? `unsupported: ${unsupportedKey(r)}`
           : trusted(r, TRUST) ? `trusted: ${r.surface}`
           : r.flags.length ? `untrusted: ${r.surface}, ${r.flags.join(', ')}`
           : `untrusted: ${r.surface}, error estimate over ${TRUST}`);

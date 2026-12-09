@@ -1,0 +1,145 @@
+File
+View
+Selection
+Recording
+View/Section
+View/Look Along an Axis
+Selection/Transparency
+Settings/Section
+Settings/Appearances
+Settings/Lighting
+Settings/Ambient Occlusion
+Settings/B-Rep Meshing
+Settings/B-Rep Meshing/Healing fixes
+Settings/B-Rep Meshing/tess-kerne
+Settings/B-Rep Meshing/tess-kerne/Debugging
+File/Open file...
+File/Load Demo or URL...
+File/Save original...
+File/Export...
+File/About...
+File/Settings...
+View/Show the tree
+View/Faces, edges, curves, vertices
+View/Render edges
+View/Render vertices
+View/Triangle edges
+View/Mesh edge detection...
+View/Screenshot...
+View/Link to this view...
+View/Enter fullscreen
+View/Zoom all
+View/Zoom selected
+View/Section/Cut along X
+View/Section/X position (mm)
+View/Section/Flip X
+View/Section/Cut along Y
+View/Section/Y position (mm)
+View/Section/Flip Y
+View/Section/Cut along Z
+View/Section/Z position (mm)
+View/Section/Flip Z
+View/Look Along an Axis/Fit
+View/Look Along an Axis/Front
+View/Look Along an Axis/Back
+View/Look Along an Axis/Left
+View/Look Along an Axis/Right
+View/Look Along an Axis/Top
+View/Look Along an Axis/Bottom
+View/Look Along an Axis/Iso (top, front, right)
+View/Look Along an Axis/Iso (top, right, back)
+View/Look Along an Axis/Iso (top, back, left)
+View/Look Along an Axis/Iso (top, left, front)
+Selection/Pick
+Selection/Multi-select
+Selection/All instances
+Selection/Select parent
+Selection/Select children
+Selection/Select none
+Selection/Select all
+Selection/Invert selection
+Selection/Select by ID...
+Selection/Hide selected
+Selection/Show selected
+Selection/Reveal selected
+Selection/Hide others
+Selection/Show others
+Selection/Show all
+Selection/Transparency/Opacity
+Selection/Transparency/Make transparent
+Selection/Transparency/Restore opacity
+Recording/Record
+Recording/Download recording
+Recording/Replay recording...
+Recording/Stop replay
+Settings/Theme
+Settings/Device
+Settings/Layout
+Settings/Touch behaviours
+Settings/Shortcut hints
+Settings/Axes
+Settings/Cube
+Settings/Look and fit
+Settings/Tap marks
+Settings/Tap mark ms
+Settings/Wait for double tap
+Settings/Limit ms
+Settings/Selected details
+Settings/Antialiasing (SMAA)
+Settings/Section/Caps on closed parts
+Settings/Section/Cap style
+Settings/Section/Hatch width (pixels)
+Settings/Appearances/Highlight colour
+Settings/Appearances/Highlight width (pixels)
+Settings/Appearances/Reveal alpha
+Settings/Appearances/Selection colour
+Settings/Appearances/Alert colour
+Settings/Appearances/Custom background
+Settings/Appearances/Background
+Settings/Appearances/Edge lines
+Settings/Appearances/Edge width (pixels)
+Settings/Lighting/Shininess
+Settings/Lighting/Specular
+Settings/Lighting/Ambient light
+Settings/Lighting/Headlight
+Settings/Lighting/Reset lighting to defaults
+Settings/Ambient Occlusion/Ambient occlusion
+Settings/Ambient Occlusion/AO intensity
+Settings/Ambient Occlusion/AO radius (pixels)
+Settings/Ambient Occlusion/AO quality
+Settings/B-Rep Meshing/Backend
+Settings/B-Rep Meshing/Fallback
+Settings/B-Rep Meshing/Target
+Settings/B-Rep Meshing/Profile
+Settings/B-Rep Meshing/Deflection (mm)
+Settings/B-Rep Meshing/Surface angle (degrees)
+Settings/B-Rep Meshing/Edge angle (degrees)
+Settings/B-Rep Meshing/Timeout (s, 0: none)
+Settings/B-Rep Meshing/Cache (IndexedDB)
+Settings/B-Rep Meshing/Heal B-reps
+Settings/B-Rep Meshing/Defaults
+Settings/B-Rep Meshing/Healing fixes/strayPole
+Settings/B-Rep Meshing/Healing fixes/pcurveMissingOnPlane
+Settings/B-Rep Meshing/Healing fixes/pcurveMissingOnElementary
+Settings/B-Rep Meshing/Healing fixes/pcurveMissingOnFreeForm
+Settings/B-Rep Meshing/Healing fixes/pcurveReparam
+Settings/B-Rep Meshing/Healing fixes/pcurveReplace
+Settings/B-Rep Meshing/Healing fixes/pcurveEnds
+Settings/B-Rep Meshing/Healing fixes/edgeTolerance
+Settings/B-Rep Meshing/Healing fixes/vertexTolerance
+Settings/B-Rep Meshing/Healing fixes/orientShells
+Settings/B-Rep Meshing/Healing fixes/pcurveTight
+Settings/B-Rep Meshing/Healing fixes/coincidentEdges
+Settings/B-Rep Meshing/Healing fixes/trimOvershoot
+Settings/B-Rep Meshing/Healing fixes/vertexOnEdge
+Settings/B-Rep Meshing/Healing fixes/vertexSplit
+Settings/B-Rep Meshing/Healing fixes/looseSide
+Settings/B-Rep Meshing/Healing fixes/poleClose
+Settings/B-Rep Meshing/Healing fixes/shortEdgeCollapse
+Settings/B-Rep Meshing/Healing fixes/sliverCollapse
+Settings/B-Rep Meshing/Healing fixes/segmentJoin
+Settings/B-Rep Meshing/Healing fixes/loopSense
+Settings/B-Rep Meshing/Healing fixes/flatPieceDrop
+Settings/B-Rep Meshing/Healing fixes/Fit (mm)
+Settings/B-Rep Meshing/tess-kerne/Min angle (degrees)
+Settings/B-Rep Meshing/tess-kerne/Debugging/Keep faces that would fail
