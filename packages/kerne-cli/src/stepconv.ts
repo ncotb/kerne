@@ -28,7 +28,7 @@ import { fixesNamed, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, type HealSceneOp
   poolHealer } from '@ncotb/cad-heal';
 import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
-import { readStep } from '@ncotb/step-parser';
+import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
 import { DEFAULT_TIMEOUT_MS, WorkerTessellator } from '@ncotb/tess-workers';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
@@ -234,6 +234,9 @@ ${PROFILE_LINES}
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: B-rep parts meshed, and their meshes written as tessellated geometry beside their
                            exact geometry, for readers that can't mesh it (AP242)
+      --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
+                           with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
+                           shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
       --heal, --no-heal    heal the parts' B-rep models before anything else reads them (cad-heal), or leave them
                            exactly as imported (default: ${HEAL_BY_DEFAULT ? 'healed' : 'as imported'}); what healing changed is
                            in the warnings, a tolerance grown past its limit an error
@@ -304,8 +307,9 @@ ${PROFILE_LINES}
  * The scene of a STEP file, the file dropped. In a function of its own: a local of stepconv's, though dead, stays in
  * its suspended frame's registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
  */
-async function importScene(source: Parameters<typeof readStep>[0]): Promise<Scene> {
-  return (await importStep(await readStep(source), { heal: { heal: false } })).scene;
+async function importScene(source: Parameters<typeof readStep>[0], encoding: TextEncoding | 'auto'):
+  Promise<Scene> {
+  return (await importStep(await readStep(source, { encoding }), { heal: { heal: false } })).scene;
 }
 
 /** --heal-on's or --heal-off's fixes (an alias, cad-heal's FIX_ALIASES, as its fixes), or the usage error. */
@@ -352,6 +356,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
         '3mf-assembly': { type: 'boolean', default: false },
         '3mf-surfaces': { type: 'boolean', default: false },
         'step-schema': { type: 'string' },
+        encoding: { type: 'string', default: 'auto' },
         'step-meshes': { type: 'boolean', default: false },
         heal: { type: 'boolean', default: false },
         'no-heal': { type: 'boolean', default: false },
@@ -490,6 +495,10 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
     + 'to be cached as normal ones');
   if (o.verbose && o.quiet) return usage('--verbose and --quiet together');
   if (o.heal && o['no-heal']) return usage('--heal and --no-heal together');
+  const encoding = o.encoding as TextEncoding | 'auto';
+  if (encoding !== 'auto' && !(TEXT_ENCODINGS as readonly string[]).includes(encoding)) {
+    return usage(`unknown encoding '${encoding}'`);
+  }
   const healOn = fixList('heal-on', o['heal-on']), healOff = fixList('heal-off', o['heal-off']);
   if (typeof healOn === 'string') return usage(healOn);
   if (typeof healOff === 'string') return usage(healOff);
@@ -510,7 +519,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   let scene: Scene;
   try {
     scene = await importScene(input === '-' ? (Readable.toWeb(io.stdin) as ReadableStream<Uint8Array>)
-      : fs.readFileSync(input));
+      : fs.readFileSync(input), encoding);
   } catch (e) {
     io.stderr.write(`stepconv: can't read ${input}: ${(e as Error).message}\n`);
     return 2;

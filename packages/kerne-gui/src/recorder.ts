@@ -460,7 +460,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       if (c.$button && e.shift) c.$button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true,
         shiftKey: true }));
       else if (c.$button) await (c.getValue() as () => unknown).call(c.object);
-      else c.setValue(e.value);
+      else c.setValue(legacyValue(path, e.value));
       applied++;
     } else if (e.type === 'api') {
       await session.call(e.method, e.args);
@@ -604,6 +604,12 @@ const FOLDERS_MOVED: readonly [RegExp, string][] = [
  * Iso (recordings before 2026-11-27: `iso`, the world's) and Iso X, Y and Z (before 2026-11-29: the file's axis up) the
  * button that looks the same (legacyIso), where one does.
  */
+/** A control's recorded value as the control takes it now: Selected details' on or off, once a checkbox. */
+export function legacyValue(path: string, value: unknown): unknown {
+  if (path === 'Settings/Selected details' && typeof value === 'boolean') return value ? 'on' : 'off';
+  return value;
+}
+
 export function legacyPath(path: string, viewer?: Viewer): string {
   if (MOVED[path]) return MOVED[path];
   for (const [from, to] of FOLDERS_MOVED) if (from.test(path)) return path.replace(from, to);

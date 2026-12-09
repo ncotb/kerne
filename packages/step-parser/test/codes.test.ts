@@ -23,6 +23,12 @@ const WORDS: { [C in StepDiagnosticCode]: [StepDiagnosticData[C], string][] } = 
     [{ kind: 'noEnd' }, 'missing END-ISO-10303-21;'], [{ kind: 'noDataSection' }, 'no DATA section'],
   ],
   'step.duplicateId': [[{ id: 3 }, 'duplicate instance id #3']],
+  'step.textEncoding': [
+    [{ encoding: 'gbk', guessed: true },
+      'text not in ASCII (as Part 21 asks) read as GBK (Chinese), guessed: another encoding can be chosen'],
+    [{ encoding: 'windows-1251', guessed: false },
+      'text not in ASCII (as Part 21 asks) read as Windows-1251 (Cyrillic)'],
+  ],
   'step.emptyParameter': [[{}, 'empty parameter read as $']],
   'step.headerEntity': [[{ error: 'x at byte 3', parse: 'expectedChar' }, 'header entity: x at byte 3']],
   'step.dataParameters': [[{ error: 'x at byte 3', parse: 'unexpectedEnd' }, 'DATA section parameters: x at byte 3']],

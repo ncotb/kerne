@@ -7,6 +7,20 @@
 
 import { coarse } from './input-modes.ts';
 
+/**
+ * The modals open, the latest last, each with what the browser's Back does to it (back.ts): the x, else a Cancel,
+ * Close or OK button pressed, asking first where what was typed would be lost; a busy one kept.
+ */
+const openModals: { dialog: HTMLDialogElement; back: () => Promise<void> }[] = [];
+
+/** Back on the latest modal, if one is open (back.ts); false if none is. */
+export async function backOnModal(): Promise<boolean> {
+  const top = openModals.at(-1);
+  if (!top) return false;
+  await top.back();
+  return true;
+}
+
 export interface DialogButton {
   label: string;
   /** What the dialog resolves to when it's pressed. */
@@ -175,8 +189,24 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
   if (o.buttons.length) form.append(buttons);
   dialog.append(form);
   document.body.append(dialog);
+  // Typed into (not filled by the page: a demo chosen): Back asks before losing it.
+  let typed = false;
+  field?.addEventListener('input', () => { typed = true; });
+  const entry = { dialog, back: async () => {
+    const dismiss = form.querySelector<HTMLButtonElement>('h2 button.close') ?? [...buttons.children]
+      .find((b): b is HTMLButtonElement => ['cancel', 'close', 'ok'].includes((b as HTMLButtonElement).value) &&
+        !(b as HTMLButtonElement).disabled);
+    if (!dismiss) return;
+    if (typed && field?.value.trim() && (await showDialog({ title: 'Discard what you typed?', key: 'discardTyped',
+      body: ['Going back closes the dialog, and what you typed goes with it.'],
+      buttons: [{ label: 'Discard', value: 'discard', primary: true }, { label: 'Keep', value: 'cancel' }] }))
+      .button !== 'discard') return;
+    if (dialog.open) dismiss.click();
+  } };
+  openModals.push(entry);
   return new Promise((resolve) => {
     dialog.addEventListener('close', () => {
+      openModals.splice(openModals.indexOf(entry), 1);
       dialog.remove();
       resolve({ ...(dialog.returnValue ? { button: dialog.returnValue } : {}),
         ...(field ? { input: field.value.trim() } : {}) });
@@ -185,8 +215,10 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
     // focused (Settings' Theme popped its list open), so the dialog itself takes the focus.
     const control = o.content?.querySelector<HTMLElement>('select, input');
     const own = control && coarse() && !(o.input && !o.input.noFocus);
-    const first: HTMLElement | null = own ? dialog : (o.input?.noFocus ? undefined : field) ?? control ??
-      buttons.querySelector<HTMLButtonElement>('button.primary');
+    // (With the field's noFocus, no field of the content's either, such as the demo picker's filter: the main button,
+    // so a phone's keyboard comes up only when one is tapped.)
+    const primary = buttons.querySelector<HTMLButtonElement>('button.primary');
+    const first: HTMLElement | null = own ? dialog : o.input?.noFocus ? primary : field ?? control ?? primary;
     if (own) dialog.tabIndex = -1;
     // (Marked autofocus, so showModal focuses it rather than the first field: focusing that first would bring up a
     // phone's keyboard or picker even if focus moved on at once.)
@@ -249,6 +281,10 @@ export function showBusy(key: string, title: string, text: string): () => void {
   dialog.append(h, p);
   dialog.addEventListener('cancel', (e) => e.preventDefault());
   document.body.append(dialog);
+  // (Back leaves it: it ends with its work.)
+  const entry = { dialog, back: async () => {} };
+  openModals.push(entry);
+  dialog.addEventListener('close', () => openModals.splice(openModals.indexOf(entry), 1));
   dialog.showModal();
   return () => {
     dialog.close();

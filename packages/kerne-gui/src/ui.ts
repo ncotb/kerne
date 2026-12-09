@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-import { controlPath, installControlKeys, keyOf } from './control-keys.ts';
+import { controlPath, installControlKeys, keyed, keyOf } from './control-keys.ts';
 import { OpenError, openErrorCode, type Outcome } from './outcomes.ts';
 import { AXIS_VIEWS, type Look, type LookMotion, type ViewName } from './camera.ts';
 import { details } from './details.ts';
@@ -17,6 +17,7 @@ import { documentActivity, onReactivated, UpdateCheck, updateText } from './upda
 import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, type ThemeChoice, VIEW_BACKGROUNDS }
   from './theme.ts';
 import { askUrl, showBusy, showDialog } from './dialog.ts';
+import { installBack, reloadPage } from './back.ts';
 import { formatIds, modelIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from './step-ids.ts';
 import { count, faceCausesOf, itemDiagnostics, ofKind, problemCounts, showProblems, targetWarning }
   from './problems.ts';
@@ -33,6 +34,7 @@ import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES, defaultSettings, knownBackends, profileSettings, TARGET_NAMES, type TessellationSettings }
   from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
+import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
 import { nodeLabel, TreePanel } from './tree-panel.ts';
 import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
@@ -326,6 +328,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Where events go (ui.onEvent), usable before `ui` exists (say is called while the controls are being built).
   const hooks: { onEvent?: (e: UiEvent) => void } = {};
   const statusShown = autoHide(status, LONG_STATUS);
+  // The gnomon rides above the status while it shows, however many lines it wraps to (index.html's #gnomon, by
+  // --status-height): its height followed as it changes, fades or empties, the view drawn again (the gnomon is drawn
+  // where its box is).
+  const statusHeight = () => {
+    const h = status.classList.contains('faded') || !status.textContent ? 0 : status.getBoundingClientRect().height;
+    const now = `${Math.round(h)}px`;
+    if (document.documentElement.style.getPropertyValue('--status-height') === now) return;
+    document.documentElement.style.setProperty('--status-height', now);
+    viewer.redraw();
+  };
+  new ResizeObserver(statusHeight).observe(status);
+  new MutationObserver(statusHeight).observe(status, { attributes: true, attributeFilter: ['class'],
+    childList: true, characterData: true, subtree: true });
   // Opens under way (a load, Mesh again): the status line stays while there are any (meshing can go quiet for longer
   // than HIDE_AFTER on one slow part), with a spinner (its `busy` class), fading only after the last ends: a plain one
   // while the file is read, healing's while healing is under way, meshing's while meshing is (its `healing` and
@@ -510,9 +525,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
     file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
-    updates, () => ui.reload ? ui.reload() : location.reload(),
+    updates, () => ui.reload ? ui.reload() : reloadPage(),
     () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)),
-    () => viewer.clearCache().then(() => say('mesh cache cleared'))).then((r) => {
+    () => viewer.clearCache().then(() => {
+      record({ op: 'clearCache', ok: true });
+      say('mesh cache cleared');
+    }, (e: Error) => {
+      record({ op: 'clearCache', ok: false });
+      say(`mesh cache not cleared: ${e.message}`, true);
+      throw e;
+    })).then((r) => {
       if (r === 'meshAgain') void ui.meshAgain();
     });
   };
@@ -632,6 +654,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       restoreNodes();
       panel?.refresh();
       anchorTree();
+      // (Text encoding's Auto says the guess for this model.)
+      relabelEncoding();
       const lost = restore ? { overrides: restore.lost, selected: restore.selected.filter((p) =>
         viewer.nodes?.find(p) === undefined) } : { overrides: [], selected: [] };
       restore = undefined;
@@ -793,6 +817,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const zoomAll = view.add({ all: () => viewer.zoomAll() }, 'all').name('Zoom all');
   // Enabled while something is selected.
   const zoomSelected = view.add({ zoom: () => ui.zoomSelected() }, 'zoom').name('Zoom selected').disable();
+  // The view turned about the line of sight, counterclockwise (+) or clockwise as seen ([ and ]; the gnomon's axis
+  // symbol, clockwise); keyed in ASCII.
+  const rollPlus = keyed(view.add({ roll: () => viewer.roll(45) }, 'roll').name('Roll +45\u00b0'), 'Roll +45');
+  const rollMinus = keyed(view.add({ roll: () => viewer.roll(-45) }, 'roll').name('Roll -45\u00b0'), 'Roll -45');
   // The file's axes over the view (gnomon.ts), and the view cube in the gnomon, shown with or without the axes
   // (Settings; the address's ?gnomon= and ?cube=, and pages for checks and shots, over them: gnomonShown, at the end).
   const axes = { on: true };
@@ -840,6 +868,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     { bubbles: true, cancelable: true, shiftKey }));
   // A click on the gnomon presses the view's button, as the user would (recorded as that control).
   viewer.onGnomonView = pressView;
+  // A click on its axis symbol presses Roll -45 (recorded as that control).
+  viewer.onGnomonRoll = (degrees) => press(degrees > 0 ? rollPlus : rollMinus);
   // A click on a corner or an edge of the view cube: a view along it, as a button's (Fit, shift the other way).
   viewer.onCubeLook = (look, shift) => {
     hooks.onEvent?.({ type: 'look', dir: [...look.dir], up: [...look.up], shift });
@@ -1055,6 +1085,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();
+    // (Selected details' Auto follows the device.)
+    relabelDetails();
+    describe();
   });
   step.add(settings, 'backend', [...BACKEND_NAMES]).name('Backend');
   // (For the parts the backend fails; the backend itself counts as none.)
@@ -1136,8 +1169,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   viewer.sections.tintOf = (mesh) => highlighter.tintOf(mesh);
   recolour = () => highlighter.setColor(parseInt(look.selectionColor.slice(1), 16));
   recolour();
-  // Multi-select and Details on by default.
-  const selection = { level: 'part' as PickLevel, multi: true, instances: false, details: true };
+  // Multi-select on by default; Selected details by the device (detailsOn).
+  const selection = { level: 'part' as PickLevel, multi: true, instances: false,
+    details: 'auto' as 'auto' | 'on' | 'off' };
+  // Selected details shown: on, or by default (auto) except on a phone (Device's class: its screen narrow on its short
+  // side, whichever way it's held), where the panel would cover much of the view.
+  const detailsOn = () => selection.details === 'on' || selection.details === 'auto' && viewer.device !== 'phone';
   // The objects the highlight covered: a selected part's or face's mesh may arrive after it was selected (always so
   // when meshing again restores the selection: the selection comes back with the tree, the meshes later, each in a
   // new object); it's then highlighted (and described) again.
@@ -1176,22 +1213,34 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   dismiss.setAttribute('aria-label', 'Close the details');
   dismiss.addEventListener('click', () => detailsElement.classList.add('faded'));
   detailsElement.replaceChildren(dismiss, detailsText);
+  // Details asked for by the context menu (Details, Selected details): shown whatever Selected details says, until the
+  // selection changes.
+  let asked: { ids: number[]; heading: string } | undefined;
   const describe = () => {
     const was = detailsElement.hidden;
-    detailsElement.hidden = !selection.details;
-    if (!selection.details || !viewer.nodes) return;
+    const on = !!asked || detailsOn();
+    detailsElement.hidden = !on;
+    if (!on || !viewer.nodes) return;
     // (Nothing selected: what's highlighted, kept shown while it is.)
-    const lit = !selected.length && hoveredNode !== undefined;
-    const ids = lit ? [hoveredNode!] : selected;
-    const text = details(viewer.nodes, ids, causes(), viewer.graph?.sources, lit ? 'Highlighted' : 'Selected')
-      .join('\n');
+    const lit = !asked && !selected.length && hoveredNode !== undefined;
+    const ids = asked?.ids ?? (lit ? [hoveredNode!] : selected);
+    const text = details(viewer.nodes, ids, causes(), viewer.graph?.sources, asked?.heading ?? (lit ? 'Highlighted'
+      : 'Selected')).join('\n');
     if (text !== detailsText.textContent || was) detailsShown(ids.length > 0);
     detailsText.textContent = text;
+  };
+  /** The context menu's Details and Selected details: these nodes' details, shown (again, if dismissed). */
+  const showDetailsOf = (ids: readonly number[], heading: string) => {
+    asked = { ids: [...ids], heading };
+    detailsElement.classList.remove('faded');
+    detailsText.textContent = '';
+    describe();
   };
   /** Sets the selection; from the 3D view (or code), the tree follows. */
   const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' = 'api',
     reveal = true) => {
     selected = [...new Set(ids)];
+    asked = undefined;
     // A selection made while meshing again replaces the one being restored.
     if (source !== 'api' && restore) restore.selected = [];
     if (source !== 'tree') panel?.select(selected, reveal);
@@ -1265,46 +1314,56 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // Every node revealed already: Exit reveal in Reveal's place, every reveal gone, as Selection's.)
     const looks = targets.map((t) => nodes.look(t));
     showMenu(x, y, [
-      // Hide takes away a reveal first (a node can't be both).
-      { key: 'hide', label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden),
-        action: () => each((t) => {
-        const { reveal: _, ...own } = nodes.ownOverride(t) ?? {};
-        return { ...own, hidden: true };
-      }) },
-      { key: 'show', label: many('Show', targets.length), disabled: looks.every((l) => !l.hidden),
-        action: () => each((t) => ({ ...nodes.ownOverride(t), hidden: false })) },
-      looks.every((l) => l.reveal === true) ? { key: 'exitReveal', label: 'Exit reveal',
-        action: () => press(revealControl) }
-        : { key: 'reveal', label: many('Reveal', targets.length),
-          action: () => each((t) => ({ ...nodes.ownOverride(t), reveal: true })) },
-      { key: 'hideOthers', label: 'Hide others', action: () => othersRecorded(true, targets) },
-      { key: 'showOthers', label: 'Show others', action: () => othersRecorded(false, targets) },
-      { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
-      { key: 'overrideAppearance', label: 'Override Appearance...', action: () => editAppearance(id) },
-      ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
-        action: () => each(() => ({})) }] : []),
-      // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
-      { key: 'makeTransparent', label: many('Make transparent', targets.length),
-        action: () => opacityRecorded(targets, transparency.opacity) },
-      { key: 'restoreOpacity', label: many('Restore opacity', targets.length),
-        action: () => opacityRecorded(targets, undefined) },
+      // What it's for first: everything along the line of sight (the view's), its details.
+      ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
+      { key: 'details', label: 'Details', action: () => showDetailsOf([id], 'Details') },
+      // Visibility and appearance, folded: Hide and Show first, Override Appearance... last.
+      { key: 'appearanceGroup', label: 'Visibility and appearance', divider: true, items: [
+        // Hide takes away a reveal first (a node can't be both).
+        { key: 'hide', label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden),
+          action: () => each((t) => {
+            const { reveal: _, ...own } = nodes.ownOverride(t) ?? {};
+            return { ...own, hidden: true };
+          }) },
+        { key: 'show', label: many('Show', targets.length), disabled: looks.every((l) => !l.hidden),
+          action: () => each((t) => ({ ...nodes.ownOverride(t), hidden: false })) },
+        looks.every((l) => l.reveal === true) ? { key: 'exitReveal', label: 'Exit reveal',
+          action: () => press(revealControl) }
+          : { key: 'reveal', label: many('Reveal', targets.length),
+            action: () => each((t) => ({ ...nodes.ownOverride(t), reveal: true })) },
+        { key: 'hideOthers', label: 'Hide others', action: () => othersRecorded(true, targets) },
+        { key: 'showOthers', label: 'Show others', action: () => othersRecorded(false, targets) },
+        { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
+        // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
+        { key: 'makeTransparent', label: many('Make transparent', targets.length),
+          action: () => opacityRecorded(targets, transparency.opacity) },
+        { key: 'restoreOpacity', label: many('Restore opacity', targets.length),
+          action: () => opacityRecorded(targets, undefined) },
+        ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
+          action: () => each(() => ({})) }] : []),
+        { key: 'overrideAppearance', label: 'Override Appearance...', action: () => editAppearance(id) },
+      ] },
       // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
       ...(!header && nodes.hasChildren(id) ? [
         { key: 'expandAll', label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
         { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
-      ...(pick ? [{ key: 'pick', label: 'Pick...', divider: true, action: pick }] : []),
-      { key: 'selectParent', label: 'Select parent', divider: !pick, action: () => ui.selectParent(targets) },
-      { key: 'selectChildren', label: 'Select children', action: () => ui.selectChildren(targets) },
-      // (Those acting on the selection greyed while nothing is selected, as their buttons are; Exit reveal not.)
-      { key: 'selectNone', label: 'Select none', disabled: !selected.length, action: selectNone },
-      { key: 'selectAll', label: 'Select all', action: () => ui.selectAll() },
-      { key: 'invertSelection', label: 'Invert selection', disabled: !selected.length,
-        action: () => ui.invertSelection() },
-      { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
-      { key: 'hideSelected', label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
-      { key: 'showSelected', label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
-      { key: 'revealSelected', label: revealName(), disabled: !selected.length && !nodes.revealing,
-        action: () => press(revealControl) },
+      // What acts on the selection, folded. (Those acting on it greyed while nothing is selected, as their buttons
+      // are; Exit reveal not.)
+      { key: 'selectionGroup', label: 'Selection', items: [
+        { key: 'selectParent', label: 'Select parent', action: () => ui.selectParent(targets) },
+        { key: 'selectChildren', label: 'Select children', action: () => ui.selectChildren(targets) },
+        { key: 'selectNone', label: 'Select none', disabled: !selected.length, action: selectNone },
+        { key: 'selectAll', label: 'Select all', action: () => ui.selectAll() },
+        { key: 'invertSelection', label: 'Invert selection', disabled: !selected.length,
+          action: () => ui.invertSelection() },
+        { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
+        { key: 'hideSelected', label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
+        { key: 'showSelected', label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
+        { key: 'revealSelected', label: revealName(), disabled: !selected.length && !nodes.revealing,
+          action: () => press(revealControl) },
+        { key: 'selectedDetails', label: 'Selected details', disabled: !selected.length,
+          action: () => showDetailsOf(selected, 'Selected') },
+      ] },
       ...(errors + warnings ? [{ key: 'problems', label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
         divider: true, action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
           : `${name} and everything in it`) }] : []),
@@ -1812,7 +1871,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       hover();
     });
   layOut(view, [openControl, detailControl, edgesControl, verticesControl, triangleEdges, detectControl,
-    screenshotControl, linkControl, fullControl, zoomAll, zoomSelected,
+    screenshotControl, linkControl, fullControl, zoomAll, zoomSelected, rollPlus, rollMinus,
     sectionFolder, views] as unknown as (Control | GUI)[]);
 
   // Settings' controls above its folders: the page's, the input's, what's shown, then the folders.
@@ -1830,10 +1889,46 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     sgui.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onChange(applyTaps),
     sgui.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
     sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onChange(applyTaps)];
-  const detailsControl = sgui.add(selection, 'details').name('Selected details').onChange(describe);
+  const autoDetails = () => `Auto (${viewer.device === 'phone' ? 'off' : 'on'})`;
+  const detailsControl = sgui.add(selection, 'details', { [autoDetails()]: 'auto', On: 'on', Off: 'off' })
+    .name('Selected details').onChange(describe);
+  // The browser's Back (back.ts): closes the latest dialog or the menu, else asks before leaving; closing or reloading
+  // the page with a model open asks too (the browser's prompt). Off by default on check pages (their automation).
+  const leaving = { confirm: !check };
+  const confirmControl = sgui.add(leaving, 'confirm').name('Confirm before leaving');
+  installBack({ confirm: () => leaving.confirm, hasModel: () => !!viewer.model,
+    askLeave: async () => (await showDialog({ key: 'leave', title: 'Leave the viewer?',
+      body: ['Going back leaves this page: the model and what you did with it here go with it.'],
+      buttons: [{ label: 'Stay', value: 'cancel', primary: true }, { label: 'Leave', value: 'leave' }] }))
+      .button === 'leave' });
+  // Its Auto says what it is for the device, as Device changes: the option renamed in place (lil-gui's options()
+  // would make a new control, losing its handler, place and key).
+  const relabelDetails = () => {
+    const c = detailsControl as unknown as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
+    c._names[0] = c.$select.options[0]!.textContent = autoDetails();
+    c.updateDisplay();
+  };
+  // A STEP file's text encoding (Viewer.encoding): Auto guesses it per file, its label saying the guess for the model
+  // shown (relabelEncoding); changed, the model's file is read again (Mesh again does, where it's changed).
+  const encodingChoice = { encoding: viewer.encoding };
+  const autoEncoding = () => {
+    const t = viewer.model?.textEncoding;
+    return t?.guessed ? `Auto (${ENCODING_NAMES[t.encoding]})` : 'Auto';
+  };
+  const encodingControl = sgui.add(encodingChoice, 'encoding', { Auto: 'auto', ...Object.fromEntries(
+    TEXT_ENCODINGS.map((e) => [ENCODING_NAMES[e], e])) }).name('Text encoding (STEP)')
+    .onChange((e: TextEncoding | 'auto') => {
+      viewer.encoding = e;
+      if (viewer.model?.format === 'step') void meshAgain();
+    });
+  const relabelEncoding = () => {
+    const c = encodingControl as unknown as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
+    c._names[0] = c.$select.options[0]!.textContent = autoEncoding();
+    c.updateDisplay();
+  };
   layOut(sgui, [themeControl, deviceControl, layoutControl, touchControl, hintsControl, axesControl, cubeControl,
-    motionControl, ...tapControls, detailsControl, smaaControl, sectionLook, appearances, lighting, occlusion,
-    step] as unknown as (Control | GUI)[]);
+    motionControl, ...tapControls, detailsControl, confirmControl, smaaControl, sectionLook, appearances, lighting,
+    occlusion, encodingControl, step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.
@@ -1922,16 +2017,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Each control's key, greyed after its name (index.html's .cv-key; not on touch screens).
   const hint = (c: unknown, key: string) => (c as { $name: HTMLElement }).$name.append(Object.assign(
     document.createElement('span'), { className: 'cv-key', textContent: key }));
-  // The gnomon's menu (a right-click or a long press on its axes or its cube): View's zoom buttons and Look Along an
-  // Axis's views, each pressing its button (recorded as that control).
+  // The gnomon's menu (a right-click or a long press on its axes or its cube): View's zoom and roll buttons and Look
+  // Along an Axis's views, each pressing its button (recorded as that control).
   viewer.onGnomonMenu = ({ clientX, clientY }) => showMenu(clientX, clientY, [
     { key: 'zoomAll', label: 'Zoom all', action: () => press(zoomAll) },
     { key: 'zoomSelected', label: 'Zoom selected', disabled: !selected.length, action: () => press(zoomSelected) },
+    { key: 'rollPlus', label: 'Roll +45\u00b0', action: () => press(rollPlus) },
+    { key: 'rollMinus', label: 'Roll -45\u00b0', action: () => press(rollMinus) },
     ...AXIS_VIEWS.map(({ view: v, name }, i) => ({ key: `view.${v}`, label: name, divider: i === 0,
       action: () => pressView(v, false) })),
   ]);
   hint(zoomAll, 'f');
   hint(zoomSelected, 'f');
+  hint(rollPlus, '[');
+  hint(rollMinus, ']');
   for (const v of AXIS_VIEWS) hint(viewControls.get(v.view), v.key);
   hint(hideControl, 'h');
   hint(showControl, 's');
@@ -1962,9 +2061,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     e.preventDefault();
     // A key that presses a button folds the controls away, as the button pressed by the user does (above); one that
     // sets a control (t, e, g) or none (c) leaves them.
-    if (['zoom', 'view', 'hide', 'show', 'selectNone', 'reveal'].includes(s.type)) gui.close();
+    if (['zoom', 'view', 'roll', 'hide', 'show', 'selectNone', 'reveal'].includes(s.type)) gui.close();
     if (s.type === 'zoom') press(selected.length ? zoomSelected : zoomAll);
     else if (s.type === 'view') pressView(s.view, s.shift);
+    else if (s.type === 'roll') press(s.degrees > 0 ? rollPlus : rollMinus);
     else if (s.type === 'hide') press(hideControl);
     else if (s.type === 'show') press(showControl);
     else if (s.type === 'tree') set(openControl!, !tree.open);

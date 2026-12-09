@@ -11,7 +11,7 @@
 import {
   closure, danglingRefs, extractSemantics, math, openModel, productRepresentations, readStep, Reader,
   type Diagnostic as StepDiagnostic, type Mat4, type OpenOptions, type Semantics, type StepFile, type StepModel,
-  type StepSource, type Style,
+  type StepSource, type Style, type TextEncoding,
 } from '@ncotb/step-parser';
 import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
   type Brep, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
@@ -51,6 +51,12 @@ export interface ImportOptions extends OpenOptions {
    * `parts` the shape representations looked at so far, of all of them.
    */
   onProgress?: (p: ImportProgress) => void;
+  /**
+   * The text encoding raw non-ASCII bytes in the file's strings are read in (Part 21 asks for ASCII with escapes, but
+   * writers put names in their system's encoding): `auto` (the default) guesses it per file (step-parser's
+   * detectTextEncoding), said in a step.textEncoding warning. Only where the input is bytes, not a parsed StepFile.
+   */
+  encoding?: TextEncoding | 'auto';
 }
 
 /**
@@ -80,7 +86,8 @@ export interface ImportResult {
 /** Read, bind, extract and import a STEP file, then heal its models (`heal`). */
 export async function importStep(input: StepSource | StepFile, opts: ImportOptions = {}): Promise<ImportResult> {
   if (!('index' in input)) opts.onProgress?.({ phase: 'reading' });
-  const file = 'index' in input ? input : await readStep(input as StepSource);
+  const file = 'index' in input ? input
+    : await readStep(input as StepSource, opts.encoding ? { encoding: opts.encoding } : {});
   opts.onProgress?.({ phase: 'structure' });
   const model = await openModel(file, opts);
   const result = sceneFromStep(model, extractSemantics(model), opts);

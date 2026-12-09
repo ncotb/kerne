@@ -392,6 +392,7 @@ test('stepconv: usage errors and failures', async () => {
   await usage([input, '-o', path.join(tmp, 'x.obj')], /can't tell the format from '\.obj'/);
   await usage([input, '-o', scratch, '-f', 'stl'], /unknown format 'stl'/);
   await usage([input, '-o', scratch, '-b', 'nope'], /unknown backend 'nope'/);
+  await usage([input, '-o', scratch, '--encoding', 'ebcdic'], /unknown encoding 'ebcdic'/);
   await usage([input, '-o', scratch, '-d', '0'], /--deflection must be a positive number/);
   await usage([input, '-o', scratch, '--angular-deflection', 'x'], /--angular-deflection must be a positive number/);
   await usage([input, '-o', scratch, '--angular-deflection', '181'],
@@ -720,3 +721,23 @@ test('failingParts: a mesh not a closed manifold (Mesh.defectFaces) fails manufa
     assert.deepEqual(failingParts(scene, meshes, target, d), failing, target);
   }
 });
+
+test('stepconv: --encoding: names in raw GBK guessed and read so, or read in the encoding given', { skip },
+  async () => {
+    // as1 with nut_3 named in GBK's raw bytes (D7F3 D0CD: \u5de6 \u578b).
+    const gbk = path.join(tmp, 'as1-gbk.stp');
+    const text = fs.readFileSync(assembly, 'latin1'), occurrence = "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_3'";
+    assert.equal(text.split(occurrence).length, 2);
+    fs.writeFileSync(gbk, text.replace(occurrence, "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_\xd7\xf3T\xd0\xcd'"),
+      'latin1');
+    const names = async (args: string[]) => {
+      const r = await run([gbk, '-o', '-', '-f', 'threejs', '--workers', '0', '--coarse', ...args]);
+      assert.equal(r.code, 0, r.stderr);
+      const found: string[] = [];
+      load(r.stdout).traverse((o) => { if (o.name.startsWith('nut_') && !/^nut_\d/.test(o.name)) found.push(o.name); });
+      return [...new Set(found)];
+    };
+    assert.deepEqual(await names([]), ['nut_\u5de6T\u578b']);
+    assert.deepEqual(await names(['--encoding', 'gbk']), ['nut_\u5de6T\u578b']);
+    assert.deepEqual(await names(['--encoding', 'iso-8859-1']), ['nut_\u00d7\u00f3T\u00d0\u00cd']);
+  });

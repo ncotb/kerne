@@ -32,6 +32,9 @@ Usage: step2json [options] <file.stp | file.stpZ | ->
       --instances        semantic mode: list every product instance with its transform
       --check            semantic mode: check every instance against the schema; adds diagnostics
       --pretty           semantic mode: indent the output
+      --encoding <name>  the text encoding of strings written in raw non-ASCII bytes (Part 21 asks for ASCII
+                         with escapes): auto (default: guessed per file, said in a diagnostic), utf-8, gbk,
+                         shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
   -q, --quiet            no summary on standard error
   -h, --help             show this help
 ```
@@ -143,6 +146,9 @@ Options:
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: B-rep parts meshed, and their meshes written as tessellated geometry beside their
                            exact geometry, for readers that can't mesh it (AP242)
+      --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
+                           with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
+                           shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
       --heal, --no-heal    heal the parts' B-rep models before anything else reads them (cad-heal), or leave them
                            exactly as imported (default: as imported); what healing changed is
                            in the warnings, a tolerance grown past its limit an error

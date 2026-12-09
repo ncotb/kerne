@@ -497,7 +497,8 @@ test('hits: a drawn box for a mouse, TOUCH_REACH for a finger, the nearest centr
   assert.equal(g.hit(mid - toward, o!.y, true), 'y');
 });
 
-test('hits with the view cube shown: no label nor the origin for a finger; with the axes hidden, for nothing', () => {
+test('hits with the view cube shown: the labels and the origin for a finger too; with the axes hidden, for nothing',
+  () => {
   const g = new Gnomon();
   g.set(undefined, new THREE.Matrix4());
   g.advance(FRONT, { now: 0 });
@@ -505,8 +506,8 @@ test('hits with the view cube shown: no label nor the origin for a finger; with 
   // (No cube drawn here, so nothing at all where a label is.)
   assert.equal(g.hit(z!.x, z!.y), 'z');
   assert.equal(g.hit(o!.x, o!.y), 'iso');
-  assert.equal(g.hit(z!.x, z!.y, true), undefined);
-  assert.equal(g.hit(o!.x, o!.y, true), undefined);
+  assert.equal(g.hit(z!.x, z!.y, true), 'z');
+  assert.equal(g.hit(o!.x, o!.y, true), 'iso');
   g.showCube = false;
   assert.equal(g.hit(z!.x, z!.y, true), 'z');
   g.showAxes = false;

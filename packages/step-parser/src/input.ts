@@ -1,6 +1,6 @@
 // Reading input: bytes, Blobs or streams, with gzip (.stpZ) detected by its magic number.
 
-import { parseStep, type StepFile } from './file.ts';
+import { type ParseOptions, parseStep, type StepFile } from './file.ts';
 
 export type StepSource = Uint8Array | ArrayBuffer | Blob | ReadableStream<Uint8Array>;
 
@@ -19,8 +19,8 @@ export async function readBytes(source: StepSource): Promise<Uint8Array> {
 }
 
 /** Read and parse a Part 21 file (plain or gzip-compressed). */
-export async function readStep(source: StepSource): Promise<StepFile> {
-  return parseStep(await readBytes(source));
+export async function readStep(source: StepSource, opts: ParseOptions = {}): Promise<StepFile> {
+  return parseStep(await readBytes(source), opts);
 }
 
 async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
