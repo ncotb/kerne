@@ -1,0 +1,8 @@
+gkv311-opencascade-dataset/step/brep_wv1.stp
+gkv311-opencascade-dataset/step/bug25381_test_assembly_invisible.step
+gkv311-opencascade-dataset/step/bug26327_fuse_input.stp
+gkv311-opencascade-dataset/step/bug26657.stp
+gkv311-opencascade-dataset/step/bug28454_directives.stp
+gkv311-opencascade-dataset/step/OCC23251-dm1-oc-214.stp
+gkv311-opencascade-dataset/step/trj2_as1-ec-214.stp
+gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp

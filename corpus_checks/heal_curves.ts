@@ -356,7 +356,8 @@ function perpendicular(t: number[]): number[] {
  * 10 x the edge's tolerance: PLANT=vertex moves the edge's start vertex off its curve (perpendicular to the curve's
  * tangent there); PLANT=curve moves a line edge's curve off its face's surface (along the surface's normal at the
  * line's foot of its point, less any part along the line); PLANT=pcurve moves a given line p-curve sideways in (u, v)
- * by as much in 3D. Each must make the edge need more than its tolerance (listed where it doesn't).
+ * by as much in 3D. Each must make the edge need more than its tolerance, or leave it unmeasured where it was
+ * measured (listed where it does neither).
  */
 function plantPart(d: BrepData, where: string, keep: Float64Array, R: Result) {
   using g = new Geometry(module, new Uint8Array(d.buffer));
@@ -410,8 +411,12 @@ function plantPart(d: BrepData, where: string, keep: Float64Array, R: Result) {
     }
     const at = `${where} PLANT=${plant} edge ${e} (coedge ${c})`;
     R.planted.push(at);
+    // (NaN: the edge, measured before, now isn't (its face's own check refusing the moved p-curve, say
+    // pcurveRangeOff), which the check says too.)
     const got = measurePart(copy, where, fresh()).keep[e]!;
-    if (!(got > tol)) R.missed.push(`${at}: needs ${got.toExponential(2)} at tol ${tol.toExponential(1)}`);
+    if (!(got > tol) && !Number.isNaN(got)) {
+      R.missed.push(`${at}: needs ${got.toExponential(2)} at tol ${tol.toExponential(1)}`);
+    }
     return;
   }
 }
