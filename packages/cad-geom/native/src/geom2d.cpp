@@ -581,6 +581,11 @@ Intersections2 intersectImpl(const Curve& a, Range ra, const Curve& b, Range rb,
 
 // ---- Loops ----
 
+Vec2 poleUnwind(Vec2 winding, double periodU, double periodV, bool alongU, bool alongV) {
+  return {alongU && periodU > 0 ? periodU * std::round(winding.x / periodU) : 0,
+    alongV && periodV > 0 ? periodV * std::round(winding.y / periodV) : 0};
+}
+
 namespace {
 
 Vec2 pieceStart(const LoopPiece& p) { return at(*p.curve, p.reversed ? p.range.hi : p.range.lo).p; }
@@ -681,8 +686,8 @@ void addLoop(Boundary& out, const Loop2& loop, int index, const Periods& per, do
     if (poleJoint(i)) net = net + (pieceStart(loop.pieces[(i + 1) % n]) - pieceEnd(loop.pieces[i]));
   }
   // Periods to take off the first closure along a pole line in u (index 0) and in v (1).
-  double unwind[2] = {per.u > 0 ? per.u * std::round(net.x / per.u) : 0,
-    per.v > 0 ? per.v * std::round(net.y / per.v) : 0};
+  const Vec2 whole = poleUnwind(net, per.u, per.v, true, true);
+  double unwind[2] = {whole.x, whole.y};
   for (size_t i = 0; i < n; i++) {
     out.pieces.push_back(loop.pieces[i]);
     out.boxes.push_back(boxes ? (*boxes)[i] : pieceBox(loop.pieces[i]));

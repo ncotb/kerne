@@ -1791,3 +1791,19 @@ TEST_CASE("classify2: on a piece that folds back, the nearest of its segments th
   for (double x : {1.0, 3.0, 5.0})
     CHECK(classify2({loop}, {x, 0.9 * tol}, Periods{0, 0, {}, {}}, tol, st) == Side::on);
 }
+
+TEST_CASE("poleUnwind: whole periods nearest the winding, only periodic and along a pole") {
+  const double P = 2 * std::acos(-1.0);
+  // One turn and a bit back in u, two turns in v: rounded to whole periods.
+  Vec2 w = poleUnwind({P - 0.1, -2 * P + 0.2}, P, P, true, true);
+  CHECK_EQ(w.x, P);
+  CHECK_EQ(w.y, -2 * P);
+  // Not along a pole, or not periodic (0, or NaN): nothing taken off that way.
+  w = poleUnwind({P, P}, P, P, false, true);
+  CHECK(w.x == 0 && w.y == P);
+  w = poleUnwind({P, P}, 0, std::nan(""), true, true);
+  CHECK(w.x == 0 && w.y == 0);
+  // Under half a period: none.
+  w = poleUnwind({0.49 * P, -0.49 * P}, P, P, true, true);
+  CHECK(w.x == 0 && w.y == 0);
+}

@@ -55,7 +55,7 @@ The headers in `native/include/cad_geom/` are the contracts; each has its implem
 | `surface.h` | `Surface` (evaluation, normals, breaks, bounds, singularities), `makeSurface`, `closeInFact`, `invertSurface` (global), `localFoot`, `intersectLine` | `surface.cpp`, `surface_elementary.cpp`, `surface_spline.cpp`, `surface_compound.cpp`, `surface_closed.cpp`, `surface_line.cpp` |
 | `numerics.h` | the B-spline toolkit (Piegl and Tiller: spans, basis, knot insertion, Bezier pieces, degree elevation), adaptive Gauss-Kronrod quadrature, Bernstein root isolation, 2D curve fitting with the error measured between samples | `numerics*.cpp` |
 | `predicates.h` | exact `orient2d` and `incircle` | `predicates.cpp` over `native/third_party/predicates.c` |
-| `geom2d.h` | 2D geometry in (u, v): curve-curve and self-intersection, signed area, a point against loops, loops' nesting, with periods and pole lines | `geom2d.cpp` |
+| `geom2d.h` | 2D geometry in (u, v): curve-curve and self-intersection, signed area, a point against loops, loops' nesting, with periods and pole lines; the periods a loop meeting a pole takes off its winding (`poleUnwind`) | `geom2d.cpp` |
 | `project.h` | `projectCurve`: a 3D curve to a p-curve, exact by a table where it can be, else traced by continuation and fitted; `offSurfaceLimit`; p-curves as numbers between modules | `project.cpp`, `project_exact.cpp`, `project_trace.cpp` |
 | `creases.h`, `folds.h` | a face's C0 creases (iso-lines where the normal jumps) and folds (where S_u x S_v passes through zero), for meshers | `creases.cpp`, `folds.cpp` |
 

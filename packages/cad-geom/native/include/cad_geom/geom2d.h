@@ -38,6 +38,15 @@ struct Periods {
   std::vector<double> poleU, poleV;
 };
 
+/**
+ * The periods a loop that meets a pole takes off its winding: a loop closed along a pole line bounds a region the
+ * pole line is on, so it doesn't wind around the period along it. `winding` is what the loop's pieces and junctions
+ * sum to in (u, v); in each direction periodic (its period above 0) and `along` (a pole line runs that way), the
+ * whole periods nearest it, else 0. geom2d's addLoop takes them off its first closure along a pole line, the
+ * mesher's chain off its coedges after its first pole junction.
+ */
+Vec2 poleUnwind(Vec2 winding, double periodU, double periodV, bool alongU, bool alongV);
+
 /** Two curves meeting at a point: parameters on each, the point, whether they touch without crossing there. */
 struct Crossing {
   double ta = 0, tb = 0;
