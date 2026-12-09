@@ -112,6 +112,12 @@ std::string jsonEscape(const std::string& t)
   return o;
 }
 
+// The diag of a part OCCT threw on: its kind, and OCCT's text as it gave it (any quote or backslash escaped).
+std::string failureDiag(const char* what)
+{
+  return std::string("{\"error\":\"Standard_Failure\",\"what\":\"") + jsonEscape(what ? what : "") + "\"}";
+}
+
 struct MeshOptions
 {
   int    algo          = -1; // IMeshTools_MeshAlgoType: -1 default (Watson), 0 Watson, 1 Delabella
@@ -595,7 +601,7 @@ int occt_tessellate(const char* data, int len, int rootId, double linDefl, doubl
   }
   catch (const Standard_Failure& e)
   {
-    g.diag = std::string("{\"error\":\"Standard_Failure\",\"what\":\"") + e.what() + "\"}";
+    g.diag = failureDiag(e.what());
     return -3;
   }
   catch (...)
@@ -711,7 +717,7 @@ int occt_tessellate_model(const uint8_t* data, int len, double linDefl, double a
   }
   catch (const Standard_Failure& e)
   {
-    g.diag = std::string("{\"error\":\"Standard_Failure\",\"what\":\"") + jsonEscape(e.what()) + "\"}";
+    g.diag = failureDiag(e.what());
     return -3;
   }
   catch (...)
@@ -764,5 +770,7 @@ int             occt_num_outlines() { return (int)(g.outlines.size() / 3); }
 // (The id arrays' type: an adapter checks for it, and refuses modules whose ids were int32 with -1 for none.)
 int             occt_ids_u32() { return 1; }
 const char*     occt_diag() { return g.diag.c_str(); }
+// For tests: the diag a failure with OCCT's text `what` gives, no input being known to make OCCT say any quote.
+void            occt_test_failure_diag(const char* what) { g.diag = failureDiag(what); }
 void            occt_free() { g = Result(); }
 }
