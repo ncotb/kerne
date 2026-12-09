@@ -741,7 +741,7 @@ struct EdgeMesh::Impl {
    * the differences said where they apply.
    */
   bool moveRun(int f, std::vector<std::vector<BoundaryPoint>>& loops, LoopIndex& index, int la, size_t ia,
-    int lb, size_t ib, double within, bool sideCusp = false) const {
+    int lb, size_t ib, double within, bool sideCusp = false, bool onSurface = false) const {
     const Face& F = faces[f];
     std::vector<BoundaryPoint>&LA = loops[la], &LB = loops[lb];
     const size_t ka = LA.size(), kb = LB.size();
@@ -768,6 +768,15 @@ struct EdgeMesh::Impl {
     if (chain.size() < 2) return false;
     std::vector<double> at(chain.size(), 0);
     for (size_t c = 1; c < chain.size(); c++) at[c] = at[c - 1] + norm(LA[chain[c]].uv - LA[chain[c - 1]].uv);
+    // (Where a point stands in 3D: its own point, or onSurface the surface's at its (u, v), as the mesh will put the
+    // facets there; A's chain's once, B's as asked. Where the surface can't be evaluated, its own point: judged so,
+    // a clamped run is refused, as without onSurface.)
+    auto at3 = [&](const BoundaryPoint& q) {
+      SurfacePoint sp;
+      return onSurface && F.s->eval(q.uv.x, q.uv.y, 0, sp) == Status::ok ? sp.p : q.point;
+    };
+    std::vector<Vec3> chainAt(chain.size());
+    for (size_t c = 0; c < chain.size(); c++) chainAt[c] = at3(LA[chain[c]]);
     // (A point of A's polyline: its arc length in (u, v), q's distance from it in (u, v), which side of A q lies
     // (orient2d's sign).)
     struct Foot {
@@ -785,7 +794,7 @@ struct EdgeMesh::Impl {
         const Vec2 a = LA[chain[c]].uv, b = LA[chain[c + 1]].uv, ab = b - a;
         double t;
         if (p3) {
-          const Vec3 a3 = LA[chain[c]].point, ab3 = LA[chain[c + 1]].point - a3;
+          const Vec3 a3 = chainAt[c], ab3 = chainAt[c + 1] - a3;
           const double m2 = dot(ab3, ab3);
           t = m2 > 0 ? std::clamp(dot(*p3 - a3, ab3) / m2, 0.0, 1.0) : 0;
           const double d3 = norm(*p3 - (a3 + t * ab3));
@@ -809,7 +818,7 @@ struct EdgeMesh::Impl {
     auto nearA = [&](const Vec3& p) {
       double best = kInf;
       for (size_t c = 0; c + 1 < chain.size(); c++) {
-        const Vec3 a = LA[chain[c]].point, ab = LA[chain[c + 1]].point - a;
+        const Vec3 a = chainAt[c], ab = chainAt[c + 1] - a;
         const double l2 = dot(ab, ab), t = l2 > 0 ? std::clamp(dot(p - a, ab) / l2, 0.0, 1.0) : 0;
         best = std::min(best, norm(p - (a + t * ab)));
       }
@@ -840,7 +849,7 @@ struct EdgeMesh::Impl {
           end = {j, false, 0.5 * fq.d};
           return got;
         }
-        if (other || !(nearA(q.point) <= within)) break;
+        if (other || !(nearA(at3(q)) <= within)) break;
         got.push_back(j);
       }
       end = {kb, false};
@@ -857,7 +866,8 @@ struct EdgeMesh::Impl {
     double wide = 0;
     std::vector<double> place(run.size());
     for (size_t r = 0; r < run.size(); r++) {
-      const Foot fr = foot(LB[run[r]].uv, &LB[run[r]].point);
+      const Vec3 p3 = at3(LB[run[r]]);
+      const Foot fr = foot(LB[run[r]].uv, &p3);
       wide = std::max(wide, fr.d), place[r] = fr.s;
     }
     // (For a cusp on a side (sideCusp): a clean end past `within` of A in 3D has no foot on A worth the name, its
@@ -865,7 +875,8 @@ struct EdgeMesh::Impl {
     // so it is placed at its run's nearest point's. Elsewhere such an end's own foot stands: placed at the run's, runs
     // across a face narrower than the tolerance are laid where they turn its triangles (aquarium's ribbon).)
     auto endAt = [&](const End& e, double runs) {
-      return sideCusp && !e.anchor && !(nearA(LB[e.at].point) <= within) ? runs : foot(LB[e.at].uv, &LB[e.at].point).s;
+      const Vec3 p3 = at3(LB[e.at]);
+      return sideCusp && !e.anchor && !(nearA(p3) <= within) ? runs : foot(LB[e.at].uv, &p3).s;
     };
     const double s0 = endAt(e0, place.front()), s1 = endAt(e1, place.back());
     const double dir = s1 > s0 ? 1 : -1;
@@ -899,7 +910,7 @@ struct EdgeMesh::Impl {
         if (!(F.period[d] > 0) && !(x >= R.lo && x <= R.hi)) return false;
       }
       SurfacePoint sp;
-      if (F.s->eval(to[r].x, to[r].y, 0, sp) != Status::ok || !(norm(sp.p - LB[run[r]].point) <= within)) return false;
+      if (F.s->eval(to[r].x, to[r].y, 0, sp) != Status::ok || !(norm(sp.p - at3(LB[run[r]])) <= within)) return false;
     }
     // (B's new segments, from e0 through the run to e1, against every segment of the loops but those.)
     std::vector<Vec2> path{LB[e0.at].uv};
@@ -986,8 +997,13 @@ struct EdgeMesh::Impl {
         // (moveRun's walk keeps to points within the tolerance of the other use, and starts at V, their anchor.)
         const double near = touchTolerance(f, V.edgeIndex, Q.edgeIndex);
         sideCuspLooks++;
-        if (moveRun(f, loops, index, static_cast<int>(l), h, static_cast<int>(l), i, near, true) ||
-          moveRun(f, loops, index, static_cast<int>(l), i, static_cast<int>(l), h, near, true))
+        // (Else judged on the surface, both feet clamped onto the side: the curves are past the surface there, so
+        // their 3D points' distances from each other and from it say nothing of where the facets go
+        // (bug31251_Albatros #832's #799, 0.25 mm off its face, and #1006, 0.08 to 0.9 um apart under 1e-5 mm).)
+        const int li = static_cast<int>(l);
+        if (moveRun(f, loops, index, li, h, li, i, near, true) || moveRun(f, loops, index, li, i, li, h, near, true) ||
+          moveRun(f, loops, index, li, h, li, i, near, true, true) ||
+          moveRun(f, loops, index, li, i, li, h, near, true, true))
           n++;
       }
     }
