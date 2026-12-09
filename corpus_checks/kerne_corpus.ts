@@ -21,13 +21,13 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
+import { edgeUsers, MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
 import { failedCauses, thrownClass } from './kerne_causes.ts';
-import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 
 const EXAMPLES = 4;
@@ -112,11 +112,33 @@ function deflections(d: BrepData, r: R, origin: readonly number[], rowOf: Map<nu
 }
 
 /** PLANT's bug, applied to our result (a copy). */
-function plant(r: R, d: BrepData): R {
+/**
+ * Whether openEdges judges any of the part's edges: one used by two faces or more, all meshed, with a polyline (a part
+ * of unsewn faces has none, and no triangles dropped from it can show as open edges).
+ */
+function judgesEdges(d: BrepData, r: R): boolean {
+  const users = edgeUsers(d), meshed = new Set<number>();
+  for (const f of r.faces) if (f.count > 0 && f.entityId !== null) meshed.add(f.entityId);
+  return (r.edges ?? []).some((e) => {
+    const u = e.entityId === null ? undefined : users.get(e.entityId);
+    return !!u && u.length >= 2 && u.every((f) => meshed.has(f));
+  });
+}
+
+/**
+ * PLANT's bug on one part's result, and how much it changed (`changed`: positions scaled, triangles dropped, vertices
+ * moved, faces emptied; triangles dropped only where openEdges judges an edge): a part it changed nothing in isn't
+ * counted as planted.
+ */
+function plant(r: R, d: BrepData): { r: R; changed: number } {
+  let changed = 0;
   const x: R = { ...r, positions: r.positions.slice(), indices: r.indices.slice(),
     faces: r.faces.map((f) => ({ ...f })) };
-  if (PLANT === 'area') for (let i = 0; i < x.positions.length; i++) x.positions[i] = x.positions[i]! * 1.01;
-  if (PLANT === 'open') {
+  if (PLANT === 'area') {
+    for (let i = 0; i < x.positions.length; i++) x.positions[i] = x.positions[i]! * 1.01;
+    changed = x.positions.length / 3;
+  }
+  if (PLANT === 'open' && judgesEdges(d, r)) {
     const keep: number[] = [];
     const faces = x.faces.map((f) => {
       const start = keep.length;
@@ -125,6 +147,7 @@ function plant(r: R, d: BrepData): R {
       }
       return { ...f, start, count: keep.length - start };
     });
+    changed = (x.indices.length - keep.length) / 3;
     x.indices = Uint32Array.from(keep);
     x.faces = faces;
   }
@@ -136,19 +159,23 @@ function plant(r: R, d: BrepData): R {
     for (let i = 0; i < x.positions.length; i += 3) {
       if (onEdge.has(`${x.positions[i]},${x.positions[i + 1]},${x.positions[i + 2]}`)) continue;
       for (let c = 0; c < 3; c++) x.positions[i + c] = x.positions[i + c]! + 3 * LIN * x.normals[i + c]!;
+      changed++;
     }
   }
   if (PLANT === 'fail') {
     const f = x.faces.find((y) => y.count > 0);
-    if (f) f.count = 0;
+    if (f) {
+      f.count = 0;
+      changed = 1;
+    }
   }
-  void d;
-  return x;
+  return { r: x, changed };
 }
 
 type Status = 'ok' | 'error' | 'timeout' | 'crash';
 const fresh = () => ({
   files: 0, skippedBig: 0, parts: 0, occtEmpty: 0, compared: 0, plantedParts: 0, plantedSeen: 0,
+  plantedMissed: [] as string[],
   status: { ok: 0, error: 0, timeout: 0, crash: 0 } as Record<Status, number>,
   faces: 0, faceless: 0, facelessOcctToo: 0, occtFaceless: 0,
   causes: new Map<string, number>(),
@@ -166,6 +193,8 @@ const fresh = () => ({
   // that, by inversion (how often the tight projection fails).
   projections: { withinMesh: 0, pastTight: 0, byInversion: 0 },
   warnings: new Map<string, number>(),
+  /** Each warning key's words, the first seen. */
+  warningWords: new Map<string, string>(),
   tally: new Map<string, { n: number; ex: string[] }>(),
   /** Every face without our triangles, and every part we didn't mesh, each with its cause (the coverage's record). */
   unmeshed: [] as string[],
@@ -225,15 +254,15 @@ export const check: FileCheck<undefined, Tallies> = {
         const m = a.r.message;
         const c = thrownClass(a.r), k: Status = c === 'cpuTimeout' ? 'timeout' : c;
         T.status[k]++;
-        note(`ours ${k}: ${m.replace(/\d+/g, 'N').slice(0, 120)}`, where);
+        note(`ours ${k}: ${errorKey(a.r)}`, `${where}: ${m.split('\n')[0]!.slice(0, 200)}`);
         T.unmeshedParts.push(`${where} (${d.face.surface.length} faces): ${k}: ${m.split('\n')[0]!.slice(0, 200)}`);
         continue;
       }
-      const ca = PLANT ? plant(a.r, d) : a.r;
+      const planted = PLANT ? plant(a.r, d) : undefined, ca = planted?.r ?? a.r;
       // (Whether this part's plant shows where it must: fail as a face without triangles, open as open edges, area as
       // an area off the oracle's or OCCT's by over 0.1%, deflect as a deflection over 1.5x asked.)
       let seen = false;
-      if (PLANT) T.plantedParts++;
+      if (planted?.changed) T.plantedParts++;
       // (tess-kerne's account of its run, as data: absent only from a result that isn't tess-kerne's.)
       const st = ca.kerne;
       if (!st) note('ours without its stats (result.kerne)', where);
@@ -248,14 +277,19 @@ export const check: FileCheck<undefined, Tallies> = {
         T.refused.poleSlivers += st.refused.poleSlivers;
         if (st.refused.triangles > st.refused.poleSlivers) note('triangles refused away from a pole', where);
       }
-      for (const x of ca.diagnostics) if (x.severity === 'warning') bump(T.warnings, x.message.replace(/\d+/g, 'N'));
+      for (const x of ca.diagnostics) {
+        if (x.severity !== 'warning') continue;
+        const k = diagnosticKey(x);
+        bump(T.warnings, k);
+        if (!T.warningWords.has(k)) T.warningWords.set(k, x.message);
+      }
       if (!ca.indices.length) {
-        if (PLANT === 'fail') T.plantedSeen++;
+        if (PLANT === 'fail' && planted?.changed) T.plantedSeen++;
         T.status.error++;
         T.unmeshedParts.push(`${where} (${d.face.surface.length} faces): no triangles: `
           + ca.diagnostics.map((x) => x.message).join('; ').slice(0, 300));
-        note(`ours no triangles: ${ca.diagnostics.map((x) => x.message.replace(/\d+/g, 'N')).join('; ')
-          .slice(0, 120)}`, where);
+        note(`ours no triangles: ${ca.diagnostics.map(diagnosticKey).join('; ')}`,
+          `${where}: ${ca.diagnostics.map((x) => x.message).join('; ').slice(0, 300)}`);
         continue;
       }
       T.status.ok++;
@@ -330,7 +364,10 @@ export const check: FileCheck<undefined, Tallies> = {
           }
         }
       }
-      if (seen) T.plantedSeen++;
+      if (planted?.changed) {
+        if (seen) T.plantedSeen++;
+        else T.plantedMissed.push(`${where} (${planted.changed} changed)`);
+      }
     }
     return T;
   },
@@ -357,9 +394,11 @@ if (import.meta.main) {
       }
       for (const [k, n] of r.causes) bump(all.causes, k, n);
       for (const [k, n] of r.warnings) bump(all.warnings, k, n);
+      for (const [k, w] of r.warningWords) if (!all.warningWords.has(k)) all.warningWords.set(k, w);
       r.tally = new Map();
       r.causes = new Map();
       r.warnings = new Map();
+      r.warningWords = new Map();
       if (r.both.trisOcct > 0) {
         ratios.push({ file: shortName(f), tris: r.both.trisKerne / r.both.trisOcct, ms: r.both.msKerne / r.both.msOcct,
           b: { ...r.both } });
@@ -375,6 +414,7 @@ if (import.meta.main) {
     + `(${T.occtEmpty} empty or failed, not compared)`);
   if (PLANT) {
     console.log(`  PLANT=${PLANT}: ${T.plantedParts} parts planted, ${T.plantedSeen} seen`);
+    console.log(`  not seen: ${T.plantedMissed.join('; ') || 'none'}`);
     plantVerdict(T.plantedParts, T.plantedSeen);
   }
   console.log(`  our status: ${Object.entries(T.status).map(([k, n]) => `${k} ${n}`).join(', ')}`);
@@ -411,7 +451,8 @@ if (import.meta.main) {
   const P = T.projections;
   console.log(`  uses without p-curves: ${P.withinMesh + P.pastTight + P.byInversion}, projected within 0.05 x `
     + `the deflection ${P.withinMesh}, past it ${P.pastTight}, by inversion ${P.byInversion}`);
-  console.log(`  our warnings: ${[...T.warnings].map(([k, n]) => `${n} x "${k}"`).join('; ') || 'none'}`);
+  console.log(`  our warnings: ${[...T.warnings].map(([k, n]) => `${n} x ${k} ("${T.warningWords.get(k)}")`).join('; ')
+    || 'none'}`);
   console.log(`  ${((performance.now() - t0) / 1000).toFixed(0)} s, ${children || 1} processes x ${perBackend} workers `
     + 'per backend');
   console.log();

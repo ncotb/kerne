@@ -6,6 +6,19 @@ import { type Diagnostic, type FaceDefect, hasCode, poolErrorIs } from '../packa
 
 export { failedCauses, failedKinds, keptDefects } from '../packages/tess-kerne/src/causes.ts';
 
+/**
+ * Each failed face's id to what its cause tallies by: its status and kind from mesh.causes' data ("status: kind",
+ * "(no kind)" where none is given), never the cause's words.
+ */
+export function failedCauseKeys(r: { readonly diagnostics: readonly Diagnostic[] }): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const x of r.diagnostics) {
+    if (!hasCode(x, 'mesh.causes')) continue;
+    for (const c of x.data.causes) out.set(c.face, `${c.status}: ${c.kind ?? '(no kind)'}`);
+  }
+  return out;
+}
+
 /** The faces kept with defects, as data: the result's `defects`, else its mesh.keptDefects diagnostics'. */
 export const defectsOf = (r: { readonly diagnostics: readonly Diagnostic[]; readonly defects?: readonly FaceDefect[] }):
   readonly FaceDefect[] => r.defects

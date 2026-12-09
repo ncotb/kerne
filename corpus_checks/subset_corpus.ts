@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { buildSubset, extractSemantics, listItems, makeList, openModel, parseStep, type Instance,
   type Value } from '../packages/step-parser/src/index.ts';
-import { corpusFiles, shortName as short } from './corpus.ts';
+import { corpusFiles, diagnosticKey, errorKey, shortName as short } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
 
 console.log(await hostLine());
@@ -47,7 +47,7 @@ for (const path of corpusFiles(process.argv[2])) {
     try {
       sub = buildSubset(file, [root], { exclude });
     } catch (e) {
-      note(`build failed: ${(e as Error).message}`, `${name} #${rep.id}`);
+      note(`build failed: ${errorKey(e)}`, `${name} #${rep.id}: ${(e as Error).message}`);
       continue;
     }
     time += performance.now() - t;
@@ -55,11 +55,13 @@ for (const path of corpusFiles(process.argv[2])) {
     bytes += sub.bytes.length;
     instances += sub.positions.length;
     const parsed = parseStep(sub.bytes);
-    for (const d of parsed.diagnostics) note(`subset diagnostic: ${d.message}`, `${name} #${rep.id}`);
+    for (const d of parsed.diagnostics) {
+      note(`subset diagnostic: ${diagnosticKey(d)}`, `${name} #${rep.id}: ${d.message}`);
+    }
     const excludedIds = new Set([...exclude].map((p) => file.index.ids[p]!));
     let k = 0;
     for (const inst of parsed.instances(
-      (_, e) => note(`subset instance malformed: ${e.message}`, `${name} #${rep.id}`))) {
+      (_, e) => note(`subset instance malformed: ${errorKey(e)}`, `${name} #${rep.id}: ${e.message}`))) {
       const p = sub.positions[k++]!;
       const source = file.instanceAt(p);
       const expected = p === root ? strip(source, excludedIds) : source;
