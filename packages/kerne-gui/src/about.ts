@@ -28,10 +28,11 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
   update.className = 'update';
   update.hidden = !updates;
   const text = document.createElement('span');
-  const button = (label: string, f: () => void) => {
+  const button = (key: string, label: string, f: () => void) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = label;
+    b.dataset.action = key;
     b.addEventListener('click', f);
     return b;
   };
@@ -47,7 +48,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
     reloadButton.hidden = checking || !t;
     reloadButton.disabled = !updates?.state.ready;
   };
-  const check = button('Check for updates', () => {
+  const check = button('checkUpdates', 'Check for updates', () => {
     checking = check.disabled = true;
     show();
     void updates?.check(true).then((r) => {
@@ -58,7 +59,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
       show();
     });
   });
-  const reloadButton = button('Reload', reload);
+  const reloadButton = button('reload', 'Reload', reload);
   // The button first and the result beside it (index.html), so the button never moves as the result changes.
   update.append(check, text, reloadButton);
   show();
@@ -70,7 +71,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
   };
   updates?.listeners.add(changed);
   try {
-    const r = await showDialog({
+    const r = await showDialog({ key: 'about',
       title: 'kerne',
       body: [
         'Views STEP, glTF, three.js and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +
@@ -85,10 +86,11 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         ...(import.meta.env.PROD ? [{ text: ' What the viewer bundles, and under which licenses: ' },
           { text: 'licenses.md', href: new URL('licenses.md', document.baseURI).href }, { text: '.' }] : [])],
         [{ text: 'Source: ' }, { text: REPOSITORY.replace('https://', ''), href: REPOSITORY }],
-        ...(client ? [[{ text: 'Client details', action: client }]] : []),
-        ...(model ? [[{ text: 'Current model (' }, { text: 'details', action: () => void showFileDetails(
-          model.properties, model.stretched, model.file) }, { text: ', ' },
-        { text: 'errors/warnings', action: model.problems }, { text: '):' }], model.rows] : ['No model open.']),
+        ...(client ? [[{ text: 'Client details', action: client, key: 'clientDetails' }]] : []),
+        ...(model ? [[{ text: 'Current model (' }, { text: 'details', key: 'modelDetails', action: () =>
+          void showFileDetails(model.properties, model.stretched, model.file) }, { text: ', ' },
+        { text: 'errors/warnings', action: model.problems, key: 'problems' }, { text: '):' }], model.rows]
+          : ['No model open.']),
       ],
       buttons: [
         ...(model ? [{ label: 'Mesh again', value: 'meshAgain' }] : []),

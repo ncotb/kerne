@@ -109,7 +109,7 @@ export async function showFileDetails(p: Properties, stretched?: string, file?: 
   published?: [string, string][] }): Promise<void> {
   const t = detailTables(p, stretched, file);
   const more = t.metadata.some(([l]) => l !== 'Format') || !!file?.published;
-  await showDialog({ title: 'Model Details', body: [...(t.file.length ? [t.file] : []),
+  await showDialog({ key: 'modelDetails', title: 'Model Details', body: [...(t.file.length ? [t.file] : []),
     ...(t.file.length && t.metadata.length ? ['The file\'s own metadata:'] : []),
     ...(t.metadata.length ? [t.metadata] : []), ...(more ? [] : ['No additional details available.'])], buttons: [],
     closeButton: true });

@@ -38,6 +38,8 @@
 // (closed again when the replay ends), scrolled to, flashed.
 
 import { sha256 } from '@ncotb/cad-scene';
+import { controlPath } from './control-keys.ts';
+import type { AddressProblem } from './address-problems.ts';
 import { AXIS_VIEWS, interpolateCamera, legacyIso, upIso } from './camera.ts';
 import { clientInfo, type ClientInfo } from './client-info.ts';
 import { formatOf } from './formats.ts';
@@ -45,7 +47,7 @@ import { nodeForPick } from './selection.ts';
 import { setSideWidth, sideWidth } from './side-handle.ts';
 import { withEdgeAngle, type TessellationSettings } from './tessellation.ts';
 import type { Ui, UiEvent } from './ui.ts';
-import { isStep, NOT_REPLAYED } from './replay-report.ts';
+import { type At, type Divergence, type EdgeFound, isStep, NOT_REPLAYED, type ReplayAborted } from './replay-report.ts';
 import type { DetectOn, EdgeDetection } from './edges.ts';
 import type { AppearanceOverride } from './model.ts';
 import type { CameraState } from './view-state.ts';
@@ -68,10 +70,12 @@ export type RecordedEvent = { t: number } & (
   | { type: 'detection'; detection: EdgeDetection }
   /** A view along a corner or an edge of the view cube (its direction and up in the world), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift?: true }
-  /** A run of Mesh edge detection; `result`: what it did, in words, once done. */
-  /** `on`: absent in older recordings, whose runs worked on every part. */
+  /**
+   * A run of Mesh edge detection; once done, what it did: `found` as data (what replay compares), `result` in words
+   * (an older recording's alone, not compared). `on`: absent in older recordings, whose runs worked on every part.
+   */
   | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on?: DetectOn; result?: string;
-    error?: boolean }
+    error?: boolean; found?: EdgeFound }
   /** Older recordings' answer to a question Mesh again no longer asks (it heals again in place): ignored. */
   | { type: 'reload'; confirmed: boolean }
   | { type: 'camera'; camera: CameraState }
@@ -114,7 +118,7 @@ export interface Recording {
 export interface Session {
   state(): Record<string, unknown> & { selected: string[] };
   link(): string;
-  apply(state: Record<string, unknown>): string[];
+  apply(state: Record<string, unknown>): AddressProblem[];
   idle(): Promise<void>;
   /** Calls an automation method again (replaying an `api` event). */
   call(method: string, args: unknown[]): unknown;
@@ -137,18 +141,7 @@ interface Controller {
   $button?: HTMLElement;
 }
 
-/**
- * A control's path: its folders' titles below the top, then its name (`View/Section/Cut along X`); a setting's from
- * `Settings` (ui.ts's own lil-gui: `Settings/B-Rep Meshing/Profile`).
- */
-export function controlPath(c: Controller): string {
-  const names = [c._name];
-  type Up = { _title: string; parent?: unknown; domElement?: HTMLElement };
-  for (let p = c.parent as Up | undefined; p; p = p.parent as Up | undefined) {
-    if (p.parent || p.domElement?.classList.contains('cv-settings')) names.unshift(p._title);
-  }
-  return names.join('/');
-}
+export { controlPath };
 
 /** About's Mesh again, recorded as a control's press (not a lil-gui one: replay calls Ui.meshAgain). */
 export const MESH_AGAIN = 'About/Mesh again';
@@ -302,7 +295,9 @@ export class Recorder {
       const rec = this.rec;
       void e.done.then((r) => {
         const x = rec.events.findLast((y) => y.type === 'detect' && y.detection === ev.detection);
-        if (x?.type === 'detect') Object.assign(x, { result: r.text, ...(r.error ? { error: true } : {}) });
+        if (x?.type === 'detect') Object.assign(x, { result: r.text, ...(r.error ? { error: true } : {}),
+          found: { outcome: r.outcome, ...(r.parts !== undefined ? { parts: r.parts } : {}),
+            ...(r.segments !== undefined ? { segments: r.segments } : {}) } });
       }, () => undefined);
     } else if (e.type === 'meshAgain') this.push({ type: 'control', path: MESH_AGAIN });
     else this.push({ type: 'status', text: e.text, error: e.error });
@@ -356,16 +351,17 @@ export interface ReplayReport {
   steps: number;
   /** Events applied (the others are kept for reading: pointer moves, wheel, statuses...). */
   applied: number;
-  divergences: string[];
-  /** Why the replay stopped early (`openModel` declined), if it did. */
-  aborted?: string;
+  /** Where it didn't go as recorded (replay-report.ts's divergenceText says each). */
+  divergences: Divergence[];
+  /** Why the replay stopped early (stopped, or `openModel` declined), if it did. */
+  aborted?: ReplayAborted;
 }
 
 /** Replays a recording in this page (see the file's comment). */
 export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Session, opts: ReplayOptions = {}):
   Promise<ReplayReport> {
   if (rec?.format !== RECORDING_FORMAT || rec.version !== 1) throw new Error('not a kerne-gui recording (v1)');
-  const divergences: string[] = [];
+  const divergences: Divergence[] = [];
   let applied = 0;
   const canvas = viewer.renderer.domElement;
   // The view's size as recorded, as it changes (the tree opening, the window resized): picks need the same.
@@ -390,7 +386,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   ui.setViews((first?.state.views as ReturnType<Ui['views']> | undefined) ?? { fit: false });
   const controls = () => ui.controls() as unknown as Controller[];
   const resolve = (paths: string[]) => paths.map((p) => viewer.nodes?.find(p)).filter((x) => x !== undefined);
-  const open = async (e: Extract<RecordedEvent, { type: 'load' }>, at: string) => {
+  const open = async (e: Extract<RecordedEvent, { type: 'load' }>, at: At) => {
     if (e.url) return ui.openUrl(opts.urls?.[e.url] ?? e.url);
     const wanted = e.files ?? [];
     const byUrl = wanted.map((f) => opts.urls?.[f.name]);
@@ -403,7 +399,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
         if (!f.sha256 || hex(await sha256(new Uint8Array(await g.arrayBuffer()))) === f.sha256) { match = g; break; }
       }
       if (match) found.push(match);
-      else divergences.push(`${at}: ${f.name} (${f.size} bytes) wasn't given`);
+      else divergences.push({ kind: 'fileNotGiven', at, name: f.name, size: f.size });
     }
     return found.length ? ui.openFiles(found) : undefined;
   };
@@ -411,7 +407,8 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   const steps = rec.events.filter(isStep).length;
   const maxPause = opts.maxPause ?? 3000;
   const signal = opts.signal;
-  const stopped = () => ({ events: rec.events.length, steps, applied, divergences, aborted: 'stopped' });
+  const stopped = (): ReplayReport => ({ events: rec.events.length, steps, applied, divergences,
+    aborted: { kind: 'stopped' } });
   const sleep = (ms: number) => new Promise<void>((done) => {
     const t = setTimeout(done, ms);
     signal?.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true });
@@ -441,13 +438,12 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       else due = now;
       if (signal?.aborted) return stopped();
     }
-    const at = `event ${k} (${e.type}, ${e.t} ms)`;
+    const at: At = { event: k, type: e.type, t: e.t };
     if (show && (e.type === 'pointer' || e.type === 'camera')) show.event(rec.events, k, maxPause);
     if (e.type === 'load') {
       if (!opts.openModel) await open(e, at);
-      else if (!(await opts.openModel(recordedModel(e), at))) {
-        return { events: rec.events.length, steps, applied, divergences,
-          aborted: `${at}: the model wasn't opened` };
+      else if (!(await opts.openModel(recordedModel(e), `event ${k} (${e.type}, ${e.t} ms)`))) {
+        return { events: rec.events.length, steps, applied, divergences, aborted: { kind: 'notOpened', at } };
       }
       applied++;
     } else if (e.type === 'control') {
@@ -458,7 +454,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
         continue;
       }
       const c = control;
-      if (!c) { divergences.push(`${at}: no control ${e.path}`); continue; }
+      if (!c) { divergences.push({ kind: 'noControl', at, path: e.path }); continue; }
       show?.flash(c);
       // A button's work done (Mesh again: its load) before the next event, whatever the pace; shift-clicked as it was.
       if (c.$button && e.shift) c.$button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true,
@@ -471,7 +467,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'appearance') {
       const [id] = resolve([e.path]) as number[];
-      if (id === undefined) divergences.push(`${at}: no node at ${e.path}`);
+      if (id === undefined) divergences.push({ kind: 'noNode', at, path: e.path });
       else {
         ui.setOverride(id, e.override);
         applied++;
@@ -485,7 +481,12 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
     } else if (e.type === 'detect') {
       // Done before the next event, whatever the pace; what it did compared with what it did then.
       const r = await ui.detectEdges(e.detection, e.selectionOnly, e.on ?? 'all');
-      if (e.result !== undefined && r.text !== e.result) divergences.push(`${at}: ${r.text}, recorded ${e.result}`);
+      // (Compared by what it did, as data; an older recording's, in words only, not compared.)
+      const now: EdgeFound = { outcome: r.outcome, ...(r.parts !== undefined ? { parts: r.parts } : {}),
+        ...(r.segments !== undefined ? { segments: r.segments } : {}) };
+      if (e.found && JSON.stringify(now) !== JSON.stringify(e.found)) {
+        divergences.push({ kind: 'detected', at, now, recorded: e.found });
+      }
       applied++;
     } else if (e.type === 'select' && (e.source === 'tree' || e.source === 'id' || e.source === 'list' ||
       e.source === 'double')) {
@@ -503,8 +504,8 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
     } else if (e.type === 'pick') {
       // What the view's own picking finds at the recorded pixel now, then the click itself.
       if (Math.abs(canvas.clientWidth - recorded.width) > 0.5 || Math.abs(canvas.clientHeight - recorded.height) >
-        0.5) divergences.push(`${at}: the view is ${canvas.clientWidth}x${canvas.clientHeight}, recorded ` +
-        `${recorded.width}x${recorded.height}: the pick is at the recorded pixel`);
+        0.5) divergences.push({ kind: 'viewSize', at, width: canvas.clientWidth, height: canvas.clientHeight,
+        recordedWidth: recorded.width, recordedHeight: recorded.height });
       const r = canvas.getBoundingClientRect();
       const [cx, cy] = [r.left + e.x, r.top + e.y];
       const model = viewer.nodes;
@@ -512,13 +513,12 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       const id = hit && model ? nodeForPick(model, hit.object, hit.faceIndex, ui.selection.level,
         hit.item) : undefined;
       const path = id !== undefined && model ? model.pathOf(id) : null;
-      if (path !== e.path) divergences.push(`${at}: at (${e.x.toFixed(1)}, ${e.y.toFixed(1)}) picked ${path ??
-        'nothing'}, recorded ${e.path ?? 'nothing'}`);
+      if (path !== e.path) divergences.push({ kind: 'picked', at, x: e.x, y: e.y, path, recorded: e.path ?? null });
       ui.pickAt(cx, cy, e.add);
       applied++;
     } else if (e.type === 'state' && k !== last) {
       // The view as it was then (at the start).
-      pushAll(divergences, session.apply(e.state).map((p) => `${at}: ${p}`));
+      pushAll(divergences, session.apply(e.state).map((problem) => ({ kind: 'state' as const, at, problem })));
       applied++;
     } else if (e.type === 'state') {
       // The end: the view as it was then.
@@ -537,15 +537,15 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
         // (The meshing settings recorded only: those before 2026-10-28 have no timeout.)
         if (key === 'meshing') now[key] = Object.fromEntries(Object.keys(e.state[key] as object).map((k) =>
           [k, (now[key] as Record<string, unknown>)[k]]));
-        if (text(key, now[key]) !== text(key, e.state[key])) divergences.push(
-          `the end: ${key} is ${JSON.stringify(now[key])}, recorded ${JSON.stringify(e.state[key])}`);
+        if (text(key, now[key]) !== text(key, e.state[key])) divergences.push({ kind: 'end', key, now: now[key],
+          recorded: e.state[key] });
       }
       const [a, b] = [now.camera, e.state.camera] as CameraState[];
       const far = (x: number[], y: number[], tol: number) => x.some((v, i) => Math.abs(v - y[i]!) > tol);
       const scale = Math.max(1e-9, b!.height);
       if (far(a!.position, b!.position, 1e-6 * scale) || far(a!.target, b!.target, 1e-6 * scale) ||
         far(a!.up, b!.up, 1e-6) || Math.abs(a!.height - b!.height) > 1e-6 * scale) {
-        divergences.push(`the end: the camera is ${JSON.stringify(a)}, recorded ${JSON.stringify(b)}`);
+        divergences.push({ kind: 'endCamera', now: a!, recorded: b! });
       }
       applied++;
     }
@@ -560,6 +560,8 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
 
 /** Controls renamed or moved: their paths in older recordings, and now (then FOLDERS_MOVED's, for the rest). */
 const MOVED: Readonly<Record<string, string>> = {
+  // (Recorded by its label while revealing, before controls had keys: the one control, its key its first name.)
+  'Selection/Exit reveal': 'Selection/Reveal selected',
   'Selection/Details': 'Settings/Selected details',
   'Selection/Opacity': 'Selection/Transparency/Opacity',
   'Selection/Make transparent': 'Selection/Transparency/Make transparent',

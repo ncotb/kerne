@@ -75,6 +75,7 @@ export function appearanceOpen(): boolean {
 function makePanel(): NonNullable<typeof panel> {
   const dialog = document.createElement('dialog');
   dialog.className = 'cv-dialog floating';
+  dialog.dataset.key = 'appearance';
   // (Focusable itself: touch screens focus the panel rather than a pulldown.)
   dialog.tabIndex = -1;
   const title = document.createElement('h2');

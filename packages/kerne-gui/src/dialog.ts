@@ -20,12 +20,14 @@ export interface DialogButton {
 
 export interface DialogOptions {
   title: string;
+  /** Which dialog it is, as a key (`data-key`): what tests and automation find it by, whatever its title says. */
+  key: string;
   /**
    * Paragraphs: text, rows ([label, value], or more cells) shown as a table (file names, sizes, hashes: monospace; a
    * value's lines kept), or text with links (`{ text, href }` pieces, opened in a new tab; `{ text, action }` done on a
    * click, the dialog left open), or elements of the caller's own.
    */
-  body: (string | HTMLElement | string[][] | { text: string; href?: string; action?: () => void }[])[];
+  body: (string | HTMLElement | string[][] | { text: string; href?: string; action?: () => void; key?: string }[])[];
   /** None: no row of buttons (then give it `closeButton`: Escape doesn't close it). */
   buttons: DialogButton[];
   /** An x at the title's right that closes it (resolving with the button `close`). */
@@ -57,6 +59,7 @@ export interface DialogResult {
 export function showDialog(o: DialogOptions): Promise<DialogResult> {
   const dialog = document.createElement('dialog');
   dialog.className = `cv-dialog${o.error ? ' error' : ''}`;
+  dialog.dataset.key = o.key;
   dialog.setAttribute('closedby', 'none');
   dialog.addEventListener('cancel', (e) => e.preventDefault());
   const form = document.createElement('form');
@@ -89,13 +92,15 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
     }
     if (part.length && !Array.isArray(part[0])) {
       const p = document.createElement('p');
-      for (const piece of part as { text: string; href?: string; action?: () => void }[]) {
+      for (const piece of part as { text: string; href?: string; action?: () => void; key?: string }[]) {
         if (!piece.href && !piece.action) {
           p.append(piece.text);
           continue;
         }
         const a = document.createElement('a');
         a.textContent = piece.text;
+        // (A link's key, what tests and automation find it by: `data-action`.)
+        if (piece.key) a.dataset.action = piece.key;
         if (piece.action) {
           const action = piece.action;
           a.href = '#';
@@ -232,9 +237,10 @@ export function draggable(dialog: HTMLElement, handle: HTMLElement): void {
  * A modal that blocks the page until it's closed by the caller: a title and a line, as while
  * exporting (the page's meshes lent to the model worker meanwhile: viewer.ts). Returns its close.
  */
-export function showBusy(title: string, text: string): () => void {
+export function showBusy(key: string, title: string, text: string): () => void {
   const dialog = document.createElement('dialog');
   dialog.className = 'cv-dialog';
+  dialog.dataset.key = key;
   dialog.setAttribute('closedby', 'none');
   const h = document.createElement('h2');
   h.textContent = title;
@@ -254,7 +260,7 @@ export function showBusy(title: string, text: string): () => void {
 export async function askUrl(o: { title?: string; body?: DialogOptions['body']; value?: string;
   /** Below the field: demo.ts's picker, which fills it. */
   content?: HTMLElement } = {}): Promise<string | undefined> {
-  const r = await showDialog({ title: o.title ?? 'Load Demo or URL', body: o.body ?? [],
+  const r = await showDialog({ key: 'url', title: o.title ?? 'Load Demo or URL', body: o.body ?? [],
     ...(o.content ? { content: o.content } : {}),
     // (At the top, unfocused: on a phone it stays above the keyboard, which comes up only when it's tapped, as most
     // will choose a demo model instead.)
