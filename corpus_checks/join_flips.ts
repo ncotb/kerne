@@ -8,22 +8,38 @@
 // and every edge refused as splitFlips, whether the tidy (the zip, then the join) leaves it open. A face the fallback
 // took and that has no triangles in the mesh tessellateScene keeps (put back after its composite was in error) is a
 // hole: counted from its last composite, by whether an edge of it was refused as splitFlips (path 2), with the whys
-// and the zip's reasons, and listed.
+// and the zip's reasons, and listed. For each face taken, its triangles in the composite before the join crossing its
+// neighbours' (join_crossings.ts), and the deep crossings, an overlap past the slivers along an edge: the holes
+// classed by their edges' whys and by those, against the faces taken and kept (a control).
 //   PLANT=nozip: the tidy's zip off, so nothing the zip would mend is: every refused edge must be counted open (the
 //   miscounted reported, exit 1 if any, or if no edge was refused).
+//   PLANT=overlap: in each composite, a copy of a neighbour's triangle shrunk about its centroid added to the first
+//   face taken before its crossings are counted: each such face must show a deep crossing (exit 1 if one doesn't, or
+//   if nothing was planted).
 // Usage: node --max-old-space-size=12000 corpus_checks/join_flips.ts <profile:target>[,...] <list> [<list> ...];
-// WORKERS per pool (default 4). The record of the 46 holes this check was made to find: join_flips.md.
+// WORKERS per pool (default 4).
+//   B=<checkout>: an A/B of the join: each file imported and healed once, then meshed by this checkout's cad-scene (A)
+//   and by the other's (B: its tessellateScene and FallbackTessellator, its tidies run by its own copy of this
+//   check), each part's kept mesh hashed (SHA-256 of its positions, indices and face ranges); every part whose
+//   meshes differ listed, with its holes in each. The tallies are A's.
+//   PLANT=hash (with B): each file's first part with a mesh, its first position moved in B's mesh before hashing: each
+//   must be listed as differing (exit 1 if one isn't, or if nothing was planted).
+// The record of the 46 holes this check was made to find: join_flips.md.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { openBrep } from '../packages/cad-brep/src/index.ts';
-import { composeResults, edgeUsers, FallbackTessellator, type JoinSkip, joinEdges, MESH_PROFILES, type MeshProfile,
-  openEdges, type SplitFlipsWhy, type TargetName, tessellateScene, type Tidied, type Tidier, tidyHere,
-  type TidyRequest, zipFaces } from '../packages/cad-scene/src/index.ts';
+import { composeResults, edgeUsers, type JoinSkip, joinEdges, type Mesh, MESH_PROFILES, type MeshProfile,
+  openEdges, type SplitFlipsWhy, type TargetName, type Tidied, type Tidier, tidyHere,
+  type TessellationResult, type TidyRequest, zipFaces } from '../packages/cad-scene/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { checkHeader, corpusFiles, shortName } from './corpus.ts';
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+import { faceCrossings } from './join_crossings.ts';
 
 const WORKERS = Number(process.env.WORKERS ?? 4);
 const PLANT = process.env.PLANT ?? '';
@@ -40,11 +56,19 @@ export interface Taken {
   face: number;
   open: OpenEdge[];
   zip: string;
+  /** In the composite before the join: pairs of its triangles crossing its neighbours', the deep ones, its own. */
+  crossings: number;
+  deep: number;
+  self: number;
+  /** The neighbours it overlaps deeply, by id. */
+  over: number[];
+  /** PLANT=overlap: the triangle planted in it. */
+  planted?: true;
 }
 /** A composite: its faces taken, and its edges refused as splitFlips, each still open after the tidy or not. */
 export interface Composite {
   taken: Taken[];
-  refused: { edge: number; open: boolean }[];
+  refused: { edge: number; open: boolean; moved?: SplitFlipsWhy; kept: SplitFlipsWhy }[];
 }
 
 /** The job: a tidy as tidyHere, and for a composite, what its join and zip do (Composite). */
@@ -61,13 +85,47 @@ export function flipTidy(req: TidyRequest): { tidied: Tidied; composite?: Compos
   for (const e of j.open) for (const f of users.get(e) ?? []) if (faces.has(f)) need.add(f);
   const z = need.size ? zipFaces(d, composed, defl, need) : undefined;
   const still = new Set(openEdges(d, tidied.result).open);
-  const taken: Taken[] = [...faces].map((face) => ({ face, zip: !need.has(face) ? 'not needed'
+  const first = PLANT === 'overlap' ? plantOverlap(d, composed, faces) : undefined;
+  const crossed = faceCrossings(d, first?.result ?? composed, faces, defl);
+  const taken: Taken[] = [...faces].map((face) => ({ face, crossings: crossed.get(face)!.neighbours,
+    deep: crossed.get(face)!.deep, self: crossed.get(face)!.self, over: crossed.get(face)!.over,
+    ...(face === first?.face ? { planted: true as const } : {}), zip: !need.has(face) ? 'not needed'
     : z!.skipped.get(face)?.kind ?? 'zipped', open: j.open.filter((e) => users.get(e)?.includes(face)).map((edge) => {
     const w = j.flips.get(edge), skip = j.skipped.get(edge);
     return { edge, ...(skip ? { skip } : {}), ...(w?.moved ? { moved: w.moved } : {}), ...(w ? { kept: w.kept } : {}) };
   }) }));
-  const refused = [...j.flips.keys()].map((edge) => ({ edge, open: still.has(edge) }));
+  const refused = [...j.flips].map(([edge, w]) => ({ edge, open: still.has(edge), ...w }));
   return { tidied, composite: { taken, refused } };
+}
+
+/**
+ * PLANT=overlap: a copy of a neighbour's first triangle, shrunk to half about its centroid, added to the first face of
+ * `faces` that has a neighbour with triangles: it lies inside that triangle, so it must count as a deep crossing.
+ */
+function plantOverlap(d: ReturnType<typeof openBrep>, r: TessellationResult, faces: ReadonlySet<number>):
+  { result: TessellationResult; face: number } | undefined {
+  const users = edgeUsers(d);
+  for (const face of faces) {
+    for (const [, fs] of users) {
+      if (!fs.includes(face)) continue;
+      for (const g of fs) {
+        const range = g === face ? undefined : r.faces.find((x) => x.entityId === g && x.count >= 3);
+        if (!range) continue;
+        const c = [0, 1, 2].map((k) => Array.from(r.positions.subarray(3 * r.indices[range.start + k]!,
+          3 * r.indices[range.start + k]! + 3)));
+        const m = [0, 1, 2].map((j) => (c[0]![j]! + c[1]![j]! + c[2]![j]!) / 3);
+        const at = r.positions.length / 3, positions = new Float32Array(r.positions.length + 9);
+        positions.set(r.positions);
+        for (let k = 0; k < 3; k++) for (let j = 0; j < 3; j++) positions[3 * (at + k) + j] = (c[k]![j]! + m[j]!) / 2;
+        const indices = new Uint32Array(r.indices.length + 3);
+        indices.set(r.indices);
+        indices.set([at, at + 1, at + 2], r.indices.length);
+        const faces2 = [...r.faces, { entityId: face, start: r.indices.length, count: 3 }];
+        return { result: { ...r, positions, indices, faces: faces2, normals: undefined } as TessellationResult, face };
+      }
+    }
+  }
+  return undefined;
 }
 
 if (import.meta.main) {
@@ -83,30 +141,57 @@ if (import.meta.main) {
     timeoutMs: 4 * 3600e3, cpuTimeoutMs: 600_000 });
   const jobs = new WorkerTessellator({ workers: WORKERS, timeoutMs: 4 * 3600e3 });
   await jobs.init();
-  // (Each part's composites in order, by its model's buffer: the fallback composes a part again where it puts a
-  // face back.)
-  const composites = new Map<ArrayBufferLike, Composite[]>();
-  const job = { module: import.meta.url, export: 'flipTidy' };
-  const tidier: Tidier = async (req, meter) => {
-    const o = await jobs.run<{ tidied: Tidied; composite?: Composite }>(job, req, meter ? { meter } : {});
-    if (o.composite) {
-      const c = composites.get(req.model.buffer) ?? [];
-      c.push(o.composite);
-      composites.set(req.model.buffer, c);
-    }
-    return o.tidied;
+  // A side: a cad-scene's tessellateScene through its fallback, whose tidies run that checkout's flipTidy, each
+  // part's composites in order by its model's buffer (the fallback composes a part again where it puts a face back).
+  type Scene = typeof import('../packages/cad-scene/src/index.ts');
+  const kerne = pool('tess-kerne', 'KerneTessellator'), smlib = pool('kerne-smlib', 'SmlibTessellator');
+  const side = async (api: Scene, check: string) => {
+    const composites = new Map<ArrayBufferLike, Composite[]>(), job = { module: check, export: 'flipTidy' };
+    const tidier: Tidier = async (req, meter) => {
+      const o = await jobs.run<{ tidied: Tidied; composite?: Composite }>(job, req, meter ? { meter } : {});
+      if (o.composite) {
+        const c = composites.get(req.model.buffer) ?? [];
+        c.push(o.composite);
+        composites.set(req.model.buffer, c);
+      }
+      return o.tidied;
+    };
+    const chain = new api.FallbackTessellator(kerne, smlib, { tidier });
+    await chain.init();
+    return { api, chain, composites };
   };
-  const chain = new FallbackTessellator(pool('tess-kerne', 'KerneTessellator'), pool('kerne-smlib', 'SmlibTessellator'),
-    { tidier });
-  await chain.init();
+  const A = await side(await import('../packages/cad-scene/src/index.ts'), import.meta.url);
+  const other = process.env.B ? path.resolve(process.env.B) : undefined;
+  const B = other ? await side(await import(pathToFileURL(`${other}/packages/cad-scene/src/index.ts`).href) as Scene,
+    pathToFileURL(`${other}/corpus_checks/join_flips.ts`).href) : undefined;
+  const hash = (m: Mesh | undefined) => {
+    if (!m) return 'no mesh';
+    const h = createHash('sha256');
+    h.update(new Uint8Array(m.positions.buffer, m.positions.byteOffset, m.positions.byteLength));
+    h.update(new Uint8Array(m.indices.buffer, m.indices.byteOffset, m.indices.byteLength));
+    h.update(JSON.stringify(m.faces));
+    return h.digest('hex');
+  };
+  /** A part's holes: each face taken by its last composite that has no triangles in the kept mesh. */
+  const holesOf = (cs: Composite[] | undefined, m: Mesh | undefined) => {
+    const last = new Map<number, Taken>();
+    for (const c of cs ?? []) for (const t of c.taken) last.set(t.face, t);
+    const meshed = new Set(m ? m.faces.filter((x) => x.count > 0).map((x) => x.source) : []);
+    return { last, meshed, holes: [...last.keys()].filter((f) => !meshed.has(f)) };
+  };
+  const differing: string[] = [];
+  let compared = 0, plantedHash = 0, seenHash = 0;
   type Tally = { parts: number; composed: number; composites: number; refused: number; refusedOpen: number;
     holes: number; path2: number; why: Map<string, number>; zip: Map<string, number>; other: Map<string, number>;
-    listed: string[] };
+    classes: Map<string, number>; control: Map<string, number>; refusedWhy: Map<string, number>; listed: string[] };
   const fresh = (): Tally => ({ parts: 0, composed: 0, composites: 0, refused: 0, refusedOpen: 0, holes: 0, path2: 0,
-    why: new Map(), zip: new Map(), other: new Map(), listed: [] });
+    why: new Map(), zip: new Map(), other: new Map(), classes: new Map(), control: new Map(), refusedWhy: new Map(),
+    listed: [] });
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   const tallies = new Map(runs.map(([p, t]) => [`${p}:${t}`, fresh()]));
-  let miscounted = 0;
+  let miscounted = 0, planted = 0, unseen = 0;
+  const overlap = (t: Taken) => (t.deep ? 'overlapping a neighbour' : t.crossings ? 'crossing one along an edge only'
+    : 'crossing none');
   const started = performance.now();
   for (const f of lists.flatMap((l) => corpusFiles(l))) {
     const name = shortName(f);
@@ -119,27 +204,51 @@ if (import.meta.main) {
     for (const [profile, target] of runs) {
       const T = tallies.get(`${profile}:${target}`)!;
       process.stderr.write(`${name}: ${profile}:${target}\n`);
-      composites.clear();
-      const res = await tessellateScene(scene, chain, { profile, target, concurrency: WORKERS });
+      A.composites.clear();
+      const res = await A.api.tessellateScene(scene, A.chain, { profile, target, concurrency: WORKERS });
+      if (B) {
+        B.composites.clear();
+        const rb = await B.api.tessellateScene(scene, B.chain, { profile, target, concurrency: WORKERS });
+        const first = PLANT === 'hash' ? scene.parts.findIndex((_, i) => rb.meshes.get(i)?.positions.length) : -1;
+        if (first >= 0) {
+          const m = rb.meshes.get(first)!;
+          rb.meshes.set(first, { ...m, positions: Float32Array.from(m.positions, (x, k) => (k ? x : x + 1)) });
+          plantedHash++;
+        }
+        scene.parts.forEach((p, i) => {
+          compared++;
+          const ma = res.meshes.get(i), mb = rb.meshes.get(i);
+          if (hash(ma) === hash(mb)) return;
+          const key = (m: Map<ArrayBufferLike, Composite[]>) => (p.brep ? m.get(p.brep.model.buffer) : undefined);
+          const ha = holesOf(key(A.composites), ma).holes, hb = holesOf(key(B.composites), mb).holes;
+          differing.push(`${profile}:${target} ${name} #${p.sources[0]?.id}: holes A ${ha.map((f) => `#${f}`)
+            .join(' ') || 'none'}, B ${hb.map((f) => `#${f}`).join(' ') || 'none'}${i === first ? ' (planted)' : ''}`);
+          if (i === first) seenHash++;
+        });
+      }
       scene.parts.forEach((p, i) => {
         if (!p.brep) return;
         T.parts++;
-        const cs = composites.get(p.brep.model.buffer);
+        const cs = A.composites.get(p.brep.model.buffer);
         if (!cs) return;
         T.composed++;
         T.composites += cs.length;
+        for (const c of cs) for (const t of c.taken) if (t.planted) {
+          planted++;
+          if (!t.deep) unseen++;
+        }
         for (const c of cs) for (const x of c.refused) {
           T.refused++;
+          bump(T.refusedWhy, `${x.moved ?? 'cornersApartSnap'} / ${x.kept}`);
           if (x.open) T.refusedOpen++;
           if (PLANT === 'nozip' && !x.open) miscounted++;
         }
-        // Each face taken by its last composite; a hole where the kept mesh has no triangles for it.
-        const last = new Map<number, Taken>();
-        for (const c of cs) for (const t of c.taken) last.set(t.face, t);
-        const mesh = res.meshes.get(i);
-        const meshed = new Set(mesh ? mesh.faces.filter((x) => x.count > 0).map((x) => x.source) : []);
+        const { last, meshed } = holesOf(cs, res.meshes.get(i));
         for (const [face, t] of last) {
-          if (meshed.has(face)) continue;
+          if (meshed.has(face)) {
+            bump(T.control, overlap(t));
+            continue;
+          }
           T.holes++;
           const flips = t.open.filter((e) => e.skip === 'splitFlips');
           if (flips.length) {
@@ -150,12 +259,17 @@ if (import.meta.main) {
           bump(T.zip, t.zip);
           T.listed.push(`${name} #${p.sources[0]?.id} face #${face}: zip ${t.zip}; open ${t.open.map((e) => `#${e.edge}`
             + ` ${e.skip ?? 'no reason'}${e.kept ? ` (${e.moved ?? 'cornersApartSnap'} / ${e.kept})` : ''}`)
-            .join(', ') || 'none'}`);
+            .join(', ') || 'none'}; before the join ${t.crossings} crossings with neighbours (${t.deep} deep: `
+            + `${t.over.map((g) => `#${g}`).join(' ') || 'none'}), ${t.self} with itself`);
+          const why = t.open.some((e) => e.skip && e.skip !== 'splitFlips') ? 'an edge skipped otherwise'
+            : t.open.some((e) => e.kept === 'moveTurns') ? 'a moveTurns edge' : 'only fanTurns and twoSplits edges';
+          bump(T.classes, `${why}; ${overlap(t)}${t.self ? ', crossing itself' : ''}`);
         }
       });
     }
   }
-  chain.dispose();
+  kerne.dispose();
+  smlib.dispose();
   jobs.dispose();
   console.log(`${((performance.now() - started) / 1000).toFixed(0)} s`);
   const table = (title: string, m: Map<string, number>) => {
@@ -166,11 +280,27 @@ if (import.meta.main) {
     console.log(`${run}: ${T.parts} B-rep parts, ${T.composed} composed per face (${T.composites} composites); `
       + `${T.holes} holes (a face taken, then no triangles), ${T.path2} of them beside an edge refused as splitFlips `
       + `(path 2); ${T.refused} edges refused as splitFlips in all composites, ${T.refusedOpen} left open by the tidy`);
+    table('  every edge refused as splitFlips, by why (points moved onto the edge / kept):', T.refusedWhy);
     table('  path 2 holes\' refused edges by why (points moved onto the edge / kept):', T.why);
     table('  the other holes\' open edges by the join\'s reason:', T.other);
     table('  holes by the zip\'s reason:', T.zip);
+    table('  holes by their edges\' whys and their crossings with neighbours before the join:', T.classes);
+    table('  the control, faces taken and kept (not holes), by their crossings with neighbours:', T.control);
     console.log('  holes:');
     for (const l of T.listed) console.log(`    ${l}`);
+  }
+  if (B) {
+    console.log(`A/B: A this checkout, B ${other}: ${compared} parts compared over the runs, ${differing.length} `
+      + `meshes differing`);
+    for (const l of differing) console.log(`    ${l}`);
+  }
+  if (PLANT === 'hash') {
+    console.log(`PLANT=hash: ${plantedHash} planted, ${plantedHash - seenHash} of them not listed as differing`);
+    if (!B || !plantedHash || seenHash < plantedHash) process.exitCode = 1;
+  }
+  if (PLANT === 'overlap') {
+    console.log(`PLANT=overlap: ${planted} planted, ${unseen} without a deep crossing`);
+    if (!planted || unseen) process.exitCode = 1;
   }
   if (PLANT === 'nozip') {
     const refused = [...tallies.values()].reduce((s, T) => s + T.refused, 0);
