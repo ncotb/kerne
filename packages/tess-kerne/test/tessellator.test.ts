@@ -363,6 +363,17 @@ test('loose items as the other backends give them: curve items and wire edges as
     linearDeflection: 0.01, angularDeflection: 0.26 });
   assert.equal(bad.curves, undefined);
   assert.deepEqual(bad.kerne!.curvesLeftOut, [9], JSON.stringify(bad.diagnostics));
+  // A curve item whose sampling runs out: a circle of radius 1e6 mm at d = 1e-6 needs 2 pi sqrt(R / 8d), about 2.2
+  // million spans (the floor, 0.1 d, far under their length), past edges.cpp's cap of a million samples: kept as
+  // sampled, said unconverged.
+  const big = new BrepBuilder({ uncertainty: 1e-9 });
+  big.addItem({ kind: 'curve', id: 11, ref: big.addCurve({ kind: 'circle', position: { origin: [0, 0, 0],
+    axis: [0, 0, 1], xDir: [1, 0, 0] }, radius: 1e6 }) });
+  const runOut = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(big.finish().buffer),
+    linearDeflection: 1e-6, angularDeflection: 0 });
+  assert.deepEqual([runOut.kerne!.curvesUnconverged, runOut.kerne!.curvesLeftOut], [[11], []],
+    JSON.stringify(runOut.diagnostics));
+  assert.ok(runOut.curves![0]!.count > 1e6);
 });
 
 test('the seam cylinder: its seam a seam; a sphere\'s faces: the whole one (no loops) and the hemisphere meshed',
@@ -1574,9 +1585,7 @@ test('elementaryStretchBudget: widthCylinder isotropic past a budget of 1 says i
   assert.deepEqual(await said(), []);
 });
 
-// (Last: the codes the tessellations above said, each checked against result.kerne: every one but
-// curvesUnconverged, which no fixture here runs out of refinement on.)
+// (Last: the codes the tessellations above said, each checked against result.kerne: every one.)
 test('kerne.* diagnostics: every code said by a tessellation above, agreeing with result.kerne', { skip }, () => {
-  assert.deepEqual([...kerneCodesSaid].sort(),
-    Object.keys(KERNE_MESSAGES).filter((c) => c !== 'kerne.curvesUnconverged').sort());
+  assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).sort());
 });
