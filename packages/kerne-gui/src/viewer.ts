@@ -392,6 +392,8 @@ export class Viewer {
   private gnomonDrawn?: { x: number; y: number; width: number; height: number };
   /** A click on the gnomon asks for a view (the View menu's own button, so recordings have it); else setView. */
   onGnomonView?: (view: ViewName, shift: boolean) => void;
+  /** A click on the gnomon's axis symbol (the origin's box, an axis along the line of sight): a roll, in degrees. */
+  onGnomonRoll?: (degrees: number) => void;
   /** A click on a corner or an edge of the view cube asks for a view along it (camera.ts's cubeLook); else setView. */
   onCubeLook?: (look: { dir: readonly [number, number, number]; up: readonly [number, number, number] },
     shift: boolean) => void;
@@ -614,8 +616,14 @@ export class Viewer {
       if (e.button > 0 || performance.now() - d.t > 600) return;
       // A tap that registered, marked where it was (tap-mark.ts: a finger hides what it touches).
       if (finger) this.tapMark(e.clientX, e.clientY);
-      // On the gnomon: its view (or nothing, if the view is that already), not a pick.
+      // On the gnomon: its view (or nothing, if the view is that already), not a pick; the origin's box with an axis's
+      // symbol in it, the view rolled 45 degrees clockwise about that axis.
       const target = this.gnomonTarget(e.clientX, e.clientY, finger);
+      if (target === 'iso' && this.gnomon.symbol) {
+        if (this.onGnomonRoll) this.onGnomonRoll(-45);
+        else this.roll(-45);
+        return;
+      }
       if (target) {
         const view = this.gnomonView(target);
         if (view) {
@@ -2236,6 +2244,19 @@ export class Viewer {
     const c = Object.assign(document.createElement('canvas'), { width: px.width, height: px.height });
     c.getContext('2d')!.putImageData(new ImageData(matte(black.data, white.data), px.width, px.height), 0, 0);
     return scaledCanvas(c, { left: 0, top: 0, width: px.width, height: px.height }, width);
+  }
+
+  /**
+   * Turns the view `degrees` about the line of sight through the orbit centre, counterclockwise as seen (the model
+   * turning so on the screen; negative, clockwise), flying there; from where a flight was going, so presses during one
+   * add up.
+   */
+  roll(degrees: number): void {
+    const s = this.flight?.to ?? this.cameraState();
+    const back = new THREE.Vector3().fromArray(s.position).sub(new THREE.Vector3().fromArray(s.target)).normalize();
+    // (The camera turns the other way from the picture.)
+    const up = new THREE.Vector3().fromArray(s.up).applyAxisAngle(back, -degrees * Math.PI / 180);
+    this.fly({ ...s, up: up.toArray() });
   }
 
   /**

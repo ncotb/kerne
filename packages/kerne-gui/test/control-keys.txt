@@ -30,6 +30,8 @@ View/Link to this view...
 View/Enter fullscreen
 View/Zoom all
 View/Zoom selected
+View/Roll +45
+View/Roll -45
 View/Section/Cut along X
 View/Section/X position (mm)
 View/Section/Flip X

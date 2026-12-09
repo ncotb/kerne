@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-import { controlPath, installControlKeys, keyOf } from './control-keys.ts';
+import { controlPath, installControlKeys, keyed, keyOf } from './control-keys.ts';
 import { OpenError, openErrorCode, type Outcome } from './outcomes.ts';
 import { AXIS_VIEWS, type Look, type LookMotion, type ViewName } from './camera.ts';
 import { details } from './details.ts';
@@ -803,6 +803,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const zoomAll = view.add({ all: () => viewer.zoomAll() }, 'all').name('Zoom all');
   // Enabled while something is selected.
   const zoomSelected = view.add({ zoom: () => ui.zoomSelected() }, 'zoom').name('Zoom selected').disable();
+  // The view turned about the line of sight, counterclockwise (+) or clockwise as seen ([ and ]; the gnomon's axis
+  // symbol, clockwise); keyed in ASCII.
+  const rollPlus = keyed(view.add({ roll: () => viewer.roll(45) }, 'roll').name('Roll +45\u00b0'), 'Roll +45');
+  const rollMinus = keyed(view.add({ roll: () => viewer.roll(-45) }, 'roll').name('Roll -45\u00b0'), 'Roll -45');
   // The file's axes over the view (gnomon.ts), and the view cube in the gnomon, shown with or without the axes
   // (Settings; the address's ?gnomon= and ?cube=, and pages for checks and shots, over them: gnomonShown, at the end).
   const axes = { on: true };
@@ -850,6 +854,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     { bubbles: true, cancelable: true, shiftKey }));
   // A click on the gnomon presses the view's button, as the user would (recorded as that control).
   viewer.onGnomonView = pressView;
+  // A click on its axis symbol presses Roll -45 (recorded as that control).
+  viewer.onGnomonRoll = (degrees) => press(degrees > 0 ? rollPlus : rollMinus);
   // A click on a corner or an edge of the view cube: a view along it, as a button's (Fit, shift the other way).
   viewer.onCubeLook = (look, shift) => {
     hooks.onEvent?.({ type: 'look', dir: [...look.dir], up: [...look.up], shift });
@@ -1851,7 +1857,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       hover();
     });
   layOut(view, [openControl, detailControl, edgesControl, verticesControl, triangleEdges, detectControl,
-    screenshotControl, linkControl, fullControl, zoomAll, zoomSelected,
+    screenshotControl, linkControl, fullControl, zoomAll, zoomSelected, rollPlus, rollMinus,
     sectionFolder, views] as unknown as (Control | GUI)[]);
 
   // Settings' controls above its folders: the page's, the input's, what's shown, then the folders.
@@ -1998,6 +2004,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   ]);
   hint(zoomAll, 'f');
   hint(zoomSelected, 'f');
+  hint(rollPlus, '[');
+  hint(rollMinus, ']');
   for (const v of AXIS_VIEWS) hint(viewControls.get(v.view), v.key);
   hint(hideControl, 'h');
   hint(showControl, 's');
@@ -2028,9 +2036,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     e.preventDefault();
     // A key that presses a button folds the controls away, as the button pressed by the user does (above); one that
     // sets a control (t, e, g) or none (c) leaves them.
-    if (['zoom', 'view', 'hide', 'show', 'selectNone', 'reveal'].includes(s.type)) gui.close();
+    if (['zoom', 'view', 'roll', 'hide', 'show', 'selectNone', 'reveal'].includes(s.type)) gui.close();
     if (s.type === 'zoom') press(selected.length ? zoomSelected : zoomAll);
     else if (s.type === 'view') pressView(s.view, s.shift);
+    else if (s.type === 'roll') press(s.degrees > 0 ? rollPlus : rollMinus);
     else if (s.type === 'hide') press(hideControl);
     else if (s.type === 'show') press(showControl);
     else if (s.type === 'tree') set(openControl!, !tree.open);

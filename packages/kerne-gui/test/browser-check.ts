@@ -7504,7 +7504,8 @@ await check('keyboard shortcuts', async () => {
   expect(a.ignored.every((x) => !x) && a.ignoredCalls.length === 0,
     `none in a text field, with a modifier, repeated, or unbound: ${j}`);
   expect(a.hints.map((h) => h.slice(0, 2).join(' ')).join() === 'Show the tree t,Faces, edges, curves, vertices e,'
-    + 'Render vertices e,Triangle edges g,Zoom all f,Zoom selected f,Front 1,Back 2,Left 3,'
+    + 'Render vertices e,Triangle edges g,Zoom all f,Zoom selected f,Roll +45 [,Roll -45 ],Front 1,'
+    + 'Back 2,Left 3,'
     + 'Right 4,Top 5,Bottom 6,Iso (top, front, right) 7,Iso (top, right, back) 8,Iso (top, back, left) 9,'
     + 'Iso (top, left, front) 0,Pick e,'
     + 'Select none Space,Hide selected h,Show selected s,Reveal selected r'
@@ -7753,8 +7754,8 @@ await check('control folders', async () => {
     `File: ${j}`);
   expect(a.view.join() === 'Show the tree,Faces, edges, curves, vertices,Render edges,Render vertices,' +
     'Triangle edges,Mesh edge detection...,Screenshot...,Link to this view...,Enter fullscreen,Zoom all,' +
-    'Zoom selected,Section,Look Along an Axis', `View: the tree's checkboxes, what's drawn, the view's buttons, ` +
-    `the zooms, Section, the views: ${j}`);
+    'Zoom selected,Roll +45,Roll -45,Section,Look Along an Axis', `View: the tree's checkboxes, what's ` +
+    `drawn, the view's buttons, the zooms, the rolls, Section, the views: ${j}`);
   expect(a.selection.join() === 'Pick,Multi-select,All instances,Select parent,Select children,' +
     'Select none,Select all,Invert selection,Select by ID...,Hide selected,Show selected,Reveal selected,' +
     'Hide others,Show others,Show all', `Selection: ${j}`);
@@ -7775,10 +7776,12 @@ await check('control folders', async () => {
       'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)']],
     ['Lighting', true, ['Shininess', 'Specular', 'Ambient light', 'Headlight', 'Reset lighting to defaults']],
     ['Ambient Occlusion', true, ['Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']],
+    'Text encoding (STEP)',
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
       'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Timeout (s, 0: none)', 'Cache (IndexedDB)',
       'Heal B-reps', 'Defaults']]]),
-    `Settings: its controls, then Section, Appearances, Lighting, Ambient Occlusion and B-Rep Meshing, folded: ${j}`);
+    `Settings: its controls, then Section, Appearances, Lighting, Ambient Occlusion, Text encoding (STEP) and B-Rep ` +
+    `Meshing, folded: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
     && !t.off.full && t.off.label === 'Enter fullscreen' && t.off.shown === 'Enter fullscreen',
     `one fullscreen button, saying which way it goes: ${j}`);
@@ -10161,7 +10164,9 @@ await check('axes gnomon', async () => {
   return undefined;
 });
 // Clicks on the gnomon, by real mouse input: a label looks along its axis, that axis pointing at the viewer, or away
-// when it already does; the origin's box looks iso (in a view along an axis too) and does nothing in the iso view;
+// when it already does; the origin's box with an axis's symbol in it (a view along an axis) rolls the view 45 degrees
+// clockwise, [ and ] roll it 45 degrees counterclockwise and clockwise; otherwise the origin's box looks iso and does
+// nothing in the iso view;
 // each a press of the View menu's button (recorded as that control), never a pick; the pointer a hand over a label;
 // a finger's tap reaches further than a click. A GLB's labels are its own axes (its y the world's Z). Expectations
 // are the world's directions, the view's back read from the camera.
@@ -10194,8 +10199,27 @@ await check('axes gnomon clicks', async () => {
     };
     const out: Record<string, unknown> = { front: await back() };
     for (const [k, t] of ['z', 'z', 'x', 'y', 'y'].entries()) out[`${k} ${t}`] = await click(t);
-    // The origin's box in a view along an axis (front): iso too.
-    out.alongOrigin = await click('o');
+    const up = async () => await evaluate(sid,
+      'viewer.camera.up.toArray().map((v) => Math.round(v * 1000) / 1000)') as number[];
+    // The origin's box in a view along an axis (front, the y symbol there): rolled clockwise, still front.
+    out.alongOrigin = { back: await click('o'), up: await up() };
+    // [ and ]: counterclockwise, then clockwise.
+    for (const [key, code] of [['[', 'BracketLeft'], [']', 'BracketRight']] as const) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text: key }, sid);
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code }, sid);
+      await evaluate(sid, 'cadViewer.idle()');
+      out[key] = { back: await back(), up: await up() };
+    }
+    // [ twice during one flight (flights on for it): the second from where the first was going, 90 degrees in all.
+    await evaluate(sid, 'viewer.flightMs = 1000');
+    for (let i = 0; i < 2; i++) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: '[', code: 'BracketLeft', text: '[' }, sid);
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: '[', code: 'BracketLeft' }, sid);
+    }
+    await evaluate(sid, 'cadViewer.idle()');
+    out.twice = await up();
+    await evaluate(sid, 'viewer.flightMs = 0');
+    await evaluate(sid, `(async () => { viewer.setView('front', { instant: true }); await cadViewer.idle(); })()`);
     // A finger's tap 12 pixels above the z label (past its drawn box): top; a click there: nothing (a pick).
     await evaluate(sid, `(async () => { viewer.setView('front', { instant: true }); await cadViewer.idle(); })()`);
     const above = async () => { const [x, y] = await at('z') as [number, number]; return [x, y - 12]; };
@@ -10267,14 +10291,21 @@ await check('axes gnomon clicks', async () => {
   expect(is(a['0 z'], [0, 0, 1]) && is(a['1 z'], [0, 0, -1]), `z: top, then bottom: ${j}`);
   expect(is(a['2 x'], [1, 0, 0]), `x: right: ${j}`);
   expect(is(a['3 y'], [0, 1, 0]) && is(a['4 y'], [0, -1, 0]), `y: back, then front: ${j}`);
-  expect(is(a.alongOrigin, [s3, -s3, s3]), `the origin's box in a view along an axis: iso: ${j}`);
+  const s2 = Math.SQRT1_2, along = a.alongOrigin as { back: number[]; up: number[] };
+  // (Clockwise as seen from the front: the camera's up turns to the screen's left, -X.)
+  expect(is(along.back, [0, -1, 0]) && is(along.up, [-s2, 0, s2]),
+    `the origin's box in a view along an axis: rolled 45 degrees clockwise: ${j}`);
+  const keyed = (k: string) => a[k] as { back: number[]; up: number[] };
+  expect(is(keyed('[').back, [0, -1, 0]) && is(keyed('[').up, [0, 0, 1]) && is(keyed(']').up, [-s2, 0, s2]),
+    `[ and ]: rolled counterclockwise and clockwise: ${j}`);
+  expect(is(a.twice as number[], [s2, 0, s2]), `[ twice in one flight: 90 degrees: ${j}`);
   expect(is(a.clickNear, [0, -1, 0]) && is(a.tapNear, [0, 0, 1]), `a tap reaches further than a click: ${j}`);
   expect(!is(a.oblique, [s3, -s3, s3]) && is(a.iso, [s3, -s3, s3]), `the origin's box: iso: ${j}`);
   expect(is(a.isoAgain, [s3, -s3, s3]) && a.controlsAfter === a.controlsBefore, `iso again: nothing: ${j}`);
   expect(a.hand === 'pointer' && a.away === '', `the pointer: ${j}`);
-  const views = ['Top', 'Bottom', 'Right', 'Back', 'Front', 'Iso (top, front, right)', 'Top',
-    'Iso (top, front, right)'].map((v) =>
-    `View/Look Along an Axis/${v}`);
+  const views = ['Top', 'Bottom', 'Right', 'Back', 'Front', 'Roll -45', 'Roll +45', 'Roll -45', 'Roll +45',
+    'Roll +45', 'Top',
+    'Iso (top, front, right)'].map((v) => v.startsWith('Roll') ? `View/${v}` : `View/Look Along an Axis/${v}`);
   expect(JSON.stringify(a.recorded) === JSON.stringify(views) && a.picks === 1,
     `recorded as the views' buttons, one pick (the click near z): ${j}`);
   expect(is(a.glbY, [0, 0, 1]), `a GLB's y: the world's Z, top: ${j}`);
@@ -10555,7 +10586,7 @@ await check('axes gnomon beside the phone tree', async () => {
   return undefined;
 });
 // The view cube (View's Cube, after Axes, on by default, shown with or without the axes: alone, no lines, labels or
-// clicks at the labels' places; a finger's tap at a label the cube's, not the label's; off on check pages unless
+// clicks at the labels' places; a finger's tap at a label the label's, as a click's; off on check pages unless
 // ?cube=1, remembered as its own): drawn in the gnomon, its fill the labels' backing's colour, the labels clear of it
 // (in views where they'd fall on it without it); each face lettered for the face view facing it, upright and not
 // mirrored as that view shows it, a Y-up file's too (the cube made again for its axes); a face's tooltip its view's
@@ -10689,7 +10720,7 @@ await check('view cube', async () => {
       const box = viewer.gnomonDrawn, c = canvas.getBoundingClientRect(), l = g.layout[k];
       return { x: c.left + box.x + l.x, y: c.bottom - box.y - l.y };
     };
-    // A finger at the Z label with the cube shown: not the label (the cube's alone); a mouse there, the label.
+    // A finger at the Z label with the cube shown: the label, as a mouse's.
     viewer.draw();
     out.fingerOnZ = { touch: viewer.gnomonTarget(labelAt(2).x, labelAt(2).y, true) ?? null,
       mouse: viewer.gnomonTarget(labelAt(2).x, labelAt(2).y) ?? null };
@@ -10862,7 +10893,7 @@ await check('view cube', async () => {
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined, shots: undefined });
   expect(a.cubeOn, `the control: ${j}`);
-  expect(a.fingerOnZ.touch !== 'z' && a.fingerOnZ.mouse === 'z', `a finger at the Z label, the cube shown: ${j}`);
+  expect(a.fingerOnZ.touch === 'z' && a.fingerOnZ.mouse === 'z', `a finger at the Z label, the cube shown: ${j}`);
   const ca = a.cubeAlone;
   expect(ca.enabled && ca.drawn && !ca.lines && !ca.labels && ca.atLabels.every((t: unknown) => typeof t !== 'string')
     && ca.cube && !ca.symbol && JSON.stringify(ca.face) === '{"cube":[0,-1,0]}', `the cube alone: ${j}`);

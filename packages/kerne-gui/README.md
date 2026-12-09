@@ -37,6 +37,7 @@ The dev server serves a **content root**, by default the repository's `test_corp
 | Key | Where | Does |
 |---|---|---|
 | **f** | the page | zoom selected (zoom all with nothing selected) |
+| **[** and **]** | the page | roll the view 45 degrees counterclockwise and clockwise about the line of sight (View's **Roll +45 degrees** and **Roll -45 degrees**) |
 | **1** to **6** | the page | look along an axis: front, back, left, right, top, bottom |
 | **7**, **8**, **9**, **0** | the page | the isos: top, front, right; top, right, back; top, back, left; top, left, front |
 | **shift** + **1** to **0** | the page | the same view, as if Fit were the other way |

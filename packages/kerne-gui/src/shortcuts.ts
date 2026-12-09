@@ -19,6 +19,8 @@ export type Shortcut =
   | { type: 'tree' }
   /** Triangle edges, the next of its values (nextTriangleEdges). */
   | { type: 'triangleEdges' }
+  /** Roll +45 or -45 degrees ([ and ]: counterclockwise or clockwise as seen). */
+  | { type: 'roll'; degrees: 45 | -45 }
   /** Select none (Space). */
   | { type: 'selectNone' }
   /** The orbit centre onto what's under the mouse (c; Viewer.centreUnderMouse): no control, recorded as the camera. */
@@ -71,6 +73,8 @@ export function shortcutOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | '
   if (k === 'r') return { type: 'reveal' };
   if (k === 'c') return { type: 'centre' };
   if (k === ' ') return { type: 'selectNone' };
+  if (k === '[') return { type: 'roll', degrees: 45 };
+  if (k === ']') return { type: 'roll', degrees: -45 };
   const view = /^[0-9]$/.test(k) ? byKey(k) : undefined;
   return view ? { type: 'view', view, shift: false } : undefined;
 }
