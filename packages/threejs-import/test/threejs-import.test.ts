@@ -127,6 +127,25 @@ test('our file without extras: its tree and meshes, a part per material, metres 
   assert.deepEqual(world(back), world(s));
 });
 
+test('not three.js JSON: an error, an empty scene; an instanced mesh without instance matrices: read once, '
+  + 'said', () => {
+  const said = (input: string | Uint8Array | object) => {
+    const r = importThreejs(input);
+    return [r.scene.parts.length, r.diagnostics.map((d) => [d.severity, d.code])];
+  };
+  assert.deepEqual(said('{x'), [0, [['error', 'import.notJson']]]);
+  assert.deepEqual(said(new TextEncoder().encode('[1,')), [0, [['error', 'import.notJson']]]);
+  assert.deepEqual(said('{}'), [0, [['error', 'import.notThreejs']]]);
+  assert.deepEqual(said({ metadata: { version: 4.6 } }), [0, [['error', 'import.notThreejs']]]);
+  const geometry = { uuid: 'g', type: 'BufferGeometry', data: { attributes: { position: { itemSize: 3,
+    type: 'Float32Array', array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } } } };
+  const r = importThreejs({ metadata: { version: 4.6 }, geometries: [geometry], object: { type: 'Scene', children: [
+    { type: 'InstancedMesh', name: 'many', geometry: 'g', count: 3 }] } });
+  assert.deepEqual(r.diagnostics.map((d) => [d.severity, d.code, d.data]),
+    [['warning', 'import.instancesMissing', { name: 'many' }]]);
+  assert.equal([...partInstances(r.scene)].length, 1);
+});
+
 test('foreign three.js JSON: shared geometry one part, lines and points, materials, textures warned of', () => {
   const json = {
     metadata: { version: 4.6, type: 'Object' },
@@ -149,8 +168,8 @@ test('foreign three.js JSON: shared geometry one part, lines and points, materia
   const { scene: s, diagnostics } = importThreejs(JSON.stringify(json));
   assert.deepEqual(validate(s), []);
   // (The node whose geometry isn't read draws nothing: an empty assembly, left out.)
-  assert.deepEqual(diagnostics.map((d) => d.message), ['textures are not supported: ignored',
-    'geometries of type BoxGeometry: not read', 'an empty assembly (nothing drawn beneath) left out']);
+  assert.deepEqual(diagnostics.map((d) => [d.code, d.data]), [['import.texturesIgnored', {}],
+    ['import.geometryUnread', { type: 'BoxGeometry' }], ['import.emptyAssemblies', { count: 1 }]]);
   // One part for the mesh both nodes draw; the line a part of curves (a strip as two segments).
   assert.equal(s.parts.length, 2);
   assert.deepEqual(s.materials.map((m) => [m.color.map((c) => Math.round(c * 255)), m.opacity]),
@@ -292,10 +311,10 @@ const degenerate = (): Scene => {
     faces: [{ source: 5, start: 0, count: 6 }, { source: 6, start: 6, count: 3 }] } });
   return s;
 };
-const DROPPED = '1 degenerate triangle dropped (two corners at one position)';
-/** The triangles of each part's level, and the messages of the info diagnostics. */
+const DROPPED = ['mesh.degenerate', { count: 1 }];
+/** The triangles of each part's level, and the info diagnostics' codes and data. */
 const outcome = (s: Scene) => ({ triangles: s.parts.map((p) => p.lods[0]!.mesh.indices.length / 3),
-  info: s.diagnostics.filter((d) => d.severity === 'info').map((d) => d.message) });
+  info: s.diagnostics.filter((d) => d.severity === 'info').map((d) => [d.code, d.data]) });
 
 test('triangles with two corners at one position dropped from the file\'s meshes, said; kept on request', () => {
   const s = degenerate();
@@ -415,14 +434,12 @@ test('transforms: a shear read as written; said where three.js\'s own loader wou
     { type: 'Group', name: 'g', matrix: sheared, ...o, children: [{ type: 'Group', name: 'h',
       matrix: [-1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }] }] } });
   // (Its groups draw nothing: empty assemblies, left out and said, which these don't look at.)
-  const told = (r: ReturnType<typeof importThreejs>) => r.diagnostics.filter((d) => !/empty assembl/.test(d.message));
-  const said = importThreejs(file({}));
-  assert.deepEqual(told(said).map((d) => d.message), ['\'g\': its matrix has a shear, which three.js\'s own ' +
-    'loader drops (its matrixAutoUpdate isn\'t false): read with it']);
+  const told = (r: ReturnType<typeof importThreejs>) => r.diagnostics.filter((d) => d.code !== 'import.emptyAssemblies')
+    .map((d) => [d.severity, d.code, d.data]);
+  assert.deepEqual(told(importThreejs(file({}))), [['warning', 'import.shearKept', { name: 'g' }]]);
   assert.deepEqual(told(importThreejs(file({ matrixAutoUpdate: false }))), []);
-  assert.deepEqual(told(importThreejs(file({ matrixAutoUpdate: true, name: '' }))).map((d) => d.message),
-    ['an object: its matrix has a shear, which three.js\'s own loader drops (its matrixAutoUpdate isn\'t false): ' +
-    'read with it']);
+  assert.deepEqual(told(importThreejs(file({ matrixAutoUpdate: true, name: '' }))),
+    [['warning', 'import.shearKept', { name: '' }]]);
 });
 
 /**
@@ -465,7 +482,7 @@ test('a unit other than metres: the top objects turned into it; ours read back a
   }
   assert.equal((JSON.parse(threejsJson(s, exportView(s), { extras: true })) as { object: { userData: Json } })
     .object.userData.fileUnit, undefined);
-  assert.throws(() => threejsJson(s, exportView(s), { unit: 0 }), /unit 0/);
+  assert.throws(() => threejsJson(s, exportView(s), { unit: 0 }), RangeError);
 });
 
 test('ours with a part\'s face ranges gone (another tool\'s edit) and two materials: drawn in its commonest, said',

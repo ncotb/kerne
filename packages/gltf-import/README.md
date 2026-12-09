@@ -37,7 +37,8 @@ console.log(viewDifferences({ scene, view: exportView(scene) }, { scene: back, v
 
 - It reads with glTF-Transform 4.5.1's `WebIO` and `ALL_EXTENSIONS`; the draco3dgltf and meshoptimizer decoders are imported only when a file uses them.
 - glTF-Transform replaces `asset.generator`, so the generator is read from the file's JSON: that's how Onshape's files are told apart (Onshape writes sRGB in `baseColorFactor`: its GLB's factors equal its STEP's).
-- A `.gltf` whose `.bin` isn't given is an error (`files not given: ...`), not an empty scene.
+- A `.gltf` whose `.bin` isn't given is an error (`import.filesMissing`, its URIs in `files`), not an empty scene.
+- Diagnostics carry `import.*` codes and data (cad-scene's `import-codes.ts`); glTF-Transform's own words are `import.gltfLog`'s `text`, for people only.
 - glTF-Transform's warnings become info diagnostics, its errors warnings.
 
 ## More
