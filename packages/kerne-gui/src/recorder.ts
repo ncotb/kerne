@@ -38,6 +38,7 @@
 // (closed again when the replay ends), scrolled to, flashed.
 
 import { sha256 } from '@ncotb/cad-scene';
+import { controlPath } from './control-keys.ts';
 import { AXIS_VIEWS, interpolateCamera, legacyIso, upIso } from './camera.ts';
 import { clientInfo, type ClientInfo } from './client-info.ts';
 import { formatOf } from './formats.ts';
@@ -137,18 +138,7 @@ interface Controller {
   $button?: HTMLElement;
 }
 
-/**
- * A control's path: its folders' titles below the top, then its name (`View/Section/Cut along X`); a setting's from
- * `Settings` (ui.ts's own lil-gui: `Settings/B-Rep Meshing/Profile`).
- */
-export function controlPath(c: Controller): string {
-  const names = [c._name];
-  type Up = { _title: string; parent?: unknown; domElement?: HTMLElement };
-  for (let p = c.parent as Up | undefined; p; p = p.parent as Up | undefined) {
-    if (p.parent || p.domElement?.classList.contains('cv-settings')) names.unshift(p._title);
-  }
-  return names.join('/');
-}
+export { controlPath };
 
 /** About's Mesh again, recorded as a control's press (not a lil-gui one: replay calls Ui.meshAgain). */
 export const MESH_AGAIN = 'About/Mesh again';
@@ -560,6 +550,8 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
 
 /** Controls renamed or moved: their paths in older recordings, and now (then FOLDERS_MOVED's, for the rest). */
 const MOVED: Readonly<Record<string, string>> = {
+  // (Recorded by its label while revealing, before controls had keys: the one control, its key its first name.)
+  'Selection/Exit reveal': 'Selection/Reveal selected',
   'Selection/Details': 'Settings/Selected details',
   'Selection/Opacity': 'Selection/Transparency/Opacity',
   'Selection/Make transparent': 'Selection/Transparency/Make transparent',

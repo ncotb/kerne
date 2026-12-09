@@ -154,7 +154,7 @@ export function showClientInfo(info: ClientInfo): Promise<unknown> {
   const text = clientText(info);
   const area = Object.assign(document.createElement('textarea'), { value: text, readOnly: true, rows: 20,
     spellcheck: false, className: 'client-info' });
-  return showDialog({ title: 'Client details', closeButton: true,
+  return showDialog({ key: 'clientDetails', title: 'Client details', closeButton: true,
     body: ['This browser, device and GPU as the viewer sees them (recordings carry the same; nothing that ' +
       'identifies you).'], content: area,
     buttons: [{ label: 'Close', value: 'close', primary: true }, { label: 'Copy', value: 'copy', action: (b) => {

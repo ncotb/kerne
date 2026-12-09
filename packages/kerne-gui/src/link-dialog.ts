@@ -38,7 +38,7 @@ export async function showLink(o: LinkDialogOptions): Promise<void> {
     text.value = o.link();
   });
   content.append(option, text);
-  await showDialog({ title: 'Link to this view', body: [], content,
+  await showDialog({ key: 'link', title: 'Link to this view', body: [], content,
     buttons: [{ label: 'Close', value: 'close' }, { label: 'Copy', value: 'copy', primary: true,
       action: (b) => void copyText(text.value, 'The link to this view:').then((copied) => {
         if (!copied) return;

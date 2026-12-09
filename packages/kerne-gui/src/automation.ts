@@ -487,7 +487,8 @@ async function reopen(ui: Ui, name: string): Promise<void> {
   if (handles) {
     let granted = await permission(handles);
     if (granted === 'prompt') {
-      const r = await showDialog({ title: 'Open the file again', closeButton: true, body: [`${name} was open from ` +
+      const r = await showDialog({ key: 'reopen', title: 'Open the file again', closeButton: true,
+        body: [`${name} was open from ` +
         'this computer before the page reloaded. The browser asks before the page reads it again.'],
       buttons: [{ label: 'Open', value: 'open', primary: true }, { label: 'Cancel', value: 'cancel' }] });
       if (r.button !== 'open') return;
@@ -502,11 +503,12 @@ async function reopen(ui: Ui, name: string): Promise<void> {
       }
     }
   }
-  const r = await showDialog({ title: 'Open the file again', closeButton: true, body: [`${name} was open from this ` +
+  const r = await showDialog({ key: 'reopen', title: 'Open the file again', closeButton: true,
+    body: [`${name} was open from this ` +
     'computer before the page reloaded. The page can\'t read it again by itself: open it again to go on with it.'],
   buttons: [{ label: 'Open file...', value: 'file', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   if (r.button !== 'file') return;
-  const open = ui.gui.controllersRecursive().find((c) => c.parent._title === 'File' && c._name === 'Open file...');
+  const open = ui.control('File/Open file...');
   (open as unknown as { $button?: HTMLElement } | undefined)?.$button?.click();
 }
 
@@ -526,14 +528,15 @@ async function openRecordedModel(ui: Ui, want: RecordedModel): Promise<boolean> 
   const matches = async (src: Source) => {
     const name = src.name, got = src.sha256;
     if (!want.sha256 || got === want.sha256) return true;
-    await showDialog({ title: 'Not the recorded model', error: true, buttons: CLOSE, body: [
+    await showDialog({ key: 'notRecordedModel', title: 'Not the recorded model', error: true, buttons: CLOSE, body: [
       `${name} isn't the model the recording was made with (their SHA-256 hashes differ), so it wasn't loaded and ` +
       'the replay stops.', 'The recording\'s model:', recorded, 'The file opened:',
       [['Name', name], ['Size', bytesText(src.size)], ['SHA-256', got]]] });
     return false;
   };
   for (;;) {
-    const r = await showDialog({ title: 'Open the recorded model', body: [current ? 'The recording was made with ' +
+    const r = await showDialog({ key: 'openRecordedModel', title: 'Open the recorded model',
+      body: [current ? 'The recording was made with ' +
       'another model than the one open. Open it to replay the recording:' : 'Open the model the recording was ' +
       'made with to replay it:', recorded], buttons: [{ label: 'Open file...', value: 'file', primary: true },
       { label: 'Open URL...', value: 'url' }, { label: 'Cancel', value: 'cancel' }] });
@@ -555,7 +558,8 @@ async function openRecordedModel(ui: Ui, want: RecordedModel): Promise<boolean> 
         if (!url) throw new Error(`not a URL nor a path within the content root: ${typed}`);
         src = await fromUrl(url);
       } catch (e) {
-        await showDialog({ title: 'Not loaded', error: true, buttons: CLOSE, body: [(e as Error).message] });
+        await showDialog({ key: 'notLoaded', title: 'Not loaded', error: true, buttons: CLOSE,
+          body: [(e as Error).message] });
         continue;
       }
       if (!(await matches(src))) return false;
@@ -590,7 +594,8 @@ function addRecordingControls(ui: Ui, api: CadViewer, recorder: Recorder): void 
     const rec = f.name.toLowerCase().endsWith('.json') ? await f.text().then((t) => JSON.parse(t) as Recording,
       () => undefined) : undefined;
     if (rec?.format !== RECORDING_FORMAT) {
-      return void showDialog({ title: 'Not a recording', error: true, buttons: CLOSE, body: [`${f.name} isn't a ` +
+      return void showDialog({ key: 'notARecording', title: 'Not a recording', error: true, buttons: CLOSE,
+        body: [`${f.name} isn't a ` +
         'kerne-gui recording (the .json file that Download recording saves).'] });
     }
     if (recorder.recording) toggle.setValue(false);
@@ -606,7 +611,8 @@ function addRecordingControls(ui: Ui, api: CadViewer, recorder: Recorder): void 
       if (r.aborted) return ui.say('replay stopped: the recorded model wasn\'t opened', true);
       const n = r.divergences.length;
       ui.say(`${replayed(r)}; ${n ? `${n} divergence${n === 1 ? '' : 's'}` : 'as recorded'}`, n > 0);
-      if (n) void ui.notice(`Replay: ${n} divergence${n === 1 ? '' : 's'}`, 'Where the replay didn\'t go as '
+      if (n) void ui.notice('replayDivergences', `Replay: ${n} divergence${n === 1 ? '' : 's'}`,
+        'Where the replay didn\'t go as '
         + 'recorded:', r.divergences, true);
     } catch (e) {
       ui.say(`replay: ${(e as Error).message}`, true);

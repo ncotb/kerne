@@ -5,6 +5,8 @@
 
 export interface MenuItem {
   label: string;
+  /** What it does, as a key (`data-action`): what tests and automation find it by, whatever its label says. */
+  key: string;
   /** A line above it, starting a group. */
   divider?: boolean;
   /** Shown greyed, not chosen (what it would do is done already). */
@@ -47,6 +49,7 @@ export function showMenu(x: number, y: number, items: readonly MenuItem[], heade
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
     b.textContent = item.label;
+    b.dataset.action = item.key;
     if (item.divider) b.classList.add('divider');
     b.disabled = !!item.disabled;
     b.addEventListener('click', () => {

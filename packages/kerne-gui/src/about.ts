@@ -70,7 +70,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
   };
   updates?.listeners.add(changed);
   try {
-    const r = await showDialog({
+    const r = await showDialog({ key: 'about',
       title: 'kerne',
       body: [
         'Views STEP, glTF, three.js and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +

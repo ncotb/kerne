@@ -7372,6 +7372,20 @@ await check('keyboard shortcuts', async () => {
     + 'View/Faces, edges, curves, vertices=false|View/Render vertices=false', `recorded as their controls: ${j}`);
   return undefined;
 });
+// The controls' and folders' keys (control-keys.ts): what recordings, remembered settings, replay and these checks
+// find them by, so a key never changes by accident. Pinned in control-keys.txt: a label reworded keeps its key
+// (`keyed`), and a control added, removed or keyed anew is a change to that file too (KEYS_WRITE=1 writes it).
+await check('control keys', async () => {
+  const r = await page('?check', 'ui.keys()') as { after: string[] };
+  const file = path.join(import.meta.dirname, 'control-keys.txt');
+  if (process.env.KEYS_WRITE === '1') fs.writeFileSync(file, `${r.after.join('\n')}\n`);
+  const pinned = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  const added = r.after.filter((k) => !pinned.includes(k)), gone = pinned.filter((k) => !r.after.includes(k));
+  expect(!added.length && !gone.length && r.after.join() === pinned.join(),
+    `the keys as pinned: added ${JSON.stringify(added)}, gone ${JSON.stringify(gone)}`);
+  expect(new Set(r.after).size === r.after.length, `each key once: ${JSON.stringify(r.after)}`);
+  return undefined;
+});
 // The focus as Settings opens: on a touch screen the dialog itself (iOS opens a focused <select>'s picker, so focusing
 // Theme popped its list open), elsewhere Theme, its first control (the keyboard changes it at once).
 await check('settings focus on touch screens', async () => {
@@ -8639,7 +8653,12 @@ await check('theme', async () => {
     saved: JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}').Theme ?? null,
     control: ui.controls().find((c) => c._name === 'Theme').getValue(),
     systemLight: matchMedia('(prefers-color-scheme: light)').matches })`;
-  const later = `new Promise((r) => setTimeout(r, 200)).then(() => ${look})`;
+  // (Once the page has the system's scheme, up to 3 s: the emulated change reaches its listener in its own time.)
+  const later = `(async () => { const light = () => matchMedia('(prefers-color-scheme: light)').matches;
+    for (let t = 0; t < 60 && (document.documentElement.dataset.theme === 'light') !== light(); t++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return ${look}; })()`;
   // (Drawn again at once: the frames drawn after the change counted.)
   const set = (choice: string) => `(async () => { await cadViewer.idle();
     let drawn = 0; const draw = viewer.draw; viewer.draw = function () { drawn++; return draw.call(this); };

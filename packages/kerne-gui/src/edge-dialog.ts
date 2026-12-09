@@ -60,6 +60,7 @@ export function edgeDetectionOpen(): boolean {
 function makePanel(b: EdgeDetectionBinding): NonNullable<typeof panel> {
   const dialog = document.createElement('dialog');
   dialog.className = 'cv-dialog floating edge-detection';
+  dialog.dataset.key = 'edgeDetection';
   dialog.tabIndex = -1;
   const title = document.createElement('h2');
   title.className = 'drag';

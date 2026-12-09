@@ -140,7 +140,7 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
     bits.value = String(c.dracoBits);
   });
   show();
-  const r = await showDialog({ title: 'Export', body: [], content: box,
+  const r = await showDialog({ key: 'export', title: 'Export', body: [], content: box,
     buttons: [{ label: 'Export...', value: 'export', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   if (r.button !== 'export') return undefined;
   last = { ...c };
