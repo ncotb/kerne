@@ -13,7 +13,10 @@
 // (c) passing with (d) differing points to OCCT reading the two files differently, or a misconception shared by the
 // writer and the importer. Planted bugs, in about one part in 10 (by a hash of its file and id, so a file's planting
 // doesn't depend on the others): PLANT=sense turns over the first face of the part's model before writing (each such
-// face must show inverted in (d)); PLANT=angle converts the part's cones' semi-angles twice (their areas must differ
+// part must show in (c); not judged in (d), which meshes OCCT's fixed shapes: OCCT's shape fixing orients a closed
+// shell's faces, and a sheet of one closed shell is written as a solid, which it orients outward; for the same
+// reason the source's inside-out closed shells in shell-based surface models mesh inverted from the subset only, by
+// design); PLANT=angle converts the part's cones' semi-angles twice (their areas must differ
 // in (d)); PLANT=text flips the first ADVANCED_FACE's same_sense in the part's written text (each must show in (c)
 // and in (d)). Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 // Usage: node --max-old-space-size=12000 corpus_checks/step_route.ts [file-list.txt] [max MB]
@@ -313,9 +316,10 @@ if (import.meta.main) {
     const missedD = [...planted.faces].filter((x) => !planted.seenD.has(x));
     console.log(`  not seen by (c): ${missedC.slice(0, 10).join('; ') || 'none'}`);
     console.log(`  not seen by (d): ${missedD.slice(0, 10).join('; ') || 'none'}`);
-    // Each planted face must show in (d), and with PLANT=text its part in (c) too.
-    plantVerdict(planted.faces.size, [...planted.faces].filter((x) => planted.seenD.has(x)
-      && (plant !== 'text' || planted.seenC.has(partOf(x)))).length);
+    // Each planted face must show in (d) (not PLANT=sense's: OCCT's fixing turns them back) and in (c) its part
+    // (PLANT=sense and text).
+    plantVerdict(planted.faces.size, [...planted.faces].filter((x) => (plant === 'sense' || planted.seenD.has(x))
+      && (plant === 'angle' || planted.seenC.has(partOf(x)))).length);
   }
   for (const [k, v] of [...tally].sort((x, y) => y[1].n - x[1].n)) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));
