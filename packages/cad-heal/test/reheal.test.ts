@@ -137,6 +137,38 @@ test('strayPole\'s moved poles stay moved when healed again, with it off or on, 
   assert.deepEqual(said(await again(twice, off)), []);
 });
 
+test('strayPole\'s moved poles where a fix changed the rows (the analysis holding the source model): healed again '
+  + 'from the source, moved again and said so, not kept', async () => {
+  // strayPole's arc, and at x = 100 a face of one vertex for two corners 1 apart (vertexSplit splits it: rows change).
+  const b = strayPole();
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const vx = (x: number, y: number) => b.addVertex({ point: [100 + x, y, 0] });
+  const V = vx(0, 0), B = vx(10, 0), C = vx(10, 1);
+  const edge = (from: number, to: number, p: [number, number], q: [number, number], id: number) => {
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    return { edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: [100 + p[0], p[1], 0], direction: [(q[0] - p[0])
+      / l, (q[1] - p[1]) / l, 0], magnitude: 1 }), range: [0, l], start: from, end: to, sameSense: true, id }),
+    orientation: 'forward' as const };
+  };
+  const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer', coedges: [
+    edge(V, B, [0, 0], [10, 0], 11), edge(B, C, [10, 0], [10, 1], 12), edge(C, V, [10, 1], [0, 1], 13),
+    edge(V, V, [0, 1], [0, 0], 14)] }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces: [
+    { face, sense: true }] }), sense: true }] }) });
+  const m = b.finish(), a = await healPart(m, {}, module);
+  type Code = 'heal.strayPoles' | 'heal.strayPoleKept' | 'heal.vertexSplit';
+  const has = (r: { diagnostics: Diagnostic[] }, code: Code) => r.diagnostics.some((d) => hasCode(d, code));
+  assert.ok(has(a, 'heal.strayPoles') && has(a, 'heal.vertexSplit'), 'poles moved, a vertex split');
+  assert.ok(a.analysis && analysisRowCount(a.analysis, 'source') > 0, 'the source model kept');
+  const other = { fixes: { pcurveReplace: false } };
+  const again = await healPart(a.model, other, module, undefined, a.analysis);
+  const direct = await healPart(m, other, module);
+  assert.deepEqual(bytes(again.model), bytes(direct.model));
+  assert.deepEqual(bytes(again.analysis!), bytes(direct.analysis!));
+  assert.deepEqual(said(again), said(direct));
+  assert.deepEqual([has(again, 'heal.strayPoles'), has(again, 'heal.strayPoleKept')], [true, false]);
+});
+
 test('a healed model healed again by another HEAL_VERSION, or with an analysis not saying it was healed: healed again '
   + 'from the source\'s values, or as a source', async () => {
   const m = MODELS.traced!(), h = await healPart(m, {}, module);
