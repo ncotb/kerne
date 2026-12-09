@@ -25,29 +25,6 @@ export const VERSION = '0.4.1';
 /** PartOptions::elementaryStretchBudget's and freeFormStretchBudget's default, expected triangles. */
 export const STRETCH_BUDGET = 200_000;
 
-/**
- * The warning for free-form face `id`, which PartOptions::freeFormStretchBudget left its own stretch: its capped
- * metric expected `expected` triangles, past `budget`. Written for the user, who chooses: defeature it, or raise the
- * budget for a slow, heavy tessellation.
- */
-export function overBudgetMessage(id: number, expected: number, budget: number): string {
-  const n = (x: number) => Math.round(x).toLocaleString('en-US');
-  return `face #${id}: meshed with long, thin triangles, as an even mesh of it would take about ${n(expected)} `
-    + `triangles, past the free-form budget of ${n(budget)} (freeFormStretchBudget); it will likely miss the smallest `
-    + 'angle. A screw thread, say: defeature it, or raise the budget for a slow, heavy tessellation';
-}
-/**
- * The warning for the faces stopped at a point cap PartOptions::memoryBudget (`budget` bytes) lowered: ids, and each
- * one's cap from and to. Written for the user: such a face is coarser than asked.
- */
-export function memoryCappedMessage(ids: number[], from: number[], to: number[], budget: number): string {
-  const n = (x: number) => Math.round(x).toLocaleString('en-US');
-  const gb = `${(budget / 2 ** 30).toFixed(2)} GiB`;
-  return `${ids.length} ${ids.length === 1 ? 'face' : 'faces'} whose point cap was lowered to fit the part's memory `
-    + `budget (${gb}, memoryBudget), refined only to it: ${ids.map((id, i) => `#${id} (${n(to[i]!)} triangles, `
-    + `not ${n(from[i]!)})`).join(', ')}. Defeature them, mesh at a lower stretch cap, or raise the budget where `
-    + 'there is the memory';
-}
 /** criteria.h's Refusal by name, from deviationClosedForm (its 1; none, 0, left out). */
 const REFUSALS = ['deviationClosedForm', 'deviationSampled', 'deviationBounded', 'deviationNearPole', 'normalFacet',
   'normalSpread'];
@@ -624,18 +601,12 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push(coded('info', 'mesh.causes', { causes: stats.failedFaces.map((x, i) => ({ face: x.entityId,
         status: x.status, ...(causes[i] != null ? { cause: causes[i] } : {}), kind: x.kind })) }));
     }
-    const note = (k: string, what: string) => {
-      const ids = list(k);
-      if (ids.length) diagnostics.push({ severity: 'warning', message: `${ids.length} faces ${what}` });
+    const note = (k: 'unsplit' | 'unsettled' | 'capped') => {
+      const faces = list(k);
+      if (faces.length) diagnostics.push(coded('warning', `kerne.${k}`, { faces }));
     };
-    const refused = list('refused');
-    if (refused.length) {
-      const why = ['', 'deviation in closed form', 'deviation sampled', 'deviation bounded', 'deviation near a pole',
-        'a normal against the facet', 'normals apart'];
-      const reasons = why.map((w, k) => (k && by[k] ? `${w} ${by[k]}` : '')).filter(Boolean).join(', ');
-      diagnostics.push({ severity: 'warning', message: `${refused.length} faces meshed with triangles their criteria `
-        + `still refuse: ${Number(diag.refusedTriangles)} triangles, ${Number(diag.poleSlivers)} of them slivers in a `
-        + `pole's fan${reasons ? `; by why: ${reasons}` : ''}` });
+    if (stats.refused.faces.length) {
+      diagnostics.push(coded('warning', 'kerne.refused', { ...stats.refused, by: { ...stats.refused.by } }));
     }
     // (Per face, 13 numbers: id, count, 6 bins by angle, boundary, frozen, floor, beside, exempt.)
     const thin = list('thin'), thinArea = list('thinArea');
@@ -648,58 +619,48 @@ export class KerneTessellator implements Tessellator {
     }
     if (this.countAngles && thin.length) {
       const sum = (k: number) => thin.filter((_, i) => i % 13 === k).reduce((a, x) => a + x, 0);
-      const bins = ['under 1', '1-2', '2-5', '5-8', '8-10', '10 and up'].map((b, k) => `${b} ${sum(2 + k)}`).join(', ');
-      diagnostics.push({ severity: 'info', message: `${thin.length / 13} faces with triangles under the minimum angle: `
-        + `${sum(1)} triangles (by degrees: ${bins}), ${+thinArea.reduce((a, x) => a + x, 0).toPrecision(4)} mm^2; `
-        + `every corner on the boundary ${sum(8)}, an edge frozen ${sum(9)}, within the floor ${sum(10)}, refused `
-        + `beside a segment within the size ${sum(11)}; exempt (the boundary's own angle, between two of its `
-        + `segments) ${sum(12)}` });
+      diagnostics.push(coded('info', 'kerne.thinTriangles', { faces: thin.filter((_, i) => i % 13 === 0),
+        triangles: sum(1), byDegrees: [2, 3, 4, 5, 6, 7].map(sum), area: thinArea.reduce((a, x) => a + x, 0),
+        boundary: sum(8), frozen: sum(9), floor: sum(10), beside: sum(11), exempt: sum(12) }));
     }
     const leftOut = list('curvesLeftOut'), unconverged = list('curvesUnconverged');
     stats.curvesLeftOut = leftOut, stats.curvesUnconverged = unconverged;
-    if (leftOut.length) {
-      diagnostics.push({ severity: 'warning', message: `${leftOut.length} wireframe curves left out, or a `
-        + `composite's segments (unbounded, or not made): ${leftOut.map((i) => (i ? `#${i}` : 'no id')).join(', ')}` });
-    }
-    if (unconverged.length) {
-      diagnostics.push({ severity: 'warning', message: `${unconverged.length} wireframe curves sampled past the `
-        + `deflection where refinement ran out: ${unconverged.map((i) => (i ? `#${i}` : 'no id')).join(', ')}` });
-    }
-    note('unsplit', 'still wanting their edges split when the rounds ran out');
+    if (leftOut.length) diagnostics.push(coded('warning', 'kerne.curvesLeftOut', { curves: leftOut }));
+    if (unconverged.length) diagnostics.push(coded('warning', 'kerne.curvesUnconverged', { curves: unconverged }));
+    note('unsplit');
     // (Faces whose refinement asked for a pole ring's segment to be split, which a ring's never is: their triangles
     // there refused for good. With the rounds it asked in.)
     const blocked = list('ringBlocked'), blockedRounds = list('ringBlockedRounds');
     stats.ringBlocked = blocked.map((entityId, i) => ({ entityId, rounds: blockedRounds[i] ?? 0 }));
     if (blocked.length) {
-      diagnostics.push({ severity: 'warning', message: `${blocked.length} faces with refinement blocked by a fixed `
-        + `ring segment: ${blocked.map((id, i) => `#${id} (${blockedRounds[i]} rounds)`).join(', ')}` });
+      diagnostics.push(coded('warning', 'kerne.ringBlocked', { faces: blocked.map((face, i) => ({ face,
+        rounds: blockedRounds[i] ?? 0 })) }));
     }
     // (Faces whose refinement asked for a split no edge, crease or ring segment takes: a bug, said.)
     // (PartOptions::freeFormStretchBudget: each face its own warning, for the user, who must choose.)
     const overBudget = list('overBudget'), overBudgetExpected = list('overBudgetExpected');
     stats.overBudget = overBudget.map((entityId, i) => ({ entityId, expected: overBudgetExpected[i]!,
       budget: this.lastFreeFormBudget }));
-    overBudget.forEach((id, i) => diagnostics.push({ severity: 'warning', message: overBudgetMessage(id,
-      overBudgetExpected[i]!, this.lastFreeFormBudget) }));
+    overBudget.forEach((face, i) => diagnostics.push(coded('warning', 'kerne.overBudget', { face,
+      expected: overBudgetExpected[i]!, budget: this.lastFreeFormBudget })));
     // (PartOptions::memoryBudget: one warning naming every face it held back.)
     const memoryCapped = list('memoryCapped');
     const cappedFrom = list('memoryCappedFrom'), cappedTo = list('memoryCappedTo');
     stats.memoryCapped = memoryCapped.map((entityId, i) => ({ entityId, from: cappedFrom[i]!, to: cappedTo[i]! }));
     if (memoryCapped.length) stats.memoryBudget = Number(diag['memoryBudget']);
     if (memoryCapped.length) {
-      diagnostics.push({ severity: 'warning', message: memoryCappedMessage(memoryCapped, list('memoryCappedFrom'),
-        list('memoryCappedTo'), Number(diag['memoryBudget'])) });
+      diagnostics.push(coded('warning', 'kerne.memoryCapped', { faces: memoryCapped.map((face, i) => ({ face,
+        from: cappedFrom[i]!, to: cappedTo[i]! })), budget: Number(diag['memoryBudget']) }));
     }
     const graded = list('graded'), gradedStretch = list('gradedStretch');
     stats.graded = graded.map((entityId, i) => ({ entityId, stretch: gradedStretch[i]! }));
     if (graded.length) {
-      diagnostics.push({ severity: 'info', message: `${graded.length} elementary faces whose size metric expected `
-        + 'more triangles than the budget meshed at a larger stretch cap (elementaryStretchBudget): '
-        + graded.map((id, i) => `#${id} (${gradedStretch[i]})`).join(', ') });
+      diagnostics.push(coded('info', 'kerne.graded', { faces: graded.map((face, i) => ({ face,
+        stretch: gradedStretch[i]! })) }));
     }
     if (dropped.length) {
-      diagnostics.push({ severity: 'warning', message: `${dropped.length} faces with split requests dropped (no `
-        + `edge's, crease's or ring's segment): ${dropped.map((id, i) => `#${id} (${droppedCount[i]})`).join(', ')}` });
+      diagnostics.push(coded('warning', 'kerne.splitsDropped', { faces: dropped.map((face, i) => ({ face,
+        count: droppedCount[i] ?? 0 })) }));
     }
     // (Faces kept with a defect rather than failed: [id, turned, deviation over max(d, tol), capped, past the
     // limits, its edges off its surface (1 an edge, 2 a vertex, 0 none), that one's id, its distance in mm] each; in
@@ -719,44 +680,26 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push(coded('warning', 'mesh.keptDefects', { defects: result.defects }));
     }
     const sampled = list('sampled');
-    if (sampled.length) {
-      diagnostics.push({ severity: 'info', message: `${sampled.length} faces meshed with their deviation from the `
-        + 'surface sampled, not bounded (their surfaces\' derivative bounds not yet tight)' });
-    }
-    note('unsettled', 'with a seam whose side in (u, v) their neighbours didn\'t settle');
+    if (sampled.length) diagnostics.push(coded('info', 'kerne.sampled', { faces: sampled }));
+    note('unsettled');
     const fanned = list('fanned');
-    if (fanned.length) {
-      diagnostics.push({ severity: 'warning', message: `${fanned.length} faces smaller than the part's tolerance `
-        + `fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): `
-        + fanned.map((i) => `#${i}`).join(', ') });
-    }
+    if (fanned.length) diagnostics.push(coded('warning', 'kerne.fanned', { faces: fanned }));
     const stripped = list('stripped'), strippedWidth = list('strippedWidth');
     if (stripped.length) {
-      diagnostics.push({ severity: 'warning', message: `${stripped.length} faces narrower than the part's tolerance `
-        + `zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): `
-        + stripped.map((i, k) => `#${i} (${Number(strippedWidth[k]).toPrecision(2)} mm wide)`).join(', ') });
+      diagnostics.push(coded('warning', 'kerne.stripped', { faces: stripped.map((face, k) => ({ face,
+        width: Number(strippedWidth[k]) })) }));
     }
     const curled = list('curled');
     stats.curled = curled;
-    if (curled.length) {
-      diagnostics.push({ severity: 'warning', message: `${curled.length} faces overlapping themselves, a loop crossing `
-        + `itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): `
-        + curled.map((i) => `#${i}`).join(', ') });
-    }
-    note('capped', 'failed with refinement stopped at their point cap');
+    if (curled.length) diagnostics.push(coded('warning', 'kerne.curled', { faces: curled }));
+    note('capped');
     // The uses without p-curves, by how they were sampled: [within 0.05 x the deflection, within more than that,
     // by inversion]; said where any isn't the first.
     if (pc.length === 3 && pc[1]! + pc[2]! > 0) {
-      diagnostics.push({ severity: 'info', message: `${pc[0]! + pc[1]! + pc[2]!} uses without p-curves: ${pc[0]} `
-        + `projected within 0.05 x the deflection, ${pc[1]} past it (the curve farther off its surface), ${pc[2]} `
-        + 'by inversion (no projection ok)' });
+      diagnostics.push(coded('info', 'kerne.projections', { within: pc[0]!, past: pc[1]!, byInversion: pc[2]! }));
     }
     const loosened = list('loosened');
-    if (loosened.length) {
-      diagnostics.push({ severity: 'info', message: `${loosened.length} faces whose boundary crossed itself in `
-        + `(u, v), their uses projected past 0.05 x the deflection fitted again at their edges' tolerance: faces `
-        + `${loosened.slice(0, 10).join(', ')}${loosened.length > 10 ? ', ...' : ''}` });
-    }
+    if (loosened.length) diagnostics.push(coded('info', 'kerne.loosened', { faces: loosened }));
     // The local steps of uses traced sample by sample that fell back on the global search (edges.h's TraceFallback):
     // said with the first few, [edge id, t, distance, why].
     const fallbacks = Array.isArray(diag['traceFallbacks']) ? diag['traceFallbacks'] as [number, number, number,
@@ -764,47 +707,26 @@ export class KerneTessellator implements Tessellator {
     stats.traceFallbacks = fallbacks.map(([edge, t, distance, why, kind]) => ({ edge, t, distance, kind, why }));
     stats.traced = { local: list('traces')[0] ?? 0, global: list('traces')[1] ?? 0 };
     if (fallbacks.length) {
-      const tr = list('traces');
-      const shown = fallbacks.slice(0, 5).map(([e, t, d, why]) => `edge ${e} at ${t} (${d} off): ${why}`).join('; ');
-      diagnostics.push({ severity: 'info', message: `${fallbacks.length} samples of uses traced sample by sample fell `
-        + `back on the global search (${tr[0] ?? 0} traced locally): ${shown}${fallbacks.length > 5 ? '; ...' : ''}` });
+      diagnostics.push(coded('info', 'kerne.traceFallbacks', { samples: stats.traceFallbacks.map((x) => ({ ...x })),
+        local: stats.traced.local }));
     }
     // The tangles stepped over (edges.h's Tangle): [edge id, lo, hi, reach, face ids...], each said.
     const tangles = Array.isArray(diag['tangles']) ? diag['tangles'] as number[][] : [];
     stats.tangles = tangles.map(([edge, lo, hi, reach, ...faces]) => ({ edge: edge!, lo: lo!, hi: hi!, reach: reach!,
       faces }));
     if (tangles.length) {
-      const shown = tangles.slice(0, 5).map(([e, lo, hi, reach, ...faces]) => `edge #${e} over t ${lo} to ${hi} `
-        + `(faces ${faces.map((f) => `#${f}`).join(', ')}), the mesh up to ${reach} mm from the curve`).join('; ');
-      const n = tangles.length;
-      diagnostics.push({ severity: 'warning', message: `${n} ${n === 1 ? 'tangle' : 'tangles'}`
-        + ' of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings '
-        + `dropped, every face using it the same; stepOverTangles: false to keep them): ${shown}`
-        + `${tangles.length > 5 ? '; ...' : ''}` });
+      diagnostics.push(coded('warning', 'kerne.tangles', { tangles: stats.tangles.map((x) => ({ ...x,
+        faces: [...x.faces] })) }));
     }
     const folded = list('folded');
     stats.folded = folded, stats.folds = typeof diag['folds'] === 'number' ? diag['folds'] : 0;
-    if (folded.length) {
-      const folds = typeof diag['folds'] === 'number' ? diag['folds'] : 0;
-      diagnostics.push({ severity: 'info', message: `${folds} boundary folds repaired in ${folded.length} faces`
-        + ' (a point convex in (u, v) turning the other way in 3D, its (u, v) moved onto its '
-        + 'neighbours\' chord within the face\'s tolerance)' });
-    }
+    if (folded.length) diagnostics.push(coded('info', 'kerne.folded', { folds: stats.folds, faces: folded }));
     const holes = list('holesOnly');
     stats.holesOnly = holes;
-    if (holes.length) {
-      diagnostics.push({ severity: 'info', message: `${holes.length} faces bounded by holes only, meshed as their `
-        + `surface's natural extent less them: faces ${holes.slice(0, 10).join(', ')}`
-        + `${holes.length > 10 ? ', ...' : ''}` });
-    }
+    if (holes.length) diagnostics.push(coded('info', 'kerne.holesOnly', { faces: holes }));
     const against = list('againstSense');
     stats.againstSense = against;
-    if (against.length) {
-      diagnostics.push({ severity: 'warning', message: `${against.length} faces with a loop against the face's sense `
-        + '(a seam use\'s side, or a jump along a pole line, by the face\'s sense contradicts its loop: cad-geom\'s '
-        + 'loopSense), meshed as the face\'s sense has it: faces '
-        + `${against.slice(0, 10).join(', ')}${against.length > 10 ? ', ...' : ''}` });
-    }
+    if (against.length) diagnostics.push(coded('warning', 'kerne.againstSense', { faces: against }));
     return result;
   }
 

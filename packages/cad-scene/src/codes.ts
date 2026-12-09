@@ -6,6 +6,7 @@
 import { HEAL_MESSAGES, type HealDiagnosticData } from './heal-codes.ts';
 import { IMPORT_MESSAGES, type ImportDiagnosticData } from './import-codes.ts';
 import { EXPORT_MESSAGES, type ExportDiagnosticData } from './export-codes.ts';
+import { KERNE_MESSAGES, type KerneDiagnosticData } from './kerne-codes.ts';
 import { IDS_NAMED, namedIds } from './named-ids.ts';
 
 export { IDS_NAMED, namedIds };
@@ -100,7 +101,8 @@ export type MeshProblem =
   /** An error the result said: its words, and its code and data where it has one. */
   | { kind: 'said'; text: string; code?: string; data?: unknown };
 
-export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData, ExportDiagnosticData {
+export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData, ExportDiagnosticData,
+  KerneDiagnosticData {
   /**
    * Faces that failed to mesh: `count` of them, `faces` the ids known (every one, or fewer where a backend only
    * counts, none where it gives no ids).
@@ -325,6 +327,7 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   ...HEAL_MESSAGES,
   ...IMPORT_MESSAGES,
   ...EXPORT_MESSAGES,
+  ...KERNE_MESSAGES,
   'mesh.facesFailed': ({ count, faces }) => `${count} faces failed to mesh`
     + (faces.length ? `: ${namedIds(faces)}` : ''),
   'mesh.openEdges': ({ count }) => `${count} edges along which the meshes of the faces they join don't meet: the mesh `
