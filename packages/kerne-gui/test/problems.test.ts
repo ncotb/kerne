@@ -59,24 +59,30 @@ test('problem rows: a failed-faces error\'s causes on a line after its message, 
     [446, 'singular: a seam\'s side'], [447, 'noConvergence: meshed past its deflection'], [12, 'invalidModel: x']]);
 });
 
-test('the target\'s warnings: listed apart, not counted; the other warnings as before', () => {
+test('the target\'s warnings, by code: listed apart, not counted; the other warnings as before', () => {
   const src = (id: number) => ({ format: 'step', id });
+  const target = { name: 'rendering', minAngle: 0.1 };
+  const finding = [{ criterion: 'f' as const, value: 0.01, limit: 0.1 }];
   const d: Diagnostic[] = [
-    { severity: 'warning', message: '14 faces warned of (f 14) under the rendering target', source: src(3812) },
-    { severity: 'warning', message: 'face #64: folded (tess-kerne\'s mesh, under the analysis target)',
+    { ...coded('warning', 'target.summary', { target, withheld: [], warned: [1, 2], errors: [],
+      warnings: [{ criterion: 'f', faces: [1, 2] }] }), source: src(3812) },
+    { ...coded('warning', 'face.verdict', { face: 64, target, error: false, by: 'tess-kerne', findings: finding }),
       source: src(64) },
     { severity: 'warning', message: 'reference beyond the largest instance id', source: src(69) },
     // (An error under the target is an error.)
-    { severity: 'error', message: 'face #65: no triangles (tess-kerne\'s mesh, withheld, under the rendering target)',
-      source: src(65) },
-    { severity: 'warning', message: 'meshed under the plain target' },
+    { ...coded('error', 'face.noTriangles', { face: 65, by: ['tess-kerne'], target }), source: src(65) },
+    { ...coded('error', 'face.verdict', { face: 67, target, error: true, by: 'tess-kerne', findings: finding }),
+      source: src(67) },
+    // (The target's words without its code: another warning.)
+    { severity: 'warning', message: 'face #66: folded (tess-kerne\'s mesh, under the rendering target)' },
+    { ...coded('warning', 'fallback.faces', { primary: 'tess-kerne', fallback: 'smlib', target: 'rendering',
+      problems: [{ kind: 'pastLimits', count: 1 }], faces: [70] }), source: src(70) },
   ];
-  assert.deepEqual(d.map(targetWarning), [true, true, false, false, false]);
-  assert.equal(problemCounts(d), '1 error, 2 warnings');
-  assert.deepEqual(problemRows(d, 'warning'), [['warning #69', 'reference beyond the largest instance id'],
-    ['warning', 'meshed under the plain target']]);
-  assert.deepEqual(problemRows(d, 'target').map((r) => r[0]), ['warning #3812', 'warning #64']);
-  assert.deepEqual(problemIds(d, 'target'), [3812, 64]);
+  assert.deepEqual(d.map(targetWarning), [true, true, false, false, false, false, true]);
+  assert.equal(problemCounts(d), '2 errors, 2 warnings');
+  assert.deepEqual(problemRows(d, 'warning'), [['warning #69', d[2]!.message], ['warning', d[5]!.message]]);
+  assert.deepEqual(problemRows(d, 'target').map((r) => r[0]), ['warning #3812', 'warning #64', 'warning #70']);
+  assert.deepEqual(problemIds(d, 'target'), [3812, 64, 70]);
   assert.equal(problemCounts(d.slice(0, 2)), '');
 });
 
@@ -99,14 +105,17 @@ test('a failed face\'s cause: its backend\'s, else the target\'s error on it, it
     [73, d[3]!.message]]);
 });
 
-test('whose meshes: by each mesh\'s backend, the primary\'s, the fallback\'s, or the primary\'s with its faces', () => {
-  assert.deepEqual(meshedByOf('tess-kerne+smlib', ['tess-kerne 0.3.0', 'smlib abc', 'smlib',
-    'tess-kerne 0.3.0, with 1 face by smlib abc', 'tess-kerne with faces from smlib', undefined]), {
+test('whose meshes: by each level\'s meshedBy, the primary\'s, the fallback\'s whole, or the primary\'s with some of '
+  + 'its faces; the backends by the tessellator\'s info', () => {
+  const by = (faces: number[], whole?: true) => ({ primary: 'tess-kerne', fallback: 'smlib', faces,
+    ...(whole ? { whole } : {}) });
+  const info = { name: 'tess-kerne+smlib', backends: { primary: 'tess-kerne', fallback: 'smlib' } };
+  assert.deepEqual(meshedByOf(info, [by([]), by([1, 2], true), by([3], true), by([4]), by([5, 6]), undefined]), {
     primary: 'tess-kerne', fallback: 'smlib', parts: { primary: 2, fallback: 2, mixed: 2 } });
-  // (Another backend's name starting as the fallback's is not it.)
-  assert.deepEqual(meshedByOf('occt+smlib', ['smlibx 1', 'occt 8, with 1 face by smlibx']).parts,
-    { primary: 2, fallback: 0, mixed: 0 });
-  assert.deepEqual(meshedByOf('tess-kerne', ['tess-kerne 1', 'tess-kerne 1']), { primary: 'tess-kerne',
+  // (A fallback's whole without faces, all failed: still the fallback's.)
+  assert.deepEqual(meshedByOf(info, [by([], true)]).parts, { primary: 0, fallback: 1, mixed: 0 });
+  // No fallback: the backend's name, every mesh its.
+  assert.deepEqual(meshedByOf({ name: 'tess-kerne' }, [undefined, undefined]), { primary: 'tess-kerne',
     parts: { primary: 2, fallback: 0, mixed: 0 } });
 });
 

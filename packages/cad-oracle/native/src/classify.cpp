@@ -246,7 +246,7 @@ PointClass Oracle::Impl::classify(int shell, Vec3 p) {
   PointClass out;
   Vec3 lo, hi;
   if (!shellBox(shell, lo, hi)) {
-    out.why = "the shell has no finite box";
+    out.why = Why::noFiniteBox;
     return out;
   }
   const std::vector<int> faces = shellFaces(shell);
@@ -276,7 +276,7 @@ PointClass Oracle::Impl::classify(int shell, Vec3 p) {
       out.rejected[why]++;
       nearAll += why == rejectedNear;
       if (nearAll == out.tried && out.tried >= 3) {
-        out.side = PointClass::on, out.why = "within the tolerance of the shell";
+        out.side = PointClass::on, out.why = Why::withinTolerance;
         return out;
       }
       continue;
@@ -289,12 +289,12 @@ PointClass Oracle::Impl::classify(int shell, Vec3 p) {
       if (!options.checkSecondRay) return out;
     } else {
       out.checked = (crossings % 2) == (first % 2);
-      if (!out.checked) out.side = PointClass::unknown, out.why = "rays disagree";
+      if (!out.checked) out.side = PointClass::unknown, out.why = Why::raysDisagree;
       return out;
     }
   }
-  if (usable == 0) out.side = PointClass::unknown, out.why = "no usable ray";
-  else out.why = "no second usable ray";  // (checkSecondRay: the first's side kept, unchecked)
+  if (usable == 0) out.side = PointClass::unknown, out.why = Why::noUsableRay;
+  else out.why = Why::noSecondRay;  // (checkSecondRay: the first's side kept, unchecked)
   return out;
 }
 
@@ -392,7 +392,7 @@ ShellSide Oracle::Impl::shellSide(int shell, int face, double eps) {
   cadgeom::Vec2 uv;
   Vec3 x, n;
   if (!interiorPoint(face, uv, x, n, true)) {
-    out.why = "no point well inside the face";
+    out.why = Why::noInteriorPoint;
     return out;
   }
   out.from = x;
@@ -427,7 +427,7 @@ ShellSide Oracle::Impl::shellSide(int shell, int face, double eps) {
   Vec3 q;
   double at = 0;
   if (!offset(sign, q, at)) {
-    out.why = "no offset clear of the shell's other faces";
+    out.why = Why::noClearOffset;
     return out;
   }
   out.point = q, out.eps = at;
@@ -436,7 +436,7 @@ ShellSide Oracle::Impl::shellSide(int shell, int face, double eps) {
     case PointClass::outside: out.side = ShellSide::outside; break;
     case PointClass::inside: out.side = ShellSide::inside; break;
     default:
-      out.why = out.classified.why[0] ? out.classified.why : "the point moved off the face unknown";
+      out.why = out.classified.why != Why::none ? out.classified.why : Why::movedOffUnknown;
       return out;
   }
   // The other side, where its offset is clear too: crossing the face once there, its point must be on the other side
@@ -446,7 +446,7 @@ ShellSide Oracle::Impl::shellSide(int shell, int face, double eps) {
   if (offset(-sign, q2, at2)) {
     const PointClass c2 = classify(shell, q2);
     if (c2.side == out.classified.side) {
-      out.side = ShellSide::unknown, out.why = "the points off both sides of the face on the same side of the shell";
+      out.side = ShellSide::unknown, out.why = Why::bothSidesSame;
     }
   }
   return out;
@@ -537,7 +537,7 @@ std::vector<int> Oracle::Impl::nesting(int body) {
 PointClass Oracle::classify(int shell, Vec3 p) {
   if (!ok() || shell < 0 || shell >= impl_->model.rows(CBR_SHELL_KIND)) {
     PointClass out;
-    out.why = "no such shell";
+    out.why = Why::noSuchShell;
     return out;
   }
   return impl_->classify(shell, p);
@@ -546,7 +546,7 @@ PointClass Oracle::classify(int shell, Vec3 p) {
 ShellSide Oracle::shellSide(int shell, int face, double eps) {
   if (!ok() || shell < 0 || shell >= impl_->model.rows(CBR_SHELL_KIND) || face < 0 || face >= impl_->model.faces()) {
     ShellSide out;
-    out.why = "no such shell or face";
+    out.why = Why::noSuchShellOrFace;
     return out;
   }
   // A face with its loops against its sense, its region in doubt: the rays can't be counted where they meet its
@@ -565,7 +565,7 @@ ShellSide Oracle::shellSide(int shell, int face, double eps) {
   for (int f : met) {
     if (I.loopsAgainst[f] == 2) I.loopsAgainst[f] = (this->face(f).flags & flagOrientation) ? 1 : 0;
     if (I.loopsAgainst[f] == 1) {
-      out.side = ShellSide::unknown, out.why = "a face the rays meet has its loops against its sense";
+      out.side = ShellSide::unknown, out.why = Why::loopsAgainstSense;
       return out;
     }
   }

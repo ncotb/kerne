@@ -27,7 +27,7 @@ import { type CurvesRecord, healCurves } from './curves.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, joinSaid, keptPoles, looseSaid, loopsTurnedSaid,
-  overshootSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid, splitSaid, tightSaid, touchSaid }
+  flatSaid, overshootSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid, splitSaid, tightSaid, touchSaid }
   from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
@@ -44,6 +44,7 @@ import { mendTouches, type RowsFrom, rowsFrom, type TouchResult } from './fix/to
 import { type CloseResult, closeAtPoles } from './fix/close.ts';
 import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
 import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
+import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
   './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
@@ -229,6 +230,18 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       healed = s.model;
     }
   }
+  // A shell's detached flat pieces (a slit's walls come off the solid) dropped, before the face bounds and the shells
+  // judge them (rows change).
+  let flat: FlatResult | undefined;
+  if (fixes.has('flatPieceDrop')) {
+    progress('flatPieceDrop');
+    flat = dropFlatPieces(geom, await initOracle(), healed);
+    if (flat) {
+      flatSaid(flat, diagnostics);
+      curves = mergedRecord(curves, healed, flat);
+      healed = flat.model;
+    }
+  }
   // Faces whose loops run against their sense settled by their neighbours (loopSense's face bounds), before the
   // shells: their turns and volumes take the faces as settled. With orientShells, after its faces step, gated by the
   // oracle measures it made (BoundsOptions).
@@ -369,13 +382,14 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const judged = await judgingMeasures(healed, progress, [...loose?.reversed ?? [], ...loose?.kept ?? []]);
   progress('the healed model and its analysis');
   const changed = before ? !sameBytes(healed, model) : pre.edited || edit.edited || !!split || !!close || !!collapse
-    || !!join || !!slivers || !!sense || !!merge || !!trim || !!touch || !!shells?.perm || !!shells?.flipped.length
+    || !!join || !!slivers || !!sense || !!merge || !!trim || !!touch || !!flat || !!shells?.perm
+    || !!shells?.flipped.length
     || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0;
   const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
-    rowsFrom(sense, rowsFrom(merge, touch)))))));
+    rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat))))))));
   const out = await analysisOf(healed, givenRows(given, rows), curves,
     { fixes: fixesMask(fixes), fit, sourceCurves, strayPoles: kept + moved }, judged, shells,
-    join || split || close || collapse || slivers || sense || merge || trim || touch ? given : undefined, loose,
+    join || split || close || collapse || slivers || sense || merge || trim || touch || flat ? given : undefined, loose,
     bounds, lateBounds);
   if (source) for (const x of diagnostics) x.source = source;
   return { model: changed ? healed : model, changed, analysis: out, diagnostics };

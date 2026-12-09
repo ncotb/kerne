@@ -224,7 +224,8 @@ async () => {
   assert.equal(wantedOf(s({ backend: 'occt', keepFailing: true })).target, 'rendering');
   // A backend the viewer no longer has (in an older recording): the default's, quietly; the rest kept.
   const { knownBackends } = await import('../src/tessellation.ts');
-  assert.deepEqual(knownBackends({ backend: 'gone', fallback: 'gone', profile: 'fine' } as unknown as Partial<typeof d>),
+  assert.deepEqual(knownBackends({ backend: 'gone', fallback: 'gone', profile: 'fine' } as unknown as
+    Partial<typeof d>),
     { backend: 'kerne', fallback: 'smlib', profile: 'fine' });
   assert.deepEqual(knownBackends({ backend: 'occt', fallback: 'none' }), { backend: 'occt', fallback: 'none' });
   assert.deepEqual(knownBackends({ profile: 'coarse' } as Partial<typeof d>), { profile: 'coarse' });
@@ -253,7 +254,7 @@ test('healingFromQuery: heal=1 or 0, healOn and healOff from the defaults turnin
     problems: [`healOn: not one of strayPole, pcurveMissingOnPlane, pcurveMissingOnElementary, `
       + 'pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace, pcurveEnds, edgeTolerance, vertexTolerance, '
       + 'orientShells, pcurveTight, coincidentEdges, trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, '
-      + 'shortEdgeCollapse, sliverCollapse, segmentJoin, loopSense: nope'] });
+      + 'shortEdgeCollapse, sliverCollapse, segmentJoin, loopSense, flatPieceDrop: nope'] });
   assert.deepEqual(q('healOn=strayPole,pcurveMissing&healOff=strayPole'), { meshing: { heal: true, healFixes: { ...d,
     ...both } }, problems: ['healOn and healOff: strayPole in both, left as it is'] });
   assert.deepEqual(q('heal=0&healOff=strayPole'), { meshing: { heal: false, healFixes: d },
@@ -267,7 +268,8 @@ test('healingFromQuery: heal=1 or 0, healOn and healOff from the defaults turnin
   assert.deepEqual(q('healOff=nope'), { problems: ['healOff: not one of strayPole, pcurveMissingOnPlane, '
     + 'pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace, pcurveEnds, edgeTolerance, '
     + 'vertexTolerance, orientShells, pcurveTight, coincidentEdges, trimOvershoot, vertexOnEdge, '
-    + 'vertexSplit, looseSide, poleClose, shortEdgeCollapse, sliverCollapse, segmentJoin, loopSense: nope'] });
+    + 'vertexSplit, looseSide, poleClose, shortEdgeCollapse, sliverCollapse, segmentJoin, loopSense, flatPieceDrop: '
+    + 'nope'] });
 });
 
 test('healingOf: the fixes on, and the fit tolerance where it isn\'t cad-heal\'s default (an older recording\'s none)',

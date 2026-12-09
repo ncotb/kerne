@@ -140,8 +140,7 @@ test('dropSourceDegenerate: levels from the source lose triangles with two corne
   addLod(two, { mesh: mesh(2), from: 'source' });
   const s2: Scene = { ...scene, diagnostics: [], parts: [two] };
   dropSourceDegenerate(s2);
-  assert.deepEqual(s2.diagnostics.map((d) => [d.code, d.data, d.message]), [['mesh.degenerate', { count: 2 },
-    '2 degenerate triangles dropped (two corners at one position)']]);
+  assert.deepEqual(s2.diagnostics.map((d) => [d.code, d.data]), [['mesh.degenerate', { count: 2 }]]);
 });
 
 test('levels at another edges\' angle are others; one wanted without an edges\' angle takes any; the angle kept in '

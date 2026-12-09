@@ -126,7 +126,7 @@ Every option is set once for the tessellator and passed to the module before eac
 
 ### Diagnostics
 
-Each `{ severity, message }`, and where cad-scene has a code for it, `code` and `data` (codes.ts): what code reads, the message being for people. None throws. The run is in `result.kerne` too, as data (cad-scene's `KerneStats`: the failed faces with status, cause and its kind, and the figures the cause states as numbers (`KerneCauseFigures`: triangles turned, the deviation as a multiple of d, the edge or vertex off its surface, the cap), the faces unsplit, capped, unsettled, sampled, refused and loosened, the splits dropped, the projections, and the debug options' counts). In the order they're added:
+Each `{ severity, message }`, and where cad-scene has a code for it, `code` and `data` (codes.ts): what code reads, the message being for people. None throws. The run is in `result.kerne` too, as data (cad-scene's `KerneStats`: the failed faces with status, cause and its kind, and the figures the cause states as numbers (`KerneCauseFigures`: triangles turned, the deviation as a multiple of d, the edge or vertex off its surface, the cap), the faces unsplit, capped, unsettled, sampled, refused and loosened, those fanned or zipped under the tolerance (`fanned`, `stripped` with each one's width), and every other warning's and info's facts (the wireframe curves left out or unconverged, ring-blocked faces, the free-form and memory budgets' faces, graded faces, the angle counts, the global search's fallbacks by kind, tangles, folds, holes-only, against-sense and curled faces), the splits dropped, the projections, and the debug options' counts). In the order they're added:
 
 | Severity | Message | When |
 |---|---|---|

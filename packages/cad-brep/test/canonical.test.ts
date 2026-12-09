@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BrepBuilder, type BrepData, decode, openBrep, rowCount, validateBrep } from '../src/index.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { BrepBuilder, type BrepData, brepHasCode, decode, openBrep, rowCount, validateBrep } from '../src/index.ts';
 import type { Coedge, Loop } from '../src/types.ts';
 
 const XY = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
@@ -367,7 +368,8 @@ test('validateBrep: a body\'s open shells sharing an edge (they\'d be one)', () 
   assert.equal(rowCount(d, 'shell'), 2);
   const copy = openBrep(d.buffer.slice(0));
   [copy.faceUse.face[1], copy.faceUse.face[2]] = [copy.faceUse.face[2]!, copy.faceUse.face[1]!];
-  assert.ok(validateBrep(copy).some((v) => /body 0: open shells 0 and 1 share edge/.test(v.message)),
+  assert.ok(validateBrep(copy).some((v) => brepHasCode(v, 'brep.shellsShare') && v.data.row === 0
+    && isDeepStrictEqual(v.data.shells, [0, 1])),
     JSON.stringify(validateBrep(copy)));
 });
 
@@ -498,7 +500,8 @@ test('rule 6: an unclamped B-spline clamped to its valid range, the same curve o
     poles: [[0, 0, 0], [1, 0, 0], [2, 0, 0]], closed: false, selfIntersect: false, form: 'unspecified' });
   const d = b.finish();
   // (Valid, but for the curve given so: knots and poles fit.)
-  assert.deepEqual(errors(d).map((x) => x.message.split(':')[0]), [`curve ${bad} (bspline)`]);
+  assert.deepEqual(errors(d).map((x) => brepHasCode(x, 'brep.geometry') ? [x.data.table, x.data.row, x.data.kind]
+    : x.code), [['curve', bad, 'bspline']]);
   const cb = decode.curve(d, bad);
   assert.ok(cb.kind === 'bspline');
   assert.deepEqual([cb.knots, cb.multiplicities], [[0, 1, 2, 3, 4, 5], [1, 1, 1, 1, 1, 1]]);
@@ -601,10 +604,8 @@ test('rule 10: segments farther apart than the uncertainty, of no ends of their 
   face([seg([0, 0, 0], [1, 0, 0]), seg([1, 0, 0], [0, 0, 0])], 'inner', 3);
   const d = b.finish();
   for (let e = 0; e < rowCount(d, 'edge'); e++) assert.equal(decode.edge(d, e).start, undefined, `edge ${e}`);
-  assert.deepEqual(b.diagnostics.map((x) => x.message), [
-    'a curve-bounded face whose boundary\'s segments don\'t meet within the uncertainty (left as segments) (#1)',
-    'a curve-bounded face with a segment of no ends of its own (an unbounded curve, untrimmed: left as segments) '
-      + '(#2)']);
+  assert.deepEqual(b.diagnostics.map((x) => [x.severity, x.code, x.data]), [
+    ['warning', 'brep.faceSegmentsApart', { id: 1 }], ['warning', 'brep.faceSegmentNoEnds', { id: 2 }]]);
 });
 
 test('rule 10: an untrimmed segment joined takes the range its ends were taken at; a second pass the same', () => {
@@ -733,8 +734,8 @@ test('rule 12: an edge running across a closed B-spline\'s junction split there,
     assert.deepEqual([l1.coedges[0]!.id, sourceOf(l1.coedges[1]!.id)], [41, 41]);
     assert.deepEqual([l2.coedges[2]!.id, sourceOf(l2.coedges[1]!.id)], [44, 44]);
     for (const c of [l1.coedges[0]!, l1.coedges[1]!]) assert.deepEqual([c.pcurve, c.range], [undefined, undefined]);
-    assert.deepEqual(b.diagnostics.map((x) => x.message),
-      ['an edge running across its closed curve\'s junction, split there into two edges (#20)']);
+    assert.deepEqual(b.diagnostics.map((x) => [x.severity, x.code, x.data]),
+      [['warning', 'brep.edgeSplitAtJunction', { id: 20 }]]);
     sameBytes(d, rebuilt(d));
   }
 });
@@ -803,8 +804,8 @@ test('rule 12: an edge with one vertex on the curve off its junction runs a whol
     const l = decode.face(d, 0).loops[0]!;
     assert.ok(l.kind === 'edge');
     assert.deepEqual(l.coedges.map((c) => [c.edge, c.orientation]), [[e, 'forward'], [2, 'forward']]);
-    assert.deepEqual(b.diagnostics.map((x) => x.message),
-      ['an edge running across its closed curve\'s junction, split there into two edges (#20)']);
+    assert.deepEqual(b.diagnostics.map((x) => [x.severity, x.code, x.data]),
+      [['warning', 'brep.edgeSplitAtJunction', { id: 20 }]]);
     sameBytes(d, rebuilt(d));
   }
 });

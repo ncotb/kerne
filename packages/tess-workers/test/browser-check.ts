@@ -22,14 +22,19 @@ const backend = { module: new URL('/packages/tess-workers/test/fake-backend.ts',
   export: 'FakeTessellator' };
 const req = (...data) => ({ format: 'step', data: new Uint8Array(data), rootId: 7, origin: [1, 2, 3],
   linearDeflection: 0.1, angularDeflection: 0.5 });
-const inst = (r) => r.diagnostics[0].message;
+const inst = (r) => r.backend;
 const results = [];
 const check = async (name, f) => {
   try { results.push([name, (await f()) ?? 'ok']); } catch (e) { results.push([name, 'FAIL ' + e.message]); } };
 const expect = (c, m) => { if (!c) throw new Error(m); };
-const rejects = async (p, re) => {
-  try { await p; } catch (e) { expect(re.test(e.message), 'wrong error: ' + e.message); return e; } throw new Error(
-  'did not reject'); };
+// (The error expected by its class and code, words beside them only.)
+const rejects = async (p, name, code, re = /./) => {
+  try { await p; } catch (e) {
+    expect(e.name === name && e.code === code && re.test(e.message),
+      'wrong error: ' + e.name + ' ' + e.code + ' ' + e.message);
+    return e;
+  }
+  throw new Error('did not reject'); };
 const partFailure = (e) => e.name === 'TessellationError';
 await check('parallel results', async () => {
   const t = new WorkerTessellator({ backend, workers: 2 }); await t.init();
@@ -42,7 +47,7 @@ await check('parallel results', async () => {
 await check('timeout', async () => {
   const t = new WorkerTessellator({ backend, workers: 1, timeoutMs: 300 }); await t.init();
   const a = inst(await t.tessellate(req(0)));
-  const e = await rejects(t.tessellate(req(1)), /timed out after 300 ms/);
+  const e = await rejects(t.tessellate(req(1)), 'TessellationError', 'timeout', /timed out after 300 ms/);
   expect(partFailure(e) && e.timeoutMs === 300, 'not a TessellationError with its limit');
   const b = inst(await t.tessellate(req(0)));
   t.dispose(); expect(a !== b, 'same worker after timeout');
@@ -50,15 +55,16 @@ await check('timeout', async () => {
 await check('trap', async () => {
   const t = new WorkerTessellator({ backend, workers: 1 }); await t.init();
   const a = inst(await t.tessellate(req(0)));
-  expect(partFailure(await rejects(t.tessellate(req(2)), /RuntimeError: unreachable/)), 'not a TessellationError');
+  expect(partFailure(await rejects(t.tessellate(req(2)), 'TessellationError', 'trap', /RuntimeError: unreachable/)),
+    'not a TessellationError');
   const b = inst(await t.tessellate(req(0)));
   t.dispose(); expect(a !== b, 'same worker after trap');
 });
 await check("only the part's failures are TessellationErrors", async () => {
   const t = new WorkerTessellator({ backend, workers: 1 }); await t.init();
-  expect(!partFailure(await rejects(t.tessellate(req(6)), /Error: ordinary/)),
+  expect(!partFailure(await rejects(t.tessellate(req(6)), 'PoolError', 'jobFailed', /Error: ordinary/)),
     'an ordinary error became a TessellationError');
-  const e = await rejects(t.tessellate(req(7)), /own limit/);
+  const e = await rejects(t.tessellate(req(7)), 'TessellationError', 'timeout', /own limit/);
   t.dispose(); expect(partFailure(e) && e.timeoutMs === 50, 'limit lost across the worker');
 });
 await check('recycle', async () => {
@@ -67,11 +73,12 @@ await check('recycle', async () => {
   t.dispose(); expect(ids[0] === ids[1] && ids[1] !== ids[2], 'recycling: ' + ids);
 });
 await check('init failure', async () => {
-  await rejects(new WorkerTessellator({ backend: { ...backend, options: { fail: true } } }).init(), /init refused/);
+  await rejects(new WorkerTessellator({ backend: { ...backend, options: { fail: true } } }).init(), 'PoolError',
+    'workerLost', /init refused/);
 });
 await check('worker script error', async () => {
   await rejects(new WorkerTessellator({ backend: { module: '/no/such/module.ts', export: 'X' } }).init(),
-    /backend init failed/);
+    'PoolError', 'workerLost', /backend init failed/);
 });
 const job = { module: backend.module, export: 'fakeJob' };
 await check('jobs: run with progress, its output whole, a timeout naming its last progress, a pool without a backend',
@@ -81,7 +88,7 @@ await check('jobs: run with progress, its output whole, a timeout naming its las
   const out = await t.run(job, { mode: 'echo', n: 3, progress: 2 }, { onProgress: (m) => seen.push(m) });
   expect(out.values instanceof Float64Array && out.values.length === 3 && seen.join() === 'step 1,step 2',
     'bad output or progress');
-  await rejects(t.run(job, { mode: 'hang', progress: 1 }, { timeoutMs: 300 }),
+  await rejects(t.run(job, { mode: 'hang', progress: 1 }, { timeoutMs: 300 }), 'PoolError', 'timeout',
     /timed out after 300 ms [(]last: step 1[)]/);
   t.dispose();
   const none = new WorkerTessellator({ workers: 1 }); await none.init();

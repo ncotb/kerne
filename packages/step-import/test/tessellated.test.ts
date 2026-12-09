@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exportView, partInstances, validate, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { exportView, hasCode, partInstances, validate, type Mesh, type Scene } from '@ncotb/cad-scene';
 import { parseStep } from '@ncotb/step-parser';
 import { importStep } from '../src/index.ts';
 
@@ -219,19 +219,25 @@ test('accuracy parameters as the level\'s deflections; bad indices warned of; it
 #110=CUBIC_BEZIER_TRIANGULATED_FACE('',#100,3,(),$,((1,1,1,1,1,1,1,1,1,1)));
 #111=TESSELLATED_SHELL('',(#110),$);
 #112=TESSELLATED_SHAPE_REPRESENTATION('bezier',(#111),#16);
-` + related([103, 104, 112])));
+#120=TESSELLATED_STRUCTURED_ITEM('');
+#121=TESSELLATED_SHAPE_REPRESENTATION('structured',(#120),#16);
+` + related([103, 104, 112, 121])));
     const [acc, inch, bezier] = ['acc', 'inch', 'bezier'].map((n) => scene.parts[named(scene, n)]);
     assert.equal(acc!.lods[0]!.linearDeflection, 0.5);
     assert.ok(Math.abs(acc!.lods[0]!.angularDeflection! - Math.PI / 6) < 1e-12);
     assert.ok(Math.abs(inch!.lods[0]!.linearDeflection! - 0.254) < 1e-12);
     assert.equal(acc!.lods[0]!.mesh.indices.length, 3);
-    assert.ok(scene.diagnostics.some((d) => d.source?.id === 101 && /index 9 outside its coordinates list/.test(
-      d.message)));
-    // Curved triangles aren't read: left out, with a warning naming them.
+    // (The bad index said once per representation the face is read in.)
+    assert.deepEqual(scene.diagnostics.flatMap((d) => (d.source?.id === 101 && hasCode(d, 'import.tessellated')
+      ? [d.data] : [])), [1, 2].map(() => ({ kind: 'indexOutside', index: 9, points: 3 })));
+    // Curved triangles aren't read: left out, with a warning naming them; another item not read, named.
     assert.equal(bezier!.brep?.format, 'step');
     assert.deepEqual(bezier!.lods, []);
-    assert.ok(scene.diagnostics.some((d) => d.source?.id === 112 && d.severity === 'warning'
-      && /CUBIC_BEZIER_TRIANGULATED_FACE \(curved triangles\), which isn't read; left out/.test(d.message)));
+    assert.deepEqual(scene.diagnostics.flatMap((d) => (hasCode(d, 'import.tessellationUnread')
+      ? [[d.severity, d.source?.id, d.data]] : [])), [
+      ['warning', 121, { type: 'TESSELLATED_STRUCTURED_ITEM', curved: false }],
+      ['warning', 112, { type: 'CUBIC_BEZIER_TRIANGULATED_FACE', curved: true }],
+    ]);
   });
 
 test('far from the origin, the mesh keeps its precision (positions less the centre of its box)', async () => {
@@ -320,7 +326,8 @@ test('pairing: by links among several B-rep parts; none without links (a warning
     // Where it lies on its own is where the merged level lies.
     assert.deepEqual(triangles(linked.scene, 'box').tris, triangles(apart.scene, 'box tess').tris);
     assert.deepEqual(worldNormals(linked.scene, 'box'), worldNormals(apart.scene, 'box tess'));
-    assert.ok(apart.scene.diagnostics.some((d) => d.source?.id === 105 && /beside 2 B-rep parts/.test(d.message)));
+    assert.ok(apart.scene.diagnostics.some((d) => d.source?.id === 105 && hasCode(d, 'import.tessellationBeside')
+      && d.data.breps === 2));
     // With only the box, it pairs by being the one.
     const one = await importStep(file(COMMON + unlinked + related([35])));
     assert.deepEqual(lods(one.scene), { box: 1 });
@@ -336,10 +343,10 @@ test('triangles with two corners at one position (distinct points there) dropped
 #102=TESSELLATED_SHAPE_REPRESENTATION('square',(#101),#16);
 ` + related([102]);
   const count = (s: Scene) => s.parts[0]!.lods[0]!.mesh.indices.length / 3;
-  const info = (s: Scene) => s.diagnostics.filter((d) => d.severity === 'info').map((d) => d.message);
+  const info = (s: Scene) => s.diagnostics.filter((d) => d.severity === 'info').map((d) => [d.code, d.data]);
   const { scene } = await importStep(file(data));
   assert.equal(count(scene), 2);
-  assert.deepEqual(info(scene), ['1 degenerate triangle dropped (two corners at one position)']);
+  assert.deepEqual(info(scene), [['mesh.degenerate', { count: 1 }]]);
   assert.deepEqual(scene.diagnostics.find((d) => d.severity === 'info')!.source, scene.parts[0]!.sources[0]);
   const kept = (await importStep(file(data), { dropDegenerate: false })).scene;
   assert.equal(count(kept), 3);

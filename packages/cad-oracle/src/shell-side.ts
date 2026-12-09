@@ -4,7 +4,8 @@
 // in the B-rep APIs.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { type FaceSide, init, Oracle, type OracleModule, type PointClass, type Vec3 } from './index.ts';
+import { type FaceSide, init, Oracle, type OracleModule, type OracleWhy, type PointClass, type Vec3 }
+  from './index.ts';
 
 /** What a ShellSide answer rests on: for the rays, the point classified and the ray that decided. */
 export interface ShellSideEvidence {
@@ -22,8 +23,8 @@ export interface ShellSideResult {
    * (rightly so for a void's faces); unknown: it couldn't be told.
    */
   side: 'outside' | 'inside' | 'unknown';
-  /** Why unknown, where it is. */
-  why?: string;
+  /** Why unknown, where it is (ORACLE_WHY_WORDS its words). */
+  why?: OracleWhy;
   evidence?: ShellSideEvidence;
 }
 
@@ -60,7 +61,8 @@ export class RayShellSide implements ShellSide {
     if (!o) this.oracles.set(model.buffer, o = new Oracle(this.module, model.buffer, this.opts));
     const s: FaceSide = o.shellSide(shell, face, eps);
     const evidence = { from: s.from, point: s.point, eps: s.eps, classified: s.classified };
-    return s.side === 'unknown' ? { side: 'unknown', why: s.why || s.classified.why, evidence }
+    // (Every unknown side has its why: the classified point's where that's what's unknown.)
+    return s.side === 'unknown' ? { side: 'unknown', ...(s.why ? { why: s.why } : {}), evidence }
       : { side: s.side, evidence };
   }
 

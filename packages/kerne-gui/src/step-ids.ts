@@ -12,7 +12,8 @@ import type { NodeModel } from './model.ts';
 /** A node's STEP ids (none for models from other formats). */
 export function nodeStepIds(model: NodeModel, id: number): number[] {
   const n = model.nodes[id]!;
-  const own = n.face?.source ?? n.item?.source;
+  // (A detail node's as people are shown it: a healed split edge's its source's.)
+  const own = model.shownSource(id);
   if (own !== undefined) {
     return own !== null && model.nodes[model.partOf(id)]!.object!.userData.stepFaces ? [own] : [];
   }

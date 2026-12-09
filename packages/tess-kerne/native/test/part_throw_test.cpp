@@ -228,20 +228,22 @@ TEST_CASE("each cause kind's name (causeName, what the API gives and consumers m
   CHECK_EQ(std::string(causeName(FaceCause::noTriangles)), std::string("noTriangles"));
 }
 
-TEST_CASE("the kinds the mesher decides by (failedForBoundary: not retried at the capped stretch; failedForCrossing: "
-  "its uses fitted again at their edges' tolerance), each kind on its side") {
-  // (Written out, not taken from the code: a boundary that isn't a domain in (u, v), or isn't sampled, or whose
-  // seam's side is unsettled, or with a use through a point its surface's (u, v) degenerates at, isn't mended by
-  // another metric; only a boundary crossing itself, or through a point, is by uses fitted closer.)
-  const std::set<FaceCause> boundary{FaceCause::boundaryCoincident, FaceCause::boundaryThroughPoint,
-    FaceCause::boundaryCrossing, FaceCause::boundaryNotDomain, FaceCause::noBoundaryPoints,
-    FaceCause::edgeNotSampled, FaceCause::seamSideUnsettled, FaceCause::useAtDegeneracy};
+TEST_CASE("each fallback kind's name, as the API gives it (fallbackName)") {
+  CHECK_EQ(std::string(fallbackName(FallbackKind::notConverged)), std::string("notConverged"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footStuck)), std::string("footStuck"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footFarther)), std::string("footFarther"));
+  CHECK_EQ(std::string(fallbackName(FallbackKind::footJumped)), std::string("footJumped"));
+}
+
+TEST_CASE("the kinds the loosen pass decides by (failedForCrossing: its uses fitted again at their edges' "
+  "tolerance), each kind on its side") {
+  // (Written out, not taken from the code: only a boundary crossing itself, or through a point, is mended by uses
+  // fitted closer.)
   const std::set<FaceCause> crossing{FaceCause::boundaryCrossing, FaceCause::boundaryThroughPoint};
   for (int k = 0; k <= static_cast<int>(FaceCause::noTriangles); k++) {
     const FaceCause c = static_cast<FaceCause>(k);
-    if (failedForBoundary(c) != boundary.count(c) || failedForCrossing(c) != crossing.count(c))
-      std::printf("  %s: boundary %d, crossing %d\n", causeName(c), failedForBoundary(c), failedForCrossing(c));
-    CHECK_EQ(failedForBoundary(c), boundary.count(c) == 1);
+    if (failedForCrossing(c) != crossing.count(c))
+      std::printf("  %s: crossing %d\n", causeName(c), failedForCrossing(c));
     CHECK_EQ(failedForCrossing(c), crossing.count(c) == 1);
   }
 }

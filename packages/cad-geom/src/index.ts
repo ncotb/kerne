@@ -387,7 +387,7 @@ export class Geometry {
     this.x.HEAPU8.set(bytes, p);
     // The model owns the copy from here, freeing it if it isn't a model.
     this.handle = this.fn('model_new')(p, bytes.length);
-    if (this.handle < 0) throw new BrepFormatError('refused', 'cad-geom: not a B-rep buffer (cad-brep\'s format)');
+    if (this.handle < 0) throw new BrepFormatError('refused', { reader: 'cad-geom' });
     this.curves = this.fn('model_curves')(this.handle);
     this.surfaces = this.fn('model_surfaces')(this.handle);
   }

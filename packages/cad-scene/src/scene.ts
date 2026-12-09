@@ -13,7 +13,7 @@
 
 import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
 import type { DiagnosticCode, DiagnosticData } from './codes.ts';
-import type { FaceRecords } from './tessellator.ts';
+import type { FaceRecords, MeshedBy } from './tessellator.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
 export type Mat4 = Float64Array;
@@ -282,8 +282,10 @@ export interface Lod {
   edgeAngularDeflection?: number;
   /** The smallest angle asked of its triangles, radians (TessellationRequest's minAngle), where one was given. */
   minAngle?: number;
-  /** The tessellator that made it: its name and version. */
+  /** The tessellator that made it: its name and version (for people: `meshedBy` to count by). */
   backend?: string;
+  /** Whose triangles its faces have, where FallbackTessellator made it (TessellationResult's meshedBy). */
+  meshedBy?: MeshedBy;
   /**
    * Its faces' triage records (packages/tess-kerne/docs/dev-notes.md), where tessellateScene was asked for them
    * (`records`): as the backend's result had them, else measured on this thread (then without the part's size or

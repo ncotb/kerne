@@ -1,7 +1,9 @@
 // Healing's diagnostic codes (cad-heal's producers): each code's data and the builder of its message, part of the one
 // union in codes.ts. Ids are the model's (0 where an entity has none); a Row also has its row, named where there's no
-// id. Examples (`examples`) are words for a few of what a fix changed, never read back; `count` counts them all.
+// id. Examples (`examples`) are a few of what a fix changed, by id; `count` counts them all. A reason (`why`) is a
+// kind, with what it names; the builders make the words.
 
+import { ORACLE_WHY_WORDS, type OracleWhy, type ShellVolumeWhy, shellVolumeWhyWords } from '@ncotb/cad-oracle';
 import type { PoolErrorCode } from './errors.ts';
 
 /** An entity by its id, or by its row where its id is 0. */
@@ -20,18 +22,57 @@ export interface HealGrowth {
   error: boolean;
 }
 
-/** A count of coedges or p-curves a fix changed, with words for the first few. */
-interface Counted {
-  count: number;
-  examples: string[];
+/** A coedge by its id and its edge's id. */
+export interface CoedgeRef {
+  coedge: number;
+  edge: number;
 }
+
+/** A trace stopped: its coedge, the curve's parameter it stopped at, and why (TRACE_STOP's name). */
+export interface StopRef extends CoedgeRef {
+  at: number;
+  stop: string;
+}
+
+/** A count of coedges or p-curves a fix changed, with the first few. */
+interface Counted<E = CoedgeRef> {
+  count: number;
+  examples: E[];
+}
+
+/** Why a projection gave no p-curve: none made, several pieces, or one with no form in the model. */
+export type ProjectionWhy = 'notMade' | 'severalPieces' | 'noModelForm';
+
+/** Why a coedge's p-curve wasn't made or replaced (the edge's curve's projection or its image on a plane). */
+export type PcurveWhy = ProjectionWhy | 'onAnotherRange' | 'notNearer'
+  | 'not3d' | 'noMap' | 'lineSquare' | 'conicReversed' | 'noPointImage';
+
+/** Why a trace gave no p-curve: its fit's projection, its fit's range, a stop, a fit short of the tolerance. */
+export type TraceWhy = ProjectionWhy | 'onAnotherRange' | 'stopped' | 'fitShort' | { projection: string };
+
+/** Why a face was left: loopSense's (a count of edges, or none alone) or sliverCollapse's. */
+export type FaceLeftWhy =
+  | { kind: 'edgesEach'; edges: number }
+  | { kind: 'noEdgeAlone' }
+  | { kind: 'itemNames' }
+  | { kind: 'shellsOnlyFace' }
+  | { kind: 'endsMerge' }
+  | { kind: 'edgeMovedFar'; edge: number; length: number; moved: number }
+  | { kind: 'crossesInUv'; face: number }
+  | { kind: 'sidesNotEvaluated' }
+  | { kind: 'sidesUvNotFound' }
+  | { kind: 'surfaceNotEvaluated' }
+  | { kind: 'surfaceFar'; distance: number };
+
+/** Why orientShells left a shell using an edge twice the same way. */
+export type EdgeTwiceWhy = 'noTurning' | 'sharedFace';
 
 /** Each healing code's data. */
 export interface HealDiagnosticData {
   /** orientShells: `faces` faces of `shells` turned to agree with their shells' other faces. */
   'heal.facesTurned': { faces: number; shells: Row[] };
   /** orientShells: a shell using an edge twice the same way, left as built. */
-  'heal.edgeTwiceLeft': { shell: Row; why: string };
+  'heal.edgeTwiceLeft': { shell: Row; why: EdgeTwiceWhy };
   /** orientShells: faces' senses flipped to their loops'. */
   'heal.sensesFlipped': { faces: Row[]; inClosed: number; inSheets: number };
   /** orientShells: faces whose loops run against their sense left as built, and why. */
@@ -39,9 +80,13 @@ export interface HealDiagnosticData {
   /** orientShells: solids' shells facing the wrong way turned, each by what. */
   'heal.shellsTurned': { shells: { shell: Row; by: 'both' | 'volume' | 'side'; volume: number }[] };
   /** orientShells: a shell left as built, its exact volume and point classification disagreeing. */
-  'heal.shellDisagrees': { shell: Row; volume: number; side: string };
-  /** orientShells: a shell oriented by one method alone, the other unsure. */
-  'heal.shellOrientedBy': { shell: Row; by: 'volume' | 'side'; why: string };
+  'heal.shellDisagrees': { shell: Row; volume: number; side: 'outside' | 'inside' };
+  /**
+   * orientShells: a shell oriented by one method alone, the other unsure: by the volume, point classification's why
+   * (cad-oracle's OracleWhy); by point classification, the volume's (its ShellVolumeWhy); none where not known.
+   */
+  'heal.shellOrientedBy': { shell: Row; by: 'volume'; why?: OracleWhy }
+    | { shell: Row; by: 'side'; why?: ShellVolumeWhy };
   /** orientShells: a shell facing the wrong way left as built, sharing faces with another. */
   'heal.shellShares': { shell: Row };
   /** pcurveTight: faces given p-curves fitted within `fit` mm, down to `tightest`. */
@@ -75,12 +120,17 @@ export interface HealDiagnosticData {
   /** loopSense: a face whose loops wound round its surface's period, an edge taken the other way. */
   'heal.loopWound': { face: number; winding: number; edge: number };
   /** loopSense or sliverCollapse: a face left, and why. */
-  'heal.faceLeft': { fix: string; face: number; why: string };
+  'heal.faceLeft': { fix: string; face: number; why: FaceLeftWhy };
   /** segmentJoin: a face's boundary segments joined. */
   'heal.segmentJoin': { face: number; loops: number; turned: number; moved: number; gap: number; tolerance: number };
   /** sliverCollapse: a sliver face removed; `grown` its kept side's tolerance, null where not grown. */
   'heal.sliverRemoved': { face: number; length: number; width: number; tolerance: number; sides: [number, number];
     ends: number[]; moved: number; grown: number | null };
+  /**
+   * flatPieceDrop: a shell's detached closed piece dropped, every face of it on an opposite face of it within the
+   * part's tolerance and no volume: its faces (ids), area (mm^2), signed volume (mm^3), the tolerance.
+   */
+  'heal.flatPieceDropped': { faces: number[]; area: number; volume: number; tolerance: number };
   /** coincidentEdges: stretches of consecutive edges merged; `part` the part's tolerance. */
   'heal.coincidentEdges': { merged: { face: number; edges: [number, number]; length: number; distance: number;
     tolerance: number; grown: number | null; onImages: boolean }[]; removed: number[]; pcurvesDropped: number;
@@ -88,17 +138,17 @@ export interface HealDiagnosticData {
   /** edgeTolerance: coedges' curves traced, given the trace's p-curve; `grown` of them with tolerances grown. */
   'heal.tracesKept': Counted & { grown: number; worst: number };
   /** edgeTolerance: coedges' curves traced, left without a p-curve. */
-  'heal.tracesBare': Counted & { why: string };
+  'heal.tracesBare': Counted & { why: TraceWhy };
   /** edgeTolerance: traces stopped before their curves' ends. */
-  'heal.tracesStopped': Counted;
+  'heal.tracesStopped': Counted<StopRef>;
   /** A pcurveMissing fix: p-curves made by projecting their edges' curves. */
   'heal.pcurvesMade': Counted & { fix: string; worst: number };
   /** A pcurveMissing fix: coedges left without a p-curve. */
-  'heal.pcurvesNotMade': Counted & { fix: string; why: string };
+  'heal.pcurvesNotMade': Counted & { fix: string; why: PcurveWhy };
   /** pcurveMissingOnPlane: p-curves made on planes. */
   'heal.pcurvesOnPlane': Counted & { worst: number };
   /** pcurveMissingOnPlane: coedges on planes left without a p-curve. */
-  'heal.pcurvesNotOnPlane': Counted & { why: string };
+  'heal.pcurvesNotOnPlane': Counted & { why: PcurveWhy };
   /** pcurveReparam: p-curves given their edges' curves' parameter. */
   'heal.pcurvesReparam': Counted;
   /** pcurveReparam: p-curves' edges' ranges put on their domains. */
@@ -111,11 +161,11 @@ export interface HealDiagnosticData {
   'heal.pcurvesOnDomain': Counted & { fix: string; past: number; moved: number };
   /** pcurveReplace: p-curves replaced by projections, `dropped` on planes; `examples` of both. */
   'heal.pcurvesReplaced': { replaced: number; dropped: number; worstGiven: number; worstNew: number;
-    examples: string[] };
+    examples: CoedgeRef[] };
   /** pcurveReplace: p-curves off their edges' curves kept. */
-  'heal.pcurvesKept': Counted & { why: string };
+  'heal.pcurvesKept': Counted & { why: PcurveWhy };
   /** pcurveReplace: p-curves off their edges' curves by at most `small` mm kept. */
-  'heal.pcurvesKeptSmall': Counted & { small: number; why: string };
+  'heal.pcurvesKeptSmall': Counted & { small: number; why: PcurveWhy };
   /**
    * Tolerances grown within `within` mm (none an error), each to `factor` times what's measured; `afterTopology`,
    * where the ends were measured again after the topology fixes.
@@ -139,15 +189,44 @@ const pl = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const counted = (n: number, one: string, many: string) => `${n} ${pl(n, one, many)}`;
 const ref = (r: Row) => (r.id ? `#${r.id}` : `row ${r.row}`);
 const idOr = (x: number) => (x ? `#${x}` : 'one without an id');
+const p3 = (x: number) => x.toPrecision(3), p2 = (x: number) => x.toPrecision(2);
 /** The first ten, then ", ..." where there are more. */
 const tenOf = (rs: readonly Row[]) => `${rs.slice(0, 10).map(ref).join(', ')}${rs.length > 10 ? ', ...' : ''}`;
+/** "edge #5", or "edge without an id" for a row without one. */
+const kindId = (kind: string, id: number) => (id ? `${kind} #${id}` : `${kind} without an id`);
+const coedgeOf = (x: CoedgeRef) => `${kindId('coedge', x.coedge)} (${kindId('edge', x.edge)})`;
 /** The examples, then how many more. */
-const said = (c: Counted) => `${c.examples.join(', ')}${c.count > c.examples.length
-  ? `, ${c.count - c.examples.length} more` : ''}`;
-const p3 = (x: number) => x.toPrecision(3), p2 = (x: number) => x.toPrecision(2);
+const said = <E>(c: Counted<E>, word: (x: E) => string = coedgeOf as never) => `${c.examples.map(word).join(', ')}${
+  c.count > c.examples.length ? `, ${c.count - c.examples.length} more` : ''}`;
+const PCURVE_WHY: Record<PcurveWhy | 'stopped' | 'fitShort', string> = { notMade: 'not made',
+  severalPieces: 'several pieces', noModelForm: 'no model form', onAnotherRange: 'on another range',
+  notNearer: 'not nearer', not3d: 'not a 3D curve', noMap: 'no map given', lineSquare: 'a line square to the plane',
+  conicReversed: 'a conic turning the other way in (u, v)',
+  noPointImage: 'a kind with no point-by-point image (trimmed, composite, offset)', stopped: 'stopped',
+  fitShort: 'its fit short of the tolerance' };
+const traceWhy = (w: TraceWhy) => typeof w === 'string' ? PCURVE_WHY[w] : `projection ${w.projection}`;
+const EDGE_TWICE: Record<EdgeTwiceWhy, string> = { noTurning: 'no turning of its faces uses every edge once each way',
+  sharedFace: 'a face to turn is another shell\'s too' };
+/** A face left's reason in words. */
+function faceLeftWhy(w: FaceLeftWhy): string {
+  switch (w.kind) {
+    case 'edgesEach': return `${w.edges} edges each make it bound a region taken the other way`;
+    case 'noEdgeAlone': return 'no edge of it alone on a closed curve makes it bound a region taken the other way';
+    case 'itemNames': return 'an item names it';
+    case 'shellsOnlyFace': return 'its shell\'s only face';
+    case 'endsMerge': return 'its ends would merge into one vertex';
+    case 'edgeMovedFar': return `an edge at it (${idOr(w.edge)}, ${p2(w.length)} mm) would have its end moved `
+      + `${p2(w.moved)} mm`;
+    case 'crossesInUv': return `${kindId('face', w.face)} would cross itself in (u, v)`;
+    case 'sidesNotEvaluated': return 'its sides\' points not evaluated';
+    case 'sidesUvNotFound': return 'its sides\' (u, v) not found';
+    case 'surfaceNotEvaluated': return 'its surface between the sides not evaluated';
+    case 'surfaceFar': return `its surface ${p2(w.distance)} mm from its sides between them`;
+  }
+}
 /** A tolerance in a growth's message. */
 const gmm = (x: number) => `${x >= 1e-3 ? x.toPrecision(3) : x.toExponential(2)} mm`;
-const what = (g: HealGrowth) => `${g.kind} #${g.id}`;
+const what = (g: HealGrowth) => kindId(g.kind, g.id);
 const ratio = (g: HealGrowth) => g.grown / g.start;
 
 /** "2 edges and 1 vertex (edgeTolerance 2 edges, vertexTolerance 1 vertex)": the growths counted, by fix. */
@@ -178,7 +257,7 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `${counted(shells.length, 'shell', 'shells')} turned to agree with their shells' other faces (an edge used twice `
     + `the same way): ${tenOf(shells)}`,
   'heal.edgeTwiceLeft': ({ shell, why }) => `orientShells: shell ${ref(shell)} uses an edge twice the same way, left `
-    + `as built: ${why}`,
+    + `as built: ${EDGE_TWICE[why]}`,
   'heal.sensesFlipped': ({ faces, inClosed, inSheets }) => `orientShells: ${counted(faces.length, 'face\'s',
     'faces\'')} sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; `
     + `${inClosed} in closed shells, ${inSheets} in sheets): ${tenOf(faces)}`,
@@ -189,9 +268,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
       ? `, volume ${x.volume.toPrecision(6)}` : ''}`).join('; ')}${shells.length > 10 ? '; ...' : ''})`,
   'heal.shellDisagrees': ({ shell, volume, side }) => `orientShells: shell ${ref(shell)} left as built: its exact `
     + `volume (${volume.toPrecision(6)}) and point classification (${side}) disagree on which way it faces`,
-  'heal.shellOrientedBy': ({ shell, by, why }) => `orientShells: shell ${ref(shell)} oriented by ${by === 'volume'
-    ? `its exact volume alone (point classification unsure: ${why})`
-    : `point classification alone (its exact volume unsure: ${why})`}`,
+  'heal.shellOrientedBy': (x) => `orientShells: shell ${ref(x.shell)} oriented by ${x.by === 'volume'
+    ? `its exact volume alone (point classification unsure: ${x.why ? ORACLE_WHY_WORDS[x.why] : 'unknown'})`
+    : `point classification alone (its exact volume unsure: ${x.why ? shellVolumeWhyWords(x.why) : 'unknown'})`}`,
   'heal.shellShares': ({ shell }) => `orientShells: shell ${ref(shell)} faces the wrong way but shares faces with `
     + 'another shell: left as built',
   'heal.tightCaught': ({ faces, fit, tightest }) => `pcurveTight: ${counted(faces.length, 'face', 'faces')} whose bare `
@@ -212,7 +291,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
   },
   'heal.trimOvershoot': ({ trimmed, dropped }) => {
     const n = trimmed.length, most = trimmed.reduce((a, t) => Math.max(a, t.moved), -Infinity);
-    const ex = trimmed.slice(0, 5).map((t) => `face #${t.face}'s #${t.edges[0]} and #${t.edges[1]} at #${t.vertex} `
+    const ex = trimmed.slice(0, 5).map((t) => `${kindId('face', t.face)}'s ${idOr(t.edges[0])} and `
+      + `${idOr(t.edges[1])} at ${idOr(t.vertex)} `
       + `(moved ${p3(t.moved)} mm, tails ${p2(t.tails[0])} and ${p2(t.tails[1])}, tolerance ${p3(t.tolBefore)} -> `
       + `${p3(t.tolAfter)})`);
     return `trimOvershoot: ${counted(n, 'pair', 'pairs')} of consecutive edges crossing near their vertex trimmed at `
@@ -243,7 +323,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
   'heal.vertexOnEdge': ({ touched, pcurvesDropped }) => {
     const split = touched.filter((t) => t.kind === 'split'), merged = touched.filter((t) => t.kind === 'merged');
     const list = (xs: typeof touched, say: (t: (typeof touched)[number]) => string) => `${xs.slice(0, 5)
-      .map((t) => `face #${t.face}'s ${say(t)} (${p2(t.gap)} mm)`).join('; ')}${xs.length > 5 ? `; ${xs.length - 5} `
+      .map((t) => `${kindId('face', t.face)}'s ${say(t)} (${p2(t.gap)} mm)`).join('; ')}${xs.length > 5
+        ? `; ${xs.length - 5} `
         + 'more' : ''}`;
     const parts: string[] = [];
     if (split.length) parts.push(`${counted(split.length, 'edge', 'edges')} split at a vertex of another loop of the `
@@ -256,7 +337,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
   },
   'heal.poleClose': ({ closed }) => {
     const n = closed.length;
-    const list = closed.slice(0, 5).map((c) => `face #${c.face} (edge #${c.edge}, its ends ${p2(c.distances[0])} and `
+    const list = closed.slice(0, 5).map((c) => `${kindId('face', c.face)} (${kindId('edge', c.edge)}, its ends `
+      + `${p2(c.distances[0])} and `
       + `${p2(c.distances[1])} mm from the pole, the lines at most ${p2(Math.max(...c.offSurface))} mm off the `
       + `surface, at a tolerance of ${p2(c.tolerance)} mm)`).join('; ');
     return `poleClose: ${counted(n, 'face', 'faces')} whose one loop was left open at a pole closed through it by `
@@ -283,7 +365,7 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `${pl(faces.length, 'its', 'their')} sense left as built (the neighbours disagree): ${tenOf(faces)}`,
   'heal.loopWound': ({ face, winding, edge }) => `loopSense: face ${idOr(face)}'s loops wound ${winding.toFixed(2)} `
     + `times round its surface's period, bounding no region: edge ${idOr(edge)} taken the other way round its curve`,
-  'heal.faceLeft': ({ fix, face, why }) => `${fix}: face ${idOr(face)} left (${why})`,
+  'heal.faceLeft': ({ fix, face, why }) => `${fix}: face ${idOr(face)} left (${faceLeftWhy(why)})`,
   'heal.segmentJoin': ({ face, loops, turned, moved, gap, tolerance }) => `segmentJoin: face ${idOr(face)}'s boundary `
     + `segments joined in the order and senses they meet in (${counted(loops, 'loop', 'loops')}, `
     + `${counted(turned, 'use', 'uses')} turned, ${moved} moved; the widest join ${p2(gap)} mm, within `
@@ -293,10 +375,15 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `${idOr(s.sides[0])}, ${s.ends.length ? `${s.ends.map(idOr).join(', ')} collapsed` : 'no ends'}; edges' ends `
     + `moved up to ${p2(s.moved)} mm${s.grown !== null && Number.isFinite(s.grown) ? `, ${idOr(s.sides[0])}'s `
       + `tolerance grown to ${p3(s.grown)} mm` : ''}`,
+  'heal.flatPieceDropped': ({ faces, area, volume, tolerance }) => `flatPieceDrop: a detached piece of a shell `
+    + `whose faces lie on each other, facing opposite ways, within the tolerance (${p2(tolerance)} mm), enclosing no `
+    + `volume (${p2(Math.abs(volume))} mm^3 over ${p3(area)} mm^2), dropped: ${counted(faces.length, 'face', 'faces')} `
+    + `(${faces.slice(0, 10).map(idOr).join(', ')}${faces.length > 10 ? `, ${faces.length - 10} more` : ''})`,
   'heal.coincidentEdges': ({ merged, removed, pcurvesDropped, part }) => {
     const n = merged.length, longest = merged.reduce((a, m) => Math.max(a, m.length), -Infinity);
     const grown = merged.flatMap((m) => (m.grown !== null && Number.isFinite(m.grown) ? [m.grown] : []));
-    const ex = merged.slice(0, 5).map((m) => `face #${m.face}'s #${m.edges[0]} and #${m.edges[1]} (${p3(m.length)} `
+    const ex = merged.slice(0, 5).map((m) => `${kindId('face', m.face)}'s ${idOr(m.edges[0])} and ${idOr(m.edges[1])} `
+      + `(${p3(m.length)} `
       + `mm, within ${p2(m.distance)} of ${p2(m.tolerance)})`);
     const images = merged.filter((m) => m.onImages).length;
     return `coincidentEdges: ${counted(n, 'stretch', 'stretches')} of consecutive edges within their tolerance of `
@@ -313,16 +400,18 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `bounding them within the tolerance) given the trace's p-curve, ${c.grown} of them with their edges' tolerances `
     + `grown to cover it (up to ${p3(c.worst)} mm): ${said(c)}`,
   'heal.tracesBare': (c) => `edgeTolerance: ${c.count} coedges' curves traced onto their surfaces left without a `
-    + `p-curve (${c.why}): ${said(c)}`,
-  'heal.tracesStopped': (c) => `edgeTolerance: ${c.count} traces stopped before their curves' ends: ${said(c)}`,
+    + `p-curve (${traceWhy(c.why)}): ${said(c)}`,
+  'heal.tracesStopped': (c) => `edgeTolerance: ${c.count} traces stopped before their curves' ends: ${said(c, (x) =>
+    `${coedgeOf(x)} at t = ${x.at.toPrecision(6)} (${x.stop})`)}`,
   'heal.pcurvesMade': (c) => `${c.fix}: ${c.count} p-curves made by projecting their edges' curves (off by up to `
     + `${p3(c.worst)} mm): ${said(c)}`,
-  'heal.pcurvesNotMade': (c) => `${c.fix}: ${c.count} coedges left without a p-curve (the projection ${c.why}): `
+  'heal.pcurvesNotMade': (c) => `${c.fix}: ${c.count} coedges left without a p-curve (the projection `
+    + `${PCURVE_WHY[c.why]}): `
     + said(c),
   'heal.pcurvesOnPlane': (c) => `pcurveMissingOnPlane: ${c.count} p-curves made on planes, their edges' curves' `
     + `images by the planes' maps (the curves off their planes by up to ${p3(c.worst)} mm): ${said(c)}`,
   'heal.pcurvesNotOnPlane': (c) => `pcurveMissingOnPlane: ${c.count} coedges on planes left without a p-curve `
-    + `(${c.why}): ${said(c)}`,
+    + `(${PCURVE_WHY[c.why]}): ${said(c)}`,
   'heal.pcurvesReparam': (c) => `pcurveReparam: ${c.count} p-curves given their edges' curves' parameter (theirs an `
     + `affine function of it): ${said(c)}`,
   'heal.pcurvesToRange': (c) => `pcurveReparam: ${c.count} p-curves' edges' ranges put on their domains (past them `
@@ -337,11 +426,11 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `cover): ${said(c)}`,
   'heal.pcurvesReplaced': (c) => `pcurveReplace: ${c.replaced} p-curves replaced by their edges' curves projected, `
     + `${c.dropped} on planes dropped (the projection nearer: the given ones up to ${p3(c.worstGiven)} mm off, the `
-    + `projections up to ${p3(c.worstNew)} mm): ${c.examples.join(', ')}`,
+    + `projections up to ${p3(c.worstNew)} mm): ${c.examples.map(coedgeOf).join(', ')}`,
   'heal.pcurvesKept': (c) => `pcurveReplace: ${c.count} p-curves off their edges' curves kept (the projection `
-    + `${c.why}): ${said(c)}`,
+    + `${PCURVE_WHY[c.why]}): ${said(c)}`,
   'heal.pcurvesKeptSmall': (c) => `pcurveReplace: ${c.count} p-curves off their edges' curves by at most `
-    + `${p3(c.small)} mm kept (the projection ${c.why}): ${said(c)}`,
+    + `${p3(c.small)} mm kept (the projection ${PCURVE_WHY[c.why]}): ${said(c)}`,
   'heal.tolerancesGrownSmall': ({ growths, within, factor, growers, afterTopology }) => {
     const top = growths.reduce((a, b) => (b.grown > a.grown ? b : a));
     return `${afterTopology ? AFTER : ''}tolerances grown within ${gmm(within)}: ${grownCounted(growths, growers)}, `
@@ -373,6 +462,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
   'heal.segmentJoin': 'segmentJoin', 'heal.sliverRemoved': 'sliverCollapse', 'heal.coincidentEdges': 'coincidentEdges',
+  'heal.flatPieceDropped': 'flatPieceDrop',
   'heal.tracesKept': 'edgeTolerance', 'heal.tracesBare': 'edgeTolerance', 'heal.tracesStopped': 'edgeTolerance',
   'heal.pcurvesOnPlane': 'pcurveMissingOnPlane', 'heal.pcurvesNotOnPlane': 'pcurveMissingOnPlane',
   'heal.pcurvesReparam': 'pcurveReparam', 'heal.pcurvesToRange': 'pcurveReparam',

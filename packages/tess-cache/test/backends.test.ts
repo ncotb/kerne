@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { TessellationError, tessellateScene, type TessellationRequest, type Tessellator } from '@ncotb/cad-scene';
+import { PoolError, TessellationError, tessellateScene, type TessellationRequest, type Tessellator }
+  from '@ncotb/cad-scene';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
@@ -82,12 +83,13 @@ test("through a worker pool, traps are cached, a timeout and a worker's exit are
   await a.init();
   try {
     for (let i = 0; i < 2; i++) {
-      await assert.rejects(a.tessellate(req(1)), (e) => e instanceof TessellationError && e.timeoutMs === 300
-        && !/cached/.test(e.message));
-      await assert.rejects(a.tessellate(req(2)),
-        (e) => e instanceof TessellationError && /RuntimeError: unreachable/.test(e.message));
-      await assert.rejects(a.tessellate(req(5)),
-        (e) => !(e instanceof TessellationError) && /exited with code 3/.test((e as Error).message));
+      // (The timeout never from the cache; the trap from it the second time; the exit the pool's, never cached.)
+      await assert.rejects(a.tessellate(req(1)), (e) => e instanceof TessellationError && e.code === 'timeout'
+        && e.timeoutMs === 300 && e.cachedAt === undefined);
+      await assert.rejects(a.tessellate(req(2)), (e) => e instanceof TessellationError && e.code === 'trap'
+        && (e.cachedAt === undefined) === (i === 0) && /RuntimeError: unreachable/.test(e.message));
+      await assert.rejects(a.tessellate(req(5)), (e) => e instanceof PoolError && e.code === 'workerLost'
+        && /exited with code 3/.test(e.message));
     }
     // The timeout and the exit sent twice each, the trap once.
     assert.equal(c.sent, 5);

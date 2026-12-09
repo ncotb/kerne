@@ -14,6 +14,7 @@ import type { Kind, NodeModel } from './model.ts';
 import type { FaceReport } from './scene-graph.ts';
 import { instancesOf, measure, piecesOf } from './selection.ts';
 import { formatIds, stepIdsOf } from './step-ids.ts';
+import { pushAll } from './arrays.ts';
 
 /** The STEP ids line's length, beyond which it's cut short (about 50). */
 export const IDS_SHOWN = 50;
@@ -125,7 +126,7 @@ export function details(model: NodeModel, ids: readonly number[], causes?: Reado
     if (look.triangleEdges !== undefined) out.push(`Triangle edges ${look.triangleEdges ? 'on' : 'off'}${
       own?.triangleEdges === undefined ? ' (from a node above)' : ''}`);
   }
-  out.push(...areaLines(model, ids, sources), ...volumeLines(model, ids, sources));
+  pushAll(pushAll(out, areaLines(model, ids, sources)), volumeLines(model, ids, sources));
   const m = measure(piecesOf(model, ids));
   if (m.meshes) out.push(`Triangles: ${num(m.triangles)} in ${plural(m.meshes, 'mesh', 'meshes')}, ` +
     `area ${mm(m.area)} mm^2`);

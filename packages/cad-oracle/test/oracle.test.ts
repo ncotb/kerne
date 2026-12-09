@@ -368,7 +368,7 @@ async function refusedWinds(d: BrepData, what: string): Promise<void> {
   assert.ok(m.flags.includes('winds'), `${what}: ${JSON.stringify(m)}`);
   assert.equal(trusted(m, 1e-6), false);
   assert.ok(m.area.status === 'unsupported' && Number.isNaN(m.area.value) && m.area.error === Infinity
-    && Number.isNaN(m.boundary) && /winds a period/.test(m.why), `${what}: ${JSON.stringify(m)}`);
+    && Number.isNaN(m.boundary) && m.why === 'winds', `${what}: ${JSON.stringify(m)}`);
   assert.ok(m.perimeter.status === 'ok' && m.perimeter.value > 0, `${what}: ${JSON.stringify(m)}`);
   const c: [number, number, number] = [1, 2, 3];
   for (const e of [...o.faceMoments(0, { center: c, degree: 1 }).map((x) => x.n).flat(), ...o.faceFlux(0, c),

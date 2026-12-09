@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { BrepBuilder, decode, openBrep } from '@ncotb/cad-brep';
 import { box, cube, spheres } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
+import { plate } from './plate.ts';
 import { classifyAll, coded, faceTolerance, FallbackTessellator, filledMessage, fillFaces, fillResult, judgeResult,
   openEdges, oracleMeasures, type Scene, TARGETS, tessellateScene, type TessellationResult, type Tessellator }
   from '../src/index.ts';
@@ -71,24 +72,24 @@ test('fill: not a face wider than the deflection, off its exact area, with an ed
   // A face of the unit cube: 1 wide, wider than 0.1; at a deflection of 2, a sliver, filled.
   const r = { ...quads(c), faces: quads(c).faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f)),
     oracle: oracleMeasures(c), diagnostics: [failed] };
-  assert.equal(fillFaces(c, r, 0.1).skipped.get(23), 'wider than the deflection and its tolerance');
-  assert.equal(fillFaces(c, r, 0.1, { byTolerance: false }).skipped.get(23), 'wider than the deflection');
+  assert.equal(fillFaces(c, r, 0.1).skipped.get(23), 'widerThanTolerance');
+  assert.equal(fillFaces(c, r, 0.1, { byTolerance: false }).skipped.get(23), 'wider');
   assert.deepEqual(fillFaces(c, r, 2).filled, [23]);
   // Its exact area said to be 30 (its fill's is 1): off it, beyond what faceFailures allows at a deflection of 1.5.
   const wrong = { ...r, oracle: r.oracle.map((o) => (o.entityId === 23 ? { ...o, area: 30 } : o)) };
-  assert.equal(fillFaces(c, wrong, 1.5).skipped.get(23), 'its fill off its exact area');
+  assert.equal(fillFaces(c, wrong, 1.5).skipped.get(23), 'offArea');
   assert.deepEqual(fillFaces(c, r, 1.5).filled, [23]);
   // An edge of the side without its polyline.
   const base = without(quads(d), side);
   const loop = decode.face(d, [...d.face.id].indexOf(side)).loops[0]!;
   const first = loop.kind === 'edge' ? decode.edge(d, loop.coedges[0]!.edge).id : 0;
   const undrawn = { ...base, edges: base.edges!.filter((e) => e.entityId !== first) };
-  assert.equal(fillFaces(d, undrawn, 0.1).skipped.get(side), 'an edge of it not drawn');
+  assert.equal(fillFaces(d, undrawn, 0.1).skipped.get(side), 'edgeNotDrawn');
   // That polyline moved off the others' ends: the rim no loop.
   const k = base.edges!.findIndex((e) => e.entityId === first);
   const ep = Float32Array.from(base.edgePositions!);
   for (let j = 0; j < 3; j++) ep[3 * base.edges![k]!.start + j] = ep[3 * base.edges![k]!.start + j]! + 0.5;
-  assert.equal(fillFaces(d, { ...base, edgePositions: ep }, 0.1).skipped.get(side), 'its rim not a loop');
+  assert.equal(fillFaces(d, { ...base, edgePositions: ep }, 0.1).skipped.get(side), 'rimNotLoop');
   // A result with nothing to fill, or that says no face failed, comes back as it is.
   const whole = quads(d);
   assert.equal(fillFaces(d, whole, 0.1).result, whole);
@@ -133,7 +134,8 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
       properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { linearDeflection: 0.1 });
-  assert.deepEqual(out.diagnostics.map((x) => x.message), [filledMessage([side])]);
+  assert.deepEqual(out.diagnostics.map((x) => [x.code, x.data]), [['mesh.filled', { faces: [side], wide: [],
+    folded: [] }]]);
   assert.ok(s.parts[0]!.lods[0]!.mesh.faces.some((f) => f.source === side && f.count > 0));
   const off = await tessellateScene(scene(), backend(r), { linearDeflection: 0.1, fill: false });
   assert.ok(off.diagnostics.some((x) => x.code === 'mesh.facesFailed'));
@@ -218,7 +220,7 @@ test('fill: a polyline of no points (an edge a backend couldn\'t draw) is none',
     edges: [...r.edges!, { entityId: first ?? null, start: 0, count: 0, kind: 'shared' as const }] };
   assert.deepEqual(fillFaces(d, extra, 0.1).filled, [side]);
   const only = { ...r, edges: r.edges!.map((e) => (e.entityId === first ? { ...e, count: 0 } : e)) };
-  assert.equal(fillFaces(d, only, 0.1).skipped.get(side), 'an edge of it not drawn');
+  assert.equal(fillFaces(d, only, 0.1).skipped.get(side), 'edgeNotDrawn');
 });
 
 /** The thin box with tolerances set: the side face's own, one of its edges', or one of their vertices'. */
@@ -252,16 +254,15 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   + 'leaves it; tessellateScene\'s fillTolerance and the fallback\'s the same', async () => {
   // The side 0.05 wide at a deflection of 0.02: wider. With a tolerance of 0.06 on an edge of it, narrower than that.
   const r = without(quads(d), side), D = 0.02;
-  assert.equal(fillFaces(d, r, D).skipped.get(side), 'wider than the deflection and its tolerance');
-  assert.equal(fillFaces(tolerant('edge', 0.04), r, D).skipped.get(side), 'wider than the deflection and its '
-    + 'tolerance');
+  assert.equal(fillFaces(d, r, D).skipped.get(side), 'widerThanTolerance');
+  assert.equal(fillFaces(tolerant('edge', 0.04), r, D).skipped.get(side), 'widerThanTolerance');
   const m = tolerant('edge', 0.06);
   const f = fillFaces(m, r, D);
   assert.deepEqual([f.filled, f.byTolerance], [[side], [side]]);
   assert.ok(closedOriented(f.result));
   assert.deepEqual(fillResult(m, r, D).diagnostics, [filled([side], [side])]);
   assert.match(filledMessage([side], [side]), new RegExp(`or than its tolerance: #${side}\\): #${side}$`));
-  assert.equal(fillFaces(m, r, D, { byTolerance: false }).skipped.get(side), 'wider than the deflection');
+  assert.equal(fillFaces(m, r, D, { byTolerance: false }).skipped.get(side), 'wider');
   // Narrower than the deflection too: filled, not by its tolerance.
   assert.deepEqual(fillFaces(m, r, 0.1).byTolerance, []);
   // tessellateScene and the fallback.
@@ -270,7 +271,8 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
       properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: m } }] });
   const on = await tessellateScene(scene(), backend(rm), { linearDeflection: D });
-  assert.deepEqual(on.diagnostics.map((x) => x.message), [filledMessage([side], [side])]);
+  assert.deepEqual(on.diagnostics.map((x) => [x.code, x.data]), [['mesh.filled', { faces: [side], wide: [side],
+    folded: [] }]]);
   const off = await tessellateScene(scene(), backend(rm), { linearDeflection: D, fillTolerance: false });
   assert.ok(off.diagnostics.some((x) => x.code === 'mesh.facesFailed'));
   const req = { format: 'cad-brep' as const, data: new Uint8Array(m.buffer), linearDeflection: D,
@@ -307,11 +309,12 @@ test('fill: a sliver whose rim\'s sides cross filled, said turned over, only whe
   });
   const bent = { ...r, edges, edgePositions: Float32Array.from(ep) };
   assert.ok(crossed);
-  assert.equal(fillFaces(d, bent, 0.1).skipped.get(side), 'its fill would turn a triangle over');
+  assert.equal(fillFaces(d, bent, 0.1).skipped.get(side), 'fillFlips');
   const m = tolerant('edge', 0.06);
   const f = fillFaces(m, bent, 0.02);
   assert.deepEqual([f.filled, f.byTolerance, f.folded], [[side], [side], [side]]);
-  assert.match(fillResult(m, bent, 0.02).diagnostics[0]!.message, new RegExp(`turned over: #${side}$`));
+  assert.deepEqual(fillResult(m, bent, 0.02).diagnostics.map((x) => [x.code, x.data]), [['mesh.filled',
+    { faces: [side], wide: [side], folded: [side] }]]);
   assert.match(filledMessage([1, 2], [2], [2]), new RegExp(/\(narrower than the deflection, or than its tolerance: #2\)/
     .source + `: #1, #2; its rim's sides crossing within its tolerance, a triangle of the fill turned over: #2$`));
   // (Straight, not folded.)
@@ -413,4 +416,53 @@ test('fill: a sliver whose side touches the other (a triangle of no area there) 
   const f = fillFaces(d, r, 0.1);
   assert.deepEqual([f.filled, f.folded, [...f.skipped]], [[side], [], []]);
   assert.ok(fillOf(f.result).some((t) => fatness(t) <= 1e-3));
+});
+
+test('fill: not a face whose id another shares, of other than one edge loop, or whose rim has too few or too many '
+  + 'points or no area', () => {
+  const base = without(quads(d), side);
+  // Its id given to another face too.
+  const twice = openBrep(new Uint8Array(d.buffer.slice(0)));
+  const row = [...twice.face.id].indexOf(side);
+  twice.face.id[row === 0 ? 1 : 0] = side;
+  assert.equal(fillFaces(twice, base, 0.1).skipped.get(side), 'severalFaces');
+  // A face with a hole (two loops), nothing of it meshed.
+  const holed = plate();
+  const none = { origin: [0, 0, 0] as [number, number, number], positions: new Float32Array(),
+    indices: new Uint32Array(), faces: [{ entityId: 10, start: 0, count: 0 }], edges: [],
+    edgePositions: new Float32Array(), diagnostics: [failed] };
+  assert.equal(fillFaces(holed, none, 0.1).skipped.get(10), 'notOneLoop');
+  // The side's edges redrawn: its first edge's polyline from a to b, the others' as given.
+  const loop = decode.face(d, [...d.face.id].indexOf(side)).loops[0]!;
+  const ids = loop.kind === 'edge' ? loop.coedges.map((c) => decode.edge(d, c.edge).id!) : [];
+  const polyOf = (id: number) => {
+    const e = base.edges!.find((x) => x.entityId === id)!;
+    return Array.from({ length: e.count }, (_, k) => Array.from(base.edgePositions!.subarray(3 * (e.start + k),
+      3 * (e.start + k) + 3)) as [number, number, number]);
+  };
+  const [a, b] = polyOf(ids[0]!) as [[number, number, number], [number, number, number]];
+  const redrawn = (polys: Map<number, [number, number, number][]>) => {
+    const edges: NonNullable<TessellationResult['edges']> = [], ep: number[] = [];
+    for (const e of base.edges!) {
+      const pts = polys.get(e.entityId!) ?? polyOf(e.entityId!);
+      edges.push({ ...e, start: ep.length / 3, count: pts.length });
+      for (const p of pts) ep.push(...p);
+    }
+    return { ...base, edges, edgePositions: Float32Array.from(ep) };
+  };
+  const mid: [number, number, number] = [0, 1, 2].map((j) => (a[j]! + b[j]!) / 2) as [number, number, number];
+  // Its other long side drawn back along the first, its ends to a point: a rim of two points; both through the
+  // first's midpoint, two sides the same, every triangle between them with a point twice (no area).
+  const along = (there: [number, number, number][], back: [number, number, number][]) => new Map([[ids[0]!, there],
+    [ids[1]!, [b, b]], [ids[2]!, back], [ids[3]!, [a, a]]]);
+  assert.equal(fillFaces(d, redrawn(along([a, b], [b, a])), 0.1).skipped.get(side), 'rimFewPoints');
+  assert.equal(fillFaces(d, redrawn(along([a, mid, b], [b, mid, a])), 0.1).skipped.get(side), 'noArea');
+  // Its first edge drawn with 5000 points along it.
+  const many = Array.from({ length: 5000 }, (_, k) => [0, 1, 2].map((j) => a[j]! + (b[j]! - a[j]!) * k / 4999) as
+    [number, number, number]);
+  assert.equal(fillFaces(d, redrawn(new Map([[ids[0]!, many]])), 0.1).skipped.get(side), 'rimManyPoints');
+  // Drawn as given: filled (the controls).
+  assert.deepEqual(fillFaces(d, redrawn(new Map()), 0.1).filled, [side]);
+  assert.deepEqual(fillFaces(d, redrawn(new Map([[ids[0]!, many.filter((_, k) => k % 2 === 0 || k === 4999)]])),
+    0.1).filled, [side]);
 });

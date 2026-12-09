@@ -1,7 +1,9 @@
 export type * from './scene.ts';
 export type * from './tessellator.ts';
-export { failedPart, NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields,
-  TessellationError } from './errors.ts';
+export { idsNamed, type Named, type NamedKind } from './named.ts';
+export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type InvariantCode, InvariantError,
+  NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields, TessellationError, thrownData }
+  from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
@@ -18,13 +20,18 @@ export { edgeUsers, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesErr
   from './open-edges.ts';
 export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type CriterionFinding, type DefectEdgeUse,
   DIAGNOSTIC_MESSAGES, type DiagnosticCode, type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect,
-  hasCode, IDS_NAMED, KEPT_HEAD, messageOf, namedIds, type TargetWords } from './codes.ts';
-export { HEAL_MESSAGES, type HealDiagnosticData, healFix, type HealGrowth, type Row } from './heal-codes.ts';
+  hasCode, IDS_NAMED, KEPT_HEAD, type MeshProblem, messageOf, namedIds, problemsWords, type TargetWords,
+  type Thrown } from './codes.ts';
+export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, type HealDiagnosticData, healFix,
+  type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
+export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
+  type NestedRepaired, type StyleByContext, type TessellatedProblem } from './import-codes.ts';
+export { EXPORT_MESSAGES, type ExportDiagnosticData, type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
 export { composeResults } from './compose.ts';
-export { failedError, failedMessage, faceTolerance, FILL_WIDTH, filledMessage, fillFaces, fillResult, type Filled,
-  isFailedError } from './fill.ts';
+export { failedError, failedMessage, FILL_SKIP_WORDS, type FillSkip, faceTolerance, FILL_WIDTH, filledMessage,
+  fillFaces, fillResult, type Filled, isFailedError } from './fill.ts';
 export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECTED, faceRecords, ORIENTATION,
   type RecordInputs, recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected }
   from './records.ts';
@@ -32,12 +39,13 @@ export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, 
   type CriterionClass, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
   resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
-export { JOIN_CORNER, JOIN_SNAP, joinedMessage, joinEdges, joinResult, type Joined } from './join.ts';
+export { JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult, type Joined }
+  from './join.ts';
 export { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 export { partFeed, type PartFeed } from './feed.ts';
 export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';
-export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type Zipped, zipFaces, zipJoin, zippedMessage,
-  zipResult } from './zip.ts';
+export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type ZipBand, type Zipped, type ZipSkip,
+  zipFaces, zipJoin, zippedMessage, zipResult, zipSkipWords } from './zip.ts';
 export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,
   tidyResult, type TidyRunner } from './tidy.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }

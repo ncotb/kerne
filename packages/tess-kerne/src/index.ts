@@ -8,10 +8,10 @@
 import type { EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest, TessellationResult,
   Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
-import { coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 29;
+const API_VERSION = 30;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -74,18 +74,23 @@ export function progressReporter(onProgress: (p: TessellationProgress) => void, 
     const face = `${faceId === null ? 'a face with no id' : `face #${faceId}`} (row ${row})`;
     const pass = round ? `split round ${round}` : 'first pass';
     const faces = { faceId, row, round, facesDone: done, facesTotal: total };
-    switch (PHASES[phase]) {
-      case 'surfaces': return onProgress({ message: `making surfaces: ${face}, ${done} of ${total} done`, ...faces });
+    const named = PHASES[phase] ?? 'meshing';
+    switch (named) {
+      case 'surfaces': return onProgress({ message: `making surfaces: ${face}, ${done} of ${total} done`,
+        phase: named, ...faces });
       case 'edges': {
         const on = row >= 0 ? `a use on ${face}` : 'an edge';
-        return onProgress({ message: `sampling edges: ${on}, ${done} of ${total} edges and uses done`,
-          ...(row >= 0 ? { faceId, row } : {}), round });
+        return onProgress({ message: `sampling edges: ${on}, ${done} of ${total} edges and uses done`, phase: named,
+          ...(row >= 0 ? { faceId, row } : {}), round, edgesDone: done, edgesTotal: total });
       }
-      case 'criteria': return onProgress({ message: `criteria: ${face}, ${done} of ${total} done`, ...faces });
-      case 'splitting': return onProgress({ message: `${pass}: splitting ${total} edge spans`, round });
+      case 'criteria': return onProgress({ message: `criteria: ${face}, ${done} of ${total} done`, phase: named,
+        ...faces });
+      case 'splitting': return onProgress({ message: `${pass}: splitting ${total} edge spans`, phase: named, round,
+        spans: total });
       case 'deviation': return onProgress({ message: `checking meshes' deviation: ${face}, ${done} of ${total} faces `
-        + 'done', ...faces });
-      default: return onProgress({ message: `${face}, ${pass}, ${done} of ${total} faces done`, ...faces });
+        + 'done', phase: named, ...faces });
+      default: return onProgress({ message: `${face}, ${pass}, ${done} of ${total} faces done`, phase: named,
+        ...faces });
     }
   };
 }
@@ -191,7 +196,8 @@ function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number 
     const v = (opts as Record<string, unknown>)[k];
     if (NOT_MESH_OPTIONS.has(k) || v === undefined) continue;
     if (typeof v !== 'boolean' && typeof v !== 'number' && typeof v !== 'string') {
-      throw new TypeError(`tess-kerne: init option ${k} isn't a boolean, number or string`);
+      throw new BackendError(`tess-kerne: init option ${k} isn't a boolean, number or string`, 'badOption',
+        { option: k });
     }
     out[k] = v;
   }
@@ -459,8 +465,9 @@ export class KerneTessellator implements Tessellator {
     const meshOptions = meshOptionsOf(opts);
     if (Object.keys(meshOptions).length) this.info.meshOptions = meshOptions;
     else delete this.info.meshOptions;
-    if (wasm instanceof WebAssembly.Module && version === undefined) throw new TypeError(
-      'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash');
+    if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
+      'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
+      'needsVersion');
     const glueUrl = glue === undefined ? new URL('../dist/tess_kerne.mjs', import.meta.url).href : String(glue);
     const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as KerneFactory;
     let bytes: Uint8Array | undefined, module: WebAssembly.Module;
@@ -495,8 +502,11 @@ export class KerneTessellator implements Tessellator {
   async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void):
     Promise<TessellationResult> {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
-    if (req.format !== 'cad-brep') throw new Error(`KerneTessellator: format '${req.format}' isn't taken`);
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
+    if (req.format !== 'cad-brep') {
+      throw new BackendError(`KerneTessellator: format '${req.format}' isn't taken`, 'formatRefused',
+        { format: req.format });
+    }
     const origin = req.origin ?? [0, 0, 0];
     // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB.)
     const ptr = m._malloc(req.data.length) >>> 0;
@@ -522,7 +532,7 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push(coded('error', 'mesh.partFailed', { backend: 'tess-kerne', ...failedPart }));
       const kerne: KerneStats = { failedPart, failedFaces: [], unsplit: [], capped: [], unsettled: [], sampled: [],
         splitsDropped: [], refused: { faces: [], triangles: 0, poleSlivers: 0, by: {} },
-        projections: { within: 0, past: 0, byInversion: 0 }, loosened: [] };
+        projections: { within: 0, past: 0, byInversion: 0 }, loosened: [], fanned: [], stripped: [] };
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics, kerne };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice((p >>> 0) >>> 2, ((p >>> 0) >>> 2) + n);
@@ -598,7 +608,8 @@ export class KerneTessellator implements Tessellator {
         poleSlivers: Number(diag.poleSlivers ?? 0),
         by: Object.fromEntries(REFUSALS.map((k, i) => [k, by[i + 1] ?? 0] as const).filter(([, n]) => n)) },
       projections: { within: pc[0] ?? 0, past: pc[1] ?? 0, byInversion: pc[2] ?? 0 },
-      loosened: list('loosened'),
+      loosened: list('loosened'), fanned: list('fanned'),
+      stripped: list('stripped').map((entityId, k) => ({ entityId, width: list('strippedWidth')[k] ?? 0 })),
     };
     if (this.countInsertions && inserted.length === INSERTED_KINDS.length)
       stats.inserted = Object.fromEntries(INSERTED_KINDS.map((k, i) => [k, inserted[i]!]));
@@ -628,6 +639,13 @@ export class KerneTessellator implements Tessellator {
     }
     // (Per face, 13 numbers: id, count, 6 bins by angle, boundary, frozen, floor, beside, exempt.)
     const thin = list('thin'), thinArea = list('thinArea');
+    if (this.countAngles) {
+      stats.angles = Array.from({ length: thin.length / 13 }, (_, i) => {
+        const row = thin.slice(13 * i, 13 * i + 13);
+        return { entityId: row[0]!, triangles: row[1]!, byDegrees: row.slice(2, 8), boundary: row[8]!, frozen: row[9]!,
+          floor: row[10]!, beside: row[11]!, exempt: row[12]!, area: thinArea[i] ?? 0 };
+      });
+    }
     if (this.countAngles && thin.length) {
       const sum = (k: number) => thin.filter((_, i) => i % 13 === k).reduce((a, x) => a + x, 0);
       const bins = ['under 1', '1-2', '2-5', '5-8', '8-10', '10 and up'].map((b, k) => `${b} ${sum(2 + k)}`).join(', ');
@@ -638,6 +656,7 @@ export class KerneTessellator implements Tessellator {
         + `segments) ${sum(12)}` });
     }
     const leftOut = list('curvesLeftOut'), unconverged = list('curvesUnconverged');
+    stats.curvesLeftOut = leftOut, stats.curvesUnconverged = unconverged;
     if (leftOut.length) {
       diagnostics.push({ severity: 'warning', message: `${leftOut.length} wireframe curves left out, or a `
         + `composite's segments (unbounded, or not made): ${leftOut.map((i) => (i ? `#${i}` : 'no id')).join(', ')}` });
@@ -650,6 +669,7 @@ export class KerneTessellator implements Tessellator {
     // (Faces whose refinement asked for a pole ring's segment to be split, which a ring's never is: their triangles
     // there refused for good. With the rounds it asked in.)
     const blocked = list('ringBlocked'), blockedRounds = list('ringBlockedRounds');
+    stats.ringBlocked = blocked.map((entityId, i) => ({ entityId, rounds: blockedRounds[i] ?? 0 }));
     if (blocked.length) {
       diagnostics.push({ severity: 'warning', message: `${blocked.length} faces with refinement blocked by a fixed `
         + `ring segment: ${blocked.map((id, i) => `#${id} (${blockedRounds[i]} rounds)`).join(', ')}` });
@@ -657,15 +677,21 @@ export class KerneTessellator implements Tessellator {
     // (Faces whose refinement asked for a split no edge, crease or ring segment takes: a bug, said.)
     // (PartOptions::freeFormStretchBudget: each face its own warning, for the user, who must choose.)
     const overBudget = list('overBudget'), overBudgetExpected = list('overBudgetExpected');
+    stats.overBudget = overBudget.map((entityId, i) => ({ entityId, expected: overBudgetExpected[i]!,
+      budget: this.lastFreeFormBudget }));
     overBudget.forEach((id, i) => diagnostics.push({ severity: 'warning', message: overBudgetMessage(id,
       overBudgetExpected[i]!, this.lastFreeFormBudget) }));
     // (PartOptions::memoryBudget: one warning naming every face it held back.)
     const memoryCapped = list('memoryCapped');
+    const cappedFrom = list('memoryCappedFrom'), cappedTo = list('memoryCappedTo');
+    stats.memoryCapped = memoryCapped.map((entityId, i) => ({ entityId, from: cappedFrom[i]!, to: cappedTo[i]! }));
+    if (memoryCapped.length) stats.memoryBudget = Number(diag['memoryBudget']);
     if (memoryCapped.length) {
       diagnostics.push({ severity: 'warning', message: memoryCappedMessage(memoryCapped, list('memoryCappedFrom'),
         list('memoryCappedTo'), Number(diag['memoryBudget'])) });
     }
     const graded = list('graded'), gradedStretch = list('gradedStretch');
+    stats.graded = graded.map((entityId, i) => ({ entityId, stretch: gradedStretch[i]! }));
     if (graded.length) {
       diagnostics.push({ severity: 'info', message: `${graded.length} elementary faces whose size metric expected `
         + 'more triangles than the budget meshed at a larger stretch cap (elementaryStretchBudget): '
@@ -711,6 +737,7 @@ export class KerneTessellator implements Tessellator {
         + stripped.map((i, k) => `#${i} (${Number(strippedWidth[k]).toPrecision(2)} mm wide)`).join(', ') });
     }
     const curled = list('curled');
+    stats.curled = curled;
     if (curled.length) {
       diagnostics.push({ severity: 'warning', message: `${curled.length} faces overlapping themselves, a loop crossing `
         + `itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): `
@@ -733,7 +760,9 @@ export class KerneTessellator implements Tessellator {
     // The local steps of uses traced sample by sample that fell back on the global search (edges.h's TraceFallback):
     // said with the first few, [edge id, t, distance, why].
     const fallbacks = Array.isArray(diag['traceFallbacks']) ? diag['traceFallbacks'] as [number, number, number,
-      string][] : [];
+      string, string][] : [];
+    stats.traceFallbacks = fallbacks.map(([edge, t, distance, why, kind]) => ({ edge, t, distance, kind, why }));
+    stats.traced = { local: list('traces')[0] ?? 0, global: list('traces')[1] ?? 0 };
     if (fallbacks.length) {
       const tr = list('traces');
       const shown = fallbacks.slice(0, 5).map(([e, t, d, why]) => `edge ${e} at ${t} (${d} off): ${why}`).join('; ');
@@ -742,6 +771,8 @@ export class KerneTessellator implements Tessellator {
     }
     // The tangles stepped over (edges.h's Tangle): [edge id, lo, hi, reach, face ids...], each said.
     const tangles = Array.isArray(diag['tangles']) ? diag['tangles'] as number[][] : [];
+    stats.tangles = tangles.map(([edge, lo, hi, reach, ...faces]) => ({ edge: edge!, lo: lo!, hi: hi!, reach: reach!,
+      faces }));
     if (tangles.length) {
       const shown = tangles.slice(0, 5).map(([e, lo, hi, reach, ...faces]) => `edge #${e} over t ${lo} to ${hi} `
         + `(faces ${faces.map((f) => `#${f}`).join(', ')}), the mesh up to ${reach} mm from the curve`).join('; ');
@@ -752,6 +783,7 @@ export class KerneTessellator implements Tessellator {
         + `${tangles.length > 5 ? '; ...' : ''}` });
     }
     const folded = list('folded');
+    stats.folded = folded, stats.folds = typeof diag['folds'] === 'number' ? diag['folds'] : 0;
     if (folded.length) {
       const folds = typeof diag['folds'] === 'number' ? diag['folds'] : 0;
       diagnostics.push({ severity: 'info', message: `${folds} boundary folds repaired in ${folded.length} faces`
@@ -759,12 +791,14 @@ export class KerneTessellator implements Tessellator {
         + 'neighbours\' chord within the face\'s tolerance)' });
     }
     const holes = list('holesOnly');
+    stats.holesOnly = holes;
     if (holes.length) {
       diagnostics.push({ severity: 'info', message: `${holes.length} faces bounded by holes only, meshed as their `
         + `surface's natural extent less them: faces ${holes.slice(0, 10).join(', ')}`
         + `${holes.length > 10 ? ', ...' : ''}` });
     }
     const against = list('againstSense');
+    stats.againstSense = against;
     if (against.length) {
       diagnostics.push({ severity: 'warning', message: `${against.length} faces with a loop against the face's sense `
         + '(a seam use\'s side, or a jump along a pole line, by the face\'s sense contradicts its loop: cad-geom\'s '
@@ -834,13 +868,13 @@ export class KerneTessellator implements Tessellator {
     | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize'
     | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>): Map<number, number> {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
     const ptr = m._malloc(req.data.length) >>> 0;
     m.HEAPU8.set(req.data, ptr);
     const an = this.configure(req);
     try {
       const n = m._tc_expected_counts(ptr, req.data.length, req.linearDeflection, req.angularDeflection);
-      if (n < 0) throw new BrepFormatError('refused', 'KerneTessellator.expectedCounts: not a cad-brep model');
+      if (n < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.expectedCounts' });
       const at = (m._tc_expected_out() >>> 0) >>> 3, x = m.HEAPF64.slice(at, at + 2 * n);
       const out = new Map<number, number>();
       for (let i = 0; i < n; i++) if (x[2 * i]! && x[2 * i + 1]! > 0) out.set(x[2 * i]!, x[2 * i + 1]!);
@@ -858,12 +892,12 @@ export class KerneTessellator implements Tessellator {
    */
   partSize(data: Uint8Array): number {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
     const ptr = m._malloc(data.length) >>> 0;
     m.HEAPU8.set(data, ptr);
     try {
       const size = m._tc_part_size(ptr, data.length);
-      if (size < 0) throw new BrepFormatError('refused', 'KerneTessellator.partSize: not a cad-brep model');
+      if (size < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.partSize' });
       return size;
     } finally {
       m._free(ptr);

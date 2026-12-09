@@ -1,5 +1,7 @@
 // The raw instance model: Part 21 values exactly as written, with no schema knowledge. See README.md.
 
+import { STEP_DIAGNOSTIC_MESSAGES, type StepDiagnosticCode, type StepDiagnosticData } from './codes.ts';
+
 export type Value =
   | { k: 'int'; v: number | bigint }
   | { k: 'real'; v: number }
@@ -85,35 +87,33 @@ export interface Diagnostic {
   offset?: number;
   /** Instance id, when the problem belongs to one instance. */
   id?: number;
-  /** What it says, for code (as cad-scene's codes.ts); none for diagnostics no logic reads. */
+  /** What it says, for code (as cad-scene's codes.ts): every parser diagnostic has one (codes.ts). */
   code?: StepDiagnosticCode;
   /** The code's data. */
   data?: StepDiagnosticData[StepDiagnosticCode];
 }
 
-/** Each code's data (the parser's diagnostics' codes, `step.`). */
-export interface StepDiagnosticData {
-  /** A reference past the largest instance id (2^32 - 1), read as `$`. */
-  'step.referenceBeyond': Record<string, never>;
-  /** A 3D geometric context, or a validation point's representation, without a length unit. */
-  'step.noLengthUnit': { what: 'context' | 'validationPoint' };
-}
-
-export type StepDiagnosticCode = keyof StepDiagnosticData;
-
-/** Each code's message from its data, the one wording every producer gives. */
-export const STEP_DIAGNOSTIC_MESSAGES: { readonly [C in StepDiagnosticCode]: (data: StepDiagnosticData[C]) => string }
-  = {
-    'step.referenceBeyond': () => 'reference beyond the largest instance id (2^32 - 1) read as $',
-    'step.noLengthUnit': ({ what }) => (what === 'context' ? '3D geometric context without a length unit'
-      : 'validation point in a representation without a length unit'),
-  };
+/** A diagnostic with a code: its message made from its data. */
+export type StepCodedDiagnostic<C extends StepDiagnosticCode = StepDiagnosticCode> = { [K in C]: {
+  severity: Severity;
+  message: string;
+  offset?: number;
+  id?: number;
+  code: K;
+  data: StepDiagnosticData[K];
+} }[C];
 
 /** A diagnostic of `code` with `data`, its message the code's (a place added by the caller where it has one). */
 export function stepCoded<C extends StepDiagnosticCode>(severity: Severity, code: C, data: StepDiagnosticData[C]):
-  Diagnostic {
-  return { severity, message: (STEP_DIAGNOSTIC_MESSAGES[code] as (d: StepDiagnosticData[C]) => string)(data), code,
-    data };
+  StepCodedDiagnostic<C> {
+  const message = (STEP_DIAGNOSTIC_MESSAGES as Record<StepDiagnosticCode, (d: unknown) => string>)[code](data);
+  return { severity, message, code, data } as unknown as StepCodedDiagnostic<C>;
+}
+
+/** Whether `d` has code `code` (its `data` then that code's). */
+export function stepHasCode<C extends StepDiagnosticCode>(d: { code?: StepDiagnosticCode }, code: C):
+  d is StepCodedDiagnostic<C> {
+  return d.code === code;
 }
 
 export class ParseError extends Error {

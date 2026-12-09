@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { itemAt, rangeOf } from './items.ts';
 import type { IdTarget } from './pick-ids.ts';
+import { pushAll } from './arrays.ts';
 
 export interface Pick {
   object: THREE.Object3D;
@@ -190,7 +191,7 @@ export function hitsAlong(camera: THREE.Camera, root: THREE.Object3D, ndc: THREE
   const kept = hits.filter((h) => shown(h.object) && (!(h.object as THREE.Mesh).isMesh || drawnFace(h)) &&
     !clipped?.(h.point));
   // (Caps lie on their plane, which clipping would count as cut away: not filtered.)
-  kept.push(...(extra?.(raycaster.ray) ?? []) as THREE.Intersection[]);
+  pushAll(kept, (extra?.(raycaster.ray) ?? []) as THREE.Intersection[]);
   kept.sort((a, b) => a.distance - b.distance);
   return { hits: kept, ray: raycaster.ray.clone() };
 }

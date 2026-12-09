@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, rowCount } from '@ncotb/cad-brep';
-import { exportView, identity, multiply, NotRigidError, partInstances, placedName, scaling, viewDifferences,
+import { exportView, hasCode, identity, multiply, NotRigidError, partInstances, placedName, scaling, viewDifferences,
   type Component, type Lod, type Mat4, type Part, type Scene } from '@ncotb/cad-scene';
 
 /** A NotRigidError naming `where`. */
@@ -120,8 +120,12 @@ function assembly(): Scene {
 test('structure: products, placements as NAUOs with item-defined transformations in the assembly\'s unit, ids kept',
   async () => {
     const s = assembly();
-    const { text, diagnostics, back, bytes } = await roundTrip(s);
+    const { text, diagnostics, back, bytes, all } = await roundTrip(s);
     assert.deepEqual(diagnostics, []);
+    // The writer's notes on each part's model (its 12 edges' ranges), each naming its part, from the part's source.
+    assert.deepEqual(all.flatMap((d) => hasCode(d, 'export.stepWrite')
+      ? [[d.data.part, d.data.partName, d.data.problem, d.data.count, d.source?.id]] : []).sort(),
+    [[0, 'block', 'edgeRange', 12, 300], [1, 'plate', 'edgeRange', 12, 301]]);
     assert.match(text, new RegExp(`FILE_SCHEMA\\(\\('${AP242_SCHEMA.replace(/[{}]/g, '\\$&')}'\\)\\)`));
     assert.match(text, /APPLICATION_CONTEXT\('managed model based 3d engineering'\)/);
     // PRODUCT(id, name, description, contexts), its formation's version, the definition's id; source ids kept.
@@ -174,7 +178,7 @@ test('the top: roots and root parts as top products; moved, inside one assembly 
     sameLooks(s, plain.back);
     s.rootParts![0]!.transform = translate(5, 0, 0);
     const moved = await roundTrip(s);
-    assert.match(moved.all.map((d) => d.message).join('\n'), /top of the tree is moved/);
+    assert.ok(moved.all.some((d) => hasCode(d, 'export.topWrapped') && d.data.moved));
     assert.equal(moved.back.roots.length, 1);
     assert.equal(moved.back.components[moved.back.roots[0]!.component]!.name, 'scene.stp');
     sameLooks(s, moved.back);
@@ -374,7 +378,8 @@ test('AP214: its schema; a component\'s colour as overrides; mesh-only parts lef
   const { text, back, bytes, diagnostics } = await roundTrip(s, { schema: 'ap214' });
   assert.match(text, new RegExp(`FILE_SCHEMA\\(\\('${AP214_SCHEMA.replace(/[{}]/g, '\\$&')}'\\)\\)`));
   assert.match(text, /APPLICATION_PROTOCOL_DEFINITION\('international standard','automotive_design'/);
-  assert.match(diagnostics.map((d) => d.message).join('\n'), /part 2 \(mesh\).*AP214 has no tessellated geometry/);
+  assert.ok(diagnostics.some((d) => hasCode(d, 'export.partNotWritten') && d.data.part === 2 && d.data.name === 'mesh'
+    && d.data.ap214Mesh));
   assert.doesNotMatch(text, /TRIANGULATED_FACE/);
   assert.deepEqual(await bindProblems(bytes), []);
   // What the AP242 file shows, without the mesh part.
@@ -427,7 +432,7 @@ test('the unit written: the source\'s by default, else the one asked for; every 
   const t = assembly();
   t.sourceUnit = 25.400000000000002;
   assert.ok((await roundTrip(t)).text.includes("CONVERSION_BASED_UNIT('INCH'"));
-  assert.throws(() => exportStep(s, { unit: 0 }), /unit 0/);
+  assert.throws(() => exportStep(s, { unit: 0 }), (e) => e instanceof RangeError && /unit 0/.test(e.message));
 });
 
 test('a part whose every reference has the same colour: that colour as the part\'s style, no override', async () => {
@@ -571,4 +576,34 @@ test('a mesh\'s edges as the tessellation practice has them: connecting edges be
     placed(m.edgePositions!.subarray(3 * e.start, 3 * (e.start + e.count)), m.origin)]);
   assert.deepEqual(got, runs.map(([source, kind, pts]) => [source,
     kind === 'seam' ? 'shared' : kind === 'degenerate' ? 'free' : kind, placed(pts.flat(), mesh.origin)]));
+});
+
+test('a part placed mirrored in a file (a transformation operator of scale -1): what rebuilding its model says passed '
+  + 'on by the import, coded, at its severity, from the part', async () => {
+  // A face on a cylinder whose p-curve is a circle (#77): run the other way round under a mirror, so left out, with a
+  // warning; its segment an untrimmed line, said by the import and again by the mirrored copy's build.
+  const c = new BrepBuilder();
+  const cyl = c.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
+    radius: 1 });
+  const e = c.addEdge({ curve: c.addCurve({ kind: 'line', point: [0, 0, 0], direction: [0, 0, 1], magnitude: 1 }),
+    sameSense: true });
+  const pc = c.addCurve({ kind: 'circle', position: { origin: [1, 1], xDir: [1, 0] }, radius: 0.5, id: 77 });
+  c.addItem({ kind: 'face', ref: c.addFace({ surface: cyl, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
+    sense: true, coedges: [{ edge: e, orientation: 'forward', pcurve: pc }] }] }) });
+  const s = sceneOf({ parts: [part('p', c.finish(), 300)], components: [component('top', { parts: [
+    { part: 0, transform: identity() }, { part: 0, transform: identity() }] })],
+    roots: [{ component: 0, transform: identity(), sources: [], properties: {} }] });
+  let text = new TextDecoder().decode(concat(exportStep(s).chunks));
+  // The first placement's transformation made an operator through the origin of scale -1 (a point reflection).
+  const idt = /#(\d+)=ITEM_DEFINED_TRANSFORMATION\('[^']*','[^']*',#\d+,#(\d+)\);/.exec(text)!;
+  const at = new RegExp(`#${idt[2]}=AXIS2_PLACEMENT_3D\\('[^']*',#(\\d+)`).exec(text)!;
+  text = text.replace(idt[0], `#${idt[1]}=CARTESIAN_TRANSFORMATION_OPERATOR_3D('','','',$,$,#${at[1]},-1.,$);`);
+  const back = (await importStep(new TextEncoder().encode(text))).scene;
+  assert.deepEqual(back.diagnostics.flatMap((d) => (hasCode(d, 'import.brepStretched') ? [[d.severity, d.data.code,
+    d.data.code === 'brep.curve2Refused' ? [(d.data.data as { id: number }).id, (d.data.data as { why: string }).why]
+      : undefined, d.source]] : [])), [
+    ['warning', 'brep.faceSegmentNoEnds', undefined, { format: 'step', id: 300 }],
+    ['warning', 'brep.curve2Refused', [77, 'conicMirrored'], { format: 'step', id: 300 }]]);
+  assert.ok(back.diagnostics.some((d) => hasCode(d, 'import.stretchesBaked') && d.data.parts === 1),
+    JSON.stringify(back.diagnostics));
 });

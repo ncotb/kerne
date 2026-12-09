@@ -4,7 +4,7 @@
 import { type BrepData, CURVE_KIND, LOOP_KIND, PROVENANCE, rowCount, SURFACE_KIND, TRACE_STATUS, TRACE_STOP } from
   '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
-import { coded, type Diagnostic } from '@ncotb/cad-scene';
+import { type CoedgeRef, coded, type Diagnostic, type PcurveWhy, type StopRef, type TraceWhy } from '@ncotb/cad-scene';
 import type { Curve2, ModelEdit } from './edit.ts';
 import { reparameterize, reparameterized } from './fix/reparam.ts';
 import { projected, replacement } from './fix/replace.ts';
@@ -39,14 +39,17 @@ const STOP_NAME = Object.fromEntries(Object.entries(TRACE_STOP).map(([k, v]) => 
 
 /** A fix's count and up to EXAMPLES of what it changed (as the model's ids). */
 const EXAMPLES = 5;
-class Tally {
+class Tally<E = CoedgeRef> {
   n = 0;
-  readonly ex: string[] = [];
-  add(what: string) {
+  readonly ex: E[] = [];
+  add(what: E) {
     this.n++;
     if (this.ex.length < EXAMPLES) this.ex.push(what);
   }
 }
+
+/** Tallies by why (keyed by its JSON), in the order first seen. */
+type ByWhy<W> = Map<string, { why: W; t: Tally }>;
 
 /**
  * A p-curve past a side of its surface's domain is placed on it (fix/domain.ts) only where that moves it at most this
@@ -80,8 +83,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     edgeRangeFrom: new Uint8Array(rowCount(d, 'edge')), ranges: new Float64Array(2 * rowCount(d, 'edge')).fill(NaN),
     traces: [] };
   // The traces: p-curves kept at the edge's tolerance, kept with it grown, none kept (by why), stops (where, why).
-  const tracedAtTol = new Tally(), tracedGrown = new Tally(), tracedBare = new Map<string, Tally>();
-  const stopped = new Tally();
+  const tracedAtTol = new Tally(), tracedGrown = new Tally(), tracedBare: ByWhy<TraceWhy> = new Map();
+  const stopped = new Tally<StopRef>();
   let worstTraced = 0;
   for (let e = 0; e < record.edgeRangeFrom.length; e++) {
     if (Number.isFinite(d.edge.range[2 * e]!)) record.edgeRangeFrom[e] = PROVENANCE.given;
@@ -91,14 +94,16 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   // Per edge: the interval its kept p-curves' domains allow its range, where one misses it by rounding.
   const clampTo = new Map<number, [number, number]>();
   // pcurveMissingOnElementary's and pcurveMissingOnFreeForm's p-curves made, and the uses left without (by why).
-  const made = new Map<HealFix, { t: Tally; worst: number }>(), notMade = new Map<HealFix, Map<string, Tally>>();
+  const made = new Map<HealFix, { t: Tally; worst: number }>(), notMade = new Map<HealFix, ByWhy<PcurveWhy>>();
   // (Kept off their edges' curves by at most smallLimit both ways: an info apart from the warning.)
-  const notReplaced = new Map<string, Tally>(), notReplacedSmall = new Map<string, Tally>();
+  const notReplaced: ByWhy<PcurveWhy> = new Map(), notReplacedSmall: ByWhy<PcurveWhy> = new Map();
   const small = smallLimit(tol.part);
-  const madeOnPlane = new Tally(), notMadeOnPlane = new Map<string, Tally>();
+  const madeOnPlane = new Tally(), notMadeOnPlane: ByWhy<PcurveWhy> = new Map();
   let worstOnPlane = 0;
-  const add = (m: Map<string, Tally>, why: string, c: number) =>
-    (m.get(why) ?? m.set(why, new Tally()).get(why)!).add(coedgeName(c));
+  const add = <W>(m: ByWhy<W>, why: W, c: number) => {
+    const k = JSON.stringify(why);
+    (m.get(k) ?? m.set(k, { why, t: new Tally() }).get(k)!).t.add(coedgeRef(c));
+  };
   // Per fix that wrote a p-curve: those put on their surface's domain, and how far.
   const onDomain = new Map<HealFix, { t: Tally; past: number; moved: number }>(), undecided = new Tally();
   // Per edge: the largest disagreement measured along it (edgeTolerance's).
@@ -111,7 +116,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   const endNeedV = new Float64Array(rowCount(d, 'vertex')), endNeedE = new Float64Array(rowCount(d, 'edge'));
   let worstGiven = 0, worstNew = 0;
   let visited = 0;
-  const coedgeName = (c: number) => `coedge #${d.coedge.id[c]} (edge #${d.edge.id[d.coedge.edge[c]!]})`;
+  const coedgeRef = (c: number): CoedgeRef => ({ coedge: d.coedge.id[c]!, edge: d.edge.id[d.coedge.edge[c]!]! });
   for (let f = 0; f < rowCount(d, 'face'); f++) {
     const surface = d.face.surface[f]!, onPlane = d.surface.kind[surface] === SURFACE_KIND.plane;
     const closedForm = CLOSED_FORM.has(d.surface.kind[surface]!);
@@ -188,20 +193,21 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
       { curve: Curve2; moved: number } => {
       surfInfo ??= g.surfaceInfo(surface);
       const r = placeOn(g, surface, surfInfo, curve, range, readPeriods, PLACE_SAMPLES);
-      if (r === 'undecided') undecided.add(coedgeName(c));
+      if (r === 'undecided') undecided.add(coedgeRef(c));
       if (!r || r === 'undecided') return { curve, moved: 0 };
       const { placed: p, moved } = r;
       // A hair past, not a curve elsewhere: within PLACE_AT_MOST of its edge's tolerance (as this pass leaves it).
       if (!(moved <= PLACE_AT_MOST * Math.max(tol.edge(d.coedge.edge[c]!), own))) return { curve, moved: 0 };
       const o = onDomain.get(by) ?? onDomain.set(by, { t: new Tally(), past: 0, moved: 0 }).get(by)!;
-      o.t.add(coedgeName(c)), o.past = Math.max(o.past, p.du, p.dv), o.moved = Math.max(o.moved, moved);
+      o.t.add(coedgeRef(c)), o.past = Math.max(o.past, p.du, p.dv), o.moved = Math.max(o.moved, moved);
       return { curve: p.curve, moved };
     };
     for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
       if (d.loop.kind[l] !== LOOP_KIND.edge) continue;
       for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) {
         if (++visited % PROGRESS_EVERY === 0) {
-          progress(`curves: coedge ${visited} of ${nc} (face ${f}, ${coedgeName(c)})`);
+          progress(`curves: coedge ${visited} of ${nc} (face ${f}, coedge #${d.coedge.id[c]} (edge `
+            + `#${d.edge.id[d.coedge.edge[c]!]}))`);
         }
         const e = d.coedge.edge[c]!, pc = d.coedge.pcurve[c]!;
         if (pc >= 0) record.pcurveFrom[c] = PROVENANCE.given;
@@ -268,12 +274,12 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           record.traces.push({ coedge: c, status: TRACE_STATUS[tr.status], tol: at, offSurface: tr.offSurface,
             stopAt: tr.stopAt, stopWhy: tr.stopWhy });
           if (tr.status === 'stopped') {
-            stopped.add(`${coedgeName(c)} at t = ${tr.stopAt.toPrecision(6)} (${STOP_NAME[tr.stopWhy]})`);
+            stopped.add({ ...coedgeRef(c), at: tr.stopAt, stop: STOP_NAME[tr.stopWhy]! });
           }
           const fit = tr.fit, made = 'why' in fit ? undefined : onRange(fit.curve, fit.range);
           if (!made || 'why' in fit || !fit.within || tr.status !== 'ok') {
-            add(tracedBare, 'why' in fit ? fit.why : !made ? 'on another range' : tr.status !== 'ok' ? 'stopped'
-              : 'its fit short of the tolerance', c);
+            add<TraceWhy>(tracedBare, 'why' in fit ? fit.why : !made ? 'onAnotherRange' : tr.status !== 'ok' ? 'stopped'
+              : 'fitShort', c);
             return tr.offSurface;
           }
           const pl = placed(made, c, 'edgeTolerance', range,
@@ -283,7 +289,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           record.pcurveFrom[c] = PROVENANCE.healed;
           record.deviation[c] = fit.error + pl.moved;
           const need = Math.max(fit.error + pl.moved, Number.isNaN(tr.offSurface) ? 0 : tr.offSurface);
-          (need > tolE ? tracedGrown : tracedAtTol).add(coedgeName(c));
+          (need > tolE ? tracedGrown : tracedAtTol).add(coedgeRef(c));
           worstTraced = Math.max(worstTraced, need);
           return need;
         };
@@ -337,8 +343,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           const p = g.projectCoedge(c), q = 'pieces' in p && USABLE_ON_PLANE.has(p.status) && p.pieces.length === 1
             ? p.pieces[0]! : undefined;
           const own = q?.kind ? projected(g, c, p) : undefined;
-          const image = own && !('why' in own) ? onRange(own.curve, own.range) ?? { why: 'on another range' }
-            : q ? planeImage(d, d.edge.curve[e]!, q.affine) : { why: 'not made' };
+          const image = own && !('why' in own) ? onRange(own.curve, own.range) ?? { why: 'onAnotherRange' as const }
+            : q ? planeImage(d, d.edge.curve[e]!, q.affine) : { why: 'notMade' as const };
           if ('why' in image) {
             add(notMadeOnPlane, image.why, c);
             bare(false);
@@ -351,7 +357,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           record.deviation[c] = error;
           needs(e, error);
           worstOnPlane = Math.max(worstOnPlane, error);
-          madeOnPlane.add(coedgeName(c));
+          madeOnPlane.add(coedgeRef(c));
           continue;
         }
         if (pc < 0) {
@@ -364,8 +370,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           if (!p || 'why' in p) p = projected(g, c);
           const curve = 'why' in p ? undefined : onRange(p.curve, p.range);
           if (!curve) {
-            add(notMade.get(by) ?? notMade.set(by, new Map()).get(by)!, 'why' in p ? p.why
-              : 'on another range', c);
+            add<PcurveWhy>(notMade.get(by) ?? notMade.set(by, new Map()).get(by)!, 'why' in p ? p.why
+              : 'onAnotherRange', c);
             bare(false);
             continue;
           }
@@ -377,7 +383,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           needs(e, error);
           const t = made.get(by) ?? made.set(by, { t: new Tally(), worst: 0 }).get(by)!;
           t.worst = Math.max(t.worst, error);
-          t.t.add(coedgeName(c));
+          t.t.add(coedgeRef(c));
           continue;
         }
         // A given p-curve within its edge's tolerance at the curve's parameter or an affine map of it: kept, or
@@ -392,7 +398,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
             if ((lo < own.lo && lo >= own.lo - sl) || (hi > own.hi && hi <= own.hi + sl)) {
               const [cl, ch] = clampTo.get(e) ?? [lo, hi];
               clampTo.set(e, [Math.max(cl, own.lo), Math.min(ch, own.hi)]);
-              toRange.add(coedgeName(c));
+              toRange.add(coedgeRef(c));
             }
           }
           if (m.kind === 'affine' && fixes.has('pcurveReparam')) {
@@ -402,11 +408,11 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
               edit.set('coedge', 'pcurve', c, edit.addCurve2(pl.curve)), wrote(pl.curve, e, range);
               newRange();
               record.pcurveFrom[c] = PROVENANCE.healed;
-              reparam.add(coedgeName(c));
+              reparam.add(coedgeRef(c));
               needs(e, m.deviation + pl.moved);
               return true;
             }
-            reparamKind.add(coedgeName(c));
+            reparamKind.add(coedgeRef(c));
             // Not representable in the curve's parameter: off for consumers that take it as the curve's.
             return false;
           }
@@ -462,7 +468,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           edit.set('coedge', 'pcurve', c, -1);
           edit.set('coedge', 'range', 2 * c, NaN), edit.set('coedge', 'range', 2 * c + 1, NaN);
           record.pcurveFrom[c] = PROVENANCE.none;
-          dropped.add(coedgeName(c));
+          dropped.add(coedgeRef(c));
           needs(e, r.error);
         } else {
           const curve = onRange(r.curve, r.range);
@@ -476,7 +482,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           newRange();
           record.pcurveFrom[c] = PROVENANCE.healed;
           record.deviation[c] = r.error + pl.moved;
-          replaced.add(coedgeName(c));
+          replaced.add(coedgeRef(c));
           needs(e, r.error + pl.moved);
         }
       }
@@ -537,7 +543,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     diagnostics.push(coded('warning', 'heal.tracesKept', { count: tracedAtTol.n + tracedGrown.n,
       examples: [...tracedAtTol.ex, ...tracedGrown.ex].slice(0, EXAMPLES), grown: tracedGrown.n, worst: worstTraced }));
   }
-  for (const [why, t] of tracedBare) {
+  for (const { why, t } of tracedBare.values()) {
     diagnostics.push(coded('warning', 'heal.tracesBare', { count: t.n, examples: [...t.ex], why }));
   }
   if (stopped.n) {
@@ -546,14 +552,14 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   for (const [fix, { t, worst }] of made) {
     diagnostics.push(coded('warning', 'heal.pcurvesMade', { count: t.n, examples: [...t.ex], fix, worst }));
   }
-  for (const [fix, why, t] of [...notMade].flatMap(([fix, m]) => [...m].map(([w, t]) => [fix, w, t] as const))) {
+  for (const [fix, { why, t }] of [...notMade].flatMap(([fix, m]) => [...m.values()].map((w) => [fix, w] as const))) {
     diagnostics.push(coded('warning', 'heal.pcurvesNotMade', { count: t.n, examples: [...t.ex], fix, why }));
   }
   if (madeOnPlane.n) {
     diagnostics.push(coded('warning', 'heal.pcurvesOnPlane', { count: madeOnPlane.n, examples: [...madeOnPlane.ex],
       worst: worstOnPlane }));
   }
-  for (const [why, t] of notMadeOnPlane) {
+  for (const { why, t } of notMadeOnPlane.values()) {
     diagnostics.push(coded('warning', 'heal.pcurvesNotOnPlane', { count: t.n, examples: [...t.ex], why }));
   }
   if (reparam.n) {
@@ -577,10 +583,10 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     diagnostics.push(coded('warning', 'heal.pcurvesReplaced', { replaced: replaced.n, dropped: dropped.n, worstGiven,
       worstNew, examples: [...replaced.ex, ...dropped.ex].slice(0, EXAMPLES) }));
   }
-  for (const [why, t] of notReplaced) {
+  for (const { why, t } of notReplaced.values()) {
     diagnostics.push(coded('warning', 'heal.pcurvesKept', { count: t.n, examples: [...t.ex], why }));
   }
-  for (const [why, t] of notReplacedSmall) {
+  for (const { why, t } of notReplacedSmall.values()) {
     diagnostics.push(coded('info', 'heal.pcurvesKeptSmall', { count: t.n, examples: [...t.ex], small, why }));
   }
   return record;

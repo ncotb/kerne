@@ -308,7 +308,8 @@ test('triangle edges: inherited, a face\'s own; the placement\'s look on its gro
   assert.equal(edges.group.visible, false);
 });
 
-test('setOverrides: exactly these, of these slots; detail paths before the mesh arrives; paths that name nothing', () => {
+test('setOverrides: exactly these, of these slots; detail paths before the mesh arrives; paths that name nothing',
+  () => {
   const a = stepModel();
   a.graph.addMesh(0, plate());
   a.model.setDetail(true);

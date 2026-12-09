@@ -41,8 +41,9 @@ test('a model request: written as STEP (the same bytes as stepPartBytes), its ro
   const w = stepPartBytes(d);
   assert.deepEqual(sent, { ...base, format: 'step', data: w.data, rootId: w.rootId });
   assert.ok(parseStep(sent.data).index.position(w.rootId) >= 0);
-  assert.deepEqual(r.diagnostics.map((x) => x.message), ['writing STEP: 12 x edge parameter ranges (not written: STEP '
-    + 'has none) (#9, #10, #11, #12, #13, ...)', 'meshed']);
+  assert.deepEqual(r.diagnostics.map((x) => [x.code, x.data]), [['export.stepWrite', { problem: 'edgeRange',
+    count: 12, ids: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], writing: true }], [undefined, undefined]]);
+  assert.equal(r.diagnostics[1]!.message, 'meshed');
   // A view of a buffer at an offset works as the buffer itself.
   const inside = new Uint8Array(d.buffer.byteLength + 8);
   inside.set(new Uint8Array(d.buffer), 8);
@@ -54,9 +55,10 @@ test('the writer\'s diagnostics come first, said to be the writer\'s', async () 
   const inner = backend();
   const r = await new StepTessellator(inner).tessellate({ format: 'cad-brep',
     data: new Uint8Array(spheres().finish().buffer), linearDeflection: 0.1, angularDeflection: 0.5 });
-  assert.deepEqual(r.diagnostics, [
-    { severity: 'warning', message: 'writing STEP: a face without loops (written with none: STEP needs at least one)' },
-    { severity: 'info', message: 'meshed' }]);
+  assert.deepEqual(r.diagnostics.map((x) => [x.severity, x.code, x.data]), [
+    ['warning', 'export.stepWrite', { problem: 'faceNoLoops', count: 1, ids: [], writing: true }],
+    ['info', undefined, undefined]]);
+  assert.equal(r.diagnostics[1]!.message, 'meshed');
 });
 
 test('other formats pass through; its info names the writer and takes models (unless the backend does); the rest '

@@ -50,6 +50,7 @@ import type { DetectOn, EdgeDetection } from './edges.ts';
 import type { AppearanceOverride } from './model.ts';
 import type { CameraState } from './view-state.ts';
 import type { Viewer } from './viewer.ts';
+import { pushAll } from './arrays.ts';
 
 export const RECORDING_FORMAT = 'kerne-gui-recording';
 
@@ -517,7 +518,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'state' && k !== last) {
       // The view as it was then (at the start).
-      divergences.push(...session.apply(e.state).map((p) => `${at}: ${p}`));
+      pushAll(divergences, session.apply(e.state).map((p) => `${at}: ${p}`));
       applied++;
     } else if (e.type === 'state') {
       // The end: the view as it was then.

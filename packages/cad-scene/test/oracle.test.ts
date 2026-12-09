@@ -8,6 +8,7 @@ import { quads } from './meshes.ts';
 import { areaMessage } from '../src/tessellate.ts';
 import { FallbackTessellator, ORACLE_DISAGREE, ORACLE_REPLACE, oracleAreas, oracleMeasures, tessellateScene, type Scene,
   type TessellateOptions, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { unworded } from './diagnostics.ts';
 
 const model = cube().finish();
 const FACES = [21, 22, 23, 24, 25, 26];
@@ -58,8 +59,7 @@ test('measures: the oracle\'s where the backend\'s are off by more than ORACLE_D
   for (const id of [22, 23, 24]) assert.deepEqual(m.faces.get(id)!.oracle, { area: 1, error: 0 });
   assert.deepEqual([m.faces.get(24)!.area, m.faces.get(24)!.valid], [1, true]);
   assert.equal(m.by, 'fake 1, the area oracle\'s for 2 faces');
-  assert.deepEqual(diagnostics, [{ severity: 'warning', message: '2 faces\' measured area replaced by the area '
-    + 'oracle\'s (the backend\'s more than 1% off, or unsound)', code: 'mesh.measuresReplaced',
+  assert.deepEqual(diagnostics.map(unworded), [{ severity: 'warning', code: 'mesh.measuresReplaced',
     data: { count: 2, beyond: ORACLE_DISAGREE }, source: { format: 'step', id: 7 } }]);
   // Just past the threshold: replaced.
   const past = await run(fake({ 23: 1 + ORACLE_DISAGREE * 1.01 }));
@@ -68,7 +68,7 @@ test('measures: the oracle\'s where the backend\'s are off by more than ORACLE_D
   const kept = await run(fake({ 22: 3 }), scene(), { oracle: false });
   assert.equal(kept.part.measures!.faces.get(22)!.area, 3);
   assert.equal(kept.part.measures!.by, 'fake 1');
-  assert.deepEqual(kept.diagnostics.map((d) => d.message), [areaMessage([22])]);
+  assert.deepEqual(kept.diagnostics.map((d) => [d.code, d.data]), [['mesh.areaOff', { faces: [22] }]]);
 });
 
 test('measures: a sound backend measure gives way only to an oracle area whose error is within ORACLE_REPLACE of it',
@@ -119,19 +119,16 @@ test('faces meshed short of or over their area are errors, by the measures, the 
   assert.equal(part.measures!.faces.get(24)!.area, 1);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   // (The corner pulled out in face 24's mesh alone opens the mesh there too.)
-  assert.deepEqual(errors, [{ severity: 'error', message: 'not a closed, oriented manifold over its closed shells: '
-    + '4 mesh edges (4 used once); faces #24, #21, #25', code: 'mesh.notManifold', data: { open: 4, misoriented: 0,
-    nonManifold: 0, vertices: 0, faces: [24, 21, 25], edges: [] }, source: { format: 'step', id: 7 } }, {
-    severity: 'error',
-    message: '1 face meshed short of or over its measured area: #24', code: 'mesh.areaOff', data: { faces: [24] },
-    source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(errors.map(unworded), [{ severity: 'error', code: 'mesh.notManifold', data: { open: 4,
+    misoriented: 0, nonManifold: 0, vertices: 0, faces: [24, 21, 25], edges: [] }, source: { format: 'step', id: 7 } },
+  { severity: 'error', code: 'mesh.areaOff', data: { faces: [24] }, source: { format: 'step', id: 7 } }]);
   // Measures from the source (an export's) judge the mesh too; this run measures nothing.
   const t = fake();
   const given = scene({ by: 'source', faces: new Map(FACES.map((id) => [id, { area: id === 21 ? 0.5 : 1,
     perimeter: 4, valid: true }])) });
   const g = await run(t, given);
   assert.deepEqual(t.asked, [false]);
-  assert.deepEqual(g.diagnostics.map((d) => d.message), [areaMessage([21])]);
+  assert.deepEqual(g.diagnostics.map((d) => [d.code, d.data]), [['mesh.areaOff', { faces: [21] }]]);
 });
 
 test('the area error names at most 10 faces, in order', () => {

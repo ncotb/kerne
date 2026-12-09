@@ -7,7 +7,7 @@ import { type BrepData, BrepBuilder, openAnalysis, openBrep } from '@ncotb/cad-b
 import { init as initOracle, shellVolumes } from '@ncotb/cad-oracle';
 import { box } from '../../cad-brep/test/models.ts';
 import { healPart } from '../src/index.ts';
-import { faceSenses, loopWinding, shellVerdicts, turnShells } from '../src/fix/shells.ts';
+import { faceSenses, facesOf, loopTurns, loopWinding, shellVerdicts, turnShells } from '../src/fix/shells.ts';
 import { Geometry, init as initGeom } from '@ncotb/cad-geom';
 import { type Diagnostic, hasCode, healFix } from '@ncotb/cad-scene';
 import { dataOf } from './util.ts';
@@ -252,12 +252,12 @@ test('a void the volume alone says faces the wrong way: turned, with a warning t
   // The void facing into the material (volume +1, inside the outer shell): with point classification unable to tell,
   // turned by the volume, said; with it answering as the volume does, turned by both.
   const d = model(true, true);
-  const unsure = { side: () => ({ side: 'unknown' as const, why: 'no offset clear of the shell\'s other faces' }) };
+  const unsure = { side: () => ({ side: 'unknown' as const, why: 'noClearOffset' as const }) };
   const alone = shellVerdicts(d, oracle, unsure as never);
   assert.deepEqual(alone.verdicts.map((v) => [v.wrong, v.by]), [[false, 'volume'], [true, 'volume']]);
   assert.ok(alone.diagnostics.some((x) => x.severity === 'warning' && hasCode(x, 'heal.shellOrientedBy')
     && x.data.shell.row === 1 && x.data.shell.id === 0 && x.data.by === 'volume'
-    && x.data.why === 'no offset clear of the shell\'s other faces'),
+    && x.data.why === 'noClearOffset'),
   JSON.stringify(alone.diagnostics));
   const sure = { side: () => ({ side: 'outside' as const }) };
   const turned = shellVerdicts(d, oracle, sure as never);
@@ -460,3 +460,45 @@ function halfCone(): BrepData {
     faces: [{ face, sense: true }] }), sense: true }] }) });
   return b.finish();
 }
+
+test('a void point classification alone says faces the wrong way, its volume untrusted: said with the volume\'s why',
+  () => {
+  // The void facing into the material (volume +1), one of its faces (row 6) measured with an error as large as its
+  // area: its volume not known, so classification (every face outside) decides alone.
+  const untrusted = (f: number) => (f === 6 ? { area: { value: 1, error: 1, status: 'ok' as const }, perimeter: {
+    value: 4, error: 0, status: 'ok' as const }, method: 'closedForm' as const, flags: [], offSurface: 0, boundary: 0 }
+    : undefined);
+  const r = shellVerdicts(model(true, true), oracle, { side: () => ({ side: 'outside' }) } as never, untrusted);
+  assert.deepEqual(r.verdicts.map((v) => [v.wrong, v.by]), [[false, 'both'], [true, 'side']]);
+  assert.deepEqual(r.diagnostics.filter((x) => hasCode(x, 'heal.shellOrientedBy')).map((x) => x.data),
+    [{ shell: { id: 0, row: 1 }, by: 'side', why: { kind: 'areaUntrusted', face: 6 } }]);
+});
+
+test('a shell\'s volume and point classification disagreeing: left, said with the side the classification gave', () => {
+  // Classification saying every shell faces out: the outer agrees, the void as built (its volume -1, facing into
+  // the material, as a void's should) doesn't. Saying every shell faces in: neither agrees, the void facing out (+1).
+  for (const [voidSense, side, wrong, said] of [[false, 'outside', [false, undefined], [1]],
+    [true, 'inside', [undefined, undefined], [0, 1]]] as const) {
+    const r = shellVerdicts(model(true, voidSense), oracle, { side: () => ({ side }) } as never);
+    assert.deepEqual(r.verdicts.map((v) => v.wrong), wrong, side);
+    assert.deepEqual(r.diagnostics.filter((x) => hasCode(x, 'heal.shellDisagrees')).map((x) => dataOf(x,
+      'heal.shellDisagrees')).map((x) => [x.shell.row, x.side]), said.map((row) => [row, side]), side);
+  }
+});
+
+test('loopTurns: a shell no turning of its faces fixes, and one whose face to turn another shell holds, left',
+  async () => {
+  const { cube, withVoid } = await import('../../cad-brep/test/models.ts');
+  // One use of one edge turned: across it the faces must differ, across every other agree, which no turning gives.
+  const c = cube().finish();
+  c.coedge.orientation[0] = c.coedge.orientation[0] ? 0 : 1;
+  assert.deepEqual(loopTurns(c).left, [{ shell: 0, why: 'noTurning' }]);
+  // The void's shell holding the outer's faces, one of them turned whole: turning it would turn the other shell's.
+  const v = withVoid().finish(), outer = facesOf(v, 0);
+  for (let k = 0; k < 6; k++) v.faceUse.face[6 + k] = outer[k]!;
+  const f = outer[0]!, l = v.face.firstLoop[f]!;
+  for (let j = v.loop.first[l]!; j < v.loop.first[l]! + v.loop.count[l]!; j++) {
+    v.coedge.orientation[j] = v.coedge.orientation[j] ? 0 : 1;
+  }
+  assert.deepEqual(loopTurns(v).left, [{ shell: 0, why: 'sharedFace' }, { shell: 1, why: 'sharedFace' }]);
+});

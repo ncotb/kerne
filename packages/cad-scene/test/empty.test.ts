@@ -67,8 +67,8 @@ test('empty components removed with their occurrences, the rest renumbered; over
 test('dropEmptyAssemblies says how many; nothing to drop, nothing said', () => {
   const s = scene();
   dropEmptyAssemblies(s);
-  assert.deepEqual(s.diagnostics, [{ severity: 'info',
-    message: '3 empty assemblies (nothing drawn beneath) left out' }]);
+  assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.code, d.data]), [['info', 'import.emptyAssemblies',
+    { count: 3 }]]);
   dropEmptyAssemblies(s);
   assert.equal(s.diagnostics.length, 1);
   const one = scene();
@@ -76,5 +76,5 @@ test('dropEmptyAssemblies says how many; nothing to drop, nothing said', () => {
   one.roots = [occ(0, 'r')];
   one.overrides = [];
   dropEmptyAssemblies(one);
-  assert.deepEqual(one.diagnostics.map((d) => d.message), ['an empty assembly (nothing drawn beneath) left out']);
+  assert.deepEqual(one.diagnostics.map((d) => [d.code, d.data]), [['import.emptyAssemblies', { count: 1 }]]);
 });

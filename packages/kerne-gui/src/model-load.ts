@@ -10,8 +10,8 @@
 
 import { faceOutlines, openAnalysis, openBrep } from '@ncotb/cad-brep';
 import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTimes, type Diagnostic, type LodWanted,
-  type Measures, type Mesh, type Scene, type SceneBounds, TARGETS, type TargetName, type TessellationResult,
-  type Tessellator } from '@ncotb/cad-scene';
+  type Measures, type Mesh, type MeshedBy as FacesMeshedBy, type Scene, type SceneBounds, TARGETS, type TargetName,
+  type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
 import type { PoolTessellator } from '@ncotb/tess-workers/browser';
 import { import3mf } from '@ncotb/3mf-import';
@@ -44,32 +44,19 @@ export interface Meshing { backend: string; workers: number; cache?: CacheStats;
 
 /**
  * A result's faces (its ranges' source ids, each once: those withheld too, as their ranges stay) and how many the
- * fallback meshed: `meshedBy`'s (a target's fallback, cad-scene's fallback.ts), else from the name the per-face
- * fallback gives (`tess-kerne 1, with 2 faces by smlib 3`), else all of them where the fallback (`fallback`, its name)
- * meshed the part whole.
+ * fallback meshed (`meshedBy`'s: cad-scene's FallbackTessellator gives it; none without a fallback).
  */
-export function facesOf(r: Pick<TessellationResult, 'faces' | 'meshedBy' | 'backend'>, fallback?: string):
-  { faces: number; fallback: number } {
+export function facesOf(r: Pick<TessellationResult, 'faces' | 'meshedBy'>): { faces: number; fallback: number } {
   const ids = new Set(r.faces.flatMap((f) => (f.entityId === null ? [] : [f.entityId])));
-  let fb = 0;
-  if (r.meshedBy) fb = r.meshedBy.faces.length;
-  else if (fallback && r.backend) {
-    const some = /, with (\d+) faces? by /.exec(r.backend);
-    if (some) fb = Number(some[1]);
-    else if (r.backend === fallback || r.backend.startsWith(`${fallback} `)) fb = ids.size;
-  }
-  return { faces: ids.size, fallback: fb };
+  return { faces: ids.size, fallback: r.meshedBy?.faces.length ?? 0 };
 }
 
-/**
- * A tessellator whose results are counted as they pass (facesOf, summed in `tally`), the rest of it as it is; the
- * fallback by the tessellator's name (FallbackTessellator's `primary+fallback`).
- */
+/** A tessellator whose results are counted as they pass (facesOf, summed in `tally`), the rest of it as it is. */
 export function countingFaces(tess: Tessellator): { tess: Tessellator; tally: { faces: number; fallback: number } } {
-  const tally = { faces: 0, fallback: 0 }, fallback = tess.info.name.split('+')[1];
+  const tally = { faces: 0, fallback: 0 };
   const tessellate: Tessellator['tessellate'] = async (req, onProgress) => {
     const r = await tess.tessellate(req, onProgress);
-    const n = facesOf(r, fallback);
+    const n = facesOf(r);
     tally.faces += n.faces;
     tally.fallback += n.fallback;
     return r;
@@ -106,19 +93,18 @@ export interface MeshedBy { primary: string; fallback?: string; parts: { primary
   mixed: number } }
 
 /**
- * Whose meshes parts have, from the tessellator's name (FallbackTessellator's `primary+fallback`, else a backend's)
- * and each mesh's `backend` (cad-scene's Lod: the backend's name and version, or the primary's naming the fallback's
- * for faces: `tess-kerne 1, with 2 faces by smlib 3`, `tess-kerne with faces from smlib`); a mesh naming none, the
- * primary's.
+ * Whose meshes parts have: the backends by the tessellator's info (FallbackTessellator's `backends`, else its name),
+ * each mesh by its level's `meshedBy` (cad-scene's Lod: the fallback's whole, some of its faces, or none of them); a
+ * mesh without one, the primary's.
  */
-export function meshedByOf(tessellator: string, backends: readonly (string | undefined)[]): MeshedBy {
-  const [primary = tessellator, fallback] = tessellator.split('+');
+export function meshedByOf(info: Pick<TessellatorInfo, 'name' | 'backends'>,
+  levels: readonly (FacesMeshedBy | undefined)[]): MeshedBy {
+  const primary = info.backends?.primary ?? info.name, fallback = info.backends?.fallback;
   const parts = { primary: 0, fallback: 0, mixed: 0 };
-  for (const b of backends) {
-    if (fallback && b !== undefined && (b === fallback || b.startsWith(`${fallback} `))) parts.fallback++;
-    else if (fallback && b !== undefined && (b.includes(` ${fallback} `) || b.endsWith(` ${fallback}`))) {
-      parts.mixed++;
-    } else parts.primary++;
+  for (const m of levels) {
+    if (m?.whole) parts.fallback++;
+    else if (m?.faces.length) parts.mixed++;
+    else parts.primary++;
   }
   return { primary, ...(fallback ? { fallback } : {}), parts };
 }
@@ -430,8 +416,8 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
     concurrency: n, parts: brep, order: 'cached', ready: feed, signal: stop.signal,
-    // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that fails
-    // there fails the part.)
+    // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that
+    // fails there fails the part.)
     tidier: poolTidier(pool, TIDY_MODULE),
     onPart: (part, kept) => {
       if (kept) made.set(part, kept);
@@ -458,8 +444,8 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   await before;
   if (cancelled()) return;
   const described = tessellation.describe();
-  const meshedBy = meshedByOf(tess.info.name, [...made].map(([i, m]) => scene.parts[i]!.lods.find((l) => l.mesh === m)
-    ?.backend));
+  const meshedBy = meshedByOf(tess.info, [...made].map(([i, m]) => scene.parts[i]!.lods.find((l) => l.mesh === m)
+    ?.meshedBy));
   let meshing: Meshing | undefined;
   if (described) {
     const { caches, ...d } = described;

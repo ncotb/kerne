@@ -9,10 +9,11 @@ import { quads } from '../../cad-scene/test/meshes.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CachedTessellator, cacheKey, decodeEntry, encodeEntry, FileStore, FORMAT_TAG, keyPrefix, MemoryStore,
-  packEntry, unpackEntry,
-  type CacheEntry, type CacheStore } from '@ncotb/tess-cache';
+import { CacheError, CachedTessellator, cacheKey, decodeEntry, encodeEntry, FileStore, FORMAT_TAG, keyPrefix,
+  MemoryStore, packEntry, unpackEntry, type CacheEntry, type CacheStore } from '@ncotb/tess-cache';
 
+/** A CacheError with `code`. */
+const cacheError = (code: CacheError['code']) => (e: unknown) => e instanceof CacheError && e.code === code;
 const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResult => {
   const r: TessellationResult = {
     origin: [1, 2, 3],
@@ -83,7 +84,7 @@ test("an older format's entry doesn't decode", () => {
   // "TCR5" (keyed without the edges' angle).
   for (const magic of [0x34524354, 0x35524354]) {
     new DataView(bytes.buffer).setUint32(0, magic, true);
-    assert.throws(() => decodeEntry(bytes), /not a cache entry/);
+    assert.throws(() => decodeEntry(bytes), cacheError('notEntry'));
   }
 });
 
@@ -95,12 +96,14 @@ test('a thrown error survives encoding, with or without its time limit', () => {
 
 test("bytes that aren't a whole encoded entry don't decode", () => {
   const bytes = encodeEntry({ at: 0, result: result(true), edges: true, measures: true });
-  assert.throws(() => decodeEntry(bytes.subarray(0, bytes.length - 4)), /truncated/);
-  assert.throws(() => decodeEntry(new Uint8Array([...bytes, 0, 0, 0, 0])), /truncated/);
-  assert.throws(() => decodeEntry(new Uint8Array(bytes.length)), /not a cache entry/);
-  assert.throws(() => decodeEntry(new Uint8Array(3)), /not a cache entry/);
+  assert.throws(() => decodeEntry(bytes.subarray(0, bytes.length - 4)), cacheError('truncated'));
+  assert.throws(() => decodeEntry(new Uint8Array([...bytes, 0, 0, 0, 0])), cacheError('truncated'));
+  assert.throws(() => decodeEntry(new Uint8Array(bytes.length)), cacheError('notEntry'));
+  assert.throws(() => decodeEntry(new Uint8Array(3)), cacheError('notEntry'));
   const thrown = encodeEntry({ at: 0, thrown: { message: 'x' } });
-  assert.throws(() => decodeEntry(new Uint8Array([...thrown, 0, 0, 0, 0])), /truncated/);
+  assert.throws(() => decodeEntry(new Uint8Array([...thrown, 0, 0, 0, 0])), cacheError('truncated'));
+  // (Cut inside its header: the header's length past the bytes.)
+  assert.throws(() => decodeEntry(bytes.subarray(0, 12)), cacheError('truncated'));
 });
 
 const info: TessellatorInfo = { name: 'fake', version: '1', license: 'MIT', formats: ['step'], supportsFaceIds: true,
@@ -453,7 +456,6 @@ test('a repeated request is answered from the store, and a different one by the 
 });
 
 const data = (...d: number[]) => ({ ...req, data: new Uint8Array(d) });
-const cachedNote = /^a cached failure from \d{4}-\d\d-\d\dT[\d:.]+Z; retryFailures retries it$/;
 
 test("failures are cached: error results, TessellationErrors and traps, each said to be cached; other throws aren't",
   async () => {
@@ -467,21 +469,26 @@ test("failures are cached: error results, TessellationErrors and traps, each sai
   assert.deepEqual(again.diagnostics.slice(0, 1), first.diagnostics);
   assert.equal(again.diagnostics.length, 2);
   assert.equal(again.diagnostics[1]!.severity, 'info');
-  assert.match(again.diagnostics[1]!.message, cachedNote);
   const note = again.diagnostics[1]!;
   assert.ok(hasCode(note, 'cache.cachedFailure') && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(note.data.at)
     && note.message.includes(note.data.at), note.message);
   assert.deepEqual({ ...again, diagnostics: first.diagnostics }, first);
   for (const [mode, message] of [[3, 'bad part'], [4, 'RuntimeError: unreachable']] as const) {
-    await assert.rejects(t.tessellate(data(mode)),
-      (e) => (e as Error).message === (mode === 3 ? 'bad part' : 'unreachable'));
+    // (Thrown by the backend as it threw it, not from the cache: its TessellationError, or WebAssembly's trap.)
+    await assert.rejects(t.tessellate(data(mode)), (e) => (mode === 3 ? e instanceof TessellationError
+      && e.code === 'trap' && e.cachedAt === undefined : e instanceof WebAssembly.RuntimeError)
+      && (e as Error).message === (mode === 3 ? 'bad part' : 'unreachable'));
     const calls: number = fake.calls;
     await assert.rejects(t.tessellate(data(mode)), (e) => e instanceof TessellationError && e.code === 'trap'
-      && e.timeoutMs === undefined && e.message.startsWith(`${message} (a cached failure from `) && e.message.endsWith(
-        '; retryFailures retries it)'));
+      && e.timeoutMs === undefined && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(e.cachedAt ?? '')
+      && e.message === `${message} (a cached failure from ${e.cachedAt}; retryFailures retries it)`);
     assert.equal(fake.calls, calls);
   }
-  for (let i = 0; i < 2; i++) await assert.rejects(t.tessellate(data(2)), /^Error: boom$/);
+  // (An Error of no kind of ours: thrown again each time, not cached.)
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(t.tessellate(data(2)), (e) => e instanceof Error && e.constructor === Error
+      && e.message === 'boom');
+  }
   assert.equal(fake.calls, 5);
   // A success read back carries no note, nor does a part only some of whose faces failed (not a failure).
   await t.tessellate(data(0));

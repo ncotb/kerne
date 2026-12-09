@@ -33,17 +33,6 @@
 
 namespace tesskerne {
 
-bool failedForBoundary(FaceCause c) {
-  switch (c) {
-    case FaceCause::boundaryCoincident: case FaceCause::boundaryThroughPoint: case FaceCause::boundaryCrossing:
-    case FaceCause::boundaryNotDomain: case FaceCause::noBoundaryPoints: case FaceCause::edgeNotSampled:
-    case FaceCause::seamSideUnsettled: case FaceCause::useAtDegeneracy:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool failedForCrossing(FaceCause c) { return c == FaceCause::boundaryCrossing || c == FaceCause::boundaryThroughPoint; }
 
 /** The deviation check's progress: a report as each face's starts, and again every this many triangles measured. */
@@ -2491,18 +2480,18 @@ struct PartMesher::Impl {
     return out.slope != 0;
   }
 
-  /** Whether face f is one to retry (PartOptions::retryStretch): ok but far over its patch, or its meshing failed. */
+  /**
+   * Whether face f is one to retry (PartOptions::retryStretch): ok but far over its patch, not a sliver. (A face at
+   * its point cap is ok here, failCapped failing it after the retries.)
+   */
   bool toRetry(int f) const {
     if (!(o.retryStretch > 0) || !criteria[f] || !surfaces[f] || retried[f]) return false;
-    const FaceMesh& fm = faces[f];
-    if (fm.status == Status::ok) return patchRatio[f] > 1 + o.retryRatio && !sliver[f];
-    // (Not where its boundary is what failed: no metric mends that.)
-    return !failedForBoundary(fm.code);
+    return faces[f].status == Status::ok && patchRatio[f] > 1 + o.retryRatio && !sliver[f];
   }
 
   /**
    * Face f meshed again with its criteria made at the capped stretch, its first point cap kept; the retry kept where
-   * it's the better mesh (ok, and where it was ok before, under its patch ratio then),
+   * it's the better mesh (ok, and under its patch ratio then),
    * else the face meshed again on its own criteria (each meshing a function of its boundary, so as it was). Then, a
    * lantern still, on its LanternField too.
    */
@@ -2517,7 +2506,6 @@ struct PartMesher::Impl {
     std::unique_ptr<SurfaceCriteria> c = makeCriteria(m, f, *surfaces[f], critBox[f], d, st);
     if (!c) return;
     retried[f] = 1, retriedKept[f] = 1;
-    const bool okBefore = faces[f].status == Status::ok;
     const double ratioBefore = patchRatio[f];
     capKeep[f] = faces[f].cap;
     c->setOutputOrigin(o.outputOrigin);
@@ -2526,7 +2514,7 @@ struct PartMesher::Impl {
     criteria[f] = std::move(c);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
     meshFace(f);
-    const bool better = faces[f].status == Status::ok && (!okBefore || patchRatio[f] < ratioBefore);
+    const bool better = faces[f].status == Status::ok && patchRatio[f] < ratioBefore;
     if (!better) {
       criteria[f] = std::move(own);
       capKeep[f] = 0;
@@ -3672,8 +3660,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   }
   // (PartOptions::expectedOnly: no triangles to check, retry or split; each face's first meshing's count is all.)
   if (I.o.expectedOnly) return;
-  // (PartOptions::retryStretch: faces far over their patches, or whose meshing failed, meshed again at the capped
-  // stretch, now and once more after the rounds.)
+  // (PartOptions::retryStretch: faces ok but far over their patches meshed again at the capped stretch, now and once
+  // more after the rounds.)
   for (int f = 0; f < nf; f++)
     if (I.toRetry(f)) I.retryFace(f), I.capCheck(f);
   I.rounds = 0;

@@ -8,11 +8,15 @@ import { BrepBuilder, type BrepData, type Curve, decode, rowCount, type Surface 
 import { formatValue, type Instance, openModel, parseStep, type Value } from '@ncotb/step-parser';
 import { cone, cube, everyKind, facetedAndWire, reversedUses, seamCylinder, spheres, withVoid }
   from '../../cad-brep/test/models.ts';
+import type { CodedDiagnostic } from '@ncotb/cad-scene';
 import { stepPartBytes } from '../src/index.ts';
 import { differences, modelSize, walk } from './compare.ts';
 import { readBack } from './readback.ts';
 
 /** A model written: its instances by id, the root, the diagnostics. */
+/** A writer's diagnostics as their data (each 'export.stepWrite'), with their severities. */
+const said = (w: { diagnostics: CodedDiagnostic<'export.stepWrite'>[] }) =>
+  w.diagnostics.map((x) => ({ severity: x.severity, ...x.data }));
 function written(d: BrepData, unit = 1) {
   const w = stepPartBytes(d, { unit });
   const byId = new Map<number, Instance>();
@@ -228,8 +232,8 @@ test('a solid: vertices, edges, oriented edges, loops, faces, a closed shell, an
     + `LENGTH_MEASURE(0.000001),${mm},'distance_accuracy_value','confusion accuracy')))`
     + `GLOBAL_UNIT_ASSIGNED_CONTEXT((${mm},(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.)),`
     + '(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())))REPRESENTATION_CONTEXT(\'\',\'\')))');
-  assert.deepEqual(w.diagnostics.map((x) => x.message), ['12 x edge parameter ranges (not written: STEP has none) '
-    + '(#9, #10, #11, #12, #13, ...)']);
+  assert.deepEqual(said(w), [{ severity: 'info', problem: 'edgeRange', count: 12,
+    ids: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] }]);
   // The same model, the same bytes.
   assert.deepEqual(stepPartBytes(d).data, w.data);
   assert.match(w.text, /^ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION\(\('a B-rep model'\),'2;1'\);\nFILE_NAME\('',''/);
@@ -303,11 +307,11 @@ test('a seam: SEAM_CURVE with its two p-curves in row order; SURFACE_CURVEs; a s
   assert.ok('type' in root && root.type === 'SHAPE_REPRESENTATION');
   assert.match(render(w, (root.attrs[1] as { v: number[] }).v[0]!, new Set([9])),
     /^SHELL_BASED_SURFACE_MODEL\('',\(OPEN_SHELL\('',\(#9\)\)\)\)$/);
-  assert.deepEqual(w.diagnostics.map((x) => x.message), [
-    'vertex tolerances (not written: STEP has none per entity)',
-    'edge parameter ranges (not written: STEP has none)',
-    'edge tolerances (not written: STEP has none per entity)',
-    '3 x coedge parameter ranges (not written: STEP has none) (#77, ...)',
+  assert.deepEqual(said(w), [
+    { severity: 'info', problem: 'vertexTolerance', count: 1, ids: [] },
+    { severity: 'info', problem: 'edgeRange', count: 1, ids: [] },
+    { severity: 'info', problem: 'edgeTolerance', count: 1, ids: [] },
+    { severity: 'info', problem: 'coedgeRange', count: 3, ids: [77] },
   ]);
 });
 
@@ -319,8 +323,7 @@ test('natural bounds, vertex loops, poly loops (as edge loops), a wire, a face s
   assert.match(render(s, faces[1]!.id), /^ADVANCED_FACE\('',\(FACE_OUTER_BOUND\('',EDGE_LOOP\('',\(ORIENTED_EDGE\(/);
   assert.ok(render(s, faces[1]!.id).includes(`,FACE_BOUND('',VERTEX_LOOP('',VERTEX_POINT('',${cp('10.', '0.', '1.')})),`
     + '.T.)),SPHERICAL_SURFACE('));
-  assert.deepEqual(s.diagnostics.map((x) => x.message),
-    ['a face without loops (written with none: STEP needs at least one)']);
+  assert.deepEqual(said(s), [{ severity: 'warning', problem: 'faceNoLoops', count: 1, ids: [] }]);
 
   // The faceted faces: their poly loops edge loops of line edges (the builder's canonical form), so advanced faces.
   const w = written(facetedAndWire().finish());
@@ -449,8 +452,8 @@ test('cases the fixtures lack: two surfaces\' p-curves, edges against their curv
   assert.equal(render(w, 50, new Set([30])), 'CLOSED_SHELL(\'\',(#30))');
   assert.equal(render(w, 51, new Set([3, 20])), 'CLOSED_SHELL(\'\',(ADVANCED_FACE(\'\',(FACE_OUTER_BOUND(\'\','
     + 'EDGE_LOOP(\'\',(ORIENTED_EDGE(\'\',*,*,#3,.T.))),.F.)),#20,.F.)))');
-  assert.ok(w.diagnostics.some((x) => /a face used both ways/.test(x.message)));
-  assert.ok(w.diagnostics.some((x) => /a solid with a shell its edges don't close/.test(x.message)));
+  assert.ok(said(w).some((x) => x.problem === 'faceBothWays'));
+  assert.ok(said(w).some((x) => x.problem === 'shellOpen'));
   // (A wire's member used reversed: the model holds none, its edge as it is.)
   assert.equal(render(w, 62, keep), 'EDGE_BASED_WIREFRAME_MODEL(\'\',(CONNECTED_EDGE_SET(\'\',(#3))))');
   const back = await readBack(w.data, w.rootId);
@@ -487,8 +490,7 @@ test('an edge with p-curves on two faces and no 3D curve: a surface curve with i
   const text = render(w, 3, new Set([1, 2, 11, 12, 20, 21]));
   assert.ok(text.startsWith('EDGE_CURVE(\'\',#1,#2,SURFACE_CURVE(\'\',$,(PCURVE(\'\',#20,'), text);
   assert.ok(text.endsWith(',.PCURVE_S1.),.T.)') && text.includes('PCURVE(\'\',#21,'), text);
-  assert.deepEqual(w.diagnostics.map((x) => x.message),
-    ['an edge with p-curves and no 3D curve (written as a surface curve with its curve unset) (#3)']);
+  assert.deepEqual(said(w), [{ severity: 'warning', problem: 'pcurvesNo3d', count: 1, ids: [3] }]);
   const back = await readBack(w.data, w.rootId);
   assert.deepEqual(differences(walk(d), walk(back.brep)).filter((x) => !x.bits), []);
 });
@@ -551,11 +553,11 @@ test('what STEP can\'t hold: diagnostics, and what can\'t be written left out', 
   const body = b.addBody({ kind: 'sheet', members: [{ ref: sh, sense: true }] });
   b.addItem({ kind: 'body', ref: body, id: 8 });
   const w = written(b.finish());
-  assert.deepEqual(w.diagnostics, [
-    { severity: 'info', message: 'vertex tolerances (not written: STEP has none per entity) (#1)' },
-    { severity: 'warning', message: 'an edge with neither a curve nor a p-curve (written unset) (#4)' },
-    { severity: 'info', message: 'face tolerances (not written: STEP has none per entity) (#5)' },
-    { severity: 'warning', message: 'internal coedges (written as forward) (#6)' },
+  assert.deepEqual(said(w), [
+    { severity: 'info', problem: 'vertexTolerance', count: 1, ids: [1] },
+    { severity: 'warning', problem: 'edgeUnset', count: 1, ids: [4] },
+    { severity: 'info', problem: 'faceTolerance', count: 1, ids: [5] },
+    { severity: 'warning', problem: 'coedgeInternal', count: 1, ids: [6] },
   ]);
   // What the source lacked written unset, not repaired; the face using it kept (FACE_SURFACE: not advanced).
   assert.equal(render(w, 4, new Set([1, 2])), 'EDGE_CURVE(\'\',#2,#1,$,.T.)');
@@ -577,8 +579,7 @@ test('what STEP can\'t hold: diagnostics, and what can\'t be written left out', 
   b2.addItem({ kind: 'body', ref: 0 });
   const w2 = written(b2.finish());
   assert.match(render(w2, 2, new Set([1])), /^EDGE_CURVE\('',#1,\$,LINE\(/);
-  assert.deepEqual(w2.diagnostics.map((x) => x.message),
-    ['an edge without its start or end vertex (written unset) (#2)']);
+  assert.deepEqual(said(w2), [{ severity: 'warning', problem: 'edgeNoVertex', count: 1, ids: [2] }]);
 });
 
 test('read back by step-import, each model is itself up to row order and what STEP can\'t hold', async () => {
@@ -611,13 +612,15 @@ test('every written model binds against AP242 with its values checked, without a
     const m = await openModel(parseStep(w.data));
     assert.equal(m.schema?.name, 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF', name);
     assert.deepEqual(m.diagnostics, [], name);
-    const found: string[] = [];
+    const found: { id: number; code?: string; data?: unknown }[] = [];
     for (let p = 0; p < m.file.count; p++) {
-      for (const x of m.bind(p, { check: true }).diagnostics) found.push(`#${m.file.index.ids[p]}: ${x.message}`);
+      for (const x of m.bind(p, { check: true }).diagnostics) found.push({ id: m.file.index.ids[p]!, code: x.code,
+        data: x.data });
     }
     // A face bounded by its surface's extent has no form in STEP (FACE.bounds is SET [1:?]): written with no bounds,
     // as the corpus's sources of such faces have them, with the writer's warning.
-    assert.deepEqual(found, name === 'spheres' ? ['#23: FACE.bounds: SET of 0 elements, expected [1:?]'] : [], name);
+    assert.deepEqual(found, name === 'spheres' ? [{ id: 23, code: 'step.attribute', data: { owner: 'FACE',
+      name: 'bounds', problem: { kind: 'aggregateSize', agg: 'SET', n: 0, lo: 1, hi: null } } }] : [], name);
   }
 });
 
@@ -955,12 +958,11 @@ test('in a unit, a conic or offset p-curve on a cylinder (unequal scale) is left
   const d = pcurveModel(true);
   const pcurves = (w: Written) => [...w.byId.values()].filter((x) => 'type' in x && x.type === 'PCURVE').length;
   const mm = written(d), inch = written(d, 25.4);
-  assert.deepEqual(mm.diagnostics.filter((x) => /unequally/.test(x.message)), []);
+  assert.deepEqual(said(mm).filter((x) => x.problem === 'unequalPcurve'), []);
   // The cylinder's six conics and offsets (the trimmed circle among them).
   assert.equal(pcurves(mm) - pcurves(inch), 6);
-  assert.deepEqual(inch.diagnostics.filter((x) => /unequally/.test(x.message)).map((x) => x.message),
-    ['6 x a conic or offset p-curve on a surface whose parameters scale unequally to the unit written (left out: no '
-      + 'exact form)']);
+  assert.deepEqual(said(inch).filter((x) => x.problem === 'unequalPcurve'),
+    [{ severity: 'warning', problem: 'unequalPcurve', count: 6, ids: [] }]);
 });
 
 test('a loose face (a face item in no shell) written as a CURVE_BOUNDED_SURFACE, its edges segments trimmed to their '

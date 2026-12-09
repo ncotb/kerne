@@ -5,16 +5,19 @@
 // again by its own set, the model and analysis given back, nothing said; and no curve row healing appended left
 // unreferenced. Per pair: parts compared, parts differing, and per difference (a table and column of the model or the
 // analysis, or the diagnostics) its count and examples. Parts whose first healing takes over CAP_S seconds (default
-// 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times).
+// 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's healed model is
+// valid: validateBrep's diagnostics by code where the healed model has more of a code than the source, and a JSON
+// round trip (through the builder, which makes a model canonical) to the same bytes.
 // Usage: CHILDREN=8 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
 //   PLANT=1: every tenth part's re-heal given its analysis with one coedge's givenPcurve changed (a planted provenance
-//   error), to show the check sees it.
+//   error), and its defaults' healed model, where it has two shells or more, with a face use swapped between two
+//   shells (a shell in pieces), to show the check sees them.
 import fs from 'node:fs';
-import { ANALYSIS_TABLES, type BrepAnalysis, type BrepData, openAnalysis, rowCount, TABLES } from
-  '../packages/cad-brep/src/index.ts';
+import { ANALYSIS_TABLES, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, openAnalysis, openBrep, rowCount,
+  TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
 import { init, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
-import { type Diagnostic, healFix } from '../packages/cad-scene/src/index.ts';
+import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
@@ -36,7 +39,9 @@ const tally = (t: Tally, k: string, ex: string) => {
   if (e.ex.length < EXAMPLES) e.ex.push(ex);
 };
 const fresh = () => ({ files: 0, parts: 0, healed: 0, capped: 0, cappedEx: [] as string[], heals: 0, ms: 0,
-  planted: 0, plantedSeen: 0, keptSaid: 0,
+  planted: 0, plantedSeen: 0, keptSaid: 0, plantedShells: 0, plantedShellsSeen: 0,
+  /** Per set: healed models validateBrep says more of a code of than of the source, or that a round trip changes. */
+  invalid: {} as Record<string, Tally>,
   pairs: {} as Record<string, { parts: number; differ: number; why: Tally }> });
 type Result = ReturnType<typeof fresh>;
 
@@ -65,6 +70,32 @@ function unreferenced(m: BrepData, from: number): number {
   let n = 0;
   for (let k = from; k < rowCount(m, 'curve'); k++) if (!used.has(k)) n++;
   return n;
+}
+
+/** validateBrep's diagnostics of a model by severity and code. */
+function validation(m: BrepData): Map<string, number> {
+  const n = new Map<string, number>();
+  for (const x of validateBrep(m)) n.set(`${x.severity} ${x.code}`, (n.get(`${x.severity} ${x.code}`) ?? 0) + 1);
+  return n;
+}
+
+/** Whether a JSON round trip (through the builder) gives a model's bytes back. */
+function roundTrips(m: BrepData): boolean {
+  return Buffer.compare(Buffer.from(brepFromJson(brepToJson(m)).buffer), Buffer.from(m.buffer)) === 0;
+}
+
+/**
+ * A copy of a model with a face use swapped between two of its shells of two uses or more (a shell in pieces: each
+ * keeps a face of the other's), or none.
+ */
+function plantedShells(m: BrepData): BrepData | undefined {
+  const big: number[] = [];
+  for (let s = 0; s < rowCount(m, 'shell') && big.length < 2; s++) if (m.shell.count[s]! >= 2) big.push(s);
+  if (big.length < 2) return undefined;
+  const c = openBrep(m.buffer.slice(0)), a = c.shell.first[big[0]!]!, b = c.shell.first[big[1]!]!;
+  if (c.faceUse.face[a] === c.faceUse.face[b]) return undefined;
+  [c.faceUse.face[a], c.faceUse.face[b]] = [c.faceUse.face[b]!, c.faceUse.face[a]!];
+  return c;
 }
 
 /** The analysis with one coedge's givenPcurve changed (a planted provenance error), or none where nothing changes. */
@@ -115,13 +146,28 @@ export const check: FileCheck<undefined, Result> = {
       if (!Object.values(once).some((h) => h.changed)) continue;
       R.healed++;
       const planting = plant && plantedPart(where);
+      at('validating');
+      const before = validation(m), trips = roundTrips(m);
+      for (const [k, h] of Object.entries(once)) {
+        if (!h.changed) continue;
+        let healed = h.model;
+        const plantedHere = planting && k === 'defaults' ? plantedShells(healed) : undefined;
+        if (plantedHere) { healed = plantedHere; R.plantedShells++; }
+        const T = R.invalid[k] ??= {};
+        let seen = false;
+        for (const [code, n] of validation(healed)) {
+          if (n > (before.get(code) ?? 0)) { tally(T, code, where); seen = true; }
+        }
+        if (trips && !roundTrips(healed)) { tally(T, 'JSON round trip changed the bytes', where); seen = true; }
+        if (plantedHere && seen) R.plantedShellsSeen++;
+      }
       for (const [A, a] of Object.entries(once)) {
         for (const [B, b] of Object.entries(once)) {
           at(`healing (${A}) again (${B})`);
-          let analysis = a.analysis;
+          let analysis = a.analysis, plantedThis = false;
           if (planting && A !== B && A === 'defaults' && analysis) {
-            analysis = plantedAnalysis(analysis, a.model);
-            if (analysis) R.planted++;
+            const p = plantedAnalysis(analysis, a.model);
+            if (p) { analysis = p; plantedThis = true; R.planted++; }
           }
           const twice = await healPart(a.model, SETS[B]!, module, undefined, analysis);
           R.heals++;
@@ -138,7 +184,7 @@ export const check: FileCheck<undefined, Result> = {
             if (said(twice.diagnostics, moved) !== said(b.diagnostics, moved)) why.push('the diagnostics');
             if (moved) {
               R.keptSaid++;
-              if (twice.diagnostics.filter((d) => d.code === 'heal.strayPoleKept').length !== 1) {
+              if (twice.diagnostics.filter((d) => hasCode(d, 'heal.strayPoleKept')).length !== 1) {
                 why.push('stray poles moved before not said kept');
               }
             }
@@ -147,7 +193,7 @@ export const check: FileCheck<undefined, Result> = {
           if (why.length) {
             P.differ++;
             for (const w of why) tally(P.why, w, where);
-            if (planting && A === 'defaults' && A !== B && analysis !== a.analysis) R.plantedSeen++;
+            if (plantedThis) R.plantedSeen++;
           }
         }
       }
@@ -170,7 +216,17 @@ if (import.meta.main) {
     + `(the defaults' healing over ${CAP_S} s: ${all.cappedEx.join(', ')}); ${all.heals} healings, `
     + `${((Date.now() - started) / 1000).toFixed(0)} s wall, ${(all.ms / 1000).toFixed(0)} s in files`);
   console.log(`Sets: ${Object.entries(SETS).map(([k, o]) => `${k} ${JSON.stringify(o)}`).join('; ')}`);
-  if (plant) console.log(`PLANT=1: ${all.planted} planted, ${all.plantedSeen} seen`);
+  if (plant) {
+    console.log(`PLANT=1: ${all.planted} planted, ${all.plantedSeen} seen; ${all.plantedShells} shells planted, `
+      + `${all.plantedShellsSeen} seen`);
+  }
+  console.log('Healed models invalid (more of a validateBrep code than the source has, or a JSON round trip changing '
+    + 'them), per set:');
+  for (const [k, T] of Object.entries(all.invalid)) {
+    const rows = Object.entries(T).sort((x, y) => y[1].n - x[1].n);
+    console.log(`  ${k}: ${rows.length ? '' : 'none'}`);
+    for (const [w, e] of rows) console.log(`    ${String(e.n).padStart(5)}  ${w}  (${e.ex.join('; ')})`);
+  }
   console.log(`${all.keptSaid} healings again of parts whose stray poles an earlier healing moved (said kept, their `
     + 'diagnostics compared but for strayPole\'s)');
   for (const [k, P] of Object.entries(all.pairs)) {

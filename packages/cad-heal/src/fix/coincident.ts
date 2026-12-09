@@ -127,6 +127,12 @@ export class Topo {
   deadEdges = new Set<number>();
   /** The given model's vertices some edge or vertex loop used. */
   usedBefore = new Set<number>();
+  /** The copy table's rows: the given model's, then a split's (fresh id, the source id it copies, its path). */
+  copies: { id: number; source: number; path: number[] }[] = [];
+  /** The given model's copies by id. */
+  private copyOf = new Map<number, { source: number; path: number[] }>();
+  /** The next fresh id: one above every id in the given model, its copies' included (as the builder's default). */
+  private nextId = 1;
 
   readonly d: BrepData;
 
@@ -163,6 +169,29 @@ export class Topo {
     for (const e of this.e) this.usedBefore.add(e.start), this.usedBefore.add(e.end);
     this.usedBefore.delete(-1);
     for (const l of this.l) if (l.kind !== LOOP_KIND.edge) this.usedBefore.add(l.vertex);
+    for (let k = 0; k < rowCount(d, 'copy'); k++) {
+      const first = d.copy.first[k]!;
+      this.copies.push({ id: d.copy.id[k]!, source: d.copy.source[k]!,
+        path: Array.from(d.pool.copyPath.subarray(first, first + d.copy.count[k]!)) });
+      this.copyOf.set(this.copies[k]!.id, this.copies[k]!);
+    }
+    let top = 0;
+    const tables = ['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face', 'shell', 'body', 'item'] as const;
+    for (const t of tables) for (const x of d[t].id) if (x > top) top = x;
+    for (const x of this.copies) top = Math.max(top, x.id, x.source);
+    this.nextId = top + 1;
+  }
+
+  /**
+   * A fresh id for a copy of the row of id `id` (0, none, stays none), in the copy table: its source the source's
+   * (a copy of a copy names the row it came from first) and its path, so consumers reach the source's id.
+   */
+  freshCopy(id: number): number {
+    if (!id) return 0;
+    const of = this.copyOf.get(id), fresh = this.nextId++, x = { source: of?.source ?? id, path: of?.path ?? [] };
+    this.copies.push({ id: fresh, ...x });
+    this.copyOf.set(fresh, x);
+    return fresh;
   }
 
   /** A coedge's start and end vertices as it runs. */
@@ -184,9 +213,9 @@ export class Topo {
       () => undefined,
     rangeOf: (c: number) => [number, number] | undefined = () => undefined): { hi: number; dropped: number } {
     const E0 = this.e[e]!, hi = this.e.length, s0 = E0.start;
-    // (Both pieces keep the edge's source id: consumers that place a mesh's edges by id (open-edges.ts, picking) see
-    // the source's edge in both, as its uses' coedges keep theirs.)
-    this.e.push({ ...E0, start: x, range: [t, t1], from: E0.from });
+    // (The second piece, and each use's second, a copy with a fresh id (cad-brep's rule 12): ids stay unique, and
+    // consumers reach the source's through the copy table.)
+    this.e.push({ ...E0, start: x, range: [t, t1], from: E0.from, id: this.freshCopy(E0.id) });
     E0.end = x, E0.range = [t0, t];
     let dropped = 0;
     for (let li = 0; li < this.l.length; li++) {
@@ -212,7 +241,8 @@ export class Topo {
         if (C0.pcurve >= 0 && at === undefined) dropped++;
         const pc = at === undefined ? -1 : C0.pcurve, none: [number, number] = [NaN, NaN];
         // (e's piece runs from the edge's start to x, the new one from x to its end, whichever way the use runs.)
-        this.c.push({ ...C0, edge: hi, pcurve: pc, range: at === undefined ? none : [at, r1] });
+        this.c.push({ ...C0, edge: hi, pcurve: pc, range: at === undefined ? none : [at, r1],
+          id: this.freshCopy(C0.id) });
         C0.pcurve = pc, C0.range = at === undefined ? none : [r0, at];
         // Forward: e's piece then the new one; reversed: the new one (run back) then e's.
         loop.coedges.splice(k, 1, ...(rev ? [c2, c] : [c, c2]));
@@ -339,6 +369,22 @@ export class Topo {
       'shell.first': shellFirst, 'shell.count': shellCount, 'faceUse.face': faceUse, 'member.ref': member,
       'item.ref': itemRef,
     };
+    // The copy table: the given model's rows as they were, then the splits' whose rows are kept.
+    // (A split's fresh ids are above every given id.)
+    const given = rowCount(d, 'copy'), lowest = given < this.copies.length ? this.copies[given]!.id : Infinity;
+    const kept = new Set<number>();
+    for (const x of es) if (x.id >= lowest) kept.add(x.id);
+    for (const x of cs) if (x.id >= lowest) kept.add(x.id);
+    const copies = this.copies.filter((x, k) => k < given || kept.has(x.id));
+    if (copies.length > given) {
+      const path: number[] = [], first: number[] = [];
+      for (const x of copies) {
+        first.push(path.length);
+        for (const y of x.path) path.push(y);
+      }
+      Object.assign(columns, { 'copy.id': copies.map((x) => x.id), 'copy.source': copies.map((x) => x.source),
+        'copy.first': first, 'copy.count': copies.map((x) => x.path.length), 'pool.copyPath': path });
+    }
     const model = writeBrep((c) => columns[`${c.table}.${c.column}`]
       ?? (d as unknown as Record<string, Record<string, ArrayLike<number>>>)[c.table]![c.column]!);
     return { model, vertexFrom: Int32Array.from(vs, (x) => x.from), edgeFrom: Int32Array.from(es, (x) => x.from),

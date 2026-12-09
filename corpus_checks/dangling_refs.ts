@@ -3,7 +3,7 @@
 // the parts and ids, to compare with what OCCT reports (packages/kerne-occt/docs/dev-notes.md).
 // Usage: node corpus_checks/dangling_refs.ts [file-list.txt]  (progress on standard error)
 import fs from 'node:fs';
-import type { DiagnosticData } from '../packages/cad-scene/src/index.ts';
+import { hasCode } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
@@ -18,9 +18,8 @@ for (const f of corpusFiles(process.argv[2])) {
   totals.files++;
   const { scene } = await importStep(fs.readFileSync(f));
   totals.parts += scene.parts.length;
-  const dangling = scene.diagnostics.filter((d) => d.code === 'import.danglingRefs');
-  const beyond = scene.diagnostics.filter((d) => d.code === 'import.step'
-    && (d.data as DiagnosticData['import.step']).code === 'step.referenceBeyond');
+  const dangling = scene.diagnostics.filter((d) => hasCode(d, 'import.danglingRefs'));
+  const beyond = scene.diagnostics.filter((d) => hasCode(d, 'import.step') && d.data.code === 'step.referenceBeyond');
   if (!dangling.length && !beyond.length) continue;
   totals.filesWith++;
   totals.partsWith += dangling.length;

@@ -1,7 +1,7 @@
 // A context menu (right-clicking a tree node for actions on it): a list of buttons at a point of the page, closed by
-// choosing one, a press elsewhere, scrolling elsewhere or the window losing focus; not by Escape, which desktop browsers
-// take to leave fullscreen (a habit of pressing it here would throw users out of fullscreen). A menu taller than the
-// window scrolls (its header kept at the top). One at a time; styled in index.html (.cv-menu).
+// choosing one, a press elsewhere, scrolling elsewhere or the window losing focus; not by Escape, which desktop
+// browsers take to leave fullscreen (a habit of pressing it here would throw users out of fullscreen). A menu taller
+// than the window scrolls (its header kept at the top). One at a time; styled in index.html (.cv-menu).
 
 export interface MenuItem {
   label: string;
