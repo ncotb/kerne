@@ -192,16 +192,18 @@ export const check: FileCheck<undefined, Result> = {
             if (plant === 'rays') rays = rays === 'outside' ? 'inside' : rays === 'inside' ? 'outside' : rays;
             else V = -V;
           }
+          const vKnown = volumeOk && !flagged.size && Math.abs(V) > 4 * err;
           const volume = !volumeOk ? 'unknown (a face\'s moments failed)'
             : flagged.size ? `unknown (a face's measure flagged: ${[...flagged].sort().join(', ')})`
             : !(Math.abs(V) > 4 * err) ? 'unknown (|V| within 4 x its error)' : V > 0 ? 'outside' : 'inside';
           tally(R.rays, `${rays}, depth ${depth}`, at);
           tally(R.volume, `${volume}, depth ${depth}`, at);
-          const vKnown = !volume.startsWith('unknown'), rKnown = rays === 'outside' || rays === 'inside';
+          const rKnown = rays === 'outside' || rays === 'inside';
+          const disagree = vKnown && rKnown && volume !== rays;
           const pair = !(vKnown && rKnown) ? `one unknown: rays ${rays}, volume ${volume}`
-            : volume === rays ? `agree: ${rays}` : `disagree: rays ${rays}, volume ${volume}`;
+            : !disagree ? `agree: ${rays}` : `disagree: rays ${rays}, volume ${volume}`;
           tally(R.pair, `${pair}, depth ${depth}`, `${at}: V ${V.toPrecision(6)} +- ${err.toPrecision(2)}`);
-          if (pickHere && pair.startsWith('disagree')) R.caught.push(at);
+          if (pickHere && disagree) R.caught.push(at);
           // A root should face out, a void in.
           if (depth >= 0 && rKnown) {
             const expected = depth % 2 === 0 ? 'outside' : 'inside';

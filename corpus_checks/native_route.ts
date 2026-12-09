@@ -264,15 +264,18 @@ export const check: FileCheck<undefined, Result> = {
           if (la > 1e-3 * x.area && lb > 1e-3 * y.area && x.n[0] * y.n[0] + x.n[1] * y.n[1] + x.n[2] * y.n[2] < 0) {
             kinds.push('inverted');
           }
+          // (Triangle counts alone differing, the areas within 1e-3, don't show a plant: every other kind does.)
+          let countsOnly = 0;
           if (x.tris !== y.tris) {
-            kinds.push(Math.abs(x.area - y.area) > 1e-3 * Math.max(x.area, y.area, 1e-12)
-              ? 'triangle counts and mesh areas (over 1e-3) differ'
+            const areas = Math.abs(x.area - y.area) > 1e-3 * Math.max(x.area, y.area, 1e-12);
+            if (!areas) countsOnly++;
+            kinds.push(areas ? 'triangle counts and mesh areas (over 1e-3) differ'
               : 'triangle counts differ (mesh areas within 1e-3)');
           } else if (Math.abs(x.area - y.area) > 1e-6 * Math.max(x.area, y.area, 1e-12)) {
             kinds.push('mesh areas differ');
           }
           if (!kinds.length) R.facesSame++;
-          if (isPlanted && kinds.some((k) => !k.startsWith('triangle counts differ'))) {
+          if (isPlanted && kinds.length > countsOnly) {
             R.planted.seenA.add(`${where} #${id}`);
           }
           for (const k of kinds) if (!isPlanted) note(k, at);
