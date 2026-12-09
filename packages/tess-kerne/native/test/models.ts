@@ -624,6 +624,43 @@ export function sideWobble(y = 1.001): BrepBuilder {
 }
 
 /**
+ * sideWobble's patch with a cusp along its side u = 1: from (0.8, 0.2) edge A comes onto x = 1.001 at y = 0.6 and runs
+ * down it (0.55, 0.5, 0.45) to the vertex (1.001, 0.4), from which edge B runs back up x = 1.002 (0.43, 0.48, 0.53,
+ * 0.58, 0.63) to y = 0.7 and leaves for (0.8, 0.8); then (0.2, 0.8) and (0.2, 0.2). Both curves past the patch, their
+ * feet clamped onto u = 1, so the loop runs down the side and back up it, the two uses collinear and interleaving
+ * there (no crossing) while in 3D they lie 0.001 apart, under the tolerance (bug31251_Albatros #832's #799 and #1006).
+ * sideCuspShort: B leaves the side at y = 0.5, inside A's stretch, so laid beside A its run ends on the side, the face
+ * outside it (u > 1, where the patch extrapolates). sideCuspNarrow: the loop's left side at x = 0.995 and the corners
+ * at x = 0.997, the face a strip narrower than the tolerance beside the side.
+ */
+export function sideCusp(variant: 'short' | 'narrow' | '' = ''): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 0.01 });
+  const s = b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1], vKnots: [0, 1],
+    uMultiplicities: [2, 2], vMultiplicities: [2, 2], poles: [[[0, 0, 0], [0, 1, 0]], [[1, 0, 0], [1, 1, 0]]],
+    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
+  const x0 = variant === 'narrow' ? 0.995 : 0.2, x1 = variant === 'narrow' ? 0.997 : 0.8;
+  const c = [[x0, 0.2, 0], [x1, 0.2, 0], [1.001, 0.4, 0], [x1, 0.8, 0], [x0, 0.8, 0]];
+  const vs = c.map((point) => b.addVertex({ point }));
+  const line = (j: number) => {
+    const p = c[j]!, q = c[(j + 1) % 5]!;
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: [q[0]! - p[0]!, q[1]! - p[1]!, 0],
+      magnitude: 1 }), start: vs[j]!, end: vs[(j + 1) % 5]!, sameSense: true, range: [0, 1] });
+  };
+  const down = [c[1]!, ...[0.6, 0.55, 0.5, 0.45].map((y) => [1.001, y, 0]), c[2]!];
+  const up = [c[2]!, ...(variant === 'short' ? [0.43, 0.48, 0.5] : [0.43, 0.48, 0.53, 0.58, 0.63, 0.7])
+    .map((y) => [1.002, y, 0]), c[3]!];
+  const a = b.addEdge({ curve: b.addCurve({ kind: 'polyline', points: down }), start: vs[1]!, end: vs[2]!,
+    sameSense: true, range: [0, down.length - 1] });
+  const e = b.addEdge({ curve: b.addCurve({ kind: 'polyline', points: up }), start: vs[2]!, end: vs[3]!,
+    sameSense: true, range: [0, up.length - 1] });
+  sheet(b, b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges: [line(0), a, e, line(3), line(4)].map((edge) => ({ edge, orientation: 'forward' as const })) }] }));
+  return b;
+}
+/** bug31251_Albatros #787's face #832, unhealed: edges #799 and #1006 collinear on u = 1 after its first splits. */
+export const albatrosCollinearSide = (): BrepBuilder => cut('albatros-collinear-side.cbr');
+
+/**
  * A plane face on z = 0 under an uncertainty of 0.01 whose one loop of lines crosses itself once: (0, 0), (10, 0),
  * (10, 10), (2, 10), (2, 2 - w / 8), (2 + w, 2), (2 + w, 2 + w), (1, 2 + w), (1, 1); the lines from (2, 10) down
  * and from (2 + w, 2 + w) back to (1, 2 + w) cross at (2, 2 + w), no sample of either there. Split there, the curl
@@ -4471,6 +4508,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   doubledStrip: () => doubledStrip(),
   clampedCorner: () => clampedCorner(),
   clampedCornerTight: () => clampedCorner(0.01), sideWobble: () => sideWobble(), lineWobble: () => sideWobble(0.9),
+  sideCusp: () => sideCusp(), sideCuspShort: () => sideCusp('short'), sideCuspNarrow: () => sideCusp('narrow'),
+  albatrosCollinearSide,
   foldedEdgePair: () => foldedEdgePair(), pastEndPair: () => foldedEdgePair(true), foldedEdgeCut,
   bandTwoSlots, patchHoleFirst, poleDip, poleDipFar: () => poleDipFar(), poleDipFarLoose: () => poleDipFar(2e-3, 0.01),
   lensPlane,
