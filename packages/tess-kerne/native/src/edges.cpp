@@ -415,6 +415,9 @@ struct EdgeMesh::Impl {
   TraceCounts traces;
   std::vector<TraceFallback> traceFallbacks;
   std::vector<Tangle> tangles;
+  // remakeLostCuts' faces looked at, and those cut again but still missing a crossing (looked at again every call).
+  uint64_t cutChecks = 0;
+  std::vector<int> stillLost;
 
   struct Edge {
     std::unique_ptr<Curve> curve;   // its 3D curve, or the p-curve it's sampled through
@@ -3401,18 +3404,35 @@ struct EdgeMesh::Impl {
       if (E.s.t[i] == t) return E.s.points[i];
     return E.geom->at(t);
   }
+  bool cutLost(int f) const {
+    const Face& F = faces[f];
+    if (F.cutDir < 0 || F.pseudo < 0 || !F.s) return false;
+    bool lost = false;
+    for (const Crossing& x : F.cross) lost = lost || (x.edge >= 0 && sampleIndex(x.edge, x.t) < 0);
+    return lost;
+  }
   /**
    * Each face whose cut crossing is no longer among its edge's samples (a ring cut removed it, an undo restored the
    * edge without it, or a split's reversal dropped it) cut again, its pseudo-edge replaced, its gaps searched as they
-   * now are (none inside a ring).
+   * now are (none inside a ring). `changed`: the edges whose samples were dropped. Only their faces are looked at (a
+   * crossing lies on its face's own loops), with those cut again last time but still missing one (no cut found keeps
+   * the old cut), in face order, each judged when reached: as a scan of every face would, which a part with many cut
+   * faces and many undone edges would feel. Every call that drops samples after the cuts are made must come here.
    */
-  void remakeLostCuts() {
-    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
-      const Face& F = faces[f];
-      if (F.cutDir < 0 || F.pseudo < 0 || !F.s) continue;
-      bool lost = false;
-      for (const Crossing& x : F.cross) lost = lost || (x.edge >= 0 && sampleIndex(x.edge, x.t) < 0);
-      if (lost) makeCut(f);
+  void remakeLostCuts(const std::vector<int>& changed) {
+    std::vector<int> look = stillLost;
+    for (int e : changed)
+      if (e >= 0 && e < static_cast<int>(edges.size()))
+        for (int c : edges[e].coedges)
+          if (coedges[c].face >= 0) look.push_back(coedges[c].face);
+    std::sort(look.begin(), look.end());
+    look.erase(std::unique(look.begin(), look.end()), look.end());
+    stillLost.clear();
+    for (int f : look) {
+      cutChecks++;
+      if (!cutLost(f)) continue;
+      makeCut(f);
+      if (cutLost(f)) stillLost.push_back(f);
     }
   }
   /** The index of edge e's sample at exactly t, -1 none (its samples monotonic, so a binary search). */
@@ -3865,6 +3885,7 @@ Vec3 EdgeMesh::point(int e, double t) const {
 const CoedgeSamples& EdgeMesh::coedge(int c) const { return impl_->coedges[c].s; }
 const ProjectionCounts& EdgeMesh::projections() const { return impl_->projections; }
 const TraceCounts& EdgeMesh::traces() const { return impl_->traces; }
+uint64_t EdgeMesh::cutChecks() const { return impl_->cutChecks; }
 GivenPcurveCounts EdgeMesh::givenPcurves() const {
   GivenPcurveCounts g;
   for (const auto& C : impl_->coedges)
@@ -4014,8 +4035,10 @@ Status EdgeMesh::split(const std::vector<SplitRequest>& requests) {
     for (const Range& g : I.edges[r.edge].s.rings) inRing = inRing || (x > g.lo && x < g.hi);
     if (!inRing) add[r.edge].push_back(x);
   }
+  std::vector<int> changed;
   for (size_t e = 0; e < add.size(); e++) {
     if (add[e].empty() && exact[e].empty()) continue;
+    changed.push_back(static_cast<int>(e));
     Impl::Edge& E = I.edges[e];
     const std::vector<double> t = E.s.t;
     const std::vector<Vec3> pts = E.s.points;
@@ -4046,9 +4069,8 @@ Status EdgeMesh::split(const std::vector<SplitRequest>& requests) {
     }
     if (static_cast<int>(e) < I.nModel) I.dropReversals(static_cast<int>(e));
   }
-  // (dropReversals keeps no cut's crossing: a Z through one drops it, and its cut is made again. A scan of every cut
-  // face: split is called once per round over all its requests, never per edge or face.)
-  I.remakeLostCuts();
+  // (dropReversals keeps no cut's crossing: a Z through one drops it, and its cut is made again.)
+  I.remakeLostCuts(changed);
   return bad ? Status::invalidModel : Status::ok;
 }
 
@@ -4185,7 +4207,7 @@ Status EdgeMesh::cutRings(const std::vector<RingCut>& cuts) {
   }
   for (int e : touched)
     for (int co : I.edges[e].coedges) I.computeCoedge(co);
-  I.remakeLostCuts();
+  I.remakeLostCuts(std::vector<int>(touched.begin(), touched.end()));
   return bad ? Status::invalidModel : Status::ok;
 }
 
@@ -4195,7 +4217,7 @@ void EdgeMesh::restore(int e, const EdgeSamples& saved) {
   if (e < 0 || e >= static_cast<int>(I.edges.size())) return;
   I.edges[e].s = saved;
   for (int c : I.edges[e].coedges) I.computeCoedge(c);
-  I.remakeLostCuts();
+  I.remakeLostCuts({e});
 }
 
 } // namespace tesskerne
