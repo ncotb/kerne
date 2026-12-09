@@ -720,9 +720,9 @@ test('an instance #0 in the model gets no id (its ids are 1 to 2^32 - 1, 0 for n
 #4294967295=CIRCLE('',#4,3.);`;
   const run = async (ids: number[]) => {
     const model = await openModel(parseStep(file(data)));
-    const said: [string, string | undefined][] = [];
+    const said: [DiagnosticData['import.brep'], string | undefined][] = [];
     const out = stepBrep(new Reader(model), ids.map((id) => model.resolve(id)), { length: 1, angle: 1 },
-      (m, severity) => said.push([m, severity]));
+      (_m, severity, x) => said.push([x, severity]));
     return { d: out.brep, said };
   };
   const { d, said } = await run([0, 4294967295]);
@@ -731,8 +731,8 @@ test('an instance #0 in the model gets no id (its ids are 1 to 2^32 - 1, 0 for n
   assert.equal(decode.curve(d, 1).id, 4294967295);
   // (Two rows from it: the curve, and the item placing it.)
   assert.deepEqual(Array.from(d.item.id), [0, 4294967295]);
-  assert.deepEqual(said.filter(([m]) => /#0/.test(m)), [['B-rep model: 2 x an instance #0 in the model (its row '
-    + 'without a source id: the model\'s ids start at 1) (#0, #0)', 'error']]);
+  assert.deepEqual(said.filter(([x]) => 'problem' in x && x.problem.kind === 'idZero'),
+    [[{ problem: { kind: 'idZero' }, count: 2, ids: [0, 0] }, 'error']]);
   // (#0 in the file, not reached by the model: nothing said.)
   const other = await run([4294967295]);
   assert.deepEqual([Array.from(other.d.curve.id), other.said], [[4294967295], []]);
@@ -891,9 +891,9 @@ test('in a file of another unit, every length is millimetres and nothing else ch
   // (The three curve-bounded faces carry every kind of p-curve as segments that don't make a closed boundary: left
   // as segments, said.)
   assert.deepEqual(mm.diagnostics.filter((d) => d.severity !== 'info' && problem(d)?.kind !== 'torusNegativeMajor')
-    .map((d) => d.message), [...[350, 351].map((id) => 'B-rep model: a curve-bounded face with a segment '
-    + `of no ends of its own (an unbounded curve, untrimmed: left as segments) (#${id})`), 'B-rep model: a '
-    + 'curve-bounded face whose boundary\'s segments don\'t meet within the uncertainty (left as segments) (#352)']);
+    .map((d) => (hasCode(d, 'import.brep') && 'from' in d.data ? d.data.from : d.code)),
+    [{ code: 'brep.faceSegmentNoEnds', data: { id: 350 } }, { code: 'brep.faceSegmentNoEnds', data: { id: 351 } },
+      { code: 'brep.faceSegmentsApart', data: { id: 352 } }]);
   for (const [k, text] of [[10, ALL_KINDS.replace('.MILLI.', '.CENTI.')], [25.4, inch]] as const) {
     const scene = (await importStep(file(text), { heal: { heal: false } })).scene;
     const problems: string[] = [];
