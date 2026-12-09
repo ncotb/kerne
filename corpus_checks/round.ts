@@ -6,7 +6,7 @@
 // failing check doesn't stop the round, but makes it exit 1. Usage:
 //   node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] <check> [<check> ...]
 // with the list default test_corpus/third_party.txt, the size 1000 MB, the output workdir/round-<time>/ (logs to
-// compare with the committed ones), the cache workdir/mesh-cache/.
+// compare with the committed ones), the cache workdir/mesh-cache/; the runner's watchdog off (IDLE_MS=0) unless set.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,7 +44,9 @@ export async function runRound(o: RoundOptions): Promise<number[]> {
     const log = fs.createWriteStream(path.join(o.outDir, `${c}.log`));
     const errLog = fs.createWriteStream(path.join(o.outDir, `${c}.err`));
     const child = spawn(process.execPath, [...(o.nodeArgs ?? []), path.join(o.checksDir, `${c}.ts`), ...o.args],
-      { env: { ...process.env, MESH_CACHE: o.cacheDir }, stdio: ['ignore', 'pipe', 'pipe'] });
+      // (The runner's watchdog off unless the caller sets it: a file silent past its 5 minutes on a loaded host, say
+      // bug29979_firetherm_12.step's import with healing, would be failed, a log differing by a timeout alone.)
+      { env: { IDLE_MS: '0', ...process.env, MESH_CACHE: o.cacheDir }, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.pipe(log);
     child.stderr.on('data', (b: Buffer) => { errLog.write(b); err.write(b); });
     const code = await new Promise<number>((resolve) => child.on('close', (n) => resolve(n ?? 1)));
