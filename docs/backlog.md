@@ -35,7 +35,7 @@ The research behind these is in [`file_format_research.md`](file_format_research
 
 ## Dependencies
 
-- `npm audit`'s moderate advisories on glob and minimatch, reached through kerne-gui's `vite-plugin-pwa` (via `workbox-build`): the fix is `vite-plugin-pwa` 1.1.0, a breaking change for the viewer's build, to be tried with the viewer's browser check. The lockfile marks `vite-plugin-pwa`'s tree `"dev": true` though kerne-gui lists it in `dependencies`, so any npm rewrite of the lockfile (`npm audit fix`, `npm update` of one package) also drops those flags from about 350 entries; the critical advisory, cross-spawn's (Windows only), is fixed by 7.1.2 in such a rewrite, and terser's moderate one by 5.51.4.
+- `npm audit`'s moderate advisories on glob and minimatch, reached through kerne-gui's `vite-plugin-pwa` (via `workbox-build`): the fix is `vite-plugin-pwa` 1.1.0, a breaking change for the viewer's build, to be tried with the viewer's browser check.
 
 ## Documentation
 
