@@ -179,7 +179,7 @@ test('stepconv: wireframe curves on request; --workers 0 starts no worker, -j 1 
 });
 
 test('stepconv: each part tidied (joined, filled, oriented) in the pool, by tessellateScene too; with --workers 0, '
-  + 'here', { skip: !kerneBuilt && 'tess-kerne not built' }, async () => {
+  + 'here', { skip: skip || (!kerneBuilt && 'tess-kerne not built') }, async () => {
   const out = path.join(tmp, 'tidied.json');
   const run0 = PoolTessellator.prototype.run;
   const jobs: string[] = [];
@@ -377,6 +377,9 @@ test('stepconv: standard input and output, gzipped input', { skip }, async () =>
 test('stepconv: usage errors and failures', async () => {
   // Outputs in the temporary directory, so a broken check that goes on to convert writes nothing elsewhere.
   const scratch = path.join(tmp, 'usage.json');
+  // (A usage error is said before the input is read: these cases name a file that doesn't exist, so they run
+  // without the corpus.)
+  const input = path.join(tmp, 'never-read.stp');
   const usage = async (args: string[], message: RegExp) => {
     const r = await run(args);
     assert.equal(r.code, 1, args.join(' '));
@@ -384,49 +387,52 @@ test('stepconv: usage errors and failures', async () => {
     assert.match(r.stderr, /Usage: stepconv/);
   };
   await usage([], /expected one input file/);
-  await usage([cube], /expected an output file/);
-  await usage([cube, '-o', '-'], /standard output needs --format/);
-  await usage([cube, '-o', path.join(tmp, 'x.obj')], /can't tell the format from '\.obj'/);
-  await usage([cube, '-o', scratch, '-f', 'stl'], /unknown format 'stl'/);
-  await usage([cube, '-o', scratch, '-b', 'nope'], /unknown backend 'nope'/);
-  await usage([cube, '-o', scratch, '-d', '0'], /--deflection must be a positive number/);
-  await usage([cube, '-o', scratch, '--angular-deflection', 'x'], /--angular-deflection must be a positive number/);
-  await usage([cube, '-o', scratch, '--angular-deflection', '181'], /--angular-deflection must be at most 180 degrees/);
-  await usage([cube, '-o', scratch, '--edge-angular-deflection', '0'],
+  await usage([input], /expected an output file/);
+  await usage([input, '-o', '-'], /standard output needs --format/);
+  await usage([input, '-o', path.join(tmp, 'x.obj')], /can't tell the format from '\.obj'/);
+  await usage([input, '-o', scratch, '-f', 'stl'], /unknown format 'stl'/);
+  await usage([input, '-o', scratch, '-b', 'nope'], /unknown backend 'nope'/);
+  await usage([input, '-o', scratch, '-d', '0'], /--deflection must be a positive number/);
+  await usage([input, '-o', scratch, '--angular-deflection', 'x'], /--angular-deflection must be a positive number/);
+  await usage([input, '-o', scratch, '--angular-deflection', '181'],
+    /--angular-deflection must be at most 180 degrees/);
+  await usage([input, '-o', scratch, '--edge-angular-deflection', '0'],
     /--edge-angular-deflection must be a positive number/);
-  await usage([cube, '-o', scratch, '--edge-angular-deflection', '181'],
+  await usage([input, '-o', scratch, '--edge-angular-deflection', '181'],
     /--edge-angular-deflection must be at most 180 degrees/);
-  await usage([cube, '-o', scratch, '--fine', '--coarse'], /--coarse, --fine: one meshing profile at most/);
-  await usage([cube, '-o', scratch, '--unit', 'furlong'], /--unit must be one of mm, cm, m, in, ft, not 'furlong'/);
+  await usage([input, '-o', scratch, '--fine', '--coarse'], /--coarse, --fine: one meshing profile at most/);
+  await usage([input, '-o', scratch, '--unit', 'furlong'], /--unit must be one of mm, cm, m, in, ft, not 'furlong'/);
   // Options renamed or removed since 0.1.0 are unknown.
   for (const old of ['--edges', '--curves', '--gltf-no-edges', '--gltf-faces-only', '--gltf-unlit-lines']) {
-    await usage([cube, '-o', scratch, old], new RegExp(`Unknown option '${old}'`));
+    await usage([input, '-o', scratch, old], new RegExp(`Unknown option '${old}'`));
   }
-  await usage([cube, '-o', scratch, '--angular', '10'], /Unknown option '--angular'/);
-  await usage([cube, '-o', scratch, '--workers=-1'], /--workers must be a non-negative number/);
-  await usage([cube, '-o', scratch, '-j', '1.5'], /--workers must be a whole number/);
-  await usage([cube, '-o', scratch, '--timeout=-3'], /--timeout must be a non-negative number/);
-  await usage([cube, '-o', scratch, '--cache-size', '5'], /--cache-size needs --cache/);
+  await usage([input, '-o', scratch, '--angular', '10'], /Unknown option '--angular'/);
+  await usage([input, '-o', scratch, '--workers=-1'], /--workers must be a non-negative number/);
+  await usage([input, '-o', scratch, '-j', '1.5'], /--workers must be a whole number/);
+  await usage([input, '-o', scratch, '--timeout=-3'], /--timeout must be a non-negative number/);
+  await usage([input, '-o', scratch, '--cache-size', '5'], /--cache-size needs --cache/);
   for (const f of [['--min-angle', '5'], ['--keep-failing']]) {
-    await usage([cube, '-o', scratch, '-b', 'occt', ...f], new RegExp(`${f[0]} applies to the kerne backend`));
+    await usage([input, '-o', scratch, '-b', 'occt', ...f], new RegExp(`${f[0]} applies to the kerne backend`));
     // (SMLib's fallback is tess-kerne by default, which takes them.)
-    await usage([cube, '-o', scratch, '-b', 'smlib', '--fallback', 'none', ...f],
+    await usage([input, '-o', scratch, '-b', 'smlib', '--fallback', 'none', ...f],
       new RegExp(`${f[0]} applies to the kerne backend`));
   }
-  assert.equal((await run([cube, '-o', scratch, '-b', 'smlib', '--min-angle', '5', '--target', 'none', '-j', '0']))
-    .code, 0);
-  await usage([cube, '-o', scratch, '-b', 'kerne', '--min-angle', '31'], /--min-angle must be at most 30 degrees/);
-  await usage([cube, '-o', scratch, '-b', 'kerne', '--min-angle=-1'], /--min-angle must be a non-negative number/);
-  await usage([cube, '-o', scratch, '-b', 'kerne', '--keep-failing', '--cache', tmp], /--keep-failing with --cache/);
-  await usage([cube, '-o', scratch, '-b', 'kerne', '--fallback', 'kerne'], /the fallback backend can't be the /);
-  await usage([cube, '-o', scratch, '--bogus'], /Unknown option '--bogus'/);
+  if (fs.existsSync(cube)) {
+    assert.equal((await run([cube, '-o', scratch, '-b', 'smlib', '--min-angle', '5', '--target', 'none', '-j', '0']))
+      .code, 0);
+  }
+  await usage([input, '-o', scratch, '-b', 'kerne', '--min-angle', '31'], /--min-angle must be at most 30 degrees/);
+  await usage([input, '-o', scratch, '-b', 'kerne', '--min-angle=-1'], /--min-angle must be a non-negative number/);
+  await usage([input, '-o', scratch, '-b', 'kerne', '--keep-failing', '--cache', tmp], /--keep-failing with --cache/);
+  await usage([input, '-o', scratch, '-b', 'kerne', '--fallback', 'kerne'], /the fallback backend can't be the /);
+  await usage([input, '-o', scratch, '--bogus'], /Unknown option '--bogus'/);
   const stp = path.join(tmp, 'usage.stp');
-  await usage([cube, '-o', scratch, '--step-meshes'], /--step-meshes applies to step output/);
-  await usage([cube, '-o', scratch, '--step-schema', 'ap214'], /--step-schema applies to step output/);
-  await usage([cube, '-o', stp, '--step-schema', 'ap203'], /--step-schema must be ap242 or ap214, not 'ap203'/);
-  await usage([cube, '-o', stp, '--step-schema', 'ap214', '--step-meshes'], /--step-meshes needs ap242/);
+  await usage([input, '-o', scratch, '--step-meshes'], /--step-meshes applies to step output/);
+  await usage([input, '-o', scratch, '--step-schema', 'ap214'], /--step-schema applies to step output/);
+  await usage([input, '-o', stp, '--step-schema', 'ap203'], /--step-schema must be ap242 or ap214, not 'ap203'/);
+  await usage([input, '-o', stp, '--step-schema', 'ap214', '--step-meshes'], /--step-meshes needs ap242/);
   for (const o of ['--with-edges', '--with-curves', '--unlit-lines', '--double-sided', '--keep-hidden',
-    '--keep-empty', '--extras']) await usage([cube, '-o', stp, o], new RegExp(`${o} doesn't apply to step output`));
+    '--keep-empty', '--extras']) await usage([input, '-o', stp, o], new RegExp(`${o} doesn't apply to step output`));
   const help = await run(['-h']);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /^Usage: stepconv/);

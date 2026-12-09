@@ -33,6 +33,10 @@ The research behind these is in [`file_format_research.md`](file_format_research
 - `backend_speed.ts` and `cache_check.ts` run again and their logs committed, with low power mode off and the CPU idle.
 - Planted runs counted apart from the results, as heal_again's (plants as extra work, on copies, counted only as planted and seen), so a planted run is also a reference run and needs no `PLANTED RUN` banner. Cheap where the plant goes into an in-memory copy before a pure judgement, or acts on results after meshing (the copy judged beside the real one): brep_corpus, area_model, brep_geometry, pcurve_corpus, geom2d_corpus, geom_curves, classify_corpus, unit_scale, oracle_corpus, kerne_corpus, manifold_corpus, coverage_corpus. Not cheap where the plant changes what a backend meshes or writes, so a second pass doubles the backend's work: native_route, step_route, step_roundtrip, roundtrip_corpus, bake_occt. heal_effect's plant fails every part's healing, a different run by nature.
 
+## Dependencies
+
+- `npm audit`'s moderate advisories on glob and minimatch, reached through kerne-gui's `vite-plugin-pwa` (via `workbox-build`): the fix is `vite-plugin-pwa` 1.1.0, a breaking change for the viewer's build, to be tried with the viewer's browser check. The lockfile marks `vite-plugin-pwa`'s tree `"dev": true` though kerne-gui lists it in `dependencies`, so any npm rewrite of the lockfile (`npm audit fix`, `npm update` of one package) also drops those flags from about 350 entries; the critical advisory, cross-spawn's (Windows only), is fixed by 7.1.2 in such a rewrite, and terser's moderate one by 5.51.4.
+
 ## Documentation
 
 - A live documentation site: a subset of the Markdown documents published, with PDFs of them made by `scripts/md2pdf.sh` (Typst, pinned) as the viewer's builds once made the README's and the STEP tutorial's.
