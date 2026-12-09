@@ -2112,7 +2112,7 @@ TEST_CASE("a cut whose crossing a ring empties (EdgeMesh::cutRings, ringCut's cy
 
 TEST_CASE("a lost cut looked for on the changed edges' faces alone (EdgeMesh::cutChecks, bands64's 64 cut faces): a "
   "restore, a split and a ring each check their edge's one face; a face whose cut, made again, found none is checked "
-  "at every call until it cuts again, then no more") {
+  "at every call until it cuts again, its failure then cleared, then no more") {
   cadgeom::Model m = load("bands64");
   REQUIRE(m.ok());
   REQUIRE(m.faces() == 64);
@@ -2167,10 +2167,13 @@ TEST_CASE("a lost cut looked for on the changed edges' faces alone (EdgeMesh::cu
     em.restore(other, em.edge(other));
     CHECK_EQ(em.cutChecks() - c, 2u);
   }
-  // e restored: f cut again, checked once; then g's edge alone checks g alone.
+  // e restored: f cut again, checked once, its failure gone with it; then g's edge alone checks g alone.
   c = em.cutChecks();
   em.restore(e, saved);
   CHECK_EQ(em.cutChecks() - c, 1u);
+  CHECK(em.face(f).status == cadgeom::Status::ok);
+  CHECK(em.face(f).code == FaceCause::none);
+  CHECK_EQ(cutCrossings(em, f).size(), 2u);
   c = em.cutChecks();
   em.restore(other, em.edge(other));
   CHECK_EQ(em.cutChecks() - c, 1u);

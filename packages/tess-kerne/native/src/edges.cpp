@@ -415,9 +415,9 @@ struct EdgeMesh::Impl {
   TraceCounts traces;
   std::vector<TraceFallback> traceFallbacks;
   std::vector<Tangle> tangles;
-  // remakeLostCuts' faces looked at, and those cut again but still missing a crossing (looked at again every call).
+  // remakeLostCuts' faces looked at, and those whose cut, made again, failed (cut again at every call until one is).
   uint64_t cutChecks = 0;
-  std::vector<int> stillLost;
+  std::vector<int> failedRecut;
 
   struct Edge {
     std::unique_ptr<Curve> curve;   // its 3D curve, or the p-curve it's sampled through
@@ -2917,6 +2917,8 @@ struct EdgeMesh::Impl {
   void makeCut(int f) {
     Face& F = faces[f];
     F.againstSense = false;
+    // (A face's failure is only ever this function's: made again, a cut found clears the last one's.)
+    F.status = Status::ok, F.why = nullptr, F.whyCode = FaceCause::none;
     bool edgeLoops = false;
     for (int i = 0; i < m.faceLoopCount(f); i++)
       edgeLoops = edgeLoops || m.loopKind(m.faceFirstLoop(f) + i) == CBR_LOOP_EDGE;
@@ -3414,25 +3416,29 @@ struct EdgeMesh::Impl {
   /**
    * Each face whose cut crossing is no longer among its edge's samples (a ring cut removed it, an undo restored the
    * edge without it, or a split's reversal dropped it) cut again, its pseudo-edge replaced, its gaps searched as they
-   * now are (none inside a ring). `changed`: the edges whose samples were dropped. Only their faces are looked at (a
-   * crossing lies on its face's own loops), with those cut again last time but still missing one (no cut found keeps
-   * the old cut), in face order, each judged when reached: as a scan of every face would, which a part with many cut
-   * faces and many undone edges would feel. Every call that drops samples after the cuts are made must come here.
+   * now are (none inside a ring). `changed`: the edges whose samples were changed. Only their faces are looked at (a
+   * crossing lies on its face's own loops), with those whose cut, made again, failed (the old cut kept, its crossing
+   * maybe missing): those are cut again at each call until one is made, though nothing is missing (an undo can put
+   * the old crossing back, the face still failing). In face order, each judged when reached: a scan of every face per
+   * call is what a part with many cut faces and many undone edges would feel. Every call that changes samples after
+   * the cuts are made must come here.
    */
   void remakeLostCuts(const std::vector<int>& changed) {
-    std::vector<int> look = stillLost;
+    std::vector<int> look = failedRecut;
+    std::sort(look.begin(), look.end());
+    const std::vector<int> failed = look;
     for (int e : changed)
       if (e >= 0 && e < static_cast<int>(edges.size()))
         for (int c : edges[e].coedges)
           if (coedges[c].face >= 0) look.push_back(coedges[c].face);
     std::sort(look.begin(), look.end());
     look.erase(std::unique(look.begin(), look.end()), look.end());
-    stillLost.clear();
+    failedRecut.clear();
     for (int f : look) {
       cutChecks++;
-      if (!cutLost(f)) continue;
+      if (!cutLost(f) && !std::binary_search(failed.begin(), failed.end(), f)) continue;
       makeCut(f);
-      if (cutLost(f)) stillLost.push_back(f);
+      if (faces[f].status != Status::ok || cutLost(f)) failedRecut.push_back(f);
     }
   }
   /** The index of edge e's sample at exactly t, -1 none (its samples monotonic, so a binary search). */
