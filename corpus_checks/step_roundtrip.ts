@@ -37,11 +37,10 @@ import { LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene } from '
 import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
-import { differences, modelSize, walk } from '../packages/step-export/test/compare.ts';
+import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted } from './area_oracle.ts';
-import { corpusDir, corpusFiles, partSubset, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusDir, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const EXAMPLES = 3;
 const plant = process.env.PLANT;
@@ -356,11 +355,11 @@ export const check: FileCheck<undefined, Result> = {
       if (diffs.some((y) => y.nearZero)) note('(1) points within 1e-12 of the model\'s size only (computed again on '
         + 'reading: joined vertices)', `${name} #${id}`);
       const d = diffs.filter((y) => !y.bits);
-      const ids = d.filter((y) => /\.id$/.test(y.path));
+      const ids = d.filter(isIdDifference);
       if (d.length === ids.length) R.modelsSame++;
       if (ids.length && ids.length === d.length) note('(1) model the same but for ids renumbered (shared with another '
         + 'part)', `${name} #${id}`);
-      else if (d.length) fail1('models differ', `${name} #${id}: ${d.find((y) => !/\.id$/.test(y.path))!.path}`);
+      else if (d.length) fail1('models differ', `${name} #${id}: ${d.find((y) => !isIdDifference(y))!.path}`);
     }
 
     // (2) OCCT: the written file as our scene has it (vertices placed, colours); its two readings compared.
@@ -600,6 +599,8 @@ export const check: FileCheck<undefined, Result> = {
     // export's unit).
     const mmIn = (rep: number | undefined) => (rep === undefined ? undefined
       : semA.structure.representations.get(rep)?.context?.lengthUnit?.factor) ?? 1e-3;
+    // (An angle plant must show in (3) too where a cone's face is trusted on the original.)
+    let trustedCone = false;
     for (const [rep, m] of models) for (let f = 0; f < rowCount(m, 'face'); f++) {
       const id = m.face.id[f]!;
       if (!id) continue;
@@ -608,6 +609,7 @@ export const check: FileCheck<undefined, Result> = {
       const mm2 = (r: typeof p0, k: number) => r.ok ? { ...r, area: r.area * k * k, error: r.error * k * k } : r;
       const p = mm2(p0, ka), q = mm2(q0, kb);
       if (!trusted(p)) continue;
+      if (m.surface.kind[m.face.surface[f]!] === SURFACE_KIND.cone) trustedCone = true;
       if (!trusted(q)) {
         if (planted) seen[2] = true;
         else note(`(3) trusted on the original only: ${q.ok ? q.flags.join(', ') || 'error' : norm(q.reason)}`,
@@ -622,15 +624,16 @@ export const check: FileCheck<undefined, Result> = {
 
     if (planted) {
       seen.forEach((s, k) => { if (s) R.plantedSeen[k]!++; });
-      if (!seen[0] || !seen[1]) R.plantedMissed.push(`${name} (${['(1)', '(2)', '(3)'].filter((_, k) => !seen[k])
-        .join(' ')} not seeing it)`);
+      if (!seen[0] || !seen[1] || (plant === 'angle' && trustedCone && !seen[2])) {
+        R.plantedMissed.push(`${name} (${['(1)', '(2)', '(3)'].filter((_, k) => !seen[k]).join(' ')} not seeing it)`);
+      }
     }
     return R;
   },
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
   const t = performance.now();
@@ -659,6 +662,7 @@ if (import.meta.main) {
     console.log(`PLANT=${plant}: ${all.planted} files planted, seen by (1) in ${all.plantedSeen[0]}, (2) in `
       + `${all.plantedSeen[1]}, (3) in ${all.plantedSeen[2]}`);
     for (const m of all.plantedMissed) console.log(`  missed: ${m}`);
+    plantVerdict(all.planted, all.planted - all.plantedMissed.length);
   }
   for (const [k, v] of [...all.tally].sort((x, y) => y[1].n - x[1].n || (x[0] < y[0] ? -1 : 1))) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));

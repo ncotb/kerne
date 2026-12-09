@@ -146,6 +146,36 @@ export interface ImportDiagnosticData {
   'import.brepStretched': { text: string; code: string; data?: unknown };
   /** A part of `part`'s name with several materials and no face ids, drawn in one (sceneFromTree). */
   'import.materialsMerged': { part: string };
+  /** Textures in a mesh file (three.js JSON, glTF), not supported: ignored. */
+  'import.texturesIgnored': Record<string, never>;
+  /** three.js geometries of a type not read (`type`, as the file gives it), said once per type. */
+  'import.geometryUnread': { type: string };
+  /**
+   * A three.js object's matrix with a shear, which three.js's own loader drops (its matrixAutoUpdate isn't false):
+   * read with it. `name` the object's, '' for none.
+   */
+  'import.shearKept': { name: string };
+  /**
+   * A glTF node's matrix with a shear, which glTF doesn't allow: read without it (as glTF-Transform decomposes it).
+   * `node` its index, `name` its name where it has one.
+   */
+  'import.shearDropped': { node: number; name?: string };
+  /** A three.js instanced mesh (`name`) without instance matrices: read once. */
+  'import.instancesMissing': { name: string };
+  /** A .gltf's buffers whose files weren't given (`files`, their URIs, all of them): nothing read. */
+  'import.filesMissing': { files: string[] };
+  /** Input that isn't JSON: `error`, the JSON parser's words, for people only. */
+  'import.notJson': { error: string };
+  /** JSON without an object: not three.js JSON. */
+  'import.notThreejs': Record<string, never>;
+  /** Input glTF-Transform couldn't read: `error`, its words, for people only. */
+  'import.notGltf': { error: string };
+  /** What glTF-Transform's reader logged: `text`, its words, for people only. */
+  'import.gltfLog': { text: string };
+  /** glTF colours read as sRGB, as the file's writer (`generator`) writes them so (glTF's are linear). */
+  'import.srgbColours': { generator: string };
+  /** Our own glTF's root nodes and its tree of placements disagree: instances not restored. */
+  'import.instancesNotRestored': Record<string, never>;
 }
 
 /** A B-rep problem in words. */
@@ -224,4 +254,18 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
       + 'exact geometry left out',
     'import.brepStretched': ({ text }) => text,
     'import.materialsMerged': ({ part }) => `part '${part}': several materials and no face ids; drawn in one`,
+    'import.texturesIgnored': () => 'textures are not supported: ignored',
+    'import.geometryUnread': ({ type }) => `geometries of type ${type}: not read`,
+    'import.shearKept': ({ name }) => `${name ? `'${name}'` : 'an object'}: its matrix has a shear, which three.js's `
+      + 'own loader drops (its matrixAutoUpdate isn\'t false): read with it',
+    'import.shearDropped': ({ node, name }) => `node ${name ? `'${name}'` : node}: its matrix has a shear, which `
+      + 'glTF doesn\'t allow (a node\'s matrix must be a translation, rotation and scale): read without it',
+    'import.instancesMissing': ({ name }) => `'${name}': instanced mesh without instance matrices: read once`,
+    'import.filesMissing': ({ files }) => `files not given: ${files.join(', ')}`,
+    'import.notJson': ({ error }) => `not JSON: ${error}`,
+    'import.notThreejs': () => 'no object: not three.js JSON (Object Scene format)',
+    'import.notGltf': ({ error }) => `not glTF, or not readable: ${error}`,
+    'import.gltfLog': ({ text }) => `glTF reader: ${text}`,
+    'import.srgbColours': ({ generator }) => `colours read as sRGB: ${generator} writes them so (glTF's are linear)`,
+    'import.instancesNotRestored': () => 'the root\'s nodes and the tree disagree: instances not restored',
   };

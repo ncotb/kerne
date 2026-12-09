@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { test } from 'node:test';
-import { formatReal, listItems, makeList, ParseError, parseStep, TYPED_ARRAY_MIN, readStep, type Diagnostic,
-  type Instance, type Value } from '../src/index.ts';
+import { decodeInstance, decodeList, formatReal, listItems, makeList, ParseError, type ParseErrorCode, parseStep,
+  TYPED_ARRAY_MIN, readStep, type Diagnostic, type Instance, type Value } from '../src/index.ts';
 
 const enc = new TextEncoder();
 const parse = (s: string) => parseStep(enc.encode(s));
@@ -187,7 +187,7 @@ test('problems: duplicates, malformed instances, truncation', () => {
   assert.deepEqual((f.instanceAt(3, warnings) as { attrs: unknown[] }).attrs.slice(1, 4),
     [{ k: 'ref', v: 1 }, { k: 'unset' }, { k: 'ref', v: 1 }]);
   assert.deepEqual(warnings, []);
-  assert.throws(() => f.instanceAt(4), (e) => e instanceof ParseError && /unterminated string/.test(e.message));
+  assert.throws(() => f.instanceAt(4), (e) => e instanceof ParseError && e.code === 'unterminatedString');
   const errors: number[] = [];
   const ok: Instance[] = [...f.instances((p) => errors.push(p))];
   assert.equal(ok.length, 4);
@@ -200,4 +200,33 @@ test('readStep: gzip input and streams', async () => {
   assert.equal(f.count, 6);
   const stream = new Blob([FILE]).stream();
   assert.equal((await readStep(stream)).count, 6);
+});
+
+test('a malformed instance throws a ParseError saying what was met (its code) and where', () => {
+  const cases: [string, ParseErrorCode][] = [
+    ['#1=();', 'emptyComplex'], ['#1=A(/* x);', 'unterminatedComment'], ['1=A();', 'expectedChar'],
+    ['#1=A(); x', 'textAfterEnd'], ['#=A();', 'expectedDigits'], ['#1=(());', 'expectedKeyword'],
+    ['#1=A(1 2);', 'expectedCommaOrParen'], ["#1=A('abc);", 'unterminatedString'],
+    ['#1=A("0G");', 'invalidBinaryDigit'],
+    ['#1=A("0F', 'unterminatedBinary'], ['#1=A(..);', 'invalidEnumeration'], ['#1=A(1,', 'unexpectedEnd'],
+    ['#1=A(%);', 'unexpectedChar'], ['#1=A(-);', 'expectedNumber'],
+  ];
+  const got = cases.map(([t]) => {
+    const b = enc.encode(t);
+    try {
+      decodeInstance(b, 0, b.length);
+      return 'none';
+    } catch (e) {
+      return e instanceof ParseError ? e.code : 'other';
+    }
+  });
+  assert.deepEqual(got, cases.map(([, c]) => c));
+  const list = enc.encode("('a') x");
+  assert.throws(() => decodeList(list, 0, list.length), (e) => e instanceof ParseError && e.code === 'textAfterList'
+    && e.offset === 6);
+  // The header's and the DATA section's, in their diagnostics' data.
+  const g = parse("ISO-10303-21;HEADER;FILE_NAME(1 2);ENDSEC;DATA(('x')) y;ENDSEC;END-ISO-10303-21;");
+  assert.deepEqual(g.diagnostics.flatMap((d) => (d.code === 'step.headerEntity' || d.code === 'step.dataParameters'
+    ? [[d.code, (d.data as { parse: string }).parse]] : [])),
+    [['step.headerEntity', 'expectedCommaOrParen'], ['step.dataParameters', 'textAfterList']]);
 });

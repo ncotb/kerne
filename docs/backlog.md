@@ -31,6 +31,7 @@ The research behind these is in [`file_format_research.md`](file_format_research
 
 - Corpus checks whose meshing times out under load give other counts from run to run (`roundtrip_corpus`'s `bug24024_slow_import.stp` "nothing to export"): to be made deterministic. (The viewer's load-sensitive checks: kerne-gui's dev notes.)
 - `backend_speed.ts` and `cache_check.ts` run again and their logs committed, with low power mode off and the CPU idle.
+- Planted runs counted apart from the results, as heal_again's (plants as extra work, on copies, counted only as planted and seen), so a planted run is also a reference run and needs no `PLANTED RUN` banner. Cheap where the plant goes into an in-memory copy before a pure judgement, or acts on results after meshing (the copy judged beside the real one): brep_corpus, area_model, brep_geometry, pcurve_corpus, geom2d_corpus, geom_curves, classify_corpus, unit_scale, oracle_corpus, kerne_corpus, manifold_corpus, coverage_corpus. Not cheap where the plant changes what a backend meshes or writes, so a second pass doubles the backend's work: native_route, step_route, step_roundtrip, roundtrip_corpus, bake_occt. heal_effect's plant fails every part's healing, a different run by nature.
 
 ## Documentation
 

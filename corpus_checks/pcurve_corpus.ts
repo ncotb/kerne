@@ -32,9 +32,8 @@ import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, ORIENTATION, rowCount, 
   '../packages/cad-brep/src/index.ts';
 import { Geometry, init, type GeomModule, type Pcurve } from '../packages/cad-geom/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 let maxMB = 1000, module: GeomModule;
 const plant = process.env.PLANT, withOcct = process.env.OCCT === '1';
@@ -175,12 +174,17 @@ function periodsApart(a: ArrayLike<number>, b: ArrayLike<number>, periods: [numb
  * whole number of periods over by the same amount (the face's (u, v) a period over: the same copies), or apart by
  * different amounts (the other copy); a use whose pair wasn't compared by its own k alone.
  */
-function settle(us: { k: [number, number] }[], u: { k: [number, number] }): string {
+function settle(us: { k: [number, number] }[], u: { k: [number, number] }):
+  { words: string; same: boolean; other: boolean } {
   const zero = !u.k[0] && !u.k[1];
-  if (us.length !== 2) return zero ? 'the same copy' : 'a whole number of periods apart, its pair not compared';
+  if (us.length !== 2) {
+    return { words: zero ? 'the same copy' : 'a whole number of periods apart, its pair not compared', same: zero,
+      other: false };
+  }
   const [a, b] = us as [{ k: [number, number] }, { k: [number, number] }];
-  return a.k[0] !== b.k[0] || a.k[1] !== b.k[1] ? 'the other copy' : zero ? 'the same copy'
-    : 'the same copies, the face\'s (u, v) a whole number of periods over';
+  const other = a.k[0] !== b.k[0] || a.k[1] !== b.k[1];
+  return { words: other ? 'the other copy' : zero ? 'the same copy'
+    : 'the same copies, the face\'s (u, v) a whole number of periods over', same: !other, other };
 }
 
 const dist3 = (a: ArrayLike<number>, b: ArrayLike<number>, i: number) =>
@@ -245,7 +249,7 @@ export const check: FileCheck<undefined, Result> = {
         // (occtPairs), each use's label; tallied once the face's loops are done (settle), as are OCCT's loops.
         const pairs = new Map<number, { c: number; k: [number, number]; ce: string }[]>();
         const occtPairs = new Map<number, { c: number; k: [number, number]; ce: string; label: string }[]>();
-        const occtCopy = new Map<number, string>(), loopTallies: (() => void)[] = [];
+        const occtCopy = new Map<number, boolean>(), loopTallies: (() => void)[] = [];
         for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
           if (d.loop.kind[l] !== LOOP_KIND.edge) continue;
           for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++)
@@ -320,20 +324,21 @@ export const check: FileCheck<undefined, Result> = {
                   mOff = Math.max(mOff, Number.isFinite(x) ? x : Infinity);
                   apart = Math.max(apart, Number.isFinite(y) ? y : Infinity);
                 }
-                let cls: string;
+                let cls: string, same = false;
                 if (!ok) cls = 'ours not ok (above)';
                 else if (!(mOff <= 10 * tol)) cls = `the model's p-curve off its curve at the curve's parameters `
                   + `(${bucket(mOff, tol)}): not at its parameter, or off`;
                 else if (!(apart <= 10 * tol)) cls = 'ours and the model\'s apart in 3D by over 10 x tol';
                 else {
                   const k = periodsApart(muv, ours, periods);
+                  same = !!k && (!(k[0] || k[1]) || !seam);
                   cls = !k ? 'within 10 x tol in 3D, not a whole number of periods apart in (u, v)'
                     : k[0] || k[1] ? (seam ? 'a seam\'s use a whole number of periods apart (below)'
                       : 'the same, a whole number of periods apart') : 'the same';
                 }
-                tally(R.model, `${cls} (${sk})`, cls.startsWith('the same') ? undefined
+                tally(R.model, `${cls} (${sk})`, same ? undefined
                   : `${ce}: ${mOff.toPrecision(3)} off its curve, ${apart.toPrecision(3)} from ours`);
-                if (planted && !cls.startsWith('the same')) seen = true;
+                if (planted && !same) seen = true;
                 if (seam) {
                   const k = ok && mOff <= 10 * tol && apart <= 10 * tol ? periodsApart(muv, ours, periods) : undefined;
                   const sc = !ok ? 'ours not ok' : !(p.seamU || p.seamV) ? 'not on a seam by the projection'
@@ -410,7 +415,7 @@ export const check: FileCheck<undefined, Result> = {
           // OCCT's loop, joint by joint: meeting in (u, v), a whole number of periods apart, a jump along a pole line
           // (OCCT's parameters: a cone's v scaled), or apart (by how much, the widest).
           if (built && !planted && occtLoop.length) {
-            let cls: string;
+            let cls: string, continuous = false;
             if (occtLoop.some((x) => !x)) cls = 'not every use\'s p-curve made or compared';
             else {
               const map = sk === 'cone' ? 1 / Math.cos(d.pool.surfaceReal[d.surface.real[sr]! + 10]!) : 1;
@@ -433,14 +438,15 @@ export const check: FileCheck<undefined, Result> = {
               cls = widest > 0 ? `with joints apart in (u, v) (the widest ${widest < 1e-4 ? 'under 1e-4'
                 : widest < 1e-2 ? '1e-4 to 1e-2' : 'over 1e-2'})` : [period ? 'joints a whole period apart' : '',
                 pole ? 'jumps along a pole line' : ''].filter(Boolean).join(' and ') || 'continuous';
-              if (cls !== 'continuous' && !widest) cls = `continuous but for ${cls}`;
+              continuous = !widest && !period && !pole;
+              if (!continuous && !widest) cls = `continuous but for ${cls}`;
             }
             const routes = occtLoop.some((x) => x?.route === 2) ? 'some uses by FixAddPCurve' : 'none by FixAddPCurve';
             const ex = `${at} loop ${l - d.face.firstLoop[f]!}`;
             loopTallies.push(() => {
-              const otherCopy = seamUses.some((c) => occtCopy.get(c) === 'the other copy');
+              const otherCopy = seamUses.some((c) => occtCopy.get(c) === true);
               tally(R.occtLoop, `${cls}; ${otherCopy ? 'a seam use on the other copy than ours' : seamUses.length
-                ? 'seam uses on our copies' : 'no seam'}; ${routes} (${sk})`, cls === 'continuous' && !otherCopy
+                ? 'seam uses on our copies' : 'no seam'}; ${routes} (${sk})`, continuous && !otherCopy
                 ? undefined : ex);
             });
           }
@@ -448,14 +454,14 @@ export const check: FileCheck<undefined, Result> = {
         for (const [, us] of pairs)
           for (const u of us) {
             const sc = settle(us, u);
-            tally(R.seam, `${sc}: the rule ${sc === 'the other copy' ? 'against' : 'agrees with'} step-import's `
-              + `side test (${sk})`, sc.startsWith('the same') ? undefined : u.ce);
+            tally(R.seam, `${sc.words}: the rule ${sc.other ? 'against' : 'agrees with'} step-import's `
+              + `side test (${sk})`, sc.same ? undefined : u.ce);
           }
         for (const [, us] of occtPairs)
           for (const u of us) {
             const sc = settle(us, u);
-            occtCopy.set(u.c, sc);
-            tally(R.occtSeam, `${sc}: ${u.label}`, sc.startsWith('the same') ? undefined : u.ce);
+            occtCopy.set(u.c, sc.other);
+            tally(R.occtSeam, `${sc.words}: ${u.label}`, sc.same ? undefined : u.ce);
           }
         for (const t of loopTallies) t();
       }
@@ -483,7 +489,7 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const started = Date.now();
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
@@ -498,6 +504,7 @@ if (import.meta.main) {
   if (plant) {
     console.log(`PLANT=${plant}: ${all.planted} parts planted, ${caught.size} seen`);
     for (const w of all.plantedAt) if (!caught.has(w)) console.log(`  not seen: ${w}`);
+    plantVerdict(all.planted, all.plantedAt.filter((w) => caught.has(w)).length);
   }
   printTally('Projections made, by status, method and surface', all.made);
   printTally('The error of those ok, against the tolerance', all.error);

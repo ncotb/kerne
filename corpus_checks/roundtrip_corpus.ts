@@ -42,9 +42,8 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { importThreejs } from '../packages/threejs-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 // The process's own meshing pool and workers.
 let tess: WorkerTessellator, workers = 1;
@@ -237,7 +236,7 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
   const all = corpusFiles(process.argv[2]);
   const list = all.filter((f) => fs.statSync(f).size <= maxBytes);
@@ -273,4 +272,10 @@ if (import.meta.main) {
   }
   console.log(`problems ${problems.length}`);
   for (const p of problems) console.log(`  ${p}`);
+  if (plant) {
+    // Every file compared must differ, but in the 3MF forms with PLANT=edge (they compare no lines).
+    const forms = FORMS.filter((x) => plant !== 'edge' || !x.startsWith('3mf'));
+    const compared = forms.reduce((n, x) => n + totals[x].files - totals[x].notLoaded, 0);
+    plantVerdict(compared, compared - forms.reduce((n, x) => n + totals[x].same, 0));
+  }
 }

@@ -27,9 +27,8 @@ import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
 import { differences, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { readBack } from '../packages/step-export/test/readback.ts';
-import { corpusFiles, partSubset, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 // Medium, the default, as users get it.
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -276,7 +275,7 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
     process.argv.slice(2), (f, out) => {
@@ -307,6 +306,9 @@ if (import.meta.main) {
     const missedD = [...planted.faces].filter((x) => !planted.seenD.has(x));
     console.log(`  not seen by (c): ${missedC.slice(0, 10).join('; ') || 'none'}`);
     console.log(`  not seen by (d): ${missedD.slice(0, 10).join('; ') || 'none'}`);
+    // Each planted face must show in (d), and with PLANT=text its part in (c) too.
+    plantVerdict(planted.faces.size, [...planted.faces].filter((x) => planted.seenD.has(x)
+      && (plant !== 'text' || planted.seenC.has(partOf(x)))).length);
   }
   for (const [k, v] of [...tally].sort((x, y) => y[1].n - x[1].n)) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));

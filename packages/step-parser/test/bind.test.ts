@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Schema, type SchemaDictionary } from '@ncotb/step-schemas';
-import { type AttributeProblem, type Expected, openModel, parseStep, Reader, readJson, StepModel, stepCoded,
-  stepHasCode, writeJson, fileDocument, type Value, type ValueKind } from '../src/index.ts';
+import { AmbiguousAttributeError, type AttributeProblem, type Expected, openModel, parseStep, Reader, readJson,
+  StepModel, stepCoded, stepHasCode, writeJson, fileDocument, type Value, type ValueKind } from '../src/index.ts';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -230,7 +230,8 @@ test('value checks against declared types', () => {
   }
   // A name declared by two supertypes is ambiguous unless qualified.
   const twin = m.bind(2);
-  assert.throws(() => twin.get('name'), /ambiguous/);
+  assert.throws(() => twin.get('name'), { name: 'AmbiguousAttributeError', id: 3, attribute: 'name' });
+  assert.throws(() => twin.get('name'), AmbiguousAttributeError);
   assert.deepEqual([twin.get('BASE.name'), twin.get('other.name')],
     [{ k: 'str', v: 'w' }, { k: 'str', v: 'v' }] as Value[]);
 });

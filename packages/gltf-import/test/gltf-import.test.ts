@@ -113,7 +113,7 @@ test('a foreign glTF: its tree, a part per mesh (its primitives faces), shared, 
   doc.createScene('world').addChild(a).addChild(b);
   const { scene: s, diagnostics } = await importGltf(await new WebIO().writeBinary(doc));
   assert.deepEqual(validate(s), []);
-  assert.deepEqual(diagnostics.map((d) => d.message), ['textures are not supported: ignored']);
+  assert.deepEqual(diagnostics.map((d) => [d.code, d.data]), [['import.texturesIgnored', {}]]);
   // The scene's nodes the roots: a, with only its mesh, a placed part; b a component of its mesh, its child a placed
   // part of lines; a part for the mesh, shared by a and b, its two primitives faces 0 and 1 (the second grey); the
   // strip as three segments.
@@ -141,8 +141,13 @@ test('a foreign glTF: its tree, a part per mesh (its primitives faces), shared, 
   written.json.asset.generator = 'ONSHAPE BY PTC INC, 1.197';
   const onshape = await importGltf({ json: written.json, resources: written.resources });
   assert.deepEqual(onshape.scene.materials[0]!.color.map((c) => Math.round(c * 1000) / 1000), [1, 0.216, 0]);
-  // Not glTF: an error, an empty scene.
-  assert.equal((await importGltf(Uint8Array.of(1, 2, 3))).diagnostics[0]!.severity, 'error');
+  assert.deepEqual(onshape.diagnostics.filter((d) => d.code === 'import.srgbColours').map((d) => [d.severity, d.data]),
+    [['info', { generator: 'ONSHAPE BY PTC INC, 1.197' }]]);
+  // Not glTF: an error (the reader's words its data, for people), an empty scene.
+  const not = await importGltf(Uint8Array.of(1, 2, 3));
+  assert.deepEqual(not.diagnostics.map((d) => [d.severity, d.code, typeof (d.data as { error: unknown }).error]),
+    [['error', 'import.notGltf', 'string']]);
+  assert.equal(not.scene.parts.length, 0);
 });
 
 test('a foreign glTF exported again: its top nodes\' frames as they were (metres, Y up) but for the meshes, now in '
@@ -328,7 +333,8 @@ test('a .gltf without the .bin it names: an error, an empty scene', async () => 
   const s = scene();
   const sidecar = await gltfJson(s, exportView(s, lines), 'model.bin', { extras: true, compression: 'none' });
   const { scene: back, diagnostics } = await importGltf({ json: sidecar.json });
-  assert.deepEqual(diagnostics.map((d) => [d.severity, d.message]), [['error', 'files not given: model.bin']]);
+  assert.deepEqual(diagnostics.map((d) => [d.severity, d.code, d.data]),
+    [['error', 'import.filesMissing', { files: ['model.bin'] }]]);
   assert.equal(back.parts.length, 0);
   assert.deepEqual(back.diagnostics, diagnostics);
 });
@@ -376,10 +382,10 @@ const degenerate = (): Scene => {
     faces: [{ source: 5, start: 0, count: 6 }, { source: 6, start: 6, count: 3 }] } });
   return s;
 };
-const DROPPED = '1 degenerate triangle dropped (two corners at one position)';
-/** The triangles of each part's level, and the messages of the info diagnostics. */
+const DROPPED = ['mesh.degenerate', { count: 1 }];
+/** The triangles of each part's level, and the info diagnostics' codes and data. */
 const outcome = (s: Scene) => ({ triangles: s.parts.map((p) => p.lods[0]!.mesh.indices.length / 3),
-  info: s.diagnostics.filter((d) => d.severity === 'info').map((d) => d.message) });
+  info: s.diagnostics.filter((d) => d.severity === 'info').map((d) => [d.code, d.data]) });
 
 test('triangles with two corners at one position dropped from the file\'s meshes, said; kept on request',
   async () => {
@@ -497,7 +503,7 @@ test('transforms: a mirror and an uneven scale made rigid (baked into copies), t
   }
   // A shear (or anything else not rigid) not made rigid: refused.
   assert.throws(() => exportView(variant(shear), lines),
-    /component 0 \(asm\), child 0: a transform that isn't a rotation/);
+    { name: 'NotRigidError', where: 'component 0 (asm), child 0' });
 });
 
 test('a glTF node matrix with a shear (glTF doesn\'t allow one): said, read without it', async () => {
@@ -517,12 +523,10 @@ test('a glTF node matrix with a shear (glTF doesn\'t allow one): said, read with
   binary.set(text, 20);
   const glbRead = await importGltf(binary);
   const r = await importGltf({ json });
-  assert.deepEqual(glbRead.diagnostics.map((d) => d.message), r.diagnostics.map((d) => d.message));
-  assert.deepEqual(r.diagnostics.filter((d) => d.severity !== 'info').map((d) => d.message), [
-    'node \'sheared\': its matrix has a shear, which glTF doesn\'t allow (a node\'s matrix must be a translation, ' +
-    'rotation and scale): read without it',
-    'node 1: its matrix has a shear, which glTF doesn\'t allow (a node\'s matrix must be a translation, rotation and ' +
-    'scale): read without it']);
+  const said = (x: typeof r) => x.diagnostics.map((d) => [d.severity, d.code, d.data]);
+  assert.deepEqual(said(glbRead), said(r));
+  assert.deepEqual(said(r).filter(([severity]) => severity !== 'info'), [
+    ['warning', 'import.shearDropped', { node: 0, name: 'sheared' }], ['warning', 'import.shearDropped', { node: 1 }]]);
 });
 
 /**
@@ -589,5 +593,5 @@ test('a unit other than metres: the top nodes turned into it; ours read back as 
   const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer,
     bytes.byteOffset).getUint32(12, true)))) as { scenes: { extras: Record<string, unknown> }[] };
   assert.equal(json.scenes[0]!.extras.fileUnit, undefined);
-  await assert.rejects(glb(s, exportView(s), { unit: -1 }), /unit -1/);
+  await assert.rejects(glb(s, exportView(s), { unit: -1 }), RangeError);
 });
