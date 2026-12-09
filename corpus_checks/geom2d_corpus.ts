@@ -30,7 +30,7 @@
 // Planted bugs in about one part in 10 (corpus.ts's plantedPart), on its first face the check judges a point of,
 // each of which must show (those that don't are listed), judged against the unplanted model's boundary: PLANT=orient
 // reverses the orientation of the coedges of the face's first edge loop (its in and out swap), PLANT=gap moves the
-// first line p-curve of a face on a plane by 10 x the face's tolerance along u (a gap in its loop).
+// first line p-curve of a face on a plane by 10 x the face's tolerance across itself (a gap in its loop).
 // Usage: node --max-old-space-size=8192 corpus_checks/geom2d_corpus.ts [file-list.txt] [max MB]
 //   OCCT=1 the OCCT comparison (a native build per part). Several files at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
@@ -111,7 +111,7 @@ function occtClassify(qs: number[]): Uint8Array {
 
 /**
  * A copy of the model with the face's first edge loop's coedges reversed (orient), or the first line p-curve of a
- * face on a plane moved by `shift` along u (gap); undefined where the face has none.
+ * face on a plane moved by `shift` across itself in (u, v) (gap); undefined where the face has none.
  */
 function plantFace(d: BrepData, f: number, how: string, shift: number): BrepData | undefined {
   if (how === 'gap' && d.surface.kind[d.face.surface[f]!] !== SURFACE_KIND.plane) return undefined;
@@ -126,7 +126,12 @@ function plantFace(d: BrepData, f: number, how: string, shift: number): BrepData
       const row = d.coedge.pcurve[j]!;
       if (row < 0 || d.curve.kind[row] !== CURVE_KIND.line) continue;
       const c = openBrep(d.buffer.slice(0));
-      c.pool.curveReal[c.curve.real[row]!]! += shift;  // the line's point's u
+      // (Across the line, its point moved square to its direction in (u, v): along it, the line would slide onto
+      // itself, its trace unchanged.)
+      const r = c.curve.real[row]!, du = c.pool.curveReal[r + 2]!, dv = c.pool.curveReal[r + 3]!;
+      const len = Math.hypot(du, dv);
+      c.pool.curveReal[r]! -= shift * dv / len;
+      c.pool.curveReal[r + 1]! += shift * du / len;
       return c;
     }
   }
