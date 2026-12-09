@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 import { controlPath, installControlKeys, keyOf } from './control-keys.ts';
+import { OpenError, openErrorCode, type Outcome } from './outcomes.ts';
 import { AXIS_VIEWS, type Look, type LookMotion, type ViewName } from './camera.ts';
 import { details } from './details.ts';
 import { showAbout } from './about.ts';
@@ -57,6 +58,9 @@ import { showLink } from './link-dialog.ts';
 import { canCaptureTab, captureTab, encode, freeArea, heightFor, modelRect, modelShot, redrawWindow, snapped,
   type Rect } from './screenshot.ts';
 import { filesOf, type FileHandle } from './file-handles.ts';
+
+/** How many outcomes Ui.outcomes keeps. */
+const OUTCOMES_KEPT = 50;
 
 /** What the browser check reaches through `globalThis.ui`. */
 export interface Ui {
@@ -189,6 +193,10 @@ export interface Ui {
   folder(path: string): GUI | undefined;
   /** Every folder's and control's path of keys, folders first, in the panel's order (the browser check pins it). */
   keys(): string[];
+  /** How the operations ended (outcomes.ts), oldest first: the last OUTCOMES_KEPT. */
+  outcomes(): Outcome[];
+  /** Records how an operation ended (one of the automation layer's: a replay). */
+  record(o: Outcome): void;
   /** Opens the Settings dialog; resolves when it's closed. */
   showSettings(): Promise<void>;
   /** Settings changed through their controls remembered (off while a replay sets them). */
@@ -346,7 +354,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
    * A model that couldn't be opened: said in the status line and in an error modal (not in the browser check's plain
    * ?check pages, as the problems dialog).
    */
-  const failed = (what: string, message: string) => {
+  // How operations ended, as data (outcomes.ts): the status line and the dialogs say the same in words.
+  const outcomes: Outcome[] = [];
+  const record = (o: Outcome) => {
+    outcomes.push(o);
+    if (outcomes.length > OUTCOMES_KEPT) outcomes.shift();
+  };
+  const failed = (what: string, e: unknown) => {
+    const message = (e as Error).message;
+    record({ op: 'open', name: what, ok: false, code: openErrorCode(e),
+      ...(e instanceof OpenError && e.status !== undefined ? { status: e.status } : {}) });
     say(`${what}: ${message}`, true);
     if (problemsDialog) void showDialog({ key: 'openFailed', title: `Could not open ${what}`, error: true,
       body: [message],
@@ -550,6 +567,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           bin = ` and ${base}.bin`;
         } else bin = ` (not its ${base}.bin)`;
       }
+      record({ op: 'export', name, ok: true, how: target.how === 'saved' ? 'saved' : 'downloaded', bytes: size,
+        ...(r.bin ? { bin: bin.startsWith(' and') ? 'saved' as const : 'skipped' as const } : {}),
+        warnings: warnings.length });
       const amount = size < 1e6 ? `${Math.max(1, Math.round(size / 1e3))} KB` : `${(size / 1e6).toFixed(1)} MB`;
       say(`${target.how === 'saved' ? 'exported' : 'downloaded'} ${name}${bin}, ${amount}` +
         (warnings.length ? `; ${count(warnings.length, 'warning')}: ${warnings[0]}` : ''), warnings.length > 0);
@@ -557,6 +577,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         'What couldn\'t be '
         + 'written as the view shows it, and the exporter\'s warnings:', warnings);
     } catch (e) {
+      record({ op: 'export', name, ok: false, ...(e instanceof WorkerLost ? { lost: true as const } : {}) });
       fail(e);
       // The model worker lost with the page's meshes (Viewer.exportModel): the model made again as it was.
       // (The error dialog says so; the status line then follows the load.)
@@ -655,12 +676,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         stats: s, box: [box.min.toArray(), box.max.toArray()],
         camera: { top: viewer.camera.top, target: viewer.controls.target.toArray() },
         ...(notRestored ? { notRestored: lost } : {}) };
+      record({ op: 'open', name: src.name, ok: true, ...(changed ? { changed: true as const } : {}),
+        ...(notRestored ? { notFoundAgain: lost } : {}), ...(fellBack ? { fellBack: true as const } : {}) });
       report(r);
       hooks.onEvent?.({ type: 'loaded', report: r });
       return r;
     } catch (e) {
-      failed(what, (e as Error).message);
-      report({ error: (e as Error).message });
+      failed(what, e);
+      report({ error: (e as Error).message, errorCode: openErrorCode(e) });
       hooks.onEvent?.({ type: 'loaded', report: { error: (e as Error).message } });
       return { error: (e as Error).message };
     } finally {
@@ -673,7 +696,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const openFiles = (files: File[], read?: Source) => files.length ? (hooks.onEvent?.({ type: 'load', files }),
     open(async () => {
     const src = read ?? await fromFiles(files);
-    if (!src) throw new Error('no model among the files (.stp, .step, .stpz, .glb, .gltf, .json, .3mf)');
+    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .stpz, .glb, .gltf, .json, .3mf)');
     return src;
   }, files.map((f) => f.name).join(', '))) : undefined;
   // Link to this view...'s option, off at first, kept for this page: the device's defaults spelled out in the link
@@ -700,7 +723,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     try {
       files = await pickFiles();
     } catch (e) {
-      return failed('a file', (e as Error).message);
+      return failed('a file', e);
     }
     return openFiles(files);
   } }, 'open').name('Open file...');
@@ -713,7 +736,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     lastTyped = typed;
     const url = typedUrl(typed);
     if (url) await openUrl(url);
-    else failed(typed, 'not a URL, nor a path within the content root');
+    else failed(typed, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
   } }, 'load').name('Load Demo or URL...');
   // The open model's file (not an export), read again from its File or URL, where the user chooses, its name
   // suggested (the file's, or the URL's last segment); a .gltf's .bin and images aren't saved with it.
@@ -726,6 +749,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       try {
         again = await readAgain(src);
       } catch (e) {
+        record({ op: 'save', name: src.name, how: 'unreadable' });
         say(`saving ${src.name}: ${(e as Error).message}`, true);
         void showDialog({ key: 'readFailed', title: `Could not read ${src.name}`, error: true,
           body: [(e as Error).message],
@@ -738,13 +762,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           `was loaded: ${src.file ? 'the file has changed on disk' : 'the server now gives another file'} since ` +
           '(another size or SHA-256). The model shown is the one loaded; saving writes the file as it is now.'],
           buttons: [{ label: 'Save anyway', value: 'save' }, { label: 'Cancel', value: 'cancel', primary: true }] });
-        if (r.button !== 'save') return say(`${src.name}: not saved (it has changed since it was loaded)`);
+        if (r.button !== 'save') {
+          record({ op: 'save', name: src.name, how: 'notSaved' });
+          return say(`${src.name}: not saved (it has changed since it was loaded)`);
+        }
       }
       const how = await saveFile(src.name, again.bytes);
+      record({ op: 'save', name: src.name, how });
       if (how === 'cancelled') return;
       const others = formatOf(src.name) === 'gltf' ? ' (only the .gltf: not its .bin or images)' : '';
       say(`${how === 'saved' ? 'saved' : 'downloaded'} ${src.name}${others}`);
     } catch (e) {
+      record({ op: 'save', name: src.name, how: 'failed' });
       say(`saving ${src.name}: ${(e as Error).message}`, true);
       void showDialog({ key: 'saveFailed', title: `Could not save ${src.name}`, error: true,
         body: [(e as Error).message],
@@ -924,16 +953,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
   const runDetection = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun> => {
-    if (!viewer.model) return { text: 'No model open.', error: true };
-    if (viewer.loading) return { text: 'Still loading: detect once it\'s meshed.', error: true };
+    if (!viewer.model) return { text: 'No model open.', error: true, outcome: 'noModel' };
+    if (viewer.loading) return { text: 'Still loading: detect once it\'s meshed.', error: true, outcome: 'loading' };
     const parts = selectionOnly ? partsOf(selected) : undefined;
-    if (parts && !parts.length) return { text: 'Nothing selected.', error: true };
+    if (parts && !parts.length) return { text: 'Nothing selected.', error: true, outcome: 'nothingSelected' };
     const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on);
-    if (r.stopped) return { text: `Stopped after ${r.parts} parts (another run, or another model).` };
+    if (r.stopped) {
+      return { text: `Stopped after ${r.parts} parts (another run, or another model).`, outcome: 'stopped',
+        parts: r.parts };
+    }
     const text = `Detected ${r.segments.toLocaleString()} edge segments on ${r.parts.toLocaleString()} ` +
       `${r.parts === 1 ? 'part' : 'parts'}.`;
     say(text.toLowerCase().replace(/\.$/, ''));
-    return { text };
+    return { text, outcome: 'detected', parts: r.parts, segments: r.segments };
   };
   // (Shown in the panel and recorded as it begins, so what's selected meanwhile comes after it in a recording.)
   const detectEdges = (d: EdgeDetection, selectionOnly: boolean, on: DetectOn = 'bare') => {
@@ -1631,6 +1663,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         (missing.length ? `; not found: ${formatIds(missing, 60)}` : '') +
         (bad.length ? `; not IDs: ${bad.slice(0, 5).join(' ')}${bad.length > 5 ? ' ...' : ''}` : ''),
       !!(missing.length || bad.length) && !found.length);
+      record({ op: 'selectById', found: [...hit], missing, bad });
       return { selected: found.length, found: [...hit], missing, bad };
     },
     details: () => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources) : []),
@@ -1705,6 +1738,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     control: (path) => [...gui.controllersRecursive(), ...sgui.controllersRecursive()].find((c) =>
       controlPath(c) === path),
     folder: (path) => [...gui.foldersRecursive(), ...sgui.foldersRecursive()].find((f) => controlPath(f) === path),
+    outcomes: () => outcomes.map((o) => structuredClone(o)),
+    record,
     keys: () => [...gui.foldersRecursive(), ...sgui.foldersRecursive(), ...gui.controllersRecursive(),
       ...sgui.controllersRecursive()].map(controlPath),
     showSettings: () => showSettings(),

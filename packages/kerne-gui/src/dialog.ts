@@ -27,7 +27,7 @@ export interface DialogOptions {
    * value's lines kept), or text with links (`{ text, href }` pieces, opened in a new tab; `{ text, action }` done on a
    * click, the dialog left open), or elements of the caller's own.
    */
-  body: (string | HTMLElement | string[][] | { text: string; href?: string; action?: () => void }[])[];
+  body: (string | HTMLElement | string[][] | { text: string; href?: string; action?: () => void; key?: string }[])[];
   /** None: no row of buttons (then give it `closeButton`: Escape doesn't close it). */
   buttons: DialogButton[];
   /** An x at the title's right that closes it (resolving with the button `close`). */
@@ -92,13 +92,15 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
     }
     if (part.length && !Array.isArray(part[0])) {
       const p = document.createElement('p');
-      for (const piece of part as { text: string; href?: string; action?: () => void }[]) {
+      for (const piece of part as { text: string; href?: string; action?: () => void; key?: string }[]) {
         if (!piece.href && !piece.action) {
           p.append(piece.text);
           continue;
         }
         const a = document.createElement('a');
         a.textContent = piece.text;
+        // (A link's key, what tests and automation find it by: `data-action`.)
+        if (piece.key) a.dataset.action = piece.key;
         if (piece.action) {
           const action = piece.action;
           a.href = '#';

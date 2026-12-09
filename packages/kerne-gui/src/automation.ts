@@ -19,7 +19,7 @@ import { formatOf } from './formats.ts';
 import { AXES, type SectionSettings } from './section.ts';
 import { hex, Recorder, RECORDING_FORMAT, replay, type RecordedModel, type Recording, type ReplayOptions,
   type ReplayReport, type Session } from './recorder.ts';
-import { replayed } from './replay-report.ts';
+import { divergenceText, replayed } from './replay-report.ts';
 import { nodeForPick } from './selection.ts';
 import { contentPath, fromFiles, fromUrl, pickFiles, typedUrl, type Source } from './sources.ts';
 import type { RenderSettings } from './style.ts';
@@ -29,7 +29,7 @@ import { backendsFromQuery, deflectionFromQuery, deflectionQuery, fromQuery, hea
   './view-state.ts';
 import type { TessellationSettings } from './tessellation.ts';
 import type { EdgeDetection } from './edges.ts';
-import type { MeshedWith, Viewer } from './viewer.ts';
+import type { LoadProgress, MeshedWith, Viewer } from './viewer.ts';
 import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles } from './file-handles.ts';
 import { pushAll } from './arrays.ts';
 import { addressProblemText, type AddressProblem } from './address-problems.ts';
@@ -84,6 +84,8 @@ export interface CadViewer {
   apply(state: ViewState): AddressProblem[];
   /** What the start's address couldn't use (none before the start is done). */
   addressProblems(): AddressProblem[];
+  /** What a load or Mesh again is doing, as data (viewer.ts's LoadProgress), else what the last one did last. */
+  progress(): LoadProgress;
   /** The view's address: the model's URL (if it came from one) and the state. */
   link(): string;
   /** The nodes, their paths and whether they're hidden (detail too when the tree shows it). */
@@ -381,6 +383,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   const api: CadViewer = {
     version: VERSION,
     addressProblems: () => [...startProblems],
+    progress: () => viewer.progress(),
     ready: Promise.resolve(),
     load: async (url) => {
       const r = await loadUrl(url);
@@ -473,7 +476,9 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   api.recording = () => recorder.snapshot() ?? lastRecording;
   api.replay = async (rec, opts) => {
     await busy.catch(() => {});
-    return replay(rec, viewer, ui, session, opts);
+    const report = await replay(rec, viewer, ui, session, opts);
+    ui.record({ op: 'replay', report: structuredClone(report) });
+    return report;
   };
   addRecordingControls(ui, api, recorder);
   if (new URLSearchParams(location.search).has('record')) recorder.start();
@@ -619,13 +624,13 @@ function addRecordingControls(ui: Ui, api: CadViewer, recorder: Recorder): void 
     try {
       const r = await api.replay(rec, { openModel: (m) => openRecordedModel(ui, m), realtime: true,
         signal: stopping.signal });
-      if (r.aborted === 'stopped') return ui.say(replayed(r));
+      if (r.aborted?.kind === 'stopped') return ui.say(replayed(r));
       if (r.aborted) return ui.say('replay stopped: the recorded model wasn\'t opened', true);
       const n = r.divergences.length;
       ui.say(`${replayed(r)}; ${n ? `${n} divergence${n === 1 ? '' : 's'}` : 'as recorded'}`, n > 0);
       if (n) void ui.notice('replayDivergences', `Replay: ${n} divergence${n === 1 ? '' : 's'}`,
         'Where the replay didn\'t go as '
-        + 'recorded:', r.divergences, true);
+        + 'recorded:', r.divergences.map(divergenceText), true);
     } catch (e) {
       ui.say(`replay: ${(e as Error).message}`, true);
     } finally {
