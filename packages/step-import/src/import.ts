@@ -20,7 +20,8 @@ import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate,
 import { stepBrep } from './brep.ts';
 import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
 import type { GeomModule } from '@ncotb/cad-geom';
-import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions } from '@ncotb/cad-heal';
+import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions, type HealSceneProgress, healSceneProgressWords }
+  from '@ncotb/cad-heal';
 import { moveMesh, readTessellated, tessellatedItems } from './tessellated.ts';
 
 export interface ImportOptions extends OpenOptions {
@@ -56,14 +57,16 @@ export interface ImportOptions extends OpenOptions {
  * A phase of the import: `reading` the file (the lexical scan and index), `structure` (binding to the schema and
  * the products, representations and styles), `parts` (each representation made a part, with its model; most of a
  * large file's time), `assembly` (components, occurrences, overrides, layers), `healing` (the parts' models healed:
- * `done` of `total` parts with models, where healing is on; `detail` where healing is within a part, as healScene's
- * `progress` says it: "part i of n: <step>", told at least every second or so through a slow part).
+ * `done` of `total` parts with models, where healing is on; `healing` where healing is within a part, healScene's
+ * `progress` (what a consumer reads), told at least every second or so through a slow part, and `detail` its words
+ * ("part i of n: <step>", cad-heal's healSceneProgressWords)).
  */
 export interface ImportProgress {
   phase: 'reading' | 'structure' | 'parts' | 'assembly' | 'healing';
   done?: number;
   total?: number;
   detail?: string;
+  healing?: HealSceneProgress;
 }
 
 export interface ImportResult {
@@ -102,9 +105,9 @@ export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal
     healed = done;
     opts.onProgress?.({ phase: 'healing', done, total: all });
     heal.onPart?.(done, all);
-  }, progress: (detail) => {
-    opts.onProgress?.({ phase: 'healing', done: healed, total, detail });
-    heal.progress?.(detail);
+  }, progress: (p) => {
+    opts.onProgress?.({ phase: 'healing', done: healed, total, detail: healSceneProgressWords(p), healing: p });
+    heal.progress?.(p);
   } }, opts.geomModule);
 }
 

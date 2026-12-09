@@ -13,7 +13,8 @@
 //   PLANT=1: every tenth part's re-heal given its analysis with one coedge's givenPcurve changed (a planted provenance
 //   error), and its defaults' healed model, where it has two shells or more, with a face use swapped between two
 //   shells (a shell in pieces), to show the check sees them: each an extra case, counted only as planted and seen,
-//   never in the per-set and per-pair counts.
+//   never in the per-set and per-pair counts. The run exits 1 if nothing was planted or a plant went unseen
+//   (corpus.ts' plantVerdict).
 import fs from 'node:fs';
 import { ANALYSIS_TABLES, analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND,
   openAnalysis, openBrep, rowCount, TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
@@ -21,7 +22,7 @@ import { init, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
 import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -246,6 +247,7 @@ if (import.meta.main) {
   if (plant) {
     console.log(`PLANT=1: ${all.planted} planted, ${all.plantedSeen} seen; ${all.plantedShells} shells planted, `
       + `${all.plantedShellsSeen} seen (each checked apart: the counts below are of the unplanted healings alone)`);
+    plantVerdict(all.planted + all.plantedShells, all.plantedSeen + all.plantedShellsSeen);
   }
   console.log('Healed models invalid (more of a validateBrep code than the source has, or a JSON round trip changing '
     + 'them), per set:');
