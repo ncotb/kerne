@@ -12,7 +12,8 @@
 // Usage: CHILDREN=8 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
 //   PLANT=1: every tenth part's re-heal given its analysis with one coedge's givenPcurve changed (a planted provenance
 //   error), and its defaults' healed model, where it has two shells or more, with a face use swapped between two
-//   shells (a shell in pieces), to show the check sees them.
+//   shells (a shell in pieces), to show the check sees them: each an extra case, counted only as planted and seen,
+//   never in the per-set and per-pair counts.
 import fs from 'node:fs';
 import { ANALYSIS_TABLES, analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND,
   openAnalysis, openBrep, rowCount, TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
@@ -161,28 +162,39 @@ export const check: FileCheck<undefined, Result> = {
       const planting = plant && plantedPart(where);
       at('validating');
       const before = validation(m), trips = roundTrips(m);
+      // (What a healed model shows as invalid; the planted copy's apart, only to count it seen.)
+      const invalid = (healed: BrepData): string[] => {
+        const out: string[] = [];
+        for (const [code, n] of validation(healed)) if (n > (before.get(code) ?? 0)) out.push(code);
+        if (trips && !roundTrips(healed)) out.push('JSON round trip changed the bytes');
+        return out;
+      };
       for (const [k, h] of Object.entries(once)) {
         if (!h.changed) continue;
-        let healed = h.model;
-        const plantedHere = planting && k === 'defaults' ? plantedShells(healed) : undefined;
-        if (plantedHere) { healed = plantedHere; R.plantedShells++; }
         const T = R.invalid[k] ??= {};
-        let seen = false;
-        for (const [code, n] of validation(healed)) {
-          if (n > (before.get(code) ?? 0)) { tally(T, code, where); seen = true; }
+        for (const w of invalid(h.model)) tally(T, w, where);
+        const plantedHere = planting && k === 'defaults' ? plantedShells(h.model) : undefined;
+        if (plantedHere) {
+          R.plantedShells++;
+          if (invalid(plantedHere).length) R.plantedShellsSeen++;
         }
-        if (trips && !roundTrips(healed)) { tally(T, 'JSON round trip changed the bytes', where); seen = true; }
-        if (plantedHere && seen) R.plantedShellsSeen++;
       }
       for (const [A, a] of Object.entries(once)) {
         for (const [B, b] of Object.entries(once)) {
           at(`healing (${A}) again (${B})`);
-          let analysis = a.analysis, plantedThis = false;
-          if (planting && A !== B && A === 'defaults' && analysis) {
-            const p = plantedAnalysis(analysis, a.model);
-            if (p) { analysis = p; plantedThis = true; R.planted++; }
+          // (A planted analysis healed again apart, only to count it seen: the pair's counts are the unplanted
+          // healings', so a PLANT=1 run's totals are findings as a plain run's are.)
+          if (planting && A !== B && A === 'defaults' && a.analysis) {
+            const p = plantedAnalysis(a.analysis, a.model);
+            if (p) {
+              R.planted++;
+              const x = await healPart(a.model, SETS[B]!, module, undefined, p);
+              R.heals++;
+              if (differ(TABLES, x.model, b.model, 'model').length
+                || differ(ANALYSIS_TABLES, x.analysis, b.analysis, 'analysis').length) R.plantedSeen++;
+            }
           }
-          const twice = await healPart(a.model, SETS[B]!, module, undefined, analysis);
+          const twice = await healPart(a.model, SETS[B]!, module, undefined, a.analysis);
           R.heals++;
           const key = `h(h(m, ${A}), ${B})`, P = R.pairs[key] ??= { parts: 0, differ: 0, why: {} };
           P.parts++;
@@ -209,7 +221,6 @@ export const check: FileCheck<undefined, Result> = {
           if (why.length) {
             P.differ++;
             for (const w of why) tally(P.why, w, where);
-            if (plantedThis) R.plantedSeen++;
           }
         }
       }
@@ -234,7 +245,7 @@ if (import.meta.main) {
   console.log(`Sets: ${Object.entries(SETS).map(([k, o]) => `${k} ${JSON.stringify(o)}`).join('; ')}`);
   if (plant) {
     console.log(`PLANT=1: ${all.planted} planted, ${all.plantedSeen} seen; ${all.plantedShells} shells planted, `
-      + `${all.plantedShellsSeen} seen`);
+      + `${all.plantedShellsSeen} seen (each checked apart: the counts below are of the unplanted healings alone)`);
   }
   console.log('Healed models invalid (more of a validateBrep code than the source has, or a JSON round trip changing '
     + 'them), per set:');
