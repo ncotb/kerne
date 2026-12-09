@@ -1,7 +1,7 @@
 // Pass 2: decode one instance (or header entity) from its byte range into the raw instance model.
 
 import {
-  makeList, ParseError, stepCoded, type Diagnostic, type EntityRecord, type Instance, type Value,
+  makeList, ParseError, type ParseErrorCode, stepCoded, type Diagnostic, type EntityRecord, type Instance, type Value,
 } from './model.ts';
 import { decodeString } from './strings.ts';
 
@@ -41,7 +41,7 @@ export function decodeInstance(bytes: Uint8Array, start: number, end: number, wa
       if (d.peek() === RPAREN) { d.pos++; break; }
       parts.push(d.record());
     }
-    if (parts.length === 0) throw d.error('empty complex instance');
+    if (parts.length === 0) throw d.error('empty complex instance', 'emptyComplex');
     inst = { id, parts };
   } else {
     const r = d.record();
@@ -65,7 +65,7 @@ export function decodeList(bytes: Uint8Array, start: number, end: number): Value
   d.skip();
   const v = d.list();
   d.skip();
-  if (d.pos < end) throw d.error('unexpected text after list');
+  if (d.pos < end) throw d.error('unexpected text after list', 'textAfterList');
   return v;
 }
 
@@ -95,7 +95,7 @@ class Decoder {
       if (c === SLASH && b[this.pos + 1] === STAR) {
         let j = this.pos + 2;
         while (j < this.limit - 1 && !(b[j] === STAR && b[j + 1] === SLASH)) j++;
-        if (j >= this.limit - 1) throw this.error('unterminated comment');
+        if (j >= this.limit - 1) throw this.error('unterminated comment', 'unterminatedComment');
         this.pos = j + 2;
         continue;
       }
@@ -104,7 +104,7 @@ class Decoder {
   }
 
   expect(c: number): void {
-    if (this.peek() !== c) throw this.error(`expected '${String.fromCharCode(c)}'`);
+    if (this.peek() !== c) throw this.error(`expected '${String.fromCharCode(c)}'`, 'expectedChar');
     this.pos++;
   }
 
@@ -113,7 +113,7 @@ class Decoder {
     this.skip();
     this.expect(SEMI);
     this.skip();
-    if (this.pos < this.limit) throw this.error('unexpected text after ;');
+    if (this.pos < this.limit) throw this.error('unexpected text after ;', 'textAfterEnd');
   }
 
   unsigned(): number {
@@ -126,7 +126,7 @@ class Decoder {
       v = v * 10 + d;
       this.pos++;
     }
-    if (this.pos === s) throw this.error('expected digits');
+    if (this.pos === s) throw this.error('expected digits', 'expectedDigits');
     return v;
   }
 
@@ -135,7 +135,7 @@ class Decoder {
     const s = this.pos;
     if (b[this.pos] === BANG) this.pos++;
     while (this.pos < this.limit && KW[b[this.pos]!]) this.pos++;
-    if (this.pos === s) throw this.error('expected a keyword');
+    if (this.pos === s) throw this.error('expected a keyword', 'expectedKeyword');
     let k = '';
     for (let i = s; i < this.pos; i++) k += String.fromCharCode(b[i]!);
     return k.toUpperCase();
@@ -168,7 +168,7 @@ class Decoder {
       const c = this.peek();
       if (c === COMMA) { this.pos++; continue; }
       if (c === RPAREN) { this.pos++; return out; }
-      throw this.error("expected ',' or ')'");
+      throw this.error("expected ',' or ')'", 'expectedCommaOrParen');
     }
   }
 
@@ -196,7 +196,7 @@ class Decoder {
         return DERIVED;
       case QUOTE: {
         const s = decodeString(b, this.pos, this.limit);
-        if (!s) throw this.error('unterminated string');
+        if (!s) throw this.error('unterminated string', 'unterminatedString');
         this.pos = s.end;
         return { k: 'str', v: s.value };
       }
@@ -206,17 +206,19 @@ class Decoder {
         for (; j < this.limit && b[j] !== DQUOTE; j++) {
           const h = b[j]!;
           if (WS[h]) continue;
-          if (!((h >= 0x30 && h <= 0x39) || (h >= 0x41 && h <= 0x46))) throw this.error('invalid binary digit');
+          if (!((h >= 0x30 && h <= 0x39) || (h >= 0x41 && h <= 0x46))) {
+            throw this.error('invalid binary digit', 'invalidBinaryDigit');
+          }
           hex += String.fromCharCode(h);
         }
-        if (j >= this.limit) throw this.error('unterminated binary');
+        if (j >= this.limit) throw this.error('unterminated binary', 'unterminatedBinary');
         this.pos = j + 1;
         return { k: 'bin', v: hex };
       }
       case DOT: {
         let j = this.pos + 1;
         while (j < this.limit && KW[b[j]!]) j++;
-        if (b[j] !== DOT || j === this.pos + 1) throw this.error('invalid enumeration');
+        if (b[j] !== DOT || j === this.pos + 1) throw this.error('invalid enumeration', 'invalidEnumeration');
         let v = '';
         for (let i = this.pos + 1; i < j; i++) v += String.fromCharCode(b[i]!);
         this.pos = j + 1;
@@ -235,7 +237,8 @@ class Decoder {
       this.expect(RPAREN);
       return { k: 'typed', type, v };
     }
-    throw this.error(c < 0 ? 'unexpected end of instance' : `unexpected '${String.fromCharCode(c)}'`);
+    throw c < 0 ? this.error('unexpected end of instance', 'unexpectedEnd')
+      : this.error(`unexpected '${String.fromCharCode(c)}'`, 'unexpectedChar');
   }
 
   /** Integers have no '.' or exponent. Reals should have a '.', but `1E-5` is accepted as a real too. */
@@ -246,7 +249,7 @@ class Decoder {
     if (b[i] === PLUS || b[i] === MINUS) i++;
     const digits = i;
     while (i < this.limit && b[i]! >= 0x30 && b[i]! <= 0x39) i++;
-    if (i === digits) throw this.error('expected a number');
+    if (i === digits) throw this.error('expected a number', 'expectedNumber');
     let real = false;
     if (b[i] === DOT) {
       real = true;
@@ -270,7 +273,7 @@ class Decoder {
       big) : big };
   }
 
-  error(msg: string): ParseError {
-    return new ParseError(msg, this.pos);
+  error(msg: string, code: ParseErrorCode): ParseError {
+    return new ParseError(msg, this.pos, code);
   }
 }

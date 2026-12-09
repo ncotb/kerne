@@ -51,6 +51,18 @@ export interface BoundAttribute {
   value: Value;
 }
 
+/** A caller's bug: `get` given a name that two supertypes declare, unqualified. */
+export class AmbiguousAttributeError extends Error {
+  readonly id: number;
+  readonly attribute: string;
+  constructor(id: number, attribute: string) {
+    super(`#${id}: attribute '${attribute}' is ambiguous; qualify it with the declaring entity`);
+    this.name = 'AmbiguousAttributeError';
+    this.id = id;
+    this.attribute = attribute;
+  }
+}
+
 export class BoundInstance {
   readonly instance: Instance;
   readonly position: number;
@@ -95,8 +107,7 @@ export class BoundInstance {
       }
     }
     const a = this.byName.get(name.includes('.') ? name.replace(/^[^.]*/, (e) => e.toUpperCase()) : name);
-    if (a === null) throw new Error(
-      `#${this.id}: attribute '${name}' is ambiguous; qualify it with the declaring entity`);
+    if (a === null) throw new AmbiguousAttributeError(this.id, name);
     return a?.value;
   }
 }
