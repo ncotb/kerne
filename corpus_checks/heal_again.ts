@@ -17,7 +17,7 @@
 //   (corpus.ts' plantVerdict).
 import fs from 'node:fs';
 import { ANALYSIS_TABLES, analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND,
-  openAnalysis, openBrep, rowCount, TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
+  openAnalysis, openBrep, rowCount, SHELL_KIND, TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
 import { init, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
 import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
@@ -100,16 +100,32 @@ function roundTrips(m: BrepData): boolean {
 }
 
 /**
- * A copy of a model with a face use swapped between two of its shells of two uses or more (a shell in pieces: each
- * keeps a face of the other's), or none.
+ * A copy of a model with a face use swapped between two of its shells (a shell in pieces: each keeps a face of the
+ * other's), or none. Only where it must show: two shells declared closed, of two uses or more, that validate with
+ * neither shellClosed nor shellPieces, and faces bounded by different edges (each shell then has edges used once, so
+ * shellClosed); elsewhere (shells already open, or one face's twin in the other shell) it could pass unseen.
  */
 function plantedShells(m: BrepData): BrepData | undefined {
+  const flagged = new Set<number>();
+  for (const x of validateBrep(m)) {
+    if (x.code === 'brep.shellClosed' || x.code === 'brep.shellPieces') flagged.add((x.data as { row: number }).row);
+  }
   const big: number[] = [];
-  for (let s = 0; s < rowCount(m, 'shell') && big.length < 2; s++) if (m.shell.count[s]! >= 2) big.push(s);
+  for (let s = 0; s < rowCount(m, 'shell') && big.length < 2; s++) {
+    if (m.shell.count[s]! >= 2 && m.shell.kind[s] === SHELL_KIND.closed && !flagged.has(s)) big.push(s);
+  }
   if (big.length < 2) return undefined;
-  const c = openBrep(m.buffer.slice(0)), a = c.shell.first[big[0]!]!, b = c.shell.first[big[1]!]!;
-  if (c.faceUse.face[a] === c.faceUse.face[b]) return undefined;
-  [c.faceUse.face[a], c.faceUse.face[b]] = [c.faceUse.face[b]!, c.faceUse.face[a]!];
+  const a = m.shell.first[big[0]!]!, b = m.shell.first[big[1]!]!, fa = m.faceUse.face[a]!, fb = m.faceUse.face[b]!;
+  const edges = (f: number) => {
+    const out: number[] = [];
+    for (let l = m.face.firstLoop[f]!; l < m.face.firstLoop[f]! + m.face.loopCount[f]!; l++) {
+      for (let c = m.loop.first[l]!; c < m.loop.first[l]! + m.loop.count[l]!; c++) out.push(m.coedge.edge[c]!);
+    }
+    return out.sort((x, y) => x - y).join();
+  };
+  if (fa === fb || edges(fa) === edges(fb)) return undefined;
+  const c = openBrep(m.buffer.slice(0));
+  [c.faceUse.face[a], c.faceUse.face[b]] = [fb, fa];
   return c;
 }
 
