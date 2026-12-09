@@ -53,12 +53,20 @@ export interface UpdateState {
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-/** Rejects with `what` after `ms`, unless `p` settles first. */
-async function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+/** `within`'s own rejection: `p` didn't settle in time (told apart by class, not by its words). */
+export class TimedOut extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TimedOut';
+  }
+}
+
+/** Rejects with a TimedOut saying `what` after `ms`, unless `p` settles first. */
+export async function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([p, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(what)), ms);
+      timer = setTimeout(() => reject(new TimedOut(what)), ms);
     })]);
   } finally {
     clearTimeout(timer);
@@ -114,19 +122,25 @@ export async function cachedShare(files: readonly BuildFile[]): Promise<number> 
 }
 
 /**
+ * What a failed update of the service worker's script is said as: offline, where the browser says so; our own time
+ * limit as it is; anything else the browser's (whose words name the scope and script at length) in short.
+ */
+export function updateFailure(e: unknown, onLine: boolean): Error {
+  if (onLine === false) return new Error('offline');
+  return e instanceof TimedOut ? e : new Error('its service worker could not be fetched');
+}
+
+/**
  * Resolves once the service worker has the new build (at once if there's none, or nothing new); throws if it can't
  * be had: the script not fetched (within `timeout`), or the new worker's install failing (it's discarded).
  */
 async function workerUpdated(timeout = FETCH_TIMEOUT): Promise<void> {
   const reg = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
   if (!reg) return;
-  const late = `no answer within ${timeout / 1000} s`;
   try {
-    await within(reg.update(), timeout, late);
+    await within(reg.update(), timeout, `no answer within ${timeout / 1000} s`);
   } catch (e) {
-    if (navigator.onLine === false) throw new Error('offline');
-    // (The browser's own error names the scope and script at length.)
-    throw e instanceof Error && e.message === late ? e : new Error('its service worker could not be fetched');
+    throw updateFailure(e, navigator.onLine);
   }
   const w = reg.installing ?? reg.waiting;
   if (!w) return;
