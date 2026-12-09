@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { repeats } from '../src/manifold.ts';
-import { coded, FallbackTessellator, judgeResult, notManifoldCount, notManifoldData, notManifoldDiagnostic,
+import { coded, FallbackTessellator, hasCode, judgeResult, notManifoldCount, notManifoldData, notManifoldDiagnostic,
   notManifoldMessage, openEdgesError, openEdgesMessage, reported, type Scene, shellDefects, shellsManifold,
   tessellateScene, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { unworded } from './diagnostics.ts';
 
 const d = cube().finish();
 /** The cube's faces (cad-brep's test cube): 21 the bottom (z 0), 22 the top, 23 to 26 the sides. */
@@ -53,7 +54,7 @@ test('manifold: a face wound against its neighbours: its four sides used twice t
   assert.deepEqual(x.edges.map((e) => [e.kind, e.on.length, e.uses.map(([f, n]) => [f === 21, n])]),
     Array(4).fill(['misoriented', 1, [[true, 1], [false, 1]]]));
   const msg = WOUND;
-  assert.deepEqual(notManifoldDiagnostic(d, flipped(quads(d), 21)), { severity: 'error', message: msg,
+  assert.deepEqual(unworded(notManifoldDiagnostic(d, flipped(quads(d), 21))!), { severity: 'error',
     code: 'mesh.notManifold', data: WOUND_DATA });
   const wound = notManifoldDiagnostic(d, flipped(quads(d), 21))!;
   assert.equal(notManifoldCount([wound]), 4);
@@ -184,7 +185,7 @@ test('tessellateScene: an error where a part\'s mesh, as kept, isn\'t a closed, 
   const opts = { measures: false, join: false, fill: false, orient: false, linearDeflection: 0.1 };
   const sc = scene();
   const r = await tessellateScene(sc, backend(bad), opts);
-  assert.deepEqual(r.diagnostics, [{ severity: 'error', message: msg, code: 'mesh.notManifold', data: WOUND_DATA,
+  assert.deepEqual(r.diagnostics.map(unworded), [{ severity: 'error', code: 'mesh.notManifold', data: WOUND_DATA,
     source: { format: 'step', id: 7 } }]);
   assert.deepEqual(sc.parts[0]!.lods[0]!.mesh.defectFaces, [21, 23, 24, 25, 26]);
   // Its four sides' segments, each on the cube's corners.
@@ -194,7 +195,8 @@ test('tessellateScene: an error where a part\'s mesh, as kept, isn\'t a closed, 
   // Under a target: a warning where its (a) only warns (rendering), an error where it's one (manufacturing).
   for (const [target, severity] of [['rendering', 'warning'], ['manufacturing', 'error']] as const) {
     const t = await tessellateScene(scene(), backend(bad), { ...opts, target });
-    assert.deepEqual(t.diagnostics.filter((x) => x.message === msg).map((x) => x.severity), [severity], target);
+    assert.deepEqual(t.diagnostics.filter((x) => hasCode(x, 'mesh.notManifold')).map((x) => [x.severity, x.data]),
+      [[severity, WOUND_DATA]], target);
   }
   const good = scene();
   assert.deepEqual((await tessellateScene(good, backend(quads(d)), opts)).diagnostics, []);
@@ -234,7 +236,8 @@ test('fallback: a primary whose mesh isn\'t an oriented manifold falls back, jud
   const bad = flipped(quads(d), 21);
   const v = judgeResult(bad, d, 0.1);
   assert.deepEqual([v.ok, v.rank], [false, [0, 0, 0, 0, 4, 0, 0]]);
-  assert.match(v.problems[0]!, /^not a closed, oriented manifold over its closed shells: 4 mesh edges/);
+  assert.deepEqual(v.problems.map((p) => p.kind === 'notManifold' && p.shells.open + p.shells.misoriented
+    + p.shells.nonManifold + p.shells.vertices), [4]);
   const a = backend(bad, 'a'), b = backend(quads(d), 'b');
   const t = new FallbackTessellator(a, b, { perFace: false, join: false, fill: false, orient: false });
   const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer), origin: [0, 0, 0],

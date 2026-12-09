@@ -18,6 +18,22 @@ test('findEdges: three.js\'s EdgesGeometry exactly at its 4 places, on shapes in
   }
 });
 
+test('findEdges: three.js\'s EdgesGeometry exactly on triangle soups: edges of three or more triangles, repeated, '
+  + 'degenerate, both ways', () => {
+  // (Corners on a 3 x 3 x 2 lattice, so most edges are shared many times; a fixed generator: the same each run.)
+  let seed = 1;
+  const next = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
+  for (let run = 0; run < 20; run++) {
+    const p: number[] = [];
+    for (let t = 0; t < 3 * 40; t++) p.push(Math.floor(3 * next()), Math.floor(3 * next()), Math.floor(2 * next()));
+    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    for (const angle of [1, 30, 89]) {
+      assert.deepEqual(found(g, angle, 1e4), Array.from(new THREE.EdgesGeometry(g, angle).getAttribute('position')
+        .array), `soup ${run} at ${angle} degrees`);
+    }
+  }
+});
+
 test('findEdges: vertices one or apart by the grid; 1 um in the world', () => {
   assert.equal(EDGE_GRID_MM, 0.001);
   // Two triangles in one plane sharing an edge whose ends differ by 2e-5 between them: on a grid of 1e-4 one vertex

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BREP_MESSAGES, brepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData, brepHasCode, brepMessage,
-  type GeometryProblem } from '../src/index.ts';
+import {
+  BREP_FORMAT_MESSAGES, BREP_MESSAGES, brepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData,
+  type BrepFormatCode, BrepFormatError, brepHasCode, brepMessage, type GeometryProblem,
+} from '../src/index.ts';
 
 // Each code's words from its data, one or more of each code and each kind of problem.
 const PINS: [BrepDiagnosticCode, unknown, string][] = [
@@ -300,6 +302,34 @@ test('validateBrep\'s codes: each code\'s words from its data', () => {
     if (said !== words) wrong.push(`${code}: ${said}, not ${words}`);
   }
   assert.deepEqual(wrong, []);
+});
+
+// BrepFormatError's words from its data, every code.
+const FORMAT_PINS: [BrepFormatCode, unknown, string][] = [
+  ['tooShort', { bytes: 7 }, '7 bytes: too short'],
+  ['magic', { magic: 'CBR2', want: 'CBR6' }, 'magic "CBR2", not CBR6'],
+  ['columns', { count: 9, want: 8 }, '9 columns, not 8'],
+  ['columnFit', { table: 'edge', column: 'range', count: 4, offset: 12 }, 'edge.range: 4 values at byte 12 don\'t fit'],
+  ['columnWidth', { table: 'edge', column: 'range', count: 3, width: 2 }, 'edge.range: 3 values, not rows of 2'],
+  ['tableRows', { table: 'coedge', rows: [3, 2] }, 'coedge: columns of 3, 2 rows'],
+  ['single', { table: 'analysis' }, 'not one analysis row'],
+  ['otherModel', {}, 'an analysis of another model (its hash isn\'t the model buffer\'s SHA-256)'],
+  ['analysisRows', { table: 'face', rows: 3, want: 2 }, 'analysis face: 3 rows, the model\'s 2'],
+  ['traceRows', { row: 1, coedge: 5, coedges: 4 }, 'analysis trace row 1: coedge 5 (4 coedges)'],
+  ['refused', { reader: 'KerneTessellator.expectedCounts' }, 'KerneTessellator.expectedCounts: not a cad-brep model'],
+  ['refused', { reader: 'KerneTessellator.partSize' }, 'KerneTessellator.partSize: not a cad-brep model'],
+  ['refused', { reader: 'cad-oracle' }, 'cad-oracle: not a B-rep model buffer'],
+  ['refused', { reader: 'cad-geom' }, 'cad-geom: not a B-rep buffer (cad-brep\'s format)'],
+];
+
+test('BrepFormatError: each code\'s words from its data, every code pinned', () => {
+  const wrong: string[] = [];
+  for (const [code, data, words] of FORMAT_PINS) {
+    const e = new BrepFormatError(code, data as never);
+    if (e.message !== words) wrong.push(`${code}: ${e.message}, not ${words}`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(Object.keys(BREP_FORMAT_MESSAGES).filter((c) => !FORMAT_PINS.some(([p]) => p === c)), []);
 });
 
 test('brepHasCode: a diagnostic of its code, not of another', () => {

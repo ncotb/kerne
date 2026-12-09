@@ -890,10 +890,11 @@ test('in a file of another unit, every length is millimetres and nothing else ch
     rowCount(a, 'item')], [31, 12, 5, 3, 24]);
   // (The three curve-bounded faces carry every kind of p-curve as segments that don't make a closed boundary: left
   // as segments, said.)
-  assert.deepEqual(mm.diagnostics.filter((d) => d.severity !== 'info' && problem(d)?.kind !== 'torusNegativeMajor')
-    .map((d) => (hasCode(d, 'import.brep') && 'from' in d.data ? d.data.from : d.code)),
-    [{ code: 'brep.faceSegmentNoEnds', data: { id: 350 } }, { code: 'brep.faceSegmentNoEnds', data: { id: 351 } },
-      { code: 'brep.faceSegmentsApart', data: { id: 352 } }]);
+  const said = mm.diagnostics.filter((d) => d.severity !== 'info' && problem(d)?.kind !== 'torusNegativeMajor');
+  const from = (d: (typeof said)[number]) => hasCode(d, 'import.brep') && 'from' in d.data ? d.data.from : undefined;
+  assert.deepEqual(said.map((d) => from(d) ?? d.code), [
+    { code: 'brep.faceSegmentNoEnds', data: { id: 350 } }, { code: 'brep.faceSegmentNoEnds', data: { id: 351 } },
+    { code: 'brep.faceSegmentsApart', data: { id: 352 } }]);
   for (const [k, text] of [[10, ALL_KINDS.replace('.MILLI.', '.CENTI.')], [25.4, inch]] as const) {
     const scene = (await importStep(file(text), { heal: { heal: false } })).scene;
     const problems: string[] = [];

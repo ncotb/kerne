@@ -53,6 +53,33 @@ const ALLOWED: [string, string, string, string][] = [
   ['packages/gltf-export/src/index.ts', 'String.fromCharCode', 'bytes.subarray(i, i + 3 * 8192)',
     'chunks of 24 576 bytes'],
   ['packages/kerne-cli/src/stepconv.ts', 'this.inner.tessellate', 'a', 'a method\'s arguments passed on'],
+  ['packages/kerne-gui/src/appearance-dialog.ts', 's.replaceChildren',
+    'list.map(([v, t]) => new Option(t, v))', 'a select\'s own few options'],
+  ['packages/kerne-gui/src/camera.ts', 'THREE.Vector3', 'v.dir', 'a vector'],
+  ['packages/kerne-gui/src/camera.ts', 'THREE.Vector3', 'v.up', 'a vector'],
+  ['packages/kerne-gui/src/camera.ts', 'THREE.Vector3', 'signs', 'a vector'],
+  ['packages/kerne-gui/src/camera.ts', 'THREE.Vector3', 'look.dir', 'a vector'],
+  ['packages/kerne-gui/src/camera.ts', 'THREE.Vector3', 'look.up', 'a vector'],
+  ['packages/kerne-gui/src/camera.ts', '_z.set', 'VIEWS.iso.dir', 'a vector'],
+  ['packages/kerne-gui/src/camera.ts', 'z.set', 'VIEWS.iso.dir', 'a vector'],
+  ['packages/kerne-gui/src/gnomon.ts', 'Math.max', 'a', 'a vector\'s three components'],
+  ['packages/kerne-gui/src/gnomon.ts', 'THREE.Vector3', 'VIEWS[view].dir', 'a vector'],
+  ['packages/kerne-gui/src/gnomon.ts', 'THREE.Vector3', 'VIEWS[view].up', 'a vector'],
+  ['packages/kerne-gui/src/gnomon.ts', 'Math.min',
+    'others.map((p) => Math.hypot(p.x - (origin.x + s * size), p.y - origin.y))', 'the gnomon\'s other labels'],
+  ['packages/kerne-gui/src/gnomon.ts', 'THREE.Vector3', 'VIEWS[v].dir', 'a vector'],
+  ['packages/kerne-gui/src/load-fit.ts', 'THREE.Vector3', 'bounds.center', 'a point'],
+  ['packages/kerne-gui/src/scene-graph.ts', 'obj.position.set', 'mesh.origin', 'a point'],
+  ['packages/kerne-gui/src/selection.ts', 'THREE.Vector3', 's.center', 'a point'],
+  ['packages/kerne-gui/src/ui.ts', '(folder.controllers as unknown[]).splice',
+    'order.filter((c) => !(c instanceof GUI))', 'a folder\'s own controls'],
+  ['packages/kerne-gui/src/ui.ts', 'folder.folders.splice', 'folders', 'a folder\'s own folders'],
+  ['packages/kerne-gui/src/ui.ts', 'all.splice', 'order', 'a folder\'s own controls and folders'],
+  ['packages/kerne-gui/src/ui.ts', 'sgui.add', 'TAP_MARK_RANGE', 'a slider\'s range and step'],
+  ['packages/kerne-gui/src/ui.ts', 'sgui.add', 'DOUBLE_TAP_RANGE', 'a slider\'s range and step'],
+  ['packages/kerne-gui/src/viewer.ts', 'this.camera.up.set', 'VIEWS.iso.up', 'a vector'],
+  ['packages/kerne-gui/src/viewer.ts', 'this.camera.position.set', 'VIEWS.iso.dir', 'a vector'],
+  ['packages/kerne-gui/src/viewer.ts', 'THREE.Vector3', 'own.center', 'a point'],
   ['packages/step-export/src/export.ts', 'out.push', 'stepContext(ids, assemblyCtx, unit, undefined, schemaName === '
     + '\'ap214\')', 'a context\'s few lines'],
   ['packages/step-export/src/geometry.ts', 'Math.min', 'r', 'a range\'s two ends'],
@@ -94,9 +121,8 @@ export function spreadsIn(text: string): [string, string, number][] {
 }
 
 test('spreads: none into call arguments in the packages\' sources but those allowed (fixed lengths)', () => {
-  // (kerne-gui's own: not yet scanned.)
   const files = execFileSync('git', ['ls-files', 'packages/*/src/*.ts', 'packages/*/src/**/*.ts'], { cwd: root,
-    encoding: 'utf8' }).split('\n').filter((f) => f && !f.endsWith('.d.ts') && !f.startsWith('packages/kerne-gui/'));
+    encoding: 'utf8' }).split('\n').filter((f) => f && !f.endsWith('.d.ts'));
   const allowed = new Set(ALLOWED.map(([f, c, a]) => `${f}\t${c}\t${a}`));
   const seen = new Set<string>(), found: string[] = [];
   for (const f of files) {

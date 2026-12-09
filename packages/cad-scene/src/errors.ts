@@ -1,5 +1,6 @@
 // Errors a tessellator or a worker pool throws for a request or job, and how a result tells of a part that failed.
 
+import type { Thrown } from './codes.ts';
 import type { Mat4 } from './scene.ts';
 import type { TessellationProgress, TessellationResult } from './tessellator.ts';
 
@@ -50,19 +51,48 @@ export class TessellationError extends Error implements PoolErrorFields {
   readonly code: 'timeout' | 'cpuTimeout' | 'trap';
   readonly timeoutMs?: number;
   readonly lastProgress?: TessellationProgress;
+  /** Where a cache answered with this failure, stored before (tess-cache's): when it was cached (an ISO time). */
+  readonly cachedAt?: string;
 
-  constructor(message: string, code: 'timeout' | 'cpuTimeout' | 'trap', fields: Omit<PoolErrorFields, 'job'> = {}) {
+  constructor(message: string, code: 'timeout' | 'cpuTimeout' | 'trap',
+    fields: Omit<PoolErrorFields, 'job'> & { cachedAt?: string } = {}) {
     super(message);
     this.name = 'TessellationError';
     this.code = code;
     if (fields.timeoutMs !== undefined) this.timeoutMs = fields.timeoutMs;
     if (fields.lastProgress !== undefined) this.lastProgress = fields.lastProgress;
+    if (fields.cachedAt !== undefined) this.cachedAt = fields.cachedAt;
   }
 }
 
 /** Whether `e` is a PoolError or TessellationError with one of `codes`. */
 export const poolErrorIs = (e: unknown, ...codes: PoolErrorCode[]): e is PoolError | TessellationError =>
   (e instanceof PoolError || e instanceof TessellationError) && codes.includes(e.code);
+
+/** BackendError's kinds. */
+export type BackendErrorCode = 'notInitialized' | 'formatRefused' | 'needsVersion' | 'moduleLacks' | 'badOption';
+
+/**
+ * A tessellator used wrongly (a caller's bug, or the wrong module), by `code`: `notInitialized`, used before `init`;
+ * `formatRefused`, a request in a `format` it doesn't take; `needsVersion`, a compiled module given without a
+ * version; `moduleLacks`, a module `missing` the exports it needs; `badOption`, an init `option` of the wrong type.
+ */
+export class BackendError extends Error {
+  readonly code: BackendErrorCode;
+  readonly format?: string;
+  readonly missing?: string[];
+  readonly option?: string;
+
+  constructor(message: string, code: BackendErrorCode, data: { format?: string; missing?: string[]; option?: string }
+    = {}) {
+    super(message);
+    this.name = 'BackendError';
+    this.code = code;
+    if (data.format !== undefined) this.format = data.format;
+    if (data.missing !== undefined) this.missing = data.missing;
+    if (data.option !== undefined) this.option = data.option;
+  }
+}
 
 /**
  * A placement that isn't rigid (a rotation and a translation) where one must be: `where` names it (`root 0`,
@@ -80,9 +110,41 @@ export class NotRigidError extends RangeError {
   }
 }
 
+/** An invariant of this library's own code broken: which (`code`), and the entity it was broken at (`id`). */
+export type InvariantCode = keyof typeof INVARIANT_WORDS;
+
+/** Each InvariantCode's words, for people: nothing reads them back. */
+export const INVARIANT_WORDS = {
+  openEdgeFaces: 'an open edge (openEdges) without two faces with triangles',
+  openEdgeNoPolyline: 'an open edge (openEdges) without a polyline',
+  runNoPolyline: 'a zip run\'s coedge, open or free, without a polyline',
+} as const;
+
+/**
+ * A guard of what this library's own code ensures, broken: a bug here, not in the input (those are diagnostics).
+ * Thrown so a change that breaks the invariant fails loudly.
+ */
+export class InvariantError extends Error {
+  readonly code: InvariantCode;
+  readonly id: number;
+
+  constructor(code: InvariantCode, id: number) {
+    super(`invariant broken: ${INVARIANT_WORDS[code]} (#${id})`);
+    this.name = 'InvariantError';
+    this.code = code;
+    this.id = id;
+  }
+}
+
 /**
  * Whether a result is of a part that failed (its backend couldn't build or mesh it): an error and no triangles. Faces
  * that failed to mesh are errors too, in a result that still has the rest of the part's triangles.
  */
 export const failedPart = (r: Pick<TessellationResult, 'indices' | 'diagnostics'>) =>
   r.indices.length === 0 && r.diagnostics.some((d) => d.severity === 'error');
+
+/** An error a request threw as diagnostic data (codes.ts's Thrown): its message, and its code and limit if ours. */
+export function thrownData(e: Error): Thrown {
+  if (!(e instanceof PoolError || e instanceof TessellationError)) return { error: e.message };
+  return { error: e.message, errorCode: e.code, ...(e.timeoutMs !== undefined ? { timeoutMs: e.timeoutMs } : {}) };
+}

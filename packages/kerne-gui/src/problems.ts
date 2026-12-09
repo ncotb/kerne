@@ -5,7 +5,7 @@
 // (meshes kept that miss one of its limits: cad-scene's judgeByTarget and FallbackTessellator) are listed apart and not
 // counted: nearly every mesh has some. Never in the console.
 
-import { hasCode, TARGET_NAMES, type Diagnostic } from '@ncotb/cad-scene';
+import { type Diagnostic, type DiagnosticCode, hasCode } from '@ncotb/cad-scene';
 import { failedCauses } from '@ncotb/tess-kerne/causes';
 import { showDialog } from './dialog.ts';
 import type { CacheRun, MeshedBy, Meshing } from './model-load.ts';
@@ -46,10 +46,13 @@ export function cacheRunText(run: readonly CacheRun[]): string {
 /** What the dialog lists, each kind in a list of its own: `target` the target's warnings, the other warnings apart. */
 export type Problem = 'error' | 'warning' | 'target';
 
-const UNDER_TARGET = new RegExp(`\\bunder the (${TARGET_NAMES.join('|')}) target\\b`);
+/** The target's warnings' codes: a face's verdict, a part's summary of them, faces the fallback meshed under it. */
+const TARGET_CODES: ReadonlySet<DiagnosticCode> = new Set<DiagnosticCode>(['face.verdict', 'target.summary',
+  'fallback.faces']);
 
-/** A warning of a target's judge: its message says it's under the target. */
-export const targetWarning = (d: Diagnostic) => d.severity === 'warning' && UNDER_TARGET.test(d.message);
+/** A warning of a target's judge (its code one of TARGET_CODES). */
+export const targetWarning = (d: Diagnostic) => d.severity === 'warning' && d.code !== undefined
+  && TARGET_CODES.has(d.code);
 
 /** The diagnostics of one kind: errors, warnings (the target's not), or the target's warnings. */
 export const ofKind = (diagnostics: readonly Diagnostic[], kind: Problem) => diagnostics.filter((d) => kind === 'error'

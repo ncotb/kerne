@@ -4,11 +4,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import type { Mesh, Scene, TessellationRequest, TessellationResult, Tessellator } from '@ncotb/cad-scene';
-import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, levelBuffers, loadModelIn, meshable,
-  meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable, takeBack, type ModelEvent,
-  type ModelInput }
-  from '../src/model-load.ts';
+import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, TessellationResult, Tessellator }
+  from '@ncotb/cad-scene';
+import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, levelBuffers,
+  loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable, takeBack,
+  type ModelEvent, type ModelInput } from '../src/model-load.ts';
 import type { PartModel } from '../src/part-model.ts';
 import { exportView, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
@@ -36,11 +36,17 @@ const firstFace = (data: Uint8Array) => {
   return rowCount(d, 'face') ? d.face.id[0]! : null;
 };
 
+/** A FallbackTessellator's backends, and its results' meshedBy: the fallback's whole, or some faces of it. */
+const TWO = { primary: 'tess-kerne', fallback: 'smlib' };
+const whole = (faces: number[]): FacesMeshedBy => ({ ...TWO, faces, whole: true });
+const some = (faces: number[]): FacesMeshedBy => ({ ...TWO, faces });
+
 /**
  * A stand-in tessellator: a triangle per request, its face the model's first, after `delay` ms; its pool's jobs (the
  * healing) run here, counted.
  */
-function fake(delay = 0, name = 'fake', backends: (string | undefined)[] = []) {
+function fake(delay = 0, name = 'fake', meshedBy: (FacesMeshedBy | undefined)[] = [],
+  backends?: { primary: string; fallback: string }) {
   const requests: TessellationRequest[] = [];
   const runs: string[] = [];
   // (Each healed model's size, in the order the jobs went out.)
@@ -56,17 +62,17 @@ function fake(delay = 0, name = 'fake', backends: (string | undefined)[] = []) {
       input, o.onProgress ?? (() => {}));
   } };
   const tess: Tessellator = {
-    info: { name, version: '1', license: 'MIT', formats: ['cad-brep'], supportsFaceIds: true,
-      supportsEdges: true, supportsCurves: false },
+    info: { name, ...(backends ? { backends } : {}), version: '1', license: 'MIT', formats: ['cad-brep'],
+      supportsFaceIds: true, supportsEdges: true, supportsCurves: false },
     init: async () => {},
     dispose: () => {},
     tessellate: async (req): Promise<TessellationResult> => {
-      const backend = backends[requests.length];
+      const by = meshedBy[requests.length];
       requests.push(req);
       await new Promise((r) => setTimeout(r, delay));
       return { origin: req.origin ?? [0, 0, 0], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
         indices: Uint32Array.of(0, 1, 2), faces: [{ entityId: firstFace(req.data), start: 0, count: 3 }],
-        diagnostics: [], ...(backend ? { backend } : {}) };
+        diagnostics: [], ...(by ? { meshedBy: by } : {}) };
     },
   };
   return { requests, runs, healed, tessellation: { get: async () => ({ tess, workers: 2, pool }),
@@ -277,17 +283,15 @@ test('loadModelIn: the scene (postable), a mesh per placed brep part, then the e
     assert.ok(healMs! >= 0 && meshMs! > 0, `${healMs} ${meshMs}`);
     assert.deepEqual(rest, { backend: 'fake 1', pools: 1, workers: 2, meshedBy: { primary: 'fake',
       parts: { primary: 5, fallback: 0, mixed: 0 } }, faces: 5, fallbackFaces: 0 });
-    // A primary and a fallback: each part's by its mesh's backend (the primary's with faces the fallback's: either
-    // way FallbackTessellator names it).
+    // A primary and a fallback: each part's by its level's meshedBy (the fallback's whole, some faces, none).
     const both: ModelEvent[] = [];
-    await loadModelIn({ input: stepInput() }, DEFAULT_SETTINGS, 3, fake(0, 'tess-kerne+smlib', ['smlib 9',
-      'tess-kerne 1, with 2 faces by smlib 9', 'tess-kerne with faces from smlib', undefined, 'smlib 9']).tessellation,
-    (e) => { both.push(e); }, () => false);
+    await loadModelIn({ input: stepInput() }, DEFAULT_SETTINGS, 3, fake(0, 'tess-kerne+smlib', [whole([1]),
+      some([1, 2]), some([3]), undefined, whole([4])], TWO).tessellation, (e) => { both.push(e); }, () => false);
     const bothDone = (both.at(-1) as Extract<ModelEvent, { type: 'done' }>).meshing;
     assert.deepEqual(bothDone?.meshedBy, { primary: 'tess-kerne', fallback: 'smlib',
       parts: { primary: 1, fallback: 2, mixed: 2 } });
-    // (The fallback's faces: each whole part's one, and the 2 its name gives; `with faces from` says no count.)
-    assert.deepEqual([bothDone?.faces, bothDone?.fallbackFaces], [5, 4]);
+    // (The fallback's faces: meshedBy's, 1 + 2 + 1 + 0 + 1.)
+    assert.deepEqual([bothDone?.faces, bothDone?.fallbackFaces], [5, 5]);
     // The model's sphere: estimated in the scene event, made again from the meshes in the end's.
     assert.equal(scene.bounds?.from, 'estimated');
     assert.equal(done.bounds?.from, 'meshes');
@@ -476,7 +480,7 @@ test('meshModelIn: the scene kept by a load meshed again (Mesh again): a mesh pe
   takeBack(kept!, handed(loaded));
   assert.ok(meshable(kept!).every((i) => !isLent(kept!, i)));
   // (This time each part's the fallback's: told by this meshing's level, not the first's.)
-  const { requests, tessellation } = fake(0, 'tess-kerne+smlib', Array(5).fill('smlib 9'));
+  const { requests, tessellation } = fake(0, 'tess-kerne+smlib', Array.from({ length: 5 }, () => whole([1])), TWO);
   const events: ModelEvent[] = [];
   const settings = { ...DEFAULT_SETTINGS, profile: 'custom' as const, angularDeflection: 10 };
   await meshModelIn(kept!, settings, 3, tessellation, (e) => events.push(e), () => false);
@@ -693,22 +697,19 @@ test('the default settings heal as cad-heal\'s HEAL_BY_DEFAULT says, its fixes a
   for (const f of HEAL_FIXES) assert.equal(DEFAULT_SETTINGS.healFixes[f], !FIXES_OFF_BY_DEFAULT.includes(f));
 });
 
-test('facesOf: a result\'s faces each once (withheld ones too, null ranges not); the fallback\'s by meshedBy, else by '
-  + 'the per-face fallback\'s name, else all where the fallback meshed the part whole', () => {
+test('facesOf: a result\'s faces each once (withheld ones too, null ranges not); the fallback\'s by meshedBy, its '
+  + 'backend\'s name not read', () => {
   const faces = [{ entityId: 3, start: 0, count: 3 }, { entityId: 3, start: 3, count: 3 },
     { entityId: 7, start: 6, count: 0 }, { entityId: null, start: 6, count: 3 }, { entityId: 9, start: 9, count: 3 }];
   assert.deepEqual(facesOf({ faces }), { faces: 3, fallback: 0 });
-  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [7, 9] } }, 'b'),
+  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [7, 9] } }),
     { faces: 3, fallback: 2 });
-  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [] }, backend: 'b 2' }, 'b'),
+  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [] } }), { faces: 3, fallback: 0 });
+  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [3, 9], whole: true } }),
+    { faces: 3, fallback: 2 });
+  // (A name that says the fallback's: not read.)
+  assert.deepEqual(facesOf({ faces, backend: 'a 1, with 1 face by b 2' } as Parameters<typeof facesOf>[0]),
     { faces: 3, fallback: 0 });
-  assert.deepEqual(facesOf({ faces, backend: 'a 1, with 1 face by b 2' }, 'b'), { faces: 3, fallback: 1 });
-  assert.deepEqual(facesOf({ faces, backend: 'a 1, with 12 faces by b 2' }, 'b'), { faces: 3, fallback: 12 });
-  assert.deepEqual(facesOf({ faces, backend: 'b 2' }, 'b'), { faces: 3, fallback: 3 });
-  assert.deepEqual(facesOf({ faces, backend: 'b' }, 'b'), { faces: 3, fallback: 3 });
-  // (Another backend's name that starts as the fallback's; or no fallback at all.)
-  assert.deepEqual(facesOf({ faces, backend: 'bb 2' }, 'b'), { faces: 3, fallback: 0 });
-  assert.deepEqual(facesOf({ faces, backend: 'b 2' }), { faces: 3, fallback: 0 });
 });
 
 test('countingFaces: the results passed on as they are and summed; the rest of the tessellator its own, this kept',
@@ -724,13 +725,14 @@ test('countingFaces: the results passed on as they are and summed; the rest of t
       this.#calls++;
       return { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), diagnostics: [],
         faces: [{ entityId: 1, start: 0, count: 0 }, { entityId: 2, start: 0, count: 0 }],
-        backend: this.#calls === 1 ? 'b 1' : 'a 1, with 1 face by b 1' };
+        meshedBy: this.#calls === 1 ? { primary: 'a', fallback: 'b', faces: [1, 2], whole: true }
+          : { primary: 'a', fallback: 'b', faces: [2] } };
     }
   }
   const t = new T(), { tess, tally } = countingFaces(t as unknown as Tessellator);
   const r = await tess.tessellate({} as TessellationRequest);
   await tess.tessellate({} as TessellationRequest);
-  assert.equal(r.backend, 'b 1');
+  assert.deepEqual(r.meshedBy, { primary: 'a', fallback: 'b', faces: [1, 2], whole: true });
   assert.deepEqual(tally, { faces: 4, fallback: 3 });
   assert.equal(tess.info.name, 'a+b');
   assert.equal((tess as unknown as T).calls(), 2);

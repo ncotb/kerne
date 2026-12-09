@@ -4,8 +4,8 @@
 // cad-heal's healJob healing parts ahead of their meshing), queued with the requests; a pool without a backend runs
 // jobs only. Written against WorkerHandle; node.ts and browser.ts supply the workers.
 
-import { PoolError, TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
-  type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
+import { BackendError, PoolError, TessellationError, type TessellationProgress, type TessellationRequest,
+  type TessellationResult, type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
 import type { BackendSpec, FromWorker, JobSpec, ToWorker, WorkerHandle } from './protocol.ts';
 
 export interface PoolOptions {
@@ -136,7 +136,7 @@ export class PoolTessellator implements Tessellator {
 
   /** The backend's info, as its first worker reported it. */
   get info(): TessellatorInfo {
-    if (!this.infoValue) throw new Error('PoolTessellator: call init() first');
+    if (!this.infoValue) throw new BackendError('PoolTessellator: call init() first', 'notInitialized');
     return this.infoValue;
   }
 
@@ -152,7 +152,9 @@ export class PoolTessellator implements Tessellator {
 
   tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult> {
     if (this.disposed) return Promise.reject(disposedError());
-    if (!this.infoValue) return Promise.reject(new Error('PoolTessellator: call init() first'));
+    if (!this.infoValue) {
+      return Promise.reject(new BackendError('PoolTessellator: call init() first', 'notInitialized'));
+    }
     // (The meter stays here: it can't be sent.)
     const { meter, ...sent } = req;
     return new Promise((resolve, reject) => {
@@ -170,7 +172,9 @@ export class PoolTessellator implements Tessellator {
    */
   run<T>(job: JobSpec, input: unknown, opts: RunOptions = {}): Promise<T> {
     if (this.disposed) return Promise.reject(disposedError());
-    if (!this.infoValue) return Promise.reject(new Error('PoolTessellator: call init() first'));
+    if (!this.infoValue) {
+      return Promise.reject(new BackendError('PoolTessellator: call init() first', 'notInitialized'));
+    }
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       this.queue.push({ id, msg: { type: 'run', id, job, input }, resolve: resolve as (r: never) => void, reject,

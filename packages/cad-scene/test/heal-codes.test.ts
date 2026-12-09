@@ -5,6 +5,7 @@ import { coded, DIAGNOSTIC_MESSAGES, type FaceLeftWhy, HEAL_MESSAGES, healFix, m
 
 // Healing's wording, word for word, from data written out (cad-heal's tests check the data its fixes give).
 test('heal codes: each builder\'s message from its data', () => {
+  const ce0 = (coedge: number, edge: number) => ({ coedge, edge });
   const pinned = new Set<string>(), ex = [1, 2, 3, 4, 5].map((k) => ({ coedge: 20 + k, edge: 10 + k })), a = [ex[0]!];
   const m: typeof messageOf = (code, data) => (pinned.add(code), messageOf(code, data));
   assert.equal(m('heal.tracesKept', { count: 7, grown: 2, worst: 0.0123456, examples: ex }), 'edgeTolerance: 7 '
@@ -22,10 +23,16 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'it faces');
   assert.equal(m('heal.shellShares', { shell: { id: 9, row: 0 } }), 'orientShells: shell #9 faces the wrong way but '
     + 'shares faces with another shell: left as built');
-  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'volume', why: 'x' }), 'orientShells: shell '
-    + '#9 oriented by its exact volume alone (point classification unsure: x)');
-  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'side', why: 'y' }), 'orientShells: shell '
-    + '#9 oriented by point classification alone (its exact volume unsure: y)');
+  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'volume', why: 'noClearOffset' }),
+    'orientShells: shell #9 oriented by its exact volume alone (point classification unsure: no offset clear of the '
+    + 'shell\'s other faces)');
+  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'volume' }), 'orientShells: shell #9 '
+    + 'oriented by its exact volume alone (point classification unsure: unknown)');
+  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'side', why: { kind: 'areaUntrusted',
+    face: 3 } }), 'orientShells: shell #9 oriented by point classification alone (its exact volume unsure: face row '
+    + '3\'s area isn\'t trusted)');
+  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'side' }), 'orientShells: shell #9 '
+    + 'oriented by point classification alone (its exact volume unsure: unknown)');
   assert.equal(m('heal.strayPoleKept', { count: 3 }), 'strayPole: 3 stray poles moved by an earlier healing kept');
   assert.equal(m('heal.failed', { error: 'lost' }), 'healing failed (lost): the model as imported');
   assert.equal(m('heal.failed', { error: 'gone', pool: 'workerLost', job: 'healJob' }), 'healing failed (gone): the '
@@ -63,6 +70,14 @@ test('heal codes: each builder\'s message from its data', () => {
     fixes: ['vertexTolerance'], error: false }], within: 0.001, factor: 1.1, growers, afterTopology: true }),
   'after the topology fixes: tolerances grown within 0.00100 mm: 1 vertex (vertexTolerance 1 vertex), each to 1.1 '
     + 'times what\'s measured; the largest 2.00e-4 mm (vertex #3, from 1.00e-6 mm)');
+  // Rows without an id (0) said so, not as #0.
+  assert.equal(m('heal.tolerancesGrownSmall', { growths: [{ kind: 'vertex', id: 0, start: 1e-6, grown: 2e-4,
+    fixes: ['vertexTolerance'], error: false }], within: 0.001, factor: 1.1, growers }),
+  'tolerances grown within 0.00100 mm: 1 vertex (vertexTolerance 1 vertex), each to 1.1 times what\'s measured; the '
+    + 'largest 2.00e-4 mm (vertex without an id, from 1.00e-6 mm)');
+  assert.equal(m('heal.tracesBare', { count: 2, why: 'stopped', examples: [ce0(0, 11), ce0(21, 0)] }),
+    'edgeTolerance: 2 coedges\' curves traced onto their surfaces left without a p-curve (stopped): coedge without '
+      + 'an id (edge #11), coedge #21 (edge without an id)');
   assert.equal(m('heal.tolerancesGrown', { growths: [{ kind: 'edge', id: 7, start: 0.001, grown: 1,
     fixes: ['edgeTolerance', 'pcurveEnds'], error: true }, { kind: 'vertex', id: 2, start: 0.01, grown: 0.02,
     fixes: ['vertexTolerance'], error: false }], factor: 1.1, errorRatio: 5, sizeShare: 0.01, size: 10, growers }),
@@ -138,6 +153,13 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.sliverRemoved', { face: 2, length: 10, width: 0.1, tolerance: 0.2, sides: [13, 16], ends: [15,
     17], moved: 0.1, grown: null }), 'sliverCollapse: face #2 removed (10.0 mm long, 0.10 mm wide at most, its '
     + 'tolerance 0.20 mm): edge #16 made #13, #15, #17 collapsed; edges\' ends moved up to 0.10 mm');
+  assert.equal(m('heal.flatPieceDropped', { faces: [473, 474], area: 392.4, volume: -0.0651, tolerance: 0.0508 }),
+    'flatPieceDrop: a detached piece of a shell whose faces lie on each other, facing opposite ways, within the '
+    + 'tolerance (0.051 mm), enclosing no volume (0.065 mm^3 over 392 mm^2), dropped: 2 faces (#473, #474)');
+  assert.equal(m('heal.flatPieceDropped', { faces: [0, ...Array.from({ length: 11 }, (_, k) => 10 + k)], area: 2,
+    volume: 0, tolerance: 0.01 }), 'flatPieceDrop: a detached piece of a shell whose faces lie on each other, '
+    + 'facing opposite ways, within the tolerance (0.010 mm), enclosing no volume (0.0 mm^3 over 2.00 mm^2), '
+    + 'dropped: 12 faces (one without an id, #10, #11, #12, #13, #14, #15, #16, #17, #18, 2 more)');
   assert.equal(m('heal.strayPoles', { moves: [{ curve: { id: 0, row: 0 }, pole: 1, out: 2020 }], size: 2, far: 1000,
     span: 0.0001 }), 'strayPole: 1 poles of 1 curves moved onto their neighbours\' common point (each over 1000 x '
     + 'the part\'s size of 2.00 mm outside it, acting on under 0.0001 of its curve\'s knot range; up to 2.02e+3 mm '
@@ -153,6 +175,23 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.vertexOnEdge', { touched: [{ kind: 'split', face: 1, other: 11, vertex: 21, gap: 0 }],
     pcurvesDropped: 0 }), 'vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex '
     + 'there: 1 edge split at a vertex of another loop of the face lying on it (face #1\'s #11 at #21 (0.0 mm))');
+  // Rows without an id (0) said so, in every builder that names faces, edges or vertices.
+  assert.equal(m('heal.vertexOnEdge', { touched: [{ kind: 'split', face: 0, other: 0, vertex: 0, gap: 0 }],
+    pcurvesDropped: 0 }), 'vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex '
+    + 'there: 1 edge split at a vertex of another loop of the face lying on it (face without an id\'s one without an '
+    + 'id at one without an id (0.0 mm))');
+  assert.equal(m('heal.trimOvershoot', { trimmed: [{ face: 0, edges: [0, 12], vertex: 0, moved: 0.1414, tails: [0.2,
+    0.2], tolBefore: 0.2, tolAfter: 0.3 }], dropped: 0 }), 'trimOvershoot: 1 pair of consecutive edges crossing near '
+    + 'their vertex trimmed at the crossing, the vertex moved there, up to 0.141 mm (face without an id\'s one without '
+    + 'an id and #12 at one without an id (moved 0.141 mm, tails 0.20 and 0.20, tolerance 0.200 -> 0.300))');
+  assert.equal(m('heal.poleClose', { closed: [{ face: 0, edge: 0, distances: [0.7998, 0.7998], offSurface: [0.007999,
+    0.007999], tolerance: 1 }] }), 'poleClose: 1 face whose one loop was left open at a pole closed through it by two '
+    + 'lines: face without an id (edge without an id, its ends 0.80 and 0.80 mm from the pole, the lines at most '
+    + '0.0080 mm off the surface, at a tolerance of 1.0 mm)');
+  assert.equal(m('heal.coincidentEdges', { merged: [{ face: 0, edges: [0, 12], length: 1.079, distance: 0.025,
+    tolerance: 0.25, grown: null, onImages: false }], removed: [], pcurvesDropped: 0, part: 0.000001 }),
+  'coincidentEdges: 1 stretch of consecutive edges within their tolerance of each other merged, up to 1.08 mm long '
+    + '(face without an id\'s one without an id and #12 (1.08 mm, within 0.025 of 0.25))');
   assert.equal(m('heal.vertexSplit', { split: [{ vertex: 5, added: 1, distance: 1.2, tolerance: 1, edges: [13,
     14] }] }), 'vertexSplit: 1 vertex whose uses meet at points apart, each given a vertex of its own: #5 (a vertex '
     + '1.20 mm from it at a tolerance of 1.00, for #13, #14)');
@@ -182,6 +221,9 @@ test('heal codes: each reason kind in its words', () => {
     [{ kind: 'edgeMovedFar', edge: 7, length: 0.123, moved: 0.0456 }, 'an edge at it (#7, 0.12 mm) would have its '
       + 'end moved 0.046 mm'],
     [{ kind: 'crossesInUv', face: 3 }, 'face #3 would cross itself in (u, v)'],
+    [{ kind: 'edgeMovedFar', edge: 0, length: 0.123, moved: 0.0456 }, 'an edge at it (one without an id, 0.12 mm) '
+      + 'would have its end moved 0.046 mm'],
+    [{ kind: 'crossesInUv', face: 0 }, 'face without an id would cross itself in (u, v)'],
     [{ kind: 'sidesNotEvaluated' }, 'its sides\' points not evaluated'],
     [{ kind: 'sidesUvNotFound' }, 'its sides\' (u, v) not found'],
     [{ kind: 'surfaceNotEvaluated' }, 'its surface between the sides not evaluated'],

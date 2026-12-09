@@ -164,7 +164,8 @@ export async function modelInput(src: Source, format: Format): Promise<ModelInpu
 
 interface SaverWindow {
   showSaveFilePicker?(o: { suggestedName?: string; types?: { description: string; accept: Record<string,
-    string[]> }[] }): Promise<{ createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }> }>;
+    string[]> }[] }): Promise<{ createWritable(): Promise<{ write(data: Blob): Promise<void>;
+    close(): Promise<void> }> }>;
 }
 
 /** Where a file goes once it's made: written by the save dialog's choice, or downloaded. */

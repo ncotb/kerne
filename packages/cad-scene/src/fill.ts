@@ -19,6 +19,19 @@ export const FILL_WIDTH = 1;
 /** A fill's triangle whose area is under this times its longest side squared, by half, is of next to no area. */
 export const SLIGHT = 1e-3;
 
+/** Why a face without triangles wasn't filled. */
+export type FillSkip = keyof typeof FILL_SKIP_WORDS;
+
+/** Each FillSkip's words, for people: nothing reads them back. */
+export const FILL_SKIP_WORDS = {
+  severalFaces: 'several faces with its id', notOneLoop: 'not one loop of edges',
+  edgeNotDrawn: 'an edge of it not drawn',
+  rimNotLoop: 'its rim not a loop', rimFewPoints: 'its rim of fewer than 3 points',
+  rimManyPoints: 'its rim of too many points', widerThanTolerance: 'wider than the deflection and its tolerance',
+  wider: 'wider than the deflection', noArea: 'no area', fillFlips: 'its fill would turn a triangle over',
+  offArea: 'its fill off its exact area',
+} as const;
+
 export interface Filled {
   /** The result, filled (`r` itself where nothing was). */
   result: TessellationResult;
@@ -28,8 +41,8 @@ export interface Filled {
   byTolerance: number[];
   /** Of those, the faces whose fill has a triangle turned over against the one before it. */
   folded: number[];
-  /** Why each face without triangles wasn't filled, by id. */
-  skipped: Map<number, string>;
+  /** Why each face without triangles wasn't filled, by id (FILL_SKIP_WORDS its words). */
+  skipped: Map<number, FillSkip>;
 }
 
 type V3 = [number, number, number];
@@ -101,7 +114,7 @@ export function faceTolerance(d: BrepData, row: number): number {
  */
 export function fillFaces(d: BrepData, r: TessellationResult, deflection: number, opts: { byTolerance?: boolean } = {}):
   Filled {
-  const skipped = new Map<number, string>(), byTolerance = opts.byTolerance ?? true;
+  const skipped = new Map<number, FillSkip>(), byTolerance = opts.byTolerance ?? true;
   const wide: number[] = [], over: number[] = [];
   if (!r.edges || !r.edgePositions) return { result: r, filled: [], byTolerance: [], folded: [], skipped };
   const meshed = new Set(r.faces.filter((f) => f.count > 0).map((f) => f.entityId));
@@ -140,10 +153,10 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
   const added: { id: number; pts: V3[]; tris: number[]; normal: V3 }[] = [];
   for (const id of todo) {
     const rs = rows.get(id)!;
-    if (rs.length > 1) { skipped.set(id, 'several faces with its id'); continue; }
+    if (rs.length > 1) { skipped.set(id, 'severalFaces'); continue; }
     const face = decode.face(d, rs[0]!);
     if (face.loops.length !== 1 || face.loops[0]!.kind !== 'edge') {
-      skipped.set(id, 'not one loop of edges');
+      skipped.set(id, 'notOneLoop');
       continue;
     }
     // Its rim: its edges' polylines chained end to end into one loop.
@@ -156,7 +169,7 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
       // (A polyline all one point, an edge collapsed where the sliver pinches, adds nothing to the rim.)
       for (const q of ps) if (q.some((x) => key(x) !== key(q[0]!))) pieces.push(q);
     }
-    if (!drawn || !pieces.length) { skipped.set(id, 'an edge of it not drawn'); continue; }
+    if (!drawn || !pieces.length) { skipped.set(id, 'edgeNotDrawn'); continue; }
     let rim = pieces[0]!;
     const rest = pieces.slice(1);
     // (Its corners: where one edge's polyline meets the next.)
@@ -175,13 +188,13 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
       corners.add(key(rim[rim.length - 1]!));
       rim = [...rim, ...(best.flip ? [...q].reverse() : q).slice(1)];
     }
-    if (rest.length || dist(rim[0]!, rim[rim.length - 1]!) > snap) { skipped.set(id, 'its rim not a loop'); continue; }
+    if (rest.length || dist(rim[0]!, rim[rim.length - 1]!) > snap) { skipped.set(id, 'rimNotLoop'); continue; }
     // (Its points once each, in order: repeats single precision makes, and the closing point, dropped.)
     const loop: V3[] = [];
     for (const p of rim.slice(0, -1)) if (!loop.length || key(loop[loop.length - 1]!) !== key(p)) loop.push(p);
     if (loop.length > 1 && key(loop[0]!) === key(loop[loop.length - 1]!)) loop.pop();
-    if (loop.length < 3) { skipped.set(id, 'its rim of fewer than 3 points'); continue; }
-    if (loop.length > 4096) { skipped.set(id, 'its rim of too many points'); continue; }
+    if (loop.length < 3) { skipped.set(id, 'rimFewPoints'); continue; }
+    if (loop.length > 4096) { skipped.set(id, 'rimManyPoints'); continue; }
     // Its two sides: the rim split at its two corners farthest apart (so each side runs from one end of the sliver to
     // the other), at its two points farthest apart where it has fewer than two.
     const at = loop.flatMap((x, k) => (corners.has(key(x)) ? [k] : []));
@@ -197,7 +210,7 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
     for (const p of two) width = Math.max(width, polyDist(p, one));
     const tol = byTolerance ? faceTolerance(d, rs[0]!) : 0;
     if (width > FILL_WIDTH * deflection && width > tol) {
-      skipped.set(id, byTolerance ? 'wider than the deflection and its tolerance' : 'wider than the deflection');
+      skipped.set(id, byTolerance ? 'widerThanTolerance' : 'wider');
       continue;
     }
     // A strip between the sides, both from the first split point to the second: each step on along the side whose
@@ -235,14 +248,14 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
       return real.some((t, k) => k > 0 && !(dot(normal(t), normal(real[k - 1]!)) > 0));
     };
     let kept = strip()!, turned = false;
-    if (!kept.length) { skipped.set(id, 'no area'); continue; }
+    if (!kept.length) { skipped.set(id, 'noArea'); continue; }
     if (folded(kept)) {
       const mean: V3 = [0, 0, 0];
       for (const t of kept) { const n = normal(t); mean[0] += n[0]; mean[1] += n[1]; mean[2] += n[2]; }
       const again = strip(mean);
       if (again?.length) kept = again;
       else if (width > FILL_WIDTH * deflection) turned = true;
-      else { skipped.set(id, 'its fill would turn a triangle over'); continue; }
+      else { skipped.set(id, 'fillFlips'); continue; }
     }
     // Wound against its neighbours: a rim segment of theirs runs the other way in the fill.
     const ring = new Set(loop.map((x, k) => `${key(x)}|${key(loop[(k + 1) % loop.length]!)}`)
@@ -269,7 +282,7 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
         faces: [{ source: id, start: 0, count: idx.length }] };
       const v = faceFailures(mesh, { measured: { measures: { by: '', faces: new Map([[id, m]]) }, deflection } });
       if (v.get(id) === 'partly' || v.get(id) === 'excess') {
-        skipped.set(id, 'its fill off its exact area');
+        skipped.set(id, 'offArea');
         continue;
       }
     }

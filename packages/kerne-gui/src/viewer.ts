@@ -55,6 +55,7 @@ import { touchUi } from './input-modes.ts';
 import { classifyDevice, DEVICE_PROFILES, deviceSignals, type DeviceClass } from './device.ts';
 import { axisView, Gnomon, sameTurn, type GnomonTarget } from './gnomon.ts';
 import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
+import { pushAll } from './arrays.ts';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -1545,9 +1546,10 @@ export class Viewer {
 
   /**
    * Edges detected again from the triangles of these parts (scene indices; every part with triangles if none given),
-   * those of them `on` says (edges.ts's DetectOn: by default every one), as `d` says, in the edge worker, part by part: each part's in place of any detected before, beside its B-rep
-   * edges (the tree's detected mesh edges). `onProgress` after each part. Stops (`stopped`) once another run starts
-   * or another model is shown; a part meshed again meanwhile is skipped (its new mesh's edges are as it came).
+   * those of them `on` says (edges.ts's DetectOn: by default every one), as `d` says, in the edge worker, part by part:
+   * each part's in place of any detected before, beside its B-rep edges (the tree's detected mesh edges). `onProgress`
+   * after each part. Stops (`stopped`) once another run starts or another model is shown; a part meshed again meanwhile
+   * is skipped (its new mesh's edges are as it came).
    */
   async detectEdges(parts: readonly number[] | undefined, d: EdgeDetection,
     onProgress?: (done: number, total: number) => void, on: DetectOn = 'all'): Promise<{ parts: number;
@@ -1737,7 +1739,7 @@ export class Viewer {
           progress();
         } else {
           ended = ev;
-          model?.diagnostics!.push(...ev.diagnostics);
+          if (model) pushAll(model.diagnostics!, ev.diagnostics);
           if (model && ev.meshing) model.meshing = ev.meshing;
           // Made again from the meshes alone: it may shrink, for the next zoom all (loading's zooms only go out).
         }
@@ -1848,7 +1850,7 @@ export class Viewer {
           status();
         } else if (ev.type === 'done') {
           ended = ev;
-          model.diagnostics.push(...ev.diagnostics);
+          pushAll(model.diagnostics, ev.diagnostics);
           if (ev.meshing) model.meshing = ev.meshing;
         }
         this.redraw();

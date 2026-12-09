@@ -14,6 +14,7 @@
 import type { BrepData } from '@ncotb/cad-brep';
 import { KeyIndex, pointKey } from './coincident.ts';
 import { coded, messageOf } from './codes.ts';
+import { InvariantError } from './errors.ts';
 import { joinEdges, type Joined } from './join.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { NearestPoints, nearestOnPolyline, WithinBoxes } from './nearest.ts';
@@ -29,6 +30,40 @@ export const ZIP_WIDTH = 1;
  */
 export const ZIP_SPLIT_CORNERS = 8;
 
+/** Why a face's band (its open runs' strip) wasn't zipped. */
+export type ZipBand = 'closedRun' | 'innerNotOnePath' | 'noTriangleFacing' | 'ringFacesNoWay';
+const ZIP_BAND_WORDS: { readonly [B in ZipBand]: string } = { closedRun: 'a closed run',
+  innerNotOnePath: 'its inner side not one path', noTriangleFacing: 'no triangle facing the face\'s way',
+  ringFacesNoWay: 'a ring whose band faces no way throughout' };
+
+const ZIP_SKIP_WORDS = {
+  manyFaces: 'an open edge of three or more faces',
+  notSharedAlone: 'an open edge not shared with the other backend\'s face alone',
+  polylinesUnchained: 'polylines that don\'t chain',
+  neighbourOffPolyline: 'its neighbour\'s mesh not on the polyline',
+  boundaryOffPolylines: 'its boundary off the polylines by more than the width',
+  noBoundaryAlongOpen: 'no boundary along an open edge',
+  polylineOffBoundary: 'a polyline off its old boundary by more than the width',
+  oldPointsOff: 'its old points off the new triangles by more than the width',
+  trianglesOverlap: 'its triangles then overlapping',
+  boundaryNotPolylines: 'its boundary then not its edges\' polylines',
+} as const;
+
+/**
+ * Why a face wasn't zipped: a kind, or its band not zipped (and its loop neither), with why its band wasn't (none:
+ * it had no closed run).
+ */
+export type ZipSkip = { kind: keyof typeof ZIP_SKIP_WORDS }
+  | { kind: 'bandNotZipped' | 'neitherZipped'; band?: ZipBand };
+
+/** A ZipSkip's words, for people: nothing reads them back. */
+export function zipSkipWords(x: ZipSkip): string {
+  if (x.kind !== 'bandNotZipped' && x.kind !== 'neitherZipped') return ZIP_SKIP_WORDS[x.kind];
+  const band = 'band' in x && x.band ? ZIP_BAND_WORDS[x.band] : '';
+  return x.kind === 'bandNotZipped' ? `its band not zipped (${band})`
+    : `neither its band (${band}) nor its loop (no triangle facing the face's way) zipped`;
+}
+
 export interface Zipped {
   /** The result, zipped (`r` itself where nothing was). */
   result: TessellationResult;
@@ -38,8 +73,8 @@ export interface Zipped {
   faces: number[];
   /** The edges still open, by id (openEdges on the result). */
   open: number[];
-  /** Why each face asked for with an open edge wasn't zipped, by id. */
-  skipped: Map<number, string>;
+  /** Why each face asked for with an open edge wasn't zipped, by id (zipSkipWords its words). */
+  skipped: Map<number, ZipSkip>;
   /**
    * The open edges of three or more faces met (not a manifold in the model: left as they are, the faces with them not
    * zipped), by id, each with how far apart its polylines are where it has several (manyFacesGap).
@@ -112,7 +147,8 @@ type Corner = V3 | number;
  */
 export function zipFaces(d: BrepData, r: TessellationResult, deflection: number, faces: ReadonlySet<number>,
   work?: { visited: number }): Zipped {
-  const skipped = new Map<number, string>(), many = new Map<number, { edge: number; polylines: number; gap: number }>();
+  const skipped = new Map<number, ZipSkip>();
+  const many = new Map<number, { edge: number; polylines: number; gap: number }>();
   const manyFaces = () => [...many.values()].sort((a, b) => a.edge - b.edge);
   const none = (open: number[]): Zipped => ({ result: r, zipped: [], faces: [], open, skipped,
     manyFaces: manyFaces() });
@@ -187,7 +223,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     const lacks = (P: readonly V3[]) => P.some((p, i) => i + 1 < P.length && kp(p) !== kp(P[i + 1]!)
       && pairIn(own, kp(p), kp(P[i + 1]!)) < 0);
     const loops: Use[][] = [];
-    let bad = '';
+    let bad: keyof typeof ZIP_SKIP_WORDS | undefined;
     for (let k = d.face.firstLoop[row]!, end = k + d.face.loopCount[row]!; k < end && !bad; k++) {
       if (d.loop.kind[k] !== 1) continue;
       const cs: Use[] = [];
@@ -208,19 +244,18 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
           if (others.length > 1) {
             const Ps = polylines.get(id) ?? [];
             many.set(id, { edge: id, polylines: Ps.length, gap: manyFacesGap(Ps) });
-            bad = 'an open edge of three or more faces'; break;
+            bad = 'manyFaces'; break;
           }
-          if (others.length !== 1 || faces.has(others[0]!) || !P) { bad = 'an open edge not shared with the other '
-            + 'backend\'s face alone'; break; }
+          if (others.length !== 1 || faces.has(others[0]!) || !P) { bad = 'notSharedAlone'; break; }
           kind = 'open';
         }
         cs.push({ id, P, kind, ends: [from, to].filter((v) => v >= 0).map((v) => ({ p: vpoint(v), tol: vtol(v) })) });
       }
       loops.push(cs);
     }
-    if (bad) { skipped.set(face, bad); continue; }
+    if (bad) { skipped.set(face, { kind: bad }); continue; }
     if (!loops.flat().some((c) => c.kind === 'open')) continue;
-    const fail = (s: string) => { skipped.set(face, s); };
+    const fail = (x: ZipSkip) => { skipped.set(face, x); };
     // The runs: in each loop with an open coedge, the coedges open or free one after another (a loop all such, one
     // closed run from its first).
     const runs: Run[] = [];
@@ -233,20 +268,21 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         const run: Run = { uses: [], A: [], closed: all };
         for (let k = s, m = 0; m < n && on[k % n]; k++, m++) {
           const c = cs[k % n]!;
-          if (!c.P) { bad = 'an edge without a polyline'; break; }
+          // (Open and free coedges have polylines.)
+          if (!c.P) throw new InvariantError('runNoPolyline', c.id);
           if (run.A.length && kp(run.A[run.A.length - 1]!) !== kp(c.P[0]!)) {
-            bad = 'polylines that don\'t chain'; break;
+            bad = 'polylinesUnchained'; break;
           }
           for (const x of run.A.length ? c.P.slice(1) : c.P) run.A.push(x);
           run.uses.push(c);
         }
         if (bad) break;
-        if (all && kp(run.A[0]!) !== kp(run.A[run.A.length - 1]!)) { bad = 'polylines that don\'t chain'; break; }
+        if (all && kp(run.A[0]!) !== kp(run.A[run.A.length - 1]!)) { bad = 'polylinesUnchained'; break; }
         if (run.uses.some((c) => c.kind === 'open')) runs.push(run);
       }
       if (bad) break;
     }
-    if (bad) { fail(bad); continue; }
+    if (bad) { fail({ kind: bad }); continue; }
     const vertices = (us: readonly Use[]) => us.flatMap((c) => c.ends);
     // The width at a point: the deflection's, or within a vertex's tolerance of it that tolerance.
     const wAt = (p: V3, vs: readonly { p: V3; tol: number }[]) => vs.reduce((m, v) => (dist(p, v.p) <= v.tol
@@ -278,7 +314,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       return all;
     };
     if (runs.some((run) => run.uses.some((c) => c.kind === 'open' && !meets(c)))) {
-      fail('its neighbour\'s mesh not on the polyline'); continue;
+      fail({ kind: 'neighbourOffPolyline' }); continue;
     }
     // Its boundary segments: along a joined edge (both ends that edge's polyline's points), else a run's (the
     // nearest, within the width).
@@ -300,25 +336,25 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
           best = k; bd = Math.max(da, db);
         }
       });
-      if (best < 0) { bad = 'its boundary off the polylines by more than the width'; break; }
+      if (best < 0) { bad = 'boundaryOffPolylines'; break; }
       along[best]!.push(s);
     }
-    if (bad) { fail(bad); continue; }
+    if (bad) { fail({ kind: bad }); continue; }
     // Every point of a run within the width of the face's old boundary along it.
     for (let k = 0; k < runs.length && !bad; k++) {
       const run = runs[k]!, segs = along[k]!, vs = vertices(run.uses);
-      if (!segs.length) { bad = 'no boundary along an open edge'; break; }
+      if (!segs.length) { bad = 'noBoundaryAlongOpen'; break; }
       // (Whether some segment lies within the width: those near found in a tree of their boxes.)
       const ends = segs.map((x) => [at(x.a), at(x.b)] as [V3, V3]), near = segmentBoxes(ends);
       for (const p of run.A) {
         const w = wAt(p, vs);
         if (!near.some(p, w, (i) => project(ends[i]!, p).d <= w)) {
-          bad = 'a polyline off its old boundary by more than the width'; break;
+          bad = 'polylineOffBoundary'; break;
         }
       }
       if (work) work.visited += near.visited;
     }
-    if (bad) { fail(bad); continue; }
+    if (bad) { fail({ kind: bad }); continue; }
     const pos = (x: Corner): V3 => (typeof x === 'number' ? at(x) : x);
     // Which way a triangle should face: the face's vertex normals at its corners (a polyline point's its nearest old
     // point's), else the old triangle nearest it.
@@ -420,7 +456,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     for (const segs of along) for (const s of segs) if (!drop[s.tri]) drop[s.tri] = 1, dropOrder.push(s.tri);
     // (A closed run: the whole loop, from its polylines alone, below.)
     let made: Corner[][] | undefined = runs.some((x) => x.closed) ? undefined : [];
-    let band = runs.some((x) => x.closed) ? 'a closed run' : '';
+    let band: ZipBand | undefined = runs.some((x) => x.closed) ? 'closedRun' : undefined;
     for (let k = 0; k < runs.length && made; k++) {
       const run = runs[k]!, segs = along[k]!;
       const runSegs = pairs();
@@ -445,18 +481,18 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         into.add(key(s[1]));
       }
       const heads = inner.filter((s) => into.get(key(s[0])) < 0);
-      if (!path || heads.length !== 1) { made = undefined; band = 'its inner side not one path'; break; }
+      if (!path || heads.length !== 1) { made = undefined; band = 'innerNotOnePath'; break; }
       const B: number[] = [heads[0]![0]];
       for (let s: [number, number] | undefined = heads[0], n = 0; s && n <= inner.length; n++) {
         B.push(s[1]);
         const k = from.get(key(s[1]));
         s = k < 0 ? undefined : next[k];
       }
-      if (B.length !== inner.length + 1) { made = undefined; band = 'its inner side not one path'; break; }
+      if (B.length !== inner.length + 1) { made = undefined; band = 'innerNotOnePath'; break; }
       const A0 = run.A[0]!, A1 = run.A[run.A.length - 1]!, b0 = at(B[0]!), b1 = at(B[B.length - 1]!);
       if (dist(b0, A0) + dist(b1, A1) > dist(b0, A1) + dist(b1, A0)) B.reverse();
       const zipped1 = zip(run.A, B);
-      if (!zipped1) { made = undefined; band = 'no triangle facing the face\'s way'; break; }
+      if (!zipped1) { made = undefined; band = 'noTriangleFacing'; break; }
       for (const x of zipped1) made.push(x);
     }
     let keep: number[] = [];
@@ -480,25 +516,25 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         dropped = [];
         for (let k = 0; k < t.length; k += 3) dropped.push(k);
         vs = vertices(loops.flat());
-      } else band = 'a ring whose band faces no way throughout';
+      } else band = 'ringFacesNoWay';
     }
     // Else a face of one loop, again from its loop's polylines alone.
     if (!made) {
       if (loops.length !== 1 || loops[0]!.some((c) => !c.P)) {
-        fail(`its band not zipped (${band})`); continue;
+        fail({ kind: 'bandNotZipped', ...(band ? { band } : {}) }); continue;
       }
       const L: V3[] = [], corners: number[] = [];
       for (const c of loops[0]!) {
-        if (L.length && kp(L[L.length - 1]!) !== kp(c.P![0]!)) { bad = 'polylines that don\'t chain'; break; }
+        if (L.length && kp(L[L.length - 1]!) !== kp(c.P![0]!)) { bad = 'polylinesUnchained'; break; }
         if (!corners.length || corners[corners.length - 1] !== Math.max(L.length - 1, 0)) {
           corners.push(Math.max(L.length - 1, 0));
         }
         for (const x of L.length ? c.P!.slice(1) : c.P!) L.push(x);
       }
-      if (bad || kp(L[0]!) !== kp(L[L.length - 1]!)) { fail('polylines that don\'t chain'); continue; }
+      if (bad || kp(L[0]!) !== kp(L[L.length - 1]!)) { fail({ kind: 'polylinesUnchained' }); continue; }
       made = zipLoop(L.slice(0, -1), corners.filter((i) => i < L.length - 1));
       if (!made) {
-        fail(`neither its band (${band}) nor its loop (no triangle facing the face's way) zipped`);
+        fail({ kind: 'neitherZipped', ...(band ? { band } : {}) });
         continue;
       }
       keep = [];
@@ -534,7 +570,7 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       if (!always.some(ok) && !near.some(p, w, ok)) { off = true; break; }
     }
     if (work) work.visited += near.visited;
-    if (off) { fail('its old points off the new triangles by more than the width'); continue; }
+    if (off) { fail({ kind: 'oldPointsOff' }); continue; }
     // New vertices for the polylines' points (each its nearest old point's normal).
     const freshAt = new KeyIndex(1), fresh: number[] = [];
     const vertex = (x: Corner) => {
@@ -556,14 +592,14 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       if (w0 & way || w0 === 3) { crossed = true; break; }
       ways[s2] = w0 | way;
     }
-    if (crossed) { fail('its triangles then overlapping'); continue; }
+    if (crossed) { fail({ kind: 'trianglesOverlap' }); continue; }
     // Its boundary then: only its edges' polylines' segments.
     const on = pairs();
     for (const c of loops.flat()) if (c.P) c.P.forEach((p, i) => { if (i + 1 < c.P!.length) pairTo(on, kp(p),
       kp(c.P![i + 1]!)); });
     const then = meshEdges(now);
     if (then.n.some((n, e) => n === 1 && pairIn(on, key(then.a[e]!), key(then.b[e]!)) < 0)) {
-      fail('its boundary then not its edges\' polylines'); continue;
+      fail({ kind: 'boundaryNotPolylines' }); continue;
     }
     tris.set(face, now);
     zippedFaces.push(face);

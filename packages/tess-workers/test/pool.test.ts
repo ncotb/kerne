@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FallbackTessellator, failedPart, PoolError, type PoolErrorCode, tessellateScene, TessellationError, type Scene,
-  type TessellationRequest }
+import { BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode, PoolError,
+  type PoolErrorCode, tessellateScene, TessellationError, type Scene, type TessellationRequest }
   from '@ncotb/cad-scene';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +18,7 @@ const backend = { module: new URL('./fake-backend.ts', import.meta.url).href, ex
 const req = (...data: number[]): TessellationRequest => (
   { format: 'step', data: new Uint8Array(data), rootId: 7, origin: [1, 2, 3], linearDeflection: 0.1,
   angularDeflection: 0.5 });
-const instance = (r: { diagnostics: { message: string }[] }) => r.diagnostics[0]!.message;
+const instance = (r: { backend?: string }) => r.backend;
 /** A PoolError with `code` (and whatever else `and` asks). */
 const pooled = (code: PoolErrorCode, and: (e: PoolError) => boolean = () => true) => (e: unknown) =>
   e instanceof PoolError && e.code === code && and(e);
@@ -343,11 +347,10 @@ test('a backend error rejects the request and replaces the worker; requests queu
     const before = instance(await t.tessellate(req(0)));
     const [bad, good] = await Promise.allSettled([t.tessellate(req(2)), t.tessellate(req(0))]);
     assert.equal(bad.status, 'rejected');
-    assert.match((bad as PromiseRejectedResult).reason.message, /RuntimeError: unreachable/);
-    assert.ok(parts('trap')((bad as PromiseRejectedResult).reason));
+    assert.ok(parts('trap', (e) => /RuntimeError: unreachable/.test(e.message))((bad as PromiseRejectedResult).reason));
     assert.equal((bad as PromiseRejectedResult).reason.timeoutMs, undefined);
     assert.equal(good.status, 'fulfilled');
-    assert.notEqual(instance((good as PromiseFulfilledResult<{ diagnostics: { message: string }[] }>).value), before);
+    assert.notEqual(instance((good as PromiseFulfilledResult<{ backend?: string }>).value), before);
   } finally {
     t.dispose();
   }
@@ -418,8 +421,9 @@ test('a backend that fails to load rejects init, and so does a missing export', 
 
 test('dispose rejects pending requests; requests before init and after dispose are refused', async () => {
   const fresh = new WorkerTessellator({ backend });
-  await assert.rejects(fresh.tessellate(req(0)), /call init\(\) first/);
-  assert.throws(() => fresh.info, /call init\(\) first/);
+  await assert.rejects(fresh.tessellate(req(0)), backendError('notInitialized'));
+  assert.throws(() => fresh.info, backendError('notInitialized'));
+  await assert.rejects(fresh.run(job, { mode: 'echo', n: 1 }), backendError('notInitialized'));
   const t = await pool({ workers: 1, timeoutMs: 0 });
   const pending = [t.tessellate(req(1)), t.tessellate(req(0))];
   t.dispose();
@@ -489,25 +493,42 @@ test("idle workers don't keep Node running when the pool isn't disposed", () => 
 
 test('workers start whatever flags the process has: process-wide ones, and --input-type with node -e', () => {
   const script = `
-    import { WorkerTessellator } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url).href)};
+    import { WorkerTessellator, workerArgvUsed } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url)
+      .href)};
     const t = new WorkerTessellator({ backend: ${JSON.stringify(backend)}, workers: 1 });
     await t.init();
     await t.tessellate({ format: 'step', data: new Uint8Array([0]), linearDeflection: 0.1, angularDeflection: 0.5 });
     t.dispose();
-    console.log('done');`;
+    console.log('done', JSON.stringify(workerArgvUsed() ?? null));`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tess-workers-'));
   const file = path.join(dir, 'flags.mjs');
   fs.writeFileSync(file, script);
-  const flags = ['--max-old-space-size=4096', '--stack-size=2000'];
+  const flags = ['--max-old-space-size=4096', '--stack-size=2000', '--no-deprecation'];
   try {
-    for (const args of [[...flags, file], [...flags, '--input-type=module', '-e', script],
-      ['--input-type=module', '-e', script]]) {
+    // (Inherited, nothing passed; under --input-type the process-wide flags left out, the rest passed.)
+    for (const [args, passed] of [[[...flags, file], null], [[...flags, '--input-type=module', '-e', script],
+      ['--no-deprecation']], [['--input-type=module', '-e', script], []]] as const) {
       const out = execFileSync(process.execPath, args, { timeout: 20_000, encoding: 'utf8' });
-      assert.equal(out.trim(), 'done', args.slice(0, 3).join(' '));
+      assert.equal(out.trim(), `done ${JSON.stringify(passed)}`, args.slice(0, 3).join(' '));
     }
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
+});
+
+test('workerFlags: the flags Node takes for a worker, each tried alone, by the error\'s code', async () => {
+  const { workerFlags } = await import('../src/node.ts');
+  // (A process-wide flag refused, a per-thread one kept, in their order.)
+  assert.deepEqual(workerFlags(['--max-old-space-size=4096', '--no-warnings', '--max-semi-space-size=16',
+    '--no-deprecation']), ['--no-warnings', '--no-deprecation']);
+  assert.deepEqual(workerFlags([]), []);
+});
+
+test('withoutEntry: the process\'s flags without its entry (--input-type, and the code -e or -p gives)', async () => {
+  const { withoutEntry } = await import('../src/node.ts');
+  assert.deepEqual(withoutEntry(['--a', '--input-type=module', '-e', 'x', '--b', '--eval', 'y', '-p', '1', '--print',
+    '2', '--eval=z', '--print=3', '--c']), ['--a', '--b', '--c']);
+  assert.deepEqual(withoutEntry(['--evaluate', '-ex']), ['--evaluate', '-ex']);
 });
 
 test("serve: a backend module passed in `modules` is used as it is, not imported", async () => {
@@ -536,8 +557,11 @@ test('a FallbackTessellator over two pools that both hang: each times out, and t
     const r = await t.tessellate(req(1));
     assert.ok(failedPart(r));
     assert.deepEqual(r.diagnostics.map((d) => d.severity), ['error', 'error']);
-    assert.match(r.diagnostics[0]!.message, /^tessellation failed: .*timed out after 200 ms/);
-    assert.match(r.diagnostics[1]!.message, /^the fallback backend \(fake\) failed too: .*timed out after 200 ms/);
+    const [first, second] = r.diagnostics;
+    assert.ok(hasCode(first!, 'tessellation.failed') && first.data.errorCode === 'timeout'
+      && first.data.timeoutMs === 200, JSON.stringify(first));
+    assert.ok(hasCode(second!, 'fallback.failedToo') && second.data.fallback === 'fake'
+      && second.data.errorCode === 'timeout' && second.data.timeoutMs === 200, JSON.stringify(second));
     // Through tessellateScene: no mesh, both errors on the part, nothing thrown.
     const step = { ...t, info: { ...t.info, formats: ['cad-brep' as const] },
       tessellate: (q: TessellationRequest) => t.tessellate({ ...q, format: 'step', data: new Uint8Array([1]) }) };
@@ -547,8 +571,10 @@ test('a FallbackTessellator over two pools that both hang: each times out, and t
     const s = await tessellateScene(scene, step as unknown as FallbackTessellator, { join: false, fill: false,
       orient: false, measures: false, manifold: false });
     assert.equal(s.meshes.size, 0);
-    assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.source?.id]), [['error', 5], ['error', 5]]);
-    assert.doesNotMatch(s.diagnostics.map((d) => d.message).join('\n'), /^tessellation failed: .*failed too/m);
+    // (The fallback's two errors as they were, not wrapped in a tessellation failure of tessellateScene's own.)
+    assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.source?.id, d.code]),
+      [['error', 5, 'tessellation.failed'], ['error', 5, 'fallback.failedToo']]);
+    assert.deepEqual(s.diagnostics.map((d) => d.data), r.diagnostics.map((d) => d.data));
   } finally {
     a.dispose();
     b.dispose();

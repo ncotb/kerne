@@ -15,9 +15,7 @@ const MAX = 120;
 const CODE = /\.(ts|mts|cts|mjs|cjs|js|cpp|cc|c|h|hpp|sh|py|typ)$/;
 const TEMPLATES = /\.(ts|mts|cts|mjs|cjs|js)$/;
 /** Paths (prefixes) not checked, each with why. */
-const SKIP: [string, string][] = [
-  ['packages/kerne-gui/', 'the viewer\'s lines, until its agent folds them'],
-];
+const SKIP: [string, string][] = [];
 
 let files: string[] | undefined;
 try {

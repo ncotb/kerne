@@ -6,10 +6,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AREA_ORACLE_ID } from '@ncotb/cad-oracle';
-import { failedPart, hasCode, meshDeflections, openEdgesMessage, partInstances, type Part, tessellateScene
-  } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, failedPart, hasCode, meshDeflections, openEdgesMessage, partInstances,
+  type Part, tessellateScene } from '@ncotb/cad-scene';
 import { buildSubset, parseStep } from '@ncotb/step-parser';
 import { STEP_ADAPTER, STEP_WRITER_VERSION, StepTessellator } from '@ncotb/step-export';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { importStep } from '@ncotb/step-import';
 import { MAX_MESSAGE_CHARS, MAX_MESSAGES, Messages, OcctTessellator, type OcctFactory,
   type OcctInitOptions } from '../src/index.ts';
@@ -139,7 +143,8 @@ test('unreadable input: an error diagnostic, an empty result', { skip: built ? f
       data: { backend: 'OCCT', kind: 'readFailed', reason: 'read failed' } },
   ]);
   await assert.rejects(new OcctTessellator().tessellate(
-    { format: 'step', data: new Uint8Array(), linearDeflection: 1, angularDeflection: 0.5 }), /init/);
+    { format: 'step', data: new Uint8Array(), linearDeflection: 1, angularDeflection: 0.5 }),
+    backendError('notInitialized'));
 });
 
 test("OCCT's messages: warnings on the part, never printed", { skip }, async () => {
@@ -433,24 +438,30 @@ test("a host's module: the glue and module given by URL, bytes, factory or compi
   const compiled = await run({ glue, wasm: module, version: 'host OCCT 8.1 r7' });
   assert.equal(compiled.version, `host OCCT 8.1 r7, ${adapter}`);
   assert.deepEqual(compiled.result, ours.result);
-  await assert.rejects(new OcctTessellator().init({ wasm: module }), /needs a version/);
+  await assert.rejects(new OcctTessellator().init({ wasm: module }), backendError('needsVersion'));
   // A module without our wrapper's exports fails at init, naming what's missing; the tessellator stays unloaded.
   const bare = new OcctTessellator();
   await assert.rejects(bare.init({ glue: async () => ({ HEAPU8: new Uint8Array(1) }), wasm: module, version: 'x' }),
-    /lacks HEAPF32, .*_occt_tessellate, .*is native\/occt_tess\.cpp linked in/);
-  await assert.rejects(bare.tessellate(req), /init/);
+    backendError('moduleLacks', (e) => e.missing!.includes('HEAPF32') && e.missing!.includes('_occt_tessellate')));
+  await assert.rejects(bare.tessellate(req), backendError('notInitialized'));
   // One built before the id arrays were uint32 (0 for none), lacking the export that says so, is refused too.
   const old = new OcctTessellator();
   await assert.rejects(old.init({ glue: async (arg) => {
     const m = await factory(arg) as Record<string, unknown>;
     delete m._occt_ids_u32;
     return m;
-  }, wasm: bytes, version: 'x' }), /lacks _occt_ids_u32:/);
+  }, wasm: bytes, version: 'x' }), backendError('moduleLacks', (e) => e.missing!.join() === '_occt_ids_u32'));
+  // One without the native builder: refused for the native route, naming the export.
+  await assert.rejects(new OcctTessellator({ route: 'native' }).init({ glue: async (arg) => {
+    const m = await factory(arg) as Record<string, unknown>;
+    delete m._occt_tessellate_model;
+    return m;
+  }, wasm: bytes, version: 'x' }), backendError('moduleLacks', (e) => e.missing!.join() === '_occt_tessellate_model'));
   // The wrong glue for the module (SMLib's): its exports aren't OCCT's, and init rejects.
   const other = path.join(root, 'packages/kerne-smlib/dist/kerne_smlib.wasm');
   if (fs.existsSync(other)) {
     await assert.rejects(new OcctTessellator().init({ glue, wasm: fs.readFileSync(other) }),
-      /the module lacks _malloc/);
+      backendError('moduleLacks', (e) => e.missing!.includes('_malloc')));
   }
   // In a worker pool: the options are posted to each worker, a compiled module included.
   const { WorkerTessellator } = await import('@ncotb/tess-workers');

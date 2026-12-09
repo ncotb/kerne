@@ -3,8 +3,8 @@
 // 6 throw an ordinary error, 7 throw a TessellationError with a time limit of 50 ms, 8 report data[1] progresses
 // (face ids 1, 2, ...) then hang, 9 spin until its thread has used data[1] x 10 ms of CPU, reporting progress every
 // 5 ms, 10 wait data[1] x 10 ms with little CPU, reporting progress every 20 ms.
-// Every result names its backend instance, so the tests can tell when a worker was replaced. Init fails with the
-// option `fail`, or after the time `failAfter`.
+// Every result names its backend instance (as its backend, and in words), so the tests can tell when a worker was
+// replaced. Init fails with the option `fail`, or after the time `failAfter`.
 
 import { TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
   type Tessellator } from '@ncotb/cad-scene';
@@ -56,6 +56,7 @@ export class FakeTessellator implements Tessellator {
       indices: new Uint32Array([0, 1, 2]),
       faces: [{ entityId: req.rootId ?? null, start: 0, count: 3 }],
       diagnostics: [{ severity: 'info', message: this.instance }],
+      backend: this.instance,
     };
   }
 

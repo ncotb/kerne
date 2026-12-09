@@ -7,7 +7,7 @@
 // and with measures gets the area oracle's (oracleMeasures).
 
 import { openBrep } from '@ncotb/cad-brep';
-import { openEdgesDiagnostic, oracleMeasures, type TessellationProgress, type TessellationRequest,
+import { coded, openEdgesDiagnostic, oracleMeasures, type TessellationProgress, type TessellationRequest,
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { stepPartBytes } from './part.ts';
 
@@ -53,7 +53,7 @@ export class StepTessellator implements Tessellator {
     const open = openEdgesDiagnostic(model, r);
     if (req.measures) r.oracle = oracleMeasures(model);
     if (!req.edges) { delete r.edges; delete r.edgePositions; }
-    const notes = w.diagnostics.map((x) => ({ severity: x.severity, message: `writing STEP: ${x.message}` }));
+    const notes = w.diagnostics.map((x) => coded(x.severity, 'export.stepWrite', { ...x.data, writing: true }));
     return notes.length || open ? { ...r, diagnostics: [...notes, ...r.diagnostics, ...open ? [open] : []] } : r;
   }
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { openBrep } from '@ncotb/cad-brep';
-import { FallbackTessellator, openEdges, openEdgesError, poolTidier, type Scene, type TessellationResult,
+import { hasCode, FallbackTessellator, openEdges, openEdgesError, poolTidier, type Scene, type TessellationResult,
   tessellateScene, type Tessellator, type TidyOptions, tidyResult } from '../../cad-scene/src/index.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { PoolError, type PoolErrorCode, WorkerTessellator } from '../src/node.ts';
@@ -27,7 +27,8 @@ test('poolTidier: tidyJob in a pool\'s workers gives what tidyResult gives here,
   const options: TidyOptions = { deflection: 0.1, zip: true, join: true, fill: true, fillTolerance: true,
     orient: true, taken: j.taken, healed: { backend: 'tess-kerne' } };
   const here = tidyResult(d, r, options);
-  assert.ok(here.diagnostics.some((x) => /^\d+ edges zipped/.test(x.message)), JSON.stringify(here.diagnostics));
+  assert.ok(here.diagnostics.some((x) => hasCode(x, 'mesh.zipped') && x.data.edges.length > 0),
+    JSON.stringify(here.diagnostics));
   const pool = new WorkerTessellator({ workers: 2 });
   await pool.init();
   try {
@@ -61,7 +62,8 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
     const D = { linearDeflection: 0.1 };
     const own = scene(), r = await tessellateScene(own, pool, { ...D, tidier: slow });
     assert.deepEqual(r.diagnostics, [{ severity: 'error', message: `tessellation failed: ${timedOut}`,
-      code: 'tessellation.failed', data: { error: timedOut }, source: { format: 'step', id: 7 } }]);
+      code: 'tessellation.failed', data: { error: timedOut, errorCode: 'cpuTimeout', timeoutMs: 200 },
+      source: { format: 'step', id: 7 } }]);
     assert.deepEqual([r.meshes.size, own.parts[0]!.lods.length], [0, 0]);
     // (The fallback's tidy of the primary's result times out first: the part fails, the fallback not asked.)
     let asked = 0;

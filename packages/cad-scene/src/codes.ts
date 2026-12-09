@@ -5,9 +5,11 @@
 
 import { HEAL_MESSAGES, type HealDiagnosticData } from './heal-codes.ts';
 import { IMPORT_MESSAGES, type ImportDiagnosticData } from './import-codes.ts';
+import { EXPORT_MESSAGES, type ExportDiagnosticData } from './export-codes.ts';
 import { IDS_NAMED, namedIds } from './named-ids.ts';
 
 export { IDS_NAMED, namedIds };
+import type { PoolErrorCode } from './errors.ts';
 import type { SourceId } from './scene.ts';
 import type { Criterion } from './targets.ts';
 import { describeWires, type MissingWires } from './wires.ts';
@@ -71,7 +73,34 @@ export interface CriterionFaces {
 }
 
 /** Each code's data. Lists are whole (a message may name only the first few). */
-export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData {
+/**
+ * An error a request threw, as data: its message (`error`), and where it's a PoolError or TessellationError, its
+ * `errorCode` and its time limit (`timeoutMs`) where it has one (errors.ts's thrownData).
+ */
+export interface Thrown { error: string; errorCode?: PoolErrorCode; timeoutMs?: number }
+
+/** What was wrong with a backend's mesh of a part (fallback.ts's judgeResult and the target's choice), by kind. */
+export type MeshProblem =
+  /** The request threw. */
+  | ({ kind: 'threw' } & Thrown)
+  /** The part without triangles (said by none of its errors). */
+  | { kind: 'noTriangles' }
+  /** `count` faces without triangles (`how` 'failed'), meshed only in part, or over their area. */
+  | { kind: 'faces'; how: 'failed' | 'partly' | 'excess'; count: number }
+  /** Faces the backend kept with a defect past its own limits. */
+  | { kind: 'pastLimits'; count: number }
+  /** Mesh edges open. */
+  | { kind: 'open'; count: number }
+  /** A closed shell's mesh not a closed, oriented manifold: mesh.notManifold's data. */
+  | { kind: 'notManifold'; shells: DiagnosticData['mesh.notManifold'] }
+  /** Faces of the fallback's mesh past the deflection where `primary` kept one past its limits. */
+  | { kind: 'pastDeflection'; count: number; primary: string }
+  /** Faces the target wants replaced: in error (`on` 'error'), or missing a true limit. */
+  | { kind: 'target'; count: number; on: 'error' | 'warn'; target: string }
+  /** An error the result said: its words, and its code and data where it has one. */
+  | { kind: 'said'; text: string; code?: string; data?: unknown };
+
+export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData, ExportDiagnosticData {
   /**
    * Faces that failed to mesh: `count` of them, `faces` the ids known (every one, or fewer where a backend only
    * counts, none where it gives no ids).
@@ -126,8 +155,10 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
    */
   'build.warning': { builder: string; kind: string; left?: string; entity?: string; ids: number[];
     fields?: Record<string, string | number>; reason: string };
-  /** A part's tessellation threw (a backend's failure or time limit): its error's message. */
-  'tessellation.failed': { error: string };
+  /** Outlining the faces that failed to mesh threw: its error (Thrown); the mesh kept without outlines. */
+  'mesh.outlineFailed': Thrown;
+  /** A part's tessellation threw (a backend's failure or time limit): its error (Thrown). */
+  'tessellation.failed': Thrown;
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];
     fallback?: { by: string; criteria: Criterion[] } };
@@ -138,20 +169,23 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'target.summary': { target: TargetWords; withheld: number[]; warned: number[]; errors: CriterionFaces[];
     warnings: CriterionFaces[] };
   /**
-   * A part meshed by the fallback backend: `problems` what was wrong with the primary's mesh (its verdict's words),
+   * A part meshed by the fallback backend: `problems` what was wrong with the primary's mesh (its verdict's),
    * `wires` the wireframe curves and points the primary left out.
    */
-  'fallback.part': { primary: string; fallback: string; problems?: string; wires?: MissingWires };
+  'fallback.part': { primary: string; fallback: string; problems?: MeshProblem[]; wires?: MissingWires };
   /** Faces meshed by the fallback backend under a target. */
-  'fallback.faces': { primary: string; fallback: string; target: string; problems: string; faces: number[] };
-  /** A face meshed by the fallback backend (the per-face fallback); `note`, words on how it was judged. */
-  'fallback.face': { face: number; primary: string; fallback: string; problems: string; note?: string };
+  'fallback.faces': { primary: string; fallback: string; target: string; problems: MeshProblem[]; faces: number[] };
+  /**
+   * A face meshed by the fallback backend (the per-face fallback); `unjudged`: its deviation not judged (no deviation
+   * judge set), by area alone.
+   */
+  'fallback.face': { face: number; primary: string; fallback: string; problems: MeshProblem[]; unjudged?: true };
   /** A wireframe curve or point the primary left out, meshed by the fallback backend. */
   'fallback.wire': { kind: 'curve' | 'point'; id: number; primary: string; fallback: string };
   /** The fallback backend did no better, so the primary's mesh is kept: the fallback's problems, under a target. */
-  'fallback.noBetter': { primary: string; fallback: string; problems: string; target?: string };
-  /** The fallback backend's request threw too: its error's message. */
-  'fallback.failedToo': { fallback: string; error: string };
+  'fallback.noBetter': { primary: string; fallback: string; problems: MeshProblem[]; target?: string };
+  /** The fallback backend's request threw too: its error (Thrown). */
+  'fallback.failedToo': { fallback: string } & Thrown;
   /** Faces SMLib meshed badly in their shells, meshed again alone, `improved` of them better so (kerne-smlib). */
   'smlib.retried': { retried: number; improved: number };
   /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
@@ -189,6 +223,27 @@ function edgeWords(e: DefectEdgeUse): string {
 }
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/** A mesh's problems in words, joined. */
+export function problemsWords(problems: readonly MeshProblem[]): string {
+  const faces = (n: number) => `${n} ${plural(n, 'face', 'faces')}`;
+  return problems.map((x) => {
+    switch (x.kind) {
+      case 'threw': return `failed: ${x.error}`;
+      case 'noTriangles': return 'no triangles';
+      case 'faces': return `${faces(x.count)} ${x.how === 'failed' ? 'without triangles' : x.how === 'partly'
+        ? 'meshed only in part' : `meshed over ${plural(x.count, 'its', 'their')} area`}`;
+      case 'pastLimits': return `${faces(x.count)} kept with a defect past the backend's limits`;
+      case 'open': return `open along ${x.count} ${plural(x.count, 'edge', 'edges')}`;
+      case 'notManifold': return DIAGNOSTIC_MESSAGES['mesh.notManifold'](x.shells);
+      case 'pastDeflection': return `${faces(x.count)} past the deflection where ${x.primary} kept one past its `
+        + 'limits';
+      case 'target': return `${faces(x.count)} ${x.on === 'error' ? 'in error' : 'missing a true limit'} under the `
+        + `${x.target} target`;
+      case 'said': return x.text;
+    }
+  }).join('; ');
+}
 
 /** A number in a message: 3 significant digits. */
 const num = (x: number) => String(+x.toPrecision(3));
@@ -269,6 +324,7 @@ const listed = (ids: readonly (number | null)[], n = IDS_NAMED) => ids.slice(0, 
 export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => string } = {
   ...HEAL_MESSAGES,
   ...IMPORT_MESSAGES,
+  ...EXPORT_MESSAGES,
   'mesh.facesFailed': ({ count, faces }) => `${count} faces failed to mesh`
     + (faces.length ? `: ${namedIds(faces)}` : ''),
   'mesh.openEdges': ({ count }) => `${count} edges along which the meshes of the faces they join don't meet: the mesh `
@@ -338,6 +394,7 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
     + `${backend} (left out of its result)`,
   'mesh.partFailed': ({ backend, reason }) => `${backend}: ${reason}`,
   'build.warning': ({ builder, reason }) => `${builder}: ${reason}`,
+  'mesh.outlineFailed': ({ error }) => `outlining the faces that failed: ${error}`,
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,
   'face.verdict': ({ face, target, error, by, findings, fallback }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `
@@ -351,17 +408,19 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
       + `${tally(warnings, target, true)})` : ''].filter(Boolean).join('; ');
   },
   'fallback.part': ({ primary: p, fallback: f, problems, wires }) => `meshed by the fallback backend (${f}), `
-    + [problems !== undefined ? `since ${p}'s mesh had problems: ${problems}` : '',
+    + [problems !== undefined ? `since ${p}'s mesh had problems: ${problemsWords(problems)}` : '',
       wires ? `${describeWires(wires)} left out of ${p}'s result` : ''].filter(Boolean).join('; '),
   'fallback.faces': ({ primary: p, fallback: f, target, problems, faces }) => `${faces.length} `
     + `${plural(faces.length, 'face', 'faces')} meshed by the fallback backend (${f}) under the ${target} target, `
-    + `since ${p}'s mesh had problems: ${problems}: ${listed(faces)}`,
-  'fallback.face': ({ face, primary: p, fallback: f, problems, note }) => `face #${face} meshed by the fallback `
-    + `backend (${f}), since ${p}'s mesh had problems: ${problems}${note ?? ''}`,
+    + `since ${p}'s mesh had problems: ${problemsWords(problems)}: ${listed(faces)}`,
+  'fallback.face': ({ face, primary: p, fallback: f, problems, unjudged }) => `face #${face} meshed by the fallback `
+    + `backend (${f}), since ${p}'s mesh had problems: ${problemsWords(problems)}${unjudged
+      ? ' (their deviation not judged, no deviation judge set: by area alone)' : ''}`,
   'fallback.wire': ({ kind, id, primary: p, fallback: f }) => `${kind === 'curve' ? 'wireframe curve' : 'point'} `
     + `#${id} meshed by the fallback backend (${f}), which ${p}'s result left out`,
   'fallback.noBetter': ({ primary: p, fallback: f, problems, target }) => `the fallback backend (${f}) did no `
-    + `better than ${p}${target !== undefined ? ` under the ${target} target` : ''} (${problems}), so ${p}'s mesh is `
+    + `better than ${p}${target !== undefined ? ` under the ${target} target` : ''} (${problemsWords(problems)}), so `
+    + `${p}'s mesh is `
     + 'kept',
   'fallback.failedToo': ({ fallback, error }) => `the fallback backend (${fallback}) failed too: ${error}`,
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `

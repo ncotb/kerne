@@ -54,4 +54,5 @@ The full record of what's summarized here (the surveys, every count) is in `git 
 
 ## Backlog
 
+- **Skip reasons no test reaches:** fixtures that make each of these kinds, each test asserting it: `joinEdges`' `stillOpen`, and of `cornersApartSnap` (tested where a face's point finds no cluster) a face's path ending short of the last cluster, and one the retry without moving points onto the polyline rescues; `zipFaces`' `noBoundaryAlongOpen`, `neitherZipped`, `boundaryNotPolylines`, and `bandNotZipped` for a band other than a ring's facing no way (`closedRun`, `innerNotOnePath`, `noTriangleFacing`). Random moves of the cube's and the ring's fixtures' points (thousands of cases a second) reach none of these.
 - **The zip's width at a point** (`zipFaces`'s `wAt`): the largest tolerance of a run's coedge ends within their tolerance of a point, by a scan of the run's ends for each point checked. A run has few ends, so it's left; a part whose seams run through many vertices would want the ends in a tree as the width check's boxes are.

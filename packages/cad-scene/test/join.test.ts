@@ -105,7 +105,7 @@ test('join: a point off the side within the deflection is a point of both; beyon
   // 0.2 off (beyond it): the face's boundary leaves the edge, not joined.
   const far = withPoint(base, 21, 0, 0.5, dir.map((x) => 0.2 * x) as [number, number, number]);
   const k = joinEdges(d, far, D);
-  assert.deepEqual([k.joined, k.open, k.skipped.get(side!)], [[], [side], 'a face\'s boundary leaves the edge']);
+  assert.deepEqual([k.joined, k.open, k.skipped.get(side!)], [[], [side], 'boundaryLeaves']);
   assert.equal(k.result, far);
 });
 
@@ -128,10 +128,10 @@ test('join: a corner within the snap distance or JOIN_CORNER moved onto the edge
   const big = quads(d, { face: 21, corner: 0, by: [0, 0, 1.1 * JOIN_CORNER * D] });
   const k = joinEdges(d, big, D);
   assert.deepEqual(k.joined, []);
-  assert.equal(k.skipped.get(ids[0]!), 'the faces\' corners apart by more than the corner distance');
+  assert.equal(k.skipped.get(ids[0]!), 'cornersApart');
   // Beyond the deflection: the corner off the edge's end.
   const off = joinEdges(d, quads(d, { face: 21, corner: 0, by: [0, 0, 2 * D] }), D);
-  assert.equal(off.skipped.get(ids[0]!), 'a face\'s corner off the edge\'s end');
+  assert.equal(off.skipped.get(ids[0]!), 'cornerOffEnd');
   // (The face whose corner it is named for each edge it leaves open.)
   assert.equal(off.culprits.get(ids[0]!), 21);
 });
@@ -344,7 +344,7 @@ test('join: where moving the point would turn a triangle over and inserting it w
   const { side, r } = bulge(0.3);
   assert.deepEqual(openEdges(d, r).open, [side]);
   const j = joinEdges(d, r, 0.5);
-  assert.equal(j.skipped.get(side), 'a split would turn a triangle over');
+  assert.equal(j.skipped.get(side), 'splitFlips');
   assert.ok(!j.joined.includes(side));
 });
 
@@ -397,7 +397,6 @@ test('tessellateScene with a tidier: each part joined, filled and oriented by it
     tidier: async () => { throw new Error(timedOut); } });
   assert.deepEqual(failed.diagnostics, [{ ...coded('error', 'tessellation.failed', { error: timedOut }),
     source: { format: 'step', id: 7 } }]);
-  assert.equal(failed.diagnostics[0]!.message, `tessellation failed: ${timedOut}`);
   assert.deepEqual(s2.parts[0]!.lods, []);
   assert.equal(failed.meshes.size, 0);
   // (As a backend that times out leaves it.)
@@ -692,4 +691,49 @@ test('join: its work grows with the part\'s size, not its size times its open ed
   // (Counted, not timed: on a loaded host the times of the linear and the quadratic are too close to tell apart.)
   const w1 = work(40), w4 = work(160);
   assert.ok(w4 <= 4.2 * w1, `40 boxes ${w1}, 160 boxes ${w4}`);
+});
+
+test('join: not an open edge whose polylines don\'t chain, or shorter than the snap distance', () => {
+  const [side] = edgesOf(d, 21);
+  const r = withPoint(quads(d), 21, 0);
+  const skip = (x: TessellationResult) => joinEdges(d, x, D).skipped.get(side!);
+  // The control: joined.
+  assert.deepEqual(joinEdges(d, r, D).joined, [side]);
+  // A second piece a unit off its ends (past the deflection): not chained.
+  const mine = r.edges!.findIndex((e) => e.entityId === side), e = r.edges![mine]!;
+  const pts = Array.from(polyline(r, side!));
+  const ep = Float32Array.from([...r.edgePositions!, ...pts.map((x, k) => (k % 3 === 2 ? x + 1 : x))]);
+  assert.equal(skip({ ...r, edgePositions: ep, edges: [...r.edges!, { ...e, start: r.edgePositions!.length / 3 }] }),
+    'polylinesUnchained');
+  // Face 21's point 5e-4 along the side from its first corner, the side's polyline only that far: open there, and
+  // shorter than the snap distance (1e-3 at D); 2e-3 long, past it, it isn't that.
+  assert.equal(JOIN_SNAP * D, 1e-3);
+  const short = (at: number) => {
+    const x = withPoint(quads(d), 21, 0, at), q = Float32Array.from(x.edgePositions!);
+    for (let j = 0; j < 3; j++) q[3 * (e.start + 1) + j] = q[3 * e.start + j]! + at * (q[3 * (e.start + 1) + j]!
+      - q[3 * e.start + j]!);
+    return { ...x, edgePositions: q };
+  };
+  assert.deepEqual(openEdges(d, short(5e-4)).open, [side]);
+  assert.equal(skip(short(5e-4)), 'tooShort');
+  assert.notEqual(skip(short(2e-3)), 'tooShort');
+});
+
+test('join: not an edge whose faces\' points can\'t be put in one order along it within the snap distance', () => {
+  // A T-point on face 24 1e-3 from its corner at (1, 1, 0) (the snap distance at D), and face 26's copy of that
+  // corner moved 7e-4 along x: the edge face 21 shares with 26 has points within the snap of each other that the
+  // faces meet in different orders.
+  const t = withPoint(quads(d), 24, 3, 0.001);
+  const f26 = t.faces.find((f) => f.entityId === 26)!, corner = t.indices[f26.start + 1]!;
+  assert.deepEqual(Array.from(t.positions.subarray(3 * corner, 3 * corner + 3)), [1, 1, 0]);
+  const moved = (by: number) => {
+    const p = Float32Array.from(t.positions);
+    p[3 * corner] = p[3 * corner]! + by;
+    return { ...t, positions: p };
+  };
+  const edge = edgesOf(d, 21).find((e) => edgesOf(d, 26).includes(e))!;
+  const j = joinEdges(d, moved(7e-4), D);
+  assert.deepEqual([j.skipped.get(edge), j.joined.includes(edge)], ['cornersApartSnap', false]);
+  // Not moved: nothing open there.
+  assert.ok(!openEdges(d, moved(0)).open.includes(edge));
 });

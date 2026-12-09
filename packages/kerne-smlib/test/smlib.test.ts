@@ -10,8 +10,12 @@ import { BrepBuilder, brepFromJson, brepToJson, curveEvaluatorOf, decode, rowCou
   from '@ncotb/cad-brep';
 import { importStep } from '@ncotb/step-import';
 import type { BrepData, BrepJson } from '@ncotb/cad-brep';
-import { coded, failedPart, hasCode, namedIds } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, coded, failedPart, hasCode, namedIds } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { box, MODELS } from '../../cad-brep/test/models.ts';
 import { SmlibTessellator } from '../src/index.ts';
 
@@ -424,7 +428,8 @@ test('what the builder leaves out is warned of, the rest meshed; other formats a
       'edgeNoCurve', l)), JSON.stringify(rc.diagnostics));
   }
   const t = await backend();
-  await assert.rejects(t.tessellate({ ...request(MODELS.cube().finish()), format: 'step' }), /format 'step'/);
+  await assert.rejects(t.tessellate({ ...request(MODELS.cube().finish()), format: 'step' }),
+    backendError('formatRefused', (e) => e.format === 'step'));
   // Bytes that aren't a model: an error, nothing meshed.
   const bad = await t.tessellate({ ...request(MODELS.cube().finish()), data: new Uint8Array(64) });
   assert.deepEqual(bad.diagnostics, [coded('error', 'mesh.partFailed', { backend: 'SMLib builder', kind: 'builder',
@@ -561,7 +566,18 @@ test('the module: its version names the build; init without a version for a comp
     const r = await unhealed.tessellate(request(MODELS.cube().finish()));
     assert.equal(areas(r).size, 6);
     const wasm = await WebAssembly.compile(fs.readFileSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm')));
-    await assert.rejects(new SmlibTessellator().init({ wasm }), /needs a version/);
+    await assert.rejects(new SmlibTessellator().init({ wasm }), backendError('needsVersion'));
+    // Used before init, and a module lacking an export our wrapper needs (refused at init, named, left unloaded).
+    const bare = new SmlibTessellator();
+    await assert.rejects(bare.tessellate(request(MODELS.cube().finish())), backendError('notInitialized'));
+    const factory = (await import(new URL('../dist/kerne_smlib.mjs', import.meta.url).href)).default as
+      (arg: unknown) => Promise<Record<string, unknown>>;
+    await assert.rejects(bare.init({ glue: async (arg: unknown) => {
+      const m = await factory(arg);
+      delete m._smlib_set_scale;
+      return m;
+    } }), backendError('moduleLacks', (e) => e.missing!.join() === '_smlib_set_scale'));
+    await assert.rejects(bare.tessellate(request(MODELS.cube().finish())), backendError('notInitialized'));
   });
 
 // One face (id 1) of loops of coedges as a sheet's only face; `sameSense` true.

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, openBrep } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
+import { unworded } from './diagnostics.ts';
 import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator, hasCode, joinEdges, joinResult,
   manyFacesGap, manyFacesMessage, openEdges, openEdgesError, openEdgesMessage, oracleMeasures, partMeter, TARGETS,
   type TessellationRequest, type TessellationResult, type Tessellator, tidyJob, type TidyRequest, type WorkMeter,
@@ -132,7 +133,7 @@ for (const [name, open, narrow] of [['zip-lmp1-172433', [509666, 509667, 509668,
       }
       return { ...r, positions };
     };
-    assert.equal(zipFaces(d, moved(1), D, taken).skipped.get(face!), 'its neighbour\'s mesh not on the polyline');
+    assert.deepEqual(zipFaces(d, moved(1), D, taken).skipped.get(face!), { kind: 'neighbourOffPolyline' });
     const near = zipFaces(d, moved(1e-3), D, taken);
     assert.deepEqual([near.faces, near.skipped.get(face!)], [[face], undefined]);
     assert.deepEqual(openEdges(d, joinResult(d, near.result, D)).open.filter((x) => (open as readonly number[])
@@ -176,11 +177,23 @@ test('zip: a face\'s corner off its edges\' end by more than JOIN_CORNER, within
   for (const f of z.result.faces) if (f.entityId !== 21) assert.equal(f.count, 6);
 });
 
+test('zip: not a face whose open run\'s polylines don\'t meet end to end', () => {
+  // The corner-off face (zipped as it is), its first edge's polyline's start moved 1e-4 off its neighbour's end.
+  const d = cubeModel();
+  const r = cornerOff(d, 0.8);
+  assert.deepEqual(zipFaces(d, r, D, new Set([21])).faces, [21]);
+  const [e0] = edgesOf(d, 21);
+  const e = r.edges!.find((x) => x.entityId === e0)!, ep = Float32Array.from(r.edgePositions!);
+  ep[3 * e.start + 2] = ep[3 * e.start + 2]! + 1e-4;
+  const z = zipFaces(d, { ...r, edgePositions: ep }, D, new Set([21]));
+  assert.deepEqual([z.faces, z.skipped.get(21)], [[], { kind: 'polylinesUnchained' }]);
+});
+
 test('zip: a corner off by more than the width not zipped; within its vertex\'s tolerance of it, zipped', () => {
   const d = cubeModel();
   const r = cornerOff(d, 1.5 * ZIP_WIDTH);
   const z = zipFaces(d, r, D, new Set([21]));
-  assert.deepEqual([z.zipped, z.skipped.get(21)], [[], 'its boundary off the polylines by more than the width']);
+  assert.deepEqual([z.zipped, z.skipped.get(21)], [[], { kind: 'boundaryOffPolylines' }]);
   assert.equal(z.result, r);
   // (zipJoin: the result as it was, so the join it made to choose the faces, the edges still open.)
   const ro = { ...r, diagnostics: [openEdgesError(2)] };
@@ -233,8 +246,7 @@ test('zip: a face all of whose edges are open made again from its polylines alon
   assert.deepEqual([m.turned, m.manifold], [0, true]);
   assert.ok(Math.abs(m.area - 1) < 1e-6, `${m.area}`);
   const far = zipFaces(d, raised(d, 2), D, new Set([21]));
-  assert.deepEqual([far.zipped, far.skipped.get(21)], [[], 'its old points off the new triangles by more than the '
-    + 'width']);
+  assert.deepEqual([far.zipped, far.skipped.get(21)], [[], { kind: 'oldPointsOff' }]);
 });
 
 /**
@@ -393,7 +405,7 @@ test('zip: a face with an open edge of three or more faces not zipped, the edge 
   + 'zipJoin\'s note (the result\'s mesh as it was, the join made of it kept)', () => {
   const { d, r } = curledStrip(120, 0, [], 0, 0.2);
   const z = zipFaces(d, r, D, new Set([21]));
-  assert.deepEqual([z.zipped, [...z.skipped]], [[], [[21, 'an open edge of three or more faces']]]);
+  assert.deepEqual([z.zipped, [...z.skipped]], [[], [[21, { kind: 'manyFaces' }]]]);
   assert.equal(z.manyFaces.length, 1);
   const [m] = z.manyFaces;
   assert.deepEqual([m!.edge, m!.polylines], [11, 2]);
@@ -401,9 +413,8 @@ test('zip: a face with an open edge of three or more faces not zipped, the edge 
   const ro = { ...r, diagnostics: [openEdgesError(openEdges(d, r).open
     .length)] };
   const zj = zipJoin(d, ro, D, new Set([21]));
-  assert.deepEqual(zj.result.diagnostics, [...ro.diagnostics, { severity: 'info', message: '1 open edge of three or '
-    + 'more faces not zipped (not a manifold in the model: left to the join): #11 (its 2 polylines up to 0.200 '
-    + 'apart)', code: 'mesh.manyFaces', data: { edges: z.manyFaces } }]);
+  assert.deepEqual(zj.result.diagnostics.map(unworded), [...ro.diagnostics.map(unworded), { severity: 'info',
+    code: 'mesh.manyFaces', data: { edges: z.manyFaces } }]);
   assert.deepEqual([zj.result.positions, zj.result.indices], [r.positions, r.indices]);
   assert.deepEqual(zj.joined, joinEdges(d, ro, D));
   // (Two such edges, each face's: named in order.)
@@ -413,7 +424,7 @@ test('zip: a face with an open edge of three or more faces not zipped, the edge 
   const plain = curledStrip(120);
   const zp = zipJoin(plain.d, { ...plain.r, diagnostics: [openEdgesError(4)] }, D,
     new Set([21]));
-  assert.ok(!zp.result.diagnostics.some((x) => x.message.includes('three or more')));
+  assert.ok(!zp.result.diagnostics.some((x) => hasCode(x, 'mesh.manyFaces')));
 });
 
 test('zipJoin: a face zipped and another with an open edge of three or more faces: both notes', () => {
@@ -443,13 +454,16 @@ test('zipJoin: a face zipped and another with an open edge of three or more face
   const ro = { ...r, diagnostics: [openEdgesError(openEdges(d, r).open
     .length)] };
   const z = zipJoin(d, ro, D, new Set([21, 22]));
-  assert.deepEqual(z.result.diagnostics.map((x) => x.message.replace(/:.*/, '')), ['2 edges zipped',
-    '1 open edge of three or more faces not zipped (not a manifold in the model', '1 edges along which the meshes '
-    + 'of the faces they join don\'t meet']);
+  // (Two edges zipped; edge 13 of three faces, one polyline, left; edge 16 open.)
+  const said = z.result.diagnostics;
+  assert.deepEqual(said.map((x) => x.code), ['mesh.zipped', 'mesh.manyFaces', 'mesh.openEdges']);
+  assert.equal(hasCode(said[0]!, 'mesh.zipped') && said[0]!.data.edges.length, 2);
+  assert.deepEqual(hasCode(said[1]!, 'mesh.manyFaces') && said[1]!.data.edges.map((x) => [x.edge, x.polylines]),
+    [[13, 1]]);
+  assert.deepEqual(hasCode(said[2]!, 'mesh.openEdges') && said[2]!.data, { count: 1, edges: [16] });
   // (Face 22's corner moved along edge 13's line: the edge open by its mesh lacking the polyline's end, not by
   // openEdges; edge 16 open by both.)
   assert.deepEqual(openEdges(d, z.result).open, [16]);
-  assert.ok(z.result.diagnostics[1]!.message.endsWith('#13 (1 polyline)'), z.result.diagnostics[1]!.message);
 });
 
 test('manyFacesMessage: one polyline, none, several edges (ten named at most); manyFacesGap: none, one, apart', () => {
@@ -518,6 +532,23 @@ function ringModel(innerTol?: number) {
     diagnostics: [] } as TessellationResult, area: Math.PI * (R * R - r * r) };
 }
 
+test('zip: not a ring whose outer loop\'s polyline doesn\'t close, or whose band faces no way throughout', () => {
+  const { d, r } = ringModel();
+  assert.deepEqual(zipFaces(d, r, D, new Set([21])).faces, [21]);
+  const moved = (id: number, at: (count: number) => number, axis: number, by: number) => {
+    const e = r.edges!.find((x) => x.entityId === id)!, ep = Float32Array.from(r.edgePositions!);
+    ep[3 * (e.start + at(e.count)) + axis] = ep[3 * (e.start + at(e.count)) + axis]! + by;
+    return { ...r, edgePositions: ep };
+  };
+  // The outer circle's polyline's last point 1e-4 off its first: its closed run doesn't close.
+  assert.deepEqual(zipFaces(d, moved(11, (n) => n - 1, 2, 1e-4), D, new Set([21])).skipped.get(21),
+    { kind: 'polylinesUnchained' });
+  // The inner circle's polyline kinked (its next to last point 1.44 along x): no band between the loops faces one
+  // way, and a face of two loops has no loop of its own to zip instead.
+  assert.deepEqual(zipFaces(d, moved(12, (n) => n - 2, 0, 1.44), D, new Set([21])).skipped.get(21),
+    { kind: 'bandNotZipped', band: 'ringFacesNoWay' });
+});
+
 test('zip: a ring (two loops, each one closed run): the band between its loops\' polylines from their nearest points',
   () => {
   const { d, r, area } = ringModel();
@@ -548,8 +579,8 @@ test('zip: a ring (two loops, each one closed run): the band between its loops\'
     }
     return { ...x.r, positions };
   };
-  assert.equal(zipFaces(d, lifted(ringModel()), D, new Set([21])).skipped.get(21), 'its boundary off the polylines '
-    + 'by more than the width');
+  assert.deepEqual(zipFaces(d, lifted(ringModel()), D, new Set([21])).skipped.get(21),
+    { kind: 'boundaryOffPolylines' });
   // (A tolerance covering the lifted point's two segments, each 1.2 long.)
   const tol = ringModel(1.5);
   assert.deepEqual(zipFaces(tol.d, lifted(tol), D, new Set([21])).faces, [21]);
@@ -561,7 +592,7 @@ test('zip: an open edge whose other face is to be zipped too not zipped', () => 
   const [e0] = edgesOf(d, 21);
   const nbr = [...d.face.id].find((f) => f !== 21 && edgesOf(d, f).includes(e0!))!;
   const both = zipFaces(d, r, D, new Set([21, nbr]));
-  assert.equal(both.skipped.get(21), 'an open edge not shared with the other backend\'s face alone');
+  assert.deepEqual(both.skipped.get(21), { kind: 'notSharedAlone' });
 });
 
 /**
@@ -597,7 +628,7 @@ test('zip: a face stopping short of its corner (a polyline farther than the widt
     [0, 1, 2, 0, 2, 3, 0, 3, 4]);
   assert.deepEqual(openEdges(d, r).open.sort((x, y) => x - y), [9, 12]);
   const z = zipFaces(d, r, D, new Set([21]));
-  assert.deepEqual([z.zipped, z.skipped.get(21)], [[], 'a polyline off its old boundary by more than the width']);
+  assert.deepEqual([z.zipped, z.skipped.get(21)], [[], { kind: 'polylineOffBoundary' }]);
 });
 
 test('zip: a face whose band along the edge would lie over its kept triangles (its old boundary outside the '
@@ -614,9 +645,9 @@ test('zip: a face whose band along the edge would lie over its kept triangles (i
   const nbr = [...d.face.id].find((f) => f !== 21 && edgesOf(d, f).includes(9))!;
   r = withMesh(r, nbr, [[0, 0.5, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]], [0, 2, 1, 0, 3, 2, 0, 4, 3]);
   assert.deepEqual(openEdges(d, r).open, [9]);
-  assert.equal(joinEdges(d, r, D).skipped.get(9), 'a split would turn a triangle over');
+  assert.equal(joinEdges(d, r, D).skipped.get(9), 'splitFlips');
   const z = zipFaces(d, r, D, new Set([21]));
-  assert.deepEqual([z.zipped, z.skipped.get(21)], [[], 'its triangles then overlapping']);
+  assert.deepEqual([z.zipped, z.skipped.get(21)], [[], { kind: 'trianglesOverlap' }]);
 });
 
 test('zip: a band along two edges at a corner off their end, the face\'s triangles away from them kept', () => {
@@ -785,7 +816,7 @@ test('zip: an edge its face\'s mesh runs off, the neighbour\'s with it (its poly
   const nbr = [...d.face.id].find((f) => f !== 21 && edgesOf(d, f).includes(10))!;
   r = withMesh(r, nbr, [m, [0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]], [0, 1, 4, 2, 0, 4, 2, 4, 3]);
   assert.deepEqual(openEdges(d, r).open.sort((x, y) => x - y), [9, 12]);
-  assert.equal(zipFaces(d, r, D, new Set([21])).skipped.get(21), 'its neighbour\'s mesh not on the polyline');
+  assert.deepEqual(zipFaces(d, r, D, new Set([21])).skipped.get(21), { kind: 'neighbourOffPolyline' });
 });
 
 test('zip: an edge whose other face has no triangles, its polyline in the face\'s mesh, kept as it is', () => {
@@ -857,7 +888,8 @@ test('zip: LMP1\'s 172427 as the fallback composes it (before the join), its fac
   const z = zipJoin(d, r, D, taken);
   assert.deepEqual([z.result.diagnostics, z.joined], [zipResult(d, r, D, taken).diagnostics, undefined]);
   assert.deepEqual(openEdges(d, j).open.filter((e) => mine.has(e)), []);
-  assert.ok(j.diagnostics.some((x) => x.severity === 'info' && x.message.startsWith('3 edges zipped')));
+  assert.deepEqual(j.diagnostics.flatMap((x) => (hasCode(x, 'mesh.zipped') ? [[x.severity, x.data.edges.length]]
+    : [])), [['info', 3]]);
   const m = faceMesh(j, face!);
   assert.deepEqual([m.turned, m.manifold], [0, true]);
   const want = measured[String(face)]!;

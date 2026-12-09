@@ -86,6 +86,28 @@ enum Flag : uint32_t {
 /** A loop's point this far from the surface, relative to the loops' size (their box's diagonal), flags the face. */
 constexpr double kOffSurface = 1e-2;
 
+/**
+ * Why a measure is unsupported or failed, or a point's or face's side unknown or on: a kind, its words made from it
+ * by whoever shows it (cad-oracle's ORACLE_WHY_WORDS), never compared as text. The order is the C API's numbering,
+ * which src/index.ts's WHYS follows (a test checks them against whyName): add at the end, before count.
+ */
+enum class Why : int32_t {
+  none,
+  // A face's measure.
+  coneZeroAngle, degenerateTorus, loopKind, edgeNo3dCurve, edgeCurveKind, edgeParams, edgeAgainstSense, winds,
+  rowUnclassified, rowUnpaired, surfaceUnsound, noSuchFace, boundaryError, surfaceKind, pcurveNotEvaluated,
+  profileKind,
+  // The face API's statuses (faceStatusWhy).
+  noPcurve, pcurveRange, pcurveOffDomain, projectionFailed, apiUnsupported, invalidModel, apiFailed,
+  // A point against a shell, a face's side of its shell.
+  noFiniteBox, withinTolerance, raysDisagree, noUsableRay, noSecondRay, noInteriorPoint, noClearOffset,
+  movedOffUnknown, bothSidesSame, noSuchShell, noSuchShellOrFace, loopsAgainstSense,
+  count
+};
+
+/** A Why's name as in the enum ("noPcurve"), for tests' output and the C API's check of the numbering. */
+const char* whyName(Why why);
+
 /** How a face's area was computed. */
 enum class Method : uint8_t { none, closedForm, extrusion, revolution, freeForm };
 
@@ -118,8 +140,8 @@ struct FaceMeasure {
    * trusted() refuses the face.
    */
   double boundary = 0;
-  /** Where the area is unsupported or failed: why, a short phrase (static storage). */
-  const char* why = "";
+  /** Where the area is unsupported or failed: why. */
+  Why why = Why::none;
 };
 
 /**
@@ -185,7 +207,7 @@ struct Options {
   /**
    * Above 0: a free-form face whose boundary term (FaceMeasure::boundary) alone is past this fraction of an upper
    * estimate of its area (freeUpper: kRefuseMargin x the area of the surface over its loops' (u, v) box) isn't
-   * integrated: its area NaN with an infinite error (status ok, why "the boundary's error past the limit"), as
+   * integrated: its area NaN with an infinite error (status ok, why boundaryError), as
    * trusted() at that fraction would refuse it anyway, the boundary's error being part of the area's. For judging,
    * where a face's quadrature can cost seconds (a projection's every knot a cut) and its measure is only wanted
    * trusted.
@@ -237,8 +259,8 @@ enum Rejected : int {
 struct PointClass {
   enum Side : uint8_t { inside, outside, on, unknown };
   Side side = unknown;
-  /** Why unknown or on (static storage). */
-  const char* why = "";
+  /** Why unknown or on. */
+  Why why = Why::none;
   /** The deciding ray: the point plus t times dir (a unit vector), t in [0, length], and its crossings. */
   Vec3 dir;
   double length = 0;
@@ -260,7 +282,7 @@ struct PointClass {
 struct ShellSide {
   enum Side : uint8_t { outside, inside, unknown };
   Side side = unknown;
-  const char* why = "";
+  Why why = Why::none;
   /** The point on the face, the point moved eps off it, and that point's classification. */
   Vec3 from, point;
   double eps = 0;
