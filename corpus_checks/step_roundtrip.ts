@@ -599,6 +599,8 @@ export const check: FileCheck<undefined, Result> = {
     // export's unit).
     const mmIn = (rep: number | undefined) => (rep === undefined ? undefined
       : semA.structure.representations.get(rep)?.context?.lengthUnit?.factor) ?? 1e-3;
+    // (An angle plant must show in (3) too where a cone's face is trusted on the original.)
+    let trustedCone = false;
     for (const [rep, m] of models) for (let f = 0; f < rowCount(m, 'face'); f++) {
       const id = m.face.id[f]!;
       if (!id) continue;
@@ -607,6 +609,7 @@ export const check: FileCheck<undefined, Result> = {
       const mm2 = (r: typeof p0, k: number) => r.ok ? { ...r, area: r.area * k * k, error: r.error * k * k } : r;
       const p = mm2(p0, ka), q = mm2(q0, kb);
       if (!trusted(p)) continue;
+      if (m.surface.kind[m.face.surface[f]!] === SURFACE_KIND.cone) trustedCone = true;
       if (!trusted(q)) {
         if (planted) seen[2] = true;
         else note(`(3) trusted on the original only: ${q.ok ? q.flags.join(', ') || 'error' : norm(q.reason)}`,
@@ -621,8 +624,9 @@ export const check: FileCheck<undefined, Result> = {
 
     if (planted) {
       seen.forEach((s, k) => { if (s) R.plantedSeen[k]!++; });
-      if (!seen[0] || !seen[1]) R.plantedMissed.push(`${name} (${['(1)', '(2)', '(3)'].filter((_, k) => !seen[k])
-        .join(' ')} not seeing it)`);
+      if (!seen[0] || !seen[1] || (plant === 'angle' && trustedCone && !seen[2])) {
+        R.plantedMissed.push(`${name} (${['(1)', '(2)', '(3)'].filter((_, k) => !seen[k]).join(' ')} not seeing it)`);
+      }
     }
     return R;
   },
