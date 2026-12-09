@@ -37,7 +37,7 @@ import { LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene } from '
 import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
-import { differences, modelSize, walk } from '../packages/step-export/test/compare.ts';
+import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted } from './area_oracle.ts';
 import { checkHeader, corpusDir, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
@@ -355,11 +355,11 @@ export const check: FileCheck<undefined, Result> = {
       if (diffs.some((y) => y.nearZero)) note('(1) points within 1e-12 of the model\'s size only (computed again on '
         + 'reading: joined vertices)', `${name} #${id}`);
       const d = diffs.filter((y) => !y.bits);
-      const ids = d.filter((y) => /\.id$/.test(y.path));
+      const ids = d.filter(isIdDifference);
       if (d.length === ids.length) R.modelsSame++;
       if (ids.length && ids.length === d.length) note('(1) model the same but for ids renumbered (shared with another '
         + 'part)', `${name} #${id}`);
-      else if (d.length) fail1('models differ', `${name} #${id}: ${d.find((y) => !/\.id$/.test(y.path))!.path}`);
+      else if (d.length) fail1('models differ', `${name} #${id}: ${d.find((y) => !isIdDifference(y))!.path}`);
     }
 
     // (2) OCCT: the written file as our scene has it (vertices placed, colours); its two readings compared.
