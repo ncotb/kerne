@@ -87,6 +87,7 @@ Settings/Tap mark ms
 Settings/Wait for double tap
 Settings/Limit ms
 Settings/Selected details
+Settings/Confirm before leaving
 Settings/Antialiasing (SMAA)
 Settings/Text encoding (STEP)
 Settings/Section/Caps on closed parts

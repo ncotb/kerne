@@ -129,6 +129,9 @@ export function showMenu(x: number, y: number, items: readonly MenuEntry[], head
   menu.querySelector<HTMLButtonElement>('button[role=menuitem]:not(:disabled)')?.focus();
 }
 
+/** Whether a menu is shown. */
+export const menuOpen = (): boolean => !!open;
+
 /** Closes the menu shown, if any. */
 export function closeMenu(): void {
   open?.close();

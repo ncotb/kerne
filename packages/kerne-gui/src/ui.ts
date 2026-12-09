@@ -17,6 +17,7 @@ import { documentActivity, onReactivated, UpdateCheck, updateText } from './upda
 import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, type ThemeChoice, VIEW_BACKGROUNDS }
   from './theme.ts';
 import { askUrl, showBusy, showDialog } from './dialog.ts';
+import { installBack, reloadPage } from './back.ts';
 import { formatIds, modelIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from './step-ids.ts';
 import { count, faceCausesOf, itemDiagnostics, ofKind, problemCounts, showProblems, targetWarning }
   from './problems.ts';
@@ -524,7 +525,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
     file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
-    updates, () => ui.reload ? ui.reload() : location.reload(),
+    updates, () => ui.reload ? ui.reload() : reloadPage(),
     () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)),
     () => viewer.clearCache().then(() => {
       record({ op: 'clearCache', ok: true });
@@ -1891,6 +1892,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const autoDetails = () => `Auto (${viewer.device === 'phone' ? 'off' : 'on'})`;
   const detailsControl = sgui.add(selection, 'details', { [autoDetails()]: 'auto', On: 'on', Off: 'off' })
     .name('Selected details').onChange(describe);
+  // The browser's Back (back.ts): closes the latest dialog or the menu, else asks before leaving; closing or reloading
+  // the page with a model open asks too (the browser's prompt). Off by default on check pages (their automation).
+  const leaving = { confirm: !check };
+  const confirmControl = sgui.add(leaving, 'confirm').name('Confirm before leaving');
+  installBack({ confirm: () => leaving.confirm, hasModel: () => !!viewer.model,
+    askLeave: async () => (await showDialog({ key: 'leave', title: 'Leave the viewer?',
+      body: ['Going back leaves this page: the model and what you did with it here go with it.'],
+      buttons: [{ label: 'Stay', value: 'cancel', primary: true }, { label: 'Leave', value: 'leave' }] }))
+      .button === 'leave' });
   // Its Auto says what it is for the device, as Device changes: the option renamed in place (lil-gui's options()
   // would make a new control, losing its handler, place and key).
   const relabelDetails = () => {
@@ -1917,8 +1927,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     c.updateDisplay();
   };
   layOut(sgui, [themeControl, deviceControl, layoutControl, touchControl, hintsControl, axesControl, cubeControl,
-    motionControl, ...tapControls, detailsControl, smaaControl, sectionLook, appearances, lighting, occlusion,
-    encodingControl, step] as unknown as (Control | GUI)[]);
+    motionControl, ...tapControls, detailsControl, confirmControl, smaaControl, sectionLook, appearances, lighting,
+    occlusion, encodingControl, step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.

@@ -7598,6 +7598,106 @@ await check('text encoding', async () => {
     `Auto again: ${j}`);
   return undefined;
 });
+// The browser's Back (back.ts), by the browser's own history (DevTools' navigateToHistoryEntry, as the button does),
+// after a real click (Chrome skips entries a page pushes before any): Back closes the latest dialog (Settings, by its
+// x); with typed text, asks first (Keep: open still; Discard: closed); with nothing open, asks to leave (Stay: still
+// here, guarded again; Leave: the page before); with Confirm before leaving off, leaves at once. Closing or reloading
+// with a model asks (beforeunload's default prevented) only while confirming.
+await check('back button', async () => {
+  const evaluate = async (sid: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sid)) as { result: { value: unknown } }).result.value;
+  const look = (sid: string) => evaluate(sid, `(async () => {
+    await new Promise((res) => setTimeout(res, 300));
+    return { dialogs: [...document.querySelectorAll('dialog[open]')].map((d) => d.dataset.key), href: location.href };
+  })()`) as Promise<{ dialogs: string[]; href: string }>;
+  const back = async (sid: string) => {
+    const h = await send('Page.getNavigationHistory', {}, sid) as { currentIndex: number;
+      entries: { id: number }[] };
+    await send('Page.navigateToHistoryEntry', { entryId: h.entries[h.currentIndex - 1]!.id }, sid);
+  };
+  const entries = async (sid: string) => (await send('Page.getNavigationHistory', {}, sid) as { currentIndex: number })
+    .currentIndex;
+  const click = async (sid: string, x: number, y: number) => {
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sid);
+    }
+  };
+  // (Where the tab is once it may have left the page: the browser's history, not the page, which may be gone.)
+  const where = async (sid: string) => {
+    await new Promise((res) => setTimeout(res, 1000));
+    const h = await send('Page.getNavigationHistory', {}, sid) as { currentIndex: number; entries: { url: string }[] };
+    return h.entries[h.currentIndex]!.url;
+  };
+  // A dialog's button pressed by a real click (a press while Back is handled mustn't push the guard back); false if
+  // that dialog or button isn't there.
+  const press = async (sid: string, key: string, value: string) => {
+    const at = await evaluate(sid, `(() => { const b = document.querySelector(
+      'dialog[open][data-key="${key}"] button[value="${value}"]');
+      if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    })()`) as [number, number] | null;
+    if (!at) return false;
+    await click(sid, at[0], at[1]);
+    return true;
+  };
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    ui.control('Settings/Confirm before leaving').setValue(true);
+    return true;
+  })()`, { then: async (sid) => {
+    const out: Record<string, unknown> = { start: await entries(sid) };
+    // A click on the status line (nothing picked): the guard pushed.
+    await click(sid, 3, 3);
+    out.armed = await entries(sid);
+    out.unload = await evaluate(sid, `(() => { const e = new Event('beforeunload', { cancelable: true });
+      dispatchEvent(e); return e.defaultPrevented; })()`);
+    await evaluate(sid, 'void ui.showSettings(), true');
+    await back(sid);
+    out.settings = { ...await look(sid), at: await entries(sid) };
+    await evaluate(sid, `void ui.controls().find((c) => c.key === 'Load Demo or URL...').$button.click(), true`);
+    await evaluate(sid, `(() => { const f = document.querySelector('dialog[open] input[type="text"]');
+      f.value = 'x.stp'; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await back(sid);
+    out.typed = await look(sid);
+    if (!await press(sid, 'discardTyped', 'cancel')) return out;
+    out.kept = await look(sid);
+    await back(sid);
+    if (!await press(sid, 'discardTyped', 'discard')) return out;
+    out.discarded = { ...await look(sid), at: await entries(sid) };
+    await back(sid);
+    out.asked = await look(sid);
+    if (!await press(sid, 'leave', 'cancel')) return out;
+    out.stayed = { ...await look(sid), at: await entries(sid) };
+    await back(sid);
+    if (!await press(sid, 'leave', 'leave')) return out;
+    out.left = { href: await where(sid) };
+    return out;
+  } }) as { then: { start: number; armed: number; unload: boolean; settings: { dialogs: string[]; at: number };
+    typed: { dialogs: string[] }; kept?: { dialogs: string[] }; discarded?: { dialogs: string[]; at: number };
+    asked?: { dialogs: string[] }; stayed?: { dialogs: string[]; href: string; at: number };
+    left?: { href: string } } };
+  const a = r.then, j = JSON.stringify(a);
+  expect(!!a.left, `every step taken: ${j}`);
+  if (!a.kept || !a.discarded || !a.asked || !a.stayed || !a.left) return undefined;
+  expect(a.armed === a.start + 1 && a.unload, `guarded at the first click; closing asks: ${j}`);
+  expect(!a.settings.dialogs.length && a.settings.at === a.armed, `Back closes Settings, guarded again: ${j}`);
+  expect(a.typed.dialogs.join() === 'url,discardTyped' && a.kept.dialogs.join() === 'url' &&
+    !a.discarded.dialogs.length && a.discarded.at === a.armed, `typed: asked; Keep, Discard: ${j}`);
+  expect(a.asked.dialogs.join() === 'leave' && !a.stayed.dialogs.length && a.stayed.at === a.armed &&
+    a.stayed.href.includes('as1.stp'), `nothing open: asked; Stay: here, guarded again: ${j}`);
+  expect(!a.left.href.includes('as1.stp'), `Leave: the page before: ${j}`);
+  // Confirm before leaving off (a check page's default): Back leaves at once, closing doesn't ask.
+  const off = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle(); return true; })()`, { then: async (sid) => {
+    await click(sid, 3, 3);
+    const unload = await evaluate(sid, `(() => { const e = new Event('beforeunload', { cancelable: true });
+      dispatchEvent(e); return e.defaultPrevented; })()`);
+    await back(sid);
+    return { unload, after: { href: await where(sid) } };
+  } }) as { then: { unload: boolean; after: { href: string } } };
+  expect(!off.then.unload && !off.then.after.href.includes('as1.stp'), `off: Back leaves at once: ${JSON.stringify(
+    off.then)}`);
+  return undefined;
+});
 // The focus as Settings opens: on a touch screen the dialog itself (iOS opens a focused <select>'s picker, so focusing
 // Theme popped its list open), elsewhere Theme, its first control (the keyboard changes it at once).
 await check('settings focus on touch screens', async () => {
@@ -7771,7 +7871,7 @@ await check('control folders', async () => {
   // Custom.)
   expect(JSON.stringify(a.settings) === JSON.stringify(['Theme', 'Device', 'Layout', 'Touch behaviours',
     'Shortcut hints', 'Axes', 'Cube', 'Look and fit', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms',
-    'Selected details', 'Antialiasing (SMAA)',
+    'Selected details', 'Confirm before leaving', 'Antialiasing (SMAA)',
     ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)']],
     ['Appearances', true, ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour',
       'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)']],

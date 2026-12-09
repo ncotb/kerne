@@ -33,6 +33,7 @@ import type { LoadProgress, MeshedWith, Viewer } from './viewer.ts';
 import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles } from './file-handles.ts';
 import { pushAll } from './arrays.ts';
 import { addressProblemText, type AddressProblem } from './address-problems.ts';
+import { reloadPage, setAddress } from './back.ts';
 
 export interface NodeInfo { path: string; kind: string; name: string; hidden: boolean }
 
@@ -250,7 +251,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     if (starting) return;
     const url = new URL(location.pathname, location.origin);
     if (src.url) url.searchParams.set('model', modelParam(src.url));
-    history.replaceState(history.state, '', withPageOptions(url));
+    setAddress(withPageOptions(url));
     try {
       if (src.url) sessionStorage.removeItem(LOCAL_FILE_KEY);
       else sessionStorage.setItem(LOCAL_FILE_KEY, src.name);
@@ -263,8 +264,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   // About's Reload: a URL's model with its view (the link's, the page's options kept); a local file's address as it
   // is (followed).
   ui.reload = () => {
-    if (ui.currentUrl()) history.replaceState(history.state, '', withPageOptions(new URL(link())));
-    location.reload();
+    if (ui.currentUrl()) setAddress(withPageOptions(new URL(link())));
+    reloadPage();
   };
 
   const link = (): string => {
