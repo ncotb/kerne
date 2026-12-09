@@ -38,10 +38,12 @@ export const JOIN_SKIP_WORDS = {
 /**
  * Why a split was refused (splitFlips), each way it was tried: `noTriangle` a face's boundary segment on no triangle
  * of that face; `fanTurns` a triangle of a split's fan (from the third corner of the triangle it replaces) turned
- * against that triangle or of no area; `moveTurns` a point moved onto the joined points turns over a triangle it's a
- * corner of (in any face); `twoSplits` one triangle split on two of its sides.
+ * against that triangle or of no area, and its polygon couldn't be cut into ears instead (earsOf); `twoSplits` one
+ * triangle split on two of its sides, and its polygon couldn't be cut; `cutOverlaps` a polygon's ears overlap a
+ * triangle of a face across the edge (covers); `moveTurns` a point moved onto the joined points turns over a
+ * triangle it's a corner of (in any face).
  */
-export type SplitFlipsWhy = 'noTriangle' | 'fanTurns' | 'moveTurns' | 'twoSplits';
+export type SplitFlipsWhy = 'noTriangle' | 'fanTurns' | 'moveTurns' | 'twoSplits' | 'cutOverlaps';
 
 export interface Joined {
   /** The result, joined (`r` itself where nothing was). */
@@ -79,6 +81,23 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 export const POLYGON_MOST = 256;
 
 /**
+ * Whether t's centroid is inside triangle s (anticlockwise about its normal), further than `margin` from each of its
+ * sides, and within `off` of its plane.
+ */
+function covers(s: V3[], t: V3[], off: number, margin: number): boolean {
+  const n = cross(sub(s[1]!, s[0]!), sub(s[2]!, s[0]!)), l = Math.hypot(n[0], n[1], n[2]);
+  if (!(l > 0)) return false;
+  const c: V3 = [(t[0]![0] + t[1]![0] + t[2]![0]) / 3, (t[0]![1] + t[1]![1] + t[2]![1]) / 3,
+    (t[0]![2] + t[1]![2] + t[2]![2]) / 3];
+  if (!(Math.abs(dot(sub(c, s[0]!), n)) / l <= off)) return false;
+  for (let k = 0; k < 3; k++) {
+    const e = sub(s[(k + 1) % 3]!, s[k]!);
+    if (!(dot(cross(e, sub(c, s[k]!)), n) / l / Math.hypot(e[0], e[1], e[2]) > margin)) return false;
+  }
+  return true;
+}
+
+/**
  * A simple polygon (points in order, facing `n`: anticlockwise seen from its tip) cut into triangles by its ears,
  * each as three indices into `p` in the polygon's order, facing as it does; none where it can't be (more than `most`
  * points, a point of it inside or on an ear it would need, or turned: not simple, or not facing `n`). The points are
@@ -102,7 +121,6 @@ export function earsOf(p: readonly V3[], n: V3, most: number): [number, number, 
   for (let k = 0; k < m; k++) x[k] = dot(p[k]!, e1), y[k] = dot(p[k]!, e2);
   const turn = (a: number, b: number, c: number) =>
     (x[b]! - x[a]!) * (y[c]! - y[a]!) - (y[b]! - y[a]!) * (x[c]! - x[a]!);
-  const same = (a: number, b: number) => x[a] === x[b] && y[a] === y[b];
   const next = new Int32Array(m), prev = new Int32Array(m);
   for (let k = 0; k < m; k++) next[k] = (k + 1) % m, prev[k] = (k + m - 1) % m;
   const out: [number, number, number][] = [];
@@ -113,7 +131,6 @@ export function earsOf(p: readonly V3[], n: V3, most: number): [number, number, 
     // (No other point inside the ear or on its sides: on one, the ear's cut would pass through it.)
     if (ear) {
       for (let k = next[c]!; k !== a; k = next[k]!) {
-        if (same(k, a) || same(k, i) || same(k, c)) continue;
         if (turn(a, i, k) >= 0 && turn(i, c, k) >= 0 && turn(c, a, k) >= 0) { ear = false; break; }
       }
     }
@@ -454,6 +471,36 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         }
         if (flipped) break;
       }
+      // The triangles across the edge (of the other faces along it, at their boundary segments' ends), for the cuts.
+      let across: V3[][] | undefined;
+      const acrossOf = (face: number) => {
+        if (across) return across;
+        across = [];
+        const seen = new KeyIndex(2);
+        for (const { face: g, segs } of paths) {
+          if (g === face) continue;
+          const t = tris.get(g)!;
+          for (const s of segs) for (const i of [s.a, s.b]) for (const k of cornersOf(g).get(i) ?? []) {
+            visited++;
+            if (seen.size === seen.add(g, k)) across.push([pos(t[k]!), pos(t[k + 1]!), pos(t[k + 2]!)]);
+          }
+        }
+        return across;
+      };
+      // Whether a cut covers a triangle across the edge or is covered by one, the two facing the same way: one's
+      // centroid inside the other, further than the snap distance from its sides and within the deflection of its
+      // plane (an overlap past the slivers two faces' boundaries make along an edge: where the triangle cut already
+      // lay over the other face, a cut would keep the overlap the refusal hides). (Facing opposite ways they're the
+      // two sides of a knife edge, as close as its faces are, not one covering the other.)
+      const overlaps = (cut: V3[][], face: number) => {
+        for (const o of acrossOf(face)) for (const c of cut) {
+          visited++;
+          const nc = cross(sub(c[1]!, c[0]!), sub(c[2]!, c[0]!)), no = cross(sub(o[1]!, o[0]!), sub(o[2]!, o[0]!));
+          if (!(dot(nc, no) > 0)) continue;
+          if (covers(c, o, deflection, snap) || covers(o, c, deflection, snap)) return true;
+        }
+        return false;
+      };
       // Each replaced: by a fan from its third corner where it's split on one side and none of the fan turns over
       // against it (or is of no area); else by its polygon (its corners and every point on its sides) cut into ears
       // that keep its facing.
@@ -478,7 +525,8 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
         visited += ring.length;
         if (!ears) { flipped = by.size > 1 ? 'twoSplits' : 'fanTurns'; break; }
         const fan = ears.map(([a, b, c]) => [ring[a]!, ring[b]!, ring[c]!]);
-        if (!fan.every(([p, q, o]) => facing(p!, q!, o!))) { flipped = by.size > 1 ? 'twoSplits' : 'fanTurns'; break; }
+        // (Each ear faces as the triangle did: earsOf cuts in the plane square to n0, keeping its facing.)
+        if (overlaps(fan.map((x) => x.map(pos)), face)) { flipped = 'cutOverlaps'; break; }
         fans.push({ face, tri, fan });
       }
       // Nor any triangle a moved point is a corner of (in any face: a corner's position moves everywhere it is).
