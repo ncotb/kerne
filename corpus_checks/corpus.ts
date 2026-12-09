@@ -65,3 +65,55 @@ export function plantVerdict(planted: number, seen: number): void {
   process.stderr.write(`planted run failed: ${seen} of ${planted} plants seen\n`);
   process.exitCode = 1;
 }
+
+/**
+ * The data fields that say what kind of problem a diagnostic is, whatever its code: tallies group by them, and by
+ * every boolean field. Anything else (ids, counts, names, words such as `text`, `error`, `reason`) varies within a
+ * kind and is left out, but for KEY_FIELDS' codes.
+ */
+const KIND_FIELDS = new Set(['kind', 'what', 'why', 'dir', 'by', 'side', 'parse', 'how', 'section', 'pool', 'stage',
+  'fix', 'on', 'form', 'status', 'type', 'types', 'unknown', 'schema', 'with', 'declared']);
+/** Codes whose kind is in other fields too: an attribute's problem is its entity's and its name's. */
+const KEY_FIELDS: Record<string, string[]> = {
+  'step.attribute': ['owner', 'name'],
+  'step.attributeCount': ['type', 'count', 'expected'],
+};
+
+/**
+ * A diagnostic's tally key from its severity, code and data, never its words: the code, then its data's kind
+ * fields (KIND_FIELDS, booleans, KEY_FIELDS), nested problems and carried diagnostics (`from`, or `code` with `data`)
+ * followed.
+ */
+export function diagnosticKey(d: { severity: string; code?: string; data?: unknown }): string {
+  return `${d.severity} ${dataKey(d.code, d.data)}`;
+}
+
+function dataKey(code: string | undefined, data: unknown): string {
+  if (code === undefined) return '(no code)';
+  const parts: string[] = [];
+  const extra = new Set(KEY_FIELDS[code] ?? []);
+  const walk = (x: unknown, at: string) => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return;
+    const o = x as Record<string, unknown>;
+    if (typeof o.code === 'string' && 'data' in o) { parts.push(`${at}${dataKey(o.code, o.data)}`); return; }
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'from') { walk(v, `${at}from `); continue; }
+      const kind = KIND_FIELDS.has(k) || (at === '' && extra.has(k));
+      const scalar = typeof v === 'string' || (typeof v === 'number' && extra.has(k));
+      if (typeof v === 'boolean' || (kind && scalar)) {
+        parts.push(`${at}${k}=${v}`);
+      } else if (kind && Array.isArray(v) && v.every((y) => typeof y === 'string')) {
+        parts.push(`${at}${k}=${v.join(',')}`);
+      } else if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, `${at}${k}.`);
+    }
+  };
+  walk(data, '');
+  return parts.length ? `${code} ${parts.join(' ')}` : code;
+}
+
+/** A thrown error's tally key: its class and, where it has one, its code. */
+export function errorKey(e: unknown): string {
+  if (!(e instanceof Error)) return `thrown ${typeof e}`;
+  const code = (e as { code?: unknown }).code;
+  return `${e.name}${typeof code === 'string' ? ` ${code}` : ''}`;
+}
