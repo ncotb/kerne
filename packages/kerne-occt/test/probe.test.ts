@@ -18,7 +18,8 @@ interface Probe { HEAPU8: Uint8Array; HEAPF64: Float64Array; _malloc(n: number):
   _occt_probe_read(p: number, n: number, root: number): number; _occt_probe_faces(): number;
   _occt_probe_num_faces(): number; _occt_probe_edges(): number; _occt_probe_num_edges(): number;
   _occt_probe_eval(q: number, n: number, out: number): void; _occt_probe_build(p: number, n: number): number;
-  _occt_probe_diag(): number; UTF8ToString(p: number): string }
+  _occt_probe_diag(): number; _occt_probe_face_reversed(): number; _occt_probe_num_face_reversed(): number;
+  HEAP32: Int32Array; UTF8ToString(p: number): string }
 
 test('the probe: faces and edges by id, their boxes and ranges, OCCT\'s points on them', { skip }, async () => {
   const m = await ((await import(probePath)) as { default: () => Promise<Probe> }).default();
@@ -197,5 +198,45 @@ async () => {
   c.addItem({ kind: 'body', ref: c.addBody({ kind: 'wire', members: [{ ref: edge, sense: true }] }) });
   const failed = load(new Uint8Array(c.finish().buffer));
   assert.equal(failed.rc, -1);
-  assert.deepEqual(JSON.parse(failed.diag), { error: 'notBuilt', unbuilt: 'curveKind', curveKind: 'composite curve' });
+  assert.deepEqual(JSON.parse(failed.diag),
+    { kind: 'notBuilt', error: 'notBuilt', unbuilt: 'curveKind', curveKind: 'composite curve' });
+  // Bytes that aren't STEP: a read failure, its kind and the root asked for.
+  const unread = load(new TextEncoder().encode('not a STEP file'), 99);
+  assert.equal(unread.rc, -1);
+  assert.deepEqual(JSON.parse(unread.diag), { kind: 'readFailed', error: 'read failed', root: 99 });
+});
+
+test('the probe gives each face\'s orientation as the model has it, before any fixing: a box with one face turned '
+  + '(its shell use reversed, its plane facing in) has that face alone reversed, built and read', { skip },
+async () => {
+  const { BrepBuilder } = await import('@ncotb/cad-brep');
+  const { box } = await import('../../cad-brep/test/models.ts');
+  const { stepPartBytes } = await import('@ncotb/step-export');
+  const m = await ((await import(probePath)) as { default: () => Promise<Probe> }).default();
+  const reversed = (rc: number) => {
+    assert.equal(rc, 0, m.UTF8ToString(m._occt_probe_diag()));
+    const p = m._occt_probe_face_reversed() >> 2, n = m._occt_probe_num_face_reversed();
+    const out = new Map<number, number>();
+    for (let k = 0; k < n; k++) out.set(m.HEAP32[p + 2 * k]!, m.HEAP32[p + 2 * k + 1]!);
+    return out;
+  };
+  const load = (bytes: Uint8Array, root?: number) => {
+    const ptr = m._malloc(bytes.length);
+    m.HEAPU8.set(bytes, ptr);
+    const rc = root === undefined ? m._occt_probe_build(ptr, bytes.length)
+      : m._occt_probe_read(ptr, bytes.length, root);
+    m._free(ptr);
+    return reversed(rc);
+  };
+  for (const turned of [-1, 2]) {
+    const b = new BrepBuilder();
+    const shell = box(b, [1, 2, 3], [0, 0, 0], 0, (j) => j === turned);
+    b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
+    const model = b.finish();
+    // (The box's faces are ids 21 to 26, in its quads' order.)
+    const want = new Map(Array.from({ length: 6 }, (_, j) => [21 + j, j === turned ? 1 : 0]));
+    assert.deepEqual(load(new Uint8Array(model.buffer)), want, `built, face ${turned} turned`);
+    const w = stepPartBytes(model);
+    assert.deepEqual(load(w.data, w.rootId), want, `read, face ${turned} turned`);
+  }
 });

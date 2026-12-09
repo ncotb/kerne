@@ -79,6 +79,7 @@ struct Probe
   std::map<uint32_t, TopoDS_Edge> edges;
   std::vector<double>             faceBoxes; // id, u0, u1, v0, v1
   std::vector<double>             edgeRanges; // id, t0, t1
+  std::vector<int32_t>            faceReversed; // id, 1 reversed or 0, each face held, as the shape holds it
   std::string                     diag;
   // occt_probe_pcurve's route per (face id, edge id), from its first call: a p-curve it adds is the shape's after.
   std::map<std::pair<uint32_t, uint32_t>, int> routes;
@@ -148,6 +149,8 @@ void faceBox(const TopoDS_Face& face, double box[4])
 void boxes()
 {
   for (const auto& [id, f] : p.faces)
+    p.faceReversed.insert(p.faceReversed.end(), {(int32_t)id, f.Orientation() == TopAbs_REVERSED ? 1 : 0});
+  for (const auto& [id, f] : p.faces)
   {
     double b[4];
     try
@@ -181,9 +184,21 @@ void initOcct()
 }
 } // namespace
 
+// A string as a JSON string literal.
+static std::string jsonString(const std::string& t)
+{
+  std::string o = "\"";
+  for (char c : t)
+    if (c == '"' || c == '\\') o += std::string("\\") + c;
+    else if ((unsigned char)c >= 0x20) o += c;
+  return o + "\"";
+}
+
 extern "C"
 {
-// Reads a bare representation (rootId) and keeps its faces and edges; 0 on success, < 0 on failure.
+// Reads a bare representation (rootId) and keeps its faces and edges; 0 on success, < 0 on failure, the diagnostic
+// JSON, {kind, error, root?, what?}: kind readFailed (-1), noShape (-2) or standardFailure (-3, OCCT's message its
+// what), what callers test; error occt_tess.cpp's words for it, for people.
 int occt_probe_read(const char* data, int len, int rootId)
 {
   p = Probe();
@@ -198,7 +213,7 @@ int occt_probe_read(const char* data, int len, int rootId)
     std::istream in(&buf);
     if (reader.ReadStream("probe.stp", params, in) != IFSelect_RetDone)
     {
-      p.diag = "read failed";
+      p.diag = "{\"kind\":\"readFailed\",\"error\":\"read failed\",\"root\":" + std::to_string(rootId) + "}";
       return -1;
     }
     occ::handle<StepData_StepModel>      model = reader.StepModel();
@@ -213,7 +228,7 @@ int occt_probe_read(const char* data, int len, int rootId)
     reader.TransferRoots();
     if (reader.OneShape().IsNull())
     {
-      p.diag = "no shape";
+      p.diag = "{\"kind\":\"noShape\",\"error\":\"no shape\",\"root\":" + std::to_string(rootId) + "}";
       return -2;
     }
     occ::handle<Transfer_TransientProcess> tp = reader.WS()->TransferReader()->TransientProcess();
@@ -244,14 +259,16 @@ int occt_probe_read(const char* data, int len, int rootId)
   }
   catch (const Standard_Failure& e)
   {
-    p.diag = std::string("exception: ") + e.what();
+    p.diag = "{\"kind\":\"standardFailure\",\"error\":\"Standard_Failure\",\"what\":" + jsonString(e.what())
+      + "}";
     return -3;
   }
 }
 
 // Builds a part's cad-brep buffer (8-byte aligned) by the native builder, unhealed, and keeps its faces and edges by
 // their source ids (the first of each); 0 on success, -1 where the builder fails (the diagnostic its refusal as JSON,
-// {error, unbuilt?, <unbuilt's field>?, what?}, as occt_tess.cpp gives it).
+// {kind, error, unbuilt?, <unbuilt's field>?, what?}: kind and error the builder's refusal, as occt_tess.cpp gives
+// it), -3 on an OCCT exception (as occt_probe_read's).
 int occt_probe_build(const uint8_t* buf, int len)
 {
   p = Probe();
@@ -261,15 +278,8 @@ int occt_probe_build(const uint8_t* buf, int len)
     BuiltPart b = buildPart(buf, (size_t)len);
     if (!b.error.empty())
     {
-      auto str = [](const std::string& t)
-      {
-        std::string o = "\"";
-        for (char c : t)
-          if (c == '"' || c == '\\') o += std::string("\\") + c;
-          else if ((unsigned char)c >= 0x20) o += c;
-        return o + "\"";
-      };
-      p.diag = "{\"error\":" + str(b.error);
+      auto str = jsonString;
+      p.diag = "{\"kind\":" + str(b.error) + ",\"error\":" + str(b.error);
       if (!b.unbuilt.empty()) p.diag += ",\"unbuilt\":" + str(b.unbuilt);
       if (!b.unbuiltKey.empty()) p.diag += "," + str(b.unbuiltKey) + ":" + str(b.unbuiltValue);
       if (!b.what.empty()) p.diag += ",\"what\":" + str(b.what);
@@ -288,7 +298,8 @@ int occt_probe_build(const uint8_t* buf, int len)
   }
   catch (const Standard_Failure& e)
   {
-    p.diag = std::string("exception: ") + e.what();
+    p.diag = "{\"kind\":\"standardFailure\",\"error\":\"Standard_Failure\",\"what\":" + jsonString(e.what())
+      + "}";
     return -3;
   }
 }
@@ -298,6 +309,10 @@ int           occt_probe_num_faces() { return (int)(p.faceBoxes.size() / 5); }
 const double* occt_probe_edges() { return p.edgeRanges.data(); }
 int           occt_probe_num_edges() { return (int)(p.edgeRanges.size() / 3); }
 const char*   occt_probe_diag() { return p.diag.c_str(); }
+// Each face held, its id and whether it's reversed in the shape (through its shell and solid), before any fixing: the
+// built shape is unhealed and the read one unprocessed, so a face turned in the model stays turned here.
+const int32_t* occt_probe_face_reversed() { return p.faceReversed.data(); }
+int            occt_probe_num_face_reversed() { return (int)(p.faceReversed.size() / 2); }
 
 // Points at parameters: n queries of (kind: 0 face, 1 edge; id; u; v) into out (x, y, z each; NaN where the id isn't
 // read, or the evaluation fails).
