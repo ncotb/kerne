@@ -89,6 +89,29 @@ export function bandZ(): BrepBuilder {
   sheet(b, face);
   return b;
 }
+/**
+ * n of band's cylinders (radius 2, 1 tall, with p-curves), stacked 2 apart along z, each its own sheet: n faces, each
+ * cut, no edge shared.
+ */
+export function bands(n: number): BrepBuilder {
+  const b = new BrepBuilder();
+  for (let k = 0; k < n; k++) {
+    const z = 2 * k, at = { ...AXIS, origin: [0, 0, z] };
+    const bottom = b.addCurve({ kind: 'circle', position: at, radius: 2 });
+    const top = b.addCurve({ kind: 'circle', position: { ...AXIS, origin: [0, 0, z + 1] }, radius: 2 });
+    const v0 = b.addVertex({ point: [2, 0, z] }), v1 = b.addVertex({ point: [2, 0, z + 1] });
+    const eb = b.addEdge({ curve: bottom, start: v0, end: v0, sameSense: true });
+    const et = b.addEdge({ curve: top, start: v1, end: v1, sameSense: true });
+    const pb = b.addCurve(line2([0, 0], [1, 0])), pt = b.addCurve(line2([0, 1], [1, 0]));
+    const face = b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: at, radius: 2 }), sameSense: true,
+      loops: [
+        { kind: 'edge', bound: 'outer', sense: true, coedges: [{ edge: eb, orientation: 'forward', pcurve: pb }] },
+        { kind: 'edge', bound: 'inner', sense: true, coedges: [{ edge: et, orientation: 'reversed', pcurve: pt }] },
+      ] });
+    sheet(b, face);
+  }
+  return b;
+}
 /** band's cylinder 100 long (radius 2, z 0 to 100), with p-curves. */
 export const longBand = (): BrepBuilder => band(true, true, 100);
 /**
@@ -4350,7 +4373,8 @@ export const distortedNarrow = (): BrepBuilder => distortedStrip(0.013);
 export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder,
   lmp1FewerTurned, lmp1FewerLeft,
-  longBand, bandZ, longSweep, torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),
+  longBand, bands64: () => bands(64), bandZ, longSweep,
+  torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),
   luneHoleAcrossSeam: () => luneAcrossSeam(true), halfDisc, quarterDisc, capPcurve: () => cap(true),
   capRest: () => cap(false, true),
   capBelow: () => cap(false, false, true),
