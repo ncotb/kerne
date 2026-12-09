@@ -1585,6 +1585,18 @@ test('elementaryStretchBudget: widthCylinder isotropic past a budget of 1 says i
   assert.deepEqual(await said(), []);
 });
 
+test('a tangled edge (tangledEdge: its curve crossing itself) stepped over and said, without the corpus: one tangle, '
+  + 'on the edge both faces use, both faces named', { skip }, async () => {
+  const t = await tessellator();
+  const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(TESS_MODELS.tangledEdge().finish().buffer),
+    linearDeflection: 0.01, angularDeflection: 0.26 });
+  const tangles = r.kerne!.tangles ?? [];
+  assert.equal(tangles.length, 1);
+  assert.equal(tangles[0]!.faces.length, 2);
+  assert.ok(tangles[0]!.reach > 0 && tangles[0]!.lo < tangles[0]!.hi);
+  assert.ok(r.diagnostics.some((d) => d.code === 'kerne.tangles'));
+});
+
 // (Last: the codes the tessellations above said, each checked against result.kerne: every one.)
 test('kerne.* diagnostics: every code said by a tessellation above, agreeing with result.kerne', { skip }, () => {
   assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).sort());
