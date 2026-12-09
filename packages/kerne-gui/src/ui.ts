@@ -512,7 +512,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
     updates, () => ui.reload ? ui.reload() : location.reload(),
     () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)),
-    () => viewer.clearCache().then(() => say('mesh cache cleared'))).then((r) => {
+    () => viewer.clearCache().then(() => {
+      record({ op: 'clearCache', ok: true });
+      say('mesh cache cleared');
+    }, (e: Error) => {
+      record({ op: 'clearCache', ok: false });
+      say(`mesh cache not cleared: ${e.message}`, true);
+      throw e;
+    })).then((r) => {
       if (r === 'meshAgain') void ui.meshAgain();
     });
   };

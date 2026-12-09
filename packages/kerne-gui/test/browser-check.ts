@@ -5406,11 +5406,13 @@ await check('about buttons', async () => {
     let a = await about();
     const button = (value) => a.d.querySelector('button[value="' + value + '"]');
     const buttons = a.buttons;
+    const label = button('clear').textContent;
     button('clear').click();
-    // (Its label says so for a while: the dialog's own words.)
-    for (let i = 0; i < 100 && button('clear').textContent !== 'Mesh cache cleared'; i++) await frame();
-    const cleared = { label: button('clear').textContent === 'Mesh cache cleared', open: a.d.open, said: document.getElementById('status')
-      .textContent };
+    const done = () => ui.outcomes().at(-1)?.op === 'clearCache';
+    for (let i = 0; i < 100 && !done(); i++) await frame();
+    // (Disabled, its label as it was: nothing in the row moves.)
+    const cleared = { outcome: ui.outcomes().at(-1), disabled: button('clear').disabled,
+      label: button('clear').textContent === label, open: a.d.open };
     cadViewer.record(true);
     const load = viewer.nextLoad();
     button('meshAgain').click();
@@ -5432,7 +5434,8 @@ await check('about buttons', async () => {
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify(a);
   expect(['Mesh again', 'Clear mesh cache', 'Close'].every((b) => a.buttons.includes(b)), `its buttons: ${j}`);
-  expect(a.cleared.label && a.cleared.open && a.cleared.said === 'mesh cache cleared', `Clear mesh cache: ${j}`);
+  expect(a.cleared.outcome?.ok === true && a.cleared.disabled && a.cleared.label && a.cleared.open,
+    `Clear mesh cache: disabled, its label kept, the dialog left open: ${j}`);
   expect(a.closed && a.paths.join() === 'About/Mesh again', `Mesh again: About closed, recorded: ${j}`);
   expect(a.now.divergences.length === 0 && a.now.meshed && a.old.divergences.length === 0 && a.old.meshed,
     `replayed, as older recordings' too: ${j}`);
