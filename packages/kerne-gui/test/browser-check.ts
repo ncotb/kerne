@@ -4850,16 +4850,22 @@ await check('failed faces', async () => {
     const lines = [];
     viewer.display.traverse((o) => { if (o.name === 'outline') lines.push(o); });
     const drawnRed = async () => {
-      let red = 0, black = 0, all = 0;
+      let red = 0, black = 0, all = 0, segments = 0;
       for (const l of lines) {
-        l.geometry.computeBoundingSphere();
-        viewer.zoomTo(l.geometry.boundingSphere.clone().applyMatrix4(l.matrixWorld));
+        // (Its own segments: an outline's positions are its part's, all its failed faces', its index this face's.)
+        const pos = l.geometry.getAttribute('position'), index = l.geometry.index, dpr = viewer.renderer.getPixelRatio();
+        const n = index ? index.count : pos.count, at = (k) => (index ? index.getX(k) : k);
+        // (three.js's classes from the page's objects: the module isn't in this scope.)
+        l.geometry.computeBoundingBox();
+        const box = l.geometry.boundingBox.clone().makeEmpty(), v = viewer.camera.position.clone(), w = v.clone();
+        const out = new Uint8Array(4 * 9);
+        for (let k = 0; k < n; k++) box.expandByPoint(v.fromBufferAttribute(pos, at(k)));
+        viewer.zoomTo(box.getBoundingSphere(viewer.modelSphere().clone()).applyMatrix4(l.matrixWorld));
         await frames(3);
         viewer.composer.render();
-        const pos = l.geometry.getAttribute('position'), dpr = viewer.renderer.getPixelRatio();
-        const v = l.geometry.boundingSphere.center.clone(), w = v.clone(), out = new Uint8Array(4 * 9);
-        for (let i = 0; i + 1 < pos.count; i += 2) {
-          v.fromBufferAttribute(pos, i).add(w.fromBufferAttribute(pos, i + 1)).multiplyScalar(0.5)
+        segments += Math.floor(n / 2);
+        for (let k = 0; k + 1 < n; k += 2) {
+          v.fromBufferAttribute(pos, at(k)).add(w.fromBufferAttribute(pos, at(k + 1))).multiplyScalar(0.5)
             .applyMatrix4(l.matrixWorld).project(viewer.camera);
           if (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95) continue;
           // The reddest of the 3 x 3 device pixels around it (a line 1 pixel wide may fall between two).
@@ -4876,7 +4882,7 @@ await check('failed faces', async () => {
           else if (dark < 60) black++;
         }
       }
-      return { red, black, all };
+      return { red, black, all, segments };
     };
     const thin = await drawnRed();
     viewer.setRender({ ...viewer.render, edgeStyle: 'fat' });
@@ -4884,17 +4890,19 @@ await check('failed faces', async () => {
     return { outlines, partly: partly.length, faces: faces.length, red: faces.filter((f) => f === 'failed').length,
       failedParts: viewer.model.parts.failed, thin, fat, rows: rows.length, rowsRed };
   })()`) as { after: { outlines: number; partly: number; faces: number; red: number; failedParts: number;
-    thin: { red: number; black: number; all: number }; fat: { red: number; black: number; all: number };
+    thin: { red: number; black: number; all: number; segments: number };
+    fat: { red: number; black: number; all: number; segments: number };
     rows: number; rowsRed: number } }).after;
   console.log(`failed faces: the bicycle's outlines at ${b.thin.all} midpoints: red ${b.thin.red}, `
     + `black ${b.thin.black} thin; red ${b.fat.red}, black ${b.fat.black} fat`);
   expect(b.rows > 0 && b.rowsRed === b.rows, `broken rows not all red: ${b.rowsRed} of ${b.rows}`);
   expect(b.outlines > 0 && b.partly > 0 && b.faces >= b.partly && b.red > 0 && b.failedParts === 0,
     `the bicycle's failed faces: ${JSON.stringify(b)}`);
-  // Red at the outlines' midpoints (OCCT's meshes, its measures replaced by the area oracle's where they disagree):
-  // over everything, 2,005 thin and 2,006 fat of 2,011, none black (a few midpoints off the view's pixels).
-  expect(b.fat.all > 1000 && b.fat.red >= 0.99 * b.fat.all && b.thin.red >= 0.99 * b.thin.all && b.fat.black === 0 &&
-    b.thin.black === 0, `outlines not drawn over everything: ${JSON.stringify({ thin: b.thin, fat: b.fat })}`);
+  // Red at the outlines' midpoints, each outline's own segments (its index's: the positions are its part's): over
+  // everything, none black; nearly every segment seen (a few off the view's pixels).
+  expect(b.fat.segments > 0 && b.fat.all >= 0.9 * b.fat.segments && b.thin.all >= 0.9 * b.thin.segments
+    && b.fat.red >= 0.99 * b.fat.all && b.thin.red >= 0.99 * b.thin.all && b.fat.black === 0 && b.thin.black === 0,
+  `outlines not drawn over everything: ${JSON.stringify({ thin: b.thin, fat: b.fat })}`);
   return undefined;
 });
 // B-Rep Meshing's Timeout: a limit too short for most parts (a millisecond) fails them, timed out (said in the
