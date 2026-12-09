@@ -3,7 +3,7 @@
 // Usage: node corpus_checks/semantic_corpus.ts [file-list.txt]
 import fs from 'node:fs';
 import { extractSemantics, openModel, parseStep } from '../packages/step-parser/src/index.ts';
-import { corpusFiles, shortName as short } from './corpus.ts';
+import { corpusFiles, diagnosticKey, shortName as short } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
 
 console.log(await hostLine());
@@ -44,7 +44,7 @@ for (const path of corpusFiles(process.argv[2])) {
   totals.styled += s.styles.styled.length;
   totals.layers += s.styles.layers.length;
   totals.validation += s.validation.length;
-  for (const d of s.diagnostics) note(`${d.severity}: ${d.message}`, name, `${name} #${d.id}`);
+  for (const d of s.diagnostics) note(diagnosticKey(d), name, `${name} #${d.id}: ${d.message}`);
 }
 
 console.log(`${files} files; extraction ${(time / 1000).toFixed(1)} s`);
