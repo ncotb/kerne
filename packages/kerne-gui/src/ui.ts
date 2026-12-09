@@ -33,6 +33,7 @@ import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES, defaultSettings, knownBackends, profileSettings, TARGET_NAMES, type TessellationSettings }
   from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
+import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
 import { nodeLabel, TreePanel } from './tree-panel.ts';
 import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
@@ -639,6 +640,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       restoreNodes();
       panel?.refresh();
       anchorTree();
+      // (Text encoding's Auto says the guess for this model.)
+      relabelEncoding();
       const lost = restore ? { overrides: restore.lost, selected: restore.selected.filter((p) =>
         viewer.nodes?.find(p) === undefined) } : { overrides: [], selected: [] };
       restore = undefined;
@@ -1876,9 +1879,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     c._names[0] = c.$select.options[0]!.textContent = autoDetails();
     c.updateDisplay();
   };
+  // A STEP file's text encoding (Viewer.encoding): Auto guesses it per file, its label saying the guess for the model
+  // shown (relabelEncoding); changed, the model's file is read again (Mesh again does, where it's changed).
+  const encodingChoice = { encoding: viewer.encoding };
+  const autoEncoding = () => {
+    const t = viewer.model?.textEncoding;
+    return t?.guessed ? `Auto (${ENCODING_NAMES[t.encoding]})` : 'Auto';
+  };
+  const encodingControl = sgui.add(encodingChoice, 'encoding', { Auto: 'auto', ...Object.fromEntries(
+    TEXT_ENCODINGS.map((e) => [ENCODING_NAMES[e], e])) }).name('Text encoding (STEP)')
+    .onChange((e: TextEncoding | 'auto') => {
+      viewer.encoding = e;
+      if (viewer.model?.format === 'step') void meshAgain();
+    });
+  const relabelEncoding = () => {
+    const c = encodingControl as unknown as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
+    c._names[0] = c.$select.options[0]!.textContent = autoEncoding();
+    c.updateDisplay();
+  };
   layOut(sgui, [themeControl, deviceControl, layoutControl, touchControl, hintsControl, axesControl, cubeControl,
     motionControl, ...tapControls, detailsControl, smaaControl, sectionLook, appearances, lighting, occlusion,
-    step] as unknown as (Control | GUI)[]);
+    encodingControl, step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.

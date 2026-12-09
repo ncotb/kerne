@@ -3,7 +3,7 @@
 import {
   makeList, ParseError, type ParseErrorCode, stepCoded, type Diagnostic, type EntityRecord, type Instance, type Value,
 } from './model.ts';
-import { decodeString } from './strings.ts';
+import { decodeString, type RawText } from './strings.ts';
 
 const HASH = 0x23, DOLLAR = 0x24, STAR = 0x2a, QUOTE = 0x27, DQUOTE = 0x22, DOT = 0x2e, LPAREN = 0x28;
 const RPAREN = 0x29, COMMA = 0x2c, SEMI = 0x3b, EQUALS = 0x3d, SLASH = 0x2f, PLUS = 0x2b, MINUS = 0x2d, BANG = 0x21;
@@ -24,8 +24,9 @@ const DERIVED: Value = Object.freeze({ k: 'derived' }) as Value;
  * Recoverable problems (an empty parameter, read as `$`) go to `warnings`; an out-of-range reference is read as `$`
  * too, and the scan warns of it.
  */
-export function decodeInstance(bytes: Uint8Array, start: number, end: number, warnings?: Diagnostic[]): Instance {
-  const d = new Decoder(bytes, start, end, warnings);
+export function decodeInstance(bytes: Uint8Array, start: number, end: number, warnings?: Diagnostic[],
+  raw?: RawText): Instance {
+  const d = new Decoder(bytes, start, end, warnings, raw);
   d.expect(HASH);
   const id = d.unsigned();
   d.id = id;
@@ -52,16 +53,17 @@ export function decodeInstance(bytes: Uint8Array, start: number, end: number, wa
 }
 
 /** Decode a header entity `TYPE(...);` from bytes[start, end). */
-export function decodeRecord(bytes: Uint8Array, start: number, end: number, warnings?: Diagnostic[]): EntityRecord {
-  const d = new Decoder(bytes, start, end, warnings);
+export function decodeRecord(bytes: Uint8Array, start: number, end: number, warnings?: Diagnostic[],
+  raw?: RawText): EntityRecord {
+  const d = new Decoder(bytes, start, end, warnings, raw);
   const r = d.record();
   d.end();
   return r;
 }
 
 /** Decode a parenthesized parameter list, such as the `('name', ('SCHEMA'))` of an edition 3 DATA section. */
-export function decodeList(bytes: Uint8Array, start: number, end: number): Value[] {
-  const d = new Decoder(bytes, start, end);
+export function decodeList(bytes: Uint8Array, start: number, end: number, raw?: RawText): Value[] {
+  const d = new Decoder(bytes, start, end, undefined, raw);
   d.skip();
   const v = d.list();
   d.skip();
@@ -74,13 +76,16 @@ class Decoder {
   pos: number;
   readonly limit: number;
   readonly warnings?: Diagnostic[];
+  /** How raw non-ASCII bytes in strings are read: the file's text encoding. */
+  readonly raw?: RawText;
   id?: number;
 
-  constructor(bytes: Uint8Array, start: number, limit: number, warnings?: Diagnostic[]) {
+  constructor(bytes: Uint8Array, start: number, limit: number, warnings?: Diagnostic[], raw?: RawText) {
     this.bytes = bytes;
     this.pos = start;
     this.limit = limit;
     this.warnings = warnings;
+    if (raw) this.raw = raw;
   }
 
   peek(): number {
@@ -195,7 +200,7 @@ class Decoder {
         this.pos++;
         return DERIVED;
       case QUOTE: {
-        const s = decodeString(b, this.pos, this.limit);
+        const s = decodeString(b, this.pos, this.limit, this.raw);
         if (!s) throw this.error('unterminated string', 'unterminatedString');
         this.pos = s.end;
         return { k: 'str', v: s.value };

@@ -86,6 +86,7 @@ Settings/Wait for double tap
 Settings/Limit ms
 Settings/Selected details
 Settings/Antialiasing (SMAA)
+Settings/Text encoding (STEP)
 Settings/Section/Caps on closed parts
 Settings/Section/Cap style
 Settings/Section/Hatch width (pixels)

@@ -16,7 +16,7 @@ import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
 import type { PoolTessellator } from '@ncotb/tess-workers/browser';
 import { import3mf } from '@ncotb/3mf-import';
 import { importGltf, type GltfImportOptions } from '@ncotb/gltf-import';
-import { importStep, type ImportOptions, type ImportProgress } from '@ncotb/step-import';
+import { importStep, type ImportOptions, type ImportProgress, type TextEncoding } from '@ncotb/step-import';
 import { importThreejs } from '@ncotb/threejs-import';
 import type { Format } from './formats.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
@@ -121,7 +121,7 @@ export interface ModelInput {
  * importer's options (its progress, its healing: loadModelIn heals afterwards, in the pool's workers).
  */
 export async function importModel(input: ModelInput, gltf: GltfImportOptions = {},
-  step: Pick<ImportOptions, 'onProgress' | 'heal'> = {}): Promise<Scene> {
+  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'> = {}): Promise<Scene> {
   switch (input.format) {
     case 'step': return (await importStep(input.bytes, step)).scene;
     case 'glb': return (await importGltf(input.bytes, gltf)).scene;
@@ -134,15 +134,21 @@ export async function importModel(input: ModelInput, gltf: GltfImportOptions = {
 
 /** A load's file, taken out (`input` cleared) as the import begins: only the import needs it. */
 /** What a load reads (its input, taken), and how edges are found for meshes without their own (else the defaults). */
-export interface ModelSource { input?: ModelInput; edges?: EdgeDetection }
+export interface ModelSource {
+  input?: ModelInput;
+  edges?: EdgeDetection;
+  /** A STEP file's text encoding (step-import's `encoding`): auto where not given. */
+  encoding?: TextEncoding | 'auto';
+}
 
 /**
  * importModel on a source's input, taken out of the source. In a function of its own, which returns at once: a
  * suspended async frame (loadModelIn's, the worker's handler's) keeps its locals, even dead ones, so one that had seen
  * the bytes would keep them through the meshing that follows.
  */
-function importTaken(source: ModelSource, gltf: GltfImportOptions, step: Pick<ImportOptions, 'onProgress' | 'heal'>):
-  Promise<Scene> {
+function importTaken(source: ModelSource, gltf: GltfImportOptions,
+  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'>): Promise<Scene> {
+  if (source.encoding) step = { ...step, encoding: source.encoding };
   const input = source.input;
   if (!input) throw new Error('loadModelIn: the source has no input (already taken)');
   source.input = undefined;

@@ -131,6 +131,13 @@ const longName = 'nut_3-with-a-name-long-enough-to-be-the-widest-row-in-any-font
   fs.writeFileSync(path.join(content, 'as1-long-name.stp'),
     text.replace(occurrence, `NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','${longName}'`), 'latin1');
 }
+// as1 with nut_3 named in GBK, its bytes raw as a Chinese CAD system writes them (D7F3 D0CD: \u5de6 \u578b), for
+// Text encoding (STEP).
+{
+  const text = fs.readFileSync(step, 'latin1'), occurrence = "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_3'";
+  fs.writeFileSync(path.join(content, 'as1-gbk.stp'),
+    text.replace(occurrence, "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_\xd7\xf3T\xd0\xcd'"), 'latin1');
+}
 // as1 with an author of its own beside a placeholder, and a model with no metadata but its format (Model Details).
 fs.writeFileSync(path.join(content, 'as1-authored.stp'), fs.readFileSync(step, 'latin1').replace("('Author')",
   "('Ann B','none')"), 'latin1');
@@ -7556,6 +7563,37 @@ await check('selected details by device', async () => {
   expect(a.phoneLabel.join() === 'Auto (off),Auto (off)' && a.desktopLabel.join() === 'Auto (on),Auto (on)',
     `Auto says what it does for the device: ${j}`);
   expect(a.on, `On: shown on a phone too: ${j}`);
+  return undefined;
+});
+// Text encoding (STEP): Auto guesses GBK for raw Chinese names and says so in its label and a warning; another chosen,
+// the file is read again in it (said as chosen); Auto again, the guess back.
+await check('text encoding', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1-gbk.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const c = ui.control('Settings/Text encoding (STEP)');
+    const look = () => ({ names: viewer.nodes.nodes.filter((n) => n.name.startsWith('nut_')).map((n) => n.name)
+      .filter((n) => n !== 'nut_1' && n !== 'nut_2'), label: c.$select.options[0].textContent,
+      said: viewer.model.diagnostics.filter((d) => d.code === 'import.step' && d.data.code === 'step.textEncoding')
+        .map((d) => d.data.data) });
+    const out = { auto: look() };
+    c.setValue('iso-8859-1');
+    await new Promise((res) => setTimeout(res, 0));
+    await cadViewer.idle();
+    out.latin = look();
+    c.setValue('auto');
+    await new Promise((res) => setTimeout(res, 0));
+    await cadViewer.idle();
+    out.again = look();
+    return out;
+  })()`) as { after: Record<'auto' | 'latin' | 'again', { names: string[]; label: string; said: unknown[] }> };
+  const a = r.after, j = JSON.stringify(a);
+  const gbk = '{"encoding":"gbk","guessed":true}';
+  expect(a.auto.names.includes('nut_\u5de6T\u578b') && a.auto.label === 'Auto (GBK (Chinese))'
+    && JSON.stringify(a.auto.said) === `[${gbk}]`, `guessed GBK: ${j}`);
+  expect(a.latin.names.includes('nut_\u00d7\u00f3T\u00d0\u00cd') && a.latin.label === 'Auto'
+    && JSON.stringify(a.latin.said) === '[{"encoding":"iso-8859-1","guessed":false}]', `ISO 8859-1 chosen: ${j}`);
+  expect(a.again.names.includes('nut_\u5de6T\u578b') && JSON.stringify(a.again.said) === `[${gbk}]`,
+    `Auto again: ${j}`);
   return undefined;
 });
 // The focus as Settings opens: on a touch screen the dialog itself (iOS opens a focused <select>'s picker, so focusing

@@ -4,6 +4,7 @@
 
 import type { Bound } from '@ncotb/step-schemas';
 import type { ParseErrorCode } from './model.ts';
+import { ENCODING_NAMES, type TextEncoding } from './strings.ts';
 
 /** A value's kind as a problem names it: every list one kind; an enumeration's value or a typed value's type by
  * name. */
@@ -147,6 +148,8 @@ export interface StepDiagnosticData {
   'step.syntax': SyntaxProblem;
   /** Two instances with one id. */
   'step.duplicateId': { id: number };
+  /** Raw non-ASCII bytes in strings (Part 21 asks for ASCII, with escapes), read in this encoding, guessed or given. */
+  'step.textEncoding': { encoding: TextEncoding; guessed: boolean };
   /** An empty parameter, as in EDGE_CURVE('',#1,#2,#3, ): not Part 21, read as $. */
   'step.emptyParameter': Record<string, never>;
   /** A header entity that can't be decoded (`error` for people). */
@@ -319,6 +322,8 @@ export const STEP_DIAGNOSTIC_MESSAGES: { readonly [C in StepDiagnosticCode]: (da
       : 'validation point in a representation without a length unit'),
     'step.syntax': syntaxWords,
     'step.duplicateId': ({ id }) => `duplicate instance id #${id}`,
+    'step.textEncoding': ({ encoding, guessed }) => `text not in ASCII (as Part 21 asks) read as ${ENCODING_NAMES[
+      encoding]}${guessed ? ', guessed: another encoding can be chosen' : ''}`,
     'step.emptyParameter': () => 'empty parameter read as $',
     'step.headerEntity': ({ error }) => `header entity: ${error}`,
     'step.dataParameters': ({ error }) => `DATA section parameters: ${error}`,
