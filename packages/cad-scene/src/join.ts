@@ -11,6 +11,7 @@
 import type { BrepData } from '@ncotb/cad-brep';
 import { Coincident, facesByVertex, IdMap, KeyIndex, pointKey } from './coincident.ts';
 import { coded, messageOf } from './codes.ts';
+import { InvariantError } from './errors.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
 import { recordSewn } from './records.ts';
@@ -27,7 +28,7 @@ export type JoinSkip = keyof typeof JOIN_SKIP_WORDS;
 
 /** Each JoinSkip's words, for people: nothing reads them back. */
 export const JOIN_SKIP_WORDS = {
-  faces: 'faces', noPolyline: 'no polyline', polylinesUnchained: 'polylines don\'t chain', tooShort: 'too short',
+  polylinesUnchained: 'polylines don\'t chain', tooShort: 'too short',
   cornerOffEnd: 'a face\'s corner off the edge\'s end', boundaryLeaves: 'a face\'s boundary leaves the edge',
   cornersApart: 'the faces\' corners apart by more than the corner distance',
   cornersApartSnap: 'the faces\' corners apart by more than the snap distance',
@@ -148,12 +149,15 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
 
   for (const id of open) {
     const faces = users.get(id);
-    if (!faces || faces.length < 2 || faces.some((f) => !tris.get(f)?.length)) { skipped.set(id, 'faces'); continue; }
+    // (openEdges reports only edges whose faces all have triangles, placed by their polylines.)
+    if (!faces || faces.length < 2 || faces.some((f) => !tris.get(f)?.length)) {
+      throw new InvariantError('openEdgeFaces', id);
+    }
     // The edge's polylines chained into one, end to end within the deflection (reversed as needed); unchainable
     // ones aren't joined.
     // (Its polylines with points: a backend gives one of none for an edge it couldn't draw.)
     const mine = polylinesOf.get(id) ?? [];
-    if (!mine.length) { skipped.set(id, 'noPolyline'); continue; }
+    if (!mine.length) throw new InvariantError('openEdgeNoPolyline', id);
     const pts = (k: number): V3[] => { const a = edgePoints[k]!, out: V3[] = [];
       for (let i = 0; i + 2 < a.length; i += 3) out.push([a[i]!, a[i + 1]!, a[i + 2]!]); return out; };
     let P = pts(mine[0]!);

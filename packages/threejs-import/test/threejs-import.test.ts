@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { addLod, boundScene, exportView, identity, multiply, partInstances, placedName, pruneView, rigidPlacements,
-  scaleMesh, scaling, tessellateScene, validate, viewDifferences, type Mat4, type Mesh, type Occurrence, type PartRef,
-  type Scene } from '@ncotb/cad-scene';
+import { addLod, boundScene, exportView, hasCode, identity, multiply, partInstances, placedName, pruneView,
+  rigidPlacements, scaleMesh, scaling, tessellateScene, validate, viewDifferences, type Mat4, type Mesh,
+  type Occurrence, type PartRef, type Scene } from '@ncotb/cad-scene';
 import { threejsJson } from '@ncotb/threejs-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -466,4 +466,30 @@ test('a unit other than metres: the top objects turned into it; ours read back a
   assert.equal((JSON.parse(threejsJson(s, exportView(s), { extras: true })) as { object: { userData: Json } })
     .object.userData.fileUnit, undefined);
   assert.throws(() => threejsJson(s, exportView(s), { unit: 0 }), /unit 0/);
+});
+
+test('ours with a part\'s face ranges gone (another tool\'s edit) and two materials: drawn in its commonest, said',
+  () => {
+  // Face 5 (two triangles) red, face 6 (one) green, as written with our userData; then the Mesh's faces removed.
+  const s = degenerate();
+  s.materials = [{ name: 'r', color: [1, 0, 0], opacity: 1, sources: [] },
+    { name: 'g', color: [0, 1, 0], opacity: 1, sources: [] }];
+  s.parts[0]!.lods[0]!.mesh.positions[14] = 1;
+  s.parts[0]!.material = 0;
+  s.parts[0]!.faceMaterials = [{ face: 6, material: 1 }];
+  const written = JSON.parse(threejsJson(s, exportView(s), { extras: true })) as { object: Json };
+  const objects = (o: Json): Json[] => [o, ...((o.children ?? []) as Json[]).flatMap(objects)];
+  const said = (json: string) => {
+    const back = importThreejs(json).scene;
+    return { merged: back.diagnostics.flatMap((d) => (hasCode(d, 'import.materialsMerged') ? [d.data.part] : [])),
+      color: back.materials[back.parts[0]!.material!]?.color };
+  };
+  assert.deepEqual(said(JSON.stringify(written)), { merged: [], color: [1, 0, 0] });
+  for (const o of objects(written.object)) delete (o.userData as Json | undefined)?.faces;
+  assert.deepEqual(said(JSON.stringify(written)), { merged: ['p'], color: [1, 0, 0] });
+  // One material: nothing merged, nothing said.
+  s.parts[0]!.faceMaterials = [];
+  const one = JSON.parse(threejsJson(s, exportView(s), { extras: true })) as { object: Json };
+  for (const o of objects(one.object)) delete (o.userData as Json | undefined)?.faces;
+  assert.deepEqual(said(JSON.stringify(one)).merged, []);
 });

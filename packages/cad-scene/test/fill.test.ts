@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { BrepBuilder, decode, openBrep } from '@ncotb/cad-brep';
 import { box, cube, spheres } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
+import { plate } from './plate.ts';
 import { classifyAll, coded, faceTolerance, FallbackTessellator, filledMessage, fillFaces, fillResult, judgeResult,
   openEdges, oracleMeasures, type Scene, TARGETS, tessellateScene, type TessellationResult, type Tessellator }
   from '../src/index.ts';
@@ -415,4 +416,53 @@ test('fill: a sliver whose side touches the other (a triangle of no area there) 
   const f = fillFaces(d, r, 0.1);
   assert.deepEqual([f.filled, f.folded, [...f.skipped]], [[side], [], []]);
   assert.ok(fillOf(f.result).some((t) => fatness(t) <= 1e-3));
+});
+
+test('fill: not a face whose id another shares, of other than one edge loop, or whose rim has too few or too many '
+  + 'points or no area', () => {
+  const base = without(quads(d), side);
+  // Its id given to another face too.
+  const twice = openBrep(new Uint8Array(d.buffer.slice(0)));
+  const row = [...twice.face.id].indexOf(side);
+  twice.face.id[row === 0 ? 1 : 0] = side;
+  assert.equal(fillFaces(twice, base, 0.1).skipped.get(side), 'severalFaces');
+  // A face with a hole (two loops), nothing of it meshed.
+  const holed = plate();
+  const none = { origin: [0, 0, 0] as [number, number, number], positions: new Float32Array(),
+    indices: new Uint32Array(), faces: [{ entityId: 10, start: 0, count: 0 }], edges: [],
+    edgePositions: new Float32Array(), diagnostics: [failed] };
+  assert.equal(fillFaces(holed, none, 0.1).skipped.get(10), 'notOneLoop');
+  // The side's edges redrawn: its first edge's polyline from a to b, the others' as given.
+  const loop = decode.face(d, [...d.face.id].indexOf(side)).loops[0]!;
+  const ids = loop.kind === 'edge' ? loop.coedges.map((c) => decode.edge(d, c.edge).id!) : [];
+  const polyOf = (id: number) => {
+    const e = base.edges!.find((x) => x.entityId === id)!;
+    return Array.from({ length: e.count }, (_, k) => Array.from(base.edgePositions!.subarray(3 * (e.start + k),
+      3 * (e.start + k) + 3)) as [number, number, number]);
+  };
+  const [a, b] = polyOf(ids[0]!) as [[number, number, number], [number, number, number]];
+  const redrawn = (polys: Map<number, [number, number, number][]>) => {
+    const edges: NonNullable<TessellationResult['edges']> = [], ep: number[] = [];
+    for (const e of base.edges!) {
+      const pts = polys.get(e.entityId!) ?? polyOf(e.entityId!);
+      edges.push({ ...e, start: ep.length / 3, count: pts.length });
+      for (const p of pts) ep.push(...p);
+    }
+    return { ...base, edges, edgePositions: Float32Array.from(ep) };
+  };
+  const mid: [number, number, number] = [0, 1, 2].map((j) => (a[j]! + b[j]!) / 2) as [number, number, number];
+  // Its other long side drawn back along the first, its ends to a point: a rim of two points; both through the
+  // first's midpoint, two sides the same, every triangle between them with a point twice (no area).
+  const along = (there: [number, number, number][], back: [number, number, number][]) => new Map([[ids[0]!, there],
+    [ids[1]!, [b, b]], [ids[2]!, back], [ids[3]!, [a, a]]]);
+  assert.equal(fillFaces(d, redrawn(along([a, b], [b, a])), 0.1).skipped.get(side), 'rimFewPoints');
+  assert.equal(fillFaces(d, redrawn(along([a, mid, b], [b, mid, a])), 0.1).skipped.get(side), 'noArea');
+  // Its first edge drawn with 5000 points along it.
+  const many = Array.from({ length: 5000 }, (_, k) => [0, 1, 2].map((j) => a[j]! + (b[j]! - a[j]!) * k / 4999) as
+    [number, number, number]);
+  assert.equal(fillFaces(d, redrawn(new Map([[ids[0]!, many]])), 0.1).skipped.get(side), 'rimManyPoints');
+  // Drawn as given: filled (the controls).
+  assert.deepEqual(fillFaces(d, redrawn(new Map()), 0.1).filled, [side]);
+  assert.deepEqual(fillFaces(d, redrawn(new Map([[ids[0]!, many.filter((_, k) => k % 2 === 0 || k === 4999)]])),
+    0.1).filled, [side]);
 });

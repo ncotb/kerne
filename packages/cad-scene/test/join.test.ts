@@ -692,3 +692,48 @@ test('join: its work grows with the part\'s size, not its size times its open ed
   const w1 = work(40), w4 = work(160);
   assert.ok(w4 <= 4.2 * w1, `40 boxes ${w1}, 160 boxes ${w4}`);
 });
+
+test('join: not an open edge whose polylines don\'t chain, or shorter than the snap distance', () => {
+  const [side] = edgesOf(d, 21);
+  const r = withPoint(quads(d), 21, 0);
+  const skip = (x: TessellationResult) => joinEdges(d, x, D).skipped.get(side!);
+  // The control: joined.
+  assert.deepEqual(joinEdges(d, r, D).joined, [side]);
+  // A second piece a unit off its ends (past the deflection): not chained.
+  const mine = r.edges!.findIndex((e) => e.entityId === side), e = r.edges![mine]!;
+  const pts = Array.from(polyline(r, side!));
+  const ep = Float32Array.from([...r.edgePositions!, ...pts.map((x, k) => (k % 3 === 2 ? x + 1 : x))]);
+  assert.equal(skip({ ...r, edgePositions: ep, edges: [...r.edges!, { ...e, start: r.edgePositions!.length / 3 }] }),
+    'polylinesUnchained');
+  // Face 21's point 5e-4 along the side from its first corner, the side's polyline only that far: open there, and
+  // shorter than the snap distance (1e-3 at D); 2e-3 long, past it, it isn't that.
+  assert.equal(JOIN_SNAP * D, 1e-3);
+  const short = (at: number) => {
+    const x = withPoint(quads(d), 21, 0, at), q = Float32Array.from(x.edgePositions!);
+    for (let j = 0; j < 3; j++) q[3 * (e.start + 1) + j] = q[3 * e.start + j]! + at * (q[3 * (e.start + 1) + j]!
+      - q[3 * e.start + j]!);
+    return { ...x, edgePositions: q };
+  };
+  assert.deepEqual(openEdges(d, short(5e-4)).open, [side]);
+  assert.equal(skip(short(5e-4)), 'tooShort');
+  assert.notEqual(skip(short(2e-3)), 'tooShort');
+});
+
+test('join: not an edge whose faces\' points can\'t be put in one order along it within the snap distance', () => {
+  // A T-point on face 24 1e-3 from its corner at (1, 1, 0) (the snap distance at D), and face 26's copy of that
+  // corner moved 7e-4 along x: the edge face 21 shares with 26 has points within the snap of each other that the
+  // faces meet in different orders.
+  const t = withPoint(quads(d), 24, 3, 0.001);
+  const f26 = t.faces.find((f) => f.entityId === 26)!, corner = t.indices[f26.start + 1]!;
+  assert.deepEqual(Array.from(t.positions.subarray(3 * corner, 3 * corner + 3)), [1, 1, 0]);
+  const moved = (by: number) => {
+    const p = Float32Array.from(t.positions);
+    p[3 * corner] = p[3 * corner]! + by;
+    return { ...t, positions: p };
+  };
+  const edge = edgesOf(d, 21).find((e) => edgesOf(d, 26).includes(e))!;
+  const j = joinEdges(d, moved(7e-4), D);
+  assert.deepEqual([j.skipped.get(edge), j.joined.includes(edge)], ['cornersApartSnap', false]);
+  // Not moved: nothing open there.
+  assert.ok(!openEdges(d, moved(0)).open.includes(edge));
+});

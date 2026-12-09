@@ -372,3 +372,13 @@ test('a failed part: an error and no triangles; faces that failed beside triangl
   assert.equal(failedPart({ indices: none, diagnostics: [warning] }), false);
   assert.equal(failedPart({ indices: none, diagnostics: [] }), false);
 });
+
+test('tessellateScene outlines: a part whose outlining throws keeps its mesh, with a warning from the part',
+  async () => {
+  const s = scene();
+  s.parts = [{ ...s.parts[0]!, brep: { ...s.parts[0]!.brep!, outline: () => { throw new RangeError('lost'); } } }];
+  const r = await tessellateScene(s, fake(), { linearDeflection: 0.01, angularDeflection: 0.5, outlines: true });
+  assert.ok(r.meshes.get(0)?.indices.length, 'its mesh kept');
+  assert.deepEqual(r.diagnostics.flatMap((d) => (hasCode(d, 'mesh.outlineFailed') ? [[d.severity, d.data.error,
+    d.source]] : [])), [['warning', 'lost', { format: 'step', id: 100 }]]);
+});

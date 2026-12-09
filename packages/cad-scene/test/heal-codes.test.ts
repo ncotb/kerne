@@ -23,10 +23,16 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'it faces');
   assert.equal(m('heal.shellShares', { shell: { id: 9, row: 0 } }), 'orientShells: shell #9 faces the wrong way but '
     + 'shares faces with another shell: left as built');
-  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'volume', why: 'x' }), 'orientShells: shell '
-    + '#9 oriented by its exact volume alone (point classification unsure: x)');
-  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'side', why: 'y' }), 'orientShells: shell '
-    + '#9 oriented by point classification alone (its exact volume unsure: y)');
+  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'volume', why: 'noClearOffset' }),
+    'orientShells: shell #9 oriented by its exact volume alone (point classification unsure: no offset clear of the '
+    + 'shell\'s other faces)');
+  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'volume' }), 'orientShells: shell #9 '
+    + 'oriented by its exact volume alone (point classification unsure: unknown)');
+  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'side', why: { kind: 'areaUntrusted',
+    face: 3 } }), 'orientShells: shell #9 oriented by point classification alone (its exact volume unsure: face row '
+    + '3\'s area isn\'t trusted)');
+  assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'side' }), 'orientShells: shell #9 '
+    + 'oriented by point classification alone (its exact volume unsure: unknown)');
   assert.equal(m('heal.strayPoleKept', { count: 3 }), 'strayPole: 3 stray poles moved by an earlier healing kept');
   assert.equal(m('heal.failed', { error: 'lost' }), 'healing failed (lost): the model as imported');
   assert.equal(m('heal.failed', { error: 'gone', pool: 'workerLost', job: 'healJob' }), 'healing failed (gone): the '
