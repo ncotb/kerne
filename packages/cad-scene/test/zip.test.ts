@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, openBrep } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
-import { quads } from './meshes.ts';
+import { quads, withMesh } from './meshes.ts';
 import { unworded } from './diagnostics.ts';
 import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator, hasCode, joinEdges, joinResult,
   manyFacesGap, manyFacesMessage, openEdges, openEdgesError, openEdgesMessage, oracleMeasures, partMeter, TARGETS,
@@ -594,30 +594,6 @@ test('zip: an open edge whose other face is to be zipped too not zipped', () => 
   const both = zipFaces(d, r, D, new Set([21, nbr]));
   assert.deepEqual(both.skipped.get(21), { kind: 'notSharedAlone' });
 });
-
-/**
- * `r` with face `face` meshed as `tris` (corners indices into `pts`, new vertices), and where `polylines` names an
- * edge (by id) its polyline those points.
- */
-function withMesh(r: TessellationResult, face: number, pts: number[][], tris: number[],
-  polylines: Map<number, number[][]> = new Map()): TessellationResult {
-  const base = r.positions.length / 3;
-  const indices: number[] = [];
-  const faces = r.faces.map((x) => {
-    const start = indices.length;
-    if (x.entityId === face) indices.push(...tris.map((i) => base + i));
-    else indices.push(...r.indices.subarray(x.start, x.start + x.count));
-    return { ...x, start, count: indices.length - start };
-  });
-  const ep: number[] = [];
-  const edges = r.edges!.map((e) => {
-    const q = polylines.get(e.entityId!), start = ep.length / 3;
-    ep.push(...(q ? q.flat() : r.edgePositions!.subarray(3 * e.start, 3 * (e.start + e.count))));
-    return { ...e, start, count: ep.length / 3 - start };
-  });
-  return { ...r, positions: Float32Array.from([...r.positions, ...pts.flat()]), indices: Uint32Array.from(indices),
-    faces, edges, edgePositions: Float32Array.from(ep) };
-}
 
 // (Face 21 is the cube's z = 0 face, (0, 0) to (1, 1); its edges 9 (x = 0), 10 (y = 1), 11 (x = 1), 12 (y = 0).)
 
