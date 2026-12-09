@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { legacyPath, MESH_AGAIN } from '../src/recorder.ts';
+import { legacyPath, legacyValue, MESH_AGAIN } from '../src/recorder.ts';
 
 test("older recordings' control paths: where each control is now", () => {
   const cases: [string, string][] = [
@@ -38,4 +38,12 @@ test("older recordings' control paths: where each control is now", () => {
     ['Selection/Pick', 'Selection/Pick'], ['Settings/Theme', 'Settings/Theme'],
   ];
   for (const [old, now] of cases) assert.equal(legacyPath(old), now, old);
+});
+
+test('legacyValue: Selected details\' on and off, once a checkbox, as the pulldown takes them; others as they were',
+  () => {
+  assert.equal(legacyValue('Settings/Selected details', true), 'on');
+  assert.equal(legacyValue('Settings/Selected details', false), 'off');
+  assert.equal(legacyValue('Settings/Selected details', 'auto'), 'auto');
+  assert.equal(legacyValue('View/Render edges', true), true);
 });

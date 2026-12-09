@@ -1062,6 +1062,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();
+    // (Selected details' Auto follows the device.)
+    relabelDetails();
+    describe();
   });
   step.add(settings, 'backend', [...BACKEND_NAMES]).name('Backend');
   // (For the parts the backend fails; the backend itself counts as none.)
@@ -1143,8 +1146,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   viewer.sections.tintOf = (mesh) => highlighter.tintOf(mesh);
   recolour = () => highlighter.setColor(parseInt(look.selectionColor.slice(1), 16));
   recolour();
-  // Multi-select and Details on by default.
-  const selection = { level: 'part' as PickLevel, multi: true, instances: false, details: true };
+  // Multi-select on by default; Selected details by the device (detailsOn).
+  const selection = { level: 'part' as PickLevel, multi: true, instances: false,
+    details: 'auto' as 'auto' | 'on' | 'off' };
+  // Selected details shown: on, or by default (auto) except on a phone (Device's class: its screen narrow on its short
+  // side, whichever way it's held), where the panel would cover much of the view.
+  const detailsOn = () => selection.details === 'on' || selection.details === 'auto' && viewer.device !== 'phone';
   // The objects the highlight covered: a selected part's or face's mesh may arrive after it was selected (always so
   // when meshing again restores the selection: the selection comes back with the tree, the meshes later, each in a
   // new object); it's then highlighted (and described) again.
@@ -1185,8 +1192,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   detailsElement.replaceChildren(dismiss, detailsText);
   const describe = () => {
     const was = detailsElement.hidden;
-    detailsElement.hidden = !selection.details;
-    if (!selection.details || !viewer.nodes) return;
+    detailsElement.hidden = !detailsOn();
+    if (!detailsOn() || !viewer.nodes) return;
     // (Nothing selected: what's highlighted, kept shown while it is.)
     const lit = !selected.length && hoveredNode !== undefined;
     const ids = lit ? [hoveredNode!] : selected;
@@ -1837,7 +1844,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     sgui.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onChange(applyTaps),
     sgui.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
     sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onChange(applyTaps)];
-  const detailsControl = sgui.add(selection, 'details').name('Selected details').onChange(describe);
+  const autoDetails = () => `Auto (${viewer.device === 'phone' ? 'off' : 'on'})`;
+  const detailsControl = sgui.add(selection, 'details', { [autoDetails()]: 'auto', On: 'on', Off: 'off' })
+    .name('Selected details').onChange(describe);
+  // Its Auto says what it is for the device, as Device changes: the option renamed in place (lil-gui's options()
+  // would make a new control, losing its handler, place and key).
+  const relabelDetails = () => {
+    const c = detailsControl as unknown as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
+    c._names[0] = c.$select.options[0]!.textContent = autoDetails();
+    c.updateDisplay();
+  };
   layOut(sgui, [themeControl, deviceControl, layoutControl, touchControl, hintsControl, axesControl, cubeControl,
     motionControl, ...tapControls, detailsControl, smaaControl, sectionLook, appearances, lighting, occlusion,
     step] as unknown as (Control | GUI)[]);

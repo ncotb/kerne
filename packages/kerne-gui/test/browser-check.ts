@@ -356,7 +356,7 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
   if (!opts.keepSettings) await send('Page.addScriptToEvaluateOnNewDocument', { source: FRESH_SETTINGS }, sessionId);
   if (opts.noDetails) {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('kerne-gui.settings',
-      JSON.stringify({ ...JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'), 'Selected details': false }));
+      JSON.stringify({ ...JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'), 'Selected details': 'off' }));
     } catch {}` }, sessionId);
   }
   if (opts.first) await send('Page.addScriptToEvaluateOnNewDocument', { source: opts.first }, sessionId);
@@ -2901,7 +2901,7 @@ await check('double tap', async () => {
     await cadViewer.idle();
     // (No details: shown once something is hovered or selected, at the top and on a phone nearly the view's width, they
     // take the pointer there.)
-    ui.controls().find((c) => c.key === 'Selected details').setValue(false);
+    ui.controls().find((c) => c.key === 'Selected details').setValue('off');
     viewer.zoomAll();
     const b = viewer.renderer.domElement.getBoundingClientRect();
     let on, off;
@@ -5540,7 +5540,7 @@ await check('mesh again', async () => {
     cadViewer.apply({ cut: { x: { at: 10, flip: false } } });
     ui.setHidden([parts[0].id], true);
     ui.select([parts[1].id]);
-    button('Selected details').setValue(true);
+    button('Selected details').setValue('on');
     const enabledSelected = !zoom._disabled;
     ui.setTree({ open: true, detail: true });
     ui.panel().expandAll();
@@ -7413,6 +7413,41 @@ await check('control keys', async () => {
   expect(new Set(r.after).size === r.after.length, `each key once: ${JSON.stringify(r.after)}`);
   return undefined;
 });
+// Selected details by default (Auto) on but on phones, whichever way they're held (Device's class: the screen's short
+// side), where the panel covers much of the view: on a phone, a selection says nothing there; Device Desktop, or the
+// setting On, shows it.
+await check('selected details by device', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const details = document.getElementById('details');
+    const shown = async () => {
+      await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+      return !details.hidden;
+    };
+    const part = viewer.nodes.nodes.find((n) => n.kind === 'part').id;
+    ui.select([part]);
+    // (Its Auto's label, in the list and shown: the setting's own words, saying what Auto does here.)
+    const c = ui.control('Settings/Selected details');
+    const label = () => [c.$select.options[0].textContent, c.$display.textContent];
+    const out = { device: viewer.device, setting: c.getValue(), phone: await shown(), phoneLabel: label() };
+    ui.control('Settings/Device').setValue('desktop');
+    out.desktop = await shown();
+    out.desktopLabel = label();
+    ui.control('Settings/Device').setValue('phone');
+    out.phoneAgain = await shown();
+    ui.control('Settings/Selected details').setValue('on');
+    out.on = await shown();
+    return out;
+  })()`, { phone: true }) as { after: { device: string; setting: string; phone: boolean; desktop: boolean;
+    phoneAgain: boolean; on: boolean; phoneLabel: string[]; desktopLabel: string[] } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.device === 'phone' && a.setting === 'auto' && !a.phone, `a phone: auto, none shown: ${j}`);
+  expect(a.desktop && !a.phoneAgain, `Auto follows Device: ${j}`);
+  expect(a.phoneLabel.join() === 'Auto (off),Auto (off)' && a.desktopLabel.join() === 'Auto (on),Auto (on)',
+    `Auto says what it does for the device: ${j}`);
+  expect(a.on, `On: shown on a phone too: ${j}`);
+  return undefined;
+});
 // The focus as Settings opens: on a touch screen the dialog itself (iOS opens a focused <select>'s picker, so focusing
 // Theme popped its list open), elsewhere Theme, its first control (the keyboard changes it at once).
 await check('settings focus on touch screens', async () => {
@@ -7522,7 +7557,7 @@ await check('control folders', async () => {
     const control = (name) => ui.controls().find((c) => c.key === name);
     ui.select([viewer.nodes.nodes.find((n) => n.kind === 'part').id]);
     cadViewer.record(true);
-    control('Selected details').setValue(false);
+    control('Selected details').setValue('off');
     control('Selected details')._callOnFinishChange();
     control('Opacity').setValue(0.3);
     control('Opacity')._callOnFinishChange();
@@ -7532,10 +7567,12 @@ await check('control folders', async () => {
     const paths = rec.events.filter((e) => e.type === 'control').map((e) => e.path);
     for (const e of rec.events) {
       if (e.type === 'control') {
+        // (Then a checkbox: its value true or false.)
+        if (e.path === 'Settings/Selected details') e.value = e.value === 'on';
         e.path = e.path.replace('Settings/Selected details', 'Selection/Details').replace('Transparency/', '');
       }
     }
-    control('Selected details').setValue(true);
+    control('Selected details').setValue('on');
     control('Opacity').setValue(0.6);
     const old = await cadViewer.replay(rec);
     const replayed = [control('Selected details').getValue(), control('Opacity').getValue()];
@@ -7577,7 +7614,7 @@ await check('control folders', async () => {
     a.transparency.parent && a.transparency.last, `Selection's Transparency, last, folded: ${j}`);
   expect(a.paths.join() === 'Settings/Selected details,Selection/Transparency/Opacity,' +
     'Selection/Transparency/Make transparent,Selection/Transparency/Restore opacity' &&
-    a.old.divergences.length === 0 && a.old.applied === a.old.steps && a.replayed.join() === 'false,0.3',
+    a.old.divergences.length === 0 && a.old.applied === a.old.steps && a.replayed.join() === 'off,0.3',
   `older recordings' Details and opacity controls replayed: ${j}`);
   expect(!a.rendering, `no Rendering: ${j}`);
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
@@ -8078,16 +8115,16 @@ await check('auto hide and select all', async () => {
     ui.say('y'.repeat(80));
     await wait(5600);
     out.eightyAt56 = faded(status);
-    // On by default.
+    // By the device by default (Auto: on, a desktop's).
     out.detailsDefault = button('Selected details').getValue();
-    button('Selected details').setValue(false);
-    button('Selected details').setValue(true);
+    button('Selected details').setValue('off');
+    button('Selected details').setValue('on');
     out.detailsShown = !details.hidden && !faded(details);
     await wait(5600);
     out.detailsNothing = faded(details);
     // Off and on again, faded, the text the same: shown again.
-    button('Selected details').setValue(false);
-    button('Selected details').setValue(true);
+    button('Selected details').setValue('off');
+    button('Selected details').setValue('on');
     out.detailsReshown = !faded(details);
     const m = viewer.nodes;
     const parts = m.nodes.filter((n) => n.kind === 'part');
@@ -8132,7 +8169,7 @@ await check('auto hide and select all', async () => {
     `the status line: ${j}`);
   expect(a.detailsShown === true && a.detailsNothing === true && a.detailsSelected === false &&
     a.detailsKept === false && a.detailsReshown === true, `the details: ${j}`);
-  expect(a.detailsDefault === true, `details on by default: ${j}`);
+  expect(a.detailsDefault === 'auto', `details by the device by default (on, a desktop's): ${j}`);
   expect(JSON.stringify(a.inverted) === JSON.stringify(a.shown.slice(1).sort()) &&
     JSON.stringify(a.invertedBack) === JSON.stringify([a.shown[0]]), `invert selection: ${j}`);
   expect(JSON.stringify([...a.part].sort()) === JSON.stringify([...a.shown].sort()), `select all, parts: ${j}`);
