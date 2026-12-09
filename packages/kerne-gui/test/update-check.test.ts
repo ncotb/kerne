@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type ActivityEnv, onReactivated, serverVersion, UpdateCheck, updateText } from '../src/update-check.ts';
+import { type ActivityEnv, onReactivated, serverVersion, TimedOut, UpdateCheck, updateFailure, updateText, within }
+  from '../src/update-check.ts';
 
 /** A page whose activity the test sets. */
 function fakeEnv(active: boolean) {
@@ -278,4 +279,19 @@ test("a download's progress: what has come of what was missing at first, measure
   release();
   assert.deepEqual(await c4, { error: 'Version f could not be downloaded: offline.' });
   assert.deepEqual(y.state, { ready: false });
+});
+
+test('within: what settles in time as it settles; otherwise a TimedOut saying so; a failed update said by its class',
+  async () => {
+  assert.equal(await within(Promise.resolve(3), 50, 'late'), 3);
+  const own = new Error('its own');
+  await assert.rejects(within(Promise.reject(own), 50, 'late'), (e) => e === own);
+  const late = await within(new Promise(() => {}), 10, 'no answer within 0.01 s').catch((e: unknown) => e);
+  assert.ok(late instanceof TimedOut && late.message === 'no answer within 0.01 s');
+  // Our time limit kept as it is; the browser's error, whatever it says (even our limit's words), in short.
+  assert.equal(updateFailure(late, true), late);
+  assert.equal(updateFailure(new Error('no answer within 0.01 s'), true).message,
+    'its service worker could not be fetched');
+  assert.equal(updateFailure('a string', true).message, 'its service worker could not be fetched');
+  assert.equal(updateFailure(late, false).message, 'offline');
 });
