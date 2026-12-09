@@ -203,134 +203,131 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       tooLarge: [], runs: [], exits: [], failing: [] };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
-    try {
-      const { scene } = await importStep(fs.readFileSync(f));
-      // (As stepconv meshes by default: its default profile, medium.)
-      const deflections = meshDeflections({ profile: DEFAULT_MESH_PROFILE });
-      const brep = scene.parts.filter((p) => p.brep).length;
-      // Each format's default target's levels (a level a target's alone), its view and the parts failing it.
-      const TARGET: Record<Format, TargetName> = { json: 'rendering', glb: 'rendering', gltf: 'rendering',
-        '3mf': 'manufacturing' };
-      const byTarget = new Map<TargetName, { meshed: number; view: ExportView; failing: number[]; failed: number[];
-        withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number; viewTriangles: number }>();
-      for (const target of new Set(Object.values(TARGET))) {
-        const { meshes } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target });
-        const minAngle = TARGETS[target].meshing.minAngle;
-        const view = exportView(scene, { ...deflections, minAngle, target, edges: false, curves: false });
-        // (The parts without a mesh, and those failing the target: without one, or with faces withheld.)
-        const level = (i: number) => scene.parts[i]!.lods.find((l) => l.target === target && l.minAngle === minAngle);
-        const breps = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
-        const failed = breps.filter((i) => !meshes.has(i));
-        const failing = breps.filter((i) => !meshes.has(i) || level(i)?.withheld?.length);
-        const withheld = breps.reduce((n, i) => n + (meshes.has(i) ? level(i)?.withheld?.length ?? 0 : 0), 0);
-        let viewPlaced = 0, viewTriangles = 0;
-        const walk = (n: ExportNode) => {
-          for (const p of n.parts) { viewPlaced++;
-          viewTriangles += view.looks[p.look]!.indices.length / 3; } n.children.forEach(walk); };
-        walk({ parts: view.parts, children: view.roots } as ExportNode);
-        byTarget.set(target, { meshed: meshes.size, view, failing, failed, withheld, placed: placedParts(view, scene),
-          viewPlaced, viewTriangles });
+    // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
+    const { scene } = await importStep(fs.readFileSync(f));
+    // (As stepconv meshes by default: its default profile, medium.)
+    const deflections = meshDeflections({ profile: DEFAULT_MESH_PROFILE });
+    const brep = scene.parts.filter((p) => p.brep).length;
+    // Each format's default target's levels (a level a target's alone), its view and the parts failing it.
+    const TARGET: Record<Format, TargetName> = { json: 'rendering', glb: 'rendering', gltf: 'rendering',
+      '3mf': 'manufacturing' };
+    const byTarget = new Map<TargetName, { meshed: number; view: ExportView; failing: number[]; failed: number[];
+      withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number; viewTriangles: number }>();
+    for (const target of new Set(Object.values(TARGET))) {
+      const { meshes } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target });
+      const minAngle = TARGETS[target].meshing.minAngle;
+      const view = exportView(scene, { ...deflections, minAngle, target, edges: false, curves: false });
+      // (The parts without a mesh, and those failing the target: without one, or with faces withheld.)
+      const level = (i: number) => scene.parts[i]!.lods.find((l) => l.target === target && l.minAngle === minAngle);
+      const breps = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
+      const failed = breps.filter((i) => !meshes.has(i));
+      const failing = breps.filter((i) => !meshes.has(i) || level(i)?.withheld?.length);
+      const withheld = breps.reduce((n, i) => n + (meshes.has(i) ? level(i)?.withheld?.length ?? 0 : 0), 0);
+      let viewPlaced = 0, viewTriangles = 0;
+      const walk = (n: ExportNode) => {
+        for (const p of n.parts) { viewPlaced++;
+        viewTriangles += view.looks[p.look]!.indices.length / 3; } n.children.forEach(walk); };
+      walk({ parts: view.parts, children: view.roots } as ExportNode);
+      byTarget.set(target, { meshed: meshes.size, view, failing, failed, withheld, placed: placedParts(view, scene),
+        viewPlaced, viewTriangles });
+    }
+    const rendering = byTarget.get('rendering')!;
+    r.placed = rendering.placed.length;
+    r.hidden = rendering.placed.filter((p) => !p.visible).length;
+    r.notSolid = rendering.placed.filter((p) => p.visible && !p.solid).length;
+    r.triangles = rendering.viewTriangles;
+    // (A placed part's node named as its placement.)
+    const partName = (p: { ref: PartRef }) => placedName(scene, p.ref);
+    const placedOf = (f: Format) => byTarget.get(TARGET[f])!.placed;
+    const expected: Record<Format, { name?: string; triangles: number; visible?: boolean }[]> = {
+      json: placedOf('json').map((p) => ({ name: partName(p), triangles: p.triangles, visible: p.visible })),
+      glb: placedOf('glb').filter((p) => p.visible).map((p) => ({ name: partName(p), triangles: p.triangles })),
+      gltf: placedOf('gltf').filter((p) => p.visible).map((p) => ({ name: partName(p), triangles: p.triangles })),
+      '3mf': placedOf('3mf').filter((p) => p.visible && p.solid).map((p) => ({ triangles: p.triangles })),
+    };
+
+    for (const format of FORMATS) {
+      const out = path.join(dir, `model.${format}`);
+      const stdout = sink(), stderr = sink();
+      const t = performance.now();
+      let s: StepconvSummary | undefined;
+      const code = await stepconv([f, '-o', out, '--workers', String(workers), ...stepconvCacheArgs()],
+        { stdout: stdout.stream, stderr: stderr.stream, stdin: process.stdin }, { onSummary: (x) => { s = x; } });
+      const wall = performance.now() - t;
+      const fp = (m: string) => problem(`${format}: ${m}`);
+      const tv = byTarget.get(TARGET[format])!;
+      r.exits.push([format, code]);
+      const wantCode = tv.failing.length ? 4 : 0;
+      if (code !== wantCode) fp(`exit ${code}, expected ${wantCode}: ${stderr.text().split('\n')[0]}`);
+      if (stdout.text()) fp('standard output not empty');
+      if (!s) { fp('no summary'); continue; }
+      // (Healed as stepconv's default heals; each withheld face in error by one criterion at least, so counted
+      // once at least over them.)
+      const byCriterion = Object.values(s.withheld?.byCriterion ?? {}).reduce((n, x) => n + x, 0);
+      const said = { exit: s.exit, parts: s.parts.total, meshed: s.parts.tessellated, brep: s.parts.brep,
+        placed: s.parts.placed, triangles: s.triangles, healed: s.healed,
+        failed: s.parts.failed.map((x) => x.part).join(), failing: s.parts.failing.map((x) => x.part).join(),
+        withheld: s.withheld?.faces ?? 0, counted: byCriterion >= (s.withheld?.faces ?? 0) };
+      const want = { exit: code, parts: scene.parts.length, meshed: tv.meshed, brep, placed: tv.viewPlaced,
+        triangles: tv.viewTriangles, healed: HEAL_BY_DEFAULT, failed: tv.failed.join(), failing: tv.failing.join(),
+        withheld: tv.withheld, counted: true };
+      for (const [k, v] of Object.entries(want)) if (said[k as keyof typeof said] !== v) fp(
+        `summary ${k} ${said[k as keyof typeof said]}, expected ${v}`);
+      // (Every run here meshes: tessellation's time given, healing's in it.)
+      const st = secs(s);
+      if (!(st.tessellate > 0) || s.times.heal !== undefined) fp(`summary times ${JSON.stringify(s.times)}`);
+      if (code === 4) {
+        // (Nothing written; the criteria the withheld faces fail, counted over the parts, and parts with no mesh.)
+        if (fs.existsSync(out)) fp('exit 4 with the output written');
+        const crit = Object.entries(s.withheld?.byCriterion ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+        const none = s.parts.failed.length;
+        r.failing.push([format, [...crit.map(([c, n]) => `${c} ${n}`), ...(none ? [`no mesh ${none}`] : [])]
+          .join(', ')]);
+        continue;
       }
-      const rendering = byTarget.get('rendering')!;
-      r.placed = rendering.placed.length;
-      r.hidden = rendering.placed.filter((p) => !p.visible).length;
-      r.notSolid = rendering.placed.filter((p) => p.visible && !p.solid).length;
-      r.triangles = rendering.viewTriangles;
-      // (A placed part's node named as its placement.)
-      const partName = (p: { ref: PartRef }) => placedName(scene, p.ref);
-      const placedOf = (f: Format) => byTarget.get(TARGET[f])!.placed;
-      const expected: Record<Format, { name?: string; triangles: number; visible?: boolean }[]> = {
-        json: placedOf('json').map((p) => ({ name: partName(p), triangles: p.triangles, visible: p.visible })),
-        glb: placedOf('glb').filter((p) => p.visible).map((p) => ({ name: partName(p), triangles: p.triangles })),
-        gltf: placedOf('gltf').filter((p) => p.visible).map((p) => ({ name: partName(p), triangles: p.triangles })),
-        '3mf': placedOf('3mf').filter((p) => p.visible && p.solid).map((p) => ({ triangles: p.triangles })),
-      };
+      const tt = r.totals[format];
+      tt.import += st.import; tt.tessellate += st.tessellate; tt.export += st.export; tt.wall += wall / 1000;
+      if (s.healed) tt.healed++;
+      const sidecar = path.join(dir, 'model.bin');
+      tt.bytes += fs.statSync(out).size
+        + (format === 'gltf' && fs.existsSync(sidecar) ? fs.statSync(sidecar).size : 0);
+      r.runs.push([wall, format]);
 
-      for (const format of FORMATS) {
-        const out = path.join(dir, `model.${format}`);
-        const stdout = sink(), stderr = sink();
-        const t = performance.now();
-        let s: StepconvSummary | undefined;
-        const code = await stepconv([f, '-o', out, '--workers', String(workers), ...stepconvCacheArgs()],
-          { stdout: stdout.stream, stderr: stderr.stream, stdin: process.stdin }, { onSummary: (x) => { s = x; } });
-        const wall = performance.now() - t;
-        const fp = (m: string) => problem(`${format}: ${m}`);
-        const tv = byTarget.get(TARGET[format])!;
-        r.exits.push([format, code]);
-        const wantCode = tv.failing.length ? 4 : 0;
-        if (code !== wantCode) fp(`exit ${code}, expected ${wantCode}: ${stderr.text().split('\n')[0]}`);
-        if (stdout.text()) fp('standard output not empty');
-        if (!s) { fp('no summary'); continue; }
-        // (Healed as stepconv's default heals; each withheld face in error by one criterion at least, so counted
-        // once at least over them.)
-        const byCriterion = Object.values(s.withheld?.byCriterion ?? {}).reduce((n, x) => n + x, 0);
-        const said = { exit: s.exit, parts: s.parts.total, meshed: s.parts.tessellated, brep: s.parts.brep,
-          placed: s.parts.placed, triangles: s.triangles, healed: s.healed,
-          failed: s.parts.failed.map((x) => x.part).join(), failing: s.parts.failing.map((x) => x.part).join(),
-          withheld: s.withheld?.faces ?? 0, counted: byCriterion >= (s.withheld?.faces ?? 0) };
-        const want = { exit: code, parts: scene.parts.length, meshed: tv.meshed, brep, placed: tv.viewPlaced,
-          triangles: tv.viewTriangles, healed: HEAL_BY_DEFAULT, failed: tv.failed.join(), failing: tv.failing.join(),
-          withheld: tv.withheld, counted: true };
-        for (const [k, v] of Object.entries(want)) if (said[k as keyof typeof said] !== v) fp(
-          `summary ${k} ${said[k as keyof typeof said]}, expected ${v}`);
-        // (Every run here meshes: tessellation's time given, healing's in it.)
-        const st = secs(s);
-        if (!(st.tessellate > 0) || s.times.heal !== undefined) fp(`summary times ${JSON.stringify(s.times)}`);
-        if (code === 4) {
-          // (Nothing written; the criteria the withheld faces fail, counted over the parts, and parts with no mesh.)
-          if (fs.existsSync(out)) fp('exit 4 with the output written');
-          const crit = Object.entries(s.withheld?.byCriterion ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-          const none = s.parts.failed.length;
-          r.failing.push([format, [...crit.map(([c, n]) => `${c} ${n}`), ...(none ? [`no mesh ${none}`] : [])]
-            .join(', ')]);
-          continue;
+      const got = await readBack(format, out, fp, issues);
+      if (!got) { r.tooLarge.push(format); continue; }
+      const e = expected[format];
+      tt.parts += got.length;
+      tt.triangles += got.reduce((n, p) => n + p.triangles, 0);
+      if (got.length !== e.length) fp(`${got.length} placed parts, expected ${e.length}`);
+      else got.forEach((g, k) => {
+        const x = e[k]!;
+        if (g.triangles !== x.triangles || g.name !== x.name || g.visible !== x.visible) fp(
+          `placed part ${k}: ${JSON.stringify(g)}, expected ${JSON.stringify(x)}`);
+      });
+
+      if (job.sample) {
+        const binOut = path.join(binDir, `model.${format}`);
+        const binJson = path.join(dir, 'summary.json');
+        const b = await spawn([f, '-o', binOut, '--workers', String(workers), ...stepconvCacheArgs(),
+          '--summary-json', binJson]);
+        const bs = fs.existsSync(binJson) ? JSON.parse(fs.readFileSync(binJson, 'utf8')) as StepconvSummary
+          : undefined;
+        if (b.code !== code) fp(`bin exit ${b.code}, main ${code}`);
+        if (b.stdout) fp('bin wrote standard output');
+        if (!bs) fp('bin wrote no summary');
+        else if (steady(bs) !== steady(s)) fp('bin summary differs from main');
+        if (!fs.readFileSync(binOut).equals(fs.readFileSync(out))) fp('bin output differs from main');
+        const binSidecar = path.join(binDir, 'model.bin');
+        if (fs.existsSync(sidecar) !== fs.existsSync(binSidecar)) fp('bin sidecar presence differs');
+        else if (fs.existsSync(sidecar) && !fs.readFileSync(binSidecar).equals(fs.readFileSync(sidecar))) fp(
+          'bin sidecar differs');
+        if (bs) {
+          const bt = secs(bs);
+          r.startup.push(b.ms / 1000 - (bt.import + bt.tessellate + bt.export));
         }
-        const tt = r.totals[format];
-        tt.import += st.import; tt.tessellate += st.tessellate; tt.export += st.export; tt.wall += wall / 1000;
-        if (s.healed) tt.healed++;
-        const sidecar = path.join(dir, 'model.bin');
-        tt.bytes += fs.statSync(out).size
-          + (format === 'gltf' && fs.existsSync(sidecar) ? fs.statSync(sidecar).size : 0);
-        r.runs.push([wall, format]);
-
-        const got = await readBack(format, out, fp, issues);
-        if (!got) { r.tooLarge.push(format); continue; }
-        const e = expected[format];
-        tt.parts += got.length;
-        tt.triangles += got.reduce((n, p) => n + p.triangles, 0);
-        if (got.length !== e.length) fp(`${got.length} placed parts, expected ${e.length}`);
-        else got.forEach((g, k) => {
-          const x = e[k]!;
-          if (g.triangles !== x.triangles || g.name !== x.name || g.visible !== x.visible) fp(
-            `placed part ${k}: ${JSON.stringify(g)}, expected ${JSON.stringify(x)}`);
-        });
-
-        if (job.sample) {
-          const binOut = path.join(binDir, `model.${format}`);
-          const binJson = path.join(dir, 'summary.json');
-          const b = await spawn([f, '-o', binOut, '--workers', String(workers), ...stepconvCacheArgs(),
-            '--summary-json', binJson]);
-          const bs = fs.existsSync(binJson) ? JSON.parse(fs.readFileSync(binJson, 'utf8')) as StepconvSummary
-            : undefined;
-          if (b.code !== code) fp(`bin exit ${b.code}, main ${code}`);
-          if (b.stdout) fp('bin wrote standard output');
-          if (!bs) fp('bin wrote no summary');
-          else if (steady(bs) !== steady(s)) fp('bin summary differs from main');
-          if (!fs.readFileSync(binOut).equals(fs.readFileSync(out))) fp('bin output differs from main');
-          const binSidecar = path.join(binDir, 'model.bin');
-          if (fs.existsSync(sidecar) !== fs.existsSync(binSidecar)) fp('bin sidecar presence differs');
-          else if (fs.existsSync(sidecar) && !fs.readFileSync(binSidecar).equals(fs.readFileSync(sidecar))) fp(
-            'bin sidecar differs');
-          if (bs) {
-            const bt = secs(bs);
-            r.startup.push(b.ms / 1000 - (bt.import + bt.tessellate + bt.export));
-          }
-          if (format === FORMATS[0]) r.sampled++;
-        }
-        for (const d of [dir, binDir]) for (const x of fs.readdirSync(d)) if (x !== 'bin') fs.rmSync(path.join(d, x));
+        if (format === FORMATS[0]) r.sampled++;
       }
-    } catch (e) {
-      problem(`failed: ${(e as Error).stack ?? e}`);
+      for (const d of [dir, binDir]) for (const x of fs.readdirSync(d)) if (x !== 'bin') fs.rmSync(path.join(d, x));
     }
     r.issues = [...issues];
     return r;

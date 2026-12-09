@@ -67,6 +67,23 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
     + 'geometry left out']],
   'import.brepStretched': [[{ text: 'a torus turned', code: 'brep.x' }, 'a torus turned']],
   'import.materialsMerged': [[{ part: 'p' }, 'part \'p\': several materials and no face ids; drawn in one']],
+  'import.texturesIgnored': [[{}, 'textures are not supported: ignored']],
+  'import.geometryUnread': [[{ type: 'Geometry' }, 'geometries of type Geometry: not read']],
+  'import.shearKept': [[{ name: 'g' }, '\'g\': its matrix has a shear, which three.js\'s own loader drops (its '
+    + 'matrixAutoUpdate isn\'t false): read with it'], [{ name: '' }, 'an object: its matrix has a shear, which '
+    + 'three.js\'s own loader drops (its matrixAutoUpdate isn\'t false): read with it']],
+  'import.shearDropped': [[{ node: 1 }, 'node 1: its matrix has a shear, which glTF doesn\'t allow (a node\'s matrix '
+    + 'must be a translation, rotation and scale): read without it'], [{ node: 0, name: 's' }, 'node \'s\': its '
+    + 'matrix has a shear, which glTF doesn\'t allow (a node\'s matrix must be a translation, rotation and scale): '
+    + 'read without it']],
+  'import.instancesMissing': [[{ name: 'i' }, '\'i\': instanced mesh without instance matrices: read once']],
+  'import.filesMissing': [[{ files: ['a.bin', 'b.bin'] }, 'files not given: a.bin, b.bin']],
+  'import.notJson': [[{ error: 'Unexpected end' }, 'not JSON: Unexpected end']],
+  'import.notThreejs': [[{}, 'no object: not three.js JSON (Object Scene format)']],
+  'import.notGltf': [[{ error: 'bad' }, 'not glTF, or not readable: bad']],
+  'import.gltfLog': [[{ text: 'odd' }, 'glTF reader: odd']],
+  'import.srgbColours': [[{ generator: 'W' }, 'colours read as sRGB: W writes them so (glTF\'s are linear)']],
+  'import.instancesNotRestored': [[{}, 'the root\'s nodes and the tree disagree: instances not restored']],
 };
 
 /** Each B-rep problem's words where they're its own (the rest: WORDS above). */

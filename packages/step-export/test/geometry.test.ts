@@ -10,7 +10,7 @@ import { cone, cube, everyKind, facetedAndWire, reversedUses, seamCylinder, sphe
   from '../../cad-brep/test/models.ts';
 import type { CodedDiagnostic } from '@ncotb/cad-scene';
 import { stepPartBytes } from '../src/index.ts';
-import { differences, modelSize, walk } from './compare.ts';
+import { differences, isIdDifference, modelSize, walk } from './compare.ts';
 import { readBack } from './readback.ts';
 
 /** A model written: its instances by id, the root, the diagnostics. */
@@ -662,11 +662,23 @@ test('the comparison sees what it should: a real difference, last bits, new ids'
   assert.equal(modelSize(sized.finish()), 5);
   const lost = JSON.parse(JSON.stringify(a));
   delete lost[1].ref.id;
-  assert.deepEqual(differences(a, lost).map((x) => x.path), ['[1].ref.id']);
+  assert.deepEqual(differences(a, lost).map((x) => [x.path, x.steps, isIdDifference(x)]),
+    [['[1].ref.id', [1, 'ref', 'id'], true]]);
   const added = JSON.parse(JSON.stringify(a));
   added[0].id = 9;
   assert.deepEqual(differences(a, added), []);
-  assert.deepEqual(differences(a, [a[0]]).map((x) => x.path), ['.length']);
+  assert.deepEqual(differences(a, [a[0]]).map((x) => [x.path, x.steps, x.length]), [['.length', [], true]]);
+  // An id's list of another length isn't an id renumbered; a key that only ends in `id` isn't one.
+  const ids = [{ id: [1, 2] }], idsShort = [{ id: [1] }];
+  assert.deepEqual(differences(ids, idsShort).map(isIdDifference), [false]);
+  const grid = [{ grid: 1 }], grid2 = [{ grid: 2 }];
+  assert.deepEqual(differences(grid, grid2).map(isIdDifference), [false]);
+  // A direction's or a point's coordinate only where the index is under its key: an `axis` scalar is measured
+  // relatively.
+  const scalar = [{ axis: 1e-17 }], scalar2 = [{ axis: 2e-17 }];
+  assert.deepEqual(differences(scalar, scalar2).map((x) => x.bits), [false]);
+  const field = [{ direction: { w: 1e-17 } }], field2 = [{ direction: { w: 2e-17 } }];
+  assert.deepEqual(differences(field, field2).map((x) => x.bits), [false]);
 });
 
 test('reversed uses (baked into the faces by the builder) written as AP242 has them: no ORIENTED_FACE, a solid\'s '

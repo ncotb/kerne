@@ -26,9 +26,8 @@ import { Geometry, init, type GeomModule, type Pcurve } from '../packages/cad-ge
 import { healPart, HEAL_FIXES, type HealFix } from '../packages/cad-heal/src/index.ts';
 import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 let maxMB = 1000, module: GeomModule;
 const SAMPLES = Number(process.env.SAMPLES ?? 17), DENSE = Number(process.env.DENSE ?? 129);
@@ -539,7 +538,7 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const started = Date.now();
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
@@ -554,6 +553,7 @@ if (import.meta.main) {
   if (plant) {
     console.log(`PLANT=${plant}: ${all.planted.length} parts planted, ${all.planted.length - all.missed.length} seen`);
     for (const m of all.missed) console.log(`  not seen: ${m}`);
+    plantVerdict(all.planted.length, all.planted.length - all.missed.length);
   }
   console.log('Slowest files: ' + all.slowest.sort((a, b) => parseFloat(b) - parseFloat(a)).slice(0, 8).join('; '));
   if (heal) {

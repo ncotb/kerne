@@ -36,7 +36,8 @@ export class StepFile {
         header.push(decodeRecord(bytes, h.start, h.end, this.diagnostics));
       } catch (e) {
         if (!(e instanceof ParseError)) throw e;
-        this.diagnostics.push({ ...stepCoded('error', 'step.headerEntity', { error: e.message }), offset: e.offset });
+        this.diagnostics.push({ ...stepCoded('error', 'step.headerEntity', { error: e.message, parse: e.code }),
+          offset: e.offset });
       }
     }
     this.header = header;
@@ -52,7 +53,7 @@ export class StepFile {
         } catch (e) {
           if (!(e instanceof ParseError)) throw e;
           this.diagnostics.push(
-            { ...stepCoded('warning', 'step.dataParameters', { error: e.message }), offset: e.offset });
+            { ...stepCoded('warning', 'step.dataParameters', { error: e.message, parse: e.code }), offset: e.offset });
         }
       }
       data.push(d);

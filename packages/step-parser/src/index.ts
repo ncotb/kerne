@@ -11,10 +11,10 @@ export {
 } from './write.ts';
 export {
   jsonChunks, writeJson, readJson, jsonLinesChunks, writeJsonLines, readJsonLines, instanceJson, recordJson, valueJson,
-  instanceFromJson, valueFromJson, RawJsonError,
+  instanceFromJson, valueFromJson, RawJsonError, type RawJsonErrorCode,
   RAW_JSON_FORMAT, RAW_JSON_VERSION, type RawJsonDocument, type JsonWriteOptions,
 } from './json.ts';
-export { openModel, StepModel, BoundInstance, type BoundAttribute, type BindOptions,
+export { openModel, StepModel, BoundInstance, AmbiguousAttributeError, type BoundAttribute, type BindOptions,
   type OpenOptions } from './bind.ts';
 export * from './extract/index.ts';
 export { closure, buildSubset, danglingRefs, type Subset, type SubsetOptions } from './subset.ts';

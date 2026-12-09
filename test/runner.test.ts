@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import zlib from 'node:zlib';
 import { addInto, admit, division, initAll, runFiles, uncompressedSize } from '../corpus_checks/runner.ts';
 import { check } from './runner-fixture.ts';
@@ -14,13 +14,28 @@ const FIXTURE = new URL('./runner-fixture.ts', import.meta.url).href;
 const files = Array.from({ length: 9 }, (_, k) => ({ path: `f${k}`,
   job: { ms: 10 * (9 - k), ...(k === 3 ? { fail: 'throw' as const } : k === 5 ? { fail: 'crash' as const } : {}) } }));
 
+// A run with files that failed sets this process's exit code to 1 (the run failed): reset after each test, so the
+// test file's own exit isn't taken for it.
+afterEach(() => { process.exitCode = undefined; });
+
 async function run(children: string) {
   process.env.CHILDREN = children;
   const got: { path: string; out: Awaited<ReturnType<typeof check.file>> | string }[] = [];
   await runFiles(FIXTURE, check, files, [], (path, r) => got.push({ path, out: 'result' in r ? r.result : r.error }));
   delete process.env.CHILDREN;
+  // (f3 throws, f5 crashes: the run failed.)
+  assert.equal(process.exitCode, 1);
   return got;
 }
+
+test('runFiles: a run whose files all ran leaves the exit code alone; one with a failed file sets it to 1',
+  { timeout: 60_000 }, async () => {
+    process.env.CHILDREN = '2';
+    await runFiles(FIXTURE, check, files.filter((f) => !('fail' in f.job)), [], () => {});
+    delete process.env.CHILDREN;
+    assert.equal(process.exitCode, undefined);
+    await run('2');
+  });
 
 test('runFiles: in file order from several processes, each set up once; a throw or a crash fails its file only',
   { timeout: 60_000 }, async () => {

@@ -38,11 +38,24 @@ export interface RawJsonDocument {
   data: { name?: string; schemas?: string[]; instances: Instance[] }[];
 }
 
-/** A raw JSON document that is valid JSON but not a valid raw model. */
+/** What made a document not raw JSON: a RawJsonError's `code`. */
+export type RawJsonErrorCode = 'ndjsonLayout' | 'json' | 'notNdjsonEnvelope' | 'instanceBeforeData' | 'empty'
+  | 'format' | 'version' | 'source' | 'id' | 'partsAndType' | 'noParts' | 'logical' | 'notValue' | 'derived'
+  | 'reference' | 'expectedObject' | 'expectedArray' | 'expectedString';
+
+/**
+ * A raw JSON document that isn't a valid raw model (or, `json`, isn't JSON, for the line reader): what was wrong
+ * (`code`) and where (`where`, a path such as `data[0].instances[3] (#7).attrs[1]`, or `line 4`); the message is for
+ * people.
+ */
 export class RawJsonError extends Error {
-  constructor(message: string, where: string) {
+  readonly code: RawJsonErrorCode;
+  readonly where: string;
+  constructor(message: string, where: string, code: RawJsonErrorCode) {
     super(`${where}: ${message}`);
     this.name = 'RawJsonError';
+    this.code = code;
+    this.where = where;
   }
 }
 
@@ -188,7 +201,7 @@ function ref(r: number): string {
 export function readJson(input: Uint8Array | string): RawJsonDocument {
   const top = envelope(parseJson(input), 'document');
   if (top.layout !== undefined) throw new RawJsonError(
-    `layout ${JSON.stringify(top.layout)}: read it with readJsonLines`, 'document');
+    `layout ${JSON.stringify(top.layout)}: read it with readJsonLines`, 'document', 'ndjsonLayout');
   const header = array(top.header, 'header').map((r, i) => recordFromJson(r, `header[${i}]`));
   const data = array(top.data, 'data').map((s, i) => {
     const where = `data[${i}]`;
@@ -218,12 +231,12 @@ export function readJsonLines(input: Uint8Array | string): RawJsonDocument {
     try {
       j = parseJson(text);
     } catch (e) {
-      throw e instanceof JsonParseError ? new RawJsonError(e.message, where) : e;
+      throw e instanceof JsonParseError ? new RawJsonError(e.message, where, 'json') : e;
     }
     if (!seenEnvelope) {
       const top = envelope(j, where);
       if (top.layout !== 'ndjson') throw new RawJsonError(
-        'the first line is not an NDJSON envelope ("layout":"ndjson")', where);
+        'the first line is not an NDJSON envelope ("layout":"ndjson")', where, 'notNdjsonEnvelope');
       doc.header = array(top.header, `${where}.header`).map((r, i) => recordFromJson(r, `${where}.header[${i}]`));
       seenEnvelope = true;
       continue;
@@ -234,19 +247,21 @@ export function readJsonLines(input: Uint8Array | string): RawJsonDocument {
       continue;
     }
     const section = doc.data.at(-1);
-    if (!section) throw new RawJsonError('an instance before any {"data":...} line', where);
+    if (!section) throw new RawJsonError('an instance before any {"data":...} line', where, 'instanceBeforeData');
     section.instances.push(instanceFromJson(o, where));
   }
-  if (!seenEnvelope) throw new RawJsonError('empty input', 'line 1');
+  if (!seenEnvelope) throw new RawJsonError('empty input', 'line 1', 'empty');
   return doc;
 }
 
 function envelope(j: JsonValue, where: string): JsonObject {
   const top = object(j, where);
-  if (top.format !== RAW_JSON_FORMAT) throw new RawJsonError(`format is not ${JSON.stringify(RAW_JSON_FORMAT)}`, where);
+  if (top.format !== RAW_JSON_FORMAT) throw new RawJsonError(
+    `format is not ${JSON.stringify(RAW_JSON_FORMAT)}`, where, 'format');
   if (top.version !== BigInt(RAW_JSON_VERSION)) throw new RawJsonError(
-    `unsupported version ${String(top.version)}`, where);
-  if (top.source !== 'step') throw new RawJsonError(`source is ${JSON.stringify(top.source)}, not "step"`, where);
+    `unsupported version ${String(top.version)}`, where, 'version');
+  if (top.source !== 'step') throw new RawJsonError(
+    `source is ${JSON.stringify(top.source)}, not "step"`, where, 'source');
   return top;
 }
 
@@ -262,13 +277,15 @@ function sectionFromJson(o: JsonObject, where: string): RawJsonDocument['data'][
 export function instanceFromJson(j: JsonValue, where = 'instance'): Instance {
   const o = object(j, where);
   if (typeof o.id !== 'bigint' || o.id < 0n || o.id > BigInt(Number.MAX_SAFE_INTEGER)) throw new RawJsonError(
-    'id is not a non-negative integer', where);
+    'id is not a non-negative integer', where, 'id');
   const id = Number(o.id);
   where += ` (#${id})`;
   if (o.parts !== undefined) {
-    if (o.type !== undefined || o.attrs !== undefined) throw new RawJsonError('both parts and type/attrs', where);
+    if (o.type !== undefined || o.attrs !== undefined) {
+      throw new RawJsonError('both parts and type/attrs', where, 'partsAndType');
+    }
     const parts = array(o.parts, `${where}.parts`).map((p, i) => recordFromJson(p, `${where}.parts[${i}]`));
-    if (parts.length === 0) throw new RawJsonError('complex instance with no parts', where);
+    if (parts.length === 0) throw new RawJsonError('complex instance with no parts', where, 'noParts');
     return { id, parts };
   }
   const r = recordFromJson(o, where);
@@ -289,14 +306,14 @@ export function valueFromJson(j: JsonValue, where = 'value'): Value {
     case 'number': return { k: 'real', v: j };
     case 'bigint': return { k: 'int', v: safe(j) ? Number(j) : j };
     case 'string': return { k: 'str', v: j };
-    case 'boolean': throw new RawJsonError(`${j} is not a raw value (logicals are {"enum":"T"})`, where);
+    case 'boolean': throw new RawJsonError(`${j} is not a raw value (logicals are {"enum":"T"})`, where, 'logical');
   }
   if (j === null) return { k: 'unset' };
   if (Array.isArray(j)) return makeList(j.map((x, i) => valueFromJson(x, `${where}[${i}]`)));
   const keys = Object.keys(j);
   const only = (...ks: string[]) => {
     if (keys.length !== ks.length || !ks.every((k) => k in j)) throw new RawJsonError(
-      `not a raw value: ${JSON.stringify(keys)}`, where);
+      `not a raw value: ${JSON.stringify(keys)}`, where, 'notValue');
   };
   if ('ref' in j) { only('ref'); return { k: 'ref', v: refFromJson(j.ref!, where) }; }
   if ('refs' in j) {
@@ -306,35 +323,37 @@ export function valueFromJson(j: JsonValue, where = 'value'): Value {
   if ('enum' in j) { only('enum'); return { k: 'enum', v: string(j.enum, where) }; }
   if ('derived' in j) {
     only('derived');
-    if (j.derived !== true) throw new RawJsonError('derived must be true', where);
+    if (j.derived !== true) throw new RawJsonError('derived must be true', where, 'derived');
     return { k: 'derived' };
   }
   if ('bin' in j) { only('bin'); return { k: 'bin', v: string(j.bin, where) }; }
   if ('type' in j) { only('type', 'value');
     return { k: 'typed', type: string(j.type, where), v: valueFromJson(j.value!, where) }; }
-  throw new RawJsonError(`not a raw value: ${JSON.stringify(keys)}`, where);
+  throw new RawJsonError(`not a raw value: ${JSON.stringify(keys)}`, where, 'notValue');
 }
 
 const safe = (x: bigint) => x >= BigInt(Number.MIN_SAFE_INTEGER) && x <= BigInt(Number.MAX_SAFE_INTEGER);
 
 function refFromJson(j: JsonValue, where: string): number {
   if (typeof j !== 'bigint' || j < 0n || !safe(j)) throw new RawJsonError(
-    'reference is not a non-negative integer', where);
+    'reference is not a non-negative integer', where, 'reference');
   return Number(j);
 }
 
 function object(j: JsonValue | undefined, where: string): JsonObject {
-  if (j === null || typeof j !== 'object' || Array.isArray(j)) throw new RawJsonError('expected an object', where);
+  if (j === null || typeof j !== 'object' || Array.isArray(j)) {
+    throw new RawJsonError('expected an object', where, 'expectedObject');
+  }
   return j;
 }
 
 function array(j: JsonValue | undefined, where: string): JsonValue[] {
-  if (!Array.isArray(j)) throw new RawJsonError('expected an array', where);
+  if (!Array.isArray(j)) throw new RawJsonError('expected an array', where, 'expectedArray');
   return j;
 }
 
 function string(j: JsonValue | undefined, where: string): string {
-  if (typeof j !== 'string') throw new RawJsonError('expected a string', where);
+  if (typeof j !== 'string') throw new RawJsonError('expected a string', where, 'expectedString');
   return j;
 }
 

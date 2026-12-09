@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import { hasCode, partInstances, sceneBounds, validate, type Mat4 } from '@ncotb/cad-scene';
+import { type Diagnostic, hasCode, messageOf, partInstances, sceneBounds, validate, type Mat4 } from '@ncotb/cad-scene';
 import { rowCount } from '@ncotb/cad-brep';
 import { parseStep } from '@ncotb/step-parser';
 import { importStep, type ImportProgress } from '../src/index.ts';
+
+/** A coded diagnostic without its words, once they're found to be its code's builder's. */
+function bare(d: Diagnostic): Omit<Diagnostic, 'message'> {
+  const { message, ...rest } = d;
+  assert.equal(message, messageOf(d.code as never, d.data as never));
+  return rest;
+}
 
 const enc = new TextEncoder();
 const AP214 = 'AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }';
@@ -440,9 +447,8 @@ test('a representation without a length unit: read as millimetres, warned of wit
 #105=SHAPE_DEFINITION_REPRESENTATION(#103,#104);
 #11=MANIFOLD_SOLID_BREP('',#12);
 #12=CLOSED_SHELL('',());`));
-  assert.deepEqual(scene.diagnostics.filter((d) => d.code === 'import.noLengthUnit'), [{ severity: 'warning',
-    message: 'representation without a length unit; read as millimetres', code: 'import.noLengthUnit', data: {},
-    source: { format: 'step', id: 104 } }]);
+  assert.deepEqual(scene.diagnostics.filter((d) => d.code === 'import.noLengthUnit').map(bare), [{ severity: 'warning',
+    code: 'import.noLengthUnit', data: {}, source: { format: 'step', id: 104 } }]);
 });
 
 test('dangling references: a warning per part naming them, at most 10; one beyond the largest id, from the scan',
@@ -477,15 +483,15 @@ test('dangling references: a warning per part naming them, at most 10; one beyon
   assert.equal(scene.parts.length, 3);
   const step = (id: number) => ({ format: 'step', id });
   // (Each with its code and data: every id, the parser's code carried.)
-  const beyond = 'reference beyond the largest instance id (2^32 - 1) read as $';
-  assert.deepEqual(scene.diagnostics.filter((d) => d.code === 'import.danglingRefs' || d.code === 'import.step'), [
-    { severity: 'warning', message: beyond, code: 'import.step',
-      data: { text: beyond, code: 'step.referenceBeyond', data: {} }, source: step(32) },
-    { severity: 'warning', message: "1 reference to an instance the file doesn't define: #0",
-      code: 'import.danglingRefs', data: { ids: [0] }, source: step(30) },
-    { severity: 'warning', message: "12 references to instances the file doesn't define: #901, #902, #903, #904, #905, "
-      + "#906, #907, #908, #909, #910, ...", code: 'import.danglingRefs',
-    data: { ids: Array.from({ length: 12 }, (_, i) => 901 + i) }, source: step(10) },
+  const said = scene.diagnostics.filter((d) => d.code === 'import.danglingRefs' || d.code === 'import.step');
+  // (import.step carries the parser's words as its text, for people.)
+  assert.deepEqual(said.map((d) => (d.code === 'import.step' ? { ...bare(d), data: { ...(d.data as object),
+    text: undefined } } : bare(d))), [
+    { severity: 'warning', code: 'import.step', data: { text: undefined, code: 'step.referenceBeyond', data: {} },
+      source: step(32) },
+    { severity: 'warning', code: 'import.danglingRefs', data: { ids: [0] }, source: step(30) },
+    { severity: 'warning', code: 'import.danglingRefs', data: { ids: Array.from({ length: 12 }, (_, i) => 901 + i) },
+      source: step(10) },
   ]);
 });
 

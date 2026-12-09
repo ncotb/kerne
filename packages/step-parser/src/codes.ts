@@ -1,8 +1,9 @@
 // The parser's diagnostic codes (`step.`): each code's data and the builder of its message, as cad-scene's codes.ts.
 // Logic tests a diagnostic's `code` and reads its `data`; the message is for people. Data holds kinds, ids, types,
-// names and counts as the file gives them; `error` (a ParseError's text) is for people only.
+// names and counts as the file gives them; `error` (a ParseError's text) is for people only, `parse` its code.
 
 import type { Bound } from '@ncotb/step-schemas';
+import type { ParseErrorCode } from './model.ts';
 
 /** A value's kind as a problem names it: every list one kind; an enumeration's value or a typed value's type by
  * name. */
@@ -149,9 +150,9 @@ export interface StepDiagnosticData {
   /** An empty parameter, as in EDGE_CURVE('',#1,#2,#3, ): not Part 21, read as $. */
   'step.emptyParameter': Record<string, never>;
   /** A header entity that can't be decoded (`error` for people). */
-  'step.headerEntity': { error: string };
+  'step.headerEntity': { error: string; parse: ParseErrorCode };
   /** A DATA section's parameters that can't be decoded (`error` for people). */
-  'step.dataParameters': { error: string };
+  'step.dataParameters': { error: string; parse: ParseErrorCode };
   /** More than one DATA section (edition 3). */
   'step.dataSections': { count: number };
   /** An ANCHOR, REFERENCE or SIGNATURE section, ignored. */

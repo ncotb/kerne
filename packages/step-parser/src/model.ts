@@ -116,11 +116,20 @@ export function stepHasCode<C extends StepDiagnosticCode>(d: { code?: StepDiagno
   return d.code === code;
 }
 
+/** What a malformed instance's decoding met: a ParseError's `code`. */
+export type ParseErrorCode = 'emptyComplex' | 'textAfterList' | 'unterminatedComment' | 'expectedChar'
+  | 'textAfterEnd' | 'expectedDigits' | 'expectedKeyword' | 'expectedCommaOrParen' | 'unterminatedString'
+  | 'invalidBinaryDigit' | 'unterminatedBinary' | 'invalidEnumeration' | 'unexpectedEnd' | 'unexpectedChar'
+  | 'expectedNumber';
+
+/** A malformed instance: what was met (`code`) and where (`offset`, a byte); the message is for people. */
 export class ParseError extends Error {
   readonly offset: number;
-  constructor(message: string, offset: number) {
+  readonly code: ParseErrorCode;
+  constructor(message: string, offset: number, code: ParseErrorCode) {
     super(`${message} at byte ${offset}`);
     this.name = 'ParseError';
     this.offset = offset;
+    this.code = code;
   }
 }

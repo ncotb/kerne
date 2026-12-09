@@ -4,7 +4,7 @@
 // (other kinds, made from parameters, are skipped with a warning); materials give a colour (sRGB, as the file holds it)
 // and opacity; textures aren't supported (said, and ignored).
 
-import { boundScene, dropEmptyAssemblies, dropSourceDegenerate, rigidPlacements, identity, sceneFromTree,
+import { boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, rigidPlacements, identity, sceneFromTree,
   transformKinds, type Diagnostic, type Properties, type Scene, type TreeMaterial, type TreeMesh, type TreeNode }
   from '@ncotb/cad-scene';
 
@@ -33,17 +33,16 @@ export interface ThreejsImportOptions {
 /** Reads three.js JSON (its text, bytes or parsed object). Problems in the file are diagnostics. */
 export function importThreejs(input: string | Uint8Array | object, opts: ThreejsImportOptions = {}): ThreejsImport {
   const diagnostics: Diagnostic[] = [];
-  const warn = (message: string) => diagnostics.push({ severity: 'warning', message });
   let json: Json | undefined;
   try {
     json = obj(typeof input === 'string' ? JSON.parse(input) : input instanceof Uint8Array
       ? JSON.parse(new TextDecoder().decode(input)) : input);
   } catch (e) {
-    diagnostics.push({ severity: 'error', message: `not JSON: ${(e as Error).message}` });
+    diagnostics.push(coded('error', 'import.notJson', { error: (e as Error).message }));
   }
   const root = obj(json?.object);
   if (!json || !root) {
-    if (json) diagnostics.push({ severity: 'error', message: 'no object: not three.js JSON (Object Scene format)' });
+    if (json) diagnostics.push(coded('error', 'import.notThreejs', {}));
     // (Said in the scene too, as the scene's diagnostics are what readers keep.)
     const { scene } = sceneFromTree({ name: '', matrix: identity(), visible: true, meshes: [], children: [] });
     for (const d of diagnostics) scene.diagnostics.push(d);
@@ -68,7 +67,7 @@ export function importThreejs(input: string | Uint8Array | object, opts: Threejs
         .some((k) => typeof o[k] === 'string') });
   }
   if ((Array.isArray(json.textures) && json.textures.length) || [...materials.values()].some((m) => m.textured)) {
-    warn('textures are not supported: ignored');
+    diagnostics.push(coded('warning', 'import.texturesIgnored', {}));
   }
   const skipped = new Set<string>();
 
@@ -79,7 +78,7 @@ export function importThreejs(input: string | Uint8Array | object, opts: Threejs
     if (!g || !data || (g.type !== 'BufferGeometry' && g.type !== undefined)) {
       if (g && !skipped.has(String(g.type))) {
         skipped.add(String(g.type));
-        warn(`geometries of type ${String(g.type)}: not read`);
+        diagnostics.push(coded('warning', 'import.geometryUnread', { type: String(g.type) }));
       }
       return undefined;
     }
@@ -129,8 +128,7 @@ export function importThreejs(input: string | Uint8Array | object, opts: Threejs
     // into position, quaternion and scale, which lose a shear. Read as written either way.)
     if (matrix?.length === 16 && o.matrixAutoUpdate !== false
       && transformKinds(Float64Array.from(matrix)).includes('shear')) {
-      warn(`${name ? `'${name}'` : 'an object'}: its matrix has a shear, which three.js's own loader drops (its `
-        + 'matrixAutoUpdate isn\'t false): read with it');
+      diagnostics.push(coded('warning', 'import.shearKept', { name }));
     }
     // An instanced mesh: a child node per instance, at its matrix (applied before the object's own).
     const instances = o.type === 'InstancedMesh' ? numbers(obj(o.instanceMatrix)?.array) : undefined;
@@ -138,8 +136,9 @@ export function importThreejs(input: string | Uint8Array | object, opts: Threejs
     const each: TreeNode[] = instances && meshes.length ? Array.from({ length: count }, (_, k) => ({
       name: `${name || 'instance'} ${k + 1}`, matrix: Float64Array.from(instances.slice(16 * k, 16 * k + 16)),
       visible: true, meshes, children: [] })) : [];
-    if (o.type === 'InstancedMesh' && !each.length && meshes.length) warn(`'${name}': instanced mesh without ` +
-      'instance matrices: read once');
+    if (o.type === 'InstancedMesh' && !each.length && meshes.length) {
+      diagnostics.push(coded('warning', 'import.instancesMissing', { name }));
+    }
     return { name, matrix: matrix && matrix.length === 16 ? Float64Array.from(matrix) : identity(),
       visible: o.visible !== false, ...(obj(o.userData) ? { extras: obj(o.userData) } : {}),
       meshes: each.length ? [] : meshes, children: [...each, ...(Array.isArray(o.children) ? o.children : [])

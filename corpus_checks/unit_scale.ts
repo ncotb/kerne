@@ -18,10 +18,10 @@ import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND 
 import { partInstances, type Scene } from '../packages/cad-scene/src/index.ts';
 import { compareScaled } from '../packages/step-import/test/unit-oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
-import { hostLine } from '../scripts/host.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { failedFiles } from './runner.ts';
 
-console.log(await hostLine());
+console.log(await checkHeader());
 
 const maxMB = Number(process.argv[3] ?? 1000);
 const plant = process.env.PLANT;
@@ -148,6 +148,8 @@ function plantIn(d: BrepData, k: number): boolean {
   return false;
 }
 
+// (Files the check threw on: the importer doesn't throw on input, so a throw is the run's failure, not a finding.)
+const failed: string[] = [];
 for (const f of corpusFiles(process.argv[2])) {
   if (fs.statSync(f).size > maxMB * 1e6) continue;
   const name = shortName(f);
@@ -172,13 +174,18 @@ for (const f of corpusFiles(process.argv[2])) {
     compareScenes(a, b, r.k, name, (i) => plantedPart(`${name} #${a.parts[i]!.sources[0]?.id}`), partK, mixed);
   } catch (e) {
     note('failed', `${name}: ${(e as Error).message.split('\n')[0]}`);
+    failed.push(name);
   }
 }
 
 console.log(`${files} files, ${changed} with a length unit changed (${[...factors].map(([k, n]) => `x ${k}: ${n}`)
   .join(', ')}); ${parts} parts, ${partsSame} B-rep models as the oracle says; ${realsChecked} reals checked`);
-if (plant) console.log(`PLANT=${plant}: ${planted} planted, ${plantedSeen} seen`);
+if (plant) {
+  console.log(`PLANT=${plant}: ${planted} planted, ${plantedSeen} seen`);
+  plantVerdict(planted, plantedSeen);
+}
 for (const [k, v] of [...tally].sort((x, y) => y[1].n - x[1].n)) {
   console.log(`${String(v.n).padStart(7)}  ${k}`);
   for (const ex of v.ex) console.log(`           ${ex}`);
 }
+failedFiles(failed, files);
