@@ -327,6 +327,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Where events go (ui.onEvent), usable before `ui` exists (say is called while the controls are being built).
   const hooks: { onEvent?: (e: UiEvent) => void } = {};
   const statusShown = autoHide(status, LONG_STATUS);
+  // The gnomon rides above the status while it shows, however many lines it wraps to (index.html's #gnomon, by
+  // --status-height): its height followed as it changes, fades or empties, the view drawn again (the gnomon is drawn
+  // where its box is).
+  const statusHeight = () => {
+    const h = status.classList.contains('faded') || !status.textContent ? 0 : status.getBoundingClientRect().height;
+    const now = `${Math.round(h)}px`;
+    if (document.documentElement.style.getPropertyValue('--status-height') === now) return;
+    document.documentElement.style.setProperty('--status-height', now);
+    viewer.redraw();
+  };
+  new ResizeObserver(statusHeight).observe(status);
+  new MutationObserver(statusHeight).observe(status, { attributes: true, attributeFilter: ['class'],
+    childList: true, characterData: true, subtree: true });
   // Opens under way (a load, Mesh again): the status line stays while there are any (meshing can go quiet for longer
   // than HIDE_AFTER on one slow part), with a spinner (its `busy` class), fading only after the last ends: a plain one
   // while the file is read, healing's while healing is under way, meshing's while meshing is (its `healing` and

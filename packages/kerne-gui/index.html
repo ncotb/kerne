@@ -182,11 +182,12 @@
     /* Their text selectable and copyable (#view turns selection off), a long press giving a phone's menu; the view
        under them takes no pointer there while they show (faded, they let it through). */
     #status, #details { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: text; }
-    /* Where the axes gnomon is drawn (gnomon.ts, into the canvas below: this box only places it), just above a line of
-       status. */
+    /* Where the axes gnomon is drawn (gnomon.ts, into the canvas below: this box only places it): just above a line of
+       status, or above the status however many lines it wraps to while it shows (--status-height, set by ui.ts; 0
+       faded or empty). */
     #gnomon {
-      position: absolute; left: 4px; bottom: calc(env(safe-area-inset-bottom, 0px) + 28px); width: 80px; height: 80px;
-      pointer-events: none;
+      position: absolute; left: 4px; width: 80px; height: 80px; pointer-events: none;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + max(28px, var(--status-height, 0px) + 3px));
     }
     /* Faded after a while with no change (ui.ts's autoHide). */
     #status, #details { transition: opacity 0.6s; }

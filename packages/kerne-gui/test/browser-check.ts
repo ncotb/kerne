@@ -8779,7 +8779,8 @@ await check('content root listing', async () => {
   type Looked = { status: number; listed: string[]; rows: string[]; texts: string[][]; head: string | null;
     said: string; demoRows: number;
     after: boolean; expected: string; shown: boolean; value?: string; selected?: string; loaded?: boolean;
-    filtered: { rows: string[]; head: string | null }; typing: (string | null)[]; enterKept: boolean; nothing: { rows: number; head: boolean };
+    filtered: { rows: string[]; head: string | null }; typing: (string | null)[]; enterKept: boolean;
+    nothing: { rows: number; head: boolean };
     cleared: boolean };
   const a = ((await page('?check', look)) as { after: Looked }).after, j = JSON.stringify(a);
   // Without it (deleted): no rows.
@@ -10678,6 +10679,40 @@ await check('axes gnomon beside the phone tree', async () => {
   expect(a.open!.open && a.open!.left >= a.open!.side + 4, `open: beside the panel and its strip: ${j}`);
   expect(a.wider!.left - a.open!.left === a.wider!.side - a.open!.side && a.wider!.side > a.open!.side,
     `following the panel's width: ${j}`);
+  return undefined;
+});
+// The gnomon above the status: a line of it under the gnomon's usual place; one wrapped over several lines lifts the
+// gnomon just above its top (drawn where its box is), back down once it fades or empties.
+await check('axes gnomon above a long status', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&gnomon=1`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const status = document.getElementById('status');
+    const at = async () => {
+      // (Its frame drawn too: at most 30 a second.)
+      await frame(); await cadViewer.idle(); await frame();
+      const g = document.getElementById('gnomon').getBoundingClientRect(), s = status.getBoundingClientRect();
+      const c = viewer.renderer.domElement.getBoundingClientRect();
+      return { bottom: g.bottom, statusTop: s.top, shown: !!status.textContent && !status.classList.contains('faded'),
+        drawn: viewer.gnomonDrawn ? c.bottom - viewer.gnomonDrawn.y : null };
+    };
+    const show = (text) => { status.classList.remove('faded'); status.textContent = text; };
+    const out = {};
+    show(''); out.empty = await at();
+    show('as1.stp: 3 parts'); out.line = await at();
+    show(Array.from({ length: 40 }, (_, k) => 'word' + k).join(' ')); out.long = await at();
+    status.classList.add('faded'); out.faded = await at();
+    show('as1.stp: 3 parts'); out.lineAgain = await at();
+    return out;
+  })()`, { phone: true }) as { after: Record<string, { bottom: number; statusTop: number; shown: boolean;
+    drawn: number }> };
+  const a = r.after, j = JSON.stringify(a);
+  expect(Object.values(a).every((x) => Math.abs(x.drawn - x.bottom) < 0.5), `drawn where its box is: ${j}`);
+  expect(a.line!.bottom === a.empty!.bottom && a.line!.bottom <= a.line!.statusTop, `a line: its usual place: ${j}`);
+  expect(a.long!.statusTop < a.line!.statusTop - 40 && a.long!.bottom <= a.long!.statusTop &&
+    a.long!.statusTop - a.long!.bottom < 6, `a long status: just above it: ${j}`);
+  expect(a.faded!.bottom === a.empty!.bottom && a.lineAgain!.bottom === a.empty!.bottom,
+    `faded, or a line again: back down: ${j}`);
   return undefined;
 });
 // The view cube (View's Cube, after Axes, on by default, shown with or without the axes: alone, no lines, labels or
