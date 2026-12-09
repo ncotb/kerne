@@ -39,6 +39,7 @@
 
 import { sha256 } from '@ncotb/cad-scene';
 import { controlPath } from './control-keys.ts';
+import { addressProblemText, type AddressProblem } from './address-problems.ts';
 import { AXIS_VIEWS, interpolateCamera, legacyIso, upIso } from './camera.ts';
 import { clientInfo, type ClientInfo } from './client-info.ts';
 import { formatOf } from './formats.ts';
@@ -115,7 +116,7 @@ export interface Recording {
 export interface Session {
   state(): Record<string, unknown> & { selected: string[] };
   link(): string;
-  apply(state: Record<string, unknown>): string[];
+  apply(state: Record<string, unknown>): AddressProblem[];
   idle(): Promise<void>;
   /** Calls an automation method again (replaying an `api` event). */
   call(method: string, args: unknown[]): unknown;
@@ -508,7 +509,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'state' && k !== last) {
       // The view as it was then (at the start).
-      pushAll(divergences, session.apply(e.state).map((p) => `${at}: ${p}`));
+      pushAll(divergences, session.apply(e.state).map((p) => `${at}: ${addressProblemText(p)}`));
       applied++;
     } else if (e.type === 'state') {
       // The end: the view as it was then.

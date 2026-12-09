@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_RENDER } from '../src/style.ts';
 import { fromQuery, renderChanges, toQuery, type ViewState } from '../src/view-state.ts';
+import { TARGET_NAMES } from '@ncotb/cad-scene';
+import { HEAL_FIXES } from '@ncotb/cad-heal/options';
+import { BACKEND_NAMES } from '../src/tessellation.ts';
+
+/** An address problem: a value not among those its parameter takes. */
+const notOneOf = (param: string, value: string, allowed: readonly string[]) => ({ kind: 'notOneOf', param, value,
+  allowed });
 
 const roundTrip = (s: ViewState) => fromQuery(new URLSearchParams(toQuery(s)));
 
@@ -82,7 +89,7 @@ test('backendsFromQuery: backend= and fallback= by name, minAngle= and keepFaili
   assert.deepEqual(q(''), { problems: [] });
   assert.deepEqual(q('backend=kerne'), { meshing: { backend: 'kerne' }, problems: [] });
   assert.deepEqual(q('backend=occt&fallback=none'), { meshing: { backend: 'occt', fallback: 'none' }, problems: [] });
-  assert.deepEqual(q('backend=gone'), { problems: ['backend: not one of occt, smlib, kerne: gone'] });
+  assert.deepEqual(q('backend=gone'), { problems: [notOneOf('backend', 'gone', BACKEND_NAMES)] });
   assert.deepEqual(q('backend=kerne&minAngle=0&keepFailing=1'), { meshing: { backend: 'kerne', minAngle: 0,
     keepFailing: true }, problems: [] });
   // The fallback's tess-kerne counts; so do the settings' backends where the address names none.
@@ -91,18 +98,18 @@ test('backendsFromQuery: backend= and fallback= by name, minAngle= and keepFaili
   assert.deepEqual(q('keepFailing=0'), { meshing: { keepFailing: false }, problems: [] });
   // The target: one of the three, else said and left out.
   assert.deepEqual(q('target=analysis'), { meshing: { target: 'analysis' }, problems: [] });
-  assert.deepEqual(q('target=print'), { problems: ['target: not one of rendering, manufacturing, analysis: print'] });
-  assert.deepEqual(q('minAngle=5&keepFailing=1'), { problems: [
-    'minAngle: only tess-kerne (backend=kerne or fallback=kerne) reads it: ignored',
-    'keepFailing: only tess-kerne (backend=kerne or fallback=kerne) has it: ignored'] });
+  assert.deepEqual(q('target=print'), { problems: [notOneOf('target', 'print', TARGET_NAMES)] });
+  assert.deepEqual(q('minAngle=5&keepFailing=1'), { problems: [{ kind: 'kerneOnly', param: 'minAngle' },
+    { kind: 'kerneOnly', param: 'keepFailing' }] });
   // A backend of the address's own replaces the settings' tess-kerne.
   assert.deepEqual(q('backend=occt&minAngle=5', kerne), { meshing: { backend: 'occt' }, problems: [
-    'minAngle: only tess-kerne (backend=kerne or fallback=kerne) reads it: ignored'] });
+    { kind: 'kerneOnly', param: 'minAngle' }] });
   for (const v of ['31', '-1', 'x', '']) {
-    assert.deepEqual(q(`minAngle=${v}`, kerne), { problems: [`minAngle: not a number of degrees from 0 to 30: ${v}`] });
+    assert.deepEqual(q(`minAngle=${v}`, kerne), { problems: [{ kind: 'malformed', param: 'minAngle', value: v,
+      form: 'degreesFromZero', max: 30 }] });
   }
-  assert.deepEqual(q('backend=ours&fallback=cad'), { problems: ['backend: not one of occt, smlib, kerne: ours',
-    'fallback: not one of occt, smlib, kerne, none: cad'] });
+  assert.deepEqual(q('backend=ours&fallback=cad'), { problems: [notOneOf('backend', 'ours', BACKEND_NAMES),
+    notOneOf('fallback', 'cad', [...BACKEND_NAMES, 'none'])] });
 });
 
 test('deflectionFromQuery: profile= by name, linearDeflection=, angularDeflection= and edgeAngularDeflection= making '
@@ -127,26 +134,24 @@ test('deflectionFromQuery: profile= by name, linearDeflection=, angularDeflectio
   assert.deepEqual(q('linearDeflection=0.5&angularDeflection=20&edgeAngularDeflection=90&profile=custom'), { meshing: {
     profile: 'custom', linearDeflection: 0.5, angularDeflection: 20, edgeAngularDeflection: 90 }, problems: [] });
   assert.deepEqual(q('profile=fine&linearDeflection=0.5'), { meshing: { profile: 'custom', linearDeflection: 0.5,
-    angularDeflection: 17, edgeAngularDeflection: 6 }, problems: ['profile=fine with a deflection: custom'] });
+    angularDeflection: 17, edgeAngularDeflection: 6 }, problems: [{ kind: 'custom', profile: 'fine' }] });
   assert.deepEqual(q('profile=fine&edgeAngularDeflection=3'), { meshing: { profile: 'custom', linearDeflection: 0.1,
-    angularDeflection: 17, edgeAngularDeflection: 3 }, problems: ['profile=fine with a deflection: custom'] });
-  assert.deepEqual(q('profile=best'), { problems: ['profile: not one of coarse, medium, fine, custom: best'] });
-  for (const v of ['0', '-1', 'x', '', 'Infinity']) {
-    assert.deepEqual(q(`linearDeflection=${v}`), { problems: [
-      `linearDeflection: not a positive number of millimetres: ${v}`] });
-  }
+    angularDeflection: 17, edgeAngularDeflection: 3 }, problems: [{ kind: 'custom', profile: 'fine' }] });
+  assert.deepEqual(q('profile=best'), { problems: [notOneOf('profile', 'best', ['coarse', 'medium', 'fine',
+    'custom'])] });
+  const mm = (v: string) => ({ kind: 'malformed', param: 'linearDeflection', value: v, form: 'positiveMillimetres' });
+  const degrees = (k: string, v: string) => ({ kind: 'malformed', param: k, value: v, form: 'degreesAboveZero',
+    max: 90 });
+  for (const v of ['0', '-1', 'x', '', 'Infinity']) assert.deepEqual(q(`linearDeflection=${v}`), { problems: [mm(v)] });
   for (const k of ['angularDeflection', 'edgeAngularDeflection']) {
-    for (const v of ['0', '91', 'x']) {
-      assert.deepEqual(q(`${k}=${v}`), { problems: [`${k}: not a number of degrees above 0, at most 90: ${v}`] });
-    }
+    for (const v of ['0', '91', 'x']) assert.deepEqual(q(`${k}=${v}`), { problems: [degrees(k, v)] });
   }
   // A bad deflection beside a good one: the good one, custom.
   assert.deepEqual(q('linearDeflection=x&angularDeflection=30'), { meshing: { profile: 'custom', linearDeflection: 0.1,
-    angularDeflection: 30, edgeAngularDeflection: 6 }, problems: ['linearDeflection: not a positive number of '
-    + 'millimetres: x'] });
+    angularDeflection: 30, edgeAngularDeflection: 6 }, problems: [mm('x')] });
   assert.deepEqual(q('edgeAngularDeflection=-2&angularDeflection=30'), { meshing: { profile: 'custom',
-    linearDeflection: 0.1, angularDeflection: 30, edgeAngularDeflection: 6 }, problems: ['edgeAngularDeflection: not '
-    + 'a number of degrees above 0, at most 90: -2'] });
+    linearDeflection: 0.1, angularDeflection: 30, edgeAngularDeflection: 6 },
+    problems: [degrees('edgeAngularDeflection', '-2')] });
   // Written back: the device's profile not at all, another by name, custom by its deflections; each read back.
   assert.deepEqual(deflectionQuery(profileSettings('medium'), 'medium'), []);
   assert.deepEqual(deflectionQuery(profileSettings('medium'), 'coarse'), [['profile', 'medium']]);
@@ -251,25 +256,18 @@ test('healingFromQuery: heal=1 or 0, healOn and healOff from the defaults turnin
   assert.deepEqual(q('healOn=pcurveMissingOnFreeForm'), { meshing: { heal: true, healFixes: { ...d,
     pcurveMissingOnFreeForm: true } }, problems: [] });
   assert.deepEqual(q('healOn=nope,pcurveMissing'), { meshing: { heal: true, healFixes: { ...d, ...both } },
-    problems: [`healOn: not one of strayPole, pcurveMissingOnPlane, pcurveMissingOnElementary, `
-      + 'pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace, pcurveEnds, edgeTolerance, vertexTolerance, '
-      + 'orientShells, pcurveTight, coincidentEdges, trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, '
-      + 'shortEdgeCollapse, sliverCollapse, segmentJoin, loopSense, flatPieceDrop: nope'] });
+    problems: [notOneOf('healOn', 'nope', HEAL_FIXES)] });
   assert.deepEqual(q('healOn=strayPole,pcurveMissing&healOff=strayPole'), { meshing: { heal: true, healFixes: { ...d,
-    ...both } }, problems: ['healOn and healOff: strayPole in both, left as it is'] });
+    ...both } }, problems: [{ kind: 'onAndOff', fix: 'strayPole' }] });
   assert.deepEqual(q('heal=0&healOff=strayPole'), { meshing: { heal: false, healFixes: d },
-    problems: ['heal=0 with healOn, healOff or healFit: ignored'] });
+    problems: [{ kind: 'healOff' }] });
   assert.deepEqual(q('healFit=0.01'), { meshing: { heal: true, healFixes: d, healFit: 0.01 }, problems: [] });
   assert.deepEqual(q('heal=1&healFit=0'), { meshing: { heal: true, healFixes: d },
-    problems: ['healFit: not a positive number of mm: 0'] });
-  assert.deepEqual(q('healFit=x'), { problems: ['healFit: not a positive number of mm: x'] });
-  assert.deepEqual(q('heal=0&healFit=1'), { meshing: { heal: false, healFixes: d },
-    problems: ['heal=0 with healOn, healOff or healFit: ignored'] });
-  assert.deepEqual(q('healOff=nope'), { problems: ['healOff: not one of strayPole, pcurveMissingOnPlane, '
-    + 'pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace, pcurveEnds, edgeTolerance, '
-    + 'vertexTolerance, orientShells, pcurveTight, coincidentEdges, trimOvershoot, vertexOnEdge, '
-    + 'vertexSplit, looseSide, poleClose, shortEdgeCollapse, sliverCollapse, segmentJoin, loopSense, flatPieceDrop: '
-    + 'nope'] });
+    problems: [{ kind: 'malformed', param: 'healFit', value: '0', form: 'positiveMm' }] });
+  assert.deepEqual(q('healFit=x'), { problems: [{ kind: 'malformed', param: 'healFit', value: 'x',
+    form: 'positiveMm' }] });
+  assert.deepEqual(q('heal=0&healFit=1'), { meshing: { heal: false, healFixes: d }, problems: [{ kind: 'healOff' }] });
+  assert.deepEqual(q('healOff=nope'), { problems: [notOneOf('healOff', 'nope', HEAL_FIXES)] });
 });
 
 test('healingOf: the fixes on, and the fit tolerance where it isn\'t cad-heal\'s default (an older recording\'s none)',

@@ -32,6 +32,7 @@ import type { EdgeDetection } from './edges.ts';
 import type { MeshedWith, Viewer } from './viewer.ts';
 import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles } from './file-handles.ts';
 import { pushAll } from './arrays.ts';
+import { addressProblemText, type AddressProblem } from './address-problems.ts';
 
 export interface NodeInfo { path: string; kind: string; name: string; hidden: boolean }
 
@@ -61,13 +62,15 @@ export interface FullState extends Required<Pick<ViewState, 'camera' | 'caps' | 
 
 export interface CadViewer {
   /**
-   * The interface's version: 5 (1 until 2026-10-30, when centring went: `centered` from states, `centroid` from the
+   * The interface's version: 6 (1 until 2026-10-30, when centring went: `centered` from states, `centroid` from the
    * model's; 2 until 2026-10-31, when hiding became overrides inherited down the tree: a state's `hidden` lists the
    * nodes hidden by an override of their own, not every hidden node, a hidden face per placement rather than per
    * part, with `shown` and `opacity` beside it; nodes' `hidden` whether they're hidden by any; 3 until 2026-11-01,
    * when a leaf product's placement became one part node, named as the placement, so paths lose a segment there:
    * `.../nut_3/nut` is `.../nut_3`; 4 until 2026-11-06, when the file's own node left the top of the tree, so paths
-   * lose their first segment: `as1.stp/as1/plate_1` is `as1/plate_1`; otherwise it changes only by additions).
+   * lose their first segment: `as1.stp/as1/plate_1` is `as1/plate_1`; 5 until 2026-12-09, when `apply`, `select`,
+   * `hide` and `show` began to return what they couldn't use as records, not words; otherwise it changes only by
+   * additions).
    */
   readonly version: number;
   /** Settles once the start (?model= and the view in the address) is done. */
@@ -78,14 +81,17 @@ export interface CadViewer {
   idle(): Promise<void>;
   state(): FullState;
   /** Applies a state (what's absent stays as it is); returns what couldn't be applied. */
-  apply(state: ViewState): string[];
+  apply(state: ViewState): AddressProblem[];
+  /** What the start's address couldn't use (none before the start is done). */
+  addressProblems(): AddressProblem[];
   /** The view's address: the model's URL (if it came from one) and the state. */
   link(): string;
   /** The nodes, their paths and whether they're hidden (detail too when the tree shows it). */
   nodes(): NodeInfo[];
-  select(paths: string[], opts?: { add?: boolean }): string[];
-  hide(paths: string[]): string[];
-  show(paths: string[]): string[];
+  /** These return the paths that name nothing. */
+  select(paths: string[], opts?: { add?: boolean }): AddressProblem[];
+  hide(paths: string[]): AddressProblem[];
+  show(paths: string[]): AddressProblem[];
   showAll(): void;
   view(name: ViewName): void;
   zoomAll(): void;
@@ -102,7 +108,7 @@ export interface CadViewer {
   replay(recording: Recording, opts?: ReplayOptions): Promise<ReplayReport>;
 }
 
-const VERSION = 5;
+const VERSION = 6;
 
 /** The address's options that are the page's, not the model's or its view's: kept as the address follows models. */
 const PAGE_OPTIONS = ['check', 'controls', 'deterministic', 'gnomon', 'cube', 'demos'];
@@ -127,13 +133,13 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   const resolve = (paths: readonly string[]) => {
     const model = viewer.nodes;
     const ids: number[] = [];
-    const missing: string[] = [];
+    const missing: AddressProblem[] = [];
     for (const p of paths) {
       const id = model?.find(p);
-      if (id === undefined) missing.push(p);
+      if (id === undefined) missing.push({ kind: 'noNode', path: p });
       else ids.push(id);
     }
-    return { ids, missing: missing.map((p) => `no node at ${p}`) };
+    return { ids, missing };
   };
 
   const appearance = (): Pick<FullState, 'hidden' | 'shown' | 'opacity' | 'triangleEdges' | 'revealed' |
@@ -174,8 +180,11 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     };
   };
 
-  const apply = (st: ViewState): string[] => {
-    const problems: string[] = [];
+  /** What the start's address couldn't use, once the start is done. */
+  let startProblems: AddressProblem[] = [];
+
+  const apply = (st: ViewState): AddressProblem[] => {
+    const problems: AddressProblem[] = [];
     if (st.tree) ui.setTree(st.tree);
     if (st.camera) viewer.setCamera(st.camera);
     else if (st.view) viewer.setView(st.view, { instant: true });
@@ -194,7 +203,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     if (st.instances !== undefined) ui.setInstances(st.instances);
     // Exactly these overrides of hiding (hidden and shown), and of opacity: the others gone (the file's hidden
     // placements' too, if not listed).
-    const noNode = (paths: string[]) => pushAll(problems, paths.map((p) => `no node at ${p}`));
+    const noNode = (paths: string[]) => pushAll(problems, paths.map((path) => ({ kind: 'noNode' as const, path })));
     if (st.hidden || st.shown) noNode(ui.setOverrides([...(st.hidden ?? []).map((path) => ({ path,
       hidden: true })), ...(st.shown ?? []).map((path) => ({ path, hidden: false }))], ['hidden']));
     if (st.triangleEdges) noNode(ui.setOverrides(st.triangleEdges.map(({ path, on }) => ({ path,
@@ -288,18 +297,18 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
    * commas, or the parameter repeated): selected (the tree's detail turned on for faces, the nodes revealed) and
    * zoomed to; what names nothing, or isn't an id, said per parameter.
    */
-  const goTo = async (params: URLSearchParams): Promise<string[]> => {
+  const goTo = async (params: URLSearchParams): Promise<AddressProblem[]> => {
     const given = { part: params.getAll('part').join(' '), face: params.getAll('face').join(' ') };
     if (!given.part.trim() && !given.face.trim()) return [];
-    if (!viewer.nodes) return ['part= and face=: no model to find them in'];
+    if (!viewer.nodes) return [{ kind: 'noModel' }];
     await ui.refreshed();
     const r = ui.selectByIds(`${given.part} ${given.face}`);
-    const found = new Set(r.found), problems: string[] = [];
+    const found = new Set(r.found), problems: AddressProblem[] = [];
     for (const k of ['part', 'face'] as const) {
       const { ids, bad } = parseIds(given[k]);
       const none = ids.filter((id) => !found.has(id));
-      if (none.length) problems.push(`${k}=: nothing has ${none.map((id) => `#${id}`).join(', ')}`);
-      if (bad.length) problems.push(`${k}=: not STEP ids: ${bad.join(', ')}`);
+      if (none.length) problems.push({ kind: 'nothingHas', param: k, ids: none });
+      if (bad.length) problems.push({ kind: 'notIds', param: k, values: bad });
     }
     if (r.selected) ui.zoomSelected();
     return problems;
@@ -343,12 +352,13 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     if (deflection.meshing) ui.setMeshing(deflection.meshing);
     pushAll(problems, deflection.problems);
     const given = params.get('model') ?? params.get('url');
-    if (params.has('model') && params.has('url')) problems.push('model and url both given: url ignored');
+    if (params.has('model') && params.has('url')) problems.push({ kind: 'modelAndUrl' });
     // (A demo link of old, `demo/<file>`, names the dataset's model now: demo.ts.)
     const url = given !== null ? legacyDemo(given, catalogUrl(`?${params}`)) ?? typedUrl(given) : undefined;
     if (given !== null && !url) {
       ui.empty();
-      ui.say(`the address: model=${given}: not a URL nor a path within the content root`, true);
+      startProblems = [{ kind: 'notAUrl', value: given }];
+      ui.say(`the address: ${addressProblemText(startProblems[0]!)}`, true);
       return;
     }
     if (url) {
@@ -364,11 +374,13 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     // part= and face= last, once the model has meshed (with the address's backends and healing): selected as Select
     // by ID selects, revealed, zoomed to.
     pushAll(problems, await goTo(params));
-    if (problems.length) ui.say(`the address: ${problems.join('; ')}`, true);
+    startProblems = problems;
+    if (problems.length) ui.say(`the address: ${problems.map(addressProblemText).join('; ')}`, true);
   };
 
   const api: CadViewer = {
     version: VERSION,
+    addressProblems: () => [...startProblems],
     ready: Promise.resolve(),
     load: async (url) => {
       const r = await loadUrl(url);

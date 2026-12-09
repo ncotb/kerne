@@ -5989,13 +5989,10 @@ await check('tess-kerne', async () => {
       || (g.kept.length === 1 && g.kept[0]!.includes(77))), `conical-surface at 1.2e-6, keepFailing=${keep}: ${m}`);
   }
   const o = await page(`?url=${encodeURIComponent('/content/as1.stp')}&backend=occt&minAngle=5&check`, `(async () => {
-    await cadViewer.idle();
-    // (The address's problems are said once its model has loaded.)
-    const text = () => document.getElementById('status').textContent;
-    for (let t = 0; t < 100 && !text().includes('the address'); t++) await new Promise((r) => setTimeout(r, 100));
-    return { status: text(), minAngle: viewer.settings.minAngle };
-  })()`) as { after: { status: string; minAngle: number } };
-  expect(o.after.minAngle === 10 && o.after.status.includes('minAngle: only tess-kerne'),
+    await cadViewer.ready; await cadViewer.idle();
+    return { problems: cadViewer.addressProblems(), minAngle: viewer.settings.minAngle };
+  })()`) as { after: { problems: { kind: string; param?: string }[]; minAngle: number } };
+  expect(o.after.minAngle === 10 && JSON.stringify(o.after.problems) === '[{"kind":"kerneOnly","param":"minAngle"}]',
     `minAngle= with OCCT: ${JSON.stringify(o.after)}`);
   return undefined;
 });
@@ -6043,12 +6040,11 @@ await check('meshing target', async () => {
   })()`) as { after: { target: string; meshedWith: string } };
   expect(q.after.target === 'manufacturing' && q.after.meshedWith === 'manufacturing', `target=: ${JSON.stringify(q)}`);
   const bad = await page(`?url=${encodeURIComponent('/content/as1.stp')}&target=print&check`, `(async () => {
-    await cadViewer.idle();
-    const text = () => document.getElementById('status').textContent;
-    for (let t = 0; t < 100 && !text().includes('the address'); t++) await new Promise((r) => setTimeout(r, 100));
-    return { target: viewer.settings.target, status: text() };
-  })()`) as { after: { target: string; status: string } };
-  expect(bad.after.target === 'rendering' && bad.after.status.includes('target: not one of'),
+    await cadViewer.ready; await cadViewer.idle();
+    return { target: viewer.settings.target, problems: cadViewer.addressProblems() };
+  })()`) as { after: { target: string; problems: { kind: string; param?: string; value?: string }[] } };
+  expect(bad.after.target === 'rendering' && bad.after.problems.length === 1 && bad.after.problems[0]!.kind
+    === 'notOneOf' && bad.after.problems[0]!.param === 'target' && bad.after.problems[0]!.value === 'print',
     `a bad target=: ${JSON.stringify(bad)}`);
   return undefined;
 });
@@ -6215,12 +6211,12 @@ await check('go to a face', async () => {
     viewer.zoomAll();
     await cadViewer.idle();
     out.all = (viewer.camera.top - viewer.camera.bottom) / viewer.camera.zoom;
-    for (let t = 0; t < 50 && !text().includes('the address'); t++) await new Promise((r) => setTimeout(r, 100));
-    out.status = text();
+    await cadViewer.ready;
+    out.problems = cadViewer.addressProblems();
     return out;
   })()`;
   type Got = { rows: string[][]; selected: string[]; detail: boolean; details: string[]; panel: string;
-    height: number; all: number; status: string; link?: string;
+    height: number; all: number; problems: object[]; link?: string;
     verdict?: { message: string; data: { by: string; findings: { criterion: string }[] } };
     kept: { severity: string; defects: { face: number; capped: boolean }[] }[];
     meshedWith: { backend: string; keepFailing: boolean; heal: boolean; profile: string; linearDeflection: number } };
@@ -6241,7 +6237,7 @@ await check('go to a face', async () => {
   expect(f.rows.length === 1 && f.rows[0]![0] === 'error #77' && f.kept.length === 1
     && f.kept[0]!.severity === 'warning' && JSON.stringify(f.kept[0]!.defects) === '[{"face":77,"capped":true}]',
     `kept with its defect said, then withheld: ${j}`);
-  expect(!f.status.includes('the address'), `nothing said: ${j}`);
+  expect(!f.problems.length, `nothing said: ${j}`);
   const k = (await page(`${url}&keepFailing=1&heal=1&face=77&check`, look) as { after: Got }).after;
   const l = JSON.stringify(k);
   expect(k.meshedWith.keepFailing && k.meshedWith.heal && k.selected.length === 1
@@ -6251,9 +6247,11 @@ await check('go to a face', async () => {
   const p = (await page(`${url}&part=12&face=999999,x1&profile=best&check`, look) as { after: Got }).after;
   const q = JSON.stringify(p);
   expect(p.selected.length === 1 && !p.selected[0]!.includes('face#'), `part=12: ${q}`);
-  expect(p.status.includes('face=: nothing has #999999') && p.status.includes('face=: not STEP ids: x1'),
-    `face= that names nothing: ${q}`);
-  expect(p.status.includes('profile: not one of coarse, medium, fine, custom: best'), `profile= naming none: ${q}`);
+  const has = (x: object) => p.problems.some((y) => JSON.stringify(y) === JSON.stringify(x));
+  expect(has({ kind: 'nothingHas', param: 'face', ids: [999999] }) && has({ kind: 'notIds', param: 'face',
+    values: ['x1'] }), `face= that names nothing: ${q}`);
+  expect(has({ kind: 'notOneOf', param: 'profile', value: 'best', allowed: ['coarse', 'medium', 'fine', 'custom'] }),
+    `profile= naming none: ${q}`);
   return undefined;
 });
 // Mesh again from the model worker's models, in place: no import (the same tree and scene graph, no "importing" in
@@ -11208,14 +11206,15 @@ await check('automation', async () => {
       parts, missing, selected, hidden, shown, pick, shot: shot.slice(0, 30), shotLength: shot.length, problems,
       offCentre, redrawn: other !== shot,
       face, state: cadViewer.state(), link: cadViewer.link() };
-  })()`) as { after: { version: number; count: number; unique: number; parts: string[]; missing: string[];
+  })()`) as { after: { version: number; count: number; unique: number; parts: string[]; missing: object[];
     selected: string[]; hidden: string[]; shown: string[]; pick?: { path: string }; shot: string; shotLength: number;
-    problems: string[]; face: string; state: State; link: string; controls: boolean[]; offCentre: boolean[];
+    problems: object[]; face: string; state: State; link: string; controls: boolean[]; offCentre: boolean[];
     redrawn: boolean } };
   const a = r.after;
   const j = JSON.stringify({ ...a, state: undefined });
-  expect(a.version === 5 && a.count === a.unique && a.parts.length >= 4, `nodes: ${j}`);
-  expect(a.missing.length === 1 && /nowhere/.test(a.missing[0]!) && a.selected[0] === a.parts[0], `select: ${j}`);
+  expect(a.version === 6 && a.count === a.unique && a.parts.length >= 4, `nodes: ${j}`);
+  expect(JSON.stringify(a.missing) === '[{"kind":"noNode","path":"nowhere/at/all"}]' && a.selected[0] === a.parts[0],
+    `select: ${j}`);
   expect(a.hidden.includes(a.parts[1]!) && !a.shown.includes(a.parts[1]!), `hide and show: ${j}`);
   expect(!!a.pick && a.pick.path.startsWith(a.parts[0]!.split('/')[0]!), `pick: ${j}`);
   expect(a.offCentre.every((x) => x), `pickAt off the centre: ${j}`);
@@ -11474,19 +11473,20 @@ await check('address follows the model', async () => {
 // `.` segments) said in the status line; ?url= the same, for older links, and model winning when both are given. Copy
 // link names a model by model=, by its path in the content root where it's below it.
 await check('content paths', async () => {
-  const status = `document.getElementById('status').textContent`;
+  const problems = 'problems: cadViewer.addressProblems()', status = `document.getElementById('status').textContent`;
   const bad: string[] = [];
   for (const m of ['../as1.glb', 'sub/../as1.glb', './as1.glb', 'a//as1.glb', '']) {
     const r = await page(`?model=${encodeURIComponent(m)}&url=${encodeURIComponent('/content/as1.glb')}&check`,
-      `cadViewer.ready.then(() => ({ model: cadViewer.state().model?.name, status: ${status} }))`) as
-      { after: { model?: string; status: string } };
-    if (r.after.model || !/not a URL nor a path within the content root/.test(r.after.status)) bad.push(`${m}: ${
-      JSON.stringify(r.after)}`);
+      `cadViewer.ready.then(() => ({ model: cadViewer.state().model?.name, ${problems} }))`) as
+      { after: { model?: string; problems: object[] } };
+    if (r.after.model || JSON.stringify(r.after.problems) !== JSON.stringify([{ kind: 'notAUrl', value: m }])) {
+      bad.push(`${m}: ${JSON.stringify(r.after)}`);
+    }
   }
   expect(bad.length === 0, `refused: ${bad.join('; ')}`);
   const opened = async (q: string) => (await page(`${q}&check`, `cadViewer.ready.then(() => ({ model:
-    cadViewer.state().model?.name, url: ui.currentUrl(), link: cadViewer.link(), status: ${status} }))`) as
-    { after: { model?: string; url?: string; link: string; status: string } }).after;
+    cadViewer.state().model?.name, url: ui.currentUrl(), link: cadViewer.link(), ${problems} }))`) as
+    { after: { model?: string; url?: string; link: string; problems: object[] } }).after;
   const linked = (a: { link: string }) => new URL(a.link).searchParams;
   const root = `http://localhost:${port}${base}content/`;
   // In a directory, with characters a URL encodes: loaded, and linked by the same path.
@@ -11496,8 +11496,8 @@ await check('content paths', async () => {
     `an encoded name: ${JSON.stringify(o)}`);
   // Both given: model wins, said.
   const both = await opened(`?model=as1.glb&url=${encodeURIComponent('/content/as1-noedges.glb')}`);
-  expect(both.model === 'as1.glb' && both.url === root + 'as1.glb' && /model and url both given: url ignored/.test(
-    both.status), `both: ${JSON.stringify(both)}`);
+  expect(both.model === 'as1.glb' && both.url === root + 'as1.glb'
+    && JSON.stringify(both.problems) === '[{"kind":"modelAndUrl"}]', `both: ${JSON.stringify(both)}`);
   // A path on the server (the dev server's content root, or for a build, outside its own): linked by its path in
   // the content root where it's below it, else by its path on the server.
   const server = await opened(`?model=${encodeURIComponent('/content/as1.glb')}`);

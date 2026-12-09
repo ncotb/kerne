@@ -22,6 +22,7 @@
 // Everything is optional: what's absent is left as it is. Numbers are written with at most 6 decimals.
 
 import type { ViewName } from './camera.ts';
+import type { AddressForm, AddressProblem } from './address-problems.ts';
 import { AXES, type Axis, type PlaneSettings } from './section.ts';
 import type { PickLevel } from './selection.ts';
 import { fixesNamed, HEAL_FIXES, type HealFix } from '@ncotb/cad-heal/options';
@@ -129,13 +130,13 @@ export function toQuery(s: ViewState): [string, string][] {
 }
 
 /** The state from query parameters; what's malformed is left out, with a message for each. */
-export function fromQuery(params: URLSearchParams): { state: ViewState; problems: string[] } {
+export function fromQuery(params: URLSearchParams): { state: ViewState; problems: AddressProblem[] } {
   const state: ViewState = {};
-  const problems: string[] = [];
+  const problems: AddressProblem[] = [];
   const view = params.get('view');
   if (view !== null) {
     if (VIEW_NAMES.includes(view as ViewName)) state.view = view as ViewName;
-    else problems.push(`view: not one of ${VIEW_NAMES.join(', ')}: ${view}`);
+    else problems.push({ kind: 'notOneOf', param: 'view', value: view, allowed: VIEW_NAMES });
   }
   const camera = params.get('camera');
   if (camera !== null) {
@@ -144,7 +145,7 @@ export function fromQuery(params: URLSearchParams): { state: ViewState; problems
       const n = v as number[];
       state.camera = { position: [n[0]!, n[1]!, n[2]!], target: [n[3]!, n[4]!, n[5]!], up: [n[6]!, n[7]!, n[8]!],
         height: n[9]!, ...(n.length === 12 ? { pan: [n[10]!, n[11]!] as [number, number] } : {}) };
-    } else problems.push(`camera: 10 or 12 numbers expected (position, target, up, height > 0, pan): ${camera}`);
+    } else problems.push({ kind: 'malformed', param: 'camera', value: camera, form: 'camera' });
   }
   const cuts = params.getAll('cut');
   if (cuts.length) {
@@ -154,7 +155,7 @@ export function fromQuery(params: URLSearchParams): { state: ViewState; problems
       const [axis, at, flip, ...rest] = c.split(':');
       const pos = finite(at ?? null);
       if (!AXES.includes(axis as Axis) || pos === undefined || (flip !== undefined && flip !== 'flip') ||
-        rest.length) problems.push(`cut: <x|y|z>:<position>[:flip] expected: ${c}`);
+        rest.length) problems.push({ kind: 'malformed', param: 'cut', value: c, form: 'cut' });
       else state.cut[axis as Axis] = { at: pos, flip: flip === 'flip' };
     }
   }
@@ -169,32 +170,32 @@ export function fromQuery(params: URLSearchParams): { state: ViewState; problems
     const s = params.get(k);
     if (s === null) continue;
     const x = finite(s);
-    if (x === undefined || x < 0) problems.push(`${k}: a number >= 0 expected: ${s}`);
+    if (x === undefined || x < 0) problems.push({ kind: 'malformed', param: k, value: s, form: 'atLeastZero' });
     else render[k] = x;
   }
   const quality = params.get('aoQuality');
   if (quality !== null) {
     if (QUALITIES.includes(quality as RenderSettings['aoQuality'])) render.aoQuality =
       quality as RenderSettings['aoQuality'];
-    else problems.push(`aoQuality: not one of ${QUALITIES.join(', ')}: ${quality}`);
+    else problems.push({ kind: 'notOneOf', param: 'aoQuality', value: quality, allowed: QUALITIES });
   }
   const edges = params.get('triangleEdges');
   if (edges !== null) {
     if (TRIANGLE_EDGES.includes(edges as RenderSettings['triangleEdges'])) render.triangleEdges =
       edges as RenderSettings['triangleEdges'];
-    else problems.push(`triangleEdges: not one of ${TRIANGLE_EDGES.join(', ')}: ${edges}`);
+    else problems.push({ kind: 'notOneOf', param: 'triangleEdges', value: edges, allowed: TRIANGLE_EDGES });
   }
   for (const [k, words] of Object.entries(CHOICES) as [keyof typeof CHOICES, readonly string[]][]) {
     const v = params.get(k);
     if (v === null) continue;
     if (words.includes(v)) (render as Record<string, string>)[k] = v;
-    else problems.push(`${k}: not one of ${words.join(', ')}: ${v}`);
+    else problems.push({ kind: 'notOneOf', param: k, value: v, allowed: words });
   }
   for (const k of COLOURS) {
     const v = params.get(k);
     if (v === null) continue;
     if (/^[0-9a-f]{6}$/i.test(v)) render[k] = `#${v.toLowerCase()}`;
-    else problems.push(`${k}: six hex digits expected: ${v}`);
+    else problems.push({ kind: 'malformed', param: k, value: v, form: 'hexColour' });
   }
   if (Object.keys(render).length) state.render = render;
   const open = bool(params.get('tree'));
@@ -204,7 +205,7 @@ export function fromQuery(params: URLSearchParams): { state: ViewState; problems
   const pick = params.get('pick');
   if (pick !== null) {
     if (PICKS.includes(pick as PickLevel)) state.pick = pick as PickLevel;
-    else problems.push(`pick: not one of ${PICKS.join(', ')}: ${pick}`);
+    else problems.push({ kind: 'notOneOf', param: 'pick', value: pick, allowed: PICKS });
   }
   const instances = bool(params.get('instances'));
   if (instances !== undefined) state.instances = instances;
@@ -217,7 +218,7 @@ export function fromQuery(params: URLSearchParams): { state: ViewState; problems
     for (const t of params.getAll('tri')) {
       const k = t.indexOf(':'), word = t.slice(0, k);
       if (k < 0 || (word !== 'on' && word !== 'off') || k === t.length - 1) {
-        problems.push(`tri: <on or off>:<path> expected: ${t}`);
+        problems.push({ kind: 'malformed', param: 'tri', value: t, form: 'tri' });
       } else state.triangleEdges.push({ path: t.slice(k + 1), on: word === 'on' });
     }
   }
@@ -228,7 +229,7 @@ export function fromQuery(params: URLSearchParams): { state: ViewState; problems
       const k = a.indexOf(':'), word = k > 0 ? a.slice(0, k) : null;
       const alpha = word === 'default' ? word : finite(word);
       if (alpha === undefined || (alpha !== 'default' && (alpha < 0 || alpha > 1)) || k === a.length - 1) {
-        problems.push(`alpha: <opacity 0 to 1, or default>:<path> expected: ${a}`);
+        problems.push({ kind: 'malformed', param: 'alpha', value: a, form: 'alpha' });
       } else state.opacity.push({ path: a.slice(k + 1), alpha });
     }
   }
@@ -254,36 +255,37 @@ export function renderChanges(r: RenderSettings): Partial<RenderSettings> {
  */
 export function backendsFromQuery(params: URLSearchParams, current: Pick<TessellationSettings, 'backend' |
   'fallback'>): { meshing?: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'minAngle' |
-  'keepFailing'>>; problems: string[] } {
-  const problems: string[] = [];
+  'keepFailing'>>; problems: AddressProblem[] } {
+  const problems: AddressProblem[] = [];
   const out: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'minAngle' | 'keepFailing'>> = {};
   const backend = params.get('backend'), fallback = params.get('fallback');
   if (backend !== null) {
     if ((BACKEND_NAMES as readonly string[]).includes(backend)) out.backend = backend as Backend;
-    else problems.push(`backend: not one of ${BACKEND_NAMES.join(', ')}: ${backend}`);
+    else problems.push({ kind: 'notOneOf', param: 'backend', value: backend, allowed: BACKEND_NAMES });
   }
   if (fallback !== null) {
     if (fallback === 'none' || (BACKEND_NAMES as readonly string[]).includes(fallback)) {
       out.fallback = fallback as Backend | 'none';
-    } else problems.push(`fallback: not one of ${BACKEND_NAMES.join(', ')}, none: ${fallback}`);
+    } else problems.push({ kind: 'notOneOf', param: 'fallback', value: fallback, allowed: [...BACKEND_NAMES, 'none'] });
   }
   const target = params.get('target');
   if (target !== null) {
     if ((TARGET_NAMES as readonly string[]).includes(target)) out.target = target as TessellationSettings['target'];
-    else problems.push(`target: not one of ${TARGET_NAMES.join(', ')}: ${target}`);
+    else problems.push({ kind: 'notOneOf', param: 'target', value: target, allowed: TARGET_NAMES });
   }
   const kerne = usesKerne({ backend: out.backend ?? current.backend, fallback: out.fallback ?? current.fallback });
   const min = params.get('minAngle');
   if (min !== null) {
     const v = Number(min);
     if (min.trim() === '' || !Number.isFinite(v) || v < 0 || v > MAX_MIN_ANGLE_DEGREES) {
-      problems.push(`minAngle: not a number of degrees from 0 to ${MAX_MIN_ANGLE_DEGREES}: ${min}`);
-    } else if (!kerne) problems.push('minAngle: only tess-kerne (backend=kerne or fallback=kerne) reads it: ignored');
+      problems.push({ kind: 'malformed', param: 'minAngle', value: min, form: 'degreesFromZero',
+        max: MAX_MIN_ANGLE_DEGREES });
+    } else if (!kerne) problems.push({ kind: 'kerneOnly', param: 'minAngle' });
     else out.minAngle = v;
   }
   const keep = bool(params.get('keepFailing'));
   if (keep !== undefined) {
-    if (keep && !kerne) problems.push('keepFailing: only tess-kerne (backend=kerne or fallback=kerne) has it: ignored');
+    if (keep && !kerne) problems.push({ kind: 'kerneOnly', param: 'keepFailing' });
     else out.keepFailing = keep;
   }
   return Object.keys(out).length ? { meshing: out, problems } : { problems };
@@ -305,30 +307,30 @@ const MAX_ANGLE_DEGREES = 90;
  */
 export function deflectionFromQuery(params: URLSearchParams, current: Deflections): { meshing?: Pick<
   TessellationSettings, 'profile' | 'linearDeflection' | 'angularDeflection' | 'edgeAngularDeflection'>;
-  problems: string[] } {
-  const problems: string[] = [];
+  problems: AddressProblem[] } {
+  const problems: AddressProblem[] = [];
   const profile = params.get('profile');
   let named: (typeof PROFILES)[number] | undefined;
   if (profile !== null) {
     if ((PROFILES as readonly string[]).includes(profile)) named = profile as (typeof PROFILES)[number];
-    else problems.push(`profile: not one of ${PROFILES.join(', ')}: ${profile}`);
+    else problems.push({ kind: 'notOneOf', param: 'profile', value: profile, allowed: PROFILES });
   }
-  const value = (k: string, ok: (v: number) => boolean, what: string) => {
+  const value = (k: string, ok: (v: number) => boolean, form: AddressForm, max?: number) => {
     const s = params.get(k);
     if (s === null) return undefined;
     const v = finite(s);
     if (v === undefined || !ok(v)) {
-      problems.push(`${k}: not ${what}: ${s}`);
+      problems.push({ kind: 'malformed', param: k, value: s, form, ...(max !== undefined ? { max } : {}) });
       return undefined;
     }
     return v;
   };
-  const linear = value('linearDeflection', (v) => v > 0, 'a positive number of millimetres');
-  const degrees = (k: string) => value(k, (v) => v > 0 && v <= MAX_ANGLE_DEGREES,
-    `a number of degrees above 0, at most ${MAX_ANGLE_DEGREES}`);
+  const linear = value('linearDeflection', (v) => v > 0, 'positiveMillimetres');
+  const degrees = (k: string) => value(k, (v) => v > 0 && v <= MAX_ANGLE_DEGREES, 'degreesAboveZero',
+    MAX_ANGLE_DEGREES);
   const angular = degrees('angularDeflection'), edge = degrees('edgeAngularDeflection');
   if (linear !== undefined || angular !== undefined || edge !== undefined) {
-    if (named && named !== 'custom') problems.push(`profile=${named} with a deflection: custom`);
+    if (named && named !== 'custom') problems.push({ kind: 'custom', profile: named });
     return { meshing: { profile: 'custom', linearDeflection: linear ?? current.linearDeflection,
       angularDeflection: angular ?? current.angularDeflection,
       edgeAngularDeflection: edge ?? current.edgeAngularDeflection }, problems };
@@ -359,26 +361,27 @@ export function deflectionQuery(m: Pick<TessellationSettings, 'profile' | 'linea
  * message for each.
  */
 export function healingFromQuery(params: URLSearchParams): { meshing?: Pick<TessellationSettings, 'heal' |
-  'healFixes'> & Partial<Pick<TessellationSettings, 'healFit'>>; problems: string[] } {
-  const problems: string[] = [];
+  'healFixes'> & Partial<Pick<TessellationSettings, 'healFit'>>; problems: AddressProblem[] } {
+  const problems: AddressProblem[] = [];
   const heal = bool(params.get('heal'));
   // (An alias, cad-heal's FIX_ALIASES, as its fixes.)
   const named = (k: string) => new Set((params.get(k) ?? '').split(',').map((x) => x.trim()).flatMap((f) => {
     const fixes = fixesNamed(f);
-    if (f && !fixes.length) problems.push(`${k}: not one of ${HEAL_FIXES.join(', ')}: ${f}`);
+    if (f && !fixes.length) problems.push({ kind: 'notOneOf', param: k, value: f, allowed: HEAL_FIXES });
     return fixes;
   }));
   const on = named('healOn'), off = named('healOff'), fixes: Partial<Record<HealFix, boolean>> = {};
-  for (const f of on) if (off.has(f)) problems.push(`healOn and healOff: ${f} in both, left as it is`);
+  for (const f of on) if (off.has(f)) problems.push({ kind: 'onAndOff', fix: f });
   for (const [set, v] of [[on, true], [off, false]] as const) for (const f of set) {
     if (!(on.has(f) && off.has(f))) fixes[f] = v;
   }
   const fitText = params.get('healFit'), fitValue = fitText === null ? undefined : Number(fitText);
   const fit = fitValue !== undefined && Number.isFinite(fitValue) && fitValue > 0 ? fitValue : undefined;
-  if (fitText !== null && fit === undefined) problems.push(`healFit: not a positive number of mm: ${fitText}`);
+  if (fitText !== null && fit === undefined) problems.push({ kind: 'malformed', param: 'healFit', value: fitText,
+    form: 'positiveMm' });
   const listed = Object.keys(fixes).length > 0 || fit !== undefined;
   if (heal === false && listed) {
-    problems.push('heal=0 with healOn, healOff or healFit: ignored');
+    problems.push({ kind: 'healOff' });
     return { meshing: { heal: false, healFixes: defaultFixes() }, problems };
   }
   if (heal === undefined && !listed) return { problems };
