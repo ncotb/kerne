@@ -32,9 +32,8 @@ import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, ORIENTATION, rowCount, 
   '../packages/cad-brep/src/index.ts';
 import { Geometry, init, type GeomModule, type Pcurve } from '../packages/cad-geom/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 let maxMB = 1000, module: GeomModule;
 const plant = process.env.PLANT, withOcct = process.env.OCCT === '1';
@@ -483,7 +482,7 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const started = Date.now();
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
@@ -498,6 +497,7 @@ if (import.meta.main) {
   if (plant) {
     console.log(`PLANT=${plant}: ${all.planted} parts planted, ${caught.size} seen`);
     for (const w of all.plantedAt) if (!caught.has(w)) console.log(`  not seen: ${w}`);
+    plantVerdict(all.planted, all.plantedAt.filter((w) => caught.has(w)).length);
   }
   printTally('Projections made, by status, method and surface', all.made);
   printTally('The error of those ok, against the tolerance', all.error);

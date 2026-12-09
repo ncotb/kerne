@@ -39,9 +39,8 @@ import { exportStep, type StepSchema } from '../packages/step-export/src/index.t
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 import { differences, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted } from './area_oracle.ts';
-import { corpusDir, corpusFiles, partSubset, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusDir, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const EXAMPLES = 3;
 const plant = process.env.PLANT;
@@ -630,7 +629,7 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
   const t = performance.now();
@@ -659,6 +658,7 @@ if (import.meta.main) {
     console.log(`PLANT=${plant}: ${all.planted} files planted, seen by (1) in ${all.plantedSeen[0]}, (2) in `
       + `${all.plantedSeen[1]}, (3) in ${all.plantedSeen[2]}`);
     for (const m of all.plantedMissed) console.log(`  missed: ${m}`);
+    plantVerdict(all.planted, all.planted - all.plantedMissed.length);
   }
   for (const [k, v] of [...all.tally].sort((x, y) => y[1].n - x[1].n || (x[0] < y[0] ? -1 : 1))) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));

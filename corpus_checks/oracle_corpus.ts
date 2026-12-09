@@ -40,9 +40,8 @@ import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { type FaceMeasure, init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
 /** Trusted: the oracle's error within this of its area (as today's oracle's trustedArea). */
@@ -376,7 +375,7 @@ function merge(all: Result, r: Result) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
     process.argv.slice(2), (f, out) => {
@@ -399,6 +398,7 @@ if (import.meta.main) {
     + `the oracle ${(all.msOracle / 1000).toFixed(1)} s, today's ${(all.msToday / 1000).toFixed(1)} s`);
   if (plant) console.log(`PLANT=${plant}: ${all.planted} planted faces compared, ${all.plantedCaught} caught (${
     all.plantedCaught === all.planted ? 'all' : `NOT ALL; missed ${all.plantedMissed.join('; ')}`})`);
+  if (plant) plantVerdict(all.planted, all.plantedCaught);
   show('Coverage (every face of every part), by surface kind:', all.coverage);
   show('Against today\'s area oracle (area-oracle.ts):', all.vsToday);
   console.log(`  the largest agreeing difference: ${all.worstToday.toExponential(2)} (${all.worstTodayAt})`);

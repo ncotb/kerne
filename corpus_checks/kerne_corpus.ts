@@ -27,9 +27,8 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
 import { failedCauses, thrownClass } from './kerne_causes.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const EXAMPLES = 4;
 /** Triangles sampled per face for the deflection, evenly through its range. */
@@ -149,7 +148,7 @@ function plant(r: R, d: BrepData): R {
 
 type Status = 'ok' | 'error' | 'timeout' | 'crash';
 const fresh = () => ({
-  files: 0, skippedBig: 0, parts: 0, occtEmpty: 0, compared: 0,
+  files: 0, skippedBig: 0, parts: 0, occtEmpty: 0, compared: 0, plantedParts: 0, plantedSeen: 0,
   status: { ok: 0, error: 0, timeout: 0, crash: 0 } as Record<Status, number>,
   faces: 0, faceless: 0, facelessOcctToo: 0, occtFaceless: 0,
   causes: new Map<string, number>(),
@@ -231,6 +230,10 @@ export const check: FileCheck<undefined, Tallies> = {
         continue;
       }
       const ca = PLANT ? plant(a.r, d) : a.r;
+      // (Whether this part's plant shows where it must: fail as a face without triangles, open as open edges, area as
+      // an area off the oracle's or OCCT's by over 0.1%, deflect as a deflection over 1.5x asked.)
+      let seen = false;
+      if (PLANT) T.plantedParts++;
       // (tess-kerne's account of its run, as data: absent only from a result that isn't tess-kerne's.)
       const st = ca.kerne;
       if (!st) note('ours without its stats (result.kerne)', where);
@@ -247,6 +250,7 @@ export const check: FileCheck<undefined, Tallies> = {
       }
       for (const x of ca.diagnostics) if (x.severity === 'warning') bump(T.warnings, x.message.replace(/\d+/g, 'N'));
       if (!ca.indices.length) {
+        if (PLANT === 'fail') T.plantedSeen++;
         T.status.error++;
         T.unmeshedParts.push(`${where} (${d.face.surface.length} faces): no triangles: `
           + ca.diagnostics.map((x) => x.message).join('; ').slice(0, 300));
@@ -270,6 +274,7 @@ export const check: FileCheck<undefined, Tallies> = {
         const o = ours.get(id), t = theirs.get(id);
         if (!t || !t.tris) T.occtFaceless++;
         if (o && o.tris) continue;
+        if (PLANT === 'fail') seen = true;
         T.faceless++;
         if (!t || !t.tris) T.facelessOcctToo++;
         const c = cause(d, fr, statusOf.get(id));
@@ -280,6 +285,7 @@ export const check: FileCheck<undefined, Tallies> = {
       for (const [who, r] of [['kerne', ca], ['occt', ob]] as const) {
         const n = openEdges(d, r);
         if (n.open.length) {
+          if (who === 'kerne' && PLANT === 'open') seen = true;
           T.open[who].parts++;
           T.open[who].edges += n.open.length;
           if (who === 'kerne') note('open edges in our mesh', `${where} edges ${n.open.slice(0, 3).join(', ')}`);
@@ -292,6 +298,7 @@ export const check: FileCheck<undefined, Tallies> = {
         const t = theirs.get(id);
         if (t && t.tris) {
           const k = bin(Math.abs(o.area - t.area) / Math.max(t.area, 1e-12));
+          if (PLANT === 'area' && k !== '0.1%') seen = true;
           T.meshArea[k]++;
           if (k === 'worse') note('mesh area off OCCT\'s by over 5%', `${where} face #${id}`);
         }
@@ -301,6 +308,7 @@ export const check: FileCheck<undefined, Tallies> = {
         if (!z.ok || !trusted(z) || !(z.area > 0)) continue;
         T.oracle.faces++;
         const k = bin(Math.abs(o.area - z.area) / z.area);
+        if (PLANT === 'area' && k !== '0.1%') seen = true;
         T.oracle.kerne[k]++;
         if (k === 'worse') note('mesh area off the oracle\'s by over 5%', `${where} face #${id}`);
         if (k === '5%') {
@@ -315,19 +323,21 @@ export const check: FileCheck<undefined, Tallies> = {
         for (const [id, ratio] of deflections(d, r, p.origin, rowOf)) {
           const k = ratio === undefined ? 'unmeasured' : dbin(ratio);
           T.deflection[who][k]++;
+          if (who === 'kerne' && PLANT === 'deflect' && (k === '3x' || k === 'worse')) seen = true;
           if (who === 'kerne' && (k === '3x' || k === 'worse')) {
             note(`deflection over ${k === 'worse' ? '3x' : '1.5x'} asked`,
               `${where} face #${id} (${ratio!.toFixed(2)}x)`);
           }
         }
       }
+      if (seen) T.plantedSeen++;
     }
     return T;
   },
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();
@@ -363,6 +373,10 @@ if (import.meta.main) {
   console.log(`tess-kerne against OCCT (native route), medium profile${PLANT ? `, PLANT=${PLANT}` : ''}: ${T.files} `
     + `files (${T.skippedBig} over ${maxBytes / 1e6} MB skipped), ${T.parts} B-rep parts; OCCT meshes ${T.compared} `
     + `(${T.occtEmpty} empty or failed, not compared)`);
+  if (PLANT) {
+    console.log(`  PLANT=${PLANT}: ${T.plantedParts} parts planted, ${T.plantedSeen} seen`);
+    plantVerdict(T.plantedParts, T.plantedSeen);
+  }
   console.log(`  our status: ${Object.entries(T.status).map(([k, n]) => `${k} ${n}`).join(', ')}`);
   console.log(`  faces without our triangles: ${pct(T.faceless, T.faces)} (OCCT leaves ${T.facelessOcctToo} of them `
     + `too, ${T.occtFaceless} in all); by cause: ${[...T.causes].sort((x, y) => y[1] - x[1])

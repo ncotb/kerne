@@ -36,10 +36,9 @@ import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { fixesNamed, type JobRunner, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { failedCauses } from './kerne_causes.ts';
 import { runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const EXAMPLES = 4;
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
@@ -310,7 +309,7 @@ function merge(all: Result, r: Result) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const all = fresh(), failed: string[] = [];
   const t0 = performance.now();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((p) => ({ path: p, job: undefined })),
@@ -331,6 +330,9 @@ if (import.meta.main) {
   const failedBy = Object.entries(all.healFailed).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   console.log(`  parts whose healing failed (kept as imported): ${failedBy.reduce((n, [, t]) => n + t.n, 0)}`);
   for (const [k, t] of failedBy) console.log(`    ${t.n} by ${why[k] ?? `the pool's ${k}`}: ${t.ex.join(', ')}`);
+  // Planted: every B-rep part's healing fails, by the planted cause.
+  const plantedWhy = { healCap: 'cpuTimeout', healWall: 'timeout', healJob: 'jobFailed' }[PLANT ?? ''];
+  if (plantedWhy) plantVerdict(all.parts, all.healFailed[plantedWhy]?.n ?? 0);
   console.log('  the slowest files to heal (wall):');
   for (const x of all.slowest) console.log(`    ${s(x.ms).padStart(8)}  ${x.file}`);
   for (const b of backends) {

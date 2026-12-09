@@ -17,9 +17,8 @@ import fs from 'node:fs';
 import { type BrepData, BODY_KIND, rowCount, SHELL_KIND, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
 import { init, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 import path from 'node:path';
 
 // kerne-occt's probe (build-probe.sh): the part built by the native builder, points classified against its solids.
@@ -230,7 +229,7 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const started = Date.now();
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
@@ -246,6 +245,7 @@ if (import.meta.main) {
     const caught = new Set(all.caught);
     console.log(`PLANT=${plant}: ${all.planted} shells planted, ${caught.size} seen`);
     for (const w of all.plantedAt) if (!caught.has(w)) console.log(`  not seen: ${w}`);
+    plantVerdict(all.planted, all.plantedAt.filter((w) => caught.has(w)).length);
   }
   printTally('Rays and volume, shell by shell, by depth', all.pair);
   printTally('Shells by the rays\' verdict and depth', all.rays);

@@ -39,8 +39,7 @@ import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
-import { corpusFiles, shortName } from './corpus.ts';
-import { hostLine } from '../scripts/host.ts';
+import { checkHeader, corpusFiles, shortName } from './corpus.ts';
 
 const WORKERS = Number(process.env.WORKERS ?? 4);
 /** HEAL_ON=<fixes>: fixes turned on beyond the defaults. */
@@ -147,7 +146,7 @@ const counts = (): Counts => ({ faces: 0, ours: new Map(), after: new Map(), kep
 const byKind = new Map<string, { faces: number; failed: number; holes: number; kept: number }>();
 const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
-console.log(await hostLine());
+console.log(await checkHeader());
 console.log(`profile medium (linear ${PROFILE.linearDeflection} mm, angular ${PROFILE.angularDeflection}), healed, `
   + `chain ours -> SMLib -> OCCT; WORKERS=${WORKERS} CPU_MS=${CPU_MS}${PLANT ? ` PLANT=${PLANT}` : ''}`
   + `${Object.keys(healOn).length ? ` HEAL_ON=${Object.keys(healOn).join(',')}` : ''}`);

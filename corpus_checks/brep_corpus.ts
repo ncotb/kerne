@@ -13,10 +13,9 @@ import { type BrepData, type BrepDiagnostic, brepFromJson, brepMessage, brepToJs
 import { buildSubset, closure, readStep } from '../packages/step-parser/src/index.ts';
 import { brepWords, hasCode } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, shortName } from './corpus.ts';
-import { hostLine } from '../scripts/host.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 
-console.log(await hostLine());
+console.log(await checkHeader());
 
 const maxMB = Number(process.argv[3] ?? 1000);
 const plant = process.env.PLANT;
@@ -216,7 +215,10 @@ console.log(`${files} files (${skipped} over ${maxMB} MB skipped), ${parts} B-re
 console.log(`import ${(importTime / 1000).toFixed(1)} s (the models built); the subsets they replace `
   + `${(subsetTime / 1000).toFixed(1)} s to build`);
 console.log(`models ${(modelBytes / 1e6).toFixed(1)} MB, subsets ${(subsetBytes / 1e6).toFixed(1)} MB`);
-if (plant) console.log(`PLANT=${plant}: ${plantedParts} parts planted, ${plantedCaught} caught`);
+if (plant) {
+  console.log(`PLANT=${plant}: ${plantedParts} parts planted, ${plantedCaught} caught`);
+  plantVerdict(plantedParts, plantedCaught);
+}
 console.log('\n## rows by kind');
 for (const [k, n] of [...tally].sort()) console.log(String(n).padStart(9), k);
 console.log('\n## problems');

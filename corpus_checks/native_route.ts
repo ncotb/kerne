@@ -26,9 +26,8 @@ import { failedPart, meshDeflections, type TessellationRequest, type Tessellatio
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
 const PLANT_EVERY = 10;
@@ -384,7 +383,7 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
     process.argv.slice(2), (f, out) => {
@@ -413,6 +412,9 @@ if (import.meta.main) {
       + `at ${seenB.size}, by either at ${[...fs_].filter((x) => seenA.has(x) || seenB.has(x)).length}`);
     console.log(`  not seen by (a): ${[...fs_].filter((x) => !seenA.has(x)).slice(0, 10).join('; ') || 'none'}`);
     console.log(`  not seen by (b): ${[...fs_].filter((x) => !seenB.has(x)).slice(0, 10).join('; ') || 'none'}`);
+    // Seen where the plant must show: nudge in (b), sense in (a), angle in both.
+    plantVerdict(fs_.size, [...fs_].filter((x) => (plant === 'nudge' ? seenB.has(x) : plant === 'sense' ? seenA.has(x)
+      : seenA.has(x) && seenB.has(x))).length);
   }
   for (const [k, v] of [...r.tally].sort((x, y) => y[1].n - x[1].n)) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));

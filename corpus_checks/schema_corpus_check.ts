@@ -27,8 +27,11 @@ function parseArgs(s: string, i: number): [V[], number] { // s[i] === '('
     if (c === ',') { flush(); i++; continue; }
     cur += c; i++;
   }
-  throw new Error('eof');
+  throw new Truncated();
 }
+/** The scanner reaching the end inside an instance: a truncated file, which is data (any other throw is the check's
+ * failure). */
+class Truncated extends Error { constructor() { super('eof'); } }
 
 const stats: Record<string, any> = {};
 const problems = new Map<string, { n: number; ex: string }>();
@@ -36,9 +39,15 @@ const note = (k: string, ex: string) => { const p = problems.get(k); if (p) p.n+
   else problems.set(k, { n: 1, ex }); };
 
 const files = corpusFiles(process.argv[2]);
-for (const f of files) { try { checkFile(f); } catch (e) { note('PARSE FAILURE ' + (e as Error).message, f); } }
-function checkFile(f: string) {
-  let s = fs.readFileSync(f).toString('latin1');
+for (const f of files) {
+  const text = fs.readFileSync(f).toString('latin1');
+  try { checkFile(text, f); } catch (e) {
+    if (!(e instanceof Truncated)) throw e;
+    note('PARSE FAILURE ' + e.message, f);
+  }
+}
+function checkFile(text: string, f: string) {
+  let s = text;
   s = s.replace(/\/\*[\s\S]*?\*\//g, ' ');
   const hdr = /FILE_SCHEMA\s*\(\s*\(([^;]*?)\)\s*\)\s*;/.exec(s);
   const names = hdr ? [...hdr[1]!.matchAll(/'([^']*)'/g)].map((m) => m[1]!) : [];

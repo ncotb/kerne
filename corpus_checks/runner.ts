@@ -154,9 +154,30 @@ export async function initAll(pools: Record<string, { init(): Promise<unknown> }
 /**
  * Runs `check` (exported by the module at `moduleUrl`, the caller's `import.meta.url`) over the files, each with its
  * job, and gives `merge` each file's result (or the error it threw, or its child's crash) in file order. `args` are
- * given to setup (the check's command line, so children read it as the main process does).
+ * given to setup (the check's command line, so children read it as the main process does). A file that threw or
+ * crashed is the check's failure, not a finding (a check catches what the data does to it): when the files are done,
+ * those are named on standard error and the process's exit code set to 1, so a run in which files didn't run is never
+ * taken for a clean one.
  */
 export async function runFiles<J, R>(moduleUrl: string, check: FileCheck<J, R>, files: { path: string; job: J }[],
+  args: string[], merge: (path: string, r: { result: R } | { error: string }) => void): Promise<void> {
+  const failed: string[] = [];
+  await runAll(moduleUrl, check, files, args, (path, r) => {
+    if ('error' in r) failed.push(shortName(path));
+    merge(path, r);
+  });
+  failedFiles(failed, files.length);
+}
+
+/** Names the files that failed on standard error and sets the exit code to 1, if any did. */
+export function failedFiles(failed: readonly string[], of: number): void {
+  if (!failed.length) return;
+  process.stderr.write(`${failed.length} of ${of} files failed (the check threw or its child crashed): `
+    + `${failed.join(', ')}\n`);
+  process.exitCode = 1;
+}
+
+async function runAll<J, R>(moduleUrl: string, check: FileCheck<J, R>, files: { path: string; job: J }[],
   args: string[], merge: (path: string, r: { result: R } | { error: string }) => void): Promise<void> {
   const { children, meshWorkers } = division(undefined, undefined, check);
   const peak = new Peak();

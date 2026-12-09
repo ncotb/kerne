@@ -41,9 +41,8 @@ import { hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/s
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
-import { corpusFiles, plantedPart, repoDir, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
 if (!MESH_PROFILES[PROFILE]) throw new Error(`PROFILE=${PROFILE}: one of ${Object.keys(MESH_PROFILES).join(', ')}`);
@@ -494,7 +493,7 @@ function listed(T: Tallies): void {
 if (import.meta.main) {
   // (runFiles reads it, in this process.)
   process.env.IDLE_MS ??= '0';
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const ls = lists(process.argv[2]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));
@@ -526,6 +525,7 @@ if (import.meta.main) {
   const all = fresh();
   for (const T of per.values()) merge(all, T);
   if (per.size > 1) report('all lists', all);
+  if (PLANT) plantVerdict(all.planted, all.plantedCaught);
   listed(all);
   for (const e of errors) console.log(e);
 }

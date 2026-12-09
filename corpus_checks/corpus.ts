@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
+import { hostLine } from '../scripts/host.ts';
 
 export const repoDir = path.resolve(import.meta.dirname, '..');
 export const corpusDir = path.join(repoDir, 'test_corpus/third_party');
@@ -43,4 +44,24 @@ export function plantedPart(where: string, every = 10): boolean {
   let h = 0x811c9dc5;
   for (let i = 0; i < where.length; i++) h = Math.imul(h ^ where.charCodeAt(i), 0x01000193) >>> 0;
   return h % every === 0;
+}
+
+/**
+ * A check's first lines: the host's, then on a planted run (PLANT set) the banner that keeps its log from passing for
+ * a reference one.
+ */
+export async function checkHeader(): Promise<string> {
+  const host = await hostLine();
+  return process.env.PLANT ? `${host}\n${PLANTED_BANNER}` : host;
+}
+export const PLANTED_BANNER = 'PLANTED RUN: not a reference log';
+
+/**
+ * A planted run's verdict: the exit code 0 only if something was planted and every plant seen, else 1 (said on
+ * standard error), so the run's own question has a machine answer.
+ */
+export function plantVerdict(planted: number, seen: number): void {
+  if (planted > 0 && seen === planted) return;
+  process.stderr.write(`planted run failed: ${seen} of ${planted} plants seen\n`);
+  process.exitCode = 1;
 }

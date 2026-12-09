@@ -79,9 +79,8 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { type RequestTimes, WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauses, failedKinds, thrownClass } from './kerne_causes.ts';
 import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
-import { corpusFiles, plantedPart, repoDir, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 import { Geometry } from '../packages/cad-geom/src/index.ts';
 import {
   AREA_BOUNDS, ASPECT_PER_DECADE, DEVIATION_BOUNDS, EXCESS_BOUNDS, RATIO_BINS, addShapes, angleEdge, areaBin,
@@ -821,7 +820,7 @@ function report(label: string, T: Tallies): void {
 if (import.meta.main) {
   // (runFiles reads it, in this process.)
   process.env.IDLE_MS ??= '0';
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const ls = lists(process.argv[2]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));
@@ -911,6 +910,11 @@ if (import.meta.main) {
     const all = fresh();
     for (const T of per.values()) merge(all, T);
     report('all lists', all);
+  }
+  if (PLANT) {
+    const total = fresh();
+    for (const T of per.values()) merge(total, T);
+    plantVerdict(total.planted.cases, total.planted.seen);
   }
   for (const e of errors) console.log(e);
   if (aloneLines.length) {

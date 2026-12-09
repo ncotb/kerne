@@ -12,9 +12,8 @@ import { type BrepData, type CurveEvaluator, openBrep, rowCount, SURFACE_KIND } 
 import { parseStep } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { AreaOracle, modelFaceArea, trusted } from './area_oracle.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 // The process's own size limit (from its command line).
 let maxMB = 1000;
@@ -122,7 +121,7 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
@@ -135,6 +134,7 @@ if (import.meta.main) {
   console.log(`largest relative difference where both are trusted: ${worst.toExponential(2)} (${worstAt})`);
   if (plant) {
     console.log(`PLANT=${plant}: ${plantedFaces} faces planted (trusted by the file), ${plantedCaught} differ`);
+    plantVerdict(plantedFaces, plantedCaught);
   }
   for (const [k, v] of [...tally].sort((x, y) => y[1].n - x[1].n)) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));

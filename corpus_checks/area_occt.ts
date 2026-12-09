@@ -27,9 +27,8 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { AreaOracle, trusted, type OracleResult } from './area_oracle.ts';
-import { corpusFiles, partSubset, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 // Medium, the default, as users get it.
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -235,7 +234,7 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
     process.argv.slice(2), (f, out) => {
@@ -256,6 +255,7 @@ if (import.meta.main) {
     console.log(`PLANT=${plant}: ${planted} faces planted, ${plantedSeen} listed `
       + `(${plantedSeen === planted ? 'all caught' : 'NOT ALL CAUGHT'})`
       + `${plantedSlack ? `; ${plantedSlack} more planted within faceFailures' slack (not counted)` : ''}`);
+    plantVerdict(planted, plantedSeen);
   }
   if (plant && all.missed.length) console.log(`  not listed: ${all.missed.slice(0, 10).join('; ')}`);
   console.log('\nThe oracle\'s coverage (every face of every part):');
