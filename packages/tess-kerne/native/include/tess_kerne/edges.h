@@ -436,6 +436,11 @@ public:
    * changed, and any whose cut, made again, still missed one.
    */
   uint64_t cutChecks() const;
+  /**
+   * The cusps on a side repairTouches tried (sideCusps), each a junction of two uses turning back on a side of the
+   * domain: one look each (moveRun both ways), never one per pair of their segments.
+   */
+  uint64_t sideCuspLooks() const;
   /** Those samples whose local foot failed, in the order found. */
   const std::vector<TraceFallback>& traceFallbacks() const;
   /** The tangles stepped over at construction, by edge then parameter. */
