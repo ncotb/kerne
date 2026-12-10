@@ -131,8 +131,11 @@ export const check: FileCheck<undefined, Tallies> = {
     const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const d of diagnostics) {
-      if (d.severity === 'error' && hasCode(d, 'tessellation.failed')) T.meshFailed.push(
-        `${name}${d.source ? ` #${d.source.id}` : ''}: ${d.message}`);
+      // (A part failed whole: thrown, or said by the backend in its result, as OCCT's abort is.)
+      if (d.severity === 'error' && (hasCode(d, 'tessellation.failed') || hasCode(d, 'mesh.partFailed'))) {
+        T.meshFailed.push(
+          `${name}${d.source ? ` #${d.source.id}` : ''}: ${d.message}`);
+      }
     }
     for (const [i, part] of scene.parts.entries()) {
       if (!part.brep || part.brep.format !== 'step' || !meshes.has(i)) continue;

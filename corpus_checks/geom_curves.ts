@@ -31,7 +31,8 @@ import { curveEvaluator, type CurveEvaluator, edgeParams } from '../packages/cad
 import { CERTAINTY, Geometry, init, STATUS, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { failedPart } from '../packages/cad-scene/src/index.ts';
+import { checkHeader, corpusFiles, partFailedKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 
 let maxMB = 1000, module: GeomModule, occt: OcctTessellator | undefined;
@@ -322,6 +323,13 @@ export const check: FileCheck<undefined, Result> = {
             angularDeflection: 0.5, measures: true });
         } catch (e) {
           tally(R.perimeter, 'OCCT threw', `${where}: ${(e as Error).message.split('\n')[0]}`);
+        }
+        // (A part OCCT failed is said so in its result, not thrown; without measures none of its faces is compared.
+        // A part whose only faces failed to mesh can still have their measures: compared.)
+        if (res && failedPart(res) && !res.measures?.length) {
+          const [k, words] = partFailedKey(res);
+          tally(R.perimeter, `OCCT failed the part, ${k}`, `${where}: ${words}`);
+          res = undefined;
         }
         const byId = new Map((res?.measures ?? []).map((x) => [x.entityId, x]));
         for (let f = 0; f < rowCount(d, 'face'); f++) {
