@@ -22,3 +22,7 @@ For work on `step-export`. What it writes and its API are in its [`README.md`](.
 
 - **The round trip** (`corpus_checks/step_roundtrip.ts`), STEP -> scene -> STEP -> scene, in three layers, since a check of the model against itself is blind to bugs in the normalization both passes share: the scenes and models equal table by table (rows paired by id, reals but for last bits); OCCT on the written file against the original (vertices where our transforms put them, face colours, and OCCT's points on every face and edge at the same parameters through kerne-occt's probe); the area oracle face by face on both files. `PLANT=move|colour|angle` plants bugs the layers must see.
 - **The writer's unit tests** take their expected text from the standard, not from the code; units are checked against an independent table of Part 42's length attributes at three units over every kind.
+
+## Backlog
+
+- **A loose face with an outer loop and inner loops reads back all inner.** The writer writes a loose face with any `inner` loop as `implicit_outer` (every boundary a plain `BOUNDARY_CURVE`), so its `outer` loop reads back `inner`. Writing the outer as an `OUTER_BOUNDARY_CURVE` without `implicit_outer` would keep it. No model of the corpus has such a face: the reader gives a loose face `inner` loops only under `implicit_outer`, where all its loops are inner, and the read-back sweeps over the whole corpus, healed and not, find no loop's bound changed.
