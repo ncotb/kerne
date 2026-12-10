@@ -26,14 +26,14 @@
 // 1 + 1e-5 (against today's oracle's perimeter, within 1e-6, where both trust a face and its vertices are on its
 // curves), PLANT=free a free-form face's area by 1 + 1e-5 (each planted face a measure agreed with within 1e-6 must
 // no longer agree within 1e-6).
-// HEAL=1 heals each part's model at import (cad-heal's healScene, in a pool of MESH_WORKERS workers, each part within
-// HEAL_CPU_TIMEOUT_MS of CPU time), so the oracle measures the healed models; run with IDLE_MS=0 (a part's healing
-// says nothing to the runner for minutes).
+// Healed, as importers give a model (cad-heal's healScene with its default fixes, in a pool of MESH_WORKERS workers,
+// each part within HEAL_CPU_TIMEOUT_MS of CPU time): what's compared is what a user gets; HEAL=0 the models as read.
+// Run with IDLE_MS=0 (a part's healing says nothing to the runner for minutes; round.ts sets it).
 // Usage: node --max-old-space-size=8192 corpus_checks/oracle_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, edgeParams, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
-import { meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
+import { failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
 import { modelFaceArea, trustedArea } from '../packages/cad-scene/src/area-oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
@@ -197,7 +197,7 @@ function freeFace(R: Result, m: FaceMeasure, at: string, om: { area: number; val
 
 let pool: WorkerTessellator, smlib: WorkerTessellator | undefined, healPool: WorkerTessellator | undefined;
 let module: OracleModule, maxBytes = 1e9, healWorkers = 1;
-const heal = process.env.HEAL === '1';
+const heal = process.env.HEAL !== '0';
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
@@ -222,7 +222,8 @@ export const check: FileCheck<undefined, Result> = {
     const bytes = fs.readFileSync(path);
     if (bytes.length > maxBytes) { R.skipped++; return R; }
     const { scene } = await importStep(new Uint8Array(bytes), heal ? { heal: { heal: true, concurrency: healWorkers,
-      healer: poolHealer(healPool!, import.meta.resolve('../packages/cad-heal/src/index.ts')) } } : {});
+      healer: poolHealer(healPool!, import.meta.resolve('../packages/cad-heal/src/index.ts')) } }
+      : { heal: { heal: false } });
     R.files++;
     const meshes = new Map<number, Mesh | undefined>();
     await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR,
@@ -241,7 +242,8 @@ export const check: FileCheck<undefined, Result> = {
       if (smlib && hasFree) {
         const r = await smlib.tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer), origin: part.origin,
           linearDeflection: LINEAR_MM, angularDeflection: ANGULAR, measures: true }).catch((e: Error) => e);
-        if (r instanceof Error) R.smlibFailed++;
+        // (A part SMLib failed: thrown, or said so in its result.)
+        if (r instanceof Error || failedPart(r)) R.smlibFailed++;
         else smArea = new Map((r.measures ?? []).filter((x) => x.valid !== false).map((x) => [x.entityId, x.area]));
       }
       // (A healed model with its analysis: its p-curves' deviations, healing's, which the oracle's bound takes.)

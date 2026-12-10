@@ -7,6 +7,7 @@
 // (corpus.ts's plantedPart): PLANT=pcurve moves the part's first p-curve line on an elementary surface half a unit
 // sideways, PLANT=vertex moves its first vertex by 0.01 (each must show; those that don't are listed). Several files
 // at once (runner.ts: CHILDREN).
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=12000 corpus_checks/brep_geometry.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, CURVE_KIND, decode, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from
@@ -79,7 +80,8 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(path).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(path);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(path)), importProgress(ctx));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(path)),
+      { ...importProgress(ctx), heal: { heal: false } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0) continue;

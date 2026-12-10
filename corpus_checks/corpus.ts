@@ -4,14 +4,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
+import { hasCode, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { refuseStaleModules } from '../scripts/check-dist.ts';
 import { hostLine } from '../scripts/host.ts';
 
 export const repoDir = path.resolve(import.meta.dirname, '..');
 export const corpusDir = path.join(repoDir, 'test_corpus/third_party');
 export const defaultList = path.join(repoDir, 'test_corpus/third_party.txt');
 
-/** Absolute paths of the files in a corpus list (default test_corpus/third_party.txt). */
+/**
+ * Absolute paths of the files in a corpus list (default test_corpus/third_party.txt). Every check reads its list here
+ * once, so it's where a check refuses to run on stale modules (scripts/check-dist.ts) or missing files.
+ */
 export function corpusFiles(list = defaultList): string[] {
+  refuseStaleModules();
   const files = fs.readFileSync(list, 'utf8').trim().split('\n').filter((l) => l).map((l) => path.join(corpusDir, l));
   const missing = files.filter((f) => !fs.existsSync(f));
   if (missing.length) {
@@ -109,6 +115,18 @@ function dataKey(code: string | undefined, data: unknown): string {
   };
   walk(data, '');
   return parts.length ? `${code} ${parts.join(' ')}` : code;
+}
+
+/**
+ * A failed part's result (cad-scene's failedPart: no triangles and an error), its tally key and words: the backend and
+ * kind of its mesh.partFailed, else the first error's code; the words that diagnostic's message, for examples only.
+ */
+export function partFailedKey(r: Pick<TessellationResult, 'diagnostics'>): [string, string] {
+  const errors = r.diagnostics.filter((d) => d.severity === 'error');
+  const d = errors.find((x) => hasCode(x, 'mesh.partFailed')) ?? errors[0];
+  if (!d) return ['no error said', ''];
+  const words = d.message.split('\n')[0]!;
+  return [hasCode(d, 'mesh.partFailed') ? `${d.data.backend}: ${d.data.kind}` : d.code ?? 'uncoded', words];
 }
 
 /** A thrown error's tally key: its class and, where it has one, its code. */

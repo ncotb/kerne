@@ -157,6 +157,25 @@ export function canonical(x: CanonicalInput): Canonical {
       ? (sameSense ? trimmed : [trimmed[1], trimmed[0]] as [number, number]) : undefined);
     return { ...e, curve, sameSense, ...(range ? { range } : {}) };
   });
+  // Rule 4 for p-curves: a use of an edge with both vertices has no trimmed p-curve: its basis instead (the vertices
+  // bound the use; the trim's parameters are the basis's, so the use's range stands), whatever the trim's sense; a use
+  // without a range takes the trim's parameters as its range, from the edge's start to its end. (The trim says where
+  // on its basis the use is, which the vertices needn't: a line along a periodic direction holds every copy.) The
+  // p-curve runs as its edge's curve as given (its trim's sense included), from the edge's start where `sameSense`.
+  const pcurveOf = (c: Coedge): { pcurve?: number; range?: [number, number] } => {
+    const e = edges[c.edge]!;
+    let pc = c.pcurve;
+    if (pc === undefined || e.start === undefined || e.end === undefined) return pc === undefined ? {} : { pcurve: pc };
+    const trimmed = x.curve(pc).kind === 'trimmed' ? x.curveRange(pc) : undefined;
+    let withBasis = joined[c.edge]!.sameSense;
+    for (let k = x.curve(pc); k.kind === 'trimmed'; k = x.curve(pc)) {
+      if (!k.sense) withBasis = !withBasis;
+      pc = k.basis;
+    }
+    const range = c.range ?? (trimmed && trimmed.every(Number.isFinite)
+      ? (withBasis ? trimmed : [trimmed[1], trimmed[0]] as [number, number]) : undefined);
+    return { pcurve: pc, ...(range ? { range } : {}) };
+  };
   // Rule 12: an edge across the junction of a curve that closes without a period (a closed B-spline: its parameter
   // runs from its start to its end, and the edge from near its end round past the junction to near its start) is two
   // edges, split there at a new vertex, the second after the model's edges with a fresh id; its uses each two, their
@@ -228,9 +247,10 @@ export function canonical(x: CanonicalInput): Canonical {
       let coedges: CanonicalCoedge[] = l.kind === 'poly'
         ? l.vertices.map((v, i) => side(v, l.vertices[(i + 1) % l.vertices.length]!))
         : l.coedges.flatMap((c) => {
-          const cid = id(c.id), range = joinedRange.get(c);
+          const cid = id(c.id), { pcurve, range: trimRange } = pcurveOf(c), range = joinedRange.get(c) ?? trimRange;
           const { id: _, ...rest } = c;
-          return halves({ ...rest, ...(range ? { range } : {}), ...(cid === undefined ? {} : { id: cid }) }, c.id);
+          return halves({ ...rest, ...(pcurve === undefined ? {} : { pcurve }), ...(range ? { range } : {}),
+            ...(cid === undefined ? {} : { id: cid }) }, c.id);
         });
       // Rule 7: an edge of no length out of its loop; a loop of nothing else a vertex loop at its point.
       const degenerate = coedges.filter((c) => edges[c.edge]!.degenerate);

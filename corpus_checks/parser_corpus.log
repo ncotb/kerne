@@ -1,5 +1,5 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on Battery Power; load 2.3; speed 4854 on 1 thread, 25561 on 10
-4925008 instances, 421 MB; scan 2.0 s, decode 3.9 s (decode time includes the schema check); 3 decode errors
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 8.1; speed 5511 on 1 thread, 59733 on 18
+4925008 instances, 421 MB; scan 2.0 s, decode 3.0 s (decode time includes the schema check); 3 decode errors
 ┌─────────┬───────┬─────────┬─────────┬──────┐
 │ (index) │ files │ inst    │ ok      │ bad  │
 ├─────────┼───────┼─────────┼─────────┼──────┤
@@ -43,8 +43,10 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
       4 ap214e3 unknown entity TRIANGULATED_FACE  e.g. gkv311-opencascade-dataset/step/bug33100_window.step
       4 ap214e3 unknown entity COORDINATES_LIST  e.g. gkv311-opencascade-dataset/step/bug33100_window.step
       4 ap214e3 unknown entity CC_DESIGN_PERSON_AND_ORGANIZATION_ASSIGNMENT  e.g. gkv311-opencascade-dataset/step/bug24983_111FACE.stp
+      3 diag error step.syntax kind=keywordOutsideHeader  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp: unexpected 'FROM' outside the HEADER section
+      3 diag warning step.textEncoding guessed=true  e.g. gkv311-opencascade-dataset/step/bug30014.stp: text not in ASCII (as Part 21 asks) read as Shift_JIS (Japanese), guessed: another encoding can be chosen
       3 ap214e3 unknown entity CC_DESIGN_APPROVAL  e.g. gkv311-opencascade-dataset/step/bug24983_111FACE.stp
-      2 decode error: expected '('  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #2 = APPLICATIONtzj automotive mechanical design processes');
+      2 decode error: expectedChar  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp: expected '(' at byte 421: #2 = APPLICATIONtzj automotive mechanical design processes');
 #3 = SHAPE_DEFINITION_REPRESENTATION(#
       2 ap214e3 unknown entity GROUP_MEMBER_ASSIGNMENT  e.g. gkv311-opencascade-dataset/step/brep_wv2.stp
       2 ap203 unknown entity EDGE_BLEND_FILLET_FIXED_RADIUS  e.g. gkv311-opencascade-dataset/step/trj10_ch1-tu-203.stp
@@ -52,17 +54,14 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
       2 ap242 NAMED_UNIT.dimensions is * but not derived  e.g. gkv311-opencascade-dataset/step/bug33569.stp #1459
       2 ap214e3 unknown entity AUTO_DESIGN_PRESENTED_ITEM  e.g. gkv311-opencascade-dataset/step/tr9_asd-db.stp
       2 ap214e3 unknown entity AUTO_DESIGN_DRAWING_REVISION  e.g. gkv311-opencascade-dataset/step/tr9_asd-db.stp
-      2 diag error: duplicate instance id #N  e.g. gkv311-opencascade-dataset/step/bug25013_25013faces.stp
+      2 diag error step.duplicateId  e.g. gkv311-opencascade-dataset/step/bug25013_25013faces.stp: duplicate instance id #794080
       2 ap214e3 unknown entity CC_DESIGN_DATE_AND_TIME_ASSIGNMENT  e.g. gkv311-opencascade-dataset/step/bug24983_111FACE.stp
       2 ap203 unknown entity NAME_ATTRIBUTE  e.g. gkv311-opencascade-dataset/step/trj2_as1-ug-203.stp
       2 ap242 REPRESENTATION.name is * but not derived  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp #45
-      1 diag error: unexpected 'FROM' outside the HEADER section  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp
-      1 diag error: unexpected 'TZJTZJD_EDGE' outside the HEADER section  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp
-      1 diag error: unexpected 'TZJTAN_POTZ' outside the HEADER section  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp
       1 ap214e3 unknown entity ORIZTZTJENTED_E56UE56DGE  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp
       1 ap214e3 unknown entity RTH  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp
       1 ap214e3 unknown entity CARRTTESIAN_POINT  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp
-      1 diag warning: reference beyond the largest instance id (2^32 - 1) read as $  e.g. gkv311-opencascade-dataset/step/bug31292.stp
+      1 diag warning step.referenceBeyond  e.g. gkv311-opencascade-dataset/step/bug31292.stp: reference beyond the largest instance id (2^32 - 1) read as $
       1 ap203 unknown entity PARAMETRIC_EXTRUDED_FACE_SOLID  e.g. gkv311-opencascade-dataset/step/trj10_ch1-tu-203.stp
       1 ap203 unknown entity RIGHT_CIRCULAR_CYLINDER  e.g. gkv311-opencascade-dataset/step/trj10_ch1-tu-203.stp
       1 ap203 unknown entity RIGHT_CIRCULAR_CONE  e.g. gkv311-opencascade-dataset/step/trj10_ch1-tu-203.stp
@@ -75,8 +74,8 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
       1 ap214e3 POSITION_TOLERANCE: expected 4 attrs, got 5  e.g. gkv311-opencascade-dataset/step/OCC8229.stp #1567
       1 ap214e3 unknown entity TESSELLATED_SHAPE_REPRESENTATION  e.g. gkv311-opencascade-dataset/step/bug33100_window.step
       1 ap214e3 unknown entity CC_DESIGN_SECURITY_CLASSIFICATION  e.g. gkv311-opencascade-dataset/step/bug24983_111FACE.stp
-      1 diag error: missing ; at end of input  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp
-      1 diag error: DATA section not closed by ENDSEC  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp
-      1 diag warning: missing END-ISO-10303-21;  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp
-      1 decode error: expected ',' or ')'  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp #14000=COMPOUND_REPRESENTATION_ITEM('',SET_REPRESENTATION_ITEM((#14001));
+      1 diag error step.syntax kind=noFinalSemicolon  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp: missing ; at end of input
+      1 diag error step.syntax kind=sectionNotClosed section=data  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp: DATA section not closed by ENDSEC
+      1 diag warning step.syntax kind=noEnd  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp: missing END-ISO-10303-21;
+      1 decode error: expectedCommaOrParen  e.g. gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp: expected ',' or ')' at byte 864283: #14000=COMPOUND_REPRESENTATION_ITEM('',SET_REPRESENTATION_ITEM((#14001));
 #14001=DESCRIPTIVE_REPRESE

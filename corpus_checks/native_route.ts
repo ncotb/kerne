@@ -19,6 +19,7 @@
 // PLANT=sense turns over the part's first face (it must show in (b), oriented apart; in (a), as inverted, only where
 // OCCT's fixing doesn't turn it back to agree with its closed shell). Several files at once (runner.ts: CHILDREN,
 // MESH_WORKERS).
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=12000 corpus_checks/native_route.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -249,7 +250,7 @@ export const check: FileCheck<undefined, Result> = {
     if (bytes.length > maxBytes) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(bytes));
+    const { scene } = await importStep(new Uint8Array(bytes), { heal: { heal: true } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0) continue;

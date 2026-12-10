@@ -22,6 +22,14 @@ export const RIGHT: Record<'bottom' | 'seamUp' | 'top' | 'seamDown', Use> = {
   seamDown: { pcurve: line2([0, 0], [0, 1]), range: [0, 5] },
 };
 
+/** RIGHT's p-curves a period up in u (the face on its copy from 2 pi to 4 pi), as a source may give them. */
+export const UP: typeof RIGHT = {
+  bottom: { pcurve: line2([2 * Math.PI, 0], [1, 0]), range: [0, 2 * Math.PI] },
+  seamUp: { pcurve: line2([4 * Math.PI, 0], [0, 1]), range: [0, 5] },
+  top: { pcurve: line2([2 * Math.PI, 5], [1, 0]) },
+  seamDown: { pcurve: line2([2 * Math.PI, 0], [0, 1]), range: [0, 5] },
+};
+
 /**
  * The cylinder's side with RIGHT's p-curves but where `uses` says otherwise. Coedges in order: bottom (forward), the
  * seam up at u = 2 pi (forward), top (reversed), the seam down at u = 0 (reversed). `uncertainty` the part's;

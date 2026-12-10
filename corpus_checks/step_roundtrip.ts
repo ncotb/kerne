@@ -28,6 +28,7 @@
 // PLANT=move moves a placement 1 mm, PLANT=colour changes a part's colour, PLANT=angle converts cones' semi-angles
 // twice, each in about one file in 10 (corpus.ts's plantedPart): each must be seen (by (1) and (2); (1), (2) and (3)
 // for angle where there are trusted cones), and the files planted but not seen are listed.
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=12000 corpus_checks/step_roundtrip.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -298,7 +299,8 @@ export const check: FileCheck<undefined, Result> = {
     if (bytes.length > maxMB * 1e6) { R.skipped++; return R; }
     R.files++;
     const name = shortName(file);
-    const { scene: a, model: modelA, semantics: semA } = await importStep(bytes, importProgress(ctx));
+    const { scene: a, model: modelA, semantics: semA } = await importStep(bytes,
+      { ...importProgress(ctx), heal: { heal: true } });
     const before = placements(a), ours = colours(a);
     // Parts whose model has a body beside loose curves or points, and parts a face of which an instance colours.
     const solidBeside = a.parts.some((p) => {
@@ -324,7 +326,8 @@ export const check: FileCheck<undefined, Result> = {
     for (let p = 0; p < bound.file.count; p++) for (const d of bound.bind(p, { check: true }).diagnostics) {
       note(`bind ${diagnosticKey(d)}`, `${name} #${bound.file.index.ids[p]}: ${d.message}`);
     }
-    const { scene: b, model: modelB } = await importStep(written, importProgress(ctx));
+    const { scene: b, model: modelB } = await importStep(written,
+      { ...importProgress(ctx), heal: { heal: true } });
     for (const d of b.diagnostics) {
       if (d.severity !== 'info') note(`read back ${diagnosticKey(d)}`, `${name}: ${d.message}`);
     }

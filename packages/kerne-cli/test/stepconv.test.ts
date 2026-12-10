@@ -17,7 +17,7 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { PoolTessellator } from '@ncotb/tess-workers';
-import { failingParts, listed, stepconv, type StepconvSummary } from '../src/stepconv.ts';
+import { failingParts, listed, notManifoldParts, stepconv, type StepconvSummary } from '../src/stepconv.ts';
 import { assembly, kerneBuilt, cube, load, root, run, sink, skip, smlibBuilt, tmp, triangles, wireframe }
   from './stepconv-helpers.ts';
 
@@ -722,6 +722,8 @@ test('failingParts: a mesh not a closed manifold (Mesh.defectFaces) fails manufa
   for (const [target, failing] of [['rendering', []], ['manufacturing', [0]], ['analysis', [0]]] as const) {
     const scene = { parts: [part(target, [21]), part(target)] } as unknown as Parameters<typeof failingParts>[0];
     assert.deepEqual(failingParts(scene, meshes, target, d), failing, target);
+    // The summary's reason: of the parts failing, those for the mesh (part 1, failing as given, has none).
+    assert.deepEqual(notManifoldParts(scene, [0, 1], target, d), target === 'rendering' ? [] : [0], target);
   }
 });
 
