@@ -3,7 +3,7 @@ import test from 'node:test';
 import { analysisFor, CURVE_KIND, PROVENANCE } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { cylinderSide, line2, planeArc, planeDisk, rationalArc, sphereOverPole } from './models.ts';
+import { cylinderSide, line2, planeArc, planeDisk, rationalArc, sphereOverPole, UP } from './models.ts';
 import { dataOf, rounded, sameParameterGap, uvAt } from './util.ts';
 import { hasCode, healFix } from '@ncotb/cad-scene';
 
@@ -26,6 +26,23 @@ test('pcurveReplace: a circle\'s p-curve off by half a unit in v, replaced by th
   const a = await analysisFor(r.model, r.analysis!);
   assert.equal(a.coedge.pcurveFrom[0], PROVENANCE.healed);
   assert.ok(a.coedge.deviation[0]! < 1e-9, 'the projection\'s error recorded');
+});
+
+test('pcurveReplace: on a face given a period up in u, the replacement on the copy its given p-curve is on',
+  async () => {
+  // (A projection lands on the surface's own copy, u from 0 to 2 pi: its loop's neighbours a period away.)
+  const d = cylinderSide({ ...UP, bottom: { pcurve: line2([TWO_PI, 0.5], [1, 0]), range: [0, TWO_PI] } }).finish();
+  const r = await healPart(d, {}, module);
+  assert.notEqual(r.model.coedge.pcurve[0], d.coedge.pcurve[0], 'replaced');
+  assert.ok(sameParameterGap(module, r.model, 0, [0, TWO_PI]) < 1e-9);
+  for (const t of [0, 1, TWO_PI]) {
+    const [u, v] = uvAt(module, r.model, 0, t);
+    assert.ok(Math.abs(u - (TWO_PI + t)) < 1e-9 && Math.abs(v) < 1e-9, `at ${t}: (${u}, ${v})`);
+  }
+  // And the given p-curve running against its edge, from 4 pi down to 2 pi: its copy by its ends' midpoint, 3 pi.
+  const back = cylinderSide({ ...UP, bottom: { pcurve: line2([2 * TWO_PI, 0.5], [-1, 0]), range: [0, TWO_PI] } });
+  const rb = await healPart(back.finish(), {}, module);
+  assert.ok(Math.abs(uvAt(module, rb.model, 0, 1)[0] - (TWO_PI + 1)) < 1e-9);
 });
 
 test('pcurveReplace: a seam\'s two uses off in u, each replaced by its own side of the seam', async () => {
