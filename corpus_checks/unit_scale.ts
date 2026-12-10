@@ -11,9 +11,11 @@
 // differ in number is said (a 2D curve used on surfaces that scale apart is a row per scale). PLANT=pcurve undoes the
 // scaling of one plane p-curve's coordinates in about every 10th part's scaled model, PLANT=translation one placement's
 // translation, PLANT=knots scales one B-spline's knots; each must be seen.
-// Twice, a section each: the models as read (heal: false), what this check is of (the importer's lengths), then
-// healed (cad-heal's default fixes, as importers give them): healing's tolerances are absolute lengths, so a healed
-// model may not scale as the file does, and the second section shows where.
+// Twice, a section each: the models as read (heal: false), what this check is of (the importer's lengths), which
+// must be exact: a part or a scene's value not as the oracle says fails the run (what isn't checked, such as a file
+// of several units, doesn't). Then healed (cad-heal's default fixes, as importers give them), counted, not a
+// failure: healing is scale-dependent by design, its tolerances absolute lengths, so a healed model may not scale as
+// its file does, and the section shows where.
 // Usage: node --max-old-space-size=12000 corpus_checks/unit_scale.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND }
@@ -36,7 +38,9 @@ const note = (k: string, ex: string, n = 1) => {
   if (t.ex.length < EXAMPLES) t.ex.push(ex);
   tally.set(k, t);
 };
-let files = 0, changed = 0, parts = 0, partsSame = 0, realsChecked = 0, planted = 0, plantedSeen = 0;
+let files = 0, changed = 0, parts = 0, partsSame = 0, realsChecked = 0, planted = 0, plantedSeen = 0, faults = 0;
+/** A disagreement with the oracle outside the models (the scene's origins, boxes, meshes, placements, unit). */
+const fault = (k: string, ex: string) => { faults++; note(k, ex); };
 const factors = new Map<number, number>();
 
 /** The file's text with its length unit changed, and the factor every length takes; undefined if none found. */
@@ -55,12 +59,12 @@ function compareScenes(a: Scene, b: Scene, k: number, name: string, plantHere: (
   const near = (x: number, y: number, eps = 1e-12) => Math.abs(x - y) <= eps * Math.max(Math.abs(x), Math.abs(y),
     1e-300);
   const kFile = k;
-  if (a.parts.length !== b.parts.length) { note('parts differ in number', name); return; }
+  if (a.parts.length !== b.parts.length) { fault('parts differ in number', name); return; }
   // (A file of several length units, some not changed: its placements join representations scaled apart, and its
   // source unit may be one not changed; both left out. A file without parts whose top has no unit: millimetres.)
   const mmBoth = !a.parts.length && (a.sourceUnit ?? 1) === 1 && (b.sourceUnit ?? 1) === 1;
   if (mixed) note('files of several length units, some not changed: placements and the source unit not checked', name);
-  else if (!mmBoth && !near((a.sourceUnit ?? 1) * k, b.sourceUnit ?? 1)) note('source unit not times k', name);
+  else if (!mmBoth && !near((a.sourceUnit ?? 1) * k, b.sourceUnit ?? 1)) fault('source unit not times k', name);
   a.parts.forEach((p, i) => {
     const q = b.parts[i]!, where = `${name} #${p.sources[0]?.id}`;
     // Its own representation's factor (one without a length unit, read as millimetres, isn't changed).
@@ -73,17 +77,17 @@ function compareScenes(a: Scene, b: Scene, k: number, name: string, plantHere: (
     const box = p.brep?.vertexBox, qbox = q.brep?.vertexBox;
     const size = Math.max(1e-300, ...(box ? [...box.min, ...box.max].map(Math.abs) : []), ...p.origin.map(Math.abs));
     const close = (x: number, y: number) => Math.abs(x * k - y) <= 1e-12 * size * k;
-    if (!p.origin.every((x, j) => close(x, q.origin[j]!))) note('origin not times k', where);
+    if (!p.origin.every((x, j) => close(x, q.origin[j]!))) fault('origin not times k', where);
     if (box && qbox && ![...box.min, ...box.max].every((x, j) => close(x, [...qbox.min, ...qbox.max][j]!))) {
-      note('vertex box not times k', where);
+      fault('vertex box not times k', where);
     }
     for (const [l, lod] of p.lods.entries()) {
       const m = lod.mesh, n = q.lods[l]?.mesh;
-      if (!n || n.positions.length !== m.positions.length) { note('a level differs', where); continue; }
+      if (!n || n.positions.length !== m.positions.length) { fault('a level differs', where); continue; }
       // Positions are float32 of (point - origin): to float32's precision of the larger.
       const tol = 2 ** -22;
       if (!m.positions.every((x, j) => Math.abs(x * k - n.positions[j]!) <= tol * Math.max(Math.abs(x * k), 1e-3 * k,
-        Math.hypot(...m.origin) * k * 1e-7))) note('a source mesh\'s positions not times k', where);
+        Math.hypot(...m.origin) * k * 1e-7))) fault('a source mesh\'s positions not times k', where);
     }
     const ma = p.brep?.model, mb = q.brep?.model;
     if (!ma || !mb) return;
@@ -101,7 +105,7 @@ function compareScenes(a: Scene, b: Scene, k: number, name: string, plantHere: (
   // Placements: by instance, in order.
   if (mixed) return;
   const ia = [...partInstances(a)], ib = [...partInstances(b)];
-  if (ia.length !== ib.length) { note('placements differ in number', name); return; }
+  if (ia.length !== ib.length) { fault('placements differ in number', name); return; }
   let plantedPlacement = plant === 'translation' && ia.length > 0 && plantedPart(name);
   // Translations to 1e-12 of the largest (one that should be 0 is rounding of composed placements), the rest to 1e-9.
   const size = ia.flatMap((x) => [12, 13, 14].map((c) => Math.abs(x.transform[c]!)))
@@ -114,7 +118,7 @@ function compareScenes(a: Scene, b: Scene, k: number, name: string, plantHere: (
       : near(x.transform[c]!, t[c]!, 1e-9) || (Math.abs(x.transform[c]!) < 1e-12 && Math.abs(t[c]!) < 1e-12));
     if (!ok) {
       if (t !== ib[j]!.transform && t[12] !== ib[j]!.transform[12]) plantedSeen++;
-      else note('a placement not as the oracle says (translation times k, the rest the same)', `${name} ${j}`);
+      else fault('a placement not as the oracle says (translation times k, the rest the same)', `${name} ${j}`);
     }
   });
 }
@@ -152,7 +156,7 @@ function plantIn(d: BrepData, k: number): boolean {
 }
 
 for (const heal of [false, true]) {
-  files = 0; changed = 0; parts = 0; partsSame = 0; realsChecked = 0; planted = 0; plantedSeen = 0;
+  files = 0; changed = 0; parts = 0; partsSame = 0; realsChecked = 0; planted = 0; plantedSeen = 0; faults = 0;
   factors.clear();
   tally.clear();
   console.log(heal ? '\n## healed (cad-heal\'s default fixes)\n' : '## as read (heal: false)\n');
@@ -191,6 +195,12 @@ for (const heal of [false, true]) {
   if (plant) {
     console.log(`PLANT=${plant}: ${planted} planted, ${plantedSeen} seen`);
     plantVerdict(planted, plantedSeen);
+  } else if (!heal && (partsSame < parts || faults)) {
+    // (As read, every length must scale exactly: a part or a scene's value not as the oracle says fails the run.
+    // Healed, the same counts are findings, not failures: healing's tolerances are absolute lengths.)
+    process.stderr.write(`unit_scale: as read, ${parts - partsSame} parts not as the oracle says and ${faults} `
+      + 'disagreements in the scenes\n');
+    process.exitCode = 1;
   }
   for (const [k, v] of [...tally].sort((x, y) => y[1].n - x[1].n)) {
     console.log(`${String(v.n).padStart(7)}  ${k}`);
