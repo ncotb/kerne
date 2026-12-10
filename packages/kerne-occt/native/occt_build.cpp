@@ -585,10 +585,13 @@ struct Builder
   // A loose segment's p-curve k (coedge c's) on its surface, as curve2d, except an unbounded one (a line) of an edge
   // with both vertices, which OCCT loses the face over: a B-spline as the translator makes a trimmed one, over the
   // use's range where given (a source's trimmed line, held as its basis with the trim's parameters as the use's
-  // range: cad-brep's rule 4), else between the vertices projected onto it (a source's p-curve needn't share its
-  // edge's parameter, so not the edge's range; a vertex's inversion on a periodic surface can land on another copy
-  // than the line's, so not where the range says: trj4_k1_geo-pe-203 #6268's #4694 on a torus, u from -pi to 0).
-  // Other unbounded ones are ranged where they're used.
+  // range: cad-brep's rule 4), else over its edge's range where the line there ends on the vertices (healing's
+  // p-curves, made on their edges' parameter, carry no use's range), else between the vertices projected onto it (a
+  // source's p-curve needn't share its edge's parameter: trj4_k1_geo-pe-203 #6268's face #3802, unhealed, lines
+  // trimmed 0 to 1 on circles running 0 to pi). The projection last: a vertex's inversion on a periodic surface can
+  // land on another copy than the line's, and the B-spline then runs the long way round (bm2_pe_t4-B #877's face
+  // #197, healed, u from 3 pi/2 to 2 pi, its vertex at 2 pi inverting to 0). Other unbounded ones are ranged where
+  // they're used.
   occ::handle<Geom2d_Curve> segmentPcurve(int c, int k, const occ::handle<Geom_Surface>& surface, int si)
   {
     occ::handle<Geom2d_Curve> c2 = plain2d(k);
@@ -597,12 +600,27 @@ struct Builder
     const int e = r.i32(CBR_COEDGE_EDGE)[c], va = r.i32(CBR_EDGE_START)[e], vb = r.i32(CBR_EDGE_END)[e];
     const double* cr = r.f64(CBR_COEDGE_RANGE) + 2 * c;
     double        f, shift;
-    if (va >= 0 && vb >= 0 && std::isfinite(cr[0]) && std::isfinite(cr[1]) && cr[0] != cr[1]
-        && curveParam(k, f, shift))
+    const bool affine = curveParam(k, f, shift);
+    // Over Part 42's [a, b] of the line, as a B-spline in OCCT's (u, v).
+    auto over = [&](double a, double b)
     {
-      const double t1 = shift + f * cr[0], t2 = shift + f * cr[1];
+      const double t1 = shift + f * a, t2 = shift + f * b;
       return mapped(Geom2dConvert::CurveToBSplineCurve(new Geom2d_TrimmedCurve(c2, std::min(t1, t2), std::max(t1, t2))),
                     surface, si);
+    };
+    if (va >= 0 && vb >= 0 && affine && std::isfinite(cr[0]) && std::isfinite(cr[1]) && cr[0] != cr[1])
+      return over(cr[0], cr[1]);
+    const double* er = r.f64(CBR_EDGE_RANGE) + 2 * e;
+    if (va >= 0 && vb >= 0 && affine && std::isfinite(er[0]) && std::isfinite(er[1]) && er[0] != er[1])
+    {
+      occ::handle<Geom2d_Curve> b = over(er[0], er[1]);
+      const gp_Pnt p = surface->Value(b->Value(b->FirstParameter()).X(), b->Value(b->FirstParameter()).Y()),
+                   q = surface->Value(b->Value(b->LastParameter()).X(), b->Value(b->LastParameter()).Y()),
+                   a = pnt(r.f64(CBR_VERTEX_POINT) + 3 * va), z = pnt(r.f64(CBR_VERTEX_POINT) + 3 * vb);
+      const double ta = r.f64(CBR_VERTEX_TOLERANCE)[va], tz = r.f64(CBR_VERTEX_TOLERANCE)[vb],
+                   within = std::max({precision, std::isfinite(ta) ? ta : 0., std::isfinite(tz) ? tz : 0.});
+      if (std::min(std::max(p.Distance(a), q.Distance(z)), std::max(p.Distance(z), q.Distance(a))) <= within)
+        return b;
     }
     if (va >= 0 && vb >= 0)
     {
