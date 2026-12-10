@@ -3,7 +3,8 @@ import test from 'node:test';
 import { CURVE_KIND, type Curve, PROVENANCE, analysisFor } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { bsplineCylinder, cylinderSide, line2, planeArc, rationalArc, type Use } from './models.ts';
+import { sameCurve2 } from '../src/curves.ts';
+import { bsplineCylinder, cylinderSide, line2, planeArc, planeHalves, rationalArc, type Use } from './models.ts';
 import { dataOf, sameParameterGap as gap } from './util.ts';
 import { hasCode, healFix } from '@ncotb/cad-scene';
 
@@ -244,3 +245,44 @@ test('pcurveReparam: an edge running against its curve (its range from 5 to 0) h
     const e = r.model.coedge.edge[1]!;
     assert.deepEqual([...r.model.edge.range.subarray(2 * e, 2 * e + 2)], [5, short]);
   });
+
+test('pcurveReparam: an edge\'s two uses on one surface made equal p-curves share one row', async () => {
+  const d = planeHalves().finish();
+  assert.notEqual(d.coedge.pcurve[1], d.coedge.pcurve[7], 'the fixture gives each use its own');
+  const r = await healPart(d, {}, module);
+  assert.equal(dataOf(r.diagnostics.find((x) => hasCode(x, 'heal.pcurvesReparam')), 'heal.pcurvesReparam').count, 2);
+  const [a, b] = [r.model.coedge.pcurve[1]!, r.model.coedge.pcurve[7]!];
+  assert.equal(a, b);
+  assert.notEqual(a, d.coedge.pcurve[1]);
+  assert.ok(sameParameterGap(r.model, 1, [0, 1]) < 1e-9 && sameParameterGap(r.model, 7, [0, 1]) < 1e-9);
+  // One row added, not two.
+  assert.equal(r.model.curve.kind.length, d.curve.kind.length + 1);
+});
+
+test('pcurveReparam: equal p-curves made on two surface rows keep their own rows', async () => {
+  const d = planeHalves(undefined, undefined, true).finish();
+  const r = await healPart(d, {}, module);
+  const [a, b] = [r.model.coedge.pcurve[1]!, r.model.coedge.pcurve[7]!];
+  assert.ok(a !== d.coedge.pcurve[1] && b !== d.coedge.pcurve[7], 'both made');
+  assert.notEqual(a, b);
+});
+
+test('pcurveReparam: p-curves made that differ (a seam\'s two sides) keep their own rows', async () => {
+  const d = cylinderSide({ seamUp: { pcurve: line2([TWO_PI, 0], [0, 1], 2), range: [0, 2.5] },
+    seamDown: { pcurve: line2([0, 0], [0, 1], 2), range: [0, 2.5] } }).finish();
+  const r = await healPart(d, {}, module);
+  const [a, b] = [r.model.coedge.pcurve[1]!, r.model.coedge.pcurve[3]!];
+  assert.ok(a !== d.coedge.pcurve[1] && b !== d.coedge.pcurve[3], 'both made');
+  assert.notEqual(a, b);
+  assert.ok(sameParameterGap(r.model, 1, [0, 5]) < 1e-9 && sameParameterGap(r.model, 3, [0, 5]) < 1e-9);
+});
+
+test('sameCurve2: the same kind, reals and ints, every number', () => {
+  const line = { kind: CURVE_KIND.line, reals: [0, 0, 1, 0, 1], ints: [] };
+  assert.ok(sameCurve2(line, { ...line, reals: [...line.reals] }));
+  assert.ok(!sameCurve2(line, { ...line, kind: CURVE_KIND.bspline }), 'another kind');
+  assert.ok(!sameCurve2(line, { ...line, reals: [0, 0, 1, 0, 2] }), 'a real');
+  assert.ok(!sameCurve2(line, { ...line, reals: [0, 0, 1, 0] }), 'fewer reals');
+  assert.ok(!sameCurve2(line, { ...line, ints: [1] }), 'more ints');
+  assert.ok(!sameCurve2({ ...line, ints: [1, 2] }, { ...line, ints: [1, 3] }), 'an int');
+});

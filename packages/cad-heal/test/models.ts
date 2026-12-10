@@ -375,3 +375,41 @@ export function looseTorusPatch(ccw = true, inShell = false, spline = false): Br
   }
   return b;
 }
+
+/**
+ * Two unit squares on the plane z = 0 (u = x, v = y), [0, 1] x [0, 1] and [1, 2] x [0, 1], in one open shell, sharing
+ * the edge x = 1 (a line by length, from (1, 0) to (1, 1)). Every use's p-curve is right but the shared edge's two:
+ * each a degree 1 B-spline through its ends, over `left`'s and `right`'s knots, which pcurveReparam puts in the
+ * edge's parameter (a STEP file's two PCURVEs of one edge, each in its own parameter, as trj2_f1-db-214 #785 has);
+ * `twoPlanes` the right square on a second plane row, the same plane.
+ */
+export function planeHalves(left: [number, number] = [0, 10], right: [number, number] = [3, 5], twoPlanes = false):
+  BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const addPlane = () => b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1],
+    xDir: [1, 0, 0] } });
+  const plane = addPlane(), rightPlane = twoPlanes ? addPlane() : plane;
+  const at = [[0, 0], [1, 0], [2, 0], [2, 1], [1, 1], [0, 1]];
+  const v = at.map(([x, y]) => b.addVertex({ point: [x!, y!, 0] }));
+  /** An edge on the line from corner i to corner j by length, and its right p-curve. */
+  const side = (i: number, j: number, id: number) => {
+    const [p, q] = [at[i]!, at[j]!], dir = [q[0]! - p[0]!, q[1]! - p[1]!];
+    return { edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: [p[0]!, p[1]!, 0], direction: [...dir, 0],
+      magnitude: 1 }), start: v[i]!, end: v[j]!, sameSense: true, range: [0, 1], id }),
+    pcurve: b.addCurve(line2(p, dir)) };
+  };
+  const spline = (knots: [number, number]) => b.addCurve({ kind: 'bspline', degree: 1, knots, multiplicities: [2, 2],
+    poles: [[1, 0], [1, 1]], closed: false, selfIntersect: false, form: 'unspecified' });
+  const shared = side(1, 4, 30);
+  const loop = (sides: { edge: number; pcurve: number; orientation?: 'reversed' }[], id: number,
+    surface = plane) => b.addFace({ surface, sameSense: true, id, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+      coedges: sides.map((s) => ({ edge: s.edge, orientation: s.orientation ?? 'forward', pcurve: s.pcurve })) }] });
+  const leftFace = loop([side(0, 1, 31), { edge: shared.edge, pcurve: spline(left) }, side(4, 5, 32),
+    side(5, 0, 33)], 41);
+  const rightFace = loop([side(1, 2, 34), side(2, 3, 35), side(3, 4, 36),
+    { edge: shared.edge, pcurve: spline(right), orientation: 'reversed' }], 42, rightPlane);
+  const shell = b.addShell({ kind: 'open', faces: [{ face: leftFace, sense: true },
+    { face: rightFace, sense: true }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+  return b;
+}
