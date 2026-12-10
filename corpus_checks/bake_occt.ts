@@ -16,10 +16,12 @@
 // Usage: node --max-old-space-size=8192 corpus_checks/bake_occt.ts [file-list.txt] [max MB, default 3]
 import fs from 'node:fs';
 import { BrepBuilder, type BrepData, decode, ITEM_KIND, rowCount } from '../packages/cad-brep/src/index.ts';
-import type { TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { failedPart, type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
-import { checkHeader, corpusFiles, diagnosticKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import {
+  checkHeader, corpusFiles, diagnosticKey, partFailedKey, plantedPart, plantVerdict, shortName,
+} from './corpus.ts';
 import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
 
 const plant = process.env.PLANT;
@@ -124,6 +126,12 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
       note('the model as it is: OCCT threw (left out)', `${where}: ${(e as Error).message.split('\n')[0]}`);
       continue;
     }
+    // (A part OCCT failed is said so in its result, not thrown: its kind from the data, its words for the example.)
+    if (failedPart(ref)) {
+      const [k, words] = partFailedKey(ref);
+      note(`the model as it is: OCCT failed the part, ${k} (left out)`, `${where}: ${words}`);
+      continue;
+    }
     R.parts++;
     const loose = looseIds(d);
     const mr = new Map((ref.measures ?? []).map((x) => [x.entityId, x])), sr = faceStats(ref);
@@ -149,6 +157,11 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
         b = await occt.tessellate({ ...req, linearDeflection: LINEAR * s, data: new Uint8Array(data.buffer) });
       } catch (e) {
         note('baked: OCCT threw', `${at}: ${(e as Error).message.split('\n')[0]}`);
+        continue;
+      }
+      if (failedPart(b)) {
+        const [k, words] = partFailedKey(b);
+        say(`baked: OCCT failed the part, ${k}`, `${at}: ${words}`);
         continue;
       }
       const mb = new Map((b.measures ?? []).map((x) => [x.entityId, x])), sb = faceStats(b);
