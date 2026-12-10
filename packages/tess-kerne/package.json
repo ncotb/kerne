@@ -14,10 +14,10 @@
     "test-native": "./build.sh test"
   },
   "dependencies": {
+    "@ncotb/cad-brep": "0.4.1",
     "@ncotb/cad-scene": "0.4.1"
   },
   "devDependencies": {
-    "@ncotb/cad-brep": "0.4.1",
     "@ncotb/cad-geom": "0.4.1"
   }
 }
