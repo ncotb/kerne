@@ -428,8 +428,9 @@ test('rule 4: an edge with both vertices on a trimmed curve is on its basis, tur
   assert.deepEqual(decode.edge(d, e[2]!), { curve: back, sameSense: true });
 });
 
-test('rule 4 for p-curves: a use of an edge with both vertices has no trimmed p-curve, its basis instead; a use of '
-  + 'an edge without both keeps its trim', () => {
+test('rule 4 for p-curves: a use of an edge with both vertices has no trimmed p-curve, its basis instead, the trim\'s '
+  + 'parameters its range from the edge\'s start (a range given kept); a use of an edge without both keeps its trim',
+() => {
   const b = new BrepBuilder();
   const { vs, es, plane } = square(b);
   // The bottom side's p-curve (u, v) = (t, 0), a trim of it, and a trim of that against its sense; the second face's
@@ -446,6 +447,7 @@ test('rule 4 for p-curves: a use of an edge with both vertices has no trimmed p-
   sense: true, preference: 'parameter' }), sameSense: true });
   const coedges = forward(es);
   coedges[0] = { ...coedges[0]!, pcurve: trim };
+  coedges[1] = { ...coedges[1]!, pcurve: trim, range: [0.25, 0.75] };
   coedges[2] = { ...coedges[2]!, pcurve: twice };
   const f = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
     coedges }] });
@@ -457,17 +459,38 @@ test('rule 4 for p-curves: a use of an edge with both vertices has no trimmed p-
   const h = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'unknown', sense: true,
     coedges: [{ edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [0, 0, 1],
       magnitude: 1 }), start: vs[0]!, sameSense: true }), orientation: 'forward', pcurve: half }] }] });
+  // A fourth face's edge from (1, 0) to (0, 0) against its curve, its use's p-curve the bottom side's trim: the range
+  // from the edge's start, (1, 0), at 1.
+  const back = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1 }),
+    start: vs[1]!, end: vs[0]!, sameSense: false });
+  const k = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'unknown', sense: true,
+    coedges: [{ edge: back, orientation: 'forward', pcurve: trim }] }] });
+  // A fifth's from (1, 0) to (0, 0) along its curve, a trim of a line against its sense, so rule 4 turns its sense;
+  // its use's p-curve runs as that trim does, from (1, 0): the range from the edge's start at 1 still.
+  const along = b.addEdge({ curve: b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [0, 0, 0],
+    direction: [1, 0, 0], magnitude: 1 }), trim1: { parameter: 1 }, trim2: { parameter: 0 }, sense: false,
+  preference: 'parameter' }), start: vs[1]!, end: vs[0]!, sameSense: true });
+  const against = b.addCurve({ kind: 'trimmed', basis: line, trim1: { parameter: 1 }, trim2: { parameter: 0 },
+    sense: false, preference: 'parameter' });
+  const j = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'unknown', sense: true,
+    coedges: [{ edge: along, orientation: 'forward', pcurve: against }] }] });
   b.addItem({ kind: 'face', ref: f });
   b.addItem({ kind: 'face', ref: g });
   b.addItem({ kind: 'face', ref: h });
+  b.addItem({ kind: 'face', ref: k });
+  b.addItem({ kind: 'face', ref: j });
   const d = b.finish();
-  const pcurves = (face: number) => {
+  const uses = (face: number) => {
     const l = decode.face(d, face).loops[0]!;
-    return l.kind === 'edge' ? l.coedges.map((c) => c.pcurve) : [];
+    return l.kind === 'edge' ? l.coedges.map((c) => [c.pcurve, c.range]) : [];
   };
-  assert.deepEqual(pcurves(f), [line, undefined, line, undefined]);
-  assert.deepEqual(pcurves(g), [loose]);
-  assert.deepEqual(pcurves(h), [half]);
+  // (The trim of a trim against its sense runs against the line: from 1 to 0.)
+  assert.deepEqual(uses(f), [[line, [0, 1]], [line, [0.25, 0.75]], [line, [1, 0]], [undefined, undefined]]);
+  assert.deepEqual(uses(g), [[loose, undefined]]);
+  assert.deepEqual(uses(h), [[half, undefined]]);
+  assert.deepEqual(uses(k), [[line, [1, 0]]]);
+  assert.deepEqual(decode.edge(d, along).sameSense, false);
+  assert.deepEqual(uses(j), [[line, [1, 0]]]);
 });
 
 test('rule 5: a face with loops on a rectangular trim is on its basis; a trim reversing a direction, or a face '
