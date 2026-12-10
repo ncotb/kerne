@@ -728,6 +728,17 @@ TEST_CASE("quadrature: noConvergence when the evaluations run out or the singula
   CHECK(div.status == Status::noConvergence);
   CHECK(std::isinf(div.error));
   CHECK(divCalls < 20000);  // given up once an infinite error can't come down, not after every evaluation
+  // Not integrable either, its halvings' change wobbling (1.5 + a sin(k ln x)) / x: a halving that shrinks it by less
+  // than half (rho 0.8) doesn't end the divergence, nor does one its rounding noise puts under its parent's; ended so,
+  // the estimate came out finite (11 to 18 against an infinite integral).
+  for (double k : {1.0, 2.0, 4.0, 6.0})
+    for (double amp : {0.5, 1.0, 1.4}) {
+      Estimate w = quadrature::integrate([=](double x) { return (1.5 + amp * std::sin(k * std::log(x))) / x; }, 0, 1,
+        0, 1e-8);
+      CHECK(w.status == Status::noConvergence);
+      if (!std::isinf(w.error)) check::fail(__FILE__, __LINE__, "the wobble at k " + check::show(k) + ", amplitude "
+        + check::show(amp) + ": a finite estimate " + check::show(w.error));
+    }
   // An interior singularity off every split point (1/3): its pieces narrow to rounding and stop there, their
   // estimates at least their values; honest, whether or not it converges.
   auto spike = [](double x) { return 1 / std::sqrt(std::fabs(x - 1.0 / 3)); };

@@ -10,7 +10,8 @@
 //   an endpoint singularity |K - G| misses it too (x^-0.9: 30 times too small), but successive d shrink
 //   geometrically, ratio rho, and what's still missing is about d rho / (1 - rho), taken twice over (the rule's
 //   halvings approach a pure geometric tail from below: x^-0.99 falls 1 % short of it). rho >= 1 (not shrinking:
-//   1 / x isn't integrable) is an infinite error, unless d is already at the rounding floor.
+//   1 / x isn't integrable) is an infinite error, unless d is already at the rounding floor, for the piece's halves
+//   and theirs until a halving halves the change, its rounding counted as change.
 // A piece too narrow for its nodes to be placed (64 ulp of where it is), or at an end of the range with a node
 // rounded onto it, isn't halved again, and its error is at least its whole value: nothing finer can be learned there.
 // The estimate is a sum over the pieces, so it covers what the rules can see: an integrand wild between the nodes of
@@ -40,7 +41,7 @@ constexpr double wg[4] = {0.129484966168869693270611432679082, 0.279705391489276
 struct Piece {
   double a, b, value, error, rounding;
   double change = -1;  // |value - its parent's| over the halving that made it; -1 for the whole range
-  bool divergent = false;  // a halving above the rounding floor that didn't shrink: until one clearly does
+  bool divergent = false;  // a halving above the rounding floor that didn't shrink: until one halves the change
   bool operator<(const Piece& o) const { return error < o.error; }
 };
 
@@ -122,11 +123,15 @@ Estimate integrate(const std::function<double(double)>& f, double a, double b, d
     }
     const double d = std::fabs(p.value - (l.value + r.value));
     const double rho = p.change > 0 ? d / p.change : 0.5;
-    // At the rounding floor a halving shows nothing either way, so a divergent chain stays divergent: near
-    // 1 / (1 - x)'s end the nodes' rounding (f's spread over the piece) outgrows the constant change before they
-    // freeze.
-    bool divergent = d <= l.rounding + r.rounding ? p.divergent : !(rho < 1);
-    const double tail = divergent ? inf : d <= l.rounding + r.rounding ? 0 : 2 * d * rho / (1 - rho);
+    // A halving above the rounding floor that doesn't shrink starts a divergent chain. It ends only where a halving
+    // shrinks the change to at most half its parent's, counting the halves' rounding as change: near 1 / (1 - x)'s
+    // end the change stays constant and its rounding noise makes rho fall below 1 by chance, and the nodes' rounding
+    // (f's spread over the piece) outgrows the change before they freeze. A piece beside a feature its parent's
+    // halving hadn't yet resolved (a speed falling steeply near an end: t4mec #9's edges) inherits the parent's
+    // divergence, and its own first halving ends it.
+    const double floor = l.rounding + r.rounding;
+    const bool divergent = p.divergent ? !(d + floor <= 0.5 * p.change) : d > floor && !(rho < 1);
+    const double tail = divergent ? inf : d <= floor ? 0 : 2 * d * rho / (1 - rho);
     l.divergent = r.divergent = divergent;
     l.change = r.change = d;
     l.error = maxNum(l.error, tail);

@@ -983,3 +983,31 @@ TEST_CASE("a trim across 0 of a periodic basis: within() holds the whole trim, i
     CHECK_NEAR(std::fabs(far.t), M_PI / 2, 0, 1e-9);
   }
 }
+
+TEST_CASE("arcLength of a curve whose speed falls steeply near an end (t4mec #9's edges #982 and #2914): ok, to "
+  "within its estimate of the chords' extrapolated length") {
+  // Single Bezier spans whose last two poles are close (speed 500 falling to 0.24): the halvings at the end don't
+  // shrink until the fall is resolved, a divergent chain, and the pieces beside it inherit that; their own first
+  // halvings, at the rounding floor, end it (a divergence kept through them gave noConvergence). The lengths: chord
+  // sums over 2^18 and 2^20 chords, Richardson-extrapolated (geom_curves' method, finer).
+  const std::vector<double> p13{
+    971.9552384020001, 409.67041921000003, -589.183820093, 978.070855515, 391.070327583, -588.3779784999999,
+    996.7764352439999, 333.73621894400003, -585.8938698860001, 1000.217893321, 306.28388789400003, -584.328964416,
+    1004.940879871, 293.872243772, -583.836264618, 1003.477619526, 271.39386694899997, -582.260097974,
+    1029.964338685, 224.259473801, -581.025079859, 1011.6963211279999, 177.132205062, -576.690177358, 1036.558847903,
+    138.953447102, -575.9267370709999, 1016.473392337, 129.198129793, -573.89725673, 1030.462973316, 118.524504488,
+    -574.182686093, 1029.943319306, 77.62004723019001, -571.512900771, 1025.006276622, -3.639823860416e-05,
+    -566.150858673, 1025.0182734090001, -3.640912260572e-05, -566.16445498};
+  const std::vector<double> p7{
+    653.831673532, 599.999992648, -183.90863992299998, 650.3119144240001, 600.0000132160001, -180.730227759,
+    634.449874202, 600.040363941, -166.417685622, 628.9721118729999, 599.9237276169999, -163.26960413700002,
+    629.617579987, 600.020809763, -163.3876282, 620.976472121, 600.0562582809999, -155.730829983, 599.999903801,
+    599.9506257, -141.457827414, 599.999907796, 599.999907796, -141.49170776};
+  for (auto [deg, poles, chords] : {std::tuple{13, p13, 416.212070223093}, std::tuple{7, p7, 68.585614320451}}) {
+    auto cv = bspline(3, deg, {0, 1}, {deg + 1, deg + 1}, poles);
+    Estimate e = arcLength(*cv, 0, 0.9999999999999991, 1e-10);
+    CHECK(e.status == Status::ok);
+    CHECK(e.error <= 1e-10 * e.value);
+    CHECK_NEAR(e.value, chords, 1e-12, e.error + 1e-12 * chords);
+  }
+}
