@@ -133,7 +133,7 @@ function samples(g: Geometry, d: BrepData, f: number):
 }
 
 /** Whether every face of the piece has its points each within tol of a point inside an opposite face of it. */
-function onOpposites(g: Geometry, d: BrepData, faces: number[], tol: number): boolean {
+export function onOpposites(g: Geometry, d: BrepData, faces: number[], tol: number): boolean {
   const S = new Map<number, NonNullable<ReturnType<typeof samples>>>();
   for (const f of faces) {
     const s = samples(g, d, f);
