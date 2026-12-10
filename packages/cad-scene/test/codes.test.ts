@@ -35,6 +35,13 @@ test('codes: each builder\'s message from its data', () => {
     + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
   assert.equal(messageOf('smlib.folded', { count: 4 }),
     '4 triangles SMLib made twice or folded back on themselves removed');
+  assert.equal(messageOf('smlib.tessellateStatus', { statuses: [{ status: 1001, count: 1 }], faces: [] }),
+    'SMLib\'s tessellator returned status 1001');
+  assert.equal(messageOf('smlib.tessellateStatus', { statuses: [{ status: 1001, count: 2 }], faces: [] }),
+    'SMLib\'s tessellator returned status 1001 (2 times)');
+  assert.equal(coded('warning', 'smlib.tessellateStatus', { statuses: [{ status: 1001, count: 3 },
+    { status: 1003, count: 1 }], faces: [17] }).message,
+  'SMLib\'s tessellator returned status 1001 (3 times), status 1003: #17');
   assert.equal(namedIds([]), '');
   assert.equal(messageOf('cache.cachedFailure', { at: '2026-12-07T00:00:00.000Z' }),
     'a cached failure from 2026-12-07T00:00:00.000Z; retryFailures retries it');
@@ -64,7 +71,7 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
     'mesh.partFailed',
     'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped',
-    'smlib.folded', 'smlib.retried', 'target.summary', 'tessellation.failed']);
+    'smlib.folded', 'smlib.retried', 'smlib.tessellateStatus', 'target.summary', 'tessellation.failed']);
 });
 
 test('codes: the mesh notes\' and the tessellation\'s messages from their data', () => {

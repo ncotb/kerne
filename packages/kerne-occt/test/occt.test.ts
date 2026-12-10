@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AREA_ORACLE_ID } from '@ncotb/cad-oracle';
-import { BackendError, type BackendErrorCode, failedPart, hasCode, meshDeflections, openEdgesMessage, partInstances,
+import { BackendError, type BackendErrorCode, coded, failedPart, hasCode, meshDeflections, openEdgesMessage,
+  partInstances,
   type Part, tessellateScene } from '@ncotb/cad-scene';
 import { buildSubset, parseStep } from '@ncotb/step-parser';
 import { STEP_ADAPTER, STEP_WRITER_VERSION, StepTessellator } from '@ncotb/step-export';
@@ -415,6 +416,57 @@ test("curve ids: a composite curve's segments take the composite's, an edge-base
   assert.deepEqual(await ids(wireframes[1]!, 38),
     [31, 47, 59, 69, 83, 95, 107, 117, 131, 143, 155, 165, 179, 191, 203, 213]);
   tess.dispose();
+});
+
+test('an abort inside OCCT (a trap) fails the part, coded (mesh.partFailed, aborted), and the next call gets a new '
+  + 'instance; any other throw is thrown, the instance kept', { skip }, async () => {
+  const bytes = fs.readFileSync(new URL('../dist/kerne_occt.wasm', import.meta.url));
+  const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as OcctFactory;
+  const { scene } = await load(cube);
+  const part = scene.parts[0]!;
+  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+    angularDeflection: 0.5 };
+  // (Each instance's _occt_tessellate made to throw `next` once, as the module does when OCCT aborts.)
+  let instances = 0, next: Error | undefined;
+  const tess = new OcctTessellator();
+  await tess.init({ glue: async (arg) => {
+    instances++;
+    const m = await factory(arg) as Record<string, unknown>;
+    const call = m._occt_tessellate as (...a: number[]) => number;
+    m._occt_tessellate = (...a: number[]) => {
+      const e = next;
+      next = undefined;
+      if (e) throw e;
+      return call(...a);
+    };
+    return m;
+  }, wasm: bytes, version: 'x' });
+  try {
+    const good = await tess.tessellate(req);
+    assert.ok(good.indices.length > 0);
+    next = new WebAssembly.RuntimeError('unreachable');
+    const r = await tess.tessellate(req);
+    assert.equal(r.indices.length, 0);
+    assert.deepEqual(r.faces, []);
+    assert.deepEqual(r.diagnostics.filter((d) => d.code !== undefined), [coded('error', 'mesh.partFailed',
+      { backend: 'OCCT', kind: 'aborted', reason: 'aborted inside OCCT' })]);
+    assert.equal(instances, 1);
+    assert.deepEqual(await tess.tessellate(req), good);
+    assert.equal(instances, 2);
+    // Not a trap: ours to throw, and the instance (not dead) kept.
+    next = new TypeError('x');
+    await assert.rejects(tess.tessellate(req), TypeError);
+    assert.deepEqual(await tess.tessellate(req), good);
+    assert.equal(instances, 2);
+    // Disposed, after an abort too, it's unloaded: no new instance.
+    next = new WebAssembly.RuntimeError('unreachable');
+    await tess.tessellate(req);
+    tess.dispose();
+    await assert.rejects(tess.tessellate(req), backendError('notInitialized'));
+    assert.equal(instances, 2);
+  } finally {
+    tess.dispose();
+  }
 });
 
 test("a host's module: the glue and module given by URL, bytes, factory or compiled module, with a version",

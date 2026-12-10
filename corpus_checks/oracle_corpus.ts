@@ -287,7 +287,7 @@ export const check: FileCheck<undefined, Result> = {
             `${at}: ${m.area.value} vs ${refs.map((x) => x.area).join(', ')}, boundary ${m.boundary.toPrecision(3)}`,
             !(near <= 1e-4));
         }
-        add(R.coverage, `${kind.padEnd(11)} ${m.area.status !== 'ok' ? `${m.area.status}: ${m.why}`
+        add(R.coverage, `${kind.padEnd(11)} ${m.area.status !== 'ok' ? `${m.area.status}${m.why ? `: ${m.why}` : ''}`
           : ok ? 'trusted' : m.flags.length ? `flagged ${m.flags.join(', ')}` : 'error estimate past 1e-9'}`, at,
           m.area.status !== 'ok' || !ok);
         // Today's oracle, where it covers the face.
