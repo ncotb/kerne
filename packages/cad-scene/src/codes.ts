@@ -192,6 +192,12 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'smlib.retried': { retried: number; improved: number };
   /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
   'smlib.folded': { count: number };
+  /**
+   * SMLib's tessellator (SmApiTessellate) returned statuses other than success (kerne-smlib): each status with how many
+   * of the part's calls returned it, and the faces whose call was theirs alone (a face meshed again alone); a shell's
+   * call names no face.
+   */
+  'smlib.tessellateStatus': { statuses: { status: number; count: number }[]; faces: number[] };
   /** A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). */
   'cache.cachedFailure': { at: string };
 }
@@ -429,6 +435,9 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
     + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
   'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
+  'smlib.tessellateStatus': ({ statuses, faces }) => 'SMLib\'s tessellator returned '
+    + statuses.map(({ status, count }) => `status ${status}${count > 1 ? ` (${count} times)` : ''}`).join(', ')
+    + (faces.length ? `: ${namedIds(faces)}` : ''),
   'cache.cachedFailure': ({ at }) => `a cached failure from ${at}; retryFailures retries it`,
 };
 

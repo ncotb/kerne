@@ -81,6 +81,8 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'fallback.failedToo': [[{ fallback: 'f', error: 'x' }, []]],
   'smlib.retried': [[{ retried: 1, improved: 1 }, []]],
   'smlib.folded': [[{ count: 1 }, []]],
+  'smlib.tessellateStatus': [[{ statuses: [{ status: 1001, count: 2 }], faces: [5, 6] }, face(5, 6)],
+    [{ statuses: [{ status: 1001, count: 1 }], faces: [] }, []]],
   'cache.cachedFailure': [[{ at: 'a' }, []]],
   'heal.facesTurned': [[{ faces: 3, shells: [row(4), row(0, 2)] }, shell(4)]],
   'heal.edgeTwiceLeft': [[{ shell: row(5), why: 'noTurning' }, shell(5)]],
