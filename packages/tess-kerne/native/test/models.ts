@@ -222,7 +222,7 @@ function meridian(b: BrepBuilder, u: number): number {
  * `offC` move the south vertex off the pole across the meridians at a and at c, a rounding's worth.
  */
 function lune(a: number, c: number, off = 0, offC = 0, pcurves?: [number, number],
-  inner?: (b: BrepBuilder) => Loop): BrepBuilder {
+  inner?: (b: BrepBuilder) => Loop, seamPcurve?: 'slanted' | 'parabola'): BrepBuilder {
   const b = new BrepBuilder();
   const s = b.addVertex({ point: [-off * Math.sin(a) - offC * Math.sin(c), off * Math.cos(a) + offC * Math.cos(c),
     -1] });
@@ -234,10 +234,16 @@ function lune(a: number, c: number, off = 0, offC = 0, pcurves?: [number, number
   const pc = (u: number) => b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [u, -Math.PI / 2],
     direction: [0, 1], magnitude: Math.PI }), trim1: { parameter: 0 }, trim2: { parameter: 1 }, sense: true,
     preference: 'unspecified' });
+  // (Or the meridian at a's an unbounded curve through (u, -pi / 2) or (u, 0) that isn't its isoline: a line slanted
+  // off it, or a parabola whose vertex's tangent runs along it.)
+  const pcA = (u: number) => seamPcurve === 'slanted'
+    ? b.addCurve({ kind: 'line', point: [u, -Math.PI / 2], direction: [1e-6, 1], magnitude: Math.PI })
+    : seamPcurve === 'parabola'
+      ? b.addCurve({ kind: 'parabola', position: { origin: [u, 0], xDir: [1, 0] }, focalDist: 0.25 }) : pc(u);
   const face = b.addFace({ surface: b.addSurface({ kind: 'sphere', position: AXIS, radius: 1 }), sameSense: true,
     loops: [{ kind: 'edge', bound: 'outer', sense: true,
       coedges: [{ edge: mc, orientation: 'forward', ...(pcurves ? { pcurve: pc(pcurves[1]) } : {}) },
-        { edge: ma, orientation: 'reversed', ...(pcurves ? { pcurve: pc(pcurves[0]) } : {}) }] },
+        { edge: ma, orientation: 'reversed', ...(pcurves ? { pcurve: pcA(pcurves[0]) } : {}) }] },
       ...(inner ? [inner(b)] : [])] });
   sheet(b, face);
   return b;
@@ -320,6 +326,14 @@ export const luneOnSeam = (): BrepBuilder => lune(0, Math.PI / 2);
  */
 export const luneOnSeamPcurves = (): BrepBuilder => lune(0, Math.PI / 2, 0, 0, [0, Math.PI / 2]);
 export const luneOnSeamPcurvesFar = (): BrepBuilder => lune(0, Math.PI / 2, 0, 0, [2 * Math.PI, Math.PI / 2]);
+/**
+ * luneOnSeamPcurves with the seam meridian's p-curve unbounded and not along its isoline (Slanted: a line a hair off
+ * it; Parabola: one whose vertex's tangent runs along it), which say no copy: unplaced, as luneOnSeam.
+ */
+export const luneOnSeamPcurvesSlanted = (): BrepBuilder =>
+  lune(0, Math.PI / 2, 0, 0, [0, Math.PI / 2], undefined, 'slanted');
+export const luneOnSeamPcurvesParabola = (): BrepBuilder =>
+  lune(0, Math.PI / 2, 0, 0, [0, Math.PI / 2], undefined, 'parabola');
 /** luneOnSeamPcurves with both p-curves a period down: the other meridian's placed a period off its own. */
 export const luneOnSeamPcurvesShifted = (): BrepBuilder =>
   lune(0, Math.PI / 2, 0, 0, [-2 * Math.PI, Math.PI / 2 - 2 * Math.PI]);
@@ -4373,7 +4387,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   tangentHoleSplitPcurves: () => tangentHole(true, true, 0, true),
   luneTinyPoleEdge,
   cuspCrossing: cuspCrossing_, cuspCrossingMirrored, cuspCrossingTight, cuspCrossingTurned, cuspSeam: cuspSeam_,
-  luneOnSeamPcurves, luneOnSeamPcurvesFar, luneOnSeamPcurvesShifted, luneSplitPcurves, luneSplitPcurvesDisagree,
+  luneOnSeamPcurves, luneOnSeamPcurvesFar, luneOnSeamPcurvesShifted, luneOnSeamPcurvesSlanted,
+  luneOnSeamPcurvesParabola, luneSplitPcurves, luneSplitPcurvesDisagree,
   seamConeTurned, coneApexLoop: () => coneApexLoop(), coneApexLoopTurned: () => coneApexLoop(true),
   kinkStripQuadratic: () => kinkStrip(false, true), kinkStripRun: () => kinkStrip(false, false, 0.004, true),
   kinkStripRunShaped: () => kinkStrip(false, false, 0.004, true, 0, { along: 2, shear: 0.3, vary: true }),

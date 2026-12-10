@@ -963,8 +963,10 @@ TEST_CASE("a seam use no junction places, its given p-curve parameterized otherw
     CHECK(!fb.againstSense);
     CHECK(std::fabs(meshArea(m, 0, fb, 0.05, 1e-4) - M_PI) < 1e-2);
   }
-  // (Each said by its kind too: a seam's side unsettled, at its use or its chain.)
-  for (const char* name : {"luneOnSeamPcurvesFar", "luneSplitPcurvesDisagree"}) {
+  // (Each said by its kind too: a seam's side unsettled, at its use or its chain.) And Slanted, Parabola: the seam's
+  // p-curve unbounded and not along its isoline, which says no copy (a bounded one's mean along it would).
+  for (const char* name : {"luneOnSeamPcurvesFar", "luneSplitPcurvesDisagree", "luneOnSeamPcurvesSlanted",
+         "luneOnSeamPcurvesParabola"}) {
     const FaceBoundary fb = EdgeMesh(load(name), o).face(0);
     CHECK(fb.status == cadgeom::Status::singular);
     CHECK(fb.code == FaceCause::seamSideUnsettled);

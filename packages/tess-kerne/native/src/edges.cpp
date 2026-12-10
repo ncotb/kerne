@@ -2364,12 +2364,21 @@ struct EdgeMesh::Impl {
     // p-curves, even ones parameterized otherwise (which only seed inversion), the copy is the one those p-curves put
     // it at against that neighbour: the source's word, not a guess. The neighbour's whole periods between its p-curve
     // and its placement, each taken at its mean along the seam's direction; neighbours that disagree leave it
-    // unplaced. Without given p-curves it stays unplaced (singular).
+    // unplaced. Without given p-curves it stays unplaced (singular). An unbounded p-curve (the canonical model
+    // holds an edge's with both vertices untrimmed, a line where the source trimmed one) says it only if it runs
+    // along that direction's isoline, a line constant in it: its value anywhere.
     auto pcurveMean = [&](int k, int d, double& out) {
       const Coedge& C = coedges[cs[k]];
       if (!C.pcurve) return false;
       const CurveDomain D = C.pcurve->domain();
-      if (!std::isfinite(D.range.lo) || !std::isfinite(D.range.hi)) return false;
+      if (!std::isfinite(D.range.lo) || !std::isfinite(D.range.hi)) {
+        CurvePoint q;
+        if (C.pcurve->eval(0, 2, q) != Status::ok) return false;
+        const double along = d ? q.d1.y : q.d1.x, speed = norm(q.d1);
+        if (!(speed > 0) || std::fabs(along) > 1e-12 * speed || norm(q.d2) > 1e-12 * speed) return false;
+        out = d ? q.p.y : q.p.x;
+        return std::isfinite(out);
+      }
       double sum = 0;
       for (int i = 0; i <= 8; i++) {
         CurvePoint q;
