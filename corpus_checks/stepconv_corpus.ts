@@ -3,11 +3,12 @@
 // imported and tessellated here (as stepconv's defaults: tess-workers pools of tess-kerne with SMLib its fallback, each
 // cached, the medium profile, no edges or curves) for the export view each output should come from; then, per format:
 //   - the exit code the format's default target asks (rendering for three.js and glTF, manufacturing for 3MF:
-//     packages/cad-scene/README.md): 4 with nothing written where a part fails it (a face withheld, or no mesh),
-//     else 0; nothing on standard output; and its summary, as data (StepconvSummary, never its text), saying the
-//     scene's parts, B-rep parts and tessellated parts, the target's view's placed parts and triangles, the parts
-//     without a mesh and those failing the target, the faces withheld (each counted under a criterion), healing as
-//     the default heals, and a tessellation time with healing's in it;
+//     packages/cad-scene/README.md): 4 with nothing written where a part fails it (a face withheld, no mesh, or,
+//     under manufacturing, a mesh not a closed, oriented manifold over its closed shells: Mesh.defectFaces), else 0;
+//     nothing on standard output; and its summary, as data (StepconvSummary, never its text), saying the scene's
+//     parts, B-rep parts and tessellated parts, the target's view's placed parts and triangles, the parts without a
+//     mesh, those failing the target and those failing it for their mesh, the faces withheld (each counted under a
+//     criterion), healing as the default heals, and a tessellation time with healing's in it;
 //   - the output read back with that format's own tools: three.js's ObjectLoader; the Khronos glTF-Validator (its
 //     errors are problems; it knows no Draco) and glTF-Transform with the Draco decoder for GLB and for glTF with its
 //     .bin; lib3mf in strict mode for 3MF;
@@ -18,8 +19,9 @@
 //   - in the sample, the bin's outputs byte-identical to main's, its exit code, standard output and summary
 //     (--summary-json, but for times and caches' counts) the same; its wall time against its times gives the startup.
 // Prints, per format, sizes and the summary's import, tessellation and export times, the exits by code, and the
-// runs exiting 4 with the criteria their withheld faces are in error by. Several files at once
-// (runner.ts: CHILDREN, MESH_WORKERS), stepconv given --workers to fit (its outputs don't depend on it; its times do).
+// runs exiting 4 with the criteria their withheld faces are in error by, the parts not manifold and without a mesh.
+// Several files at once (runner.ts: CHILDREN, MESH_WORKERS), stepconv given --workers to fit (its outputs don't
+// depend on it; its times do).
 // Usage:
 //   node corpus_checks/stepconv_corpus.ts [file-list.txt] [max MB, default 2] [sample size, default 20]
 //   (progress on standard error)
@@ -212,23 +214,28 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     const TARGET: Record<Format, TargetName> = { json: 'rendering', glb: 'rendering', gltf: 'rendering',
       '3mf': 'manufacturing' };
     const byTarget = new Map<TargetName, { meshed: number; view: ExportView; failing: number[]; failed: number[];
-      withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number; viewTriangles: number }>();
+      notManifold: number[]; withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number;
+      viewTriangles: number }>();
     for (const target of new Set(Object.values(TARGET))) {
       const { meshes } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target });
       const minAngle = TARGETS[target].meshing.minAngle;
       const view = exportView(scene, { ...deflections, minAngle, target, edges: false, curves: false });
-      // (The parts without a mesh, and those failing the target: without one, or with faces withheld.)
+      // (The parts without a mesh, and those failing the target: without one, with faces withheld, or, where the
+      // target makes it an error (its level a), with a mesh not a closed, oriented manifold.)
       const level = (i: number) => scene.parts[i]!.lods.find((l) => l.target === target && l.minAngle === minAngle);
       const breps = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
       const failed = breps.filter((i) => !meshes.has(i));
-      const failing = breps.filter((i) => !meshes.has(i) || level(i)?.withheld?.length);
+      const manifoldError = TARGETS[target].levels.a.error !== undefined;
+      const notManifold = breps.filter((i) => meshes.has(i) && manifoldError && level(i)?.mesh.defectFaces?.length);
+      const failing = breps.filter((i) => !meshes.has(i) || level(i)?.withheld?.length || notManifold.includes(i));
       const withheld = breps.reduce((n, i) => n + (meshes.has(i) ? level(i)?.withheld?.length ?? 0 : 0), 0);
       let viewPlaced = 0, viewTriangles = 0;
       const walk = (n: ExportNode) => {
         for (const p of n.parts) { viewPlaced++;
         viewTriangles += view.looks[p.look]!.indices.length / 3; } n.children.forEach(walk); };
       walk({ parts: view.parts, children: view.roots } as ExportNode);
-      byTarget.set(target, { meshed: meshes.size, view, failing, failed, withheld, placed: placedParts(view, scene),
+      byTarget.set(target, { meshed: meshes.size, view, failing, failed, notManifold, withheld,
+        placed: placedParts(view, scene),
         viewPlaced, viewTriangles });
     }
     const rendering = byTarget.get('rendering')!;
@@ -267,10 +274,11 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const said = { exit: s.exit, parts: s.parts.total, meshed: s.parts.tessellated, brep: s.parts.brep,
         placed: s.parts.placed, triangles: s.triangles, healed: s.healed,
         failed: s.parts.failed.map((x) => x.part).join(), failing: s.parts.failing.map((x) => x.part).join(),
-        withheld: s.withheld?.faces ?? 0, counted: byCriterion >= (s.withheld?.faces ?? 0) };
+        notManifold: s.parts.notManifold.map((x) => x.part).join(), withheld: s.withheld?.faces ?? 0,
+        counted: byCriterion >= (s.withheld?.faces ?? 0) };
       const want = { exit: code, parts: scene.parts.length, meshed: tv.meshed, brep, placed: tv.viewPlaced,
         triangles: tv.viewTriangles, healed: HEAL_BY_DEFAULT, failed: tv.failed.join(), failing: tv.failing.join(),
-        withheld: tv.withheld, counted: true };
+        notManifold: tv.notManifold.join(), withheld: tv.withheld, counted: true };
       for (const [k, v] of Object.entries(want)) if (said[k as keyof typeof said] !== v) fp(
         `summary ${k} ${said[k as keyof typeof said]}, expected ${v}`);
       // (Every run here meshes: tessellation's time given, healing's in it.)
@@ -280,9 +288,9 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         // (Nothing written; the criteria the withheld faces fail, counted over the parts, and parts with no mesh.)
         if (fs.existsSync(out)) fp('exit 4 with the output written');
         const crit = Object.entries(s.withheld?.byCriterion ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-        const none = s.parts.failed.length;
-        r.failing.push([format, [...crit.map(([c, n]) => `${c} ${n}`), ...(none ? [`no mesh ${none}`] : [])]
-          .join(', ')]);
+        const none = s.parts.failed.length, open = s.parts.notManifold.length;
+        r.failing.push([format, [...crit.map(([c, n]) => `${c} ${n}`), ...(open ? [`not manifold ${open}`] : []),
+          ...(none ? [`no mesh ${none}`] : [])].join(', ')]);
         continue;
       }
       const tt = r.totals[format];
@@ -403,7 +411,8 @@ if (import.meta.main) {
   console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits].filter(([k]) => k.startsWith(`${x} `))
     .map(([k, n]) => `${k.split(' ')[1]}: ${n}`).sort().join(', ')}`).join('; ')}`);
   console.log(`runs exiting 4, a file in a format (its default target failed: the withheld faces by criterion, over `
-    + `the parts, and the parts without a mesh): ${failing.length} of ${counts.files * FORMATS.length}`);
+    + `the parts, the parts not a closed manifold, and those without a mesh): ${failing.length} of `
+    + `${counts.files * FORMATS.length}`);
   for (const x of failing.sort()) console.log(`  ${x}`);
   console.log(`problems ${counts.problems}`);
   for (const p of problems) console.log(`  ${p}`);

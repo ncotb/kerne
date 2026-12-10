@@ -741,6 +741,16 @@ export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>,
   return out;
 }
 
+/**
+ * Of the parts failing the target (failingParts), those failing it for a mesh not a closed, oriented manifold over its
+ * closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
+ */
+export function notManifoldParts(scene: Scene, failing: readonly number[], target: string, d: Deflections,
+  minAngle?: number): number[] {
+  if (TARGETS[target as TargetName]?.levels.a.error === undefined) return [];
+  return failing.filter((i) => levelOf(scene.parts[i]!, target, d, minAngle)?.mesh.defectFaces?.length);
+}
+
 /** stepconv's options beyond its arguments, for callers in the same process. */
 export interface StepconvOptions {
   /** Told the run's summary as data, as --summary-json writes it (whatever --quiet). */
@@ -762,7 +772,12 @@ export interface StepconvSummary {
     /** B-rep parts without a mesh (tessellation failed). */
     failed: PartRef[];
     /** Under a target, the parts failing it (failingParts): left out with --exclude-failing, else nothing written. */
-    failing: PartRef[] };
+    failing: PartRef[];
+    /**
+     * Of `failing`, those whose mesh is not a closed, oriented manifold over its closed shells (Mesh.defectFaces) under
+     * a target that makes that an error (manufacturing, analysis), with or without a face withheld; empty without one.
+     */
+    notManifold: PartRef[] };
   triangles: number;
   bytesWritten: number;
   /** The meshing profile (custom where the deflections are no profile's), the deflections, the target. */
@@ -814,7 +829,8 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     exit: r.exit,
     parts: { total: scene.parts.length, brep, ...(meshed ? { tessellated: r.meshed } : {}), placed,
       failed: meshed ? scene.parts.flatMap((p, i) => (p.brep && !r.meshes.has(i) ? [ref(i)] : [])) : [],
-      failing: r.failing.map(ref) },
+      failing: r.failing.map(ref),
+      notManifold: r.target ? notManifoldParts(scene, r.failing, r.target, r.deflections, r.minAngle).map(ref) : [] },
     triangles,
     bytesWritten: r.written,
     profile: meshProfileOf(r.deflections) ?? 'custom',
