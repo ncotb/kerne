@@ -210,8 +210,15 @@ function measurePart(d: BrepData, where: string, R: Result): { keep: Float64Arra
         // (a B-spline closed in fact has a period its row doesn't, and outside the row's domain evaluation gives the
         // edge's clamped point, status outOfDomain); undefined where any evaluation isn't ok.
         const si = g.surfaceInfo(sf);
-        const wrap = (x: number, [lo, hi]: [number, number], period: number) => period > 0 && (x < lo || x > hi)
-          ? x - period * Math.floor((x - lo) / period) : x;
+        // (Then an end past a bound by rounding taken onto it, by the face API's own rule, mirrored: within
+        // 1e-12 x (1 + the bounds' larger magnitude), cad-geom's cad_geom_api.cpp. A range trimmed exactly to the
+        // domain can end there a rounding past it, which evalSurface would refuse.)
+        const onto = (x: number, [lo, hi]: [number, number]) => {
+          const slack = 1e-12 * (1 + Math.max(Math.abs(lo), Math.abs(hi)));
+          return x < lo && x >= lo - slack ? lo : x > hi && x <= hi + slack ? hi : x;
+        };
+        const wrap = (x: number, [lo, hi]: [number, number], period: number) => onto(period > 0 && (x < lo || x > hi)
+          ? x - period * Math.floor((x - lo) / period) : x, [lo, hi]);
         const img = (ts2: number[]) => {
           const e2 = g.evalCoedge(c, ts2, 0), q: number[] = [];
           if (e2.status !== 'ok' || e2.statuses.some((x) => x !== 0)) return undefined;
