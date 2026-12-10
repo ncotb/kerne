@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import type { TessellationRequest, TessellationResult, Tessellator } from '../packages/cad-scene/src/index.ts';
 import { CachedTessellator } from '../packages/tess-cache/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { MARKER, emptyCache, runRound } from '../corpus_checks/round.ts';
+import { MARKER, emptyCache, roundArgs, runRound } from '../corpus_checks/round.ts';
+import { defaultList } from '../corpus_checks/corpus.ts';
 import { cachedMesher, stepconvCacheArgs } from '../corpus_checks/mesh-cache.ts';
 
 // A check: prints its arguments, what the cache holds besides the marker and its IDLE_MS, then adds its own name to
@@ -140,4 +141,12 @@ test('cachedMesher: outside a round, the pool behind a StepTessellator and nothi
   await m.tessellate({ format: 'cad-brep', data: new Uint8Array([1]), linearDeflection: 0.1, angularDeflection: 0.5 });
   await m.tessellate({ format: 'cad-brep', data: new Uint8Array([1]), linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.equal(p.calls, 2);
+});
+
+test('roundArgs: no list or size, each check its own defaults; either, the list and the size with the other\'s '
+  + 'default', () => {
+  assert.deepEqual(roundArgs(undefined, undefined), []);
+  assert.deepEqual(roundArgs('a.txt', undefined), [path.resolve('a.txt'), '1000']);
+  assert.deepEqual(roundArgs(undefined, '2'), [defaultList, '2']);
+  assert.deepEqual(roundArgs('a.txt', '2'), [path.resolve('a.txt'), '2']);
 });

@@ -5,8 +5,10 @@
 // standard output into `<out>/<check>.log` and its standard error to both this process's and `<out>/<check>.err`; a
 // failing check doesn't stop the round, but makes it exit 1. Usage:
 //   node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] <check> [<check> ...]
-// with the list default test_corpus/third_party.txt, the size 1000 MB, the output workdir/round-<time>/ (logs to
-// compare with the committed ones), the cache workdir/mesh-cache/; the runner's watchdog off (IDLE_MS=0) unless set.
+// with neither --list nor --max-mb, each check given no arguments: its own defaults (lists, size limit), as its
+// committed log was made; with either, each check given the list (default test_corpus/third_party.txt) and the size
+// (default 1000 MB). The output workdir/round-<time>/ (logs to compare with the committed ones), the cache
+// workdir/mesh-cache/; the runner's watchdog off (IDLE_MS=0) unless set.
 // It refuses to start (exit 2) on a stale module, as each check does (corpus.ts's corpusFiles).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,6 +32,11 @@ export interface RoundOptions {
   nodeArgs?: string[];
   /** Where the checks' standard error also goes (default this process's). */
   stderr?: NodeJS.WritableStream;
+}
+
+/** What each check of a round is given after its script (above): nothing, or a list and a size. */
+export function roundArgs(list: string | undefined, maxMb: string | undefined): string[] {
+  return list === undefined && maxMb === undefined ? [] : [path.resolve(list ?? defaultList), maxMb ?? '1000'];
 }
 
 /** Runs a round (above); the checks' exit codes in order. Throws, before emptying anything, on a caller's mistake. */
@@ -92,7 +99,7 @@ if (import.meta.main) {
   const cacheDir = path.join(repoDir, 'workdir/mesh-cache');
   const outDir = path.resolve(values.out ?? path.join(repoDir, `workdir/round-${stamp}`));
   const codes = await runRound({ checks: positionals, checksDir: import.meta.dirname, cacheDir, outDir,
-    args: [path.resolve(values.list ?? defaultList), values['max-mb'] ?? '1000'],
+    args: roundArgs(values.list, values['max-mb']),
     nodeArgs: ['--max-old-space-size=12000'] });
   console.error(`round: logs in ${outDir}; mesh cache ${(dirBytes(cacheDir) / 2 ** 30).toFixed(2)} GiB`);
   process.exit(codes.every((c) => c === 0) ? 0 : 1);
