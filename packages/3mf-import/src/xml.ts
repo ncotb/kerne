@@ -5,6 +5,8 @@
 // attributes, text with entities and character references, comments, CDATA, processing instructions; a document type
 // declaration is skipped (3MF forbids them). Namespaces are the caller's (`Scopes`).
 
+import type { XmlProblem } from '@ncotb/cad-scene';
+
 export interface XmlHandler {
   /** An element's start: its qualified name, its attributes as [name, value, name, value, ...], whether it's empty. */
   start(name: string, attrs: string[], empty: boolean): void;
@@ -13,7 +15,7 @@ export interface XmlHandler {
   text?(s: string): void;
   wantText?(): boolean;
   /** A problem in the document; reading goes on where it can. */
-  problem(message: string): void;
+  problem(p: XmlProblem): void;
 }
 
 const TAG = /<([^\s/>!?]+)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/y;
@@ -38,7 +40,7 @@ export function decodeXml(s: string): string {
 export class XmlTokenizer {
   private buf = '';
   private readonly h: XmlHandler;
-  /** Characters handed on before `buf`, for messages. */
+  /** Characters handed on before `buf`, for problems' offsets. */
   private consumed = 0;
 
   constructor(handler: XmlHandler) {
@@ -52,7 +54,7 @@ export class XmlTokenizer {
 
   end(): void {
     this.run(true);
-    if (this.buf.trim()) this.h.problem(`the document ends inside markup at character ${this.consumed}`);
+    if (this.buf.trim()) this.h.problem({ kind: 'endsInMarkup', at: this.consumed });
     this.buf = '';
   }
 
@@ -69,7 +71,7 @@ export class XmlTokenizer {
       }
       if (lt < 0) break;
       const next = b.charCodeAt(lt + 1);
-      if (Number.isNaN(next)) { if (final) pos = this.skip(b, lt, b.length, 'a lone <'); break; }
+      if (Number.isNaN(next)) { if (final) pos = this.skip(b, lt, b.length, 'loneLt'); break; }
       let close = -1;
       // Comments, CDATA, declarations and processing instructions end at their own terminators, not at a `>`.
       const special = next === 0x21 || next === 0x3f;
@@ -86,7 +88,7 @@ export class XmlTokenizer {
           // A document type declaration, with its internal subset if any.
           const bracket = b.indexOf('[', lt), gt = b.indexOf('>', lt);
           close = bracket >= 0 && (gt < 0 || bracket < gt) ? this.through(b, bracket, ']>') : gt < 0 ? -1 : gt + 1;
-          if (close >= 0) h.problem('a document type declaration, ignored');
+          if (close >= 0) h.problem({ kind: 'doctype' });
         }
       } else if (next === 0x3f /* ? */) close = this.through(b, lt, '?>');
       else if (next === 0x2f /* / */) {
@@ -113,7 +115,7 @@ export class XmlTokenizer {
       }
       if (close < 0 && special) {
         if (!final) { pos = lt; break; }
-        pos = this.skip(b, lt, b.length, 'markup that never ends');
+        pos = this.skip(b, lt, b.length, 'neverEnds');
         break;
       }
       if (close < 0) {
@@ -121,10 +123,10 @@ export class XmlTokenizer {
         const gt = this.tagEnd(b, lt);
         if (gt < 0) {
           if (!final && b.length - lt < LONGEST) { pos = lt; break; }
-          pos = this.skip(b, lt, b.length, 'markup that never ends');
+          pos = this.skip(b, lt, b.length, 'neverEnds');
           break;
         }
-        pos = this.skip(b, lt, gt + 1, 'malformed markup');
+        pos = this.skip(b, lt, gt + 1, 'malformed');
         continue;
       }
       pos = close;
@@ -156,9 +158,8 @@ export class XmlTokenizer {
     return -1;
   }
 
-  private skip(b: string, from: number, to: number, what: string): number {
-    this.h.problem(`${what} at character ${this.consumed + from}: ${JSON.stringify(b.slice(from, Math.min(to, from
-      + 60)))}`);
+  private skip(b: string, from: number, to: number, kind: 'loneLt' | 'neverEnds' | 'malformed'): number {
+    this.h.problem({ kind, at: this.consumed + from, text: b.slice(from, Math.min(to, from + 60)) });
     return to;
   }
 }

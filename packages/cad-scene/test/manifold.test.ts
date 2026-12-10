@@ -59,8 +59,9 @@ test('manifold: a face wound against its neighbours: its four sides used twice t
   const wound = notManifoldDiagnostic(d, flipped(quads(d), 21))!;
   assert.equal(notManifoldCount([wound]), 4);
   assert.equal(notManifoldCount([{ ...wound, severity: 'warning' }]), 4);
-  // (Its words alone count nothing; nor does an info.)
-  assert.equal(notManifoldCount([{ severity: 'error', message: msg }, { ...wound, severity: 'info' }]), 0);
+  // (Its words under another code count nothing; nor does an info.)
+  assert.equal(notManifoldCount([{ ...coded('error', 'occt.printed', { text: 'x', charsLeftOut: 0 }), message: msg },
+    { ...wound, severity: 'info' }]), 0);
 });
 
 test('manifold: a defect edge between faces sharing two model edges is put on the one whose polyline has it, else on '

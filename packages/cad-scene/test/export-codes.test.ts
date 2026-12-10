@@ -39,6 +39,26 @@ const WORDS: { [C in keyof ExportDiagnosticData]: [ExportDiagnosticData[C], stri
     [{ path: [], ref: 1 }, 'an override at the top (part reference 1) that STEP can\'t place; left out'],
   ],
   'export.overrideFaceMissing': [[{ part: 3, face: 8 }, 'an override\'s face #8 of part 3, which isn\'t written']],
+  'export.notManifold': [
+    [{ part: 3, name: 'p', problems: [{ kind: 'boundary', edges: 2 }, { kind: 'insideOut' }], sourceClosed: true,
+      surface: true }, 'part \'p\' is not a closed, oriented manifold (2 boundary edges, inside out (negative '
+      + 'volume)), though the source says it\'s closed; written as a surface object'],
+    [{ part: 3, name: 'q', problems: [], sourceClosed: false, surface: false },
+      'part \'q\' is not a closed, oriented manifold (an open shell in the source); left out'],
+    [{ part: 3, name: 'r', problems: [{ kind: 'fewTriangles', triangles: 2 }], surface: false },
+      'part \'r\' is not a closed, oriented manifold (2 triangles (a solid needs 4)); left out'],
+  ],
+  'export.hiddenLeftOut': [
+    [{ count: 1, format: '3MF' }, '1 hidden part instance left out (3MF has no visibility)'],
+    [{ count: 2, format: 'glTF' }, '2 hidden part instances left out (glTF has no visibility without '
+      + 'KHR_node_visibility)'],
+  ],
+  'export.transparentOpaque': [[{ count: 1 }, '1 transparent material written opaque (colorgroup colours are opaque)'],
+    [{ count: 2 }, '2 transparent materials written opaque (colorgroup colours are opaque)']],
+  'export.degenerateDropped': [
+    [{ triangles: 1, parts: 1 }, '1 degenerate triangle dropped from 1 part mesh (two corners at one position)'],
+    [{ triangles: 3, parts: 2 }, '3 degenerate triangles dropped from 2 part meshes (two corners at one position)'],
+  ],
 };
 
 /** Each STEP writer problem and its words. */

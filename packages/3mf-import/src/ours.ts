@@ -7,6 +7,7 @@
 
 import { identity, multiply, sceneFromTree, type Diagnostic, type Mat4, type Properties, type Scene,
   type TreeExtras, type TreeMaterial, type TreeMesh, type TreeNode } from '@ncotb/cad-scene';
+import type { Warn } from './index.ts';
 import type { ModelFile, ObjectDef } from './model.ts';
 
 /** An affine transform's inverse (its linear part inverted, then the translation). */
@@ -39,18 +40,18 @@ const matrixOf = (v: unknown): Mat4 | undefined => (Array.isArray(v) && v.length
  * item's placement of its object, in millimetres, from the object's numbers.
  */
 export function oursFromTree(root: ModelFile, world: (item: number) => { object: ObjectDef; matrix: Mat4 }
-  | undefined, warn: (m: string) => void, own: Properties): { scene: Scene; diagnostics: Diagnostic[] } | undefined {
+  | undefined, warn: Warn, own: Properties): { scene: Scene; diagnostics: Diagnostic[] } | undefined {
   let tree: TreeExtras | undefined, slots: unknown[] = [];
   try {
     tree = obj(JSON.parse(root.metadata['kerne:tree']!));
     const s = JSON.parse(root.metadata['kerne:materials'] ?? '[]');
     if (Array.isArray(s)) slots = s;
   } catch (e) {
-    warn(`our tree metadata (kerne:tree) isn't JSON (${(e as Error).message}): read as written`);
+    warn('import.ourTree', { problem: 'notJson', error: (e as Error).message });
     return undefined;
   }
   if (!tree || !Array.isArray(tree.roots)) {
-    warn('our tree metadata (kerne:tree) has no roots: read as written');
+    warn('import.ourTree', { problem: 'noRoots' });
     return undefined;
   }
   const group = root.groups.get(1);
@@ -98,8 +99,7 @@ export function oursFromTree(root: ModelFile, world: (item: number) => { object:
   };
   // (The scene's root parts first, as the exporter writes them.)
   const roots = [...partsOf(tree.parts, identity()), ...tree.roots.flatMap((r) => node(r, identity()) ?? [])];
-  if (bad) warn(`our tree metadata (kerne:tree): ${bad} nodes or placed parts unreadable or naming no build item, `
-    + 'left out');
+  if (bad) warn('import.ourTree', { problem: 'unread', count: bad });
   return sceneFromTree({ name: '', matrix: identity(), visible: true, extras: { unit: 'millimetre', up: 'z',
     ...(obj(tree.properties) ? { properties: tree.properties } : {}),
     ...(tree.bounds !== undefined ? { bounds: tree.bounds } : {}),

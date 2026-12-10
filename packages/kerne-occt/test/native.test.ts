@@ -1035,24 +1035,30 @@ test('the native route: line p-curves without a coedge range (as healing\'s pcur
   skip: skip || (['trj4_k1_geo-md-203.stp', 'trj4_k1_geo-pe-203.stp'].every((f) =>
     fs.existsSync(corpusPath(`gkv311-opencascade-dataset/step/${f}`))) ? false : 'corpus not fetched') }, async () => {
   // A Geom2d_Line given its own range (+/-2e100) on its face runs OCCT's shape processing or meshing without end:
-  // these two parts healed did, each meshing in under a second once bounded.
+  // these two parts healed did, each meshing in under a second once bounded. (#542's line p-curves are healing's,
+  // without a range; #6268's are its source's trimmed lines, each taking its trim's parameters as its range.)
   const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
     export: 'OcctTessellator' },
     workers: 2, timeoutMs: 60_000 });
   await pool.init();
   try {
-    await Promise.all([['trj4_k1_geo-md-203.stp', 542], ['trj4_k1_geo-pe-203.stp', 6268]].map(async ([f, id]) => {
+    await Promise.all(([['trj4_k1_geo-md-203.stp', 542, true], ['trj4_k1_geo-pe-203.stp', 6268, false]] as const)
+      .map(async ([f, id, bare]) => {
       const bytes = fs.readFileSync(corpusPath(`gkv311-opencascade-dataset/step/${f}`));
       const heal = { heal: true, fixes: { pcurveMissingOnElementary: true, pcurveMissingOnFreeForm: true } };
       const { scene } = await importStep(new Uint8Array(bytes), { heal });
       const p = scene.parts.find((q) => q.sources[0]?.id === id)!;
       const d = p.brep!.model;
-      let unranged = 0;
+      let unranged = 0, lines = 0;
       for (let c = 0; c < rowCount(d, 'coedge'); c++) {
         const k = d.coedge.pcurve[c]!;
-        if (k >= 0 && d.curve.kind[k] === CURVE_KIND.line && Number.isNaN(d.coedge.range[2 * c]!)) unranged++;
+        if (k >= 0 && d.curve.kind[k] === CURVE_KIND.line) {
+          lines++;
+          if (Number.isNaN(d.coedge.range[2 * c]!)) unranged++;
+        }
       }
-      assert.ok(unranged > 0, `${f} #${id}: line p-curves without a coedge range`);
+      assert.ok(lines > 0, `${f} #${id}: line p-curves`);
+      assert.equal(unranged > 0, bare, `${f} #${id}: line p-curves without a coedge range`);
       const r = await pool.tessellate({ ...request(new Uint8Array(d.buffer)), origin: p.origin });
       const faces = new Set(r.faces.filter((x) => x.count > 0).map((x) => x.entityId));
       assert.equal(faces.size, rowCount(d, 'face'), `${f} #${id}: every face meshed`);
@@ -1060,6 +1066,31 @@ test('the native route: line p-curves without a coedge range (as healing\'s pcur
   } finally {
     pool.dispose();
   }
+});
+
+test('the native route: a loose face\'s line p-curves on edges with vertices (the source\'s trims read as their '
+  + 'lines), not on their edges\' parameter, bounded by the vertices, so OCCT meshes every face', {
+  skip: skip || (['trj4_k1_geo-pe-203.stp', 'trj9_c2-pe-203.stp'].every((f) =>
+    fs.existsSync(corpusPath(`gkv311-opencascade-dataset/step/${f}`))) ? false : 'corpus not fetched') }, async () => {
+  // Unhealed: #6268's face #3802 has line p-curves trimmed 0 to 1 on circles running 0 to pi.
+  const t = new OcctTessellator();
+  await t.init();
+  for (const [f, id] of [['trj4_k1_geo-pe-203.stp', 6268], ['trj9_c2-pe-203.stp', 113]] as const) {
+    const bytes = fs.readFileSync(corpusPath(`gkv311-opencascade-dataset/step/${f}`));
+    const { scene } = await importStep(new Uint8Array(bytes), { heal: { heal: false } });
+    const p = scene.parts.find((q) => q.sources[0]?.id === id)!;
+    const d = p.brep!.model;
+    let lines = 0;
+    for (let c = 0; c < rowCount(d, 'coedge'); c++) {
+      const k = d.coedge.pcurve[c]!;
+      if (k >= 0 && d.curve.kind[k] === CURVE_KIND.line && d.edge.start[d.coedge.edge[c]!]! >= 0) lines++;
+    }
+    assert.ok(lines > 0, `${f} #${id}: line p-curves on edges with vertices`);
+    const r = await t.tessellate({ ...request(new Uint8Array(d.buffer)), origin: p.origin });
+    const faces = new Set(r.faces.filter((x) => x.count > 0).map((x) => x.entityId));
+    assert.equal(faces.size, rowCount(d, 'face'), `${f} #${id}: every face meshed`);
+  }
+  t.dispose();
 });
 
 test('the wrapper gives OCCT the faces\' angle (angularDeflection), not the edges\': the mesh follows it alone',

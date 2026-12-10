@@ -4,7 +4,8 @@
 // each with its metadata. Elements of extensions that aren't read are skipped, counted and said once a kind
 // (the package's README.md).
 
-import { identity, type Diagnostic, type Mat4, type Mesh, type Vec3 } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, type DiagnosticCode, type DiagnosticData, identity, type Mat4, type Mesh,
+  type ThreeMfNamespace, type Vec3, type XmlProblem } from '@ncotb/cad-scene';
 import { buildMesh } from './mesh.ts';
 import { Scopes, XmlTokenizer } from './xml.ts';
 
@@ -154,10 +155,20 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
   diagnostics: Diagnostic[]): ModelFile {
   const file: ModelFile = { path, unit: 1, unitName: 'millimeter', metadata: {}, groups: new Map(),
     objects: new Map(), build: [] };
-  const say = (severity: Diagnostic['severity'], message: string, id?: number) => diagnostics.push({ severity,
-    message: `${path}: ${message}`, ...(id !== undefined ? { source: { format: '3mf', id } } : {}) });
+  const say = <C extends DiagnosticCode>(severity: Diagnostic['severity'], code: C, data: DiagnosticData[C],
+    id?: number) => diagnostics.push({ ...coded(severity, code, data),
+    ...(id !== undefined ? { source: { format: '3mf', id } } : {}) });
+  /** A namespace's URI and, where it's an extension we know, its name. */
+  const namespaceOf = (ns: string | undefined): ThreeMfNamespace => ({ ...(ns !== undefined ? { namespace: ns } : {}),
+    ...(ns !== undefined && Object.hasOwn(EXTENSIONS, ns) ? { name: EXTENSIONS[ns]! } : {}) });
   const scopes = new Scopes();
-  const skipped = new Map<string, number>();
+  // Elements and attributes not read, by namespace and local name (an attribute's after `@`).
+  const skipped = new Map<string, { ns: string | undefined; local: string; count: number }>();
+  const skip = (ns: string | undefined, local: string) => {
+    const k = `{${ns ?? ''}}${local}`, s = skipped.get(k);
+    if (s) s.count++;
+    else skipped.set(k, { ns, local, count: 1 });
+  };
   const stack: string[] = []; // the open elements' local names, for the ones read (prefixed with their namespace)
   let skipDepth = 0; // inside an element that isn't read
   let sawModel = false;
@@ -168,7 +179,8 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
   let vertices: Grow<Float64Array> | undefined, triangles: Grow<Uint32Array>, properties: Grow<Uint32Array>;
   let propertyKeys: Map<string, number>, propertyList: ([number, number] | undefined)[];
   let bad = { vertices: 0, triangles: 0, gradients: 0 };
-  const xmlProblems: string[] = [];
+  const xmlProblems: XmlProblem[] = [];
+  let moreXmlProblems = 0;
 
   /** An attribute of the element's own (unprefixed), or a prefixed one in a namespace. */
   const attr = (attrs: string[], local: string, uri?: string): string | undefined => {
@@ -179,18 +191,17 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
     }
     return undefined;
   };
-  const transformOf = (attrs: string[], what: string, id?: number): Mat4 => {
+  const transformOf = (attrs: string[], element: 'component' | 'build item', object: number): Mat4 => {
     const t = attr(attrs, 'transform');
     if (t === undefined) return identity();
     const m = parseTransform(t);
-    if (!m) say('warning', `${what}'s transform isn't 12 numbers (${JSON.stringify(t.slice(0, 80))}): the identity`,
-      id);
+    if (!m) say('warning', 'import.transformBad', { path, element, object, text: t }, object);
     return m ?? identity();
   };
-  const componentOf = (attrs: string[], what: string): ComponentDef | undefined => {
+  const componentOf = (attrs: string[], element: 'component' | 'build item'): ComponentDef | undefined => {
     const objectid = index(attr(attrs, 'objectid'));
-    if (objectid === undefined) { say('warning', `a ${what} without a valid objectid: skipped`); return undefined; }
-    const c: ComponentDef = { objectid, transform: transformOf(attrs, `the ${what} of object ${objectid}`, objectid) };
+    if (objectid === undefined) { say('warning', 'import.idInvalid', { path, element }); return undefined; }
+    const c: ComponentDef = { objectid, transform: transformOf(attrs, element, objectid) };
     const p = attr(attrs, 'path', PRODUCTION), uuid = attr(attrs, 'UUID', PRODUCTION);
     if (p !== undefined) c.path = p;
     if (uuid !== undefined) c.uuid = uuid;
@@ -210,13 +221,14 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
         if (read) {
           sawModel = true;
           const u = attr(attrs, 'unit') ?? 'millimeter';
-          if (UNITS[u] === undefined) say('warning', `unknown unit '${u}': read as millimetres`);
+          if (UNITS[u] === undefined) say('warning', 'import.unitUnknown', { path, unit: u });
           else { file.unit = UNITS[u]; file.unitName = u; }
           const required = (attr(attrs, 'requiredextensions') ?? '').split(/\s+/).filter((p) => p);
           for (const p of required) {
             const ns = scopes.uri(p);
-            if (!ns || !READ.has(ns)) say('warning', `the file requires the ${EXTENSIONS[ns ?? ''] ?? `extension ${ns
-              ?? `'${p}' (an undeclared prefix)`}`}, which isn't read: read without it`);
+            if (!ns || !READ.has(ns)) {
+              say('warning', 'import.extensionRequired', { path, prefix: p, ...namespaceOf(ns) });
+            }
           }
         }
         break;
@@ -235,7 +247,8 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
         if (read) {
           const id = index(attr(attrs, 'id'));
           group = { kind: key === 'basematerials' ? 'basematerials' : 'colorgroup', entries: [] };
-          if (id === undefined) say('warning', `a ${local} without a valid id: skipped`);
+          if (id === undefined) say('warning', 'import.idInvalid', { path,
+            element: key === 'basematerials' ? 'basematerials' : 'colorgroup' });
           else file.groups.set(id, group);
         }
         break;
@@ -244,8 +257,8 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
         if (read) {
           const text = attr(attrs, key === 'base' ? 'displaycolor' : 'color');
           const c = parseColor(text);
-          if (!c) say('warning', `a ${local} whose colour isn't #RRGGBB or #RRGGBBAA (${JSON.stringify(text)}): `
-            + 'grey');
+          if (!c) say('warning', 'import.colourBad', { path, element: key === 'base' ? 'base' : 'color',
+            ...(text !== undefined ? { text } : {}) });
           const name = attr(attrs, 'name');
           group!.entries.push({ ...(c ?? { color: [0.5, 0.5, 0.5], opacity: 1 }), ...(name ? { name } : {}) });
         }
@@ -265,15 +278,14 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
         if (uuid) object.uuid = uuid;
         const pid = index(attr(attrs, 'pid')), pindex = index(attr(attrs, 'pindex'));
         if (pid !== undefined) { object.pid = pid; object.pindex = pindex ?? 0; }
-        if (id === undefined) say('warning', 'an object without a valid id: skipped');
-        else if (file.objects.has(id)) say('warning', `object ${id} defined twice: the first kept`, id);
+        if (id === undefined) say('warning', 'import.idInvalid', { path, element: 'object' });
+        else if (file.objects.has(id)) say('warning', 'import.objectTwice', { path, object: id }, id);
         else file.objects.set(id, object);
         for (let i = 0; i < attrs.length; i += 2) {
           const n = attrs[i]!;
           if (!n.includes(':') || n.startsWith('xmlns')) continue;
           const ns = scopes.resolve(n, true).uri;
-          if (ns && !READ.has(ns)) skipped.set(`{${ns}}@${n.slice(n.indexOf(':') + 1)}`, (skipped.get(
-            `{${ns}}@${n.slice(n.indexOf(':') + 1)}`) ?? 0) + 1);
+          if (ns && !READ.has(ns)) skip(ns, `@${n.slice(n.indexOf(':') + 1)}`);
         }
         break;
       }
@@ -355,8 +367,7 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
       if (u) file.buildUuid = u;
     }
     if (!read) {
-      const k = `{${uri}}${local}`;
-      skipped.set(k, (skipped.get(k) ?? 0) + 1);
+      skip(uri, local);
       skipDepth = 1;
     } else stack.push(key);
     if (empty) end(name);
@@ -382,16 +393,15 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
         out += 3;
       }
       const id = object.id;
-      if (bad.vertices) say('warning', `object ${id}: ${bad.vertices} vertices without three numbers, put at 0`, id);
-      if (bad.triangles) say('warning', `object ${id}: ${bad.triangles} triangles without three distinct vertices `
-        + 'of the mesh: left out', id);
-      if (bad.gradients) say('info', `object ${id}: ${bad.gradients} triangles with a property per corner: each `
-        + 'given its first corner\'s', id);
+      for (const problem of ['vertices', 'triangles', 'gradients'] as const) {
+        if (bad[problem]) say(problem === 'gradients' ? 'info' : 'warning', 'import.meshBad',
+          { path, object: id, problem, count: bad[problem] }, id);
+      }
       if (out) {
         // Our files' faces (3mf-export's `kerne:faces`, with extras): each triangle's face and colour its key.
         const runs = facesOf(object.metadata['kerne:faces'], out / 3);
-        if (object.metadata['kerne:faces'] !== undefined && !runs) say('warning', `object ${id}: our faces `
-          + '(kerne:faces) don\'t match its triangles: faces by colour', id);
+        if (object.metadata['kerne:faces'] !== undefined && !runs) say('warning', 'import.ourFaces',
+          { path, object: id }, id);
         let keys = p.subarray(0, out / 3), sourceOf: ((k: number) => number | null) | undefined;
         let colourOf = (k: number) => k;
         if (runs) {
@@ -419,22 +429,19 @@ export function readModel(path: string, feed: (piece: (s: string) => void) => vo
     start, end,
     text: (s) => { if (metadata) metadata.text += s; },
     wantText: () => metadata !== undefined,
-    problem: (m) => { if (xmlProblems.length < 10) xmlProblems.push(m); else if (xmlProblems.length === 10)
-      xmlProblems.push('...'); },
+    problem: (x) => { if (xmlProblems.length < 10) xmlProblems.push(x); else moreXmlProblems++; },
   });
   feed((s) => tokenizer.feed(s));
   tokenizer.end();
-  for (const m of xmlProblems) say('warning', m);
-  if (!sawModel) say('error', 'no 3MF model in it (its root element isn\'t a core <model>)');
+  for (const x of xmlProblems) say('warning', 'import.xml', { path, ...x });
+  if (moreXmlProblems) say('warning', 'import.xmlMore', { path, count: moreXmlProblems });
+  if (!sawModel) say('error', 'import.noModelElement', { path });
 
-  for (const [k, count] of skipped) {
-    const [, ns, local] = /^\{(.*)\}(.*)$/.exec(k)!;
-    const what = EXTENSIONS[ns!] ? `the ${EXTENSIONS[ns!]}` : ns === 'undefined' ? 'no namespace' : `namespace ${ns}`;
-    const textures = ns === MATERIAL && /^texture2d/.test(local!);
-    say('warning', textures ? `textures are not supported: ignored (${count} ${local} ${count === 1 ? 'element'
-      : 'elements'})` : local!.startsWith('@') ? `${count} ${count === 1 ? 'object' : 'objects'} with ${what}'s `
-      + `${local!.slice(1)} attribute: only its mesh read`
-      : `${count} <${local}> ${count === 1 ? 'element' : 'elements'} of ${what} not read`);
+  for (const { ns, local, count } of skipped.values()) {
+    say('warning', 'import.notRead', ns === MATERIAL && local.startsWith('texture2d')
+      ? { path, count, kind: 'textures', element: local }
+      : local.startsWith('@') ? { path, count, kind: 'attribute', local: local.slice(1), ...namespaceOf(ns) }
+        : { path, count, kind: 'element', local, ...namespaceOf(ns) });
   }
   return file;
 }

@@ -25,8 +25,10 @@ export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type Cri
 export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, type HealDiagnosticData, healFix,
   type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
-  type NestedRepaired, type StyleByContext, type TessellatedProblem } from './import-codes.ts';
-export { EXPORT_MESSAGES, type ExportDiagnosticData, type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
+  type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
+  type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
+export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type StepWriteProblem,
+  WRITE_IDS_NAMED } from './export-codes.ts';
 export { KERNE_MESSAGES, KERNE_REFUSAL_WORDS, type KerneDiagnosticData, type KerneRefusal } from './kerne-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
@@ -54,7 +56,7 @@ export { againstHealedMessage, orientResult, shellsOriented, type Turned, turned
 export { tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';
 export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections,
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
-export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, INSIDE_OUT, manifoldProblems,
+export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, scaleMesh, scalePart, weld, type FaceFailure } from './mesh.ts';
 export { exportView, placedName, pruneView, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';

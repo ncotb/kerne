@@ -17,7 +17,7 @@ import { Readable, type Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
-  TARGET_NAMES, TARGETS, targetTimeoutMs,
+  TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
   partFeed, tessellateScene, classifyAll, CRITERIA, type Criterion, type Deflections, type Lod, type Diagnostic,
   type ExportView, hasCode, type LengthUnitName,
   type Scene, type TargetName, type Tessellator, type Tidier, workTimes, type WorkTimes } from '@ncotb/cad-scene';
@@ -672,12 +672,10 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
     if (!o.quiet) io.stderr.write(summaryText(data, diagnostics, o.verbose, o['keep-failing'], pool?.timeoutMs));
   };
   if (failing.length && !o['exclude-failing']) {
-    const n = failing.length;
-    diagnostics.unshift({ severity: 'error', message: `${n} ${n === 1 ? 'part fails' : 'parts fail'} the `
-      + `${target!.name} target (a face in error, a mesh not a closed manifold where the target says so, or no mesh), `
-      + `so nothing is written (--exclude-failing writes the rest): `
-      + `${failing.slice(0, 10).map((i) => `#${scene.parts[i]!.sources[0]?.id ?? `part ${i}`}`).join(', ')}`
-      + (n > 10 ? ', ...' : '') });
+    diagnostics.unshift(coded('error', 'target.partsFailing', { target: target!.name, parts: failing.map((part) => {
+      const id = scene.parts[part]!.sources[0]?.id;
+      return id === undefined ? { part } : { part, id };
+    }) }));
     abandon();
     // (The summary's placed parts and triangles those the output would have had.)
     report(4, meshes.size, exportView(scene, wanted), 0);

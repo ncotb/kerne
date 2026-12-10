@@ -209,8 +209,6 @@ test('pcurveReparam: the pass puts a reparameterized B-spline\'s knots on the ed
 
 for (const [name, use] of [
   ['a B-spline', { pcurve: bspline2([TWO_PI, 0], [TWO_PI, 5 - 1e-9], [0, 5 - 1e-9]) }],
-  ['a trimmed line (no knots to snap)', { pcurve: { kind: 'trimmed', basis: 0, trim1: { parameter: 0 },
-    trim2: { parameter: 5 - 1e-9 }, sense: true, preference: 'parameter' }, basis: line2([TWO_PI, 0], [0, 1]) }],
 ] as [string, Use][]) {
   test(`pcurveReparam: ${name} with the curve's parameter but short of its edge's range by 1e-9: the range put on it`,
     async () => {

@@ -22,8 +22,9 @@
 // The model part is written and compressed in pieces, so its size isn't bound by the longest string V8 allows.
 
 import { Zip, ZipDeflate, strToU8 } from 'fflate';
-import { assertRigid, drain, identity, manifoldProblems, multiply, paced, partExtras, placedName, placementJson,
+import { assertRigid, coded, drain, identity, manifoldProblems, multiply, paced, partExtras, placedName, placementJson,
   sceneJson, standardMetadata, weld, type Diagnostic, type ExportNode, type ExportPart, type ExportView, type Look,
+  type ManifoldProblem,
   type Mat4, type Mesh, type PropertyValue, type Scene, type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
 export interface ThreeMfOptions {
@@ -131,7 +132,7 @@ interface Solid {
   remap: Uint32Array;
   triangles: number;
   degenerate: number;
-  problems: string[];
+  problems: ManifoldProblem[];
 }
 
 /** The model part's text, compressed as it's written. */
@@ -170,7 +171,7 @@ class Writer {
   private readonly lookObjects = new Map<number, number | undefined>();
   private nextId = 2; // 1 is the material group
   private hiddenLeftOut = 0;
-  private readonly failedParts = new Map<number, string[]>();
+  private readonly failedParts = new Map<number, ManifoldProblem[]>();
   private readonly scene: Scene;
   private readonly view: ExportView;
   private readonly opts: ThreeMfOptions;
@@ -337,32 +338,22 @@ class Writer {
   private report(colorgroup: boolean): void {
     for (const [part, problems] of this.failedParts) {
       const p = this.scene.parts[part]!;
-      const what = this.opts.nonManifold === 'surface' ? 'written as a surface object' : 'left out';
       // Said closed, its mesh is what's open (a gap the mesher left).
-      const said = p.closed ? ', though the source says it\'s closed' : '';
-      this.diagnostics.push({
-        severity: 'warning',
-        message: `part '${p.name}' is not a closed, oriented manifold (${problems.join(', ')})${said}; ${what}`,
-        ...(p.sources[0] ? { source: p.sources[0] } : {}),
-      });
+      this.diagnostics.push({ ...coded('warning', 'export.notManifold', { part, name: p.name, problems,
+        ...(p.closed === undefined ? {} : { sourceClosed: p.closed }), surface: this.opts.nonManifold === 'surface' }),
+      ...(p.sources[0] ? { source: p.sources[0] } : {}) });
     }
     if (this.hiddenLeftOut) {
-      const n = this.hiddenLeftOut;
-      this.diagnostics.push({ severity: 'warning',
-        message: `${n} hidden part ${n === 1 ? 'instance' : 'instances'} left out (3MF has no visibility)` });
+      this.diagnostics.push(coded('warning', 'export.hiddenLeftOut', { count: this.hiddenLeftOut, format: '3MF' }));
     }
     if (colorgroup) {
       const transparent = [...this.slots.keys()].filter(
         (m) => m !== undefined && this.scene.materials[m]!.opacity < 1).length;
-      if (transparent) this.diagnostics.push(
-        { severity: 'warning', message: `${transparent} transparent ${transparent === 1 ? 'material' : 'materials'} `
-        + `written opaque (colorgroup colours are opaque)` });
+      if (transparent) this.diagnostics.push(coded('warning', 'export.transparentOpaque', { count: transparent }));
     }
     let degenerate = 0, parts = 0;
     for (const s of this.solids.values()) if (s.degenerate) { degenerate += s.degenerate; parts++; }
-    if (degenerate) this.diagnostics.push(
-      { severity: 'info', message: `${degenerate} degenerate ${degenerate === 1 ? 'triangle' : 'triangles'} dropped `
-      + `from ${parts} part ${parts === 1 ? 'mesh' : 'meshes'} (two corners at one position)` });
+    if (degenerate) this.diagnostics.push(coded('info', 'export.degenerateDropped', { triangles: degenerate, parts }));
   }
 
   private solid(mesh: Mesh): Solid {
@@ -392,10 +383,9 @@ class Writer {
     return s;
   }
 
-  /** Why a look's part can't be a `model` object: its mesh's problems, and the source saying it's open. */
-  private problems(look: Look): string[] {
-    const open = this.scene.parts[look.part]!.closed === false ? ['an open shell in the source'] : [];
-    return [...open, ...this.solid(look.mesh).problems];
+  /** Whether a look's part can't be a `model` object: its mesh's problems, or the source saying it's open. */
+  private notSolid(look: Look): boolean {
+    return this.scene.parts[look.part]!.closed === false || this.solid(look.mesh).problems.length > 0;
   }
 
   /** Whether a look has an object: triangles, and a closed manifold unless surfaces are written. */
@@ -403,9 +393,8 @@ class Writer {
     const l = this.view.looks[look]!;
     if (!l.groups.length) return false;
     if (!this.solid(l.mesh).triangles) return false;
-    const problems = this.problems(l);
-    if (problems.length) {
-      this.failedParts.set(l.part, problems);
+    if (this.notSolid(l)) {
+      this.failedParts.set(l.part, this.solid(l.mesh).problems);
       return this.opts.nonManifold === 'surface';
     }
     return true;
@@ -447,7 +436,7 @@ class Writer {
     const main = look.groups.reduce((a, g) => (g.count > a.count ? g : a));
     const slot = this.slot(main.material);
     const number = this.partNumbers.get(look.part);
-    model.push(`<object id="${id}" type="${this.problems(look).length ? 'surface' : 'model'}" name="${
+    model.push(`<object id="${id}" type="${this.notSolid(look) ? 'surface' : 'model'}" name="${
       xmlText(part.name)}"`
       + `${number ? ` partnumber="${xmlText(number)}"` : ''} pid="1" pindex="${slot}">${this.opts.extras
         ? `<metadatagroup><metadata name="kerne:faces">${JSON.stringify(this.faceRuns(look, s))}</metadata>`

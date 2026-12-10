@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { coded } from '@ncotb/cad-scene';
 import { details } from '../src/details.ts';
 import { NodeModel } from '../src/model.ts';
 import { problemIds } from '../src/problems.ts';
 import { SceneGraph } from '../src/scene-graph.ts';
 import { formatIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from '../src/step-ids.ts';
 import { detailOf, plate, scene } from './fixtures.ts';
+
+// A fixture's diagnostic in its own words: import.step's message is its text.
+const said = (severity: 'error' | 'warning' | 'info', text: string) =>
+  coded(severity, 'import.step', { text, code: 'step.referenceBeyond', data: {} });
 
 test('parse ids: whitespace or commas, # or not, #a#b as two; anything else not understood; each once', () => {
   assert.deepEqual(parseIds(' #12 345\n#6,7\t#12#34 '), { ids: [12, 345, 6, 7, 34], bad: [] });
@@ -41,13 +46,13 @@ test('format ids: #-prefixed, space-separated; cut at a space with ... past the 
 
 test('problem ids: one kind (errors by default), in order, each once', () => {
   const src = (id: number) => ({ format: 'step', id });
-  assert.deepEqual(problemIds([{ severity: 'warning', message: 'a', source: src(3) },
-    { severity: 'info', message: 'b', source: src(9) }, { severity: 'error', message: 'c', source: src(5) },
-    { severity: 'error', message: 'd', source: src(7) }, { severity: 'error', message: 'e', source: src(5) },
-    { severity: 'error', message: 'f' }]), [5, 7]);
-  assert.deepEqual(problemIds([{ severity: 'warning', message: 'a', source: src(3) },
-    { severity: 'error', message: 'c', source: src(5) }, { severity: 'warning', message: 'd', source: src(8) },
-    { severity: 'warning', message: 'e', source: src(3) }, { severity: 'warning', message: 'f' }], 'warning'), [3, 8]);
+  assert.deepEqual(problemIds([{ ...said('warning', 'a'), source: src(3) },
+    { ...said('info', 'b'), source: src(9) }, { ...said('error', 'c'), source: src(5) },
+    { ...said('error', 'd'), source: src(7) }, { ...said('error', 'e'), source: src(5) },
+    { ...said('error', 'f') }]), [5, 7]);
+  assert.deepEqual(problemIds([{ ...said('warning', 'a'), source: src(3) },
+    { ...said('error', 'c'), source: src(5) }, { ...said('warning', 'd'), source: src(8) },
+    { ...said('warning', 'e'), source: src(3) }, { ...said('warning', 'f') }], 'warning'), [3, 8]);
 });
 
 test('step ids: assemblies (occurrence, then component), parts (representation), faces; selected and found', () => {

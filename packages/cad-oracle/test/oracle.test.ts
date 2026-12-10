@@ -991,3 +991,30 @@ test('a loose face on a torus is the side Part 42 gives its loop: the rectangle,
     assert.ok(!f.flags.includes('orientation'), `ccw ${ccw}: ${f.flags}`);
   }
 });
+
+test('sphere faces whose edges pass through the axis where the engine finds no crossing (trj3_s1-md-214): not ok, '
+  + 'or ok within the stated error of the closed form', { skip }, async () => {
+  // Each a whole part from the corpus (test/data). u jumps by pi where an edge passes through the axis, which the
+  // integral of H du sees only as a near-delta; found nowhere, its integrals don't converge, and integrateSplit's
+  // bisections (on noConvergence) come near the area. A quadrature that called the whole span converged with the
+  // jump's share missing gave 10145.9 +/- 1e-3 for #108 (21455.4) and 0.000689 for the hemisphere #1533 (628.3), as
+  // ok: never again, whatever rule integrate takes. The reference is today's area oracle (area-oracle.ts, an
+  // independent closed form), which must trust each face.
+  const module = await init();
+  for (const [part, ids] of [['105', [108, 156]], ['1406', [1481, 1533]], ['13', [16, 53]]] as const) {
+    const b = fs.readFileSync(path.join(import.meta.dirname, 'data', `trj3_s1-md-214-${part}.cbr`));
+    const d = openBrep(new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)));
+    using o = new Oracle(module, d.buffer);
+    for (const id of ids) {
+      let f = -1;
+      for (let i = 0; i < rowCount(d, 'face'); i++) if (d.face.id[i] === id) f = i;
+      assert.ok(f >= 0, `#${id} in part ${part}`);
+      const ref = modelFaceArea(d, f);
+      assert.ok(trustedArea(ref), `today's oracle trusts #${id}: ${JSON.stringify(ref)}`);
+      const m = o.face(f);
+      if (m.area.status !== 'ok') continue;
+      assert.ok(Math.abs(m.area.value - ref.area) <= m.area.error + ref.error,
+        `#${id}: ${m.area.value} +/- ${m.area.error}, ok, against ${ref.area}`);
+    }
+  }
+});

@@ -30,8 +30,8 @@ export interface CacheStore {
   size(): Promise<number>;
 }
 
-/** Changes whenever the key's contents or the encoding change, so old entries are never read. */
-const FORMAT = 9;
+/** Changes whenever the key's contents, the encoding or what a result holds change, so old entries are never read. */
+const FORMAT = 10;
 const MAGIC = 0x37524354; // "TCR7", little-endian
 /**
  * The start of every key of this format. Keys of earlier formats never start so (those before 4 are lower case), so a

@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
 import { tagged, tagOf } from './models.ts';
-import { dispatchOrder, failedPart, hasCode, tessellateScene, type Scene, type TessellationRequest,
+import { coded, dispatchOrder, failedPart, hasCode, tessellateScene, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
+/** A fake backend's note (a neutral code). */
+const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOut: 0 });
 
 // Five brep parts and a mesh part; the fake backend takes longer for earlier parts, so they
 // finish in reverse order, and fails part 2.
@@ -38,7 +40,7 @@ function fake() {
       inFlight--;
       if (i === 2) throw new Error('boom');
       return { origin: req.origin!, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [{ severity: 'info', message: `part ${i}` }] };
+        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [note(`part ${i}`)] };
     },
   };
   return t satisfies Tessellator;
@@ -57,10 +59,11 @@ for (const concurrency of [1, 3]) {
     assert.deepEqual(r.meshes.get(4)!.origin, [3, 0, 0]);
     assert.deepEqual(t.seen.map((q) => [100 + tagOf(q.data), q.linearDeflection]).sort(),
       [[100, 0.254], [101, 0.254], [102, 0.254], [103, 0.254], [104, 0.254]]);
-    // (The fake's own words, and the part that threw by its code and data.)
-    assert.deepEqual(r.diagnostics.map((d) => [d.code ?? d.message, d.data, d.source?.id]),
-      [['part 0', undefined, 100], ['part 1', undefined, 101], ['tessellation.failed', { error: 'boom' }, 102],
-        ['part 3', undefined, 103], ['part 4', undefined, 104]]);
+    // (The fake's notes, and the part that threw, by their codes and data.)
+    const said = (text: string) => ['occt.printed', { text, charsLeftOut: 0 }];
+    assert.deepEqual(r.diagnostics.map((d) => [d.code, d.data, d.source?.id]),
+      [[...said('part 0'), 100], [...said('part 1'), 101], ['tessellation.failed', { error: 'boom' }, 102],
+        [...said('part 3'), 103], [...said('part 4'), 104]]);
     if (concurrency > 1) assert.notDeepEqual(finished, [0, 1, 2, 4, 5]);
   });
 }
@@ -355,8 +358,8 @@ test('a backend that takes no B-rep models: nothing meshed, an error saying so',
     { linearDeflection: 0.2, angularDeflection: 0.5 });
   assert.equal(r.meshes.size, 0);
   assert.equal(t.seen.length, 0);
-  assert.deepEqual(r.diagnostics, [{ severity: 'error',
-    message: '5 B-rep parts not meshed: the backend (fake 1) takes step, not B-rep models (cad-brep)' }]);
+  assert.deepEqual(r.diagnostics, [coded('error', 'tessellation.brepRefused',
+    { count: 5, backend: 'fake 1', formats: ['step'] })]);
   // A scene without B-rep parts: nothing to say.
   const none = await tessellateScene({ ...scene(), parts: [scene().parts[3]!] }, { ...t, info: { ...t.info,
     formats: ['step'] } });
@@ -365,7 +368,7 @@ test('a backend that takes no B-rep models: nothing meshed, an error saying so',
 
 test('a failed part: an error and no triangles; faces that failed beside triangles, or no triangles without an error, '
   + 'are not', () => {
-  const error = { severity: 'error' as const, message: 'm' }, warning = { severity: 'warning' as const, message: 'm' };
+  const error = { ...note('m'), severity: 'error' as const }, warning = { ...note('m'), severity: 'warning' as const };
   const none = new Uint32Array(), some = new Uint32Array([0, 1, 2]);
   assert.equal(failedPart({ indices: none, diagnostics: [warning, error] }), true);
   assert.equal(failedPart({ indices: some, diagnostics: [error] }), false);

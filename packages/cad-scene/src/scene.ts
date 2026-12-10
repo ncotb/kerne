@@ -34,10 +34,10 @@ export interface Diagnostic {
   /** For people; logic tests `code` and reads `data` (codes.ts), never this. */
   message: string;
   source?: SourceId;
-  /** What it says, for code (codes.ts); none for diagnostics no logic reads. */
-  code?: DiagnosticCode;
+  /** What it says, for code (codes.ts). */
+  code: DiagnosticCode;
   /** The code's data (DiagnosticData; `hasCode` narrows it). */
-  data?: DiagnosticData[DiagnosticCode];
+  data: DiagnosticData[DiagnosticCode];
 }
 
 export interface Scene {
