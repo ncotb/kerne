@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { exportView, identity, leafParts, multiply, partInstances, placedName, pruneView, scaleMesh, scaling,
   tessellateScene, validate, viewDifferences, type ExportNode, type Mat4, type Mesh, type Occurrence, type PartRef,
-  type Scene } from '@ncotb/cad-scene';
+  type Diagnostic, type Scene } from '@ncotb/cad-scene';
 import { float32Text, threemf, transformText, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -184,8 +184,8 @@ function zip64(zip: Uint8Array): Uint8Array {
   const end = [...u32(0x06054b50), 0, 0, 0, 0, 255, 255, 255, 255, ...u32(0xffffffff), ...u32(0xffffffff), 0, 0];
   return Uint8Array.from([...zip.subarray(0, cdOffset), ...central, ...record, ...locator, ...end]);
 }
-const messages = (r: { diagnostics: { severity: string; message: string }[] }) => r.diagnostics.map(
-  (d) => `${d.severity}: ${d.message}`);
+/** What a reading said: each diagnostic's severity, code and data. */
+const said = (r: { diagnostics: Diagnostic[] }) => r.diagnostics.map((d) => [d.severity, d.code, d.data]);
 
 for (const [label, opts] of [['an item per placed part, basematerials', {}],
   ['the assembly as components', { build: 'assembly' }], ['colorgroup', { colors: 'colorgroup' }],
@@ -193,7 +193,7 @@ for (const [label, opts] of [['an item per placed part, basematerials', {}],
   test(`our 3MF (${label}): the same triangles and colours in the world`, () => {
     const s = source();
     const back = import3mf(exported(s, opts));
-    assert.deepEqual(messages(back), []);
+    assert.deepEqual(said(back), []);
     assert.deepEqual(validate(back.scene), []);
     const opaque = opts.colors === 'colorgroup';
     // The sheet is open, so written only as a surface.
@@ -236,7 +236,7 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
   const r = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, 'name="cube"', ...SHARED_CUBE)}`
     + `${mesh(2, 'name="tube" type="surface"', ring, wall)}</resources><build><item objectid="1"/>`
     + '<item objectid="2"/></build>') }));
-  assert.deepEqual(messages(r), []);
+  assert.deepEqual(said(r), []);
   const [box, tube] = r.scene.parts.map((p) => p.lods[0]!.mesh);
   // The cube: 24 vertices, each normal along an axis, the triangle's own.
   assert.equal(box!.positions.length / 3, 24);
@@ -290,8 +290,8 @@ test('colours: faces by colour wherever their triangles are, per-triangle proper
     + `${mesh(3, 'name="box" pid="1" pindex="0" partnumber="B-1" p:UUID="u-3"', v, tris)}`
     + `${mesh(4, 'name="other" type="other"', v, t)}</resources>`
     + '<build><item objectid="3"/><item objectid="4" transform="1 0 0 0 1 0 0 0 1 5 0 0"/></build>') }));
-  assert.deepEqual(messages(r), ['info: 3D/3dmodel.model: object 3: 1 triangles with a property per corner: each '
-    + 'given its first corner\'s']);
+  assert.deepEqual(said(r), [['info', 'import.meshBad', { path: '3D/3dmodel.model', object: 3, problem: 'gradients',
+    count: 1 }]]);
   const box = r.scene.parts[0]!;
   assert.deepEqual(box.lods[0]!.mesh.faces.map((f) => [f.source, f.count / 3]), [[0, 7], [1, 4], [2, 1]]);
   assert.deepEqual(r.scene.materials.map((m) => [m.name, m.color.map((c) => Math.round(c * 255)).join(),
@@ -328,7 +328,7 @@ test('structure: a components object used twice, nested; the build of one item i
     + '<component objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 3"/></components></object>'
     + '</resources><build><item objectid="3" partnumber="T" transform="1 0 0 0 1 0 0 0 1 0 0 1"/></build>',
   'unit="centimeter" xml:lang="en"') }));
-  assert.deepEqual(messages(r), []);
+  assert.deepEqual(said(r), []);
   assert.deepEqual(validate(r.scene), []);
   const { scene } = r;
   assert.deepEqual(scene.components.map((c) => [c.name, c.parts.length, c.children.length]), [['top', 0, 2],
@@ -360,9 +360,9 @@ test('the Production extension: objects in other model parts, in their own unit;
       + '<components><component objectid="7" p:path="/3D/3dmodel.model"/><component objectid="7"/></components>'
       + '</object></resources><build><item objectid="7"/><item objectid="7"/></build>', 'unit="inch"'),
   }));
-  assert.deepEqual(messages(r), ['warning: 3D/Other Part.model: a component referring to another model part '
-    + '(/3D/3dmodel.model), which only the root model may do: skipped',
-  'warning: model part /3D/missing.model is not in the package']);
+  assert.deepEqual(said(r), [['warning', 'import.referenceSkipped', { path: '3D/Other Part.model',
+    element: 'component', why: 'notRoot', to: '/3D/3dmodel.model' }],
+  ['warning', 'import.modelPartMissing', { path: '/3D/missing.model' }]]);
   const { scene } = r;
   assert.deepEqual(scene.parts.map((p) => [p.name, extent(p.lods[0]!.mesh), p.sources]), [['inch cube',
     [25.4, 25.4, 25.4], [{ format: '3mf:/3D/Other Part.model', id: 7 }]]]);
@@ -395,29 +395,34 @@ test('problems are diagnostics: indices, references, cycles, groups, extensions,
     + '<object id="1"><mesh/></object><object><mesh/></object>'
     + '</resources><build><item objectid="2" transform="1 2 3"/><item objectid="4"/><item objectid="66"/>'
     + '<item/></build></model>' }));
-  const m = messages(r).map((x) => x.replace(/^(\w+): 3D\/3dmodel\.model: /, '$1: '));
-  assert.deepEqual(m, [
-    'warning: unknown unit \'furlong\': read as millimetres',
-    'warning: the file requires the beam lattice extension, which isn\'t read: read without it',
-    'warning: the file requires the extension \'q\' (an undeclared prefix), which isn\'t read: read without it',
-    'warning: object 1: 1 vertices without three numbers, put at 0',
-    'warning: object 1: 2 triangles without three distinct vertices of the mesh: left out',
-    'warning: a base whose colour isn\'t #RRGGBB or #RRGGBBAA ("red"): grey',
-    'warning: object 1 defined twice: the first kept',
-    'warning: an object without a valid id: skipped',
-    'warning: the build item of object 2\'s transform isn\'t 12 numbers ("1 2 3"): the identity',
-    'warning: a build item without a valid objectid: skipped',
-    'warning: textures are not supported: ignored (1 texture2dgroup element)',
-    'warning: textures are not supported: ignored (1 texture2d element)',
-    'warning: 1 <beamlattice> element of the beam lattice extension not read',
-    'warning: a build item refers to object 66, which isn\'t defined: skipped',
-    'warning: object 2 contains itself: the inner use skipped',
-    'warning: colours from texture2dgroup 5 aren\'t read: no colour',
-    'warning: property group 6 isn\'t defined: no colour',
-    'warning: property group 7 has no entry 4: no colour',
-    'warning: a component refers to object 42, which isn\'t defined: skipped',
-    'warning: object 4 has no triangles',
+  const path = '3D/3dmodel.model', beam = 'http://schemas.microsoft.com/3dmanufacturing/beamlattice/2017/02';
+  assert.deepEqual(said(r), [
+    ['warning', 'import.unitUnknown', { path, unit: 'furlong' }],
+    ['warning', 'import.extensionRequired', { path, prefix: 'b', namespace: beam, name: 'beam lattice extension' }],
+    ['warning', 'import.extensionRequired', { path, prefix: 'q' }],
+    ['warning', 'import.meshBad', { path, object: 1, problem: 'vertices', count: 1 }],
+    ['warning', 'import.meshBad', { path, object: 1, problem: 'triangles', count: 2 }],
+    ['warning', 'import.colourBad', { path, element: 'base', text: 'red' }],
+    ['warning', 'import.objectTwice', { path, object: 1 }],
+    ['warning', 'import.idInvalid', { path, element: 'object' }],
+    ['warning', 'import.transformBad', { path, element: 'build item', object: 2, text: '1 2 3' }],
+    ['warning', 'import.idInvalid', { path, element: 'build item' }],
+    ['warning', 'import.notRead', { path, count: 1, kind: 'textures', element: 'texture2dgroup' }],
+    ['warning', 'import.notRead', { path, count: 1, kind: 'textures', element: 'texture2d' }],
+    ['warning', 'import.notRead', { path, count: 1, kind: 'element', local: 'beamlattice', namespace: beam,
+      name: 'beam lattice extension' }],
+    ['warning', 'import.referenceSkipped', { path, element: 'build item', why: 'undefined', object: 66 }],
+    ['warning', 'import.objectCycle', { path, object: 2 }],
+    ['warning', 'import.noColour', { path, group: 5, why: 'unread', kind: 'texture2dgroup' }],
+    ['warning', 'import.noColour', { path, group: 6, why: 'undefined' }],
+    ['warning', 'import.noColour', { path, group: 7, why: 'noEntry', entry: 4 }],
+    ['warning', 'import.referenceSkipped', { path, element: 'component', why: 'undefined', object: 42 }],
+    ['warning', 'import.objectEmpty', { path, object: 4 }],
   ]);
+  // Each at the object it's in or about, where there's one: the cycle and the undefined component at object 2, the
+  // one holding them; the colours at object 1, the part using them.
+  assert.deepEqual(r.diagnostics.map((d) => d.source?.id), [undefined, undefined, undefined, 1, 1, undefined, 1,
+    undefined, 2, undefined, undefined, undefined, undefined, undefined, 2, 1, 1, 1, 2, 4]);
   assert.deepEqual(validate(r.scene), []);
   const a = r.scene.parts.find((p) => p.name === 'A & B')!;
   assert.equal(a.lods[0]!.mesh.indices.length / 3, 15);
@@ -431,22 +436,52 @@ test('packages: no relationships, stored entries, not a zip, no model', () => {
   const [v, t] = SHARED_CUBE;
   const body = model(`<resources>${mesh(1, '', v, t)}</resources><build><item objectid="1"/></build>`);
   const r = import3mf(pack({ '3D/3dmodel.model': body }, { rels: false, level: 0 }));
-  assert.deepEqual(messages(r), ['warning: the package\'s relationships name no 3D model: 3D/3dmodel.model read']);
+  assert.deepEqual(said(r), [['warning', 'import.relationshipsNoModel', { path: '3D/3dmodel.model' }]]);
   assert.equal(r.scene.parts[0]!.lods[0]!.mesh.indices.length, 36);
   // Part names compare without case and percent-decoded, as OPC's do; a zip64 archive reads the same.
   const rels = RELS.replace('/3D/3dmodel.model', '/3D/My%20Model.MODEL');
   const odd = import3mf(zipSync({ '_rels/.rels': strToU8(rels), '3D/my model.model': strToU8(body) }));
-  assert.deepEqual(messages(odd), []);
+  assert.deepEqual(said(odd), []);
   const plain = pack({ '3D/3dmodel.model': body });
   assert.deepEqual(import3mf(zip64(plain)).scene, import3mf(plain).scene);
-  assert.deepEqual(messages(import3mf(strToU8('solid cube\nendsolid'))),
-    ['error: not a 3MF package: not a zip archive (no end of central directory)']);
-  assert.deepEqual(messages(import3mf(pack({ 'other.txt': 'hi' }))).slice(-1),
-    ['error: no model: the package\'s model part /3D/3dmodel.model could not be read']);
-  assert.deepEqual(messages(import3mf(pack({ '3D/3dmodel.model': '<root/>' }))), [
-    'error: 3D/3dmodel.model: no 3MF model in it (its root element isn\'t a core <model>)',
-    'warning: 3D/3dmodel.model: 1 <root> element of no namespace not read',
-    'warning: the build has no items: nothing to show']);
+  assert.deepEqual(said(import3mf(strToU8('solid cube\nendsolid'))),
+    [['error', 'import.not3mf', { error: 'not a zip archive (no end of central directory)' }]]);
+  assert.deepEqual(said(import3mf(pack({ 'other.txt': 'hi' }))).slice(-1),
+    [['error', 'import.noModel', { path: '/3D/3dmodel.model' }]]);
+  assert.deepEqual(said(import3mf(pack({ '3D/3dmodel.model': '<root/>' }))), [
+    ['error', 'import.noModelElement', { path: '3D/3dmodel.model' }],
+    ['warning', 'import.notRead', { path: '3D/3dmodel.model', count: 1, kind: 'element', local: 'root' }],
+    ['warning', 'import.buildEmpty', {}]]);
+});
+
+test('problems are diagnostics: past ten in the XML counted, textures only of the materials extension, a transform '
+  + 'whole, markup that never ends, our tree unread', () => {
+  const [v, t] = SHARED_CUBE;
+  const long = Array.from({ length: 30 }, (_, i) => `${i + 0.125}`).join(' ');
+  const text = model(`<resources>${'<b x=1/>'.repeat(12)}<q:texture2d xmlns:q="urn:q"/>${mesh(1, '', v, t)}`
+    + `</resources><build><item objectid="1" transform="${long}"/></build>`);
+  const r = import3mf(pack({ '3D/3dmodel.model': `${text}<unclosed` }));
+  const path = '3D/3dmodel.model';
+  const of = (code: string) => r.diagnostics.filter((d) => d.code === code).map((d) => d.data);
+  // Ten said one by one (the twelve tags, then the end), the rest counted.
+  assert.deepEqual(of('import.xml').map((x) => (x as { kind: string }).kind), Array(10).fill('malformed'));
+  assert.deepEqual(of('import.xmlMore'), [{ path, count: 3 }]);
+  // A tag or comment the document ends inside: said where it starts, in the whole text however it was read.
+  const short = model(`<resources>${mesh(1, '', v, t)}</resources><build><item objectid="1"/></build>`);
+  const ending = (tail: string) => import3mf(pack({ '3D/3dmodel.model': `${short}${tail}` })).diagnostics.filter(
+    (d) => d.code === 'import.xml').map((d) => d.data);
+  assert.deepEqual(ending('<unclosed'), [{ path, kind: 'neverEnds', at: short.length, text: '<unclosed' }]);
+  assert.deepEqual(ending('<!-- unclosed'), [{ path, kind: 'neverEnds', at: short.length, text: '<!-- unclosed' }]);
+  assert.deepEqual(of('import.notRead'), [{ path, count: 1, kind: 'element', local: 'texture2d', namespace: 'urn:q' }]);
+  assert.deepEqual(of('import.transformBad'), [{ path, element: 'build item', object: 1, text: long }]);
+  const tree = (json: string) => import3mf(pack({ '3D/3dmodel.model': model(`<metadata name="kerne:tree">${json}`
+    + `</metadata><resources>${mesh(1, '', v, t)}</resources><build><item objectid="1"/></build>`) }))
+    .diagnostics.filter((d) => d.code === 'import.ourTree').map((d) => d.data);
+  let error = '';
+  try { JSON.parse('{'); } catch (e) { error = (e as Error).message; }
+  assert.deepEqual(tree('{'), [{ problem: 'notJson', error }]);
+  assert.deepEqual(tree('{}'), [{ problem: 'noRoots' }]);
+  assert.deepEqual(tree('{"roots":[1,{"matrix":[1]}]}'), [{ problem: 'unread', count: 2 }]);
 });
 
 test('a large model part, inflated in many pieces, the same as read whole', () => {
@@ -462,7 +497,7 @@ test('a large model part, inflated in many pieces, the same as read whole', () =
   assert.ok(text.length > 4 << 20);
   const deflated = import3mf(pack({ '3D/3dmodel.model': text }));
   const stored = import3mf(pack({ '3D/3dmodel.model': text }, { level: 0 }));
-  assert.deepEqual(messages(deflated), []);
+  assert.deepEqual(said(deflated), []);
   const m = deflated.scene.parts[0]!.lods[0]!.mesh;
   assert.equal(m.indices.length / 3, 2 * (n - 1) ** 2);
   assert.deepEqual(m, stored.scene.parts[0]!.lods[0]!.mesh);
@@ -475,7 +510,7 @@ test('the tokenizer: the same events however the text is cut', () => {
     const events: string[] = [];
     const t = new XmlTokenizer({ start: (n, a, e) => events.push(`<${n} ${a.join('=')}${e ? '/' : ''}>`),
       end: (n) => events.push(`</${n}>`), text: (s) => events.push(`'${s}'`), wantText: () => true,
-      problem: (p) => events.push(`! ${p}`) });
+      problem: (p) => events.push(`! ${JSON.stringify(p)}`) });
     for (const p of pieces) t.feed(p);
     t.end();
     // Text may come in several calls: joined.
@@ -483,7 +518,7 @@ test('the tokenizer: the same events however the text is cut', () => {
   };
   const whole = run([doc]);
   // (Empty elements have no end event: the handler is told they're empty.)
-  assert.equal(whole, '! a document type declaration, ignored<a x=1 > 0=y=AB>\'text & more<raw> & \''
+  assert.equal(whole, '! {"kind":"doctype"}<a x=1 > 0=y=AB>\'text & more<raw> & \''
     + '<b /><c z=tab here></c><d:e xmlns:d=u=d:f=2/></a>');
   for (const size of [1, 2, 3, 7, 13]) {
     const pieces: string[] = [];
@@ -491,7 +526,7 @@ test('the tokenizer: the same events however the text is cut', () => {
     assert.equal(run(pieces), whole, `pieces of ${size}`);
   }
   // Malformed markup is said and skipped; reading goes on.
-  assert.equal(run(['<a><b x=1/><c/></a>']), '<a >! malformed markup at character 3: "<b x=1/>"<c /></a>');
+  assert.equal(run(['<a><b x=1/><c/></a>']), '<a >! {"kind":"malformed","at":3,"text":"<b x=1/>"}<c /></a>');
 });
 
 // Our files with extras (phase 2): the tree, components, placements, faces and colours as written.
@@ -517,7 +552,7 @@ for (const hidden of ['omit', 'keep'] as const) {
       s.overrides = [{ path: [0, recoloured], material: 0, sources: [] }];
       const o: ThreeMfOptions = { extras: true, hidden };
       const back = import3mf(exported(s, o));
-      assert.deepEqual(messages(back), []);
+      assert.deepEqual(said(back), []);
       assert.deepEqual(validate(back.scene), []);
       // Drawn the same, faces by their ids, colours by override where the source has one.
       assert.deepEqual(viewDifferences({ scene: s, view: held(s, o) }, { scene: back.scene,
@@ -542,7 +577,7 @@ for (const hidden of ['omit', 'keep'] as const) {
 test('our 3MF with extras as components: read as written, with its faces', () => {
   const s = source();
   const back = import3mf(exported(s, { extras: true, build: 'assembly' }));
-  assert.deepEqual(messages(back), []);
+  assert.deepEqual(said(back), []);
   const cubePart = back.scene.parts.find((p) => p.name === 'cube')!;
   assert.deepEqual(cubePart.lods[0]!.mesh.faces.map((f) => f.source).sort(), [10, 11, 12, 13, 14, 15]);
   assert.deepEqual(viewDifferences({ scene: s, view: held(s, {}) }, { scene: back.scene,
@@ -558,7 +593,7 @@ test('our 3MF with extras as components: two roots (one named ""), a part withou
   leafParts(s);
   for (const o of [{ extras: true, build: 'assembly' }, { extras: true }] as ThreeMfOptions[]) {
     const back = import3mf(exported(s, o));
-    assert.deepEqual(messages(back), [], JSON.stringify(o));
+    assert.deepEqual(said(back), [], JSON.stringify(o));
     assert.deepEqual(viewDifferences({ scene: s, view: held(s, o) }, { scene: back.scene,
       view: exportView(back.scene) }, { lines: false, skipHidden: true }), [], JSON.stringify(o));
     assert.equal(back.scene.roots.length + (back.scene.rootParts?.length ?? 0), 2);
@@ -581,8 +616,7 @@ test('our faces that don\'t match the triangles: faces by colour, said', () => {
   const r = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, 'name="c"', v, t).replace('><mesh>',
     '><metadatagroup><metadata name="kerne:faces">[[7,5]]</metadata></metadatagroup><mesh>')}</resources>`
     + '<build><item objectid="1"/></build>') }));
-  assert.deepEqual(messages(r), ['warning: 3D/3dmodel.model: object 1: our faces (kerne:faces) don\'t match its '
-    + 'triangles: faces by colour']);
+  assert.deepEqual(said(r), [['warning', 'import.ourFaces', { path: '3D/3dmodel.model', object: 1 }]]);
   assert.deepEqual(r.scene.parts[0]!.lods[0]!.mesh.faces.map((f) => f.source), [0]);
 });
 
@@ -634,7 +668,7 @@ test('a STEP assembly through 3MF with extras and back: the same drawing, tree a
     for (const o of [{ extras: true, nonManifold: 'surface' }, { extras: true, nonManifold: 'surface',
       colors: 'colorgroup' }] as ThreeMfOptions[]) {
       const back = import3mf(exported(s, o));
-      assert.deepEqual(messages(back), [], JSON.stringify(o));
+      assert.deepEqual(said(back), [], JSON.stringify(o));
       assert.deepEqual(validate(back.scene), []);
       // (colorgroup's colours are opaque: compared where the source's are.)
       if (s.materials.every((m) => m.opacity === 1) || !o.colors) assert.deepEqual(viewDifferences({ scene: s,
@@ -651,11 +685,11 @@ test('triangles with two corners at one position dropped, said; kept on request'
     [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2], [0, 1, 4]])
   }</resources><build><item objectid="1"/></build>`) });
   const count = (r: { scene: Scene }) => r.scene.parts[0]!.lods[0]!.mesh.indices.length / 3;
-  const info = (r: { diagnostics: { severity: string; message: string }[] }) => r.diagnostics.filter(
-    (d) => d.severity === 'info').map((d) => d.message);
+  const info = (r: { diagnostics: Diagnostic[] }) => r.diagnostics.filter((d) => d.severity === 'info')
+    .map((d) => [d.code, d.data]);
   const dropped = import3mf(bytes);
   assert.equal(count(dropped), 4);
-  assert.deepEqual(info(dropped), ['1 degenerate triangle dropped (two corners at one position)']);
+  assert.deepEqual(info(dropped), [['mesh.degenerate', { count: 1 }]]);
   const kept = import3mf(bytes, { dropDegenerate: false });
   assert.equal(count(kept), 5);
   assert.deepEqual(info(kept), []);
@@ -701,7 +735,7 @@ test('the source\'s unit: our 3MF in inches where the source was, the same drawi
     assert.match(xml, /<model unit="inch"/);
     const back = import3mf(bytes);
     const j = JSON.stringify(o);
-    assert.deepEqual(messages(back), [], j);
+    assert.deepEqual(said(back), [], j);
     assert.equal(back.scene.sourceUnit, 25.4, j);
     // (Z up, as the scene: no axes of the file's own, with our extras or without.)
     assert.equal(back.scene.fileAxes, undefined, j);
@@ -754,7 +788,7 @@ test('file metadata through our 3MF: the standard names always; with extras, the
       const plain = import3mf(exported(s, { build })).scene.properties;
       assert.deepEqual(plain, { format: '3mf', unit: 'millimeter', author: 'Ann B', metadata: std }, build);
       const back = import3mf(exported(s, { build, extras: true }));
-      assert.deepEqual(messages(back), [], build);
+      assert.deepEqual(said(back), [], build);
       assert.deepEqual(back.scene.properties, { format: 'step', author: 'Ann B', authors: ['Ann B'],
         timeStamp: '2026-01-02T03:04:05', container: plain }, build);
     }
@@ -773,7 +807,7 @@ test('file metadata through our 3MF: the standard names always; with extras, the
     const bad = import3mf(pack({ '3D/3dmodel.model': model('<metadata name="kerne:properties">[1</metadata>' +
       `<resources>${mesh(1, 'type="model"', CORNERS.slice(0, 3), [[0, 1, 2]])}</resources>` +
       '<build><item objectid="1"/></build>') }));
-    assert.deepEqual(messages(bad), ['warning: our properties metadata (kerne:properties) unreadable: left out']);
+    assert.deepEqual(said(bad), [['warning', 'import.ourProperties', {}]]);
     assert.deepEqual(bad.scene.properties, { format: '3mf', unit: 'millimeter' });
   });
 
@@ -809,8 +843,8 @@ test('transforms: a mirror, an uneven scale and a shear in a 3MF: read back rigi
   for (const [ref, t] of rigid) ref.transform = t;
   for (const extras of [false, true]) {
     const back = import3mf(stretched(exported(s, { extras })));
-    assert.equal(messages(back).length, 1, String(extras));
-    assert.match(messages(back)[0]!, /^info: \d+ placements mirrored, scaled or sheared: their stretches baked/);
+    assert.deepEqual(back.diagnostics.map((d) => [d.severity, d.code]), [['info', 'import.stretchesBaked']],
+      String(extras));
     assert.deepEqual(canonical(drawn(back.scene)), expected, String(extras));
     assert.deepEqual(validate(back.scene), [], `${extras}: rigid`);
   }

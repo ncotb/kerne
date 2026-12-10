@@ -42,9 +42,8 @@ export interface Verdict {
 /** A thrown error as a problem. */
 const threw = (e: Error): MeshProblem => ({ kind: 'threw', ...thrownData(e) });
 
-/** A result's error diagnostic as a problem: its words, and its code and data where it has one. */
-const said = (d: Diagnostic): MeshProblem => ({ kind: 'said', text: d.message,
-  ...(d.code !== undefined ? { code: d.code, data: d.data } : {}) });
+/** A result's error diagnostic as a problem: its words, code and data. */
+const said = (d: Diagnostic): MeshProblem => ({ kind: 'said', text: d.message, code: d.code, data: d.data });
 
 /** Negative where `a` is the better (the lesser rank, kind by kind), positive where `b` is, 0 where they're alike. */
 export function compareVerdicts(a: Verdict, b: Verdict): number {

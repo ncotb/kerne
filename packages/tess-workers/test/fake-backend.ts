@@ -6,7 +6,7 @@
 // Every result names its backend instance (as its backend, and in words), so the tests can tell when a worker was
 // replaced. Init fails with the option `fail`, or after the time `failAfter`.
 
-import { TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
+import { coded, TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
   type Tessellator } from '@ncotb/cad-scene';
 
 export class FakeTessellator implements Tessellator {
@@ -55,7 +55,7 @@ export class FakeTessellator implements Tessellator {
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
       indices: new Uint32Array([0, 1, 2]),
       faces: [{ entityId: req.rootId ?? null, start: 0, count: 3 }],
-      diagnostics: [{ severity: 'info', message: this.instance }],
+      diagnostics: [coded('info', 'occt.printed', { text: this.instance, charsLeftOut: 0 })],
       backend: this.instance,
     };
   }

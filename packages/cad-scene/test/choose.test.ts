@@ -33,7 +33,7 @@ function brief(d: Diagnostic): unknown[] {
   if (hasCode(d, 'fallback.noBetter')) return ['fallback.noBetter', d.data.target, d.data.problems];
   if (hasCode(d, 'tessellation.failed')) return ['tessellation.failed', d.data.error];
   if (hasCode(d, 'fallback.failedToo')) return ['fallback.failedToo', d.data.error];
-  return d.code ? [d.code] : [d.message];
+  return [d.code];
 }
 
 /** The cube's sound result: each face 2 triangles, measured at its true area. */
@@ -156,8 +156,9 @@ test('by target: both in error, the primary\'s kept (tessellateScene withholds i
   + 'whole; the fallback failing too, the primary\'s', async () => {
   const e = await both(() => without(sound(), 23), () => without(sound(), 23));
   assert.equal((await e.t.tessellate(request())).backend, 'a 1');
+  const broke = coded('error', 'mesh.partFailed', { backend: 'a', kind: 'readFailed', reason: 'it broke' });
   const failed = (): TessellationResult => ({ origin: [0, 0, 0], positions: new Float32Array(),
-    indices: new Uint32Array(), faces: [], diagnostics: [{ severity: 'error', message: 'it broke' }] });
+    indices: new Uint32Array(), faces: [], diagnostics: [broke] });
   const f = await both(failed, sound);
   const r = await f.t.tessellate(request());
   assert.equal(r.backend, 'b 1');
@@ -173,9 +174,9 @@ test('by target: both in error, the primary\'s kept (tessellateScene withholds i
   const e2 = await empty.t.tessellate(request());
   assert.equal(e2.backend, 'b 1');
   assert.deepEqual(e2.diagnostics.map(brief), [['fallback.part', [{ kind: 'threw', error: 'timeout' }]],
-    ['it broke']]);
+    ['mesh.partFailed']]);
   const neither = await both(failed, () => new Error('also'));
-  assert.deepEqual((await neither.t.tessellate(request())).diagnostics.map(brief), [['it broke']]);
+  assert.deepEqual((await neither.t.tessellate(request())).diagnostics.map(brief), [['mesh.partFailed']]);
 });
 
 test('by target: a face taken that the join leaves unsewn put back where that\'s an error (manufacturing), kept '
@@ -367,8 +368,8 @@ test('judgeByTarget: the backend\'s errors that faces failed to mesh leave out t
     // (Counted, not named: #23 among the 11, the records' face without triangles.)
     failed(3, []), failed(11, ten),
     coded('info', 'mesh.causes', { causes: [{ face: 23, status: 'invalidModel', cause: 'x' }] }),
-    // (Not one: its words alone, and a warning.)
-    { severity: 'error', message: '1 faces failed to mesh: #23' },
+    // (Not one: its words under another code, and a warning.)
+    { ...coded('error', 'occt.printed', { text: 'x', charsLeftOut: 0 }), message: '1 faces failed to mesh: #23' },
     { ...failed(1, [23]), severity: 'warning' }];
   const r = without(sound(), 23);
   const records = faceRecords({ linearDeflection: 0.01 }, r, model, { partSize: 1000 });

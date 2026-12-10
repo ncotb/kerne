@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PoolError, type Scene, type SourceId, workTimes } from '@ncotb/cad-scene';
+import { coded, PoolError, type Scene, type SourceId, workTimes } from '@ncotb/cad-scene';
 import { HEAL_CPU_TIMEOUT_MS, HEAL_TIMEOUT_MS, type HealedPart, healScene, type PartHealer, poolHealer }
   from '../src/index.ts';
 import { healTestScene } from './scene.ts';
 
-/** A scene's diagnostics: a coded one's code, data and part, else (the fake healers' own) its part alone. */
-const said = (s: Scene) => s.diagnostics.map((d) => d.code ? [d.code, d.data, d.source?.id] : d.source?.id);
+/** The fake healers' note (a neutral code). */
+const HEALED = coded('info', 'occt.printed', { text: 'healed', charsLeftOut: 0 });
+/** A scene's diagnostics: a coded one's code, data and part, the fake healers' own by its part alone. */
+const said = (s: Scene) => s.diagnostics.map((d) => (d.code !== HEALED.code ? [d.code, d.data, d.source?.id]
+  : d.source?.id));
 
 test('healScene: each part told ready once its model, analysis and time are set, in the order healed', async () => {
   const s = healTestScene(), ready: number[] = [];
@@ -70,7 +73,7 @@ test('healScene: a signal stops healing; the parts healed keep their models and 
   async () => {
   const s = healTestScene(), ready: number[] = [], c = new AbortController();
   const healer: PartHealer = async (req) => ({ model: req.model, changed: false, ms: 1,
-    diagnostics: [{ severity: 'info', message: 'healed', source: req.source! }] });
+    diagnostics: [{ ...HEALED, source: req.source! }] });
   await assert.rejects(healScene(s, { healer, signal: c.signal, onReady: (i) => ready.push(i),
     onPart: () => c.abort(new Error('stopped')) }), /stopped/);
   assert.deepEqual(ready, [0]);
@@ -88,7 +91,7 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
   async () => {
   const disposed = new PoolError('PoolTessellator: disposed', 'disposed');
   const ok = (req: { model: HealedPart['model']; source?: SourceId }): HealedPart => ({ model: req.model,
-    changed: false, ms: 1, diagnostics: [{ severity: 'info', message: 'healed', source: req.source! }] });
+    changed: false, ms: 1, diagnostics: [{ ...HEALED, source: req.source! }] });
   for (const aborted of [true, false]) {
     const s = healTestScene(), c = new AbortController();
     const healer: PartHealer = async (req) => {

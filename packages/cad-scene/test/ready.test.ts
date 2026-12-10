@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tagged, tagOf } from './models.ts';
-import { dispatchFirst, dispatchOrder, partFeed, type PartOrder, PoolError, type Scene, tessellateScene,
+import { coded, dispatchFirst, dispatchOrder, partFeed, type PartOrder, PoolError, type Scene, tessellateScene,
   type TessellationRequest, type TessellationResult, type Tessellator, workTimes } from '../src/index.ts';
+/** A fake backend's note (a neutral code). */
+const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOut: 0 });
 
 // Five brep parts (0, 1, 2, 4, 5; tags 0-4) and a mesh part (3).
 function scene(): Scene {
@@ -38,7 +40,7 @@ function fake(ms: (tag: number) => number = () => 5, check?: (tag: number, req: 
       await new Promise((r) => setTimeout(r, ms(i)));
       if (i === 2) throw new Error('boom');
       return { origin: req.origin!, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [{ severity: 'info', message: `part ${i}` }] };
+        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [note(`part ${i}`)] };
     },
   };
   return t satisfies Tessellator;

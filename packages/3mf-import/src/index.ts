@@ -14,9 +14,9 @@
 //   properties: an object's or item's type, part number, Production UUID and metadata (by name as written).
 //   our files with extras: the scene they were written from, as far as 3MF holds it (ours.ts).
 
-import { authorOf, boundScene, dropEmptyAssemblies, dropSourceDegenerate, leafParts, multiply, propertiesFrom,
-  rigidPlacements, type Component, type Diagnostic, type Mat4, type Material, type Occurrence, type Part,
-  type Properties, type Scene, type SourceId } from '@ncotb/cad-scene';
+import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, multiply, propertiesFrom,
+  rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4,
+  type Material, type Occurrence, type Part, type Properties, type Scene, type SourceId } from '@ncotb/cad-scene';
 import { readModel, type ItemDef, type ModelFile, type ObjectDef } from './model.ts';
 import { oursFromTree } from './ours.ts';
 import { XmlTokenizer } from './xml.ts';
@@ -41,6 +41,9 @@ export const DEFAULT_CREASE_ANGLE = Math.PI / 6;
 const MODEL_RELATIONSHIP = 'http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel';
 const DEFAULT_ROOT = '3D/3dmodel.model';
 
+/** A warning with its code and data, placed in the file where `source` is given. */
+export type Warn = <C extends DiagnosticCode>(code: C, data: DiagnosticData[C], source?: SourceId) => void;
+
 /** Reads a 3MF package. Problems in the file are diagnostics. */
 export function import3mf(input: Uint8Array, opts: ThreeMfImportOptions = {}): ThreeMfImport {
   const r = read(input, opts);
@@ -58,10 +61,10 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
   const diagnostics: Diagnostic[] = [];
   const scene: Scene = { unit: 'millimetre', components: [], roots: [], parts: [], materials: [], layers: [],
     overrides: [], properties: { format: '3mf' }, diagnostics };
-  const warn = (message: string, source?: SourceId) => diagnostics.push({ severity: 'warning', message,
+  const warn: Warn = (code, data, source) => diagnostics.push({ ...coded('warning', code, data),
     ...(source ? { source } : {}) });
-  const fail = (message: string) => {
-    diagnostics.push({ severity: 'error', message });
+  const fail = <C extends DiagnosticCode>(code: C, data: DiagnosticData[C]) => {
+    diagnostics.push(coded('error', code, data));
     return { scene, diagnostics };
   };
 
@@ -69,7 +72,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
   try {
     zip = readZip(input);
   } catch (e) {
-    return fail(`not a 3MF package: ${(e as Error).message}`);
+    return fail('import.not3mf', { error: (e as Error).message });
   }
   const rootPath = rootModel(input, zip, warn);
   const crease = opts.creaseAngle ?? DEFAULT_CREASE_ANGLE;
@@ -79,7 +82,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
     if (files.has(key)) return files.get(key);
     const e = zip.get(key);
     let file: ModelFile | undefined;
-    if (!e) warn(`model part ${path} is not in the package`);
+    if (!e) warn('import.modelPartMissing', { path });
     else {
       try {
         const decoder = new TextDecoder();
@@ -88,14 +91,14 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
           piece(decoder.decode());
         }, crease, diagnostics);
       } catch (err) {
-        warn(`model part ${path} could not be read: ${(err as Error).message}`);
+        warn('import.modelPartUnread', { path, error: (err as Error).message });
       }
     }
     files.set(key, file);
     return file;
   };
   const root = load(rootPath);
-  if (!root) return fail(`no model: the package's model part ${rootPath} could not be read`);
+  if (!root) return fail('import.noModel', { path: rootPath });
 
   const sourceOf = (f: ModelFile, id: number): SourceId => ({ format: f === root ? '3mf' : `3mf:/${f.path}`, id });
   const propertiesOf = (o: { type?: string; partnumber?: string; uuid?: string; metadata: Record<string, string> }):
@@ -117,11 +120,12 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
     }
     const g = f.groups.get(pid);
     let m: number | undefined;
-    if (!g) warn(`${f.path}: property group ${pid} isn't defined: no colour`, by);
+    if (!g) warn('import.noColour', { path: f.path, group: pid, why: 'undefined' }, by);
     else if (g.kind !== 'basematerials' && g.kind !== 'colorgroup') {
-      if (![...materials.keys()].some((k) => k.startsWith(`${f.path}#${pid}:`))) warn(`${f.path}: colours from `
-        + `${g.kind} ${pid} aren't read: no colour`, by);
-    } else if (!g.entries[at]) warn(`${f.path}: property group ${pid} has no entry ${at}: no colour`, by);
+      if (![...materials.keys()].some((k) => k.startsWith(`${f.path}#${pid}:`))) {
+        warn('import.noColour', { path: f.path, group: pid, why: 'unread', kind: g.kind }, by);
+      }
+    } else if (!g.entries[at]) warn('import.noColour', { path: f.path, group: pid, why: 'noEntry', entry: at }, by);
     else {
       const e = g.entries[at];
       const made: Material = { color: e.color, opacity: e.opacity, sources: [sourceOf(f, pid)],
@@ -137,7 +141,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
     let k = parts.get(o);
     if (k !== undefined) return k;
     const src = sourceOf(f, o.id);
-    if (!o.mesh) warn(`${f.path}: object ${o.id} has no triangles`, src);
+    if (!o.mesh) warn('import.objectEmpty', { path: f.path, object: o.id }, src);
     const own = o.pid !== undefined ? material(f, o.pid, o.pindex ?? 0, src) : undefined;
     const faceMaterials = (o.mesh?.faceProperties ?? []).flatMap((p, k) => {
       const m = p ? material(f, p[0], p[1], src) : undefined;
@@ -153,12 +157,12 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
   };
 
   /** What a component or item refers to: its model part and object, or undefined (said). */
-  const target = (f: ModelFile, c: { objectid: number; path?: string }, what: string, src?: SourceId) => {
+  const target = (f: ModelFile, c: { objectid: number; path?: string }, element: 'component' | 'build item',
+    src?: SourceId) => {
     let tf: ModelFile | undefined = f;
     if (c.path !== undefined) {
       if (f !== root) {
-        warn(`${f.path}: a ${what} referring to another model part (${c.path}), which only the root model may `
-          + 'do: skipped', src);
+        warn('import.referenceSkipped', { path: f.path, element, why: 'notRoot', to: c.path }, src);
         return undefined;
       }
       tf = load(c.path);
@@ -166,7 +170,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
     }
     const o = tf.objects.get(c.objectid);
     if (!o) {
-      warn(`${tf.path}: a ${what} refers to object ${c.objectid}, which isn't defined: skipped`, src);
+      warn('import.referenceSkipped', { path: tf.path, element, why: 'undefined', object: c.objectid }, src);
       return undefined;
     }
     return { file: tf, object: o };
@@ -185,7 +189,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
   const building = new Set<ObjectDef>();
   const component = (f: ModelFile, o: ObjectDef): number | undefined => {
     const src = sourceOf(f, o.id);
-    if (building.has(o)) { warn(`${f.path}: object ${o.id} contains itself: the inner use skipped`, src); return; }
+    if (building.has(o)) { warn('import.objectCycle', { path: f.path, object: o.id }, src); return; }
     const done = components.get(o);
     if (done !== undefined) return done;
     building.add(o);
@@ -222,7 +226,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
       const item = root.build[k];
       const t = item ? target(root, item, 'build item') : undefined;
       return t && !t.object.components ? { object: t.object, matrix: inMm(item!.transform, root.unit) } : undefined;
-    }, (m) => warn(m), own);
+    }, warn, own);
     if (ours) {
       for (const d of ours.diagnostics) diagnostics.push(d);
       ours.scene.diagnostics = diagnostics;
@@ -264,20 +268,20 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
           ...(Object.keys(properties).length ? { properties } : {}) });
       }
     }
-  } else warn('the build has no items: nothing to show');
+  } else warn('import.buildEmpty', {});
 
   scene.sourceUnit = root.unit;
   // (Our assembly with extras: the scene's properties apart, as there's no tree.)
   let source: unknown;
   try { source = JSON.parse(root.metadata['kerne:properties'] ?? 'null'); } catch { source = undefined; }
   const ok = source && typeof source === 'object' && !Array.isArray(source);
-  if (!ok && source !== null) warn('our properties metadata (kerne:properties) unreadable: left out');
+  if (!ok && source !== null) warn('import.ourProperties', {});
   scene.properties = propertiesFrom(ok ? source as Properties : {}, own);
   return { scene, diagnostics };
 }
 
 /** The root model part's path, by the package's relationships (else the usual path, said). */
-function rootModel(input: Uint8Array, zip: Map<string, ZipEntry>, warn: (m: string) => void): string {
+function rootModel(input: Uint8Array, zip: Map<string, ZipEntry>, warn: Warn): string {
   const rels = zip.get(partKey('_rels/.rels'));
   let found: string | undefined;
   if (rels) {
@@ -295,9 +299,9 @@ function rootModel(input: Uint8Array, zip: Map<string, ZipEntry>, warn: (m: stri
         end: () => {}, problem: () => {},
       }).feed(entryText(input, rels));
     } catch (e) {
-      warn(`the package's relationships could not be read: ${(e as Error).message}`);
+      warn('import.relationshipsUnread', { error: (e as Error).message });
     }
   }
-  if (!found) warn(`the package's relationships name no 3D model: ${DEFAULT_ROOT} read`);
+  if (!found) warn('import.relationshipsNoModel', { path: DEFAULT_ROOT });
   return found ?? DEFAULT_ROOT;
 }

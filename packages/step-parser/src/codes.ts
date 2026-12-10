@@ -158,6 +158,8 @@ export interface StepDiagnosticData {
   'step.dataParameters': { error: string; parse: ParseErrorCode };
   /** More than one DATA section (edition 3). */
   'step.dataSections': { count: number };
+  /** An instance that can't be decoded (`error` for people), `leftOut` of what's written (step2json). */
+  'step.malformedInstance': { error: string; parse: ParseErrorCode; leftOut: boolean };
   /** An ANCHOR, REFERENCE or SIGNATURE section, ignored. */
   'step.sectionIgnored': { section: 'anchor' | 'reference' | 'signature' };
   /** No dictionary for the file's FILE_SCHEMA names (none given: `schemas` empty), bound with `fallback` if any. */
@@ -328,6 +330,7 @@ export const STEP_DIAGNOSTIC_MESSAGES: { readonly [C in StepDiagnosticCode]: (da
     'step.headerEntity': ({ error }) => `header entity: ${error}`,
     'step.dataParameters': ({ error }) => `DATA section parameters: ${error}`,
     'step.dataSections': ({ count }) => `${count} DATA sections (edition 3)`,
+    'step.malformedInstance': ({ error, leftOut }) => `malformed instance${leftOut ? ', left out' : ''}: ${error}`,
     'step.sectionIgnored': ({ section }) => `${section.toUpperCase()} section ignored`,
     'step.noDictionary': ({ schemas, fallback }) => `no dictionary for FILE_SCHEMA (${schemas.map((n) => `'${n}'`)
       .join(', ') || 'none'})${fallback ? `; binding with ${fallback}` : ''}`,

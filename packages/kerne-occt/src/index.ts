@@ -352,14 +352,13 @@ export class OcctTessellator implements Tessellator {
       result.pointIds = Array.from(u32(m._occt_point_ids(), np), id);
     }
     m._occt_free();
-    if (diag.unmapped) diagnostics.push(
-      { severity: 'info', message: `${String(diag.unmapped)} faces without a STEP entity id` });
+    if (diag.unmapped) diagnostics.push(coded('info', 'occt.facesUnmapped', { count: Number(diag.unmapped) }));
     if (diag.noTriangulation) diagnostics.push(
       coded('error', 'mesh.facesFailed', { count: Number(diag.noTriangulation), faces: [] }));
     if (diag.curvesUnmapped) diagnostics.push(
-      { severity: 'info', message: `${String(diag.curvesUnmapped)} curves without a STEP entity id` });
+      coded('info', 'occt.curvesUnmapped', { count: Number(diag.curvesUnmapped) }));
     if (diag.curvesNoPolygon) diagnostics.push(
-      { severity: 'warning', message: `${String(diag.curvesNoPolygon)} curves failed to discretize` });
+      coded('warning', 'occt.curvesNoPolygon', { count: Number(diag.curvesNoPolygon) }));
     return result;
   }
 

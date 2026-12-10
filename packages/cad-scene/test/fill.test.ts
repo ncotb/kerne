@@ -95,9 +95,9 @@ test('fill: not a face wider than the deflection, off its exact area, with an ed
   assert.equal(fillFaces(d, whole, 0.1).result, whole);
   const quiet = { ...base, diagnostics: [] };
   assert.equal(fillResult(d, quiet, 0.1), quiet);
-  // (Says so only by an error: the same as a warning, or in words alone, isn't one.)
+  // (Says so only by an error: the same as a warning, or its words under another code, isn't one.)
   for (const x of [{ ...failed, severity: 'warning' as const },
-    { severity: 'error' as const, message: failed.message }]) {
+    { ...coded('error', 'occt.printed', { text: 'x', charsLeftOut: 0 }), message: failed.message }]) {
     const said = { ...base, diagnostics: [x] };
     assert.equal(fillResult(d, said, 0.1), said);
   }

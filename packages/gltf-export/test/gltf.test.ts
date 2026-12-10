@@ -208,9 +208,8 @@ test('edges, curves and points on request; edge kinds; hidden instances left out
   const view = viewOf(s, meshes(), { edges: true, curves: true });
   // Hidden instances left out by default, with a warning: one plate and one wire, of the second instance.
   const omitted = await glb(s, view);
-  assert.deepEqual(omitted.diagnostics,
-    [{ severity: 'warning', message: '2 hidden part instances left out (glTF has no visibility without '
-    + 'KHR_node_visibility)' }]);
+  assert.deepEqual(omitted.diagnostics.map((d) => [d.severity, d.code, d.data]),
+    [['warning', 'export.hiddenLeftOut', { count: 2, format: 'glTF' }]]);
   assert.deepEqual(await issues(omitted.bytes), []);
   const od = await io.readBinary(omitted.bytes);
   assert.equal(byName(od.getRoot().listNodes(), 'plate').length, 1);

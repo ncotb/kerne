@@ -451,7 +451,7 @@ test('an abort inside OCCT (a trap) fails the part, coded (mesh.partFailed, abor
     const r = await tess.tessellate(req);
     assert.equal(r.indices.length, 0);
     assert.deepEqual(r.faces, []);
-    assert.deepEqual(r.diagnostics.filter((d) => d.code !== undefined), [coded('error', 'mesh.partFailed',
+    assert.deepEqual(r.diagnostics, [coded('error', 'mesh.partFailed',
       { backend: 'OCCT', kind: 'aborted', reason: 'aborted inside OCCT' })]);
     assert.equal(instances, 1);
     assert.deepEqual(await tess.tessellate(req), good);
@@ -467,6 +467,35 @@ test('an abort inside OCCT (a trap) fails the part, coded (mesh.partFailed, abor
     tess.dispose();
     await assert.rejects(tess.tessellate(req), backendError('notInitialized'));
     assert.equal(instances, 2);
+  } finally {
+    tess.dispose();
+  }
+});
+
+test('faces and curves without a STEP id, and curves without a polygon: coded, by the counts the wrapper gives',
+  { skip }, async () => {
+  const bytes = fs.readFileSync(new URL('../dist/kerne_occt.wasm', import.meta.url));
+  const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as OcctFactory;
+  const { scene } = await load(cube);
+  const part = scene.parts[0]!;
+  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+    angularDeflection: 0.5, curves: true };
+  // (The wrapper's diag read with these counts in it.)
+  let counts: Record<string, number> = {};
+  const tess = new OcctTessellator();
+  await tess.init({ glue: async (arg) => {
+    const m = await factory(arg) as Record<string, unknown>;
+    const diag = m._occt_diag as () => number, text = m.UTF8ToString as (p: number) => string;
+    let at = -1;
+    m._occt_diag = () => (at = diag());
+    m.UTF8ToString = (p: number) => (p === at ? JSON.stringify({ ...JSON.parse(text(p)), ...counts }) : text(p));
+    return m;
+  }, wasm: bytes, version: 'x' });
+  try {
+    assert.deepEqual((await tess.tessellate(req)).diagnostics, []);
+    counts = { unmapped: 2, curvesUnmapped: 3, curvesNoPolygon: 4 };
+    assert.deepEqual((await tess.tessellate(req)).diagnostics, [coded('info', 'occt.facesUnmapped', { count: 2 }),
+      coded('info', 'occt.curvesUnmapped', { count: 3 }), coded('warning', 'occt.curvesNoPolygon', { count: 4 })]);
   } finally {
     tess.dispose();
   }

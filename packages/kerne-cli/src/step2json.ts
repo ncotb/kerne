@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { Readable, type Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import {
-  extractSemantics, fileDocument, jsonChunks, jsonLinesChunks, openModel, ParseError, readStep, semanticJson,
+  extractSemantics, fileDocument, jsonChunks, jsonLinesChunks, openModel, ParseError, readStep, semanticJson, stepCoded,
   type Diagnostic, type StepFile, TEXT_ENCODINGS, type TextEncoding,
 } from '@ncotb/step-parser';
 
@@ -93,8 +93,8 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
       const model = o.names ? await openModel(file) : undefined;
       if (model) for (const d of model.diagnostics) diagnostics.push(d);
       const doc = fileDocument(file, (p: number, e: ParseError) => {
-        diagnostics.push({ severity: 'error', message: `malformed instance, left out: ${e.message}`, offset: e.offset,
-          id: file.index.ids[p] });
+        diagnostics.push({ ...stepCoded('error', 'step.malformedInstance', { error: e.message, parse: e.code,
+          leftOut: true }), offset: e.offset, id: file.index.ids[p]! });
       });
       const opts = { names: model && (
         (inst: Parameters<typeof model.attributeNames>[0]) => model.attributeNames(inst)) };
@@ -108,8 +108,8 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
             for (const d of model.bind(p, { check: true, warnings: diagnostics }).diagnostics) diagnostics.push(d);
           } catch (e) {
             if (!(e instanceof ParseError)) throw e;
-            diagnostics.push({ severity: 'error', message: `malformed instance: ${e.message}`, offset: e.offset,
-              id: file.index.ids[p] });
+            diagnostics.push({ ...stepCoded('error', 'step.malformedInstance', { error: e.message, parse: e.code,
+              leftOut: false }), offset: e.offset, id: file.index.ids[p]! });
           }
         }
       }

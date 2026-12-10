@@ -942,7 +942,7 @@ test('failedCauses, failedKinds and keptDefects read data, never words: each mes
   const causes = coded('info', 'mesh.causes', { causes: [{ face: 1, status: 'noConvergence', cause: 'its meshing '
     + 'stopped by an exception (bad; its cap 5 triangles)', kind: 'exception' }, { face: 30, status: 'singular',
     cause: 'a seam\'s side (u, v) 1 (#2)' }, { face: 7, status: 'invalidModel' }] });
-  const words = { severity: 'info' as const, message: causes.message };
+  const words = { ...coded('info', 'occt.printed', { text: 'x', charsLeftOut: 0 }), message: causes.message };
   assert.deepEqual([...failedCauses({ diagnostics: [words, causes] })], [[1, 'noConvergence: its meshing stopped by '
     + 'an exception (bad; its cap 5 triangles)'], [30, 'singular: a seam\'s side (u, v) 1 (#2)'],
   [7, 'invalidModel: cause not given']]);
@@ -957,7 +957,8 @@ test('failedCauses, failedKinds and keptDefects read data, never words: each mes
   assert.deepEqual([...keptDefects({ diagnostics: [], defects })], want);
   // (The result's own defects first: a diagnostic's copy may be another backend's after composition.)
   assert.deepEqual([...keptDefects({ diagnostics: [kept], defects: [defects[0]!] })], [want[0]]);
-  assert.equal(keptDefects({ diagnostics: [{ severity: 'warning', message: kept.message }] }).size, 0);
+  assert.equal(keptDefects({ diagnostics: [{ ...coded('warning', 'occt.printed', { text: 'x', charsLeftOut: 0 }),
+    message: kept.message }] }).size, 0);
 });
 
 test('progress: each face as it starts, throttled to one report per 100 ms; a real part reports its faces', { skip },
