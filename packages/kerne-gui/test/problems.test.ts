@@ -5,27 +5,31 @@ import { meshedByOf } from '../src/model-load.ts';
 import { cacheRunText, faceCausesOf, meshedByText, problemCounts, problemIds, problemRows, targetWarning } from
   '../src/problems.ts';
 
+// A fixture's diagnostic in its own words: import.step's message is its text.
+const said = (severity: 'error' | 'warning' | 'info', text: string) =>
+  coded(severity, 'import.step', { text, code: 'step.referenceBeyond', data: {} });
+
 test('problem rows: one kind, in order; the source\'s id', () => {
   const src = (id: number) => ({ format: 'step', id });
   const d: Diagnostic[] = [
-    { severity: 'warning', message: 'w1', source: src(12) },
-    { severity: 'info', message: 'i' },
-    { severity: 'error', message: 'e1' },
-    { severity: 'warning', message: 'w2' },
-    { severity: 'error', message: 'e2', source: src(7) },
+    { ...said('warning', 'w1'), source: src(12) },
+    { ...said('info', 'i') },
+    { ...said('error', 'e1') },
+    { ...said('warning', 'w2') },
+    { ...said('error', 'e2'), source: src(7) },
   ];
   assert.deepEqual(problemRows(d), [['error', 'e1'], ['error #7', 'e2']]);
   assert.deepEqual(problemRows(d, 'error'), problemRows(d));
   assert.deepEqual(problemRows(d, 'warning'), [['warning #12', 'w1'], ['warning', 'w2']]);
-  assert.deepEqual(problemRows([{ severity: 'info', message: 'i' }, { severity: 'warning', message: 'w' }]), []);
-  assert.deepEqual(problemRows([{ severity: 'info', message: 'i' }], 'warning'), []);
+  assert.deepEqual(problemRows([{ ...said('info', 'i') }, { ...said('warning', 'w') }]), []);
+  assert.deepEqual(problemRows([{ ...said('info', 'i') }], 'warning'), []);
 });
 
 test('problem counts: errors then warnings, each only when there are some, singular for one', () => {
   const d = (e: number, w: number): Diagnostic[] => [
-    ...Array.from({ length: w }, () => ({ severity: 'warning' as const, message: 'w' })),
-    { severity: 'info', message: 'i' },
-    ...Array.from({ length: e }, () => ({ severity: 'error' as const, message: 'e' }))];
+    ...Array.from({ length: w }, () => ({ ...said('warning', 'w') })),
+    { ...said('info', 'i') },
+    ...Array.from({ length: e }, () => ({ ...said('error', 'e') }))];
   assert.equal(problemCounts(d(12, 3)), '12 errors, 3 warnings');
   assert.equal(problemCounts(d(12, 0)), '12 errors');
   assert.equal(problemCounts(d(0, 3)), '3 warnings');
@@ -38,16 +42,16 @@ test('problem rows: a failed-faces error\'s causes on a line after its message, 
   const src = (id: number) => ({ format: 'step', id });
   const cause = (face: number, status: string, words: string) => ({ face, status, cause: words });
   const d: Diagnostic[] = [
-    { severity: 'error', message: 'part failed to build', source: src(9) },
+    { ...said('error', 'part failed to build'), source: src(9) },
     { ...coded('error', 'mesh.facesFailed', { count: 3, faces: [445, 446, 447] }), source: src(453) },
-    { severity: 'error', message: 'part timed out', source: src(453) },
+    { ...said('error', 'part timed out'), source: src(453) },
     { ...coded('info', 'mesh.causes', { causes: [cause(445, 'noConvergence', 'meshed past its deflection'),
       cause(446, 'singular', 'a seam\'s side'), cause(447, 'noConvergence', 'meshed past its deflection')] }),
     source: src(453) },
     // Another part's causes, an error of a part without any, and one in the same words without the code.
     { ...coded('info', 'mesh.causes', { causes: [cause(12, 'invalidModel', 'x')] }), source: src(11) },
     { ...coded('error', 'mesh.facesFailed', { count: 1, faces: [30] }), source: src(29) },
-    { severity: 'error', message: '1 faces failed to mesh: #12', source: src(11) },
+    { ...said('error', '1 faces failed to mesh: #12'), source: src(11) },
   ];
   const m = (i: number) => d[i]!.message;
   assert.deepEqual(problemRows(d), [['error #9', m(0)],
@@ -68,13 +72,13 @@ test('the target\'s warnings, by code: listed apart, not counted; the other warn
       warnings: [{ criterion: 'f', faces: [1, 2] }] }), source: src(3812) },
     { ...coded('warning', 'face.verdict', { face: 64, target, error: false, by: 'tess-kerne', findings: finding }),
       source: src(64) },
-    { severity: 'warning', message: 'reference beyond the largest instance id', source: src(69) },
+    { ...said('warning', 'reference beyond the largest instance id'), source: src(69) },
     // (An error under the target is an error.)
     { ...coded('error', 'face.noTriangles', { face: 65, by: ['tess-kerne'], target }), source: src(65) },
     { ...coded('error', 'face.verdict', { face: 67, target, error: true, by: 'tess-kerne', findings: finding }),
       source: src(67) },
     // (The target's words without its code: another warning.)
-    { severity: 'warning', message: 'face #66: folded (tess-kerne\'s mesh, under the rendering target)' },
+    { ...said('warning', 'face #66: folded (tess-kerne\'s mesh, under the rendering target)') },
     { ...coded('warning', 'fallback.faces', { primary: 'tess-kerne', fallback: 'smlib', target: 'rendering',
       problems: [{ kind: 'pastLimits', count: 1 }], faces: [70] }), source: src(70) },
   ];
@@ -99,7 +103,7 @@ test('a failed face\'s cause: its backend\'s, else the target\'s error on it, it
     { ...coded('error', 'face.noTriangles', { face: 73, by: ['tess-kerne', 'smlib'], target }), source: src(73) },
     // (A warning, and an error in the target's words without its code: no cause.)
     { ...verdict(72, false), source: src(72) },
-    { severity: 'error', message: 'face #71: no triangles', source: src(71) },
+    { ...said('error', 'face #71: no triangles'), source: src(71) },
   ];
   assert.deepEqual([...faceCausesOf(d)], [[65, 'invalidModel: an edge not sampled'], [70, d[2]!.message],
     [73, d[3]!.message]]);
