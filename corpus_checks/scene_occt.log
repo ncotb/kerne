@@ -1,6 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 32.2; speed 5239 on 1 thread, 44996 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 8.7; speed 4955 on 1 thread, 29265 on 18
 465 files compared (15 over the size limit, 37 without OCCT meshes); 1098 of 1099 parts tessellated
-vertices on OCCT's surface: 181624 of 183269; colours matching: 132963 of 135636
+vertices on OCCT's surface: 181621 of 183269; colours matching: 132960 of 135633
   of the vertices off, 68 in files where OCCT's mesh is coarser than the deflection (reference limits, each with why)
    gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp: 0 of 127 vertices off OCCT's surface; 2 of 1138 colour samples differ
    gkv311-opencascade-dataset/step/trj3_s1-id-203.stp: 0 of 1188 vertices off OCCT's surface; 3 of 353 colour samples differ
@@ -53,7 +53,7 @@ vertices on OCCT's surface: 181624 of 183269; colours matching: 132963 of 135636
    gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp: 0 of 1207 vertices off OCCT's surface; 3 of 334 colour samples differ
    gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp: 0 of 1208 vertices off OCCT's surface; 15 of 490 colour samples differ
    gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp: 0 of 104 vertices off OCCT's surface; 115 of 115 colour samples differ
-   gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp: 1 of 102 vertices off OCCT's surface; 0 of 26 colour samples differ
+   gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp: 4 of 101 vertices off OCCT's surface; 0 of 23 colour samples differ
    gkv311-opencascade-dataset/step/trj4_s1-ug-214.stp: 0 of 1331 vertices off OCCT's surface; 3 of 375 colour samples differ
    gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp: 0 of 101 vertices off OCCT's surface; 6 of 825 colour samples differ
    gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_04_asme1_ap242.stp: 0 of 127 vertices off OCCT's surface; 2 of 1474 colour samples differ
