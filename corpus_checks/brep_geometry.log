@@ -1,8 +1,8 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on AC; load 4.6; speed 4865 on 1 thread, 25701 on 10
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 24.4; speed 4854 on 1 thread, 47356 on 18
 517 files, 3258 B-rep parts
 
-## vertexCurve: 438369 measured
-  <= 1e-7 mm: 422826
+## vertexCurve: 438375 measured
+  <= 1e-7 mm: 422832
   <= 0.00001 mm: 7432
   <= 0.001 mm: 7230
   <= 0.1 mm: 848
@@ -18,23 +18,23 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
   worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 edge #836
   worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 edge #778
 
-## vertexSurface: 403913 measured
-  <= 1e-7 mm: 379978
-  <= 0.00001 mm: 10844
-  <= 0.001 mm: 11973
+## vertexSurface: 403916 measured
+  <= 1e-7 mm: 379989
+  <= 0.00001 mm: 10845
+  <= 0.001 mm: 11974
   <= 0.1 mm: 1096
-    more mm: 22
-  skipped: 8154 no parameters (unbounded, no closed form)
-  worst 2.620e+2 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #35147
-  worst 2.000e+2 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #279826
-  worst 1.790e+2 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #311928
-  worst 1.767e+2 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #131755
-  worst 1.633e+2 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #128930
-  worst 1.365e+2 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #334072
-  worst 1.224e+2 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #36207
-  worst 8.357e+1 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #271606
-  worst 1.850e+1 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #195244
-  worst 7.470e+0 mm  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #367230
+    more mm: 12
+  skipped: 8157 no parameters (unbounded, no closed form)
+  worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1346
+  worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1346
+  worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1366
+  worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1366
+  worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1347
+  worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1367
+  worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1352
+  worst 1.000e+0 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1372
+  worst 9.450e-1 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1299
+  worst 9.450e-1 mm  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1299
 
 ## pcurve: 18741 measured
   <= 1e-7 mm: 17724
