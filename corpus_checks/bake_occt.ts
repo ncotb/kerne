@@ -126,8 +126,9 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
       note('the model as it is: OCCT threw (left out)', `${where}: ${(e as Error).message.split('\n')[0]}`);
       continue;
     }
-    // (A part OCCT failed is said so in its result, not thrown: its kind from the data, its words for the example.)
-    if (failedPart(ref)) {
+    // (A part OCCT failed is said so in its result, not thrown: its kind from the data, its words for the example.
+    // A part whose only faces failed to mesh can still have their measures: compared.)
+    if (failedPart(ref) && !ref.measures?.length) {
       const [k, words] = partFailedKey(ref);
       note(`the model as it is: OCCT failed the part, ${k} (left out)`, `${where}: ${words}`);
       continue;
@@ -159,7 +160,7 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
         note('baked: OCCT threw', `${at}: ${(e as Error).message.split('\n')[0]}`);
         continue;
       }
-      if (failedPart(b)) {
+      if (failedPart(b) && !b.measures?.length) {
         const [k, words] = partFailedKey(b);
         say(`baked: OCCT failed the part, ${k}`, `${at}: ${words}`);
         continue;

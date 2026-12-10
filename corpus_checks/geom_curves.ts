@@ -324,8 +324,9 @@ export const check: FileCheck<undefined, Result> = {
         } catch (e) {
           tally(R.perimeter, 'OCCT threw', `${where}: ${(e as Error).message.split('\n')[0]}`);
         }
-        // (A part OCCT failed is said so in its result, not thrown: no measures, so none of its faces compared.)
-        if (res && failedPart(res)) {
+        // (A part OCCT failed is said so in its result, not thrown; without measures none of its faces is compared.
+        // A part whose only faces failed to mesh can still have their measures: compared.)
+        if (res && failedPart(res) && !res.measures?.length) {
           const [k, words] = partFailedKey(res);
           tally(R.perimeter, `OCCT failed the part, ${k}`, `${where}: ${words}`);
           res = undefined;

@@ -126,7 +126,7 @@ export function partFailedKey(r: Pick<TessellationResult, 'diagnostics'>): [stri
   const d = errors.find((x) => hasCode(x, 'mesh.partFailed')) ?? errors[0];
   if (!d) return ['no error said', ''];
   const words = d.message.split('\n')[0]!;
-  return [hasCode(d, 'mesh.partFailed') ? `${d.data.backend} ${d.data.kind}` : d.code ?? 'uncoded', words];
+  return [hasCode(d, 'mesh.partFailed') ? `${d.data.backend}: ${d.data.kind}` : d.code ?? 'uncoded', words];
 }
 
 /** A thrown error's tally key: its class and, where it has one, its code. */
