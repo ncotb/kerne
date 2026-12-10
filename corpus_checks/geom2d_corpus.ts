@@ -31,6 +31,7 @@
 // each of which must show (those that don't are listed), judged against the unplanted model's boundary: PLANT=orient
 // reverses the orientation of the coedges of the face's first edge loop (its in and out swap), PLANT=gap moves the
 // first line p-curve of a face on a plane by 10 x the face's tolerance across itself (a gap in its loop).
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/geom2d_corpus.ts [file-list.txt] [max MB]
 //   OCCT=1 the OCCT comparison (a native build per part). Several files at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
@@ -152,7 +153,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(file).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)), { heal: { heal: false } });
     const system = systemOf(scene.properties?.originatingSystem);
     for (const part of scene.parts) {
       const d = part.brep?.model;

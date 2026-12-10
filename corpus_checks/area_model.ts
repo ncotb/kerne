@@ -5,6 +5,7 @@
 // trusted by one and not the other are tallied by why. Planted bugs, in about one part in 10 (corpus.ts's
 // plantedPart): PLANT=angle converts the part's cones' semi-angles twice (each such cone face must differ),
 // PLANT=sense turns over its first face (it must differ). Several files at once (runner.ts: CHILDREN).
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=12000 corpus_checks/area_model.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, type CurveEvaluator, openBrep, rowCount, SURFACE_KIND } from
@@ -75,7 +76,7 @@ export const check: FileCheck<undefined, Result> = {
     const name = shortName(path);
     const bytes = new Uint8Array(fs.readFileSync(path));
     const oracle = new AreaOracle(parseStep(bytes));
-    const { scene, semantics } = await importStep(bytes, importProgress(ctx));
+    const { scene, semantics } = await importStep(bytes, { ...importProgress(ctx), heal: { heal: false } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0) continue;

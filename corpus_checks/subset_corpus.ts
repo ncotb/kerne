@@ -1,7 +1,8 @@
 // Phase 2 step 2: build a subset for every shape representation the product structure reaches, as the importer will
 // (its MAPPED_ITEMs left out, since what they map is placed separately), and check it: the subset parses without
-// diagnostics, every instance in it equals the source's (the root minus its mapped items), and every reference it
-// lacks is dangling in the source too.
+// diagnostics (but step.textEncoding where the file's text needed an encoding: the subset is parsed in the file's),
+// every instance in it equals the source's (the root minus its mapped items), and every reference it lacks is
+// dangling in the source too.
 // Usage: node corpus_checks/subset_corpus.ts [file-list.txt]
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -54,7 +55,9 @@ for (const path of corpusFiles(process.argv[2])) {
     subsets++;
     bytes += sub.bytes.length;
     instances += sub.positions.length;
-    const parsed = parseStep(sub.bytes);
+    // (In the file's own encoding: a subset is a piece of it, and a guess from the piece's few strings can differ.
+    // Given, the parser says so in a step.textEncoding warning, as it does for a file that needed a guess.)
+    const parsed = parseStep(sub.bytes, file.textEncoding ? { encoding: file.textEncoding.encoding } : {});
     for (const d of parsed.diagnostics) {
       note(`subset diagnostic: ${diagnosticKey(d)}`, `${name} #${rep.id}: ${d.message}`);
     }

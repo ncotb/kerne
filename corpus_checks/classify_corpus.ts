@@ -12,6 +12,7 @@
 // classifier (kerne-occt's probe, build-probe.sh: occt_probe_classify_solid, the part built by the native builder,
 // unhealed), ours against one shell, OCCT's against the solid: a root shell's outside OCCT's out and inside its in, a
 // void's the other way round; EPS_SCALE=k moves the compared points k x eps off their faces instead (ours asked again).
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=8192 corpus_checks/classify_corpus.ts <list> [max MB]
 import fs from 'node:fs';
 import { type BrepData, BODY_KIND, rowCount, SHELL_KIND, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
@@ -100,7 +101,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(file).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)), { heal: { heal: true } });
     for (const part of scene.parts) {
       const d = part.brep?.model;
       if (!d) continue;

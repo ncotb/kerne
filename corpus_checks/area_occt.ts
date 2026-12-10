@@ -12,6 +12,7 @@
 //     OCCT adds seam edges to the face, and counts them).
 // Faces under d^2 (0.01 mm^2) are left out, as faceFailures leaves them. Also prints the oracle's coverage: faces
 // trusted, untrusted (flags, error) and unsupported, by reason.
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=8192 corpus_checks/area_occt.ts [file-list.txt] [max MB, default 2]
 //   (progress on standard error; the log used 1000)
 //   PLANT=measure  scale OCCT's measured area of about one compared face in 50 (corpus.ts's plantedPart) by 1.05: each
@@ -120,7 +121,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const name = shortName(path);
     let scene: Scene, model: StepModel, semantics: Semantics;
     try {
-      ({ scene, model, semantics } = await importStep(bytes));
+      ({ scene, model, semantics } = await importStep(bytes, { heal: { heal: true } }));
     } catch (e) {
       T.failed.push(`${name}: import failed: ${(e as Error).message}`);
       return T;
