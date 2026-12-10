@@ -582,6 +582,32 @@ struct Builder
     return mapped(plain2d(k), surface, si);
   }
 
+  // A loose segment's p-curve k (coedge c's) on its surface, as curve2d, except an unbounded one (a line) of an edge
+  // with both vertices, which OCCT loses the face over: a B-spline between the vertices projected onto it, as the
+  // translator makes a trimmed one (a source's p-curve needn't share its edge's parameter, so not the edge's range).
+  // Other unbounded ones are ranged where they're used.
+  occ::handle<Geom2d_Curve> segmentPcurve(int c, int k, const occ::handle<Geom_Surface>& surface, int si)
+  {
+    occ::handle<Geom2d_Curve> c2 = plain2d(k);
+    if (!Precision::IsInfinite(c2->FirstParameter()) && !Precision::IsInfinite(c2->LastParameter()))
+      return mapped(c2, surface, si);
+    const int e = r.i32(CBR_COEDGE_EDGE)[c], va = r.i32(CBR_EDGE_START)[e], vb = r.i32(CBR_EDGE_END)[e];
+    if (va >= 0 && vb >= 0)
+    {
+      occ::handle<Geom2d_Line> l = occ::down_cast<Geom2d_Line>(mapped(c2, surface, si));
+      if (!l.IsNull())
+      {
+        ShapeAnalysis_Surface sas(surface);
+        const double          t1 = ElCLib::Parameter(l->Lin2d(), sas.ValueOfUV(pnt(r.f64(CBR_VERTEX_POINT) + 3 * va),
+                                                                               tol)),
+                     t2 = ElCLib::Parameter(l->Lin2d(), sas.ValueOfUV(pnt(r.f64(CBR_VERTEX_POINT) + 3 * vb), tol));
+        if (std::abs(t2 - t1) > Precision::PConfusion())
+          return Geom2dConvert::CurveToBSplineCurve(new Geom2d_TrimmedCurve(l, std::min(t1, t2), std::max(t1, t2)));
+      }
+    }
+    return mapped(c2, surface, si);
+  }
+
   // A 2D curve as OCCT's counterpart, unconverted.
   occ::handle<Geom2d_Curve> plain2d(int k)
   {
@@ -1051,7 +1077,7 @@ struct Builder
         try
         {
           occ::handle<Geom2d_Curve> c2d =
-            pc >= 0 ? curve2d(pc, s, r.i32(CBR_FACE_SURFACE)[f]) : occ::handle<Geom2d_Curve>();
+            pc >= 0 ? segmentPcurve(c, pc, s, r.i32(CBR_FACE_SURFACE)[f]) : occ::handle<Geom2d_Curve>();
           if (ci >= 0)
           {
             occ::handle<Geom_Curve> c3 = segmentCurve(e);

@@ -157,6 +157,15 @@ export function canonical(x: CanonicalInput): Canonical {
       ? (sameSense ? trimmed : [trimmed[1], trimmed[0]] as [number, number]) : undefined);
     return { ...e, curve, sameSense, ...(range ? { range } : {}) };
   });
+  // Rule 4 for p-curves: a use of an edge with both vertices has no trimmed p-curve: its basis instead (the vertices
+  // bound the use; the trim's parameters are the basis's, so the use's range stands), whatever the trim's sense.
+  const pcurveOf = (c: Coedge): number | undefined => {
+    const e = edges[c.edge]!;
+    let pc = c.pcurve;
+    if (pc === undefined || e.start === undefined || e.end === undefined) return pc;
+    for (let k = x.curve(pc); k.kind === 'trimmed'; k = x.curve(pc)) pc = k.basis;
+    return pc;
+  };
   // Rule 12: an edge across the junction of a curve that closes without a period (a closed B-spline: its parameter
   // runs from its start to its end, and the edge from near its end round past the junction to near its start) is two
   // edges, split there at a new vertex, the second after the model's edges with a fresh id; its uses each two, their
@@ -228,9 +237,10 @@ export function canonical(x: CanonicalInput): Canonical {
       let coedges: CanonicalCoedge[] = l.kind === 'poly'
         ? l.vertices.map((v, i) => side(v, l.vertices[(i + 1) % l.vertices.length]!))
         : l.coedges.flatMap((c) => {
-          const cid = id(c.id), range = joinedRange.get(c);
+          const cid = id(c.id), range = joinedRange.get(c), pcurve = pcurveOf(c);
           const { id: _, ...rest } = c;
-          return halves({ ...rest, ...(range ? { range } : {}), ...(cid === undefined ? {} : { id: cid }) }, c.id);
+          return halves({ ...rest, ...(pcurve === undefined ? {} : { pcurve }), ...(range ? { range } : {}),
+            ...(cid === undefined ? {} : { id: cid }) }, c.id);
         });
       // Rule 7: an edge of no length out of its loop; a loop of nothing else a vertex loop at its point.
       const degenerate = coedges.filter((c) => edges[c.edge]!.degenerate);
