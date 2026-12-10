@@ -126,7 +126,7 @@ Every type of the scene, as `src/scene.ts` (and `src/tessellator.ts`, `src/recor
 
 - **The tree:** [`Scene`](#scene), [`Component`](#component), [`Occurrence`](#occurrence), [`PartRef`](#partref), [`Product`](#product), [`ExternalReference`](#externalreference), [`InstanceOverride`](#instanceoverride)
 - **Parts and geometry:** [`Part`](#part), [`Brep`](#brep), [`BrepFormat`](#brepformat), [`Measures`](#measures), [`FaceMeasures`](#facemeasures), [`WorkSpan`](#workspan), [`Lod`](#lod), [`MeshedBy`](#meshedby), [`FaceRecords`](#facerecords), [`AREA`](#area), [`CHECK`](#check), [`EXPECTED`](#expected), [`ORIENTATION`](#orientation), [`Mesh`](#mesh), [`EdgeKind`](#edgekind)
-- **Tables and metadata:** [`Material`](#material), [`Layer`](#layer), [`SourceId`](#sourceid), [`Diagnostic`](#diagnostic), [`Properties`](#properties), [`PropertyValue`](#propertyvalue)
+- **Tables and metadata:** [`Material`](#material), [`Layer`](#layer), [`SourceId`](#sourceid), [`Diagnostic`](#diagnostic), [`DiagnosticCode`](#diagnosticcode), [`Properties`](#properties), [`PropertyValue`](#propertyvalue)
 - **Geometry values:** [`Box`](#box), [`Sphere`](#sphere), [`SceneBounds`](#scenebounds), [`Vec3`](#vec3), [`Mat4`](#mat4)
 
 #### `Scene`
@@ -135,7 +135,7 @@ The whole model: a tree of [components](#component), each stored once and placed
 
 | Field | Type | What |
 |---|---|---|
-| `unit` | `'millimetre'` | always: lengths in the scene (translations, anything measured in scene space, parts' geometry) are millimetres |
+| `unit` | `'millimetre'` | always: lengths in the scene (translations, anything measured in scene space, parts' geometry) are millimetres; angles are always radians |
 | `components` | [`Component`](#component)`[]` | the component definitions; occurrences refer to them by index |
 | `roots` | [`Occurrence`](#occurrence)`[]` | the top of the tree |
 | `rootParts?` | [`PartRef`](#partref)`[]` | parts placed at the top, beside the roots (a file of one part), in the scene's coordinates; before the roots in every walk |
@@ -328,7 +328,7 @@ Whose triangles a [level](#lod)'s faces have, where `FallbackTessellator` made i
 
 #### `FaceRecords`
 
-Each face's triage record ([The criteria](#the-criteria): the letters below are its criteria), a row per face id, a column per value so a worker can transfer them. Counts and lengths in the request's units, angles in radians; NaN or -1 where absent. `RECORDS_VERSION` is the layout's version.
+Each face's triage record ([Target criteria](#target-criteria): the letters below are its criteria), a row per face id, a column per value so a worker can transfer them. Counts and lengths in the request's units, angles in radians; NaN or -1 where absent. `RECORDS_VERSION` is the layout's version.
 
 | Field | Type | What |
 |---|---|---|
@@ -479,10 +479,134 @@ What an importer, `tessellateScene` or a pass says. Problems in input are diagno
 | `severity` | `'error' \| 'warning' \| 'info'` | how bad |
 | `message` | `string` | for people, made from `data` by the code's builder; never read by logic |
 | `source?` | [`SourceId`](#sourceid) | what it's about |
-| `code?` | `DiagnosticCode` | what it says, for code (below); none for diagnostics nothing acts on |
-| `data?` | `DiagnosticData[DiagnosticCode]` | the code's data (`hasCode` narrows it) |
+| `code?` | [`DiagnosticCode`](#diagnosticcode) | what it says, for code; none for diagnostics nothing acts on |
+| `data?` | `DiagnosticData[DiagnosticCode]` | the code's data, typed by its code ([`DiagnosticCode`](#diagnosticcode)'s Data; `hasCode` narrows it) |
 
 **Codes and data** (`codes.ts`): a diagnostic that anything acts on has a `code` (`DiagnosticCode`, namespaced: `mesh.*` for what a mesh lacks or what was done to it (`mesh.facesFailed`, `mesh.openEdges`, `mesh.notManifold`, `mesh.joined`, `mesh.filled`, ...), `face.verdict` and `face.noTriangles` for a face judged under a target, `target.summary` for the part's count by criterion, `fallback.*` for what the fallback backend did (the primary's problems as `MeshProblem`s by kind, `problemsWords` their words), `tessellation.failed` for a part whose request threw (`Thrown`: its message, and a `PoolError`'s or `TessellationError`'s `errorCode` and `timeoutMs`, `thrownData`), `heal.*` for healing's (`heal-codes.ts`), `import.*` for the importers' (`import-codes.ts`: `import.brep` a part's B-rep problems by kind with a count and the first ids, `import.tessellated`, `import.styleByContext`, ...), `export.*` for the exporters' (`export-codes.ts`: `export.stepWrite` a problem the STEP writer met in a part's B-rep model by kind, with its count, all its ids, and the part or the tessellator that said it; `export.partNotWritten`, `export.topWrapped`, ...)) and `data` typed by it (`DiagnosticData[code]`: whole lists, never only the first few a message names), and its `message` is made from the data by the code's builder (`DIAGNOSTIC_MESSAGES`, `messageOf(code, data)`, `coded(severity, code, data)`), the one wording every producer gives. Nothing decides anything by reading a message, not even a test or a stopgap: a consumer tests `code` (`hasCode(d, code)` narrows `data`) and reads `data`, and a fact a consumer needs goes into its code's data. step-parser's `Diagnostic` (`StepDiagnosticCode`, `step.`, every one of its diagnostics coded) and cad-brep's `BrepDiagnostic` (`BrepDiagnosticCode`, `brep.`) have the same fields. `idsNamed(d)` gives the entities a diagnostic names (`Named`: a `NamedKind`, face, edge, coedge, vertex, shell, curve, surface, point, item, ..., or `entity` where the data don't say, and an id), from its data by one extractor per code (`named.ts`, a record a new code can't typecheck without), through the diagnostics it carries (`import.brep`'s and `import.brepStretched`'s cad-brep ones, `import.step`'s, a `said` problem's): each once, whole where the data are (the message may name only the first few), ids 0 none; for a viewer to select or list them. Ids are the part's B-rep ids, for the importers' codes the file's instance ids.
+
+#### `DiagnosticCode`
+
+What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `data` (`DiagnosticData[code]`), and what it means, as `src/codes.ts`, `src/heal-codes.ts`, `src/import-codes.ts` and `src/export-codes.ts` declare them, in that order. The table is generated from those declarations (`node packages/cad-scene/gen/codes-table.ts`; `test/codes-table.test.ts` fails when it's stale). step-parser's codes (`step.*`) and cad-brep's (`brep.*`) are their packages'.
+
+<!-- diagnostic codes: generated by gen/codes-table.ts -->
+
+| Code | Data | What |
+|---|---|---|
+| `mesh.facesFailed` | `{ count: number; faces: number[] }` | Faces that failed to mesh: `count` of them, `faces` the ids known (every one, or fewer where a backend only counts, none where it gives no ids). |
+| `mesh.openEdges` | `{ count: number; edges?: number[] }` | A mesh open along `count` model edges, `edges` their ids where known. |
+| `mesh.notManifold` | `{ open: number; misoriented: number; nonManifold: number; vertices: number; faces: number[]; edges: DefectEdgeUse[] }` | A mesh not a closed, oriented manifold over its closed shells: its mesh edges used once, used twice the same way and used more than twice, its vertices whose triangles aren't one fan, the faces at them (ids, most first), and the edges used twice the same way or more than twice. |
+| `mesh.causes` | `{ causes: FaceCause[] }` | Each face that failed to mesh, with its status and cause (tess-kerne's). |
+| `mesh.keptDefects` | `{ defects: FaceDefect[] }` | Each face kept with defects (tess-kerne's keepDefects). |
+| `mesh.joined` | `{ edges: number[] }` | Model edges joined exactly (joinResult): `edges` their ids. |
+| `mesh.zipped` | `{ edges: number[]; faces: number[] }` | Model edges zipped (zipResult): `edges` their ids, `faces` the faces from the other backend made again. |
+| `mesh.manyFaces` | `{ edges: { edge: number; polylines: number; gap: number }[] }` | Open edges of three or more faces not zipped, each with its polylines and how far apart they are. |
+| `mesh.filled` | `{ faces: number[]; wide: number[]; folded: number[] }` | Faces no backend meshed, filled (fillResult): `faces` all of them, `wide` those wider than the deflection filled as narrower than their tolerance, `folded` those whose fill has a triangle turned over. |
+| `mesh.turned` | `{ shells: (number \| null)[]; healed?: string }` | Solids' shells facing into the material, turned over in the mesh (orientResult): their ids (null for a shell without one), and `healed`, the backend whose mesh was against the healed model's orientation, where healing oriented them. |
+| `mesh.shellsTurned` | `{ count: number }` | Closed shells of a mesh turned over (orientShells: inside out, inside no other shell). |
+| `mesh.degenerate` | `{ count: number }` | Degenerate triangles dropped. |
+| `mesh.areaOff` | `{ faces: number[] }` | Faces meshed short of or over their measured areas. |
+| `mesh.measuresReplaced` | `{ count: number; beyond: number }` | Faces' measured areas replaced by the area oracle's, the backend's more than `beyond` (a fraction) off. |
+| `mesh.wiresMissing` | `{ curves: number[]; points: number[]; backend: string }` | The model's wireframe curves and points a backend's result left out. |
+| `mesh.partFailed` | `{ backend: string; kind: string; reason: string }` | A part a backend failed whole: `kind` the backend's own class of failure, `reason` in words. |
+| `build.warning` | `{ builder: string; kind: string; left?: string; entity?: string; ids: number[]; fields?: Record<string, string \| number>; reason: string }` | A backend's builder's warning (kerne-smlib's, kerne-occt's): `kind` the builder's own, `left` what it left out (SMLib's), `entity` what it's of (OCCT's), `ids` those entities' ids, `fields` the kind's own (a curve's or surface's kind, a status), `reason` in words (the backend's table, from the rest). |
+| `mesh.outlineFailed` | `Thrown` | Outlining the faces that failed to mesh threw: its error (Thrown); the mesh kept without outlines. |
+| `tessellation.failed` | `Thrown` | A part's tessellation threw (a backend's failure or time limit): its error (Thrown). |
+| `face.verdict` | `{ face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[]; fallback?: { by: string; criteria: Criterion[] } }` | A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. |
+| `face.noTriangles` | `{ face: number; by: string[]; fallback?: { by: string; criteria: Criterion[] }; target: TargetWords }` | A face without triangles under a target: who didn't mesh it, and how the fallback's mesh of it fails. |
+| `target.summary` | `{ target: TargetWords; withheld: number[]; warned: number[]; errors: CriterionFaces[]; warnings: CriterionFaces[] }` | A part's faces withheld as errors and warned of under a target, counted by criterion. |
+| `fallback.part` | `{ primary: string; fallback: string; problems?: MeshProblem[]; wires?: MissingWires }` | A part meshed by the fallback backend: `problems` what was wrong with the primary's mesh (its verdict's), `wires` the wireframe curves and points the primary left out. |
+| `fallback.faces` | `{ primary: string; fallback: string; target: string; problems: MeshProblem[]; faces: number[] }` | Faces meshed by the fallback backend under a target. |
+| `fallback.face` | `{ face: number; primary: string; fallback: string; problems: MeshProblem[]; unjudged?: true }` | A face meshed by the fallback backend (the per-face fallback); `unjudged`: its deviation not judged (no deviation judge set), by area alone. |
+| `fallback.wire` | `{ kind: 'curve' \| 'point'; id: number; primary: string; fallback: string }` | A wireframe curve or point the primary left out, meshed by the fallback backend. |
+| `fallback.noBetter` | `{ primary: string; fallback: string; problems: MeshProblem[]; target?: string }` | The fallback backend did no better, so the primary's mesh is kept: the fallback's problems, under a target. |
+| `fallback.failedToo` | `{ fallback: string } & Thrown` | The fallback backend's request threw too: its error (Thrown). |
+| `smlib.retried` | `{ retried: number; improved: number }` | Faces SMLib meshed badly in their shells, meshed again alone, `improved` of them better so (kerne-smlib). |
+| `smlib.folded` | `{ count: number }` | Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). |
+| `cache.cachedFailure` | `{ at: string }` | A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). |
+| `heal.facesTurned` | `{ faces: number; shells: Row[] }` | orientShells: `faces` faces of `shells` turned to agree with their shells' other faces. |
+| `heal.edgeTwiceLeft` | `{ shell: Row; why: EdgeTwiceWhy }` | orientShells: a shell using an edge twice the same way, left as built. |
+| `heal.sensesFlipped` | `{ faces: Row[]; inClosed: number; inSheets: number }` | orientShells: faces' senses flipped to their loops'. |
+| `heal.sensesLeft` | `{ faces: Row[]; why: 'alone' \| 'refused' \| 'unconfirmed' \| 'disputed' }` | orientShells: faces whose loops run against their sense left as built, and why. |
+| `heal.shellsTurned` | `{ shells: { shell: Row; by: 'both' \| 'volume' \| 'side'; volume: number }[] }` | orientShells: solids' shells facing the wrong way turned, each by what. |
+| `heal.shellDisagrees` | `{ shell: Row; volume: number; side: 'outside' \| 'inside' }` | orientShells: a shell left as built, its exact volume and point classification disagreeing. |
+| `heal.shellOrientedBy` | `{ shell: Row; by: 'volume'; why?: OracleWhy } \| { shell: Row; by: 'side'; why?: ShellVolumeWhy }` | orientShells: a shell oriented by one method alone, the other unsure: by the volume, point classification's why (cad-oracle's OracleWhy); by point classification, the volume's (its ShellVolumeWhy); none where not known. |
+| `heal.shellShares` | `{ shell: Row }` | orientShells: a shell facing the wrong way left as built, sharing faces with another. |
+| `heal.tightCaught` | `{ faces: Row[]; fit: number; tightest: number }` | pcurveTight: faces given p-curves fitted within `fit` mm, down to `tightest`. |
+| `heal.tightLeft` | `{ faces: Row[]; fit: number }` | pcurveTight: faces whose loops collapse even fitted within `fit` mm, left as they are. |
+| `heal.strayPoleKept` | `{ count: number }` | strayPole: poles an earlier healing moved, which healing again keeps. |
+| `heal.strayPoles` | `{ moves: { curve: Row; pole: number; out: number }[]; size: number; far: number; span: number }` | strayPole: poles moved onto their neighbours' common point (`far`, `span`: the rule's limits). |
+| `heal.trimOvershoot` | `{ trimmed: { face: number; edges: [number, number]; vertex: number; moved: number; tails: [number, number]; tolBefore: number; tolAfter: number }[]; dropped: number }` | trimOvershoot: consecutive edges trimmed at their crossing; `dropped` uses' p-curves dropped. |
+| `heal.looseSide` | `{ faces: Row[]; how: 'byNeighbours' \| 'againstSense' \| 'undecided' }` | looseSide: loose faces' loops reversed (by their neighbours' side, or against their sense), or left. |
+| `heal.vertexSplit` | `{ split: { vertex: number; added: number; distance: number; tolerance: number; edges: number[] }[] }` | vertexSplit: vertices whose uses meet apart, given vertices of their own. |
+| `heal.vertexOnEdge` | `{ touched: { kind: 'split' \| 'merged'; face: number; other: number; vertex: number; gap: number }[]; pcurvesDropped: number }` | vertexOnEdge: edges split at another loop's vertex, and vertices of two loops merged. |
+| `heal.poleClose` | `{ closed: { face: number; edge: number; distances: [number, number]; offSurface: number[]; tolerance: number }[] }` | poleClose: faces closed through their pole by two lines. |
+| `heal.shortEdgeCollapse` | `{ collapsed: { edge: number; length: number }[]; vertices: number; removed: number[] }` | shortEdgeCollapse: edges shorter than the tolerance collapsed, `vertices` merged, faces `removed`. |
+| `heal.loopsSettled` | `{ turned: Row[]; reversed: Row[]; alone: Row[] }` | loopSense: faces settled by their neighbours: turned, or their loops reversed (`alone`: none to tell). |
+| `heal.loopsLeft` | `{ faces: Row[] }` | loopSense: faces whose neighbours disagree, left as built. |
+| `heal.loopWound` | `{ face: number; winding: number; edge: number }` | loopSense: a face whose loops wound round its surface's period, an edge taken the other way. |
+| `heal.faceLeft` | `{ fix: string; face: number; why: FaceLeftWhy }` | loopSense or sliverCollapse: a face left, and why. |
+| `heal.segmentJoin` | `{ face: number; loops: number; turned: number; moved: number; gap: number; tolerance: number }` | segmentJoin: a face's boundary segments joined. |
+| `heal.sliverRemoved` | `{ face: number; length: number; width: number; tolerance: number; sides: [number, number]; ends: number[]; moved: number; grown: number \| null }` | sliverCollapse: a sliver face removed; `grown` its kept side's tolerance, null where not grown. |
+| `heal.flatPieceDropped` | `{ faces: number[]; area: number; volume: number; tolerance: number }` | flatPieceDrop: a shell's detached closed piece dropped, every face of it on an opposite face of it within the part's tolerance and no volume: its faces (ids), area (mm^2), signed volume (mm^3), the tolerance. |
+| `heal.coincidentEdges` | `{ merged: { face: number; edges: [number, number]; length: number; distance: number; tolerance: number; grown: number \| null; onImages: boolean }[]; removed: number[]; pcurvesDropped: number; part: number }` | coincidentEdges: stretches of consecutive edges merged; `part` the part's tolerance. |
+| `heal.tracesKept` | `Counted & { grown: number; worst: number }` | edgeTolerance: coedges' curves traced, given the trace's p-curve; `grown` of them with tolerances grown. |
+| `heal.tracesBare` | `Counted & { why: TraceWhy }` | edgeTolerance: coedges' curves traced, left without a p-curve. |
+| `heal.tracesStopped` | `Counted<StopRef>` | edgeTolerance: traces stopped before their curves' ends. |
+| `heal.pcurvesMade` | `Counted & { fix: string; worst: number }` | A pcurveMissing fix: p-curves made by projecting their edges' curves. |
+| `heal.pcurvesNotMade` | `Counted & { fix: string; why: PcurveWhy }` | A pcurveMissing fix: coedges left without a p-curve. |
+| `heal.pcurvesOnPlane` | `Counted & { worst: number }` | pcurveMissingOnPlane: p-curves made on planes. |
+| `heal.pcurvesNotOnPlane` | `Counted & { why: PcurveWhy }` | pcurveMissingOnPlane: coedges on planes left without a p-curve. |
+| `heal.pcurvesReparam` | `Counted` | pcurveReparam: p-curves given their edges' curves' parameter. |
+| `heal.pcurvesToRange` | `Counted` | pcurveReparam: p-curves' edges' ranges put on their domains. |
+| `heal.pcurvesReparamKind` | `Counted` | pcurveReparam: p-curves of another kind not reparameterized, replaced where they can be. |
+| `heal.pcurvesUndecided` | `Counted` | Written p-curves left past a side of their surfaces' domains. |
+| `heal.pcurvesOnDomain` | `Counted & { fix: string; past: number; moved: number }` | A fix's p-curves put on their surfaces' domains. |
+| `heal.pcurvesReplaced` | `{ replaced: number; dropped: number; worstGiven: number; worstNew: number; examples: CoedgeRef[] }` | pcurveReplace: p-curves replaced by projections, `dropped` on planes; `examples` of both. |
+| `heal.pcurvesKept` | `Counted & { why: PcurveWhy }` | pcurveReplace: p-curves off their edges' curves kept. |
+| `heal.pcurvesKeptSmall` | `Counted & { small: number; why: PcurveWhy }` | pcurveReplace: p-curves off their edges' curves by at most `small` mm kept. |
+| `heal.tolerancesGrownSmall` | `{ growths: HealGrowth[]; within: number; factor: number; growers: string[]; afterTopology?: boolean }` | Tolerances grown within `within` mm (none an error), each to `factor` times what's measured; `afterTopology`, where the ends were measured again after the topology fixes. |
+| `heal.tolerancesGrown` | `{ growths: HealGrowth[]; factor: number; errorRatio: number; sizeShare: number; size: number; growers: string[]; afterTopology?: boolean }` | Tolerances grown past that (`errorRatio`, `sizeShare`, `size`: the rule an error is past). |
+| `heal.failed` | `{ error: string; pool?: PoolErrorCode; job?: string } \| { timeoutMs: number; cpu: boolean; last?: string }` | Healing a part threw (`error` its words; `pool` a worker pool's code for it, `job` the pool's job), or its job ran out of time (`timeoutMs`; `cpu`: of CPU time; `last`: where it was said to be): the model as imported. |
+| `import.danglingRefs` | `{ ids: number[] }` | References in a part's representation to instances the file doesn't define: their ids, all of them. |
+| `import.noLengthUnit` | `Record<string, never>` | A part's representation without a length unit, read as millimetres. |
+| `import.styleContext` | `Record<string, never>` | A context-dependent style whose context isn't a chain of occurrence placements (left out). |
+| `import.brep` | `{ problem: BrepProblem; count: number; ids: number[] } \| { nestedRepaired: NestedRepaired } \| { text: string; from?: { code: string; data?: unknown } }` | What reading a part's B-rep model said: a problem met `count` times, its first `ids`; an oriented edge nested in another repaired (repairNestedEdges); or a diagnostic it carries (cad-brep's builder's, step-parser's), `text` its words and `from` its code and data where it has one. |
+| `import.step` | `{ text: string; code: string; data?: unknown }` | A STEP parser's diagnostic with a code (step-parser's StepDiagnosticCode), carried: its words, code and data. |
+| `import.drawing` | `Record<string, never>` | A representation that is a two-dimensional drawing, not imported. |
+| `import.tessellationUnread` | `{ type: string; curved: boolean }` | Tessellated geometry of a kind the reader doesn't take (`type`; `curved`: curved triangles), left out. |
+| `import.tessellated` | `TessellatedProblem` | A problem in a tessellated item. |
+| `import.annotations` | `{ count: number; representations: number[] }` | Annotation items (graphical PMI), `count` of them in the representations `representations`, not imported. |
+| `import.tessellationBeside` | `{ breps: number }` | A tessellation beside `breps` B-rep parts, none of which it links to, kept as a part of its own. |
+| `import.tessellationClaimed` | `Record<string, never>` | A tessellation claimed by B-rep parts of two products, kept as a part of its own. |
+| `import.styleByContext` | `{ kind: StyleByContext }` | A style by context, by `kind`. |
+| `import.emptyAssemblies` | `{ count: number }` | Components with nothing drawn beneath them, `count` of them, left out (empty.ts). |
+| `import.stretchesBaked` | `{ placements: number; parts: number; components: number }` | Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts and `components` of components (rigid.ts). |
+| `import.brepNotStretched` | `Record<string, never>` | A B-rep part placed sheared or scaled unevenly, which its model can't hold: its exact geometry left out. |
+| `import.brepStretched` | `{ text: string; code: string; data?: unknown }` | What scaling or mirroring a part's B-rep model said (cad-brep's transformBrep): its words, code and data, at its severity. |
+| `import.materialsMerged` | `{ part: string }` | A part of `part`'s name with several materials and no face ids, drawn in one (sceneFromTree). |
+| `import.texturesIgnored` | `Record<string, never>` | Textures in a mesh file (three.js JSON, glTF), not supported: ignored. |
+| `import.geometryUnread` | `{ type: string }` | three.js geometries of a type not read (`type`, as the file gives it), said once per type. |
+| `import.shearKept` | `{ name: string }` | A three.js object's matrix with a shear, which three.js's own loader drops (its matrixAutoUpdate isn't false): read with it. `name` the object's, '' for none. |
+| `import.shearDropped` | `{ node: number; name?: string }` | A glTF node's matrix with a shear, which glTF doesn't allow: read without it (as glTF-Transform decomposes it). `node` its index, `name` its name where it has one. |
+| `import.instancesMissing` | `{ name: string }` | A three.js instanced mesh (`name`) without instance matrices: read once. |
+| `import.filesMissing` | `{ files: string[] }` | A .gltf's buffers whose files weren't given (`files`, their URIs, all of them): nothing read. |
+| `import.notJson` | `{ error: string }` | Input that isn't JSON: `error`, the JSON parser's words, for people only. |
+| `import.notThreejs` | `Record<string, never>` | JSON without an object: not three.js JSON. |
+| `import.notGltf` | `{ error: string }` | Input glTF-Transform couldn't read: `error`, its words, for people only. |
+| `import.gltfLog` | `{ text: string }` | What glTF-Transform's reader logged: `text`, its words, for people only. |
+| `import.srgbColours` | `{ generator: string }` | glTF colours read as sRGB, as the file's writer (`generator`) writes them so (glTF's are linear). |
+| `import.instancesNotRestored` | `Record<string, never>` | Our own glTF's root nodes and its tree of placements disagree: instances not restored. |
+| `export.stepWrite` | `{ problem: StepWriteProblem; count: number; ids: number[]; part?: number; partName?: string; writing?: true }` | A problem met writing a part's B-rep model as STEP, said once for all its `count` occurrences: `ids` the model's ids where it has them (all of them; fewer than `count` where some have none). Where an export says it of one of the scene's parts, `part` and `partName`; where a tessellator wrapping the writer says it, `writing`. |
+| `export.rootMissing` | `{ component: number }` | A root placing a component the scene doesn't have (left out). |
+| `export.partNotWritten` | `{ part: number; name: string; ap214Mesh: boolean }` | A part placed but not written: no B-rep, and no mesh or (`ap214Mesh`) a mesh AP214 can't hold. |
+| `export.meshesAp214` | `Record<string, never>` | Meshes asked for beside B-reps, in AP214 (none written). |
+| `export.partNoMesh` | `{ part: number; name: string }` | Meshes asked for beside B-reps, and a part without one. |
+| `export.topWrapped` | `{ moved: boolean }` | The top of the tree placed (`moved`) or styled per placement, written inside one assembly. |
+| `export.faceMaterialMissing` | `{ part: number; face: number }` | A face material for a face the part doesn't have (left out). |
+| `export.overrideUnplaced` | `{ path: number[]; ref?: number }` | An override at `path` (and part reference `ref`) STEP can't place (left out). |
+| `export.overrideFaceMissing` | `{ part: number; face: number }` | An override's face material for a face of a part that isn't written, or that it doesn't have (left out). |
+
+<!-- end of diagnostic codes -->
 
 #### `Properties`
 
@@ -713,12 +837,13 @@ The deflections come from a meshing profile (`MESH_PROFILES`, the one place they
 | `coarse` | 0.2 mm | 30 degrees | 15 degrees |
 | `medium` (`DEFAULT_MESH_PROFILE`, used when nothing is given) | 0.1 mm | 15 degrees | 7.5 degrees |
 | `fine` | 0.05 mm | 7.5 degrees | 3.75 degrees |
+| custom (any of the three given) | above 0; stepconv any, the viewer 0.001 to 10 mm | above 0; stepconv up to 180 degrees, the viewer 1 to 90 (its links up to 90) | likewise |
 
 `profile` names one; `linearDeflection`, `angularDeflection` and `edgeAngularDeflection`, as in the example, replace the profile's values, any of them; the two angles are independent, so an `angularDeflection` given alone keeps the profile's edges' angle (only deflections with no edges' angle at all, such as a backend's request made without a profile, get edges at half the faces' angle: `EDGE_ANGLE_RATIO`, `edgeAngle(d)`). `meshDeflections(opts)` gives the result, `meshProfileOf(deflections)` the profile they match, if any. `minAngle` and `target` add the shape limits. `memoryBudget` (bytes) goes with every part's request to a backend that counts it: tess-kerne lowers a face's point cap to fit what the part holds and its meshing takes, with a warning naming the faces (its default WebAssembly's 4 GB less half a GB; lower on phones).
 
 The options, each on by default unless said: `edges` (keep B-rep edges in the meshes; off), `measures` (ask for faces' measures where the part has none, kept as `Part.measures`), `oracle` (the area oracle's areas in the measures where the backend's are off), `records` (each face's triage record with the level; off, on with a target), `target` (judge by a target, withholding faces in error; none), `join`, `fill` and `fillTolerance` (the repairs), `orient` (turn shells that face into the material), `tidier` (where the join, fill and orientation run: a pool's workers, a part whose cleanup fails there failing; none, this thread: "Where results are tidied"), `dropDegenerate`, `manifold` (the closed-shell check), `outlines` (outlines of faces that fail; off), `order`.
 
-- **Levels:** each mesh is added to its part's levels (`from: 'tessellated'`, deflections in millimetres and radians, the backend's name and version, its target and withheld faces), replacing one from the same backend and settings (equal to 1e-9 relative); a part that fails loses such a level. Vertices aren't merged.
+- **LODs:** each mesh is added to its part's levels of detail (`from: 'tessellated'`, deflections in millimetres and radians, the backend's name and version, its target and withheld faces), replacing one from the same backend and settings (equal to 1e-9 relative); a part that fails loses such a level. Vertices aren't merged: a level's mesh keeps the vertices as the backend shipped them, so a point where faces meet may be a vertex of each face (meshes still meet exactly along shared edges where joined); what needs one vertex per position welds a copy (`weld`: 3MF's export, the closed-shell check).
 - **The order parts go out in** (`dispatchOrder`, `PartOrder`; `tessellateScene`'s and cad-heal's `healScene`'s `order`): `'file'` (the default), `'largest'` (the largest model, its buffer's bytes, first; ties in file order), or `'cached'` (the parts a caching tessellator `holds` first, in file order, then the rest largest first; the viewer's). The meshes, healed models and diagnostics are the same either way; only when each arrives changes.
 - **The profiles' angles:** each profile has a faces' angle (between adjacent normals) and an edges' angle, half of it (the turn of an edge's tangent across a chord). tess-kerne takes both; OCCT is given the faces' angle and SMLib the edges' (each has one angle for both). Every key on deflections has both: the levels (`Lod.edgeAngularDeflection`, our extras' level), the cache's key, `stepconv --edge-angular-deflection`. Faces are judged against the faces' angle.
 - **Repairs, in every mesh,** each with a diagnostic, so every consumer of the scene gets the repaired mesh: faces whose meshes don't meet along a model edge but each reach the whole edge are joined exactly (`joinEdges`; the backend is asked for edges to join by, kept only if `edges` asks), faces no backend meshed that are narrower than the deflection are filled from their rim's points (`fillFaces`), solids' shells whose meshes face into the material are turned over in the mesh (`orientResult`), and so are closed shells that are inside out and enclosed by nothing else (`orientShells`), and triangles with two corners at one position are dropped. `join: false`, `fill: false`, `orient: false` and `dropDegenerate: false` keep the backend's meshes as they are. Details in [The repairs](#the-repairs).
@@ -764,7 +889,18 @@ An area and a perimeter for a face from the model's own geometry alone, independ
 
 ## Targets: judging meshes and the fallback (triage)
 
-What follows is backend-neutral: cad-scene judges and chooses among meshes whoever made them, so it applies to kerne-smlib's and kerne-occt's results as much as to tess-kerne's. Its code is here (`targets.ts`, `records.ts`, `fallback.ts`, `tessellate.ts`), with cad-oracle's judge (`judge.ts`, the area oracle) and kerne-cli's `stepconv --target`. What users see of it is its profile, the **target**: rendering, manufacturing or analysis (the viewer's Target pulldown in Settings' B-Rep Meshing, `stepconv --target`).
+What follows is backend-neutral: cad-scene judges and chooses among meshes whoever made them, so it applies to kerne-smlib's and kerne-occt's results as much as to tess-kerne's. Its code is here (`targets.ts`, `records.ts`, `fallback.ts`, `tessellate.ts`), with cad-oracle's judge (`judge.ts`, the area oracle) and kerne-cli's `stepconv --target`. What users see of it is the name of the **target**: *rendering*, *manufacturing* or *analysis* (the viewer's Target pulldown in Settings' B-Rep Meshing, `stepconv --target`).
+
+Besides choosing the target, the user also selects a **profile** for tessellation (see [above](#tessellating-tessellatescene)).  The target defines how [criteria](#target-criteria) are [dispositioned](#how-targets-disposition-criteria) with respect to the tradeoff between triangle count and mesh quality, as well as how meshes are judged as usable or not and compared for quality when meshes from multiple backends are made.  The profile is orthogonal to the target: the profile defines the deflection (mm), surface angle (deg), and edge angle (deg) error limits to which the tessellator aims to adhere.
+
+There are three defined targets:
+
+* The **rendering target** is for interactive viewing (the viewer's default), collision meshes and offline rendering.
+* The **manufacturing target** is for slicers (3MF) and mesh booleans (such as Manifold).
+* The **analysis target** is for simulation (CFD, FEA), where the smallest angle and the longest edge matter.  The analysis target makes about 4 times the number of triangles on the test corpus vs the rendering target, both at the medium profile, by design: most of the increase comes from its stretch limit of 1 on elementary faces (about 77%), the rest from the free-form faces' stretch limit (about 15%) and the elementary faces' width-relative size (about 8%).
+
+The targets are data, cad-scene's `TARGETS`; `stepconv --describe-target <name>` prints one's levels, each true limit's formula, its meshing limits and when it asks the fallback.
+
 
 ### The rules
 
@@ -773,7 +909,7 @@ What follows is backend-neutral: cad-scene judges and chooses among meshes whoev
 - **A backend reports, it doesn't refuse:** tess-kerne delivers its best manifold mesh of every face it can mesh manifold, with its record; triage decides whether it's used. A face no backend meshes manifold is a hole.
 - **A fallback mesh that meets every true limit is used.** The rest of the rules matter only where neither mesh does.
 
-### The criteria
+### Target criteria
 
 Each face's mesh is measured by these, in this order (the tie-break's order too). The true limit is what a mesh should meet; the target sets the multiple of it past which a mesh is warned of and the one past which it is an error.
 
@@ -795,7 +931,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 
 (c) and (d) of a backend other than tess-kerne are "unchecked", never "passed"; where the oracle trusts no area, (b) is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (h) is tess-kerne's size metric's (`expectedCounts`), computable for any backend's face; tess-kerne's own faces carry the count their cap meshed to, so they can't fail (h).
 
-### The targets
+### How targets disposition criteria
 
 | Criterion | Rendering | Manufacturing | Analysis |
 |---|---|---|---|
@@ -815,10 +951,6 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | meshing asked | minAngle 10 degrees | and elementary faces' stretch capped at 16 | elementary faces' stretch capped at 1 (1.5 past 200,000 expected triangles) and their size at their width, free-form faces' stretch capped at 1 (their point cap 8 x their expected count; their own past 200,000 expected triangles, with a warning: `freeFormStretchBudget`), the longest edge 5%, shape flips |
 | time per part (in a worker) | the pool's (tess-workers' 120 s) | the pool's | 15 minutes (`limits.timeoutMs`; a host's lower limit wins: `targetTimeoutMs`) |
 | fallback asked | where a face is in error | where a face is in error | where a face misses any true limit |
-
-Rendering is for interactive viewing (the viewer's default), collision meshes and offline rendering; manufacturing for slicers (3MF) and mesh booleans (such as Manifold); analysis for simulation (CFD, FEA), where the smallest angle and the longest edge matter. The targets are data, cad-scene's `TARGETS`; `stepconv --describe-target <name>` prints one's levels, each true limit's formula, its meshing limits and when it asks the fallback.
-
-The analysis target makes about 4 times the medium profile's triangles on the corpus, by design: most of the increase comes from its stretch limit of 1 on elementary faces (about 77%), the rest from the free-form faces' stretch limit (about 15%) and the elementary faces' width-relative size (about 8%).
 
 ### Choosing a mesh
 
