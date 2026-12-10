@@ -12,6 +12,16 @@ npm install @ncotb/gltf-export
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene and its export view, the Y-up frame, and the extras it writes.
+- [`@gltf-transform/core`](https://www.npmjs.com/package/@gltf-transform/core): building the glTF document and writing it as glTF or GLB.
+- [`@gltf-transform/extensions`](https://www.npmjs.com/package/@gltf-transform/extensions): the extensions it writes: Draco and meshopt compression, GPU instancing, quantized meshes, unlit materials, node visibility.
+- [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf): the Draco encoder, loaded only when Draco compression is asked for.
+- [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer): the meshopt encoder, loaded only when meshopt compression is asked for.
+
+Its tests also use [`gltf-validator`](https://www.npmjs.com/package/gltf-validator).
+
 ## Usage
 
 Takes a scene (cad-scene) and its export view (`exportView`), and writes glTF 2.0 (GLB, or `.gltf` JSON with its buffer), through glTF-Transform, in chunks so a large model never has to be one string. The output is deterministic: the same scene gives the same bytes. Hidden instances are left out by default; edges, curves and points only where the view has them.

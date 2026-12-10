@@ -12,6 +12,14 @@ npm install @ncotb/step-import
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`step-parser`](https://github.com/ncotb/kerne/blob/main/packages/step-parser/README.md): reading, binding and extracting the file (its three layers), and the text encodings.
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): each part's B-rep model, built as it reads the file's geometry and topology, and its curve evaluators for the judgements made on the way.
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene it builds and the diagnostics it reports.
+- [`cad-heal`](https://github.com/ncotb/kerne/blob/main/packages/cad-heal/README.md): healing the parts at the end of an import (`heal`).
+- [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md): types only: the module handle passed through to healing.
+
 ## Usage
 
 STEP to a scene. `importStep(input)` reads, binds and extracts (the three layers of `step-parser`), then builds the scene; `sceneFromStep(model, semantics)` does the last step for a model already opened. It returns the scene with the model and semantics it came from, and `partOf`, the part index of each shape representation id. `encoding` is the text encoding of the file's raw non-ASCII text (step-parser's, re-exported with `TEXT_ENCODINGS` and `ENCODING_NAMES`: `auto`, the default, guesses it per file, saying so in an `import.step` diagnostic carrying `step.textEncoding`). `onProgress` is told each phase as it begins (`reading`, `structure`, `parts`, `assembly`, `healing`), and through `parts` how many of the file's shape representations it has looked at (`done` of `total`): most of a large file's time (a 271 MB file: reading 0.9 s, structure 1 s, parts 12.5 s, assembly under 0.1 s in Node, Apple M4); through `healing`, how many parts are healed, and between those where healing is within a part (`detail`, as cad-heal's `healScene` tells it: `part i of n: <step>`, at least about every second through a slow part).

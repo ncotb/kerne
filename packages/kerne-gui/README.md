@@ -12,6 +12,30 @@ npm install @ncotb/kerne-gui
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md), [`threejs-import`](https://github.com/ncotb/kerne/blob/main/packages/threejs-import/README.md), [`gltf-import`](https://github.com/ncotb/kerne/blob/main/packages/gltf-import/README.md), [`3mf-import`](https://github.com/ncotb/kerne/blob/main/packages/3mf-import/README.md): opening each format into a scene.
+- [`step-export`](https://github.com/ncotb/kerne/blob/main/packages/step-export/README.md), [`threejs-export`](https://github.com/ncotb/kerne/blob/main/packages/threejs-export/README.md), [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): Export....
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene, meshing (`tessellateScene`, profiles, targets, the fallback), and everything it shows of a model.
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): each part's B-rep model: details, outlines of faces that fail, and the analysis buffer's findings.
+- [`cad-heal`](https://github.com/ncotb/kerne/blob/main/packages/cad-heal/README.md): healing and its settings.
+- [`cad-kinematics`](https://github.com/ncotb/kerne/blob/main/packages/cad-kinematics/README.md): the camera's moves, along screw motions.
+- [`tess-kerne`](https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/README.md), [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md): the backends, loaded into Web Workers.
+- [`tess-workers`](https://github.com/ncotb/kerne/blob/main/packages/tess-workers/README.md): the pool of Web Workers that heal and mesh.
+- [`tess-cache`](https://github.com/ncotb/kerne/blob/main/packages/tess-cache/README.md): the mesh cache in IndexedDB.
+- [`@ncotb/vite`](https://github.com/ncotb/kerne/blob/main/packages/vite/README.md): the Vite preset it is built with, and the license list of what it bundles.
+- [`three`](https://www.npmjs.com/package/three): rendering, the trackball controls, wide lines, post-processing passes, and lil-gui for the controls.
+- [`n8ao`](https://www.npmjs.com/package/n8ao): ambient occlusion.
+- [`postprocessing`](https://www.npmjs.com/package/postprocessing): n8ao's peer dependency.
+- [`@headless-tree/core`](https://www.npmjs.com/package/@headless-tree/core): the assembly tree's state: expansion, selection, keyboard.
+- [`modern-screenshot`](https://www.npmjs.com/package/modern-screenshot): screenshots of the whole window, drawn from the page.
+- [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf): the Draco decoder and encoder's WebAssembly files, bundled for glTF import and export.
+- [`vite`](https://www.npmjs.com/package/vite): the bundler and dev server.
+- [`vite-plugin-pwa`](https://www.npmjs.com/package/vite-plugin-pwa): the progressive web app: the service worker that keeps it usable offline.
+- [`@vitejs/plugin-basic-ssl`](https://www.npmjs.com/package/@vitejs/plugin-basic-ssl): the dev server's self-signed https.
+
+Its tests also use [`@types/three`](https://www.npmjs.com/package/@types/three).
+
 ## What it is
 
 A single-page web app built with Vite, served by any static server and usable offline once loaded (a progressive web app); a build is live at <https://ncotb.github.io/kerne/>. It opens every format through kerne's own packages, off the page's thread: STEP files parsed and meshed (by tess-kerne, OCCT or SMLib in Web Workers, cached in IndexedDB, appearing part by part), and glTF, GLB, three.js JSON and 3MF read by `gltf-import`, `threejs-import` and `3mf-import` into the same [scene model](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md#the-scene-model), so kerne's own exports' extras (names, STEP ids, faces, hidden and instanced placements, closed parts) come back as they were written. It has an orthographic camera with trackball controls (mouse and touch), an assembly tree with hiding, picking and selection with details, a CAD rendering style, section planes, export to every format kerne writes, and works on phones and tablets. Its controls are meant to be found by using it; the keyboard shortcuts are below. It is to become an extensible base for other GUIs; today its internals are not an API, but its automation interface (`window.cadViewer`, the address's parameters) is.

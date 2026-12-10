@@ -12,6 +12,12 @@ npm install @ncotb/threejs-import
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene it builds, through `sceneFromTree`, and its diagnostics.
+
+Its tests also use [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md) and [`threejs-export`](https://github.com/ncotb/kerne/blob/main/packages/threejs-export/README.md).
+
 ## Usage
 
 three.js JSON (the Object Scene format, as `Object3D.toJSON` and `threejs-export` write it) to a scene. `importThreejs(input)` takes the text, its bytes or the parsed object, and returns the scene and its diagnostics (problems in the file are diagnostics, never throws).

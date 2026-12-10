@@ -12,6 +12,11 @@ npm install @ncotb/cad-scene
 
 It depends on [`@ncotb/cad-brep`](https://www.npmjs.com/package/@ncotb/cad-brep) (the B-rep model) and [`@ncotb/cad-oracle`](https://www.npmjs.com/package/@ncotb/cad-oracle) (its kinds of why a measure or a shell's orientation is unknown, and their words, which healing's diagnostics carry; nothing of it loads its WebAssembly module). ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the parts' B-rep models: decoding them, transforming them where placements are baked into copies, the outlines of faces that fail to mesh, and the evaluators its repairs use.
+- [`cad-oracle`](https://github.com/ncotb/kerne/blob/main/packages/cad-oracle/README.md): its kinds of why a measure or an orientation is unknown and their words, for diagnostics; never its WebAssembly module.
+
 ## Usage
 
 The examples use `assembly.stp`, a STEP assembly; the numbers in their comments are from `as1-oc-214-mat.stp` (kerne's test corpus: [gkv311's OCCT dataset](https://github.com/gkv311/opencascade-dataset)).

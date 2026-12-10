@@ -12,6 +12,13 @@ npm install @ncotb/3mf-import
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene it builds, through `sceneFromTree`, and its diagnostics.
+- [`fflate`](https://www.npmjs.com/package/fflate): inflating the zip's compressed entries as they stream in (the zip and XML readers are its own).
+
+Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfconsortium/lib3mf) and [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md).
+
 ## Usage
 
 3MF to a scene: the core specification, the Materials extension's colours (`basematerials`, `colorgroup`, per-triangle properties) and the Production extension's model parts (objects in other `.model` parts of the package, by `p:path`). `import3mf(bytes, { creaseAngle })` returns the scene and its diagnostics, as the other importers do. The package is read by our own zip reader (fflate's streaming inflater) and XML tokenizer, the model part in 1 MB pieces, so a model of hundreds of megabytes of XML (a file of 377 MB, 4.4 M triangles: about 6 s on an Apple M4) is never held as one string; nothing else is needed, and it runs in a worker (no `DOMParser`).

@@ -12,6 +12,18 @@ npm install @ncotb/tess-kerne
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the `Tessellator` interface it implements, the result and diagnostic types, and the oracle's measures where asked for.
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the buffer format its C++ reads (cad-brep's C headers, at build time); at run time `BrepFormatError`.
+
+Compiled into its WebAssembly module:
+
+- [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md)'s library: the interrogation it meshes by: derivative bounds, projection and inversion, classification in (u, v), folds and creases.
+- [Eigen](https://gitlab.com/libeigen/eigen) (MPL-2.0, header-only): through cad-geom.
+
+Its tests also use [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md).
+
 ## WebAssembly
 
 Its WebAssembly module (`dist/tess_kerne.{mjs,wasm}`) is built from the C++ in kerne's `packages/tess-kerne` and `packages/cad-geom` with Eigen's headers (MPL-2.0). In the repository, `./build.sh module` builds it, `./build.sh test` runs the C++ tests natively (under AddressSanitizer and UBSan) and as WebAssembly, `./build.sh test-build` builds them without running them (as `npm test` does first), and `./build.sh` alone builds the static library (`T=native` for the host's compiler); each does nothing when what it builds is fresh (kerne's `scripts/check-dist.ts`; `FORCE=1` rebuilds).
@@ -177,7 +189,7 @@ The module (`native/src/tess_kerne_api.cpp`, its functions exported with a leadi
 How meshes are judged and chosen by target (rendering, manufacturing, analysis), whoever made them, is cad-scene's: [its README](https://github.com/ncotb/kerne/tree/main/packages/cad-scene#targets-judging-meshes-and-the-fallback-triage). tess-kerne is the default primary backend there, and gives triage more than the others: it aims at the true limits each request carries (the deflections, the smallest angle, the longest edge, elementary faces' stretch cap and shape flips), reports its own distance and angle (c, d), which other backends leave unchecked, and records the count its cap meshed each face to, so it can't fail the triangle count (h). It delivers its best manifold mesh of every face it can, with its record, and leaves the choice to triage.
 ## Documentation
 
-The [kerne README](https://github.com/ncotb/kerne#readme) documents the packages (its "Package APIs" section), the tools and the architecture. This package's design rules, with their alternatives, and the design of triage are in [`docs/dev-notes.md`](docs/dev-notes.md).
+The [kerne README](https://github.com/ncotb/kerne#readme) documents the packages (its "Packages" section), the tools and the architecture. This package's design rules, with their alternatives, and the design of triage are in [`docs/dev-notes.md`](docs/dev-notes.md).
 
 ## License
 

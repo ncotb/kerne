@@ -12,6 +12,17 @@ npm install @ncotb/kerne-occt
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the `Tessellator` interface it implements, the result and diagnostic types, and the oracle's measures for the native route.
+
+Compiled into its WebAssembly module:
+
+- [OCCT](https://github.com/Open-Cascade-SAS/OCCT) 8.1 (LGPL-2.1 with the Open CASCADE exception): the B-rep kernel and mesher it wraps, built by `build-occt.sh` with our patches.
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md)'s C header: at build time: the native route reads the model's buffer to build OCCT's shapes.
+
+Its tests also use [`cad-oracle`](https://github.com/ncotb/kerne/blob/main/packages/cad-oracle/README.md) and [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md).
+
 ## WebAssembly
 
 Its WebAssembly module (`dist/kerne_occt.{mjs,wasm}`) holds kerne's wrapper and Open CASCADE Technology, under LGPL-2.1 with the Open CASCADE exception (`LICENSE.txt`). This package carries the source needed to rebuild and relink the module: the wrapper (`native/`), the patches to OCCT (`occt_patches/`, `occt_overlay/`) and the build scripts (`build-occt.sh`, `build.sh`); OCCT's own source is at https://github.com/Open-Cascade-SAS/OCCT. Today it wraps OCCT's tessellation; it is to grow into a wrapper of more of OCCT.

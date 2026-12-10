@@ -12,6 +12,10 @@ npm install @ncotb/cad-brep
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+None.
+
 ## The model in brief
 
 Every part of a kerne scene ([`@ncotb/cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md)) that has exact geometry holds it as a **B-rep model**: one `ArrayBuffer` of typed-array tables, parsed from the source file at import (STEP today, by [`step-import`](https://github.com/ncotb/kerne/tree/main/packages/step-import)), format-neutral, and the one thing every consumer reads: the tessellation backends ([tess-kerne](https://github.com/ncotb/kerne/tree/main/packages/tess-kerne), [kerne-occt](https://github.com/ncotb/kerne/tree/main/packages/kerne-occt), [kerne-smlib](https://github.com/ncotb/kerne/tree/main/packages/kerne-smlib)), healing ([cad-heal](https://github.com/ncotb/kerne/tree/main/packages/cad-heal)), exact measures ([cad-oracle](https://github.com/ncotb/kerne/tree/main/packages/cad-oracle)), interrogation ([cad-geom](https://github.com/ncotb/kerne/tree/main/packages/cad-geom)) and the STEP writer ([step-export](https://github.com/ncotb/kerne/tree/main/packages/step-export)). Nothing in it refers to the file it came from.

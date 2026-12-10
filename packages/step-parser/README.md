@@ -12,6 +12,11 @@ npm install @ncotb/step-parser
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`lexical-json`](https://github.com/ncotb/kerne/blob/main/packages/lexical-json/README.md): raw JSON in and out (`step2json`'s lossless form, subsets), with integers and reals kept apart as Part 21 writes them.
+- [`step-schemas`](https://github.com/ncotb/kerne/blob/main/packages/step-schemas/README.md): the EXPRESS dictionaries Layer 2 binds a file against, loaded for the schema its `FILE_SCHEMA` names.
+
 ## Usage
 
 The parser in three layers, each usable alone: Layer 1 is the file as Part 21 (an index of every instance, instances decoded on demand, the writer, raw JSON, subsets), Layer 2 the file against its schema (names, types, attributes by name, reverse references), Layer 3 what the file means (products, assemblies and placements, units, styles, validation properties).
