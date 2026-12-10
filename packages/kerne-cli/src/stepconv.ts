@@ -238,18 +238,17 @@ ${PROFILE_LINES}
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
       --heal, --no-heal    heal the parts' B-rep models before anything else reads them (cad-heal), or leave them
-                           exactly as imported (default: ${HEAL_BY_DEFAULT ? 'healed' : 'as imported'}); what healing changed is
-                           in the warnings, a tolerance grown past its limit an error
+                           exactly as imported (default: ${HEAL_BY_DEFAULT ? 'healed' : 'as imported'}); what healing
+                           changed is in the warnings, a tolerance grown past its limit an error
       --heal-on <fixes>, --heal-off <fixes>
                            these fixes on or off (comma-separated), healing on: strayPole, pcurveMissingOnPlane,
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop (all on by default but
-                           shortEdgeCollapse and
-                           the pcurveMissing ones, which make a p-curve for
-                           every bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
-                           pcurveMissing: the last two;
+                           shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
+                           on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
+                           the last two;
                            orientShells turns a solid's shell facing into its material; pcurveTight fits p-curves
                            tightly where the loose projections collapse a face; coincidentEdges merges consecutive
                            edges within their tolerance of each other, removing a face left with no area;
@@ -269,8 +268,8 @@ ${PROFILE_LINES}
                            other, facing opposite ways, within the tolerance, enclosing no volume)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
-  -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0: one at a time
-                           on the main thread, without a timeout
+  -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:
+                           one at a time on the main thread, without a timeout
       --timeout <s>        per part, in a worker (default ${DEFAULT_TIMEOUT_MS / 1000}; under the analysis target
                            ${TARGETS.analysis.limits!.timeoutMs! / 1000}); 0: none
       --cache <dir>        cache tessellations in this directory
