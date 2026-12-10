@@ -1,4 +1,4 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 27.7; speed 5349 on 1 thread, 44151 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 20.1; speed 4810 on 1 thread, 27943 on 18
 517 files, 3258 B-rep parts, 254017 curves, with OCCT
 
 ## Curves made (cad-geom's status, geometry.ts's evaluator), by kind
@@ -1195,12 +1195,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/bug33665.step #10 face #17: OCCT 0, ours 0
       gkv311-opencascade-dataset/step/pr_3-sy.stp #303 face #185: OCCT 2513.274122871834, ours 0
       gkv311-opencascade-dataset/step/pr_3-sy.stp #303 face #209: OCCT 628.3185307179588, ours 0
-  8  OCCT measured no face of its id
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #423
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #499
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #548
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #597
   6  a vertex more than 10 x the uncertainty off its curve: healing rebuilds edges
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5744: OCCT 10.35253161488529, ours 10.35251176301701
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #338072: OCCT 19.40414650983666, ours 19.40407445148221
@@ -1211,6 +1205,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
   2  a seam healing adds, counted twice (no edge used twice by the face, a band of closed loops)
       gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13900 face #19619: OCCT 447.7417726557576, ours 447.74110594163324
       gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11825 face #18789: OCCT 394.66781144827314, ours 394.62232807099986
+  1  OCCT failed the part, native builder: builder
+      gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
 
 ## Perimeter differences (agreeing and unclassified), relative
   compared: 76184

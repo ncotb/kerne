@@ -5,10 +5,10 @@
 // which the check counts apart); healed
 // again by its own set, the model and analysis given back, nothing said; and no curve row healing appended left
 // unreferenced. Per pair: parts compared, parts differing, and per difference (a table and column of the model or the
-// analysis, or the diagnostics) its count and examples. Parts whose first healing takes over CAP_S seconds (default
-// 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's healed model is
-// valid: validateBrep's diagnostics by code where the healed model has more of a code than the source, and a JSON
-// round trip (through the builder, which makes a model canonical) to the same bytes.
+// analysis, or the diagnostics) its count and examples. Parts whose first healing takes over CAP_S seconds of CPU
+// time (default 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's
+// healed model is valid: validateBrep's diagnostics by code where the healed model has more of a code than the
+// source, and a JSON round trip (through the builder, which makes a model canonical) to the same bytes.
 // Usage: CHILDREN=8 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
 //   PLANT=1: every tenth part's re-heal given its analysis with one coedge's givenPcurve changed (a planted provenance
 //   error), and its defaults' healed model, where it has two shells or more, with a face use swapped between two
@@ -34,6 +34,8 @@ const SETS: Record<string, HealOptions> = {
   shellsOff: { fixes: { orientShells: false } },
 };
 const CAP_S = Number(process.env.CAP_S ?? 30), EXAMPLES = 4, plant = process.env.PLANT === '1';
+/** This thread's CPU time, in seconds. */
+const cpuS = () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1e6; };
 let maxMB = 1000, module: GeomModule;
 type Tally = Record<string, { n: number; ex: string[] }>;
 const tally = (t: Tally, k: string, ex: string) => {
@@ -182,10 +184,12 @@ export const check: FileCheck<undefined, Result> = {
       let capped = false;
       for (const [k, o] of Object.entries(SETS)) {
         at(`healing (${k})`);
-        const t = Date.now();
+        // (The cap in this thread's CPU time, healPart's (it heals here, on the module), so a loaded host changes
+        // less which parts are skipped: less, not nothing, the efficiency cores taking more CPU time for the same.)
+        const t = cpuS();
         once[k] = await healPart(m, o, module);
         R.heals++;
-        if (k === 'defaults' && (Date.now() - t) / 1000 > CAP_S) {
+        if (k === 'defaults' && cpuS() - t > CAP_S) {
           capped = true;
           break;
         }
@@ -281,7 +285,7 @@ if (import.meta.main) {
       else addInto(all, out.result);
     });
   console.log(`${all.files} files, ${all.parts} B-rep parts; ${all.healed} changed by some set, ${all.capped} skipped `
-    + `(the defaults' healing over ${CAP_S} s: ${all.cappedEx.join(', ')}); ${all.heals} healings, `
+    + `(the defaults' healing over ${CAP_S} s of CPU: ${all.cappedEx.join(', ')}); ${all.heals} healings, `
     + `${((Date.now() - started) / 1000).toFixed(0)} s wall, ${(all.ms / 1000).toFixed(0)} s in files`);
   console.log(`Sets: ${Object.entries(SETS).map(([k, o]) => `${k} ${JSON.stringify(o)}`).join('; ')}`);
   if (plant) {
