@@ -1,6 +1,6 @@
 {
   "name": "kerne",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "kerne: a toolkit for CAD files, STEP above all, on the command line and in the browser, and the foundational TypeScript libraries beneath it (ncotb's first codebase): STEP to a scene model, tessellated by WebAssembly backends (our own, SMLib, OCCT), exported to three.js, glTF, 3MF and STEP, with a browser GUI",
   "keywords": [
     "cad",

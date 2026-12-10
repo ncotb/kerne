@@ -160,7 +160,7 @@ Each `{ severity, message, code, data }`, the code and its data cad-scene's (`co
 
 ### Other exports
 
-- From `@ncotb/tess-kerne`: `VERSION` (`'0.4.1'`, the package's version); `progressReporter(onProgress, everyMs = 100, now?)`, which turns the module's progress (its phase: surfaces, edges, criteria, meshing, splitting, deviation; the face's id and row, the round, faces done of how many) into `TessellationProgress` messages at most every `everyMs`, so a timeout names the face it stopped in; `INSERTED_KINDS` (`kerne.inserted`'s kinds); the types `KerneInitOptions` and `KerneFactory` (Emscripten's module factory).
+- From `@ncotb/tess-kerne`: `VERSION` (`'0.5.0'`, the package's version); `progressReporter(onProgress, everyMs = 100, now?)`, which turns the module's progress (its phase: surfaces, edges, criteria, meshing, splitting, deviation; the face's id and row, the round, faces done of how many) into `TessellationProgress` messages at most every `everyMs`, so a timeout names the face it stopped in; `INSERTED_KINDS` (`kerne.inserted`'s kinds); the types `KerneInitOptions` and `KerneFactory` (Emscripten's module factory).
 - From `@ncotb/tess-kerne/options`: `DEFAULT_MIN_ANGLE_DEGREES` (10), `MAX_MIN_ANGLE_DEGREES` (30), `KEEP_FAILING`.
 - From `@ncotb/tess-kerne/causes`: `failedCauses(result)` (each failed face's id to its `"<status>: <cause>"`), `failedKinds(result)` (to its cause's kind) and `keptDefects(result)` (each kept face's id to its defects in words), reading data only (`mesh.causes`' data; the result's `defects`, else `mesh.keptDefects`' data), never a message's words, so they work on cached results, other threads' results and a scene's diagnostics; `CAUSES_HEAD` and `KEPT_HEAD` (cad-scene's) for their current users.
 
