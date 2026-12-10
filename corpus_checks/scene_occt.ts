@@ -27,6 +27,12 @@ const loadOcct = () => require(path.join(corpusDir, 'occt-import-js/dist/occt-im
 let maxBytes = 2e6, occt: Awaited<ReturnType<typeof loadOcct>>, tess: OcctTessellator;
 // Deflection on both sides: 1/1000 of the model's size (OCCT's bounding_box_ratio), in mm for ours.
 const RATIO = 0.001;
+// Files where OCCT is the one off, not us (reference limits): our vertices off its surface there are counted apart,
+// each listed with why. Each entry checked by hand against the file.
+const OCCT_COARSER: Record<string, string> = {
+  'gkv311-opencascade-dataset/step/bug25013_25013face.stp': 'OCCT\'s mesh of the one face (#4157, a sphere about '
+    + 'its pole) sags 0.011 mm, about 15 x the deflection asked (0.0007 mm); ours is within it',
+};
 
 type V = [number, number, number];
 const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -58,7 +64,7 @@ const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055
 
 /** The tallies, empty: a file's, added up into the run's (addInto). */
 const fresh = () => ({ totals: { files: 0, skipped: 0, occtFailed: 0, parts: 0, meshes: 0, samples: 0, onSurface: 0,
-  colourSamples: 0, colourMatch: 0 }, rows: [] as string[] });
+  offOcctCoarser: 0, colourSamples: 0, colourMatch: 0 }, rows: [] as string[] });
 type Tallies = ReturnType<typeof fresh>;
 
 // (Our OCCT backend and occt-import-js in each child, no pool: a child per thread but one, at about 3 GiB each.)
@@ -184,11 +190,13 @@ export const check: FileCheck<undefined, Tallies> = {
         }
       }
     }
+    const coarser = OCCT_COARSER[name];
+    if (coarser !== undefined) totals.offOcctCoarser += samples - onSurface;
     totals.samples += samples; totals.onSurface += onSurface; totals.colourSamples += cs; totals.colourMatch += cm;
     console.error(`${name}: ${onSurface}/${samples} on surface, ${cm}/${cs} colours`);
     if (onSurface < samples || cm < cs) rows.push(
       `${name}: ${samples - onSurface} of ${samples} vertices off OCCT's surface; ${cs - cm} of ${cs} colour `
-      + `samples differ`);
+      + `samples differ${coarser === undefined ? '' : ` (a reference limit: ${coarser})`}`);
     return A;
   },
 };
@@ -205,5 +213,7 @@ if (import.meta.main) {
     + `OCCT meshes); ${totals.meshes} of ${totals.parts} parts tessellated`);
   console.log(`vertices on OCCT's surface: ${totals.onSurface} of ${totals.samples}; colours matching: `
     + `${totals.colourMatch} of ${totals.colourSamples}`);
+  console.log(`  of the vertices off, ${totals.offOcctCoarser} in files where OCCT's mesh is coarser than the `
+    + `deflection (reference limits, each with why)`);
   for (const r of rows) console.log('  ', r);
 }
