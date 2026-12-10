@@ -133,6 +133,8 @@ const NAME = str();
 /** Advanced faces' edge curves (and swept surfaces' curves, and p-curves' geometry): Part 42's advanced_face rules. */
 // A vertex used (`reachable`'s mark): by edges or vertex loops, a VERTEX_POINT.
 const VERTEX_USE = 1;
+/** Curves of no bounds of their own. */
+const UNBOUNDED_CURVES = new Set(['line', 'parabola', 'hyperbola']);
 const ADVANCED_CURVES = new Set(['line', 'circle', 'ellipse', 'hyperbola', 'parabola', 'polyline', 'bspline']);
 const ADVANCED_SURFACES = new Set(['plane', 'cylinder', 'cone', 'sphere', 'torus', 'bspline', 'extrusion',
   'revolution']);
@@ -683,6 +685,8 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
         // parameterization, which isn't Part 42's, and OCCT's reader can't make one (it drops the segment).
         let c3 = e.curve === undefined ? -1 : curveId(e.curve);
         let sense = orientation(c.orientation, c.id, c.range);
+        // (The edge's trim, where it has one: its p-curve, unbounded, trimmed the same.)
+        let trimmed: [number, number] | undefined;
         if (e.curve !== undefined && e.start !== undefined && e.end !== undefined) {
           const ev = curveEvaluator(d, e.curve);
           const r = e.range ?? (ev ? edgeParams(d, c.edge, ev) : undefined);
@@ -695,12 +699,22 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
               { k: 'typed', type: 'PARAMETER_VALUE', v: real(x) }]);
             c3 = emit(fresh(), 'TRIMMED_CURVE', [NAME, ref(c3), at(r[0], e.start), at(r[1], e.end), bool(e.sameSense),
               enu('PARAMETER')]);
+            trimmed = [r[0], r[1]];
           } else note('looseEdgeRange', e.id);
         }
+        // An unbounded p-curve (a line, parabola or hyperbola) trimmed as its edge's curve is: a segment is bounded
+        // (Part 42), and OCCT's reader aborts on a boundary whose p-curve isn't. Read back on its basis (cad-brep's
+        // canonical rule 4 for p-curves).
+        let g2 = g;
+        if (g !== undefined && trimmed && UNBOUNDED_CURVES.has(curveKinds[c.pcurve!]!)) {
+          const at = (x: number): Value => list([{ k: 'typed', type: 'PARAMETER_VALUE', v: real(x) }]);
+          g2 = emit(fresh(), 'TRIMMED_CURVE', [NAME, ref(g), at(trimmed[0]), at(trimmed[1]), bool(e.sameSense),
+            enu('PARAMETER')]);
+        }
         let parent: number;
-        if (e.curve === undefined) parent = g === undefined ? -1 : pcurve(s, g);
-        else if (g === undefined) parent = c3;
-        else parent = emit(fresh(), 'SURFACE_CURVE', [NAME, ref(c3), refs([pcurve(s, g)]), enu('CURVE_3D')]);
+        if (e.curve === undefined) parent = g2 === undefined ? -1 : pcurve(s, g2);
+        else if (g2 === undefined) parent = c3;
+        else parent = emit(fresh(), 'SURFACE_CURVE', [NAME, ref(c3), refs([pcurve(s, g2)]), enu('CURVE_3D')]);
         if (parent < 0) {
           note('segmentUnset', e.id);
           return emit(own(e.id), 'COMPOSITE_CURVE_SEGMENT', [enu('CONTINUOUS'), bool(sense), UNSET]);

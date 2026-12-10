@@ -349,7 +349,7 @@ test('natural bounds, vertex loops, poly loops (as edge loops), a wire, a face s
 test('ADVANCED_FACE only where Part 42 allows it, else FACE_SURFACE', () => {
   /** A square face on a plane whose first side's curve is `side`; its surface `surface` if given. */
   const square = (side: (b: BrepBuilder) => number, surface?: (b: BrepBuilder, plane: number) => number,
-    pcurve?: boolean) => {
+    pcurve?: 'trimmed' | 'composite') => {
     const b = new BrepBuilder();
     const c = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
     const vs = c.map((point) => b.addVertex({ point }));
@@ -358,9 +358,11 @@ test('ADVANCED_FACE only where Part 42 allows it, else FACE_SURFACE', () => {
       [c[(k + 1) % 4]![0]! - p[0]!, c[(k + 1) % 4]![1]! - p[1]!, 0], magnitude: 1 }));
     const es = lines.map((curve, k) => b.addEdge({ curve, start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: true }));
     const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
-    const p2 = pcurve ? b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [0, 0],
+    const t2 = pcurve ? b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [0, 0],
       direction: [1, 0], magnitude: 1 }), trim1: { parameter: 0 }, trim2: { parameter: 1 }, sense: true,
     preference: 'parameter' }) : undefined;
+    const p2 = pcurve === 'composite' ? b.addCurve({ kind: 'composite', segments: [{ curve: t2!, sameSense: true,
+      transition: 'continuous' }], selfIntersect: false }) : t2;
     const f = b.addFace({ surface: surface ? surface(b, plane) : plane, sameSense: true, loops: [{ kind: 'edge',
       bound: 'outer', sense: true, coedges: es.map((edge, k) => ({ edge, orientation: 'forward' as const,
         ...(k === 0 && p2 !== undefined ? { pcurve: p2 } : {}) })) }] });
@@ -381,8 +383,9 @@ test('ADVANCED_FACE only where Part 42 allows it, else FACE_SURFACE', () => {
     selfIntersect: false, refDirection: [0, 0, 1] }))), ['FACE_SURFACE']);
   assert.deepEqual(faceType(square((b) => b.addCurve({ kind: 'composite', segments: [{ curve: line(b),
     sameSense: true, transition: 'continuous' }], selfIntersect: false }))), ['FACE_SURFACE']);
-  // A p-curve that's a trimmed curve: not either.
-  assert.deepEqual(faceType(square(line, undefined, true)), ['FACE_SURFACE']);
+  // A p-curve that's a composite curve: not either. (A trimmed one the builder unwraps to its basis: advanced then.)
+  assert.deepEqual(faceType(square(line, undefined, 'composite')), ['FACE_SURFACE']);
+  assert.deepEqual(faceType(square(line, undefined, 'trimmed')), ['ADVANCED_FACE']);
   // Surfaces: an offset or rectangular trimmed surface isn't an advanced face's; an extrusion of a line is, of a
   // trimmed curve not.
   assert.deepEqual(faceType(square(line, (b, plane) => b.addSurface({ kind: 'offset', basis: plane, distance: 1,
@@ -1199,8 +1202,48 @@ test('a loose face\'s vertices read back as they were: one shared by its two loo
   const w = written(d);
   assert.doesNotMatch(w.text, /VERTEX_POINT/);
   assert.match(w.text, /SURFACE_CURVE\('',#\d+,\(#\d+\),\.CURVE_3D\.\)/);
+  // The p-curve, a line, trimmed at the edge's range (by parameter: a 2D trim cites no vertex), read back as the line.
+  const rep = /DEFINITIONAL_REPRESENTATION\('',\(#(\d+)\)/.exec(w.text)!;
+  assert.match(w.text, new RegExp(String.raw`#${rep[1]}=TRIMMED_CURVE\('',#(\d+),\(PARAMETER_VALUE\(0\.?\)\),`
+    + String.raw`\(PARAMETER_VALUE\(4\.?\)\),\.T\.,\.PARAMETER\.\)`));
   const back = await readBack(w.data, w.rootId);
   assert.deepEqual(back.warnings, []);
   assert.equal(rowCount(back.brep, 'vertex'), 6);
   assert.deepEqual(differences(walk(d), walk(back.brep), '', [], modelSize(d)).filter((x) => !x.bits), []);
+});
+
+test('a loose face\'s unbounded p-curves (a line, parabola, hyperbola) written trimmed at their edge\'s range, a '
+  + 'circle as it is; each read back as it was', async () => {
+  const P2 = { origin: [0, 0], xDir: [1, 0] };
+  for (const [pc, trimmed] of [[{ kind: 'line', point: [0, 0], direction: [1, 0], magnitude: 1 }, true],
+    [{ kind: 'parabola', position: P2, focalDist: 1 }, true],
+    [{ kind: 'hyperbola', position: P2, semiAxis: 1, semiImagAxis: 2 }, true],
+    [{ kind: 'circle', position: P2, radius: 1 }, false]] as [Curve, boolean][]) {
+    // A triangle's first side (0.5 to 1.5 along its line) with the p-curve, whatever its geometry: the writer
+    // writes and the reader reads it, nothing measures it.
+    const b = new BrepBuilder({ uncertainty: 1e-6 });
+    const at = [[0, 0, 0], [1, 0, 0], [0, 1, 0]];
+    const v = at.map((point) => b.addVertex({ point }));
+    const es = at.map((p, k) => {
+      const q = at[(k + 1) % 3]!, d = q.map((x, j) => x - p[j]!), n = Math.hypot(...d);
+      return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p.map((x, j) => x - (k ? 0 : 0.5) * d[j]! / n),
+        direction: d.map((x) => x / n), magnitude: 1 }), start: v[k]!, end: v[(k + 1) % 3]!, sameSense: true,
+      range: k ? [0, n] : [0.5, 1.5] });
+    });
+    const pcurve = b.addCurve(pc);
+    b.addItem({ kind: 'face', ref: b.addFace({ surface: b.addSurface({ kind: 'plane', position: P }), sameSense: true,
+      loops: [{ kind: 'edge', bound: 'unknown', sense: true, coedges: es.map((edge, k) => ({ edge,
+        orientation: 'forward' as const, ...(k ? {} : { pcurve }) })) }] }) });
+    const d = b.finish();
+    const w = written(d);
+    const rep = /DEFINITIONAL_REPRESENTATION\('',\(#(\d+)\)/.exec(w.text)!;
+    const item = new RegExp(String.raw`#${rep[1]}=([A-Z_]+)\(`).exec(w.text)![1];
+    assert.equal(item, trimmed ? 'TRIMMED_CURVE' : 'CIRCLE', pc.kind);
+    if (trimmed) {
+      assert.match(w.text, new RegExp(String.raw`#${rep[1]}=TRIMMED_CURVE\('',#\d+,\(PARAMETER_VALUE\(0\.5\)\),`
+        + String.raw`\(PARAMETER_VALUE\(1\.5\)\),\.T\.,\.PARAMETER\.\)`), pc.kind);
+    }
+    const back = await readBack(w.data, w.rootId);
+    assert.deepEqual(differences(walk(d), walk(back.brep), '', [], modelSize(d)).filter((x) => !x.bits), [], pc.kind);
+  }
 });

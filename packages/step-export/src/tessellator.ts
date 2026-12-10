@@ -12,7 +12,7 @@ import { coded, openEdgesDiagnostic, oracleMeasures, type TessellationProgress, 
 import { stepPartBytes } from './part.ts';
 
 /** Bumped whenever the writer's output for some model changes: cached meshes of the old output then miss. */
-export const STEP_WRITER_VERSION = 3;
+export const STEP_WRITER_VERSION = 4;
 /** Bumped whenever this tessellator's results change otherwise, for the same reason. */
 export const STEP_ADAPTER = 1;
 
