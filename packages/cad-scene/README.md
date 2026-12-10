@@ -122,148 +122,419 @@ Every importer leaves its scene in this form, and every consumer may count on it
 
 ### The types
 
+Every type of the scene, as `src/scene.ts` (and `src/tessellator.ts`, `src/records.ts`) declare them. A `?` after a field's name: optional. Types from cad-brep (`BrepData`, `BrepAnalysis`) are documented with [`@ncotb/cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md).
+
+- **The tree:** [`Scene`](#scene), [`Component`](#component), [`Occurrence`](#occurrence), [`PartRef`](#partref), [`Product`](#product), [`ExternalReference`](#externalreference), [`InstanceOverride`](#instanceoverride)
+- **Parts and geometry:** [`Part`](#part), [`Brep`](#brep), [`BrepFormat`](#brepformat), [`Measures`](#measures), [`FaceMeasures`](#facemeasures), [`WorkSpan`](#workspan), [`Lod`](#lod), [`MeshedBy`](#meshedby), [`FaceRecords`](#facerecords), [`AREA`](#area), [`CHECK`](#check), [`EXPECTED`](#expected), [`ORIENTATION`](#orientation), [`Mesh`](#mesh), [`EdgeKind`](#edgekind)
+- **Tables and metadata:** [`Material`](#material), [`Layer`](#layer), [`SourceId`](#sourceid), [`Diagnostic`](#diagnostic), [`Properties`](#properties), [`PropertyValue`](#propertyvalue)
+- **Geometry values:** [`Box`](#box), [`Sphere`](#sphere), [`SceneBounds`](#scenebounds), [`Vec3`](#vec3), [`Mat4`](#mat4)
+
 #### `Scene`
+
+The whole model: a tree of [components](#component), each stored once and placed by any number of [occurrences](#occurrence); the leaves are [part references](#partref), each placing a [part](#part). Materials, layers and overrides are tables the rest refer to by index.
 
 | Field | Type | What |
 |---|---|---|
-| `unit` | `'millimetre'` | always |
-| `components` | `Component[]` | the component definitions, referred to by index |
-| `roots` | `Occurrence[]` | the top of the tree |
-| `rootParts` | `PartRef[]`, optional | parts placed at the top, beside the roots (a file of one part), in the scene's coordinates; before the roots in every walk |
-| `parts` | `Part[]` | the part definitions, referred to by index |
-| `materials` | `Material[]` | referred to by index from components, part references, parts and overrides |
-| `layers` | `Layer[]` | named groups of parts and faces |
-| `overrides` | `InstanceOverride[]` | changes to single instances in the expanded tree |
-| `bounds` | `SceneBounds`, optional | the whole model's bounding sphere ([Bounds](#bounds)) |
-| `sourceUnit` | number, optional | the source file's length unit in millimetres (25.4 for inches, 1000 for glTF's metres); absent, millimetres. What the STEP and 3MF exporters write by default |
-| `fileAxes` | `Mat4`, optional | the file's own axes in the scene's, a rotation alone, where they differ (glTF's and three.js's Y up); absent for STEP and 3MF. It's the file read, not the source it was exported from, so our extras don't carry it (unlike `sourceUnit`) |
-| `properties` | `Properties` | the file's metadata ([File metadata](#file-metadata)) |
-| `diagnostics` | `Diagnostic[]` | what the importer and the passes after it said |
+| `unit` | `'millimetre'` | always: lengths in the scene (translations, anything measured in scene space, parts' geometry) are millimetres |
+| `components` | [`Component`](#component)`[]` | the component definitions; occurrences refer to them by index |
+| `roots` | [`Occurrence`](#occurrence)`[]` | the top of the tree |
+| `rootParts?` | [`PartRef`](#partref)`[]` | parts placed at the top, beside the roots (a file of one part), in the scene's coordinates; before the roots in every walk |
+| `parts` | [`Part`](#part)`[]` | the part definitions; part references refer to them by index |
+| `materials` | [`Material`](#material)`[]` | referred to by index from components, part references, parts and instance overrides |
+| `layers` | [`Layer`](#layer)`[]` | named groups of parts and faces |
+| `overrides` | [`InstanceOverride`](#instanceoverride)`[]` | changes to single instances in the expanded tree |
+| `bounds?` | [`SceneBounds`](#scenebounds) | the whole model's bounding sphere ([Bounds](#bounds)): approximate, for fitting a view |
+| `sourceUnit?` | `number` | the source file's length unit in millimetres (25.4 for inches, 1000 for glTF's metres); absent, millimetres. What the STEP and 3MF exporters write by default |
+| `fileAxes?` | [`Mat4`](#mat4) | the file's own axes in the scene's, a rotation alone, where they differ (glTF's and three.js's Y up); absent for STEP and 3MF. It's the file read, not the source it was exported from, so our extras don't carry it (unlike `sourceUnit`) |
+| `properties` | [`Properties`](#properties) | the file's metadata ([File metadata](#file-metadata)) |
+| `diagnostics` | [`Diagnostic`](#diagnostic)`[]` | what the importer and the passes after it said |
 
-#### `Component` and `Occurrence`
+#### `Component`
 
-A **component** is one product or assembly definition, stored once and placed by any number of occurrences.
+One product or assembly definition, stored once and placed by any number of [occurrences](#occurrence).
 
-| `Component` field | What |
-|---|---|
-| `name`, `sources`, `properties` | its name, source ids (STEP: its product definition) and metadata (STEP: part number, life-cycle stage, ...) |
-| `parts: PartRef[]` | the parts placed in it, in its coordinates |
-| `children: Occurrence[]` | the components placed in it |
-| `external?: ExternalReference` | its geometry is in another file: `uri`, as the source names it (often a bare file name, relative to the source), and optionally its `format` |
-| `material?` | a material index: the whole subtree's colour ([Walking the tree](#walking-the-tree)) |
+| Field | Type | What |
+|---|---|---|
+| `name` | `string` | its name |
+| `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its product definition) |
+| `properties` | [`Properties`](#properties) | its metadata (STEP: part number, life-cycle stage, ...) |
+| `parts` | [`PartRef`](#partref)`[]` | the parts placed in it, in its coordinates |
+| `children` | [`Occurrence`](#occurrence)`[]` | the components placed in it |
+| `external?` | [`ExternalReference`](#externalreference) | its geometry is in another file |
+| `material?` | `number` | an index into `Scene.materials`: the whole subtree's colour ([Walking the tree](#walking-the-tree)) |
 
-An **occurrence** is one placement of a component: `component` (its index), `transform` (component to parent, rigid), an optional `name` (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`'s), `sources` and `properties`.
+#### `Occurrence`
 
-#### `PartRef` and `Product`
+One placement of a [component](#component).
 
-A **part reference** places a part in a component (or at the top, in `rootParts`).
+| Field | Type | What |
+|---|---|---|
+| `component` | `number` | an index into `Scene.components` |
+| `transform` | [`Mat4`](#mat4) | from the component's coordinates to its parent's (or the scene's, for a root), millimetres; rigid |
+| `name?` | `string` | its own name (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`'s) |
+| `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`) |
+| `properties` | [`Properties`](#properties) | its metadata |
 
-| Field | What |
-|---|---|
-| `part` | the part's index |
-| `transform` | part to component (or to the scene, for a root part), rigid |
-| `material?` | a material index for this placement |
-| `visible?` | `false`: hidden (STEP: an invisible style) |
-| `name?`, `sources?`, `properties?` | the placement's own, where it places a leaf product (STEP: its occurrence's) |
-| `product?: Product` | the leaf product it places, where the source has one: `name`, `sources`, `properties`, what its component would have held |
+#### `PartRef`
 
-A placed part's name (`placedName`) is its own name, else its product's, else its part's.
+A part reference: one placement of a [part](#part) in a [component](#component), or at the top (`Scene.rootParts`). A placed part's name (`placedName`) is its own `name`, else its product's, else its part's.
+
+| Field | Type | What |
+|---|---|---|
+| `part` | `number` | an index into `Scene.parts` |
+| `transform` | [`Mat4`](#mat4) | from the part's coordinates to the component's (or the scene's, for a root part); rigid |
+| `material?` | `number` | an index into `Scene.materials`: this placement's colour |
+| `visible?` | `boolean` | `false`: hidden (STEP: an invisible style) |
+| `name?` | `string` | the placement's own name where it places a leaf product (STEP: its occurrence's) |
+| `sources?` | [`SourceId`](#sourceid)`[]` | the placement's sources (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`) |
+| `properties?` | [`Properties`](#properties) | the placement's metadata |
+| `product?` | [`Product`](#product) | the leaf product it places, where the source has one |
+
+#### `Product`
+
+A leaf product, as a [part reference](#partref) places it: what its component would have held besides the part (a component whose only content is one part is no component of its own: `leafParts`).
+
+| Field | Type | What |
+|---|---|---|
+| `name` | `string` | the product's name |
+| `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its product definition) |
+| `properties` | [`Properties`](#properties) | its metadata (part number, life-cycle stage, ...) |
+
+#### `ExternalReference`
+
+A [component](#component)'s geometry in another file.
+
+| Field | Type | What |
+|---|---|---|
+| `uri` | `string` | the referenced file as the source names it (often a bare file name, relative to the source file) |
+| `format?` | `string` | its format, where the source says |
+
+#### `InstanceOverride`
+
+A change to one instance in the expanded tree: with `ref`, only that part reference of the component at `path` changes (so what a format says per placed part round-trips exactly); without, everything beneath.
+
+| Field | Type | What |
+|---|---|---|
+| `path` | `number[]` | the instance, by indices from the root: into `Scene.roots`, then into each component's `children`; empty, with `ref`, for a root part |
+| `ref?` | `number` | only this part reference: an index into the `parts` of the component at `path` (or, with an empty `path`, into `Scene.rootParts`) |
+| `material?` | `number` | an index into `Scene.materials`: the instance's colour |
+| `visible?` | `boolean` | the instance shown or hidden |
+| `faceMaterials?` | `{ part: number; face: number; material: number }[]` | colours of single faces of the instance's parts: `part` an index into `Scene.parts`, `face` a face id, `material` an index into `Scene.materials` (STEP's context-dependent overriding styles on faces) |
+| `sources` | [`SourceId`](#sourceid)`[]` | where it came from |
 
 #### `Part`
 
-A **part** is one shape representation with geometry: the unit of tessellation and caching. A product spanning several representations has several part references. A part holds exact geometry (`brep`), meshes (`lods`), or both; curves and points alone are a level whose mesh has no triangles; a part with neither is empty. A part with a B-rep is tessellated whatever source levels it has.
+One shape representation with geometry: the unit of tessellation and caching. A product spanning several representations has several part references. A part holds exact geometry (`brep`), meshes (`lods`), or both; curves and points alone are a level whose mesh has no triangles; a part with neither is empty. A part with a B-rep is tessellated whatever source levels it has.
 
-| Field | What |
-|---|---|
-| `name`, `sources`, `properties` | its name, source ids (STEP: its shape representation) and metadata |
-| `origin: Vec3` | a point near its geometry, in its coordinates, subtracted from its meshes' positions |
-| `material?` | its material index |
-| `faceMaterials?` | `{ face, material }[]`: materials of single faces, by face id, over `material` |
-| `closed?` | whether its faces bound solids as the source states it (STEP: every face in a closed shell; false if any is in an open shell); absent where the source doesn't say (faces in no shell, tessellated faces, meshes). What a section can be capped on |
-| `brep?: Brep` | its exact geometry |
-| `lods: Lod[]` | its meshes, finest first |
-| `measures?: Measures` | its faces' areas and perimeters on the exact geometry, which its meshes are judged by; kept when the B-rep isn't (read back from our extras) |
-| `work?` | `{ heal?, mesh? }`: the last healing's and meshing's time on it (`WorkSpan`s, summed by `workTimes`); not part of any output (it changes with the host's load) |
-| `stretched?` | `{ stretch, of? }`: a placement's mirror, scale or shear baked into it (`stretch`, column-major, about the part's coordinates' origin), and `of`, the part it's a copy of where that one is placed too; absent where the part was only scaled evenly (a conversion, such as a file's unit). `stretchWords` names it (mirrored, scaled, scaled unevenly, sheared); `describeStretched(scene)` counts a scene's (`1 mirrored, 1 sheared`) |
+| Field | Type | What |
+|---|---|---|
+| `name` | `string` | its name |
+| `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its shape representation) |
+| `properties` | [`Properties`](#properties) | its metadata |
+| `origin` | [`Vec3`](#vec3) | a point near its geometry, in its coordinates, subtracted from its meshes' positions (tessellators subtract it before converting to `Float32`) |
+| `material?` | `number` | an index into `Scene.materials`: the part's colour |
+| `faceMaterials?` | `{ face: number; material: number }[]` | colours of single faces, over `material`: `face` a face id (STEP: an `ADVANCED_FACE`'s), `material` an index into `Scene.materials` |
+| `closed?` | `boolean` | whether its faces bound solids as the source states it (STEP: every face in a closed shell; false if any is in an open shell); absent where the source doesn't say (faces in no shell, tessellated faces, meshes). What a section can be capped on |
+| `brep?` | [`Brep`](#brep) | its exact geometry |
+| `lods` | [`Lod`](#lod)`[]` | its meshes, finest first (`addLod`, `chooseLod`: [`Lod`](#lod)) |
+| `measures?` | [`Measures`](#measures) | its faces' areas and perimeters on the exact geometry, which its meshes are judged by; kept when the B-rep isn't (read back from our extras) |
+| `stretched?` | `{ stretch: Mat4; of?: number }` | a placement's mirror, scale or shear baked into it (`rigid.ts`): `stretch` the [`Mat4`](#mat4) applied about the part's coordinates' origin (no translation), `of` the index of the part it's a copy of where that one is placed too; absent where the part was only scaled evenly (a conversion, such as a file's unit). `stretchWords` names it (mirrored, scaled, scaled unevenly, sheared); `describeStretched(scene)` counts a scene's (`1 mirrored, 1 sheared`) |
+| `work?` | `{ heal?: WorkSpan; mesh?: WorkSpan }` | the last healing's and meshing's time on it ([`WorkSpan`](#workspan)s, summed by `workTimes`); not part of any output (it changes with the host's load) |
 
 #### `Brep`
 
-A part's exact geometry: its B-rep model, parsed at import into one buffer, which backends mesh and exporters write. What the model holds (geometry, topology, ids, tolerances) is documented with [`@ncotb/cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md).
+A [part](#part)'s exact geometry: its B-rep model, parsed at import into one buffer, which backends mesh and exporters write. Nothing in it refers to the source file. What the model holds (geometry, topology, ids, tolerances) is documented with [`@ncotb/cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md).
 
-| Field | What |
+| Field | Type | What |
+|---|---|---|
+| `model` | `BrepData` ([cad-brep](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md#the-buffer)) | the model: Part 42's parameterizations, millimetres, radians, no transforms |
+| `analysis?` | `BrepAnalysis` ([cad-brep](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md#usage)) | the model's analysis buffer (what was measured of it and where each value came from), where healing (cad-heal's `healScene`) made one of the healed model. Tied to `model` by its hash: whatever replaces `model` must replace or drop it (a rigid copy drops it) |
+| `healMs?` | `number` | how long healing the part took, milliseconds of wall time in the thread or worker it healed in, where it was healed; not part of the model (it changes with the host's load) |
+| `format` | [`BrepFormat`](#brepformat) | the format it came from |
+| `vertexBox?` | [`Box`](#box) | the box of its vertices (STEP: its `VERTEX_POINT`s, else all its points), in its coordinates: no bound (curved faces bulge past their vertices), an estimate of where the part is before it's meshed |
+| `outline?` | `(o: { linearDeflection: number; angularDeflection: number; faces?: ReadonlySet<number> }) => { faces: number[]; positions: Float32Array; outlines: { source: number; start: number; count: number }[] }` | the outlines of its faces drawn from the source (its edges along their curves) at the deflections given, for faces that fail to mesh: every face's id in order (`faces`), and the outlines of the faces asked for (all if `faces` is absent) as polylines in `positions` (3 numbers a point, minus the part's origin), each `{ source, start, count }` a face's id and its points. A function, since it's work only needed on demand |
+
+#### `BrepFormat`
+
+The format a [`Brep`](#brep) came from: a closed union, so the compiler shows what a new format must handle.
+
+| Value | What |
 |---|---|
-| `model: BrepData` | the model (cad-brep): Part 42's parameterizations, millimetres, radians, no transforms |
-| `analysis?: BrepAnalysis` | the model's analysis (cad-brep's analysis buffer: what was measured of it and where each value came from), where healing (cad-heal's `healScene`) made one of the healed model. Tied to `model` by its hash: whatever replaces `model` must replace or drop it (a rigid copy drops it) |
-| `healMs?` | how long healing the part took, in milliseconds of wall time, where it was healed; not part of the model (it changes with the host's load) |
-| `format: BrepFormat` | the format it came from: `'step' \| 'iges' \| 'brep'`, a closed union so the compiler shows what a new format must handle |
-| `vertexBox?: Box` | the box of its vertices (STEP: its `VERTEX_POINT`s), in its coordinates: no bound (curved faces bulge past their vertices), an estimate of where the part is before it's meshed |
-| `outline?` | a function giving the outlines of its faces from the source (its edges along their curves) at given deflections, for faces that fail to mesh: every face's id, and the outlines of the faces asked for (all if none named), minus the part's origin. A function, since it's work only needed on demand |
+| `'step'` | STEP (Part 42 geometry) |
+| `'iges'` | IGES (no importer yet) |
+| `'brep'` | OCCT's BREP (no importer yet) |
 
-#### `Measures` and `FaceMeasures`
+#### `Measures`
 
-`Part.measures` is `{ by, faces }`: `by`, who measured (a backend's name and version, with `the area oracle's for N faces` where the oracle replaced some, or `source` for a file that stated them), and `faces`, a `Map` from face id to `FaceMeasures`:
+A [part](#part)'s measures on its exact geometry.
 
-| Field | What |
-|---|---|
-| `area` | its surface area, mm^2, summed over the pieces a backend's healing split it into |
-| `perimeter` | its boundary's length, mm (every edge of every loop, a seam twice) |
-| `valid` | whether the measuring backend found its geometry sound (OCCT: `BRepCheck_Analyzer`); false, not to be trusted |
-| `uses?` | how many times it's meshed, where more than once: a face several shells use (AP209's solids sharing faces) is meshed once in each under its one id, so its triangles are judged against `area` times this |
-| `oracle?` | `{ area, error }`: the area oracle's area and its error estimate, where it trusts the face: what a user is shown beside `area` ([The area oracle](#the-area-oracle)) |
+| Field | Type | What |
+|---|---|---|
+| `by` | `string` | who measured: a backend's name and version, with `the area oracle's for N faces` where the oracle replaced some, or `source` for a file that stated them |
+| `faces` | `Map<number, FaceMeasures>` | each face's [`FaceMeasures`](#facemeasures), by face id (as `Mesh.faces` and `faceMaterials` are keyed) |
+
+#### `FaceMeasures`
+
+One face's measures, in millimetres, summed over the pieces a backend's healing split it into.
+
+| Field | Type | What |
+|---|---|---|
+| `area` | `number` | its surface area, mm^2 |
+| `perimeter` | `number` | its boundary's length, mm (every edge of every loop, a seam twice) |
+| `valid` | `boolean` | whether the measuring backend found its geometry sound (OCCT: `BRepCheck_Analyzer`); false, not to be trusted |
+| `uses?` | `number` | how many times it's meshed, where more than once: a face several shells use (AP209's solids sharing faces) is meshed once in each under its one id, so its triangles are judged against `area` times this |
+| `oracle?` | `{ area: number; error: number }` | the area oracle's area and its error estimate (mm^2), where it trusts the face: what a user is shown beside `area` ([The area oracle](#the-area-oracle)) |
+
+#### `WorkSpan`
+
+A [part](#part)'s time in one phase (healing or meshing), on this thread's `performance.now()`.
+
+| Field | Type | What |
+|---|---|---|
+| `startMs` | `number` | when its first job began |
+| `endMs` | `number` | when it was done |
+| `ms` | `number` | the time it took: from when a worker took each of its jobs to the job's end (not its time waiting in a queue), plus its time on this thread (a backend run here, `tessellateScene`'s own work on its result) |
 
 #### `Lod`
 
-One level of detail: a mesh, where it came from and how fine it is.
+One level of detail of a [part](#part): a mesh, where it came from and how fine it is.
 
-| Field | What |
-|---|---|
-| `mesh: Mesh` | the mesh |
-| `from` | `'source'` (the file's) or `'tessellated'` (made from the B-rep) |
-| `linearDeflection?` | maximum distance from the surface, mm: as tessellated, or as the source states it |
-| `angularDeflection?` | maximum angle between adjacent normals, radians: likewise |
-| `edgeAngularDeflection?` | maximum turn of an edge's tangent across a chord, radians: as tessellated (sources state none) |
-| `minAngle?` | the smallest triangle angle asked, radians, where one was given |
-| `backend?` | the tessellator that made it: its name and version |
-| `records?` | its faces' triage records, where `tessellateScene` was asked for them ([Targets](#targets-judging-meshes-and-the-fallback-triage)) |
-| `target?` | the target it was made for, by name: its meshing limits asked and its faces in error withheld |
-| `withheld?` | the faces withheld from `mesh` as errors under `target`, by id |
+| Field | Type | What |
+|---|---|---|
+| `mesh` | [`Mesh`](#mesh) | the mesh |
+| `from` | `'source' \| 'tessellated'` | the source file's, or made from the B-rep by a tessellator |
+| `linearDeflection?` | `number` | maximum distance from the surface, mm: as tessellated, or as the source states it |
+| `angularDeflection?` | `number` | maximum angle between adjacent normals, radians: likewise |
+| `edgeAngularDeflection?` | `number` | maximum turn of an edge's tangent across a chord, radians: as tessellated (sources state none) |
+| `minAngle?` | `number` | the smallest triangle angle asked, radians, where one was given |
+| `backend?` | `string` | the tessellator that made it: its name and version, for people (`meshedBy` to count by) |
+| `meshedBy?` | [`MeshedBy`](#meshedby) | whose triangles its faces have, where `FallbackTessellator` made it |
+| `records?` | [`FaceRecords`](#facerecords) | its faces' triage records, where `tessellateScene` was asked for them ([Targets](#targets-judging-meshes-and-the-fallback-triage)) |
+| `target?` | `string` | the target it was made for, by name: its meshing limits asked and its faces in error withheld. `chooseLod` takes it as an exact match only for that target |
+| `withheld?` | `number[]` | the faces withheld from `mesh` as errors under `target` (their records still in `records`), by id |
 
 `addLod(part, lod)` adds a level finest first: before the first level whose linear deflection is coarser or unstated, a level without one after all those with one. A tessellated level replaces one from the same backend at the same deflections, smallest angle and target (equal to 1e-9 relative). `chooseLod(part, wanted)` picks the level to use: one tessellated at the wanted deflections, smallest angle and target (the last added, of several backends); else, of the levels with a linear deflection, the coarsest not coarser than wanted, or if all are coarser the finest of them; else the first. The viewer and the exporters use one level at a time.
 
-#### `Mesh` and `EdgeKind`
+#### `MeshedBy`
 
-A triangle mesh, with any wireframe edges, curves and points, in the part's coordinates minus `origin`. Ranges (`start`, `count`) count indices into `indices` for faces, and points into their position array for the rest.
+Whose triangles a [level](#lod)'s faces have, where `FallbackTessellator` made it.
 
-| Field | What |
+| Field | Type | What |
+|---|---|---|
+| `primary` | `string` | the primary backend's name |
+| `fallback` | `string` | the fallback backend's name |
+| `faces` | `number[]` | the faces whose mesh is the fallback's, by id, ascending |
+| `whole?` | `true` | the fallback's whole result was taken (its faces with triangles all listed) |
+
+#### `FaceRecords`
+
+Each face's triage record ([The criteria](#the-criteria): the letters below are its criteria), a row per face id, a column per value so a worker can transfer them. Counts and lengths in the request's units, angles in radians; NaN or -1 where absent. `RECORDS_VERSION` is the layout's version.
+
+| Field | Type | What |
+|---|---|---|
+| `entityId` | `Float64Array` | each row's face id |
+| `partSize` | `number` | (g)'s reference: the part's size (tess-kerne's `partSize`); NaN where unknown |
+| `triangles` | `Uint32Array` | (k), (h): its triangles, degenerate ones included |
+| `degenerate` | `Uint32Array` | (l): its triangles with two corners at one position |
+| `nonManifoldEdges` | `Uint32Array` | (a.1): its mesh edges, welded by position, used three times or more, or twice the same way |
+| `openEdges` | `Uint32Array` | (a.1): its mesh edges used once (its boundary, or holes) |
+| `holeEdges` | `Int32Array` | (a.1): of those, the ones on no B-rep edge's polyline (a hole); -1 where the result has no edges |
+| `area` | `Float64Array` | (b): its mesh's area |
+| `oracleArea` | `Float64Array` | (b): the area oracle's area, times its shells' uses; NaN where it trusts none |
+| `areaClass` | `Uint8Array` | (b): an [`AREA`](#area) class |
+| `tolerance` | `Float64Array` | (c)'s face tolerance (tess-kerne's: the part's uncertainty, else 1e-5, at least 1e-9 x its vertices' box, widened by the face's own); NaN without the model |
+| `deviation` | `Float64Array` | (c): its largest distance from the surface, as `deviationCheck` says |
+| `deviationCheck` | `Uint8Array` | (c): a [`CHECK`](#check): how `deviation` was found |
+| `normalAngle` | `Float64Array` | (d): its largest angle between facet and surface normals, as `normalCheck` says |
+| `normalCheck` | `Uint8Array` | (d): a [`CHECK`](#check) |
+| `turned` | `Int32Array` | (e): facets turned against the mean of their corners' shipped normals; -1 without normals |
+| `folds` | `Uint32Array` | (m): pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from each other (normals more than 90 degrees apart) |
+| `foldArea` | `Float64Array` | (m): the area of the smaller triangle of each fold (each triangle once) |
+| `minAngle` | `Float64Array` | (f): its smallest triangle angle |
+| `belowMinAngle` | `Uint32Array` | (f): its triangles under the request's `minAngle` |
+| `longestEdge` | `Float64Array` | (g): its longest edge |
+| `expected` | `Float64Array` | (h): its expected triangles |
+| `expectedSource` | `Uint8Array` | (h): an [`EXPECTED`](#expected): where that count came from |
+| `unsewnEdges` | `Int32Array` | (a.2): its mesh edges on a model edge not shared exactly with that edge's other uses once joined; -1 where not joined |
+| `orientation` | `Uint8Array` | (j): an [`ORIENTATION`](#orientation), where the result is joined and oriented |
+| `filled` | `Uint8Array` | (k): 1 where only the sliver fill meshed the face (no backend did), its row then measured on the filled mesh; 0 otherwise |
+
+#### `AREA`
+
+[`FaceRecords`](#facerecords)`.areaClass`: (b)'s classes.
+
+| Value | Name | What |
+|---|---|---|
+| 0 | `pass` | the mesh's area agrees with the oracle's |
+| 1 | `short` | the mesh's area falls short of the oracle's (triangles missing) |
+| 2 | `over` | the mesh's area exceeds the oracle's |
+| 3 | `unverified` | the oracle trusts no area for the face |
+| 4 | `unmeasurable` | the oracle trusts none, and the backend's own measure says the face's geometry is unsound |
+
+#### `CHECK`
+
+[`FaceRecords`](#facerecords)`.deviationCheck` and `.normalCheck`: how (c)'s or (d)'s value was found.
+
+| Value | Name | What |
+|---|---|---|
+| 0 | `unchecked` | not checked (a foreign backend's mesh, trusted) |
+| 1 | `measured` | the worst value found, so the face passes where it's within the limit |
+| 2 | `lowerBound` | a lower bound: the measuring stopped at the first point past the limit |
+| 3 | `passed` | passed with no value (nothing was past the limit, nothing measured) |
+| 4 | `failedUnmeasured` | failed with no value |
+
+#### `EXPECTED`
+
+[`FaceRecords`](#facerecords)`.expectedSource`: where (h)'s expected count came from.
+
+| Value | Name | What |
+|---|---|---|
+| 0 | `none` | unmeasured: no count asked, or the face failed before tess-kerne's count |
+| 1 | `firstMeshing` | tess-kerne's first meshing's (with `TessellationRequest.recordExpected`) |
+| 2 | `backend` | the backend's own cap's (tess-kerne's results) |
+| 3 | `otherCap` | another backend's cap on its meshing of the same part (a foreign backend's face, where `FallbackTessellator` has tess-kerne's mesh of the part) |
+
+#### `ORIENTATION`
+
+[`FaceRecords`](#facerecords)`.orientation`: (j).
+
+| Value | Name | What |
+|---|---|---|
+| 0 | `asShipped` | as the backend shipped it (judged right, or not judged) |
+| 1 | `turned` | turned over by the host's orientation pass (`orientResult`) |
+
+#### `Mesh`
+
+A triangle mesh, with any wireframe edges, curves and points, in the [part](#part)'s coordinates minus `origin`. Ranges (`start`, `count`) count indices into `indices` for faces, and points (3 numbers each) into their position array for the rest; a range's `source` is a face's or edge's id, null where unknown.
+
+| Field | Type | What |
+|---|---|---|
+| `origin` | [`Vec3`](#vec3) | subtracted from every position |
+| `box?` | [`Box`](#box) | the box of everything it draws, in its own coordinates (the positions' frame); none if it draws nothing |
+| `positions` | `Float32Array` | 3 numbers a vertex |
+| `normals?` | `Float32Array` | 3 numbers a vertex: its normal |
+| `indices` | `Uint32Array` | 3 a triangle |
+| `faces` | `{ source: number \| null; start: number; count: number }[]` | index ranges per face, partitioning `indices`; a face may repeat |
+| `edgePositions?` | `Float32Array` | the B-rep's edges' polylines, all concatenated |
+| `edges?` | `{ source: number \| null; start: number; count: number; kind: EdgeKind; dihedral?: number }[]` | each edge's points in `edgePositions`: `kind` its [`EdgeKind`](#edgekind), `dihedral` for a shared edge the largest angle between the two faces' normals along it (radians) |
+| `curvePositions?` | `Float32Array` | wireframe curves' polylines (not faces' edges: STEP's geometric sets' and wireframe models' curves), all concatenated |
+| `curves?` | `{ source: number \| null; start: number; count: number }[]` | each curve's points in `curvePositions`; a curve may repeat |
+| `points?` | `Float32Array` | isolated points |
+| `pointSources?` | `(number \| null)[]` | each point's source id, or null |
+| `faceOutlinePositions?` | `Float32Array` | outlines of faces that failed to mesh, from the backend (a failed piece's edges) or else the source (`Brep.outline`): polylines, all concatenated |
+| `faceOutlines?` | `{ source: number; start: number; count: number }[]` | each outline's points in `faceOutlinePositions`, one or more a face (its edges) |
+| `defectFaces?` | `number[]` | the faces at a defect that keeps the mesh from being a closed, oriented manifold over its model's closed shells (those the shell check names, then those along the open edges it counts), for consumers that mark them; none if it is one, or wasn't checked |
+| `defectEdgePositions?` | `Float32Array` | those defects' mesh edges (used once, twice the same way, or more than twice) as segments, 6 numbers each (its two ends) |
+
+#### `EdgeKind`
+
+A [`Mesh`](#mesh) edge's kind.
+
+| Value | What |
 |---|---|
-| `origin: Vec3` | subtracted from every position |
-| `box?: Box` | the box of everything it draws, in its own coordinates (the positions' frame); none if it draws nothing |
-| `positions`, `normals?` | `Float32Array`s, 3 per vertex; normals per vertex |
-| `indices: Uint32Array` | 3 per triangle |
-| `faces` | `{ source, start, count }[]`: index ranges per face, partitioning `indices`; a face may repeat, `source` null where unknown |
-| `edgePositions?`, `edges?` | the B-rep's edges as polylines, all concatenated: each `{ source, start, count, kind, dihedral? }`, `kind` an `EdgeKind` (`'shared'`, `'seam'`, `'free'` or `'degenerate'`), `dihedral` for shared edges the largest angle between the two faces' normals along it (radians) |
-| `curvePositions?`, `curves?` | wireframe curves (not faces' edges: STEP's geometric sets' and wireframe models' curves) as polylines, all concatenated, each `{ source, start, count }` |
-| `points?`, `pointSources?` | isolated points, and each one's source id or null |
-| `faceOutlinePositions?`, `faceOutlines?` | outlines of faces that failed to mesh, from the backend (a failed piece's edges) or else the source (`Brep.outline`): polylines, one or more a face, each `{ source, start, count }` |
-| `defectFaces?` | the faces at a defect that keeps the mesh from being a closed, oriented manifold over its model's closed shells (those the shell check names, then those along the open edges it counts), for consumers that mark them; none if it is one, or wasn't checked |
-| `defectEdgePositions?` | those defects' mesh edges (used once, twice the same way, or more than twice) as segments, 6 numbers each |
+| `'shared'` | between two faces |
+| `'seam'` | a face's seam: used twice by one face, along a closed surface's period line |
+| `'free'` | used by one face only (an open boundary) |
+| `'degenerate'` | collapsed to a point (at a pole or apex) |
 
-#### `Material`, `Layer` and `InstanceOverride`
+#### `Material`
 
-- **`Material`:** `color` (RGB in [0, 1], sRGB: STEP's colours are, and glTF's linear factors are converted on reading), `opacity` (1 opaque, 0 invisible), an optional `name`, and `sources`.
-- **`Layer`:** `name`, optional `description`, `visible`, and its members: `parts` (part indices) and `faces` (`{ part, face }`, a face by id), with `sources`. STEP's presentation layers are read into them.
-- **`InstanceOverride`:** a change to one instance in the expanded tree. `path` names it by indices from the root: into `Scene.roots`, then into each component's `children` (empty, with `ref`, for a root part: `ref` then indexes `Scene.rootParts`). With `ref`, only that part reference of the component at `path` changes (so what a format says per placed part round-trips exactly); without, everything beneath. It sets `material`, `visible` and per-face materials (`faceMaterials`: `{ part, face, material }`, STEP's context-dependent overriding styles on faces), with `sources`.
+A colour, referred to by index from components, part references, parts and instance overrides.
 
-#### `SourceId`, `Diagnostic` and `Properties`
+| Field | Type | What |
+|---|---|---|
+| `name?` | `string` | its name |
+| `color` | [`Vec3`](#vec3) | RGB in [0, 1], sRGB (STEP's colours are; glTF's linear factors are converted on reading) |
+| `opacity` | `number` | 1 opaque, 0 invisible |
+| `sources` | [`SourceId`](#sourceid)`[]` | where it came from |
 
-- **`SourceId`:** `{ format, id }`, where something came from (`'step'` and a STEP instance number).
-- **`Diagnostic`:** `{ severity: 'error' | 'warning' | 'info', message, source? }`. Problems in input are diagnostics, never throws: importers and `tessellateScene` return them (and importers put theirs in `Scene.diagnostics`); a throw is a caller's bug.
-- **Codes and data** (`codes.ts`): a diagnostic that anything acts on has a `code` (`DiagnosticCode`, namespaced: `mesh.*` for what a mesh lacks or what was done to it (`mesh.facesFailed`, `mesh.openEdges`, `mesh.notManifold`, `mesh.joined`, `mesh.filled`, ...), `face.verdict` and `face.noTriangles` for a face judged under a target, `target.summary` for the part's count by criterion, `fallback.*` for what the fallback backend did (the primary's problems as `MeshProblem`s by kind, `problemsWords` their words), `tessellation.failed` for a part whose request threw (`Thrown`: its message, and a `PoolError`'s or `TessellationError`'s `errorCode` and `timeoutMs`, `thrownData`), `heal.*` for healing's (`heal-codes.ts`), `import.*` for the importers' (`import-codes.ts`: `import.brep` a part's B-rep problems by kind with a count and the first ids, `import.tessellated`, `import.styleByContext`, ...), `export.*` for the exporters' (`export-codes.ts`: `export.stepWrite` a problem the STEP writer met in a part's B-rep model by kind, with its count, all its ids, and the part or the tessellator that said it; `export.partNotWritten`, `export.topWrapped`, ...)) and `data` typed by it (`DiagnosticData[code]`: whole lists, never only the first few a message names), and its `message` is made from the data by the code's builder (`DIAGNOSTIC_MESSAGES`, `messageOf(code, data)`, `coded(severity, code, data)`), the one wording every producer gives. Nothing decides anything by reading a message, not even a test or a stopgap: a consumer tests `code` (`hasCode(d, code)` narrows `data`) and reads `data`, and a fact a consumer needs goes into its code's data. step-parser's `Diagnostic` (`StepDiagnosticCode`, `step.`, every one of its diagnostics coded) and cad-brep's `BrepDiagnostic` (`BrepDiagnosticCode`, `brep.`) have the same fields. `idsNamed(d)` gives the entities a diagnostic names (`Named`: a `NamedKind`, face, edge, coedge, vertex, shell, curve, surface, point, item, ..., or `entity` where the data don't say, and an id), from its data by one extractor per code (`named.ts`, a record a new code can't typecheck without), through the diagnostics it carries (`import.brep`'s and `import.brepStretched`'s cad-brep ones, `import.step`'s, a `said` problem's): each once, whole where the data are (the message may name only the first few), ids 0 none; for a viewer to select or list them. Ids are the part's B-rep ids, for the importers' codes the file's instance ids.
-- **`Properties`:** free-form metadata as JSON values (`string`, `number`, `boolean`, `null`, arrays and objects of them), filled in by each importer and carried through to exporters.
+#### `Layer`
 
-#### `Box`, `Sphere` and `SceneBounds`
+A named group of parts and faces (STEP's presentation layers).
 
-`Box` is `{ min, max }` (`Vec3`s); `Sphere` is `{ center, radius }`; `SceneBounds` is a sphere with `from`: `'source'` (the file's, our extras'), `'estimated'` (some parts by their B-rep's vertices) or `'meshes'` (every placed part's mesh box).
+| Field | Type | What |
+|---|---|---|
+| `name` | `string` | its name |
+| `description?` | `string` | its description |
+| `visible` | `boolean` | whether it's shown |
+| `parts` | `number[]` | whole parts, by index into `Scene.parts` |
+| `faces` | `{ part: number; face: number }[]` | single faces: `part` an index into `Scene.parts`, `face` a face id |
+| `sources` | [`SourceId`](#sourceid)`[]` | where it came from |
+
+#### `SourceId`
+
+Where something came from.
+
+| Field | Type | What |
+|---|---|---|
+| `format` | `string` | the source format (`'step'`, ...) |
+| `id` | `number` | an id in it (a STEP instance number) |
+
+#### `Diagnostic`
+
+What an importer, `tessellateScene` or a pass says. Problems in input are diagnostics, never throws: importers and `tessellateScene` return them (and importers put theirs in `Scene.diagnostics`); a throw is a caller's bug.
+
+| Field | Type | What |
+|---|---|---|
+| `severity` | `'error' \| 'warning' \| 'info'` | how bad |
+| `message` | `string` | for people, made from `data` by the code's builder; never read by logic |
+| `source?` | [`SourceId`](#sourceid) | what it's about |
+| `code?` | `DiagnosticCode` | what it says, for code (below); none for diagnostics nothing acts on |
+| `data?` | `DiagnosticData[DiagnosticCode]` | the code's data (`hasCode` narrows it) |
+
+**Codes and data** (`codes.ts`): a diagnostic that anything acts on has a `code` (`DiagnosticCode`, namespaced: `mesh.*` for what a mesh lacks or what was done to it (`mesh.facesFailed`, `mesh.openEdges`, `mesh.notManifold`, `mesh.joined`, `mesh.filled`, ...), `face.verdict` and `face.noTriangles` for a face judged under a target, `target.summary` for the part's count by criterion, `fallback.*` for what the fallback backend did (the primary's problems as `MeshProblem`s by kind, `problemsWords` their words), `tessellation.failed` for a part whose request threw (`Thrown`: its message, and a `PoolError`'s or `TessellationError`'s `errorCode` and `timeoutMs`, `thrownData`), `heal.*` for healing's (`heal-codes.ts`), `import.*` for the importers' (`import-codes.ts`: `import.brep` a part's B-rep problems by kind with a count and the first ids, `import.tessellated`, `import.styleByContext`, ...), `export.*` for the exporters' (`export-codes.ts`: `export.stepWrite` a problem the STEP writer met in a part's B-rep model by kind, with its count, all its ids, and the part or the tessellator that said it; `export.partNotWritten`, `export.topWrapped`, ...)) and `data` typed by it (`DiagnosticData[code]`: whole lists, never only the first few a message names), and its `message` is made from the data by the code's builder (`DIAGNOSTIC_MESSAGES`, `messageOf(code, data)`, `coded(severity, code, data)`), the one wording every producer gives. Nothing decides anything by reading a message, not even a test or a stopgap: a consumer tests `code` (`hasCode(d, code)` narrows `data`) and reads `data`, and a fact a consumer needs goes into its code's data. step-parser's `Diagnostic` (`StepDiagnosticCode`, `step.`, every one of its diagnostics coded) and cad-brep's `BrepDiagnostic` (`BrepDiagnosticCode`, `brep.`) have the same fields. `idsNamed(d)` gives the entities a diagnostic names (`Named`: a `NamedKind`, face, edge, coedge, vertex, shell, curve, surface, point, item, ..., or `entity` where the data don't say, and an id), from its data by one extractor per code (`named.ts`, a record a new code can't typecheck without), through the diagnostics it carries (`import.brep`'s and `import.brepStretched`'s cad-brep ones, `import.step`'s, a `said` problem's): each once, whole where the data are (the message may name only the first few), ids 0 none; for a viewer to select or list them. Ids are the part's B-rep ids, for the importers' codes the file's instance ids.
+
+#### `Properties`
+
+Free-form metadata, filled in by each importer and carried through to exporters: `Record<string, PropertyValue>`.
+
+| Key | Value | What |
+|---|---|---|
+| any `string` | [`PropertyValue`](#propertyvalue) | a named value, as the source gives it |
+
+#### `PropertyValue`
+
+A JSON value.
+
+| Type | What |
+|---|---|
+| `string`, `number`, `boolean`, `null` | a plain value |
+| [`PropertyValue`](#propertyvalue)`[]` | a list of values |
+| `{ [key: string]: PropertyValue }` | an object of named values |
+
+#### `Box`
+
+An axis-aligned box.
+
+| Field | Type | What |
+|---|---|---|
+| `min` | [`Vec3`](#vec3) | its smallest corner |
+| `max` | [`Vec3`](#vec3) | its largest corner |
+
+#### `Sphere`
+
+| Field | Type | What |
+|---|---|---|
+| `center` | [`Vec3`](#vec3) | its centre |
+| `radius` | `number` | its radius |
+
+#### `SceneBounds`
+
+A [`Sphere`](#sphere) (its `center` and `radius`) and where it came from ([Bounds](#bounds)).
+
+| Field | Type | What |
+|---|---|---|
+| `center` | [`Vec3`](#vec3) | its centre, millimetres |
+| `radius` | `number` | its radius, millimetres |
+| `from` | `'source' \| 'estimated' \| 'meshes'` | a file's own (our extras'), an estimate (some parts by their B-rep's vertices), or every placed part's mesh box |
+
+#### `Vec3`
+
+`[number, number, number]`: a point or a direction, x, y, z (or an RGB colour, in [`Material`](#material)).
+
+#### `Mat4`
+
+`Float64Array` of 16: a 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is `m[c * 4 + r]`. Every transform in the scene is rigid (a rotation and a translation, millimetres): a source's mirror, scale or shear is baked into a copy of the part it places ([`Part`](#part)`.stretched`).
 
 ### Bounds
 
