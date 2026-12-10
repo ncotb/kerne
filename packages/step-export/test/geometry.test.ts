@@ -978,7 +978,9 @@ test('in a unit, a conic or offset p-curve on a cylinder (unequal scale) is left
 });
 
 test('a loose face (a face item in no shell) written as a CURVE_BOUNDED_SURFACE, its edges segments trimmed to their '
-  + 'ranges, no vertices; read back the same; a face in a shell too an ordinary face', async () => {
+  + 'ranges, its vertices only as the trims\' shared points; read back the same; a face in a shell too an ordinary '
+  + 'face',
+async () => {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const c = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]];
   const plane = b.addSurface({ kind: 'plane', position: P });
@@ -1003,9 +1005,19 @@ test('a loose face (a face item in no shell) written as a CURVE_BOUNDED_SURFACE,
   const w = written(d);
   assert.doesNotMatch(w.text, /VERTEX_POINT|EDGE_CURVE|ADVANCED_FACE|FACE_SURFACE/);
   assert.match(w.text, /CURVE_BOUNDED_SURFACE\(/);
-  const trim = /TRIMMED_CURVE\('',#\d+,\(PARAMETER_VALUE\(([^)]*)\)\),\(PARAMETER_VALUE\(([^)]*)\)\),\.([TF])\./g;
-  const trims = [...w.text.matchAll(trim)].map((m) => [Number(m[1]), Number(m[2]), m[3]]);
-  assert.deepEqual(trims, [[0, 1, 'T'], [0, 1, 'T'], [1, 0, 'F'], [0, 1, 'T']]);
+  // Each trim its vertex's point and its parameter: the edges from c[k] to c[k + 1], the third against its line.
+  const trim = new RegExp(String.raw`TRIMMED_CURVE\('',#\d+,\(#(\d+),PARAMETER_VALUE\(([^)]*)\)\),`
+    + String.raw`\(#(\d+),PARAMETER_VALUE\(([^)]*)\)\),\.([TF])\.`, 'g');
+  const trims = [...w.text.matchAll(trim)];
+  assert.deepEqual(trims.map((m) => [Number(m[2]), Number(m[4]), m[5]]),
+    [[0, 1, 'T'], [0, 1, 'T'], [1, 0, 'F'], [0, 1, 'T']]);
+  const at = (id: string) => new RegExp(String.raw`#${id}=CARTESIAN_POINT\('',\(([^)]*)\)\)`).exec(w.text)![1]!
+    .split(',').map(Number);
+  assert.deepEqual(trims.map((m) => [at(m[1]!), at(m[3]!)]), c.map((p, k) => [p, c[(k + 1) % 4]]));
+  // One point per vertex, cited by the two trims ending there.
+  const cited = trims.flatMap((m) => [m[1], m[3]]);
+  assert.deepEqual(new Set(cited).size, 4);
+  assert.ok(cited.every((x) => cited.filter((y) => y === x).length === 2));
   // Read back and joined again: the same edges, ranges and all.
   const back = (await readBack(w.data, w.rootId)).brep;
   const again = Array.from({ length: rowCount(back, 'edge') }, (_, k) => decode.edge(back, k));
@@ -1124,7 +1136,7 @@ test('a loose face\'s segments on composites over their whole ranges written unt
       loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: es.map((edge) => ({ edge,
         orientation: 'forward' as const })) }] }) });
     const w = written(b.finish());
-    const value = (x: number) => `\\(PARAMETER_VALUE\\(${x}\\.?\\)\\)`;
+    const value = (x: number) => `\\(CARTESIAN_POINT\\('',\\([^)]*\\)\\),PARAMETER_VALUE\\(${x}\\.?\\)\\)`;
     assert.match(render(w, 10, new Set([7])), new RegExp('^COMPOSITE_CURVE_SEGMENT\\(\\.CONTINUOUS\\.,\\.T\\.,'
       + `TRIMMED_CURVE\\('',#7,${value(r[0])},${value(r[1])},\\.T\\.`), `${r}`);
     assert.match(render(w, 12), /^COMPOSITE_CURVE_SEGMENT\(\.CONTINUOUS\.,\.T\.,TRIMMED_CURVE\(''/, `${r}`);
@@ -1154,4 +1166,41 @@ test('a loose face whose segments meet a little apart, untrimmed: read back the 
     m = (await readBack(w.data, w.rootId)).brep;
     assert.deepEqual(differences(walk(d), walk(m)), [], `round ${round}`);
   }
+});
+
+test('a loose face\'s vertices read back as they were: one shared by its two loops, one off its edges\' curves\' ends',
+  async () => {
+  // The square (0, 0) to (4, 4) and the triangle hole (0, 0), (2, 1), (1, 2) touching it at (0, 0), on lines by
+  // length, each edge's range its vertices' parameters but the square's second's, from 0.5 to 4.5: its curve's ends
+  // 0.5 from its vertices, farther than the uncertainty (healing's joins, as trj4_k1_geo-tc-214 #5203's; the shared
+  // corner as healing's merge on trj4_k1_geo-md-203 #542, whose loops' bounds are unknown, as here).
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const plane = b.addSurface({ kind: 'plane', position: P });
+  const at = [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], [2, 1, 0], [1, 2, 0]];
+  const v = at.map((point) => b.addVertex({ point }));
+  const edge = (i: number, j: number, id: number, shift = 0) => {
+    const p = at[i]!, q = at[j]!, d = q.map((x, k) => x - p[k]!), n = Math.hypot(...d);
+    const line = b.addCurve({ kind: 'line', point: p.map((x, k) => x - shift * d[k]! / n), direction: d.map((x) =>
+      x / n), magnitude: 1 });
+    return b.addEdge({ curve: line, start: v[i]!, end: v[j]!, sameSense: true, range: [0, n], id });
+  };
+  // (The first use with a p-curve: the plane's (u, v) is (x - 1, y - 2), the line's parameter its length.)
+  const pcurve = b.addCurve({ kind: 'line', point: [-1, -2], direction: [1, 0], magnitude: 1 });
+  const uses = (es: number[]) => es.map((e, k) => ({ edge: e, orientation: 'forward' as const,
+    ...(e === 0 && k === 0 ? { pcurve } : {}) }));
+  const f = b.addFace({ surface: plane, sameSense: true, id: 40, loops: [
+    { kind: 'edge', bound: 'unknown', sense: true, coedges: uses([edge(0, 1, 10), edge(1, 2, 11, 0.5), edge(2, 3, 12),
+      edge(3, 0, 13)]) },
+    { kind: 'edge', bound: 'unknown', sense: true, coedges: uses([edge(0, 5, 14), edge(5, 4, 15),
+      edge(4, 0, 16)]) }] });
+  b.addItem({ kind: 'face', ref: f });
+  const d = b.finish();
+  assert.equal(rowCount(d, 'vertex'), 6);
+  const w = written(d);
+  assert.doesNotMatch(w.text, /VERTEX_POINT/);
+  assert.match(w.text, /SURFACE_CURVE\('',#\d+,\(#\d+\),\.CURVE_3D\.\)/);
+  const back = await readBack(w.data, w.rootId);
+  assert.deepEqual(back.warnings, []);
+  assert.equal(rowCount(back.brep, 'vertex'), 6);
+  assert.deepEqual(differences(walk(d), walk(back.brep), '', [], modelSize(d)).filter((x) => !x.bits), []);
 });

@@ -653,6 +653,14 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
   const sweptAdvanced = (s: Surface) =>
     s.kind !== 'extrusion' && s.kind !== 'revolution' || ADVANCED_CURVES.has(curveKinds[s.curve]!);
 
+  // A loose face's vertex as its segments' trims' point: one CARTESIAN_POINT per vertex row, cited by every trim
+  // ending there (a reader joins the ends citing one point: step-import's curveBounded).
+  const trimPoints = new Map<number, number>();
+  const trimPoint = (v: number) => {
+    let id = trimPoints.get(v);
+    if (id === undefined) trimPoints.set(v, id = point(decode.vertex(d, v).point));
+    return id;
+  };
   /** A face whose boundaries are curves without vertices: a CURVE_BOUNDED_SURFACE of composite curve segments. */
   function writeCurveBounded(f: number) {
     const face = faces[f]!, s = face.surface;
@@ -668,7 +676,8 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
         const e = decode.edge(d, c.edge);
         const g = c.pcurve === undefined ? undefined : pcurveGeometry(s, c.pcurve);
         // An edge with vertices (a loose face's): its 3D curve trimmed to its range, from its start to its end, so
-        // the segment runs with it as its use does (the range the edge's, else its vertices' parameters); its
+        // the segment runs with it as its use does (the range the edge's, else its vertices' parameters), each trim
+        // its vertex's point as well as its parameter, the parameter the master representation; its
         // p-curve, whose parameter is the curve's, beside it. A composite over its whole range is written untrimmed,
         // the segment run against it where the edge is: a trim of a composite measures it in the library's
         // parameterization, which isn't Part 42's, and OCCT's reader can't make one (it drops the segment).
@@ -682,8 +691,9 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
             && Math.max(...r) === ev.range[1]) {
             sense = sense === e.sameSense;
           } else if (r && r.every(Number.isFinite)) {
-            const at = (x: number): Value => list([{ k: 'typed', type: 'PARAMETER_VALUE', v: real(x) }]);
-            c3 = emit(fresh(), 'TRIMMED_CURVE', [NAME, ref(c3), at(r[0]), at(r[1]), bool(e.sameSense),
+            const at = (x: number, v: number): Value => list([ref(trimPoint(v)),
+              { k: 'typed', type: 'PARAMETER_VALUE', v: real(x) }]);
+            c3 = emit(fresh(), 'TRIMMED_CURVE', [NAME, ref(c3), at(r[0], e.start), at(r[1], e.end), bool(e.sameSense),
               enu('PARAMETER')]);
           } else note('looseEdgeRange', e.id);
         }
