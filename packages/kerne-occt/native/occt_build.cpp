@@ -583,8 +583,11 @@ struct Builder
   }
 
   // A loose segment's p-curve k (coedge c's) on its surface, as curve2d, except an unbounded one (a line) of an edge
-  // with both vertices, which OCCT loses the face over: a B-spline between the vertices projected onto it, as the
-  // translator makes a trimmed one (a source's p-curve needn't share its edge's parameter, so not the edge's range).
+  // with both vertices, which OCCT loses the face over: a B-spline as the translator makes a trimmed one, over the
+  // use's range where given (a source's trimmed line, held as its basis with the trim's parameters as the use's
+  // range: cad-brep's rule 4), else between the vertices projected onto it (a source's p-curve needn't share its
+  // edge's parameter, so not the edge's range; a vertex's inversion on a periodic surface can land on another copy
+  // than the line's, so not where the range says: trj4_k1_geo-pe-203 #6268's #4694 on a torus, u from -pi to 0).
   // Other unbounded ones are ranged where they're used.
   occ::handle<Geom2d_Curve> segmentPcurve(int c, int k, const occ::handle<Geom_Surface>& surface, int si)
   {
@@ -592,6 +595,15 @@ struct Builder
     if (!Precision::IsInfinite(c2->FirstParameter()) && !Precision::IsInfinite(c2->LastParameter()))
       return mapped(c2, surface, si);
     const int e = r.i32(CBR_COEDGE_EDGE)[c], va = r.i32(CBR_EDGE_START)[e], vb = r.i32(CBR_EDGE_END)[e];
+    const double* cr = r.f64(CBR_COEDGE_RANGE) + 2 * c;
+    double        f, shift;
+    if (va >= 0 && vb >= 0 && std::isfinite(cr[0]) && std::isfinite(cr[1]) && cr[0] != cr[1]
+        && curveParam(k, f, shift))
+    {
+      const double t1 = shift + f * cr[0], t2 = shift + f * cr[1];
+      return mapped(Geom2dConvert::CurveToBSplineCurve(new Geom2d_TrimmedCurve(c2, std::min(t1, t2), std::max(t1, t2))),
+                    surface, si);
+    }
     if (va >= 0 && vb >= 0)
     {
       occ::handle<Geom2d_Line> l = occ::down_cast<Geom2d_Line>(mapped(c2, surface, si));
