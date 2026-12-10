@@ -4,11 +4,13 @@
 // the round doesn't matter. Each check runs as `node --max-old-space-size=12000 <check>.ts <list> <max MB>`, its
 // standard output into `<out>/<check>.log` and its standard error to both this process's and `<out>/<check>.err`; a
 // failing check doesn't stop the round, but makes it exit 1. Usage:
-//   node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] <check> [<check> ...]
+//   node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] [--cache <dir>] <check> [<check> ...]
 // with neither --list nor --max-mb, each check given no arguments: its own defaults (lists, size limit), as its
 // committed log was made; with either, each check given the list (default test_corpus/third_party.txt) and the size
 // (default 1000 MB). The output workdir/round-<time>/ (logs to compare with the committed ones), the cache
-// workdir/mesh-cache/; the runner's watchdog off (IDLE_MS=0) unless set.
+// workdir/mesh-cache/ (rounds run at once each need their own: each empties its cache first; the cache's writes are
+// safe across processes, so the checks of one round may run at once); the runner's watchdog off (IDLE_MS=0) unless
+// set.
 // It refuses to start (exit 2) on a stale module, as each check does (corpus.ts's corpusFiles).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -89,14 +91,16 @@ export function dirBytes(dir: string): number {
 
 if (import.meta.main) {
   const { values, positionals } = parseArgs({ allowPositionals: true,
-    options: { list: { type: 'string' }, 'max-mb': { type: 'string' }, out: { type: 'string' } } });
+    options: { list: { type: 'string' }, 'max-mb': { type: 'string' }, out: { type: 'string' },
+      cache: { type: 'string' } } });
   if (!positionals.length) {
-    console.error('usage: node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] <check> ...');
+    console.error('usage: node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] [--cache <dir>] '
+      + '<check> ...');
     process.exit(2);
   }
   refuseStaleModules();
   const stamp = new Date().toISOString().slice(0, 16).replace(/:/g, '-');
-  const cacheDir = path.join(repoDir, 'workdir/mesh-cache');
+  const cacheDir = path.resolve(values.cache ?? path.join(repoDir, 'workdir/mesh-cache'));
   const outDir = path.resolve(values.out ?? path.join(repoDir, `workdir/round-${stamp}`));
   const codes = await runRound({ checks: positionals, checksDir: import.meta.dirname, cacheDir, outDir,
     args: roundArgs(values.list, values['max-mb']),
