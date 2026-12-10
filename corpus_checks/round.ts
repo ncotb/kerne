@@ -7,10 +7,12 @@
 //   node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] <check> [<check> ...]
 // with the list default test_corpus/third_party.txt, the size 1000 MB, the output workdir/round-<time>/ (logs to
 // compare with the committed ones), the cache workdir/mesh-cache/; the runner's watchdog off (IDLE_MS=0) unless set.
+// It refuses to start (exit 2) on a stale module, as each check does (corpus.ts's corpusFiles).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { refuseStaleModules } from '../scripts/check-dist.ts';
 import { defaultList, repoDir } from './corpus.ts';
 
 /** In the cache directory, saying the round made it: a directory without it is never emptied. */
@@ -85,6 +87,7 @@ if (import.meta.main) {
     console.error('usage: node corpus_checks/round.ts [--list <file>] [--max-mb <n>] [--out <dir>] <check> ...');
     process.exit(2);
   }
+  refuseStaleModules();
   const stamp = new Date().toISOString().slice(0, 16).replace(/:/g, '-');
   const cacheDir = path.join(repoDir, 'workdir/mesh-cache');
   const outDir = path.resolve(values.out ?? path.join(repoDir, `workdir/round-${stamp}`));
