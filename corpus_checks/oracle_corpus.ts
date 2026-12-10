@@ -278,7 +278,7 @@ export const check: FileCheck<undefined, Result> = {
           add(R.trustChange, `${ok ? 'newly trusted' : 'newly refused'}: ${kind.padEnd(11)} the nearer measure ${b}`,
             `${at}: ${m.area.value} vs ${refs.map((x) => x.area).join(', ')}, boundary ${m.boundary.toPrecision(3)}`);
         }
-        add(R.coverage, `${kind.padEnd(11)} ${m.area.status !== 'ok' ? `${m.area.status}: ${m.why}`
+        add(R.coverage, `${kind.padEnd(11)} ${m.area.status !== 'ok' ? `${m.area.status}${m.why ? `: ${m.why}` : ''}`
           : ok ? 'trusted' : m.flags.length ? `flagged ${m.flags.join(', ')}` : 'error estimate past 1e-9'}`, at);
         // Today's oracle, where it covers the face.
         t0 = performance.now();
