@@ -105,6 +105,8 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'smlib.retried': none,
   'smlib.folded': none,
   'smlib.tessellateStatus': (x) => many('face', x.faces),
+  'occt.printed': none,
+  'occt.printedLeftOut': none,
   'kerne.unsplit': (x) => many('face', x.faces),
   'kerne.unsettled': (x) => many('face', x.faces),
   'kerne.capped': (x) => many('face', x.faces),

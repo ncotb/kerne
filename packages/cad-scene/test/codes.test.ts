@@ -43,6 +43,9 @@ test('codes: each builder\'s message from its data', () => {
     { status: 1003, count: 1 }], faces: [17] }).message,
   'SMLib\'s tessellator returned status 1001 (3 times), status 1003: #17');
   assert.equal(namedIds([]), '');
+  assert.equal(messageOf('occt.printed', { text: 'ERR StepFile : x', charsLeftOut: 0 }), 'OCCT: ERR StepFile : x');
+  assert.equal(messageOf('occt.printed', { text: 'ab', charsLeftOut: 1 }), 'OCCT: ab...');
+  assert.equal(messageOf('occt.printedLeftOut', { count: 3 }), 'OCCT: 3 more messages left out');
   assert.equal(messageOf('cache.cachedFailure', { at: '2026-12-07T00:00:00.000Z' }),
     'a cached failure from 2026-12-07T00:00:00.000Z; retryFailures retries it');
 });
@@ -70,7 +73,7 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
     'mesh.partFailed',
-    'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped',
+    'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'occt.printed', 'occt.printedLeftOut',
     'smlib.folded', 'smlib.retried', 'smlib.tessellateStatus', 'target.summary', 'tessellation.failed']);
 });
 

@@ -138,8 +138,8 @@ test('unreadable input: an error diagnostic, an empty result', { skip: built ? f
   assert.equal(r.indices.length, 0);
   // OCCT's own message, then the failure.
   assert.deepEqual(r.diagnostics, [
-    { severity: 'warning', message: 'OCCT: ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: unexpected TYPE,'
-      + ' expecting STEP' },
+    coded('warning', 'occt.printed', { text: 'ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: '
+      + 'unexpected TYPE, expecting STEP', charsLeftOut: 0 }),
     { severity: 'error', message: 'OCCT: read failed', code: 'mesh.partFailed',
       data: { backend: 'OCCT', kind: 'readFailed', reason: 'read failed' } },
   ]);
@@ -197,7 +197,8 @@ test("OCCT's messages: warnings on the part, never printed", { skip }, async () 
   }
   assert.deepEqual(printed, []);
   assert.deepEqual(r.diagnostics,
-    [{ severity: 'warning', message: 'OCCT: ERR StepReaderData : Unresolved Reference : Fails Count : 1' }]);
+    [coded('warning', 'occt.printed', { text: 'ERR StepReaderData : Unresolved Reference : Fails Count : 1',
+      charsLeftOut: 0 })]);
   assert.equal(r.indices.length, 36);
   assert.deepEqual(clean.diagnostics, []);
 });
@@ -207,15 +208,17 @@ test("OCCT's messages: at most MAX_MESSAGES of MAX_MESSAGE_CHARS in all, the res
   for (let i = 0; i < MAX_MESSAGES + 3; i++) many.add(`*** ERR ${i} ***`);
   many.add('');
   const d = many.diagnostics();
-  assert.equal(d.length, MAX_MESSAGES + 1);
-  assert.deepEqual(d[0], { severity: 'warning', message: 'OCCT: ERR 0' });
-  assert.equal(d.at(-1)!.message, 'OCCT: 3 more messages left out');
+  assert.deepEqual(d, [...Array.from({ length: MAX_MESSAGES },
+    (_, i) => coded('warning', 'occt.printed', { text: `ERR ${i}`, charsLeftOut: 0 })),
+  coded('warning', 'occt.printedLeftOut', { count: 3 })]);
   const long = new Messages();
   long.add('a'.repeat(MAX_MESSAGE_CHARS - 10));
   long.add('b'.repeat(30));
   long.add('c');
-  assert.deepEqual(long.diagnostics().map((x) => x.message),
-    [`OCCT: ${'a'.repeat(MAX_MESSAGE_CHARS - 10)}`, `OCCT: ${'b'.repeat(10)}...`, 'OCCT: 1 more messages left out']);
+  assert.deepEqual(long.diagnostics(), [
+    coded('warning', 'occt.printed', { text: 'a'.repeat(MAX_MESSAGE_CHARS - 10), charsLeftOut: 0 }),
+    coded('warning', 'occt.printed', { text: 'b'.repeat(10), charsLeftOut: 20 }),
+    coded('warning', 'occt.printedLeftOut', { count: 1 })]);
   assert.deepEqual(new Messages().diagnostics(), []);
 });
 

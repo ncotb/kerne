@@ -198,13 +198,20 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
    * call names no face.
    */
   'smlib.tessellateStatus': { statuses: { status: number; count: number }[]; faces: number[] };
+  /**
+   * A message OCCT printed while meshing a part (kerne-occt), as printed less the asterisks around it: `text` what's
+   * kept of it, `charsLeftOut` how many characters past the part's limit were left out.
+   */
+  'occt.printed': { text: string; charsLeftOut: number };
+  /** Messages OCCT printed past the part's limit, left out (kerne-occt). */
+  'occt.printedLeftOut': { count: number };
   /** A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). */
   'cache.cachedFailure': { at: string };
 }
 
 /**
- * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `import.`,
- * an importer's; `cache.`, a mesh cache's).
+ * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `occt.`,
+ * kerne-occt's; `import.`, an importer's; `cache.`, a mesh cache's).
  */
 export type DiagnosticCode = keyof DiagnosticData;
 
@@ -438,6 +445,8 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.tessellateStatus': ({ statuses, faces }) => 'SMLib\'s tessellator returned '
     + statuses.map(({ status, count }) => `status ${status}${count > 1 ? ` (${count} times)` : ''}`).join(', ')
     + (faces.length ? `: ${namedIds(faces)}` : ''),
+  'occt.printed': ({ text, charsLeftOut }) => `OCCT: ${text}${charsLeftOut ? '...' : ''}`,
+  'occt.printedLeftOut': ({ count }) => `OCCT: ${count} more messages left out`,
   'cache.cachedFailure': ({ at }) => `a cached failure from ${at}; retryFailures retries it`,
 };
 
