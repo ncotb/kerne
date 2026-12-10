@@ -38,8 +38,8 @@ import { Document, Format, Logger, WebIO, type Accessor, type JSONDocument, type
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
-import { assertRigid, drain, identity, KeyIndex, multiply, paced, partExtras, placedName, placementJson, pruneView,
-  sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
+import { assertRigid, coded, drain, identity, KeyIndex, multiply, paced, partExtras, placedName, placementJson,
+  pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
   type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue, type Scene,
   type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
@@ -493,10 +493,7 @@ class Writer {
         .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
     }
     if (this.hiddenLeftOut) {
-      const n = this.hiddenLeftOut;
-      this.diagnostics.push({ severity: 'warning',
-        message: `${n} hidden part ${n === 1 ? 'instance' : 'instances'} left out (glTF has no visibility without `
-        + `KHR_node_visibility)` });
+      this.diagnostics.push(coded('warning', 'export.hiddenLeftOut', { count: this.hiddenLeftOut, format: 'glTF' }));
     }
     return { document: this.doc, diagnostics: this.diagnostics };
   }

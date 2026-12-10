@@ -630,8 +630,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   });
   // The model's sphere again from the meshes alone, which can shrink an estimate (decision 3); a file's kept.
   if (scene.bounds?.from !== 'source') scene.bounds = sceneBounds(scene, { meshesOnly: true }) ?? scene.bounds;
-  const refused: Diagnostic[] = takes || !breps.length ? [] : [{ severity: 'error', message: `${breps.length} B-rep `
-    + `${breps.length === 1 ? 'part' : 'parts'} not meshed: the backend (${backend}) takes ${tess.info.formats
-      .join(', ')}, not B-rep models (cad-brep)` }];
+  const refused: Diagnostic[] = takes || !breps.length ? [] : [coded('error', 'tessellation.brepRefused',
+    { count: breps.length, backend, formats: [...tess.info.formats] })];
   return { meshes, diagnostics: [...refused, ...perPart.flat()] };
 }

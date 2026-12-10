@@ -330,7 +330,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         ...(context?.uncertainty !== undefined ? { uncertainty: context.uncertainty * 1000 } : {}) },
       (_message, severity, data) => say(severity, 'import.brep', data, rep.id)).brep;
       for (const x of own.diagnostics) say(x.severity, 'import.brep', { text: x.message,
-        ...(x.code ? { from: { code: x.code, data: x.data } } : {}) }, x.id ?? rep.id);
+        from: { code: x.code, data: x.data } }, x.id ?? rep.id);
     }
     const part: Part = {
       ...(read ? {} : { brep: {
@@ -624,8 +624,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
 
   // (A parser's coded diagnostic carried as import.step, its code and data kept.)
   const convert = (d: StepDiagnostic): Diagnostic => ({
-    ...(d.code ? coded(d.severity, 'import.step', { text: d.message, code: d.code,
-      ...(d.data !== undefined ? { data: d.data } : {}) }) : { severity: d.severity, message: d.message }),
+    ...coded(d.severity, 'import.step', { text: d.message, code: d.code, data: d.data }),
     ...(d.id === undefined ? {} : { source: src(d.id) }) });
   // The header as written (FILE_DESCRIPTION, FILE_NAME), lists as arrays of their strings; `author` the names that
   // aren't placeholders (authorOf).

@@ -138,8 +138,8 @@ test('unreadable input: an error diagnostic, an empty result', { skip: built ? f
   assert.equal(r.indices.length, 0);
   // OCCT's own message, then the failure.
   assert.deepEqual(r.diagnostics, [
-    { severity: 'warning', message: 'OCCT: ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: unexpected TYPE,'
-      + ' expecting STEP' },
+    coded('warning', 'occt.printed', { text: 'ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: '
+      + 'unexpected TYPE, expecting STEP', charsLeftOut: 0 }),
     { severity: 'error', message: 'OCCT: read failed', code: 'mesh.partFailed',
       data: { backend: 'OCCT', kind: 'readFailed', reason: 'read failed' } },
   ]);
@@ -197,7 +197,8 @@ test("OCCT's messages: warnings on the part, never printed", { skip }, async () 
   }
   assert.deepEqual(printed, []);
   assert.deepEqual(r.diagnostics,
-    [{ severity: 'warning', message: 'OCCT: ERR StepReaderData : Unresolved Reference : Fails Count : 1' }]);
+    [coded('warning', 'occt.printed', { text: 'ERR StepReaderData : Unresolved Reference : Fails Count : 1',
+      charsLeftOut: 0 })]);
   assert.equal(r.indices.length, 36);
   assert.deepEqual(clean.diagnostics, []);
 });
@@ -207,15 +208,17 @@ test("OCCT's messages: at most MAX_MESSAGES of MAX_MESSAGE_CHARS in all, the res
   for (let i = 0; i < MAX_MESSAGES + 3; i++) many.add(`*** ERR ${i} ***`);
   many.add('');
   const d = many.diagnostics();
-  assert.equal(d.length, MAX_MESSAGES + 1);
-  assert.deepEqual(d[0], { severity: 'warning', message: 'OCCT: ERR 0' });
-  assert.equal(d.at(-1)!.message, 'OCCT: 3 more messages left out');
+  assert.deepEqual(d, [...Array.from({ length: MAX_MESSAGES },
+    (_, i) => coded('warning', 'occt.printed', { text: `ERR ${i}`, charsLeftOut: 0 })),
+  coded('warning', 'occt.printedLeftOut', { count: 3 })]);
   const long = new Messages();
   long.add('a'.repeat(MAX_MESSAGE_CHARS - 10));
   long.add('b'.repeat(30));
   long.add('c');
-  assert.deepEqual(long.diagnostics().map((x) => x.message),
-    [`OCCT: ${'a'.repeat(MAX_MESSAGE_CHARS - 10)}`, `OCCT: ${'b'.repeat(10)}...`, 'OCCT: 1 more messages left out']);
+  assert.deepEqual(long.diagnostics(), [
+    coded('warning', 'occt.printed', { text: 'a'.repeat(MAX_MESSAGE_CHARS - 10), charsLeftOut: 0 }),
+    coded('warning', 'occt.printed', { text: 'b'.repeat(10), charsLeftOut: 20 }),
+    coded('warning', 'occt.printedLeftOut', { count: 1 })]);
   assert.deepEqual(new Messages().diagnostics(), []);
 });
 
@@ -448,7 +451,7 @@ test('an abort inside OCCT (a trap) fails the part, coded (mesh.partFailed, abor
     const r = await tess.tessellate(req);
     assert.equal(r.indices.length, 0);
     assert.deepEqual(r.faces, []);
-    assert.deepEqual(r.diagnostics.filter((d) => d.code !== undefined), [coded('error', 'mesh.partFailed',
+    assert.deepEqual(r.diagnostics, [coded('error', 'mesh.partFailed',
       { backend: 'OCCT', kind: 'aborted', reason: 'aborted inside OCCT' })]);
     assert.equal(instances, 1);
     assert.deepEqual(await tess.tessellate(req), good);
@@ -464,6 +467,35 @@ test('an abort inside OCCT (a trap) fails the part, coded (mesh.partFailed, abor
     tess.dispose();
     await assert.rejects(tess.tessellate(req), backendError('notInitialized'));
     assert.equal(instances, 2);
+  } finally {
+    tess.dispose();
+  }
+});
+
+test('faces and curves without a STEP id, and curves without a polygon: coded, by the counts the wrapper gives',
+  { skip }, async () => {
+  const bytes = fs.readFileSync(new URL('../dist/kerne_occt.wasm', import.meta.url));
+  const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as OcctFactory;
+  const { scene } = await load(cube);
+  const part = scene.parts[0]!;
+  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+    angularDeflection: 0.5, curves: true };
+  // (The wrapper's diag read with these counts in it.)
+  let counts: Record<string, number> = {};
+  const tess = new OcctTessellator();
+  await tess.init({ glue: async (arg) => {
+    const m = await factory(arg) as Record<string, unknown>;
+    const diag = m._occt_diag as () => number, text = m.UTF8ToString as (p: number) => string;
+    let at = -1;
+    m._occt_diag = () => (at = diag());
+    m.UTF8ToString = (p: number) => (p === at ? JSON.stringify({ ...JSON.parse(text(p)), ...counts }) : text(p));
+    return m;
+  }, wasm: bytes, version: 'x' });
+  try {
+    assert.deepEqual((await tess.tessellate(req)).diagnostics, []);
+    counts = { unmapped: 2, curvesUnmapped: 3, curvesNoPolygon: 4 };
+    assert.deepEqual((await tess.tessellate(req)).diagnostics, [coded('info', 'occt.facesUnmapped', { count: 2 }),
+      coded('info', 'occt.curvesUnmapped', { count: 3 }), coded('warning', 'occt.curvesNoPolygon', { count: 4 })]);
   } finally {
     tess.dispose();
   }

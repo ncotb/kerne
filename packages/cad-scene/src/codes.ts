@@ -98,8 +98,8 @@ export type MeshProblem =
   | { kind: 'pastDeflection'; count: number; primary: string }
   /** Faces the target wants replaced: in error (`on` 'error'), or missing a true limit. */
   | { kind: 'target'; count: number; on: 'error' | 'warn'; target: string }
-  /** An error the result said: its words, and its code and data where it has one. */
-  | { kind: 'said'; text: string; code?: string; data?: unknown };
+  /** An error the result said: its words, code and data. */
+  | { kind: 'said'; text: string; code: string; data: unknown };
 
 export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData, ExportDiagnosticData,
   KerneDiagnosticData {
@@ -161,6 +161,14 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'mesh.outlineFailed': Thrown;
   /** A part's tessellation threw (a backend's failure or time limit): its error (Thrown). */
   'tessellation.failed': Thrown;
+  /** B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. */
+  'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
+  /** Parts failing a target, so nothing written (stepconv): each part and its source id where it has one. */
+  'target.partsFailing': { target: string; parts: { part: number; id?: number }[] };
+  /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (tess-workers): its error. */
+  'pool.oracleFailed': { error: string };
+  /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (tess-workers). */
+  'pool.recordInputsFailed': { error: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];
     fallback?: { by: string; criteria: Criterion[] } };
@@ -198,13 +206,26 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
    * call names no face.
    */
   'smlib.tessellateStatus': { statuses: { status: number; count: number }[]; faces: number[] };
+  /**
+   * A message OCCT printed while meshing a part (kerne-occt), as printed less the asterisks around it: `text` what's
+   * kept of it, `charsLeftOut` how many characters past the part's limit were left out.
+   */
+  'occt.printed': { text: string; charsLeftOut: number };
+  /** Messages OCCT printed past the part's limit, left out (kerne-occt). */
+  'occt.printedLeftOut': { count: number };
+  /** Faces OCCT meshed that it couldn't map to a STEP entity id (kerne-occt's STEP route). */
+  'occt.facesUnmapped': { count: number };
+  /** Wireframe curves OCCT made that it couldn't map to a STEP entity id (kerne-occt's STEP route). */
+  'occt.curvesUnmapped': { count: number };
+  /** Wireframe curves OCCT failed to discretize, left out (kerne-occt). */
+  'occt.curvesNoPolygon': { count: number };
   /** A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). */
   'cache.cachedFailure': { at: string };
 }
 
 /**
- * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `import.`,
- * an importer's; `cache.`, a mesh cache's).
+ * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `occt.`,
+ * kerne-occt's; `pool.`, tess-workers'; `import.`, an importer's; `cache.`, a mesh cache's).
  */
 export type DiagnosticCode = keyof DiagnosticData;
 
@@ -405,6 +426,15 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'build.warning': ({ builder, reason }) => `${builder}: ${reason}`,
   'mesh.outlineFailed': ({ error }) => `outlining the faces that failed: ${error}`,
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,
+  'tessellation.brepRefused': ({ count: n, backend, formats }) => `${n} B-rep ${n === 1 ? 'part' : 'parts'} not `
+    + `meshed: the backend (${backend}) takes ${formats.join(', ')}, not B-rep models (cad-brep)`,
+  'target.partsFailing': ({ target, parts }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
+    + `the ${target} target (a face in error, a mesh not a closed manifold where the target says so, or no mesh), so `
+    + 'nothing is written (--exclude-failing writes the rest): '
+    + parts.slice(0, 10).map(({ part, id }) => `#${id ?? `part ${part}`}`).join(', ')
+    + (parts.length > 10 ? ', ...' : ''),
+  'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,
+  'pool.recordInputsFailed': ({ error }) => `triage records without part size and expected counts: ${error}`,
   'face.verdict': ({ face, target, error, by, findings, fallback }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `
     + `${target.name} target's limits${error ? ', so withheld' : ''})` + fallbackToo(fallback, target),
@@ -438,6 +468,11 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.tessellateStatus': ({ statuses, faces }) => 'SMLib\'s tessellator returned '
     + statuses.map(({ status, count }) => `status ${status}${count > 1 ? ` (${count} times)` : ''}`).join(', ')
     + (faces.length ? `: ${namedIds(faces)}` : ''),
+  'occt.printed': ({ text, charsLeftOut }) => `OCCT: ${text}${charsLeftOut ? '...' : ''}`,
+  'occt.printedLeftOut': ({ count }) => `OCCT: ${count} more messages left out`,
+  'occt.facesUnmapped': ({ count }) => `${count} faces without a STEP entity id`,
+  'occt.curvesUnmapped': ({ count }) => `${count} curves without a STEP entity id`,
+  'occt.curvesNoPolygon': ({ count }) => `${count} curves failed to discretize`,
   'cache.cachedFailure': ({ at }) => `a cached failure from ${at}; retryFailures retries it`,
 };
 

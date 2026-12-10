@@ -9,7 +9,7 @@ import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { type Diagnostic, exportView, meshDeflections, tessellateScene } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, exportView, meshDeflections, tessellateScene } from '@ncotb/cad-scene';
 import { threejsJson } from '@ncotb/threejs-export';
 import { exportStep, StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -532,14 +532,16 @@ test("stepconv: a broken file's problems are warnings, nothing printed but the o
 });
 
 test('stepconv: the summary lists the first 20 errors and warnings, errors first, each in the order found', () => {
-  const d = (severity: 'error' | 'warning' | 'info', n: number, id?: number) => ({ severity,
-    message: `${severity} ${n}`, ...(id ? { source: { format: 'step' as const, id } } : {}) });
+  // (Diagnostics whose message is their text: import.step's.)
+  const said = (severity: Diagnostic['severity'], text: string) => coded(severity, 'import.step', { text, code: 'x' });
+  const d = (severity: Diagnostic['severity'], n: number, id?: number): Diagnostic => ({
+    ...said(severity, `${severity} ${n}`), ...(id ? { source: { format: 'step' as const, id } } : {}) });
   assert.equal(listed([d('warning', 1, 5), d('info', 1), d('error', 1), d('warning', 2), d('error', 2, 7)]),
     '  error: error 1\n  error: #7: error 2\n  warning: #5: warning 1\n  warning: warning 2\n');
   // A face's own verdict names it first (its data's face its source): its id not said again; another id still said,
   // and said for a message that only reads so.
   const face = (id: number, named: number, code = true) => {
-    const x: Diagnostic = { severity: 'error', message: `face #${named}: why`, source: { format: 'step', id } };
+    const x: Diagnostic = { ...said('error', `face #${named}: why`), source: { format: 'step', id } };
     return code ? { ...x, code: 'face.noTriangles', data: { face: named } } as Diagnostic : x;
   };
   assert.equal(listed([face(9, 9), face(9, 90), face(90, 9), face(9, 9, false)]),
@@ -618,7 +620,8 @@ test('stepconv: the target by format (glTF and three.js rendering, 3MF manufactu
   const b = await run([broken, '-o', json, '-j', '0']);
   assert.equal(b.code, 4);
   assert.ok(!fs.existsSync(json));
-  assert.match(b.stderr, /error: 1 part fails the rendering target/);
+  // (Named by its source id.)
+  assert.match(b.stderr, /error: 1 part fails the rendering target .*: #\d+$/m);
   assert.equal((await run([broken, '-o', json, '-j', '0', '--exclude-failing'])).code, 0);
   assert.ok(fs.existsSync(json));
   const m = await run([broken, '-o', path.join(tmp, 'broken-target.3mf'), '-j', '0']);

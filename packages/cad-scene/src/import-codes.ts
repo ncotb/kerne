@@ -99,6 +99,24 @@ export type StyleByContext =
   /** A presentation style by context read as its occurrence's style, as OCCT writes them. */
   | 'asOcct';
 
+/** A 3MF element that carries an id (`objectid` for components and build items, else `id`). */
+export type ThreeMfElement = 'component' | 'build item' | 'object' | 'basematerials' | 'colorgroup';
+
+/** A problem in a 3MF model part's XML; `at` a character offset, `text` up to 60 characters from there. */
+export type XmlProblem =
+  /** The document ends inside markup. */
+  | { kind: 'endsInMarkup'; at: number }
+  /** A document type declaration (3MF forbids them), ignored. */
+  | { kind: 'doctype' }
+  /** A `<` with nothing after it, markup that never ends, or a tag that isn't well formed: skipped. */
+  | { kind: 'loneLt' | 'neverEnds' | 'malformed'; at: number; text: string };
+
+/**
+ * A namespace of a 3MF model part: `namespace` its URI (none: no namespace), `name` the extension's where it's one we
+ * know by name.
+ */
+export interface ThreeMfNamespace { namespace?: string; name?: string }
+
 /** Each importer code's data. */
 export interface ImportDiagnosticData {
   /** References in a part's representation to instances the file doesn't define: their ids, all of them. */
@@ -110,10 +128,10 @@ export interface ImportDiagnosticData {
   /**
    * What reading a part's B-rep model said: a problem met `count` times, its first `ids`; an oriented edge nested in
    * another repaired (repairNestedEdges); or a diagnostic it carries (cad-brep's builder's, step-parser's), `text` its
-   * words and `from` its code and data where it has one.
+   * words and `from` its code and data.
    */
   'import.brep': { problem: BrepProblem; count: number; ids: number[] } | { nestedRepaired: NestedRepaired }
-    | { text: string; from?: { code: string; data?: unknown } };
+    | { text: string; from: { code: string; data: unknown } };
   /** A STEP parser's diagnostic with a code (step-parser's StepDiagnosticCode), carried: its words, code and data. */
   'import.step': { text: string; code: string; data?: unknown };
   /** A representation that is a two-dimensional drawing, not imported. */
@@ -176,6 +194,76 @@ export interface ImportDiagnosticData {
   'import.srgbColours': { generator: string };
   /** Our own glTF's root nodes and its tree of placements disagree: instances not restored. */
   'import.instancesNotRestored': Record<string, never>;
+  /** Input that isn't a zip archive 3MF can be read from: `error`, the zip reader's words, for people only. */
+  'import.not3mf': { error: string };
+  /** The 3MF package's root model part (`path`) couldn't be read: nothing read. */
+  'import.noModel': { path: string };
+  /** The package's relationships couldn't be read: `error`, the reader's words, for people only. */
+  'import.relationshipsUnread': { error: string };
+  /** The package's relationships name no 3D model: the usual root model part (`path`) read. */
+  'import.relationshipsNoModel': { path: string };
+  /** A 3MF model part (`path`) referred to that isn't in the package. */
+  'import.modelPartMissing': { path: string };
+  /** A 3MF model part (`path`) that couldn't be read: `error`, the reader's words, for people only. */
+  'import.modelPartUnread': { path: string; error: string };
+  /** A model part (`path`) whose root element isn't a core 3MF `<model>`. */
+  'import.noModelElement': { path: string };
+  /** A problem in a model part's (`path`) XML. */
+  'import.xml': { path: string } & XmlProblem;
+  /** More problems in a model part's (`path`) XML than are said one by one: `count` of them. */
+  'import.xmlMore': { path: string; count: number };
+  /** A model part's (`path`) unit that 3MF doesn't define (`unit`, as written): read as millimetres. */
+  'import.unitUnknown': { path: string; unit: string };
+  /**
+   * An extension a model part (`path`) requires that isn't read (its `prefix` as written, the namespace it names):
+   * read without it.
+   */
+  'import.extensionRequired': { path: string; prefix: string } & ThreeMfNamespace;
+  /** Elements or attributes of a model part (`path`) not read, `count` of them. */
+  'import.notRead': { path: string; count: number } & ({ kind: 'textures'; element: string }
+    | ({ kind: 'element' | 'attribute'; local: string } & ThreeMfNamespace));
+  /** An element in a model part (`path`) without a valid id (`objectid` for components and build items): skipped. */
+  'import.idInvalid': { path: string; element: ThreeMfElement };
+  /** An object id defined twice in a model part (`path`): the first kept. */
+  'import.objectTwice': { path: string; object: number };
+  /** A colour (`text`, the attribute as written, none if missing) that isn't #RRGGBB or #RRGGBBAA: grey. */
+  'import.colourBad': { path: string; element: 'base' | 'color'; text?: string };
+  /** A component's or build item's transform (`text`, as written) that isn't 12 numbers: the identity. */
+  'import.transformBad': { path: string; element: 'component' | 'build item'; object: number; text: string };
+  /**
+   * An object's mesh with `count` vertices without three numbers (put at 0), triangles without three distinct
+   * vertices of the mesh (left out), or triangles with a property per corner (each given its first corner's).
+   */
+  'import.meshBad': { path: string; object: number; problem: 'vertices' | 'triangles' | 'gradients'; count: number };
+  /** An object without triangles. */
+  'import.objectEmpty': { path: string; object: number };
+  /** An object that contains itself: the inner use skipped. */
+  'import.objectCycle': { path: string; object: number };
+  /**
+   * A component or build item skipped: one in a model part (`path`) other than the root referring to another model
+   * part (`to`), which only the root may do; or one referring to an object that isn't defined.
+   */
+  'import.referenceSkipped': { path: string; element: 'component' | 'build item' }
+    & ({ why: 'notRoot'; to: string } | { why: 'undefined'; object: number });
+  /**
+   * A colour not read (no colour): its property group (`group`) isn't defined, is of a kind not read (`kind`, as
+   * written), or has no entry `entry`.
+   */
+  'import.noColour': { path: string; group: number } & ({ why: 'undefined' } | { why: 'unread'; kind: string }
+    | { why: 'noEntry'; entry: number });
+  /** An object's faces from our extras (kerne:faces) that don't match its triangles: faces by colour. */
+  'import.ourFaces': { path: string; object: number };
+  /**
+   * Our tree metadata (kerne:tree) not read (the file read as written): not JSON (`error`, the parser's words, for
+   * people only) or without roots; or `count` of its nodes or placed parts unreadable or naming no build item, left
+   * out.
+   */
+  'import.ourTree': { problem: 'notJson'; error: string } | { problem: 'noRoots' }
+    | { problem: 'unread'; count: number };
+  /** Our properties metadata (kerne:properties) unreadable: left out. */
+  'import.ourProperties': Record<string, never>;
+  /** A 3MF build without items: nothing to show. */
+  'import.buildEmpty': Record<string, never>;
 }
 
 /** A B-rep problem in words. */
@@ -225,6 +313,26 @@ const STYLE_BY_CONTEXT_WORDS: Record<StyleByContext, string> = {
   asOcct: 'presentation style by context read as its occurrence\'s style, as OCCT writes them',
 };
 
+const xmlWords: { readonly [K in XmlProblem['kind']]: string } = {
+  endsInMarkup: 'the document ends inside markup', doctype: 'a document type declaration, ignored',
+  loneLt: 'a lone <', neverEnds: 'markup that never ends', malformed: 'malformed markup',
+};
+/** A namespace in words: an extension we know by name, else its URI, else none. */
+const namespaceWords = (x: ThreeMfNamespace) => (x.name !== undefined ? `the ${x.name}`
+  : x.namespace === undefined ? 'no namespace' : `namespace ${x.namespace}`);
+const notReadWords = (x: ImportDiagnosticData['import.notRead']) => {
+  const n = x.count;
+  if (x.kind === 'textures') return `textures are not supported: ignored (${n} ${x.element} ${n === 1 ? 'element'
+    : 'elements'})`;
+  return x.kind === 'attribute' ? `${n} ${n === 1 ? 'object' : 'objects'} with ${namespaceWords(x)}'s ${x.local} `
+    + 'attribute: only its mesh read' : `${n} <${x.local}> ${n === 1 ? 'element' : 'elements'} of ${namespaceWords(x)} `
+    + 'not read';
+};
+const MESH_BAD_WORDS = { vertices: 'vertices without three numbers, put at 0',
+  triangles: 'triangles without three distinct vertices of the mesh: left out',
+  gradients: 'triangles with a property per corner: each given its first corner\'s' } as const;
+const article = (w: string) => (/^[aeiou]/.test(w) ? 'an' : 'a');
+
 /** Each importer code's message from its data. */
 export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (data: ImportDiagnosticData[C]) => string }
   = {
@@ -268,4 +376,42 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.gltfLog': ({ text }) => `glTF reader: ${text}`,
     'import.srgbColours': ({ generator }) => `colours read as sRGB: ${generator} writes them so (glTF's are linear)`,
     'import.instancesNotRestored': () => 'the root\'s nodes and the tree disagree: instances not restored',
+    'import.not3mf': ({ error }) => `not a 3MF package: ${error}`,
+    'import.noModel': ({ path }) => `no model: the package's model part ${path} could not be read`,
+    'import.relationshipsUnread': ({ error }) => `the package's relationships could not be read: ${error}`,
+    'import.relationshipsNoModel': ({ path }) => `the package's relationships name no 3D model: ${path} read`,
+    'import.modelPartMissing': ({ path }) => `model part ${path} is not in the package`,
+    'import.modelPartUnread': ({ path, error }) => `model part ${path} could not be read: ${error}`,
+    'import.noModelElement': ({ path }) => `${path}: no 3MF model in it (its root element isn't a core <model>)`,
+    'import.xml': (x) => `${x.path}: ${xmlWords[x.kind]}${'at' in x ? ` at character ${x.at}` : ''}${'text' in x
+      ? `: ${JSON.stringify(x.text)}` : ''}`,
+    'import.xmlMore': ({ path }) => `${path}: ...`,
+    'import.unitUnknown': ({ path, unit }) => `${path}: unknown unit '${unit}': read as millimetres`,
+    'import.extensionRequired': (x) => `${x.path}: the file requires the ${x.name ?? `extension ${x.namespace
+      ?? `'${x.prefix}' (an undeclared prefix)`}`}, which isn't read: read without it`,
+    'import.notRead': (x) => `${x.path}: ${notReadWords(x)}`,
+    'import.idInvalid': ({ path, element }) => `${path}: ${article(element)} ${element} without a valid `
+      + `${element === 'component' || element === 'build item' ? 'objectid' : 'id'}: skipped`,
+    'import.objectTwice': ({ path, object }) => `${path}: object ${object} defined twice: the first kept`,
+    'import.colourBad': ({ path, element, text }) => `${path}: a ${element} whose colour isn't #RRGGBB or #RRGGBBAA `
+      + `(${JSON.stringify(text)}): grey`,
+    'import.transformBad': ({ path, element, object, text }) => `${path}: the ${element} of object ${object}'s `
+      + `transform isn't 12 numbers (${JSON.stringify(text.slice(0, 80))}): the identity`,
+    'import.meshBad': ({ path, object, problem, count }) => `${path}: object ${object}: ${count} `
+      + MESH_BAD_WORDS[problem],
+    'import.objectEmpty': ({ path, object }) => `${path}: object ${object} has no triangles`,
+    'import.objectCycle': ({ path, object }) => `${path}: object ${object} contains itself: the inner use skipped`,
+    'import.referenceSkipped': (x) => `${x.path}: a ${x.element} ${x.why === 'notRoot' ? `referring to another `
+      + `model part (${x.to}), which only the root model may do` : `refers to object ${x.object}, which isn't `
+      + 'defined'}: skipped`,
+    'import.noColour': (x) => `${x.path}: ${x.why === 'unread' ? `colours from ${x.kind} ${x.group} aren't read`
+      : `property group ${x.group} ${x.why === 'undefined' ? 'isn\'t defined' : `has no entry ${x.entry}`}`}: no `
+      + 'colour',
+    'import.ourFaces': ({ path, object }) => `${path}: object ${object}: our faces (kerne:faces) don't match its `
+      + 'triangles: faces by colour',
+    'import.ourTree': (x) => `our tree metadata (kerne:tree)${x.problem === 'notJson' ? ` isn't JSON (${x.error}): `
+      + 'read as written' : x.problem === 'noRoots' ? ' has no roots: read as written' : `: ${x.count} nodes or `
+      + 'placed parts unreadable or naming no build item, left out'}`,
+    'import.ourProperties': () => 'our properties metadata (kerne:properties) unreadable: left out',
+    'import.buildEmpty': () => 'the build has no items: nothing to show',
   };

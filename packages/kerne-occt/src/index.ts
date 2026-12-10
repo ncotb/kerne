@@ -68,11 +68,11 @@ export const MAX_MESSAGES = 10;
 export const MAX_MESSAGE_CHARS = 1000;
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 7;
+const ADAPTER = 8;
 
 /** Collects one tessellate call's messages, within the limits. Exported for the tests. */
 export class Messages {
-  readonly kept: string[] = [];
+  readonly kept: { text: string; charsLeftOut: number }[] = [];
   chars = 0;
   dropped = 0;
   add(text: string): void {
@@ -80,12 +80,12 @@ export class Messages {
     if (!t) return;
     if (this.kept.length === MAX_MESSAGES || this.chars === MAX_MESSAGE_CHARS) { this.dropped++; return; }
     const kept = t.slice(0, MAX_MESSAGE_CHARS - this.chars);
-    this.kept.push(kept.length < t.length ? `${kept}...` : kept);
+    this.kept.push({ text: kept, charsLeftOut: t.length - kept.length });
     this.chars += kept.length;
   }
   diagnostics(): Diagnostic[] {
-    const d: Diagnostic[] = this.kept.map((t) => ({ severity: 'warning', message: `OCCT: ${t}` }));
-    if (this.dropped) d.push({ severity: 'warning', message: `OCCT: ${this.dropped} more messages left out` });
+    const d: Diagnostic[] = this.kept.map((k) => coded('warning', 'occt.printed', k));
+    if (this.dropped) d.push(coded('warning', 'occt.printedLeftOut', { count: this.dropped }));
     return d;
   }
 }
@@ -352,14 +352,13 @@ export class OcctTessellator implements Tessellator {
       result.pointIds = Array.from(u32(m._occt_point_ids(), np), id);
     }
     m._occt_free();
-    if (diag.unmapped) diagnostics.push(
-      { severity: 'info', message: `${String(diag.unmapped)} faces without a STEP entity id` });
+    if (diag.unmapped) diagnostics.push(coded('info', 'occt.facesUnmapped', { count: Number(diag.unmapped) }));
     if (diag.noTriangulation) diagnostics.push(
       coded('error', 'mesh.facesFailed', { count: Number(diag.noTriangulation), faces: [] }));
     if (diag.curvesUnmapped) diagnostics.push(
-      { severity: 'info', message: `${String(diag.curvesUnmapped)} curves without a STEP entity id` });
+      coded('info', 'occt.curvesUnmapped', { count: Number(diag.curvesUnmapped) }));
     if (diag.curvesNoPolygon) diagnostics.push(
-      { severity: 'warning', message: `${String(diag.curvesNoPolygon)} curves failed to discretize` });
+      coded('warning', 'occt.curvesNoPolygon', { count: Number(diag.curvesNoPolygon) }));
     return result;
   }
 

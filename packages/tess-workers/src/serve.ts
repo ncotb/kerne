@@ -4,8 +4,8 @@
 // only bundle modules imported statically.
 
 import { openBrep } from '@ncotb/cad-brep';
-import { edgeAngle, faceRecords, type RecordInputs, setAreaOracle, sha256, TessellationError, type TessellationRequest,
-  type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
+import { coded, edgeAngle, faceRecords, type RecordInputs, setAreaOracle, sha256, TessellationError,
+  type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle } from '@ncotb/cad-oracle';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import type { WorkerPort } from './protocol.ts';
@@ -19,7 +19,7 @@ let oracle: Promise<string | undefined> | undefined;
 const oracleLoaded = () => oracle ??= initOracle().then((m) => {
   setAreaOracle(areaOracle(m));
   return undefined;
-}, (e: unknown) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${message(e)}`);
+}, (e: unknown) => message(e));
 
 /** A pool without a backend's info: it only runs jobs. */
 export const NO_BACKEND: TessellatorInfo = { name: 'none', version: '', license: '', formats: [],
@@ -104,8 +104,7 @@ async function withRecords(tess: Tessellator, req: TessellationRequest, r: Tesse
       inputs = isHelper(tess) || !req.recordExpected ? { partSize: h.partSize(req.data) }
         : { partSize: h.partSize(req.data), expected: h.expectedCounts(req) };
     } catch (e) {
-      r.diagnostics.push({ severity: 'warning', message: `triage records without part size and expected counts: `
-        + message(e) });
+      r.diagnostics.push(coded('warning', 'pool.recordInputsFailed', { error: message(e) }));
       inputs = {};
     }
     inputsCache.set(key, inputs);
@@ -179,7 +178,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
       const failed = msg.req.measures ? await oracleLoaded() : undefined;
       const result = await tess.tessellate(msg.req, (progress) => port.post({ type: 'progress', id, progress,
         ...cpu() }, []));
-      if (failed) result.diagnostics.push({ severity: 'warning', message: failed });
+      if (failed) result.diagnostics.push(coded('warning', 'pool.oracleFailed', { error: failed }));
       if (msg.req.records) await withRecords(tess, msg.req, result);
       const memory = tess.memoryBytes?.();
       port.post({ type: 'result', id: msg.id, result, ...(memory === undefined ? {} : { memory }), ...cpu() },

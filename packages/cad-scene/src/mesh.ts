@@ -6,6 +6,7 @@
 
 import type { Measures, Mesh, Part } from './scene.ts';
 import { messageOf } from './codes.ts';
+import type { ManifoldProblem } from './export-codes.ts';
 
 /** A mesh scaled by `k` (millimetres per its unit): positions, origin and box; normals as they are. */
 export function scaleMesh(mesh: Mesh, k: number): Mesh {
@@ -77,7 +78,7 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
 /**
  * What keeps a welded mesh from being a closed, oriented manifold of positive volume (a 3MF `model`); none if it is.
  */
-export function manifoldProblems(positions: Float32Array, triangles: Uint32Array): string[] {
+export function manifoldProblems(positions: Float32Array, triangles: Uint32Array): ManifoldProblem[] {
   const nv = positions.length / 3;
   const n = triangles.length;
   // Each edge as (lower vertex x count + higher) x 2 + direction, sorted so an edge's uses are adjacent (exact in
@@ -104,18 +105,14 @@ export function manifoldProblems(positions: Float32Array, triangles: Uint32Array
     else if (forward + back > 2) nonManifold++;
     else if (forward !== 1) misoriented++;
   }
-  const problems: string[] = [];
-  const count = (k: number, what: string) => { if (k) problems.push(`${k} ${what} ${k === 1 ? 'edge' : 'edges'}`); };
-  count(boundary, 'boundary');
-  count(nonManifold, 'non-manifold');
-  count(misoriented, 'misoriented');
-  if (n / 3 < 4) problems.push(`${n / 3} triangles (a solid needs 4)`);
-  else if (!problems.length && !(volume > 0)) problems.push(INSIDE_OUT);
+  const problems: ManifoldProblem[] = [];
+  if (boundary) problems.push({ kind: 'boundary', edges: boundary });
+  if (nonManifold) problems.push({ kind: 'nonManifold', edges: nonManifold });
+  if (misoriented) problems.push({ kind: 'misoriented', edges: misoriented });
+  if (n / 3 < 4) problems.push({ kind: 'fewTriangles', triangles: n / 3 });
+  else if (!problems.length && !(volume > 0)) problems.push({ kind: 'insideOut' });
   return problems;
 }
-
-/** The message `manifoldProblems` gives for a closed, oriented mesh of negative volume. */
-export const INSIDE_OUT = 'inside out (negative volume)';
 
 /** The diagnostic's message for `n` triangles dropped by dropDegenerate. */
 export const degenerateMessage = (n: number) => messageOf('mesh.degenerate', { count: n });
@@ -315,7 +312,7 @@ export function orientShells(mesh: Mesh, work?: { visited: number }): { mesh: Me
   const isClosed = (k: number) => {
     if (!closed[k]) {
       const problems = manifoldProblems(p, Uint32Array.from(pieces[k]!.triangles));
-      closed[k] = !problems.length || (problems.length === 1 && problems[0] === INSIDE_OUT) ? 1 : 2;
+      closed[k] = problems.every((x) => x.kind === 'insideOut') ? 1 : 2;
     }
     return closed[k] === 1;
   };

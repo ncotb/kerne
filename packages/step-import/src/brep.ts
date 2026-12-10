@@ -44,10 +44,10 @@ export interface StepBrepResult {
 export type Warn = (message: string, severity: 'error' | 'warning' | 'info', data: DiagnosticData['import.brep']) =>
   void;
 
-/** `warn` told import.brep's message and data for `text` (and `from`, the diagnostic it carries). */
+/** `warn` told import.brep's message and data for `text` and `from`, the diagnostic it carries. */
 const sayTo = (warn: Warn, text: string, severity: 'error' | 'warning' | 'info',
-  from?: { code: string; data?: unknown }) => {
-  const data = from ? { text, from } : { text };
+  from: { code: string; data: unknown }) => {
+  const data = { text, from };
   warn(messageOf('import.brep', data), severity, data);
 };
 
@@ -894,6 +894,6 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
   }
   const brep = b.finish();
   for (const x of b.diagnostics)
-    sayTo(warn, x.message, x.severity, x.code ? { code: x.code, data: x.data } : undefined);
+    sayTo(warn, x.message, x.severity, { code: x.code, data: x.data });
   return { brep, counts, seams };
 }

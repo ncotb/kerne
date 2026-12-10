@@ -2,7 +2,8 @@
 // it. One extractor per code, the record exhaustive over DiagnosticCode, so a code without one fails to typecheck. A
 // diagnostic carried in another's data (import.brep's and import.brepStretched's cad-brep diagnostics, import.step's
 // step-parser one, a fallback problem's error) names what the carried one does. Ids are the model's: a part's B-rep
-// ids, or for the importers' codes the file's instance ids; 0 (no id) names nothing.
+// ids, or for the importers' codes the file's instance ids (a 3MF file's resource ids, objects' and property groups',
+// of the model part the diagnostic's path names); 0 (no id) names nothing.
 
 import { brepNamed, type BrepDiagnosticCode, BREP_NAMED, type BrepDiagnosticData, named, type Named,
   type NamedKind } from '@ncotb/cad-brep';
@@ -105,6 +106,15 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'smlib.retried': none,
   'smlib.folded': none,
   'smlib.tessellateStatus': (x) => many('face', x.faces),
+  'occt.printed': none,
+  'occt.printedLeftOut': none,
+  'occt.facesUnmapped': none,
+  'occt.curvesUnmapped': none,
+  'occt.curvesNoPolygon': none,
+  'tessellation.brepRefused': none,
+  'target.partsFailing': (x) => x.parts.flatMap((p) => (p.id === undefined ? [] : named('entity', p.id))),
+  'pool.oracleFailed': none,
+  'pool.recordInputsFailed': none,
   'kerne.unsplit': (x) => many('face', x.faces),
   'kerne.unsettled': (x) => many('face', x.faces),
   'kerne.capped': (x) => many('face', x.faces),
@@ -180,7 +190,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'import.danglingRefs': (x) => many('entity', x.ids),
   'import.noLengthUnit': none,
   'import.styleContext': none,
-  'import.brep': (x) => ('text' in x ? carried(x.from?.code, x.from?.data)
+  'import.brep': (x) => ('text' in x ? carried(x.from.code, x.from.data)
     : 'nestedRepaired' in x ? [...named('coedge', x.nestedRepaired.edge), ...named('coedge', x.nestedRepaired.element),
       ...named('edge', x.nestedRepaired.curve), ...many('vertex', x.nestedRepaired.vertices)]
       : many(problemKind(x.problem), x.ids)),
@@ -209,6 +219,31 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'import.gltfLog': none,
   'import.srgbColours': none,
   'import.instancesNotRestored': none,
+  'import.not3mf': none,
+  'import.noModel': none,
+  'import.relationshipsUnread': none,
+  'import.relationshipsNoModel': none,
+  'import.modelPartMissing': none,
+  'import.modelPartUnread': none,
+  'import.noModelElement': none,
+  'import.xml': none,
+  'import.xmlMore': none,
+  'import.unitUnknown': none,
+  'import.extensionRequired': none,
+  'import.notRead': none,
+  'import.idInvalid': none,
+  'import.objectTwice': (x) => named('entity', x.object),
+  'import.colourBad': none,
+  'import.transformBad': (x) => named('entity', x.object),
+  'import.meshBad': (x) => named('entity', x.object),
+  'import.objectEmpty': (x) => named('entity', x.object),
+  'import.objectCycle': (x) => named('entity', x.object),
+  'import.referenceSkipped': (x) => (x.why === 'undefined' ? named('entity', x.object) : []),
+  'import.noColour': (x) => named('entity', x.group),
+  'import.ourFaces': (x) => named('entity', x.object),
+  'import.ourTree': none,
+  'import.ourProperties': none,
+  'import.buildEmpty': none,
   'export.stepWrite': (x) => (x.problem === 'noItems' ? [] : many(WRITE_KIND[x.problem], x.ids)),
   'export.rootMissing': none,
   'export.partNotWritten': none,
@@ -218,6 +253,10 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'export.faceMaterialMissing': (x) => named('face', x.face),
   'export.overrideUnplaced': none,
   'export.overrideFaceMissing': (x) => named('face', x.face),
+  'export.notManifold': none,
+  'export.hiddenLeftOut': none,
+  'export.transparentOpaque': none,
+  'export.degenerateDropped': none,
 };
 
 function namedBy<C extends DiagnosticCode>(code: C, data: DiagnosticData[C]): Named[] {
@@ -225,11 +264,10 @@ function namedBy<C extends DiagnosticCode>(code: C, data: DiagnosticData[C]): Na
 }
 
 /**
- * The entities a diagnostic names, from its code's data, each once, in the order its data gives them (none for a
- * diagnostic without a code). Not its `source`, which says where it was found.
+ * The entities a diagnostic names, from its code's data, each once, in the order its data gives them. Not its
+ * `source`, which says where it was found.
  */
 export function idsNamed(d: Diagnostic): Named[] {
-  if (d.code === undefined || d.data === undefined) return [];
   const out: Named[] = [], seen = new Set<string>();
   for (const x of namedBy(d.code, d.data)) {
     const k = `${x.kind}:${x.id}`;
