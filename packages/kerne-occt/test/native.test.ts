@@ -1069,10 +1069,12 @@ test('the native route: line p-curves without a coedge range (as healing\'s pcur
 });
 
 test('the native route: a loose face\'s line p-curves on edges with vertices (the source\'s trims read as their '
-  + 'lines), not on their edges\' parameter, bounded by the vertices, so OCCT meshes every face', {
+  + 'lines), not on their edges\' parameter, bounded by their uses\' ranges (else by the vertices), so OCCT meshes '
+  + 'every face, each valid', {
   skip: skip || (['trj4_k1_geo-pe-203.stp', 'trj9_c2-pe-203.stp'].every((f) =>
     fs.existsSync(corpusPath(`gkv311-opencascade-dataset/step/${f}`))) ? false : 'corpus not fetched') }, async () => {
-  // Unhealed: #6268's face #3802 has line p-curves trimmed 0 to 1 on circles running 0 to pi.
+  // Unhealed: #6268's face #3802 has line p-curves trimmed 0 to 1 on circles running 0 to pi; its faces #4694 and
+  // #4741, on a torus from u = -pi to 0, lines along u, whose vertices invert to the copy from pi to 2 pi.
   const t = new OcctTessellator();
   await t.init();
   for (const [f, id] of [['trj4_k1_geo-pe-203.stp', 6268], ['trj9_c2-pe-203.stp', 113]] as const) {
@@ -1086,9 +1088,16 @@ test('the native route: a loose face\'s line p-curves on edges with vertices (th
       if (k >= 0 && d.curve.kind[k] === CURVE_KIND.line && d.edge.start[d.coedge.edge[c]!]! >= 0) lines++;
     }
     assert.ok(lines > 0, `${f} #${id}: line p-curves on edges with vertices`);
-    const r = await t.tessellate({ ...request(new Uint8Array(d.buffer)), origin: p.origin });
+    const r = await t.tessellate({ ...request(new Uint8Array(d.buffer)), origin: p.origin, measures: true });
     const faces = new Set(r.faces.filter((x) => x.count > 0).map((x) => x.entityId));
     assert.equal(faces.size, rowCount(d, 'face'), `${f} #${id}: every face meshed`);
+    assert.deepEqual((r.measures ?? []).filter((m) => !m.valid).map((m) => m.entityId), [], `${f} #${id}: valid`);
+    // Without the uses' ranges (a source's line not trimmed), bounded by the vertices: every face meshed still.
+    const bare = new Uint8Array(d.buffer.slice(0)), b = openBrep(bare);
+    b.coedge.range.fill(NaN);
+    const rb = await t.tessellate({ ...request(bare), origin: p.origin });
+    assert.equal(new Set(rb.faces.filter((x) => x.count > 0).map((x) => x.entityId)).size, rowCount(d, 'face'),
+      `${f} #${id}: every face meshed without ranges`);
   }
   t.dispose();
 });
