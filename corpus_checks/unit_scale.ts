@@ -11,6 +11,9 @@
 // differ in number is said (a 2D curve used on surfaces that scale apart is a row per scale). PLANT=pcurve undoes the
 // scaling of one plane p-curve's coordinates in about every 10th part's scaled model, PLANT=translation one placement's
 // translation, PLANT=knots scales one B-spline's knots; each must be seen.
+// Twice, a section each: the models as read (heal: false), what this check is of (the importer's lengths), then
+// healed (cad-heal's default fixes, as importers give them): healing's tolerances are absolute lengths, so a healed
+// model may not scale as the file does, and the second section shows where.
 // Usage: node --max-old-space-size=12000 corpus_checks/unit_scale.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND }
@@ -148,44 +151,50 @@ function plantIn(d: BrepData, k: number): boolean {
   return false;
 }
 
-// (Files the check threw on: the importer doesn't throw on input, so a throw is the run's failure, not a finding.)
-const failed: string[] = [];
-for (const f of corpusFiles(process.argv[2])) {
-  if (fs.statSync(f).size > maxMB * 1e6) continue;
-  const name = shortName(f);
-  process.stderr.write(`${files + 1} ${name}\n`);
-  files++;
-  const bytes = fs.readFileSync(f);
-  const r = rescaled(bytes.toString('latin1'));
-  if (!r) { note('no SI length unit found to change (file left out)', name); continue; }
-  changed++;
-  factors.set(r.k, (factors.get(r.k) ?? 0) + 1);
-  try {
-    const ia = await importStep(new Uint8Array(bytes));
-    const ib = await importStep(new Uint8Array(Buffer.from(r.text, 'latin1')));
-    const a = ia.scene, b = ib.scene;
-    // Each part's factor: its representation's length unit after over before (1 where it has none).
-    const unitOf = (x: typeof ia, id: number) => x.semantics.structure.representations.get(id)?.context?.lengthUnit
-      ?.factor ?? 1e-3;
-    const partK = (i: number) => { const id = a.parts[i]!.sources[0]!.id; return unitOf(ib, id) / unitOf(ia, id); };
-    const mixed = [...ia.semantics.structure.representations.keys()].some((id) =>
-      ia.semantics.structure.representations.get(id)?.context?.lengthUnit !== undefined
-      && Math.abs(unitOf(ib, id) / unitOf(ia, id) - r.k) > 1e-9 * r.k);
-    compareScenes(a, b, r.k, name, (i) => plantedPart(`${name} #${a.parts[i]!.sources[0]?.id}`), partK, mixed);
-  } catch (e) {
-    note('failed', `${name}: ${(e as Error).message.split('\n')[0]}`);
-    failed.push(name);
+for (const heal of [false, true]) {
+  files = 0; changed = 0; parts = 0; partsSame = 0; realsChecked = 0; planted = 0; plantedSeen = 0;
+  factors.clear();
+  tally.clear();
+  console.log(heal ? '\n## healed (cad-heal\'s default fixes)\n' : '## as read (heal: false)\n');
+  // (Files the check threw on: the importer doesn't throw on input, so a throw is the run's failure, not a finding.)
+  const failed: string[] = [];
+  for (const f of corpusFiles(process.argv[2])) {
+    if (fs.statSync(f).size > maxMB * 1e6) continue;
+    const name = shortName(f);
+    process.stderr.write(`${files + 1} ${name}\n`);
+    files++;
+    const bytes = fs.readFileSync(f);
+    const r = rescaled(bytes.toString('latin1'));
+    if (!r) { note('no SI length unit found to change (file left out)', name); continue; }
+    changed++;
+    factors.set(r.k, (factors.get(r.k) ?? 0) + 1);
+    try {
+      const ia = await importStep(new Uint8Array(bytes), { heal: { heal } });
+      const ib = await importStep(new Uint8Array(Buffer.from(r.text, 'latin1')), { heal: { heal } });
+      const a = ia.scene, b = ib.scene;
+      // Each part's factor: its representation's length unit after over before (1 where it has none).
+      const unitOf = (x: typeof ia, id: number) => x.semantics.structure.representations.get(id)?.context?.lengthUnit
+        ?.factor ?? 1e-3;
+      const partK = (i: number) => { const id = a.parts[i]!.sources[0]!.id; return unitOf(ib, id) / unitOf(ia, id); };
+      const mixed = [...ia.semantics.structure.representations.keys()].some((id) =>
+        ia.semantics.structure.representations.get(id)?.context?.lengthUnit !== undefined
+        && Math.abs(unitOf(ib, id) / unitOf(ia, id) - r.k) > 1e-9 * r.k);
+      compareScenes(a, b, r.k, name, (i) => plantedPart(`${name} #${a.parts[i]!.sources[0]?.id}`), partK, mixed);
+    } catch (e) {
+      note('failed', `${name}: ${(e as Error).message.split('\n')[0]}`);
+      failed.push(name);
+    }
   }
-}
 
-console.log(`${files} files, ${changed} with a length unit changed (${[...factors].map(([k, n]) => `x ${k}: ${n}`)
-  .join(', ')}); ${parts} parts, ${partsSame} B-rep models as the oracle says; ${realsChecked} reals checked`);
-if (plant) {
-  console.log(`PLANT=${plant}: ${planted} planted, ${plantedSeen} seen`);
-  plantVerdict(planted, plantedSeen);
+  console.log(`${files} files, ${changed} with a length unit changed (${[...factors].map(([k, n]) => `x ${k}: ${n}`)
+    .join(', ')}); ${parts} parts, ${partsSame} B-rep models as the oracle says; ${realsChecked} reals checked`);
+  if (plant) {
+    console.log(`PLANT=${plant}: ${planted} planted, ${plantedSeen} seen`);
+    plantVerdict(planted, plantedSeen);
+  }
+  for (const [k, v] of [...tally].sort((x, y) => y[1].n - x[1].n)) {
+    console.log(`${String(v.n).padStart(7)}  ${k}`);
+    for (const ex of v.ex) console.log(`           ${ex}`);
+  }
+  failedFiles(failed, files);
 }
-for (const [k, v] of [...tally].sort((x, y) => y[1].n - x[1].n)) {
-  console.log(`${String(v.n).padStart(7)}  ${k}`);
-  for (const ex of v.ex) console.log(`           ${ex}`);
-}
-failedFiles(failed, files);

@@ -21,6 +21,7 @@
 // 1e-3 mm, a radius by 1e-3 of it, the middle pole by 1e-3 mm: seen where a point differs by over 1e-5 mm),
 // PLANT=vertex moves the first edge vertex by 0.01 mm in both copies, PLANT=length takes 1e-6 of a sampled edge's
 // length off its estimate.
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/geom_curves.ts [file-list.txt] [max MB]
 //   OCCT=1 also the perimeters (a meshing pass per part). Several files at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
@@ -144,7 +145,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(path).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(path);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(path)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(path)), { heal: { heal: false } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0) continue;

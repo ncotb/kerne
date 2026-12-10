@@ -13,6 +13,7 @@
 //     gaps, vertex gaps);
 //   - replace: a given p-curve replaced by the projection where the projection is ok and nearer; missing ones made by
 //     projection (max of offSurface, the chosen p-curves' errors, vertex gaps).
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/heal_curves.ts [file-list.txt] [max MB]
 //   SAMPLES=n points per piece (default 17), DENSE=n points per piece of the p-curve's image (default 129).
 //   HEAL=1: each part's model healed first by cad-heal (HEAL=fix,...: those fixes only), its diagnostics counted, and
@@ -504,7 +505,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(file).size > maxMB * 1e6) return R;
     R.files++;
     const started = Date.now(), name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)), { heal: { heal: false } });
     for (const part of scene.parts) {
       const source = part.brep?.model;
       if (!source) continue;

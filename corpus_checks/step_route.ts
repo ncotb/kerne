@@ -19,6 +19,7 @@
 // design); PLANT=angle converts the part's cones' semi-angles twice (their areas must differ
 // in (d)); PLANT=text flips the first ADVANCED_FACE's same_sense in the part's written text (each must show in (c)
 // and in (d)). Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=12000 corpus_checks/step_route.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, openBrep, rowCount, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
@@ -169,7 +170,7 @@ export const check: FileCheck<undefined, Result> = {
     if (bytes.length > maxBytes) return R;
     R.files++;
     const name = shortName(path);
-    const { scene, model, semantics } = await importStep(new Uint8Array(bytes));
+    const { scene, model, semantics } = await importStep(new Uint8Array(bytes), { heal: { heal: true } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0 || part.brep!.format !== 'step') continue;

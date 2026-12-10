@@ -6,6 +6,7 @@
 //   - colour: each sampled triangle's colour (part, face and instance materials resolved) matches the colour OCCT
 //     gives the nearest of its triangles. OCCT's colours are linear RGB (Quantity_Color), ours sRGB as in the file.
 // Several files at once (runner.ts: CHILDREN; each its own OCCT, in-process).
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node corpus_checks/scene_occt.ts [file-list.txt] [max MB, default 2]  (progress per file on standard error)
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -144,7 +145,7 @@ export const check: FileCheck<undefined, Tallies> = {
       hi[k] = Math.max(hi[k]!, x[k]!);
     }
     const deflection = RATIO * Math.hypot(...sub(hi, lo));
-    const { scene } = await importStep(bytes, importProgress(ctx));
+    const { scene } = await importStep(bytes, { ...importProgress(ctx), heal: { heal: true } });
     const { meshes } = await tessellateScene(scene, new StepTessellator(tess),
       { linearDeflection: deflection, angularDeflection: 0.5 });
     totals.parts += scene.parts.length;

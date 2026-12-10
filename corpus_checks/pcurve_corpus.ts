@@ -24,6 +24,7 @@
 // which must show (those that don't are listed): PLANT=swap swaps the model's p-curves of the first seam's two uses
 // (each use then on the other copy), PLANT=shift moves the first line p-curve 0.01 along u (off its curve);
 // PLANT_FACE=id plants on that face (its source id) alone.
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/pcurve_corpus.ts [file-list.txt] [max MB]
 //   OCCT=1 the OCCT comparison (a native build per part). Several files at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
@@ -204,7 +205,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(file).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)), { heal: { heal: false } });
     for (const part of scene.parts) {
       const d = part.brep?.model;
       if (!d) continue;
