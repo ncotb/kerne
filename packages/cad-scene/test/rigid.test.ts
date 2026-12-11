@@ -40,7 +40,7 @@ const meshPart = (name: string): Part => ({ name, sources: [], properties: {}, o
   lods: [{ mesh: tetra([3, 1, 2]), from: 'source' }] });
 function brepPart(name: string): Part {
   const model = cube().finish();
-  return { name, sources: [], properties: {}, origin: [0, 0, 0], brep: { model, format: 'step' }, lods: [],
+  return { name, sources: [], properties: {}, origin: [0, 0, 0], brep: { model }, lods: [],
     measures: { by: 'source', faces: new Map([[21, { area: 1, perimeter: 4, valid: true,
       oracle: { area: 1, error: 1e-9 } }]]) } };
 }
@@ -200,7 +200,7 @@ test('a mirrored B-rep part: what rebuilding its model says passed on to the sce
   c.addItem({ kind: 'face', ref: c.addFace({ surface: cyl, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
     sense: true, coedges: [{ edge: e, orientation: 'forward', pcurve: pc }] }] }) });
   const s = scene();
-  s.parts[1] = { ...s.parts[1]!, sources: [{ format: 'step', id: 5 }], brep: { model: c.finish(), format: 'step' } };
+  s.parts[1] = { ...s.parts[1]!, sources: [{ format: 'step', id: 5 }], brep: { model: c.finish() } };
   s.rootParts = [{ part: 1, transform: M(MIRROR_X) }];
   s.roots = [];
   s.components = [];

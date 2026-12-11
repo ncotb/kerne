@@ -33,7 +33,7 @@ function scene(): Scene {
     { component, transform: t, sources: [], properties: {}, ...(name ? { name } : {}) });
   const brep = (name: string) => (
     { name, sources: [], properties: {}, origin: [0, 0, 0] as [number, number, number], lods: [],
-    brep: { format: 'step' as const, model: tagged() } });
+    brep: { model: tagged() } });
   return {
     unit: 'millimetre',
     components: [

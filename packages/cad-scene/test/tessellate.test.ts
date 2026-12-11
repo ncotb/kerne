@@ -9,7 +9,7 @@ import { dispatchOrder, failedPart, hasCode, tessellateScene, type Scene, type T
 // finish in reverse order, and fails part 2.
 function scene(): Scene {
   const brep = (i: number) => ({
-    brep: { format: 'step' as const, model: tagged(i) }, lods: [],
+    brep: { model: tagged(i) }, lods: [],
     name: `p${i}`, sources: [{ format: 'step', id: 100 + i }], properties: {},
     origin: [i, 0, 0] as [number, number, number],
   });
@@ -337,7 +337,7 @@ test('tessellateScene measures: a face several shells use counted (its uses), so
     b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   }
   const s = scene();
-  s.parts = [{ ...s.parts[0]!, brep: { format: 'step', model: b.finish(),
+  s.parts = [{ ...s.parts[0]!, brep: { model: b.finish(),
     outline: () => ({ faces: [10], positions: new Float32Array(), outlines: [] }) } }];
   const t = fake();
   t.tessellate = async (req) => ({ origin: req.origin!, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0),

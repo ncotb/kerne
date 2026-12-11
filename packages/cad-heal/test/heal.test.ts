@@ -36,7 +36,7 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
   const { PROGRESS_EVERY } = await import('../src/curves.ts');
   const { cylinderSide } = await import('./models.ts');
   const said: string[] = [];
-  const scene = { parts: [{ brep: { model: cylinderSide().finish(), format: 'step' }, sources: [] }],
+  const scene = { parts: [{ brep: { model: cylinderSide().finish() }, sources: [] }],
     diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(scene, { progress: (w) => said.push(w) }, await (await import('@ncotb/cad-geom')).init());
   assert.deepEqual(said, ['part 0 of 1', 'part 0 of 1: strayPole', 'part 0 of 1: segmentJoin',
@@ -196,7 +196,7 @@ test('healing time: healPart\'s wall ms, set on each part healScene heals (healM
   assert.ok(r.ms > 0 && r.ms <= t1 - t0, `${r.ms} within ${t1 - t0}`);
   // (Its early returns timed too: healing off.)
   assert.ok((await healPart(cylinderSide().finish(), { heal: false })).ms >= 0);
-  const part = () => ({ brep: { model: cylinderSide().finish(), format: 'step', healMs: 7 }, sources: [] });
+  const part = () => ({ brep: { model: cylinderSide().finish(), healMs: 7 }, sources: [] });
   const scene = { parts: [part(), part(), { sources: [] }], diagnostics: [] } as unknown as
     import('@ncotb/cad-scene').Scene;
   let n = 0;

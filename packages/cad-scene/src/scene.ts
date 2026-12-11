@@ -231,9 +231,6 @@ export interface FaceMeasures {
   oracle?: { area: number; error: number };
 }
 
-/** The formats a part's exact geometry can come from, grown as importers are added. */
-export type BrepFormat = 'step' | 'iges' | 'brep';
-
 /**
  * A part's exact geometry: its B-rep model, parsed at import into one buffer (cad-brep, its README.md), what
  * backends mesh and exporters write. Nothing in it refers to the source file, which its importer's caller can drop.
@@ -252,8 +249,6 @@ export interface Brep {
    * model or its analysis: it changes with the host's load.
    */
   healMs?: number;
-  /** The format it came from. */
-  format: BrepFormat;
   /**
    * The box of the part's vertices (STEP: its VERTEX_POINTs, else all its points), in its coordinates: not a bound
    * (curved faces bulge past their vertices), an estimate of where it is before it's meshed (sceneBounds).

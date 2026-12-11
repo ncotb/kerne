@@ -131,7 +131,7 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
   const r = { ...without(quads(d), side), measures: oracleMeasures(d).map((m) => ({ ...m, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
+      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { linearDeflection: 0.1 });
   assert.deepEqual(out.diagnostics.map((x) => [x.code, x.data]), [['mesh.filled', { faces: [side], wide: [],
@@ -154,7 +154,7 @@ test('a target judges (k) on the filled mesh: a face only the fill meshed warned
   const r = { ...without(quads(d), side), measures: oracleMeasures(d).map((m) => ({ ...m, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
+      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { linearDeflection: 0.1, target: 'rendering' });
   const lod = s.parts[0]!.lods[0]!;
@@ -269,7 +269,7 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   const rm = { ...r, measures: oracleMeasures(m).map((x) => ({ ...x, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: m } }] });
+      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: m } }] });
   const on = await tessellateScene(scene(), backend(rm), { linearDeflection: D });
   assert.deepEqual(on.diagnostics.map((x) => [x.code, x.data]), [['mesh.filled', { faces: [side], wide: [side],
     folded: [] }]]);

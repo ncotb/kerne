@@ -187,8 +187,7 @@ export const PROGRESS_MS = 200;
  * what can be posted to another thread.
  */
 export function postable(scene: Scene): Scene {
-  return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { format: p.brep.format,
-    model: undefined as never } } : p)) };
+  return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { model: undefined as never } } : p)) };
 }
 
 // Who holds each part's B-rep model and its analysis (healing's: cad-heal heals again from the source's values it

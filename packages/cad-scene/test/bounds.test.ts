@@ -83,7 +83,7 @@ test('boxesSphere: the corners placed, the centre their box\'s middle, the radiu
 test('sceneBounds: every placement (hidden too), meshes where boxed, else vertex boxes (estimated)', () => {
   // Part 0 a mesh from 0 to 2 on x, its origin 1 on x; part 1 only a B-rep whose vertices span y 0..101.6 (4 inches).
   const p0 = part({ lods: [{ mesh: mesh([-1, 0, 0, 1, 0, 0, 0, 0, 0], [1, 0, 0]), from: 'source' }] });
-  const p1 = part({ brep: { format: 'step', model: tagged(),
+  const p1 = part({ brep: { model: tagged(),
     vertexBox: { min: [0, 0, 0], max: [0, 101.6, 0] } } });
   const s = scene([p0, p1]);
   // No boxes yet: part 0's mesh has none, so only part 1 counts.
@@ -115,10 +115,10 @@ test('sceneBounds: every placement (hidden too), meshes where boxed, else vertex
 });
 
 test('tessellateScene boxes its meshes (before onPart) and makes the sphere from the meshes', async () => {
-  const p0 = part({ brep: { format: 'step', model: tagged(0), vertexBox: { min: [0, 0, 0],
+  const p0 = part({ brep: { model: tagged(0), vertexBox: { min: [0, 0, 0],
     max: [1000, 0, 0] } } });
   // (Part 1 fails; its vertices far off.)
-  const p1 = part({ brep: { format: 'step', model: tagged(1), vertexBox: { min: [5000, 0, 0],
+  const p1 = part({ brep: { model: tagged(1), vertexBox: { min: [5000, 0, 0],
     max: [5000, 0, 0] } } });
   const s = scene([p0, p1]);
   boundScene(s);
@@ -143,7 +143,7 @@ test('tessellateScene boxes its meshes (before onPart) and makes the sphere from
   assert.ok(s.bounds!.radius < 60 && holds(s.bounds!, { center: [102, 2, 0], radius: 0 }) &&
     holds(s.bounds!, { center: [0, 0, 0], radius: 0 }));
   // A file's sphere stays.
-  const u = scene([part({ brep: { format: 'step', model: tagged(0) } }), part()]);
+  const u = scene([part({ brep: { model: tagged(0) } }), part()]);
   u.bounds = { center: [0, 0, 0], radius: 1, from: 'source' };
   await tessellateScene(u, t);
   assert.deepEqual(u.bounds, { center: [0, 0, 0], radius: 1, from: 'source' });

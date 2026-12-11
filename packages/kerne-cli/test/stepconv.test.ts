@@ -694,7 +694,7 @@ test('failingParts: a part withholding faces at these deflections, not at anothe
     positions: new Float32Array(), indices: new Uint32Array(), faces: [] }, from: 'tessellated' as const,
     linearDeflection: 0.1, angularDeflection: 0.4, edgeAngularDeflection: edge, target: 'analysis', withheld: [7] });
   const part = (edge: number) => ({ name: 'p', sources: [], properties: {}, origin: [0, 0, 0] as [number, number,
-    number], lods: [lod(edge)], brep: { format: 'step', model: new DataView(new ArrayBuffer(8)) } });
+    number], lods: [lod(edge)], brep: { model: new DataView(new ArrayBuffer(8)) } });
   const scene = { parts: [part(0.2), part(0.3)] } as unknown as Parameters<typeof failingParts>[0];
   const meshes = new Map([[0, 1], [1, 1]]);
   assert.deepEqual(failingParts(scene, meshes, 'analysis', { linearDeflection: 0.1, angularDeflection: 0.4 }), [0]);
@@ -706,7 +706,7 @@ test('failingParts: a mesh not a closed manifold (Mesh.defectFaces) fails manufa
   () => {
   const d = { linearDeflection: 0.1, angularDeflection: 0.4, edgeAngularDeflection: 0.2 };
   const part = (target: string, defectFaces?: number[]) => ({ name: 'p', sources: [], properties: {},
-    origin: [0, 0, 0], brep: { format: 'step', model: new DataView(new ArrayBuffer(8)) }, lods: [{ from: 'tessellated',
+    origin: [0, 0, 0], brep: { model: new DataView(new ArrayBuffer(8)) }, lods: [{ from: 'tessellated',
       ...d, target, mesh: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
         ...(defectFaces ? { defectFaces } : {}) } }] });
   const meshes = new Map([[0, 1], [1, 1]]);

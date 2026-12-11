@@ -221,8 +221,8 @@ test('components, parts, units and placements', async () => {
   const box = scene.parts[0]!;
   // The origin, in millimetres: the centre of the points in the box's closure, (0,0,0) and (2,4,6) inches; not the
   // mapped item's, nor the unreferenced vertex #233.
-  assert.deepEqual([box.brep?.format, box.lods, box.name, box.origin, box.sources],
-    ['step', [], 'box', [1 * 25.4, 2 * 25.4, 3 * 25.4], [{ format: 'step', id: 205 }]]);
+  assert.deepEqual([!!box.brep, box.lods, box.name, box.origin, box.sources],
+    [true, [], 'box', [1 * 25.4, 2 * 25.4, 3 * 25.4], [{ format: 'step', id: 205 }]]);
   assert.deepEqual(scene.parts[1]!.origin, [1000 * 25.4, 0, 0]);
   // Its vertices' box, the origin's: the model's first sphere (estimated, every part from its vertices).
   assert.deepEqual(box.brep?.vertexBox, { min: [0, 0, 0], max: [2 * 25.4, 4 * 25.4, 6 * 25.4] });

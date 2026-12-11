@@ -331,7 +331,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     }
     const part: Part = {
       ...(read ? {} : { brep: {
-        model: brepModel!, format: 'step',
+        model: brepModel!,
         // Where it is before it's meshed (no bound: the model's first sphere, sceneBounds).
         ...(lo[0] === Infinity ? {} : { vertexBox: { min: [...lo] as Vec3, max: [...hi] as Vec3 } }),
         // Faces' outlines from the model, for faces that fail to mesh (cad-brep's outlines.ts).

@@ -166,7 +166,7 @@ test('manifold: a vertex where two closed fans touch, every edge sound: told by 
 /** A one-part scene of the cube. */
 const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
   properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-    origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
+    origin: [0, 0, 0], lods: [], brep: { model: d } }] });
 /** A backend answering every request with `r`. */
 function backend(r: TessellationResult, name = 'fake', keep = false): Tessellator & { asked: number } {
   const t: Tessellator & { asked: number } = { asked: 0,

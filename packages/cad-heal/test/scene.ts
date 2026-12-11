@@ -23,7 +23,7 @@ export function healParts(): { name: string; model: BrepData }[] {
 
 export function healTestScene(): Scene {
   const parts: Part[] = healParts().map(({ name, model }, i) => ({ name, sources: [{ format: 'step', id: 100 + i }],
-    properties: {}, origin: [0, 0, 0], brep: { model, format: 'step' }, lods: [] }));
+    properties: {}, origin: [0, 0, 0], brep: { model }, lods: [] }));
   return { unit: 'millimetre', components: [{ name: 'top', sources: [], properties: {}, parts: parts.map((_, part) =>
     ({ part, transform: identity(), sources: [], properties: {} })), children: [] }],
   roots: [{ component: 0, transform: identity(), sources: [], properties: {} }], parts, materials: [], layers: [],

@@ -285,7 +285,7 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   assert.equal('meshOptions' in new FallbackTessellator(opted('a', {}), opted('b', {})).info, false);
   const scene: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { format: 'step', model } }] };
+      origin: [0, 0, 0], lods: [], brep: { model } }] };
   const r = await tessellateScene(scene, t);
   assert.equal(scene.parts[0]!.lods[0]!.backend, 'b 1');
   // Whose triangles: every face the fallback's (its whole), on the level too.

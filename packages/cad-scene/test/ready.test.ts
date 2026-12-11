@@ -7,7 +7,7 @@ import { dispatchFirst, dispatchOrder, partFeed, type PartOrder, PoolError, type
 // Five brep parts (0, 1, 2, 4, 5; tags 0-4) and a mesh part (3).
 function scene(): Scene {
   const brep = (i: number) => ({
-    brep: { format: 'step' as const, model: tagged(i) }, lods: [],
+    brep: { model: tagged(i) }, lods: [],
     name: `p${i}`, sources: [{ format: 'step', id: 100 + i }], properties: {},
     origin: [i, 0, 0] as [number, number, number],
   });

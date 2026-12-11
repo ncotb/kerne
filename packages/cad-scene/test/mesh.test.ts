@@ -173,7 +173,7 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     parts: ['key', 'cube'].map(
       (name, i) => ({ name, sources: [{ format: 'step', id: 10 + i }], properties: {}, unit: 1,
       origin: [0, 0, 0] as [number, number, number], lods: [],
-      brep: { format: 'step' as const, model: tagged(i) } })),
+      brep: { model: tagged(i) } })),
   };
   const key = boxes({ turned: true, normals: 'winding' }, { lo: [3, 0, 0], turned: true, normals: 'winding' });
   // The cube with a degenerate triangle in its last face.

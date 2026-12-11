@@ -182,7 +182,7 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const d = model(true);
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
+      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
   const turned = ['mesh.turned', { shells: wrongShells(d, quads(d), 0.1).map((x) => x.id) }];
   const s = scene();
   const out = await tessellateScene(s, backend(quads(d)), { linearDeflection: 0.1 });
@@ -227,7 +227,7 @@ test('a healed model whose shells healing oriented: a mesh turned is the backend
   // tessellateScene names its backend; the fallback the tessellator that meshed it.
   const s: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d, analysis } }] };
+      origin: [0, 0, 0], lods: [], brep: { model: d, analysis } }] };
   const b = backend(quads(d));
   const out = await tessellateScene(s, b, { linearDeflection: 0.1 });
   assert.deepEqual(out.diagnostics.map(unworded), [{ ...healed(`${b.info.name} ${b.info.version}`),

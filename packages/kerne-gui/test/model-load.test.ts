@@ -81,12 +81,12 @@ function fake(delay = 0, name = 'fake', meshedBy: (FacesMeshedBy | undefined)[] 
 
 test('postable: the B-rep\'s model and functions gone, the rest as it was; a structured clone takes it', () => {
   const model = new BrepBuilder().finish();
-  const part = { name: 'p', lods: [], brep: { format: 'step', model, outline: () => ({}) } };
+  const part = { name: 'p', lods: [], brep: { model, outline: () => ({}) } };
   const mesh = { name: 'm', lods: [] };
   const scene = { parts: [part, mesh], components: [], roots: [] } as unknown as Scene;
   const p = postable(scene);
-  assert.deepEqual(Object.keys(p.parts[0]!.brep!).filter((k) => p.parts[0]!.brep![k as 'model'] !== undefined),
-    ['format']);
+  // (A brep part stays one: the page tells them by the brep's presence.)
+  assert.deepEqual(Object.keys(p.parts[0]!.brep!).filter((k) => p.parts[0]!.brep![k as 'model'] !== undefined), []);
   assert.equal(p.parts[1], mesh);
   assert.equal(scene.parts[0]!.brep!.model, model);
   assert.doesNotThrow(() => structuredClone(p));

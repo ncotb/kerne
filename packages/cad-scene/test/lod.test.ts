@@ -76,7 +76,7 @@ test('exportView uses each part\'s chosen level; tessellateScene adds its meshes
     components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: identity() }],
       children: [] }],
     roots: [{ component: 0, transform: identity(), sources: [], properties: {} }],
-    parts: [{ ...part(), brep: { format: 'step', model: tagged() } }],
+    parts: [{ ...part(), brep: { model: tagged() } }],
   };
   addLod(scene.parts[0]!, { mesh: mesh(3), from: 'source' });
   const tess = {
@@ -171,7 +171,7 @@ test('tessellateScene asks for and keeps the profile\'s edges\' angle, an angle 
       components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: identity() }],
         children: [] }],
       roots: [{ component: 0, transform: identity(), sources: [], properties: {} }],
-      parts: [{ ...part(), brep: { format: 'step', model: tagged() } }],
+      parts: [{ ...part(), brep: { model: tagged() } }],
     };
     const seen: number[] = [];
     const t = { info: { name: 'fake', version: '1', license: 'x', formats: ['cad-brep' as const],
@@ -199,7 +199,7 @@ test('tessellateScene outlines at the edges\' angle; a part failing at one edges
     components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: identity() }],
       children: [] }],
     roots: [{ component: 0, transform: identity(), sources: [], properties: {} }],
-    parts: [{ ...part(), brep: { format: 'step', model: tagged(), outline: (o) => {
+    parts: [{ ...part(), brep: { model: tagged(), outline: (o) => {
       angles.push(o.angularDeflection);
       return { faces: [], positions: new Float32Array(), outlines: [] };
     } } }],

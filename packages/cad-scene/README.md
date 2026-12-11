@@ -42,8 +42,8 @@ for (const c of instances(scene)) console.log('  '.repeat(c.path.length) + scene
 const placed = [...partInstances(scene)];
 const first = placed[0]!;
 const part = scene.parts[first.part]!;
-console.log(placed.length, part.name, part.brep?.format, scene.materials[first.material!]);
-// 18 nut step { color: [ 1, 0, 0 ], opacity: 1, sources: [] }
+console.log(placed.length, part.name, !!part.brep, scene.materials[first.material!]);
+// 18 nut true { color: [ 1, 0, 0 ], opacity: 1, sources: [] }
 
 // Tessellation: one request per part with B-rep (its model), up to `concurrency` at once
 // (set it to a worker pool's size), in file order, with `order: 'largest'` the largest model first, or with
@@ -67,7 +67,7 @@ console.log(mesh.positions.length / 3, mesh.indices.length / 3, mesh.faces.lengt
 
 Each name below is exported by the package; the sections after say what each does.
 
-- **The model's types:** `Scene`, `Component`, `Occurrence`, `PartRef`, `Product`, `ExternalReference`, `Part`, `Brep`, `BrepFormat`, `Measures`, `FaceMeasures`, `Lod`, `Mesh`, `EdgeKind`, `Material`, `Layer`, `InstanceOverride`, `SourceId`, `Diagnostic` (its codes `DiagnosticCode`, `DiagnosticData`, `CodedDiagnostic`, `FaceCause`, `FaceDefect`, `DefectEdgeUse`; `DIAGNOSTIC_MESSAGES`, `messageOf`, `coded`, `hasCode`, `namedIds`, `IDS_NAMED`, `EDGES_DESCRIBED`, `CAUSES_HEAD`, `KEPT_HEAD`; `idsNamed`, `Named`, `NamedKind`), `Properties`, `Box`, `Sphere`, `SceneBounds`, `Mat4`, `Vec3` ([The scene model](#the-scene-model)).
+- **The model's types:** `Scene`, `Component`, `Occurrence`, `PartRef`, `Product`, `ExternalReference`, `Part`, `Brep`, `Measures`, `FaceMeasures`, `Lod`, `Mesh`, `EdgeKind`, `Material`, `Layer`, `InstanceOverride`, `SourceId`, `Diagnostic` (its codes `DiagnosticCode`, `DiagnosticData`, `CodedDiagnostic`, `FaceCause`, `FaceDefect`, `DefectEdgeUse`; `DIAGNOSTIC_MESSAGES`, `messageOf`, `coded`, `hasCode`, `namedIds`, `IDS_NAMED`, `EDGES_DESCRIBED`, `CAUSES_HEAD`, `KEPT_HEAD`; `idsNamed`, `Named`, `NamedKind`), `Properties`, `Box`, `Sphere`, `SceneBounds`, `Mat4`, `Vec3` ([The scene model](#the-scene-model)).
 - **Building and checking a scene:** `SceneBuilder`; `validate(scene)`; `isRigid(matrix)`, `assertRigid(scene)`, `TRANSFORM_TOLERANCE`.
 - **Walking it:** `instances(scene)`, `partInstances(scene)`, `placedName(scene, ref)`; `addLod(part, lod)`, `chooseLod(part, wanted)`.
 - **What importers run:** `leafParts(scene)` and `isLeaf(component)`; `rigidPlacements(scene)`, `rigidPart`, `stretchMesh`, `stretchWords`, `describeStretched(scene)`, `transformKinds`, `describeTransforms`; `dropEmptyAssemblies(scene)` and `dropEmptyComponents(scene)`; `dropSourceDegenerate(scene)`; `boundScene(scene)`, `boxMeshes`, `meshBox(mesh)`, `sceneBounds(scene)`, `boxesSphere`, `around`, `grow`; `scaleMesh`, `scalePart`; `sceneFromTree(tree)` with `TreeNode`, `TreeMesh`, `TreeMaterial`, `isOurTree`; `authorOf`, `AUTHOR_PLACEHOLDERS`, `propertiesFrom`.
@@ -125,7 +125,7 @@ Every importer leaves its scene in this form, and every consumer may count on it
 Every type of the scene, as `src/scene.ts` (and `src/tessellator.ts`, `src/records.ts`) declare them. A `?` after a field's name: optional. Types from cad-brep (`BrepData`, `BrepAnalysis`) are documented with [`@ncotb/cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md).
 
 - **The tree:** [`Scene`](#scene), [`Component`](#component), [`Occurrence`](#occurrence), [`PartRef`](#partref), [`Product`](#product), [`ExternalReference`](#externalreference), [`InstanceOverride`](#instanceoverride)
-- **Parts and geometry:** [`Part`](#part), [`Brep`](#brep), [`BrepFormat`](#brepformat), [`Measures`](#measures), [`FaceMeasures`](#facemeasures), [`WorkSpan`](#workspan), [`Lod`](#lod), [`MeshedBy`](#meshedby), [`FaceRecords`](#facerecords), [`AREA`](#area), [`CHECK`](#check), [`EXPECTED`](#expected), [`ORIENTATION`](#orientation), [`Mesh`](#mesh), [`EdgeKind`](#edgekind)
+- **Parts and geometry:** [`Part`](#part), [`Brep`](#brep), [`Measures`](#measures), [`FaceMeasures`](#facemeasures), [`WorkSpan`](#workspan), [`Lod`](#lod), [`MeshedBy`](#meshedby), [`FaceRecords`](#facerecords), [`AREA`](#area), [`CHECK`](#check), [`EXPECTED`](#expected), [`ORIENTATION`](#orientation), [`Mesh`](#mesh), [`EdgeKind`](#edgekind)
 - **Tables and metadata:** [`Material`](#material), [`Layer`](#layer), [`SourceId`](#sourceid), [`Diagnostic`](#diagnostic), [`DiagnosticCode`](#diagnosticcode), [`Properties`](#properties), [`PropertyValue`](#propertyvalue)
 - **Geometry values:** [`Box`](#box), [`Sphere`](#sphere), [`SceneBounds`](#scenebounds), [`Vec3`](#vec3), [`Mat4`](#mat4)
 
@@ -250,19 +250,8 @@ A [part](#part)'s exact geometry: its B-rep model, parsed at import into one buf
 | `model` | `BrepData` ([cad-brep](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md#the-buffer)) | the model: Part 42's parameterizations, millimetres, radians, no transforms |
 | `analysis?` | `BrepAnalysis` ([cad-brep](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md#usage)) | the model's analysis buffer (what was measured of it and where each value came from), where healing (cad-heal's `healScene`) made one of the healed model. Tied to `model` by its hash: whatever replaces `model` must replace or drop it (a rigid copy drops it) |
 | `healMs?` | `number` | how long healing the part took, milliseconds of wall time in the thread or worker it healed in, where it was healed; not part of the model (it changes with the host's load) |
-| `format` | [`BrepFormat`](#brepformat) | the format it came from |
 | `vertexBox?` | [`Box`](#box) | the box of its vertices (STEP: its `VERTEX_POINT`s, else all its points), in its coordinates: no bound (curved faces bulge past their vertices), an estimate of where the part is before it's meshed |
 | `outline?` | `(o: { linearDeflection: number; angularDeflection: number; faces?: ReadonlySet<number> }) => { faces: number[]; positions: Float32Array; outlines: { source: number; start: number; count: number }[] }` | the outlines of its faces drawn from the source (its edges along their curves) at the deflections given, for faces that fail to mesh: every face's id in order (`faces`), and the outlines of the faces asked for (all if `faces` is absent) as polylines in `positions` (3 numbers a point, minus the part's origin), each `{ source, start, count }` a face's id and its points. A function, since it's work only needed on demand |
-
-#### `BrepFormat`
-
-The format a [`Brep`](#brep) came from: a closed union, so the compiler shows what a new format must handle.
-
-| Value | What |
-|---|---|
-| `'step'` | STEP (Part 42 geometry) |
-| `'iges'` | IGES (no importer yet) |
-| `'brep'` | OCCT's BREP (no importer yet) |
 
 #### `Measures`
 

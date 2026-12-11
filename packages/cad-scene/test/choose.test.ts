@@ -240,7 +240,7 @@ test('by target: without one, today\'s rules (no records asked)', async () => {
 });
 
 const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
-  brep: { model, format: 'cad-brep' } }], diagnostics: [], materials: [] } as unknown as Scene);
+  brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene);
 
 test('tessellateScene\'s target: a face withheld that the fallback meshed too names its mesh\'s criteria as well: '
   + 'both in error, or put back in error once composed', async () => {
