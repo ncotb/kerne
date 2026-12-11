@@ -21,7 +21,7 @@ export const INSERTED_KINDS = ['size', 'thinness', 'refused (no kind)', 'deviati
   'deviation bounded', 'deviation near a pole', 'a normal against the facet', 'normals apart', 'refused (other kind)',
   'kept from the last mesh'];
 /** The workspace's version (package.json's; a test checks they agree). */
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
 /** PartOptions::elementaryStretchBudget's and freeFormStretchBudget's default, expected triangles. */
 export const STRETCH_BUDGET = 200_000;
 

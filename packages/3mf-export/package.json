@@ -1,6 +1,6 @@
 {
   "name": "@ncotb/3mf-export",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Scene model to 3MF (core specification, zipped with fflate)",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@ncotb/cad-scene": "0.4.1",
+    "@ncotb/cad-scene": "0.5.0",
     "fflate": "0.8.3"
   },
   "devDependencies": {

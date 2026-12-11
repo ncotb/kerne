@@ -59,7 +59,7 @@ In more detail:
 - **two command-line tools**, `step2json` (STEP to JSON, lossless or semantic) and `stepconv` (STEP to three.js, glTF, 3MF or STEP);
 - **a full-featured visualizer** (`kerne-gui`) with interactive 3D and tree views: an orthographic camera with trackball controls, a view cube and axes, the assembly tree with hiding, revealing, picking and selection with details (exact areas and volumes beside the mesh's), appearance overrides, section planes with caps, healing and meshing settings, export to every format kerne writes, screenshots, links that reproduce a view, and recording and replay; on desktops, phones and tablets, as an offline-first progressive web app (nothing is uploaded).
 
-Version 0.4.1, alpha, on npm under `@ncotb` (see [Installing](#installing)), for Node 24.6 or later; a checkout runs the TypeScript sources directly (see [Building From Source](#building-from-source)). More input formats are on the [roadmap](#roadmap).
+Version 0.5.0, alpha (the packages on npm under `@ncotb` are at 0.4.1: see [Installing](#installing)), for Node 24.6 or later; a checkout runs the TypeScript sources directly (see [Building From Source](#building-from-source)). More input formats are on the [roadmap](#roadmap).
 
 ```sh
 stepconv bracket.step -o bracket.glb          # STEP to GLB: tess-kerne, SMLib for what it fails, 0.1 mm, all cores

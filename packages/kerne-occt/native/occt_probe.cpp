@@ -254,6 +254,14 @@ int occt_probe_read(const char* data, int len, int rootId)
       else
         p.edges.emplace(id, TopoDS::Edge(ex.Current()));
     }
+    // Each face's orientation as the read shape holds it, as occt_probe_build's faces have theirs: a face entity's
+    // own result is the face alone, without the turn its shell's use gives it (a void's ORIENTED_CLOSED_SHELL .F.).
+    std::map<const TopoDS_TShape*, TopAbs_Orientation> held;
+    for (TopExp_Explorer ex(reader.OneShape(), TopAbs_FACE); ex.More(); ex.Next())
+      held.emplace(ex.Current().TShape().get(), ex.Current().Orientation());
+    for (auto& [id, f] : p.faces)
+      if (auto it = held.find(f.TShape().get()); it != held.end())
+        f.Orientation(it->second);
     boxes();
     return 0;
   }

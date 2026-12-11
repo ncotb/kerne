@@ -130,6 +130,7 @@ Real models reach tens of millions of triangles in one part. Code must keep work
 | after 4 | the viewer, the mesh and AP242 tessellated importers, face measures, leaf products as placed parts, exports in the input's frame, AGPL and a CLA | `V0.2.0` (2026-11-01) |
 | after 0.2.0 | the B-rep model (its phases 1-14: the buffer, OCCT's native route and SMLib reading it, the STEP writer, millimetres, rigid placements, the canonical model), the SMLib backend, the fallback, the exact join, the sliver fill, the area oracle, reproducible modules, Linux | `V0.3.0` (2026-11-14) |
 | after 0.3.0 | cad-io-js renamed kerne (ncotb), packages under `@ncotb/`; the default switch to tess-kerne with SMLib its fallback, the targets, the WebKit dispose fix, the mesh cache's order and limit | `V0.4.0` (2026-12-02) |
+| after 0.4.0 | diagnostics and errors as codes with typed data in every package, code and data required, nothing deciding on words; npm under `@ncotb` (0.4.1); the analysis target's budgets and a part's memory budget; healing's slivers, segment joins, flat pieces, coincident edges' folds refused, p-curves on their loop's period, fresh ids above the file's (HEAL_VERSION 29); trimmed p-curves read as their basis where the trim is the edge's range, loose faces written with shared points; the stale-module guard; the corpus checks split into reading and comparing, every log regenerated; the oracle's quadrature left honest, with the sphere guard | `V0.5.0` (DATE) |
 
 ## Decisions
 

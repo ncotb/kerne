@@ -10,7 +10,7 @@ import { BrepBuilder, brepFromJson, brepToJson, curveEvaluatorOf, decode, rowCou
   from '@ncotb/cad-brep';
 import { importStep } from '@ncotb/step-import';
 import type { BrepData, BrepJson } from '@ncotb/cad-brep';
-import { BackendError, type BackendErrorCode, coded, failedPart, hasCode, namedIds } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, coded, failedPart, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
@@ -1274,12 +1274,12 @@ test('faces the builder leaves out are counted among the faces that failed to me
     const left = ids.filter((id) => !meshed.has(id));
     const w = r.diagnostics.find((d) => hasCode(d, 'build.warning'))!;
     const failed = r.diagnostics.find((d) => hasCode(d, 'mesh.facesFailed'))!;
-    assert.deepEqual(r.diagnostics.filter((d) => d.severity !== 'info').map((d) => [d.severity, d.code, d.message]),
-      [['warning', 'build.warning', 'SMLib builder: edges without a 3D curve (faces left out)'],
-        ['error', 'mesh.facesFailed', `4 faces failed to mesh: ${namedIds(left)}`]]);
+    assert.deepEqual(r.diagnostics.filter((d) => d.severity !== 'info').map((d) => [d.severity, d.code]),
+      [['warning', 'build.warning'], ['error', 'mesh.facesFailed']]);
     assert.deepEqual([r.smlib!.leftOut, r.smlib!.failures], [4, 0]);
-    assert.deepEqual(w.data, { builder: 'SMLib builder', kind: 'edgeNoCurve', left: 'faces', ids: left,
-      reason: 'edges without a 3D curve (faces left out)' });
+    // (The reason's words are builderWarnings', its own test's.)
+    const { reason: _, ...said } = w.data;
+    assert.deepEqual(said, { builder: 'SMLib builder', kind: 'edgeNoCurve', left: 'faces', ids: left });
     assert.deepEqual(failed.data, { count: 4, faces: left });
   });
 
