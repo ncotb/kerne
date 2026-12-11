@@ -1,13 +1,13 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 31.6; speed 5369 on 1 thread, 49320 on 18
-files 517 (0 over 1000 MB skipped), 865 s
-part nodes 5026 (8 hidden), meshes 3129, triangle primitives 5149, triangles 10475637, segments 1702562, points 1064
-GLB 300.6 MB; export 2.27 s; validation 5.44 s
-draco: 83.2 MB (27.7%), export 9.04 s; faces checked 111545
-meshopt: 90.9 MB (30.2%), export 5.75 s; faces checked 111545, line and point vertices 2038189
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 18.9; speed 4673 on 1 thread, 43113 on 18
+files 517 (0 over 1000 MB skipped), 948 s
+part nodes 5026 (8 hidden), meshes 3129, triangle primitives 5149, triangles 10481602, segments 1702504, points 1064
+GLB 300.7 MB; export 1.73 s; validation 4.09 s
+draco: 83.2 MB (27.7%), export 7.11 s; faces checked 111545
+meshopt: 90.9 MB (30.2%), export 4.20 s; faces checked 111545, line and point vertices 2038116
 instancing: 2146 placements in 421 instanced nodes; 3301 part nodes against 5026; 0 placements not TRS
 largest:
   67.6 MB, 0.2 s  gkv311-opencascade-dataset/step/as1_motor.step
-  47.5 MB, 0.2 s  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
+  47.5 MB, 0.1 s  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
   13.7 MB, 0.1 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
   12.8 MB, 0.1 s  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
   11.7 MB, 0.1 s  gkv311-opencascade-dataset/step/bug30790.step

@@ -1,17 +1,17 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 17.0; speed 4746 on 1 thread, 43897 on 18
-manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, medium profile (0.1 mm, 0.2617993877991494 rad), healing off, welded at the meshes' positions, per closed shell; crossing sampled at 4000 triangles a shell; ours's limit 120 s of CPU, the references' 600 s of wall; 2396 s, 2 processes x 2 workers per backend
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 26.9; speed 5196 on 1 thread, 46302 on 18
+manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, medium profile (0.1 mm, 0.2617993877991494 rad), healing off, welded at the meshes' positions, per closed shell; crossing sampled at 4000 triangles a shell; ours's limit 120 s of CPU, the references' 600 s of wall; 2100 s, 2 processes x 2 workers per backend
 
 ## test_corpus/third_party.txt
 517 files (0 over 1000 MB skipped, 0 failed), 3258 B-rep parts
-  ours: parts without faces 142; meshed 3107, failed whole 3; with a face without triangles (open by design, not checked) 20; without a closed shell 1933; checked 1160: manifold 1153 of 1160 (99.4%), crossing (sampled) 31, manifold and no crossing 1125 of 1160 (97.0%)
+  ours: parts without faces 142; meshed 3107, failed whole 3; with a face without triangles (open by design, not checked) 19; without a closed shell 1933; checked 1161: manifold 1154 of 1161 (99.4%), crossing (sampled) 31, manifold and no crossing 1126 of 1161 (97.0%)
     failed whole, by why: 3 tessellation failed: tessellation timed out after N ms of CPU time (last: face #N (row N),
     parts with (total): edges used once 0 (0), edges used twice the same way 4 (828), edges used more than twice 2 (348), degenerate triangles 0 (0), non-manifold vertices 7 (1150)
   OCCT: parts without faces 142; meshed 3113, failed whole 2; with a face without triangles (open by design, not checked) 17; without a closed shell 1943; checked 1154: manifold 1143 of 1154 (99.0%), crossing (sampled) 45, manifold and no crossing 1103 of 1154 (95.6%)
     failed whole, by why: 1 native builder: not built yet: an edge without a vertex; 1 OCCT: aborted inside OCCT
     parts with (total): edges used once 6 (375), edges used twice the same way 1 (2), edges used more than twice 6 (465), degenerate triangles 0 (0), non-manifold vertices 11 (746)
-  SMLib: parts without faces 142; meshed 3109, failed whole 3; with a face without triangles (open by design, not checked) 34; without a closed shell 1929; checked 1150: manifold 1128 of 1150 (98.1%), crossing (sampled) 56, manifold and no crossing 1085 of 1150 (94.3%)
-    failed whole, by why: 2 SMLib: out of memory; 1 tessellation failed: RuntimeError: memory access out of bounds
-    parts with (total): edges used once 11 (3806), edges used twice the same way 1 (6), edges used more than twice 15 (1792), degenerate triangles 0 (0), non-manifold vertices 22 (4658)
+  SMLib: parts without faces 142; meshed 3108, failed whole 4; with a face without triangles (open by design, not checked) 34; without a closed shell 1929; checked 1149: manifold 1128 of 1149 (98.2%), crossing (sampled) 56, manifold and no crossing 1085 of 1149 (94.4%)
+    failed whole, by why: 2 tessellation failed: RuntimeError: memory access out of bounds; 2 SMLib: out of memory
+    parts with (total): edges used once 10 (1425), edges used twice the same way 1 (6), edges used more than twice 15 (1792), degenerate triangles 0 (0), non-manifold vertices 21 (2279)
 
 ## test_corpus/demos.txt
 29 files (0 over 1000 MB skipped, 0 failed), 3408 B-rep parts
@@ -24,15 +24,15 @@ manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, m
 
 ## all lists
 546 files (0 over 1000 MB skipped, 0 failed), 6666 B-rep parts
-  ours: parts without faces 155; meshed 6502, failed whole 3; with a face without triangles (open by design, not checked) 53; without a closed shell 1934; checked 4521: manifold 4508 of 4521 (99.7%), crossing (sampled) 57, manifold and no crossing 4456 of 4521 (98.6%)
+  ours: parts without faces 155; meshed 6502, failed whole 3; with a face without triangles (open by design, not checked) 52; without a closed shell 1934; checked 4522: manifold 4509 of 4522 (99.7%), crossing (sampled) 57, manifold and no crossing 4457 of 4522 (98.6%)
     failed whole, by why: 3 tessellation failed: tessellation timed out after N ms of CPU time (last: face #N (row N),
     parts with (total): edges used once 2 (18), edges used twice the same way 4 (828), edges used more than twice 6 (354), degenerate triangles 0 (0), non-manifold vertices 13 (1177)
   OCCT: parts without faces 155; meshed 6508, failed whole 2; with a face without triangles (open by design, not checked) 48; without a closed shell 1944; checked 4517: manifold 4471 of 4517 (99.0%), crossing (sampled) 124, manifold and no crossing 4369 of 4517 (96.7%)
     failed whole, by why: 1 native builder: not built yet: an edge without a vertex; 1 OCCT: aborted inside OCCT
     parts with (total): edges used once 30 (806), edges used twice the same way 4 (12), edges used more than twice 30 (572), degenerate triangles 0 (0), non-manifold vertices 46 (1308)
-  SMLib: parts without faces 155; meshed 6504, failed whole 3; with a face without triangles (open by design, not checked) 72; without a closed shell 1930; checked 4506: manifold 4400 of 4506 (97.6%), crossing (sampled) 199, manifold and no crossing 4267 of 4506 (94.7%)
-    failed whole, by why: 2 SMLib: out of memory; 1 tessellation failed: RuntimeError: memory access out of bounds
-    parts with (total): edges used once 71 (42450), edges used twice the same way 2 (12), edges used more than twice 66 (2675), degenerate triangles 0 (0), non-manifold vertices 106 (43421)
+  SMLib: parts without faces 155; meshed 6503, failed whole 4; with a face without triangles (open by design, not checked) 72; without a closed shell 1930; checked 4505: manifold 4400 of 4505 (97.7%), crossing (sampled) 199, manifold and no crossing 4267 of 4505 (94.7%)
+    failed whole, by why: 2 tessellation failed: RuntimeError: memory access out of bounds; 2 SMLib: out of memory
+    parts with (total): edges used once 70 (40069), edges used twice the same way 2 (12), edges used more than twice 66 (2675), degenerate triangles 0 (0), non-manifold vertices 105 (41042)
 
 ### Ours's parts not manifold (13), with the faces holding most of their edge defects
   ../demos/automotive-engine.stpZ #2408: edges used more than twice 2, non-manifold vertices 4; 39540 triangles in 1 closed shell; faces with most: #294353 (2), #294354 (2), #294356 (2), #294358 (2)
@@ -63,12 +63,11 @@ manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, m
   ../demos/race-car.stpZ #173136: edges used once 26, edges used more than twice 2, non-manifold vertices 27; 3025 triangles in 1 closed shell; faces with most: #1078928 (5), #1078962 (5), #1078930 (4), #1078920 (3); crossing 4 of 3025 tested
   ../demos/race-car.stpZ #173318: edges used once 26, edges used more than twice 2, non-manifold vertices 27; 2975 triangles in 1 closed shell; faces with most: #1085293 (5), #1085327 (5), #1085295 (4), #1085285 (3); crossing 10 of 2975 tested
 
-### SMLib's 12 worst parts by defects (of 106 not manifold)
+### SMLib's 12 worst parts by defects (of 105 not manifold)
   ../demos/sit-stand-ap203.stpZ #1628: edges used once 9548, non-manifold vertices 9268; 49946 triangles in 1 closed shell; faces with most: #38975 (2492), #38991 (2492), #38972 (2282), #38988 (2282); crossing 600 of 4163 tested
   ../demos/sit-stand-ap214.stpZ #1628: edges used once 9548, non-manifold vertices 9268; 49946 triangles in 1 closed shell; faces with most: #38975 (2492), #38991 (2492), #38972 (2282), #38988 (2282); crossing 600 of 4163 tested
   ../demos/sit-stand-ap242.stpZ #1620: edges used once 9548, non-manifold vertices 9268; 49946 triangles in 1 closed shell; faces with most: #38967 (2492), #38983 (2492), #38964 (2282), #38980 (2282); crossing 600 of 4163 tested
   ../demos/neutron.stpZ #1633: edges used once 4623, non-manifold vertices 4620; 20257 triangles in 1 closed shell; faces with most: #77819 (2449), #77821 (2174); crossing 1534 of 4052 tested
-  gkv311-opencascade-dataset/step/as1_motor.step #1070: edges used once 2381, non-manifold vertices 2379; 586513 triangles in 1 closed shell; faces with most: #2749 (1225), #2785 (1024), #1427 (128), #2767 (3)
   gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #2536: edges used more than twice 1319, non-manifold vertices 481; 4382 triangles in 1 closed shell; faces with most: #2429 (2638), #2501 (2638)
   gkv311-opencascade-dataset/step/OCC8228.stp #10: edges used once 602, non-manifold vertices 537; 111884 triangles in 1 closed shell; faces with most: #64818 (602); crossing 13 of 4144 tested
   ../demos/automotive-engine.stpZ #2468: edges used once 502, non-manifold vertices 489; 6924 triangles in 1 closed shell; faces with most: #299857 (310), #299855 (192); crossing 8 of 6924 tested
@@ -76,6 +75,7 @@ manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, m
   gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: edges used more than twice 429, non-manifold vertices 384; 8972 triangles in 1 closed shell; faces with most: #2350 (346), #5029 (346), #4945 (128), #7403 (128); crossing 178 of 4486 tested
   ../demos/ftc-23511-decode.stpZ #154161: edges used once 378, non-manifold vertices 377; 54690 triangles in 1 closed shell; faces with most: #836284 (305), #836234 (73); crossing 32 of 4207 tested
   ../demos/automotive-engine.stpZ #2474: edges used once 332, non-manifold vertices 330; 4878 triangles in 1 closed shell; faces with most: #301689 (259), #301690 (73)
+  ../demos/race-car.stpZ #172427: edges used once 268, edges used twice the same way 6, edges used more than twice 9, non-manifold vertices 278; 6847 triangles in 1 closed shell; faces with most: #1039664 (136), #1039663 (128), #1039657 (15), #1039658 (9); crossing 1535 of 6847 tested
 
 ### ours's 12 worst crossing rates (of 57 parts crossing)
   gkv311-opencascade-dataset/step/bug26889_export.step #33: 1362 of 4098 sampled triangles crossing

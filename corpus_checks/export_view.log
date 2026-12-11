@@ -1,6 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 30.4; speed 5557 on 1 thread, 45270 on 18
-files 517 (0 over 1000 MB skipped), 992 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 14.2; speed 4940 on 1 thread, 48208 on 18
+files 517 (0 over 1000 MB skipped), 931 s
 part instances 5036, with something to draw 5026
 looks 3267; parts with more than one look 6
-groups 3308; looks with more than one group 117; triangles in looks 9687807
+groups 3308; looks with more than one group 117; triangles in looks 9693772
 problems 0

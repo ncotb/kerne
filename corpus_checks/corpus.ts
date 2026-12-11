@@ -78,7 +78,7 @@ export function plantVerdict(planted: number, seen: number): void {
  * kind and is left out, but for KEY_FIELDS' codes.
  */
 const KIND_FIELDS = new Set(['kind', 'what', 'why', 'dir', 'by', 'side', 'parse', 'how', 'section', 'pool', 'stage',
-  'fix', 'on', 'form', 'status', 'type', 'types', 'unknown', 'schema', 'with', 'declared', 'problem']);
+  'fix', 'on', 'form', 'status', 'type', 'types', 'unknown', 'schema', 'with', 'declared', 'problem', 'errorCode']);
 /** Codes whose kind is in other fields too: an attribute's problem is its entity's and its name's. */
 const KEY_FIELDS: Record<string, string[]> = {
   'step.attribute': ['owner', 'name'],
