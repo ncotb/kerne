@@ -36,14 +36,13 @@ export const JOIN_SKIP_WORDS = {
 } as const;
 
 /**
- * Why a split was refused (splitFlips), each way it was tried: `noTriangle` a face's boundary segment on no triangle
- * of that face; `fanTurns` a triangle of a split's fan (from the third corner of the triangle it replaces) turned
- * against that triangle or of no area, and its polygon couldn't be cut into ears instead (earsOf); `twoSplits` one
- * triangle split on two of its sides, and its polygon couldn't be cut; `cutOverlaps` a polygon's ears overlap a
- * triangle of a face across the edge (covers); `moveTurns` a point moved onto the joined points turns over a
- * triangle it's a corner of (in any face).
+ * Why a split was refused (splitFlips), each way it was tried: `fanTurns` a triangle of a split's fan (from the third
+ * corner of the triangle it replaces) turned against that triangle or of no area, and its polygon couldn't be cut
+ * into ears instead (earsOf); `twoSplits` one triangle split on two of its sides, and its polygon couldn't be cut;
+ * `cutOverlaps` a polygon's ears overlap a triangle of a face across the edge (covers); `moveTurns` a point moved
+ * onto the joined points turns over a triangle it's a corner of (in any face).
  */
-export type SplitFlipsWhy = 'noTriangle' | 'fanTurns' | 'moveTurns' | 'twoSplits' | 'cutOverlaps';
+export type SplitFlipsWhy = 'fanTurns' | 'moveTurns' | 'twoSplits' | 'cutOverlaps';
 
 export interface Joined {
   /** The result, joined (`r` itself where nothing was). */
@@ -462,7 +461,8 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
               }
             }
           }
-          if (tri < 0) { flipped = 'noTriangle'; break; }
+          // (A boundary segment is a side of exactly one of the face's triangles, by the walk's construction.)
+          if (tri < 0) throw new InvariantError('segmentNoTriangle', id);
           const chain: (number | V3)[] = [s.a, ...inner, s.b];
           if (!forward) chain.reverse();
           const e = splits.add(face, tri);

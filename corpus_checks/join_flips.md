@@ -39,4 +39,4 @@ The alternatives not taken:
 
 ## Since
 
-The join's refusals carry why (`Joined.flips`, `SplitFlipsWhy`: `fanTurns`, `moveTurns`, `twoSplits`, `noTriangle`, for the two ways it tries: the points moved onto the edge, and kept). `join_flips.ts` records every composite the fallback tidies and counts the holes by them; its log is `join_flips.log` (`demos.txt` at fine and medium x the three targets, by the check at 3c9b0a02, before its crossing columns and its tally of every refusal by why).
+The join's refusals carry why (`Joined.flips`, `SplitFlipsWhy`: `fanTurns`, `moveTurns`, `twoSplits`, `cutOverlaps`, for the two ways it tries: the points moved onto the edge, and kept). `join_flips.ts` records every composite the fallback tidies and counts the holes by them; its log is `join_flips.log` (`demos.txt` at fine and medium x the three targets, by the check at 3c9b0a02, before its crossing columns and its tally of every refusal by why).
