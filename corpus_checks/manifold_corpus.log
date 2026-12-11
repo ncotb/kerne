@@ -1,16 +1,21 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 26.9; speed 5196 on 1 thread, 46302 on 18
-manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, medium profile (0.1 mm, 0.2617993877991494 rad), healing off, welded at the meshes' positions, per closed shell; crossing sampled at 4000 triangles a shell; ours's limit 120 s of CPU, the references' 600 s of wall; 2100 s, 2 processes x 2 workers per backend
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 19.8; speed 4674 on 1 thread, 41926 on 18
+manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, medium profile (0.1 mm, 0.2617993877991494 rad), healing off, welded at the meshes' positions, per closed shell; crossing sampled at 4000 triangles a shell; ours's limit 120 s of CPU, the references' 600 s of wall; 2107 s, 2 processes x 2 workers per backend
 
 ## test_corpus/third_party.txt
 517 files (0 over 1000 MB skipped, 0 failed), 3258 B-rep parts
   ours: parts without faces 142; meshed 3107, failed whole 3; with a face without triangles (open by design, not checked) 19; without a closed shell 1933; checked 1161: manifold 1154 of 1161 (99.4%), crossing (sampled) 31, manifold and no crossing 1126 of 1161 (97.0%)
-    failed whole, by why: 3 tessellation failed: tessellation timed out after N ms of CPU time (last: face #N (row N),
+    failed whole, by why:
+      3 error tessellation.failed errorCode=cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: tessellation timed out after 120000 ms of CPU time (last: face #2767 (row 8), split round 6, 5 of 1
     parts with (total): edges used once 0 (0), edges used twice the same way 4 (828), edges used more than twice 2 (348), degenerate triangles 0 (0), non-manifold vertices 7 (1150)
   OCCT: parts without faces 142; meshed 3113, failed whole 2; with a face without triangles (open by design, not checked) 17; without a closed shell 1943; checked 1154: manifold 1143 of 1154 (99.0%), crossing (sampled) 45, manifold and no crossing 1103 of 1154 (95.6%)
-    failed whole, by why: 1 native builder: not built yet: an edge without a vertex; 1 OCCT: aborted inside OCCT
+    failed whole, by why:
+      1 error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+      1 error mesh.partFailed kind=aborted  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
     parts with (total): edges used once 6 (375), edges used twice the same way 1 (2), edges used more than twice 6 (465), degenerate triangles 0 (0), non-manifold vertices 11 (746)
   SMLib: parts without faces 142; meshed 3108, failed whole 4; with a face without triangles (open by design, not checked) 34; without a closed shell 1929; checked 1149: manifold 1128 of 1149 (98.2%), crossing (sampled) 56, manifold and no crossing 1085 of 1149 (94.4%)
-    failed whole, by why: 2 tessellation failed: RuntimeError: memory access out of bounds; 2 SMLib: out of memory
+    failed whole, by why:
+      2 error tessellation.failed errorCode=trap  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: RuntimeError: memory access out of bounds
+      2 error mesh.partFailed kind=outOfMemory  e.g. gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: out of memory
     parts with (total): edges used once 10 (1425), edges used twice the same way 1 (6), edges used more than twice 15 (1792), degenerate triangles 0 (0), non-manifold vertices 21 (2279)
 
 ## test_corpus/demos.txt
@@ -25,13 +30,18 @@ manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, m
 ## all lists
 546 files (0 over 1000 MB skipped, 0 failed), 6666 B-rep parts
   ours: parts without faces 155; meshed 6502, failed whole 3; with a face without triangles (open by design, not checked) 52; without a closed shell 1934; checked 4522: manifold 4509 of 4522 (99.7%), crossing (sampled) 57, manifold and no crossing 4457 of 4522 (98.6%)
-    failed whole, by why: 3 tessellation failed: tessellation timed out after N ms of CPU time (last: face #N (row N),
+    failed whole, by why:
+      3 error tessellation.failed errorCode=cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: tessellation timed out after 120000 ms of CPU time (last: face #2767 (row 8), split round 6, 5 of 1
     parts with (total): edges used once 2 (18), edges used twice the same way 4 (828), edges used more than twice 6 (354), degenerate triangles 0 (0), non-manifold vertices 13 (1177)
   OCCT: parts without faces 155; meshed 6508, failed whole 2; with a face without triangles (open by design, not checked) 48; without a closed shell 1944; checked 4517: manifold 4471 of 4517 (99.0%), crossing (sampled) 124, manifold and no crossing 4369 of 4517 (96.7%)
-    failed whole, by why: 1 native builder: not built yet: an edge without a vertex; 1 OCCT: aborted inside OCCT
+    failed whole, by why:
+      1 error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+      1 error mesh.partFailed kind=aborted  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
     parts with (total): edges used once 30 (806), edges used twice the same way 4 (12), edges used more than twice 30 (572), degenerate triangles 0 (0), non-manifold vertices 46 (1308)
   SMLib: parts without faces 155; meshed 6503, failed whole 4; with a face without triangles (open by design, not checked) 72; without a closed shell 1930; checked 4505: manifold 4400 of 4505 (97.7%), crossing (sampled) 199, manifold and no crossing 4267 of 4505 (94.7%)
-    failed whole, by why: 2 tessellation failed: RuntimeError: memory access out of bounds; 2 SMLib: out of memory
+    failed whole, by why:
+      2 error tessellation.failed errorCode=trap  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: RuntimeError: memory access out of bounds
+      2 error mesh.partFailed kind=outOfMemory  e.g. gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: out of memory
     parts with (total): edges used once 70 (40069), edges used twice the same way 2 (12), edges used more than twice 66 (2675), degenerate triangles 0 (0), non-manifold vertices 105 (41042)
 
 ### Ours's parts not manifold (13), with the faces holding most of their edge defects
