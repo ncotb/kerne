@@ -211,10 +211,11 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
       resolve({ ...(dialog.returnValue ? { button: dialog.returnValue } : {}),
         ...(field ? { input: field.value.trim() } : {}) });
     });
-    // On a touch screen the content's first control isn't focused: iOS opens a <select>'s picker whenever it's
-    // focused (Settings' Theme popped its list open), so the dialog itself takes the focus.
+    // The content's first control isn't focused where it's a <select> (iOS opens its picker whenever it's focused, and
+    // an iPad with a keyboard isn't coarse: Settings' first pulldown popped its list open), nor on a touch screen at
+    // all: the dialog itself takes the focus.
     const control = o.content?.querySelector<HTMLElement>('select, input');
-    const own = control && coarse() && !(o.input && !o.input.noFocus);
+    const own = control && (coarse() || control.tagName === 'SELECT') && !(o.input && !o.input.noFocus);
     // (With the field's noFocus, no field of the content's either, such as the demo picker's filter: the main button,
     // so a phone's keyboard comes up only when one is tapped.)
     const primary = buttons.querySelector<HTMLButtonElement>('button.primary');

@@ -7599,6 +7599,40 @@ await check('text encoding', async () => {
     `Detect again: ${j}`);
   return undefined;
 });
+// Each folder's defaults button sets its own settings alone, to the app's defaults (a check page starts with healing
+// off): Use Meshing Defaults the desktop's profile, medium, healing left as set; Use Healing Defaults healing on and
+// strayPole on (cad-heal's defaults), the profile left as set.
+await check('meshing and healing defaults', async () => {
+  const r = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const c = (k) => ui.settings.controllersRecursive().find((x) => x.key === k);
+    const now = () => ({ profile: c('Profile').getValue(), heal: c('Heal B-reps').getValue(),
+      stray: c('strayPole').getValue() });
+    const start = now();
+    // (Away from every default: fine, healing and strayPole off.)
+    const set = () => {
+      c('Profile').setValue('fine');
+      c('Heal B-reps').setValue(false);
+      c('strayPole').setValue(false);
+    };
+    set();
+    const changed = now();
+    c('Defaults').$button.click();
+    const meshing = now();
+    set();
+    c('Use Healing Defaults').$button.click();
+    const healing = now();
+    return { start, changed, meshing, healing };
+  })()`) as { after: Record<'start' | 'changed' | 'meshing' | 'healing', { profile: string; heal: boolean;
+    stray: boolean }> };
+  const { start, changed, meshing, healing } = r.after, j = JSON.stringify(r.after);
+  expect(start.profile === 'medium' && changed.profile === 'fine' && !changed.heal && !changed.stray, `set: ${j}`);
+  expect(meshing.profile === 'medium' && !meshing.heal && !meshing.stray,
+    `Use Meshing Defaults: medium, healing as set: ${j}`);
+  expect(healing.heal === true && healing.stray === true && healing.profile === 'fine',
+    `Use Healing Defaults: healing and strayPole on, the profile as set: ${j}`);
+  return undefined;
+});
 // Settings' Autos say what they are: Theme's the system's, Layout's, Touch behaviours' and Shortcut hints' by the
 // media (a desktop's window: wide, no touch, hints), each again as the media change (a dark system, a narrow window).
 await check('settings autos', async () => {
@@ -7730,8 +7764,9 @@ await check('back button', async () => {
     off.then)}`);
   return undefined;
 });
-// The focus as Settings opens: on a touch screen the dialog itself (iOS opens a focused <select>'s picker, so focusing
-// Theme popped its list open), elsewhere Theme, its first control (the keyboard changes it at once).
+// The focus as Settings opens: the dialog itself, on a touch screen and elsewhere (iOS opens a focused <select>'s
+// picker, so focusing Theme popped its list open; an iPad with a keyboard isn't a touch screen to the page), its first
+// control being a pulldown.
 await check('settings focus on touch screens', async () => {
   const look = `(async () => {
     await cadViewer.ready;
@@ -7745,8 +7780,8 @@ await check('settings focus on touch screens', async () => {
   const onPhone = (await page('?check', look, { phone: true })).after as { dialog: boolean; select: boolean };
   const onDesk = (await page('?check', look)).after as { dialog: boolean; select: boolean };
   const j = JSON.stringify({ onPhone, onDesk });
-  expect(onPhone.dialog && !onPhone.select, `on a phone the dialog has the focus, not Theme: ${j}`);
-  expect(!onDesk.dialog && onDesk.select, `on a desktop Theme has it: ${j}`);
+  expect(onPhone.dialog && !onPhone.select, `on a phone the dialog has the focus, not a pulldown: ${j}`);
+  expect(onDesk.dialog && !onDesk.select, `on a desktop too (its first control a pulldown): ${j}`);
   return undefined;
 });
 // The keys' hints on a touch screen with no mouse or trackpad (an emulated phone): hidden, until a key is pressed
@@ -7871,8 +7906,8 @@ await check('control folders', async () => {
         const f = ui.settings.folders.find((x) => x.domElement === el);
         if (f) return [f.key, f._closed, f.controllers.map((x) => x.key + (x._disabled ? ' (off)' : ''))];
         return ui.settings.controllers.find((x) => x.domElement === el).key;
-      }), renamed: ['Text encoding (STEP)', 'Limit ms'].map((k) => ui.settings.controllers.find((x) => x.key === k)
-        .$name.textContent), enabled: !!b && !b._disabled && document.fullscreenEnabled };
+      }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults'].map((k) => ui.settings.controllersRecursive()
+        .find((x) => x.key === k).$name.textContent), enabled: !!b && !b._disabled && document.fullscreenEnabled };
   })()`, { then: async (sessionId) => {
     const on = await evaluate(sessionId, press);
     const off = await evaluate(sessionId, press);
@@ -7902,9 +7937,9 @@ await check('control folders', async () => {
   expect(!a.rendering, `no Rendering: ${j}`);
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
-  // (By their keys: two reworded keep their old ones, shown as reworded.)
-  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms', `reworded: ${j}`);
-  expect(JSON.stringify(a.settings) === JSON.stringify(['Theme', 'Text encoding (STEP)', 'Device', 'Layout',
+  // (By their keys: three reworded keep their old ones, shown as reworded.)
+  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults', `reworded: ${j}`);
+  expect(JSON.stringify(a.settings) === JSON.stringify(['Text encoding (STEP)', 'Theme', 'Device', 'Layout',
     'Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube', 'Tap marks',
     'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving', 'Antialiasing (SMAA)',
     ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)']],
@@ -7912,7 +7947,7 @@ await check('control folders', async () => {
       'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)']],
     ['Lighting', true, ['Shininess', 'Specular', 'Ambient light', 'Headlight', 'Reset lighting to defaults',
       'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']],
-    ['B-Rep Healing', true, ['Heal B-reps']],
+    ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
       'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Min triangle corner (degrees)',
       'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)', 'Defaults']]]),

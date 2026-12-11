@@ -72,8 +72,8 @@ Recording/Record
 Recording/Download recording
 Recording/Replay recording...
 Recording/Stop replay
-Settings/Theme
 Settings/Text encoding (STEP)
+Settings/Theme
 Settings/Device
 Settings/Layout
 Settings/Touch behaviours
@@ -110,6 +110,7 @@ Settings/Lighting/AO intensity
 Settings/Lighting/AO radius (pixels)
 Settings/Lighting/AO quality
 Settings/B-Rep Healing/Heal B-reps
+Settings/B-Rep Healing/Use Healing Defaults
 Settings/B-Rep Healing/Healing fixes/strayPole
 Settings/B-Rep Healing/Healing fixes/pcurveMissingOnPlane
 Settings/B-Rep Healing/Healing fixes/pcurveMissingOnElementary

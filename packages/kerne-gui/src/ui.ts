@@ -1131,14 +1131,22 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   step.add(settings, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
   step.add(settings, 'keepFailing').name('Keep faces that would fail');
   step.add(settings, 'cache').name('Cache (IndexedDB)');
-  // (Healing's settings too: one set of defaults for both folders.)
-  step.add({ defaults: () => assign(defaultSettings(DEVICE_PROFILES[viewer.device])) }, 'defaults').name('Defaults');
+  // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).
+  const defaultsOf = () => defaultSettings(DEVICE_PROFILES[viewer.device]);
+  keyed(step.add({ defaults: () => {
+    const { heal: _h, healFixes: _f, healFit: _t, ...meshing } = defaultsOf();
+    assign(meshing);
+  } }, 'defaults').name('Use Meshing Defaults'), 'Defaults');
   // Healing (cad-heal), before meshing; its fixes under a disclosure, closed.
   const healing = sgui.addFolder('B-Rep Healing');
   healing.add(settings, 'heal').name('Heal B-reps');
   const fixes = healing.addFolder('Healing fixes').close();
   for (const f of HEAL_FIXES) fixes.add(settings.healFixes, f);
   fixes.add(settings, 'healFit').name('Fit (mm)');
+  healing.add({ defaults: () => {
+    const { heal, healFixes, healFit } = defaultsOf();
+    assign({ heal, healFixes, healFit });
+  } }, 'defaults').name('Use Healing Defaults');
   shown();
 
   // The tree panel: a new one for each model; refreshed (at most once a frame) as meshes arrive.
@@ -1946,7 +1954,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (viewer.model?.format === 'step') void meshAgain();
     });
   const relabelEncoding = () => relabelFirst(encodingControl, autoEncoding());
-  layOut(sgui, [themeControl, encodingControl, deviceControl, layoutControl, touchControl, hintsControl,
+  layOut(sgui, [encodingControl, themeControl, deviceControl, layoutControl, touchControl, hintsControl,
     detailsControl, motionControl, axesControl, cubeControl, ...tapControls, confirmControl, smaaControl, sectionLook,
     appearances, lighting, healing, step] as unknown as (Control | GUI)[]);
 
