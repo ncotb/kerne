@@ -1,21 +1,25 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 11.6; speed 4930 on 1 thread, 51307 on 18
-files 517 (0 over 1000 MB skipped), 6533 s
-placed parts with triangles 4864 (7 hidden; 2074 visible ones not closed solids); triangles placed 19737231
-json: 920.3 MB, 4803 placed parts, 18629359 triangles; import 21.7 s, healing and tessellation 1649.3 s, export 14.1 s, main 1685.2 s
-glb: 42.6 MB, 4796 placed parts, 18626157 triangles; import 21.1 s, healing and tessellation 1725.2 s, export 9.4 s, main 1755.7 s
-gltf: 42.6 MB, 4796 placed parts, 18626157 triangles; import 23.1 s, healing and tessellation 1688.5 s, export 8.8 s, main 1720.5 s
-3mf: 192.9 MB, 2661 placed parts, 15941864 triangles; import 16.2 s, healing and tessellation 1467.9 s, export 36.7 s, main 1520.8 s
-bin sample: 20 files x 4 formats; startup (wall time less the summary's times) median 0.2 s, range 0.2 s-0.3 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.3; speed 5821 on 1 thread, 73566 on 18
+files 517 (0 over 1000 MB skipped), 5360 s
+placed parts with triangles 4864 (7 hidden; 2073 visible ones not closed solids); triangles placed 23058535
+json: 920.3 MB, 4803 placed parts, 18629359 triangles; import 16.4 s, healing and tessellation 1360.7 s, export 11.1 s, main 1388.3 s
+  by the fallback: 4 parts whole (noTriangles 2, threw:timeout 2); 6 faces in 3 parts
+glb: 42.6 MB, 4796 placed parts, 18626157 triangles; import 16.3 s, healing and tessellation 1360.6 s, export 7.1 s, main 1384.1 s
+  by the fallback: 4 parts whole (noTriangles 2, threw:timeout 2); 6 faces in 3 parts
+gltf: 42.6 MB, 4796 placed parts, 18626157 triangles; import 16.1 s, healing and tessellation 1360.9 s, export 7.0 s, main 1384.0 s
+  by the fallback: 4 parts whole (noTriangles 2, threw:timeout 2); 6 faces in 3 parts
+3mf: 205.5 MB, 2661 placed parts, 16852462 triangles; import 12.3 s, healing and tessellation 1125.8 s, export 29.8 s, main 1168.0 s
+  by the fallback: 5 parts whole (noTriangles 2, threw:timeout 3); 14 faces in 10 parts
+bin sample: 20 files x 4 formats; startup (wall time less the summary's times) median 0.2 s, range 0.2 s-0.2 s
 validator issues (glb and gltf):
     964 info UNSUPPORTED_EXTENSION
    6514 info UNUSED_OBJECT
 slowest runs of main:
-  260.6 s  glb  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-  231.1 s  gltf  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-  175.3 s  json  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-  122.9 s  3mf  gkv311-opencascade-dataset/step/bug30014.stp
-  121.7 s  json  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
-  121.5 s  3mf  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+  153.0 s  glb  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+  153.0 s  json  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+  152.8 s  gltf  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+  121.1 s  3mf  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+  121.1 s  glb  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+  121.1 s  json  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
 exits: json 0: 509, 4: 8; glb 0: 509, 4: 8; gltf 0: 509, 4: 8; 3mf 0: 494, 4: 23
 runs exiting 4, a file in a format (its default target failed: the withheld faces by criterion, over the parts, the parts not a closed manifold, and those without a mesh): 47 of 2068
   gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP 3mf: b 1, k 1
@@ -24,9 +28,9 @@ runs exiting 4, a file in a format (its default target failed: the withheld face
   gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP json: b 1, k 1
   gkv311-opencascade-dataset/step/OCC8228.stp 3mf: m 1
   gkv311-opencascade-dataset/step/as1_motor.step 3mf: no mesh 2
-  gkv311-opencascade-dataset/step/as1_motor.step glb: b 1, no mesh 1
-  gkv311-opencascade-dataset/step/as1_motor.step gltf: b 1, no mesh 1
-  gkv311-opencascade-dataset/step/as1_motor.step json: b 1, no mesh 1
+  gkv311-opencascade-dataset/step/as1_motor.step glb: no mesh 1
+  gkv311-opencascade-dataset/step/as1_motor.step gltf: no mesh 1
+  gkv311-opencascade-dataset/step/as1_motor.step json: no mesh 1
   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step 3mf: not manifold 1
   gkv311-opencascade-dataset/step/bug25013_25013faces.stp 3mf: m 1
   gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step 3mf: c 1
@@ -65,8 +69,11 @@ runs exiting 4, a file in a format (its default target failed: the withheld face
   gkv311-opencascade-dataset/step/trj7_c2-db-214.stp 3mf: a 1
   gkv311-opencascade-dataset/step/trj7_c2-td-203.stp 3mf: a 4
   gkv311-opencascade-dataset/step/trj9_ap209-mp.stp 3mf: not manifold 2
-parts failed on a time limit (CPU cap or wall timeout), a file in a format: 1; the run's and the expectation's differing, so the format not compared: 0
+parts failed on a time limit (CPU cap or wall timeout), a file in a format: 4; the run's and the expectation's differing, so the format not compared: 0
   gkv311-opencascade-dataset/step/as1_motor.step 3mf: in both: #1070
+  gkv311-opencascade-dataset/step/as1_motor.step glb: in both: #1070
+  gkv311-opencascade-dataset/step/as1_motor.step gltf: in both: #1070
+  gkv311-opencascade-dataset/step/as1_motor.step json: in both: #1070
 problems 2
   gkv311-opencascade-dataset/step/as1_motor.step: 3mf: summary placed 33, expected 34
-  gkv311-opencascade-dataset/step/as1_motor.step: 3mf: summary triangles 1708976, expected 2295360
+  gkv311-opencascade-dataset/step/as1_motor.step: 3mf: summary triangles 1708976, expected 5616664
