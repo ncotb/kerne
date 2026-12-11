@@ -32,7 +32,7 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
   ['colorgroup', 'Colours as colorgroup (else basematerials)', 'threemf'],
   ['assembly', 'The assembly as components (else an item per placed part)', 'threemf'],
   ['surfaces', 'Open meshes as surfaces (else left out)', 'threemf'],
-  ['stepMeshes', "B-rep parts' meshes beside them (for readers that can't mesh them)", 'stepMeshes'],
+  ['stepMeshes', "B-rep parts' meshes beside them", 'stepMeshes'],
   ['keepHidden', 'Keep hidden instances (written hidden)', 'meshes'],
   ['keepEmpty', 'Keep empty nodes', 'lines'],
   ['extras', "Our extras (kerne's metadata)", 'meshes'],
