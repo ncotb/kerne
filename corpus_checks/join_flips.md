@@ -30,6 +30,12 @@ The join cuts a split triangle whose fan from its third corner would turn over, 
 
 On `cr10-printer` and `race-car` at fine:manufacturing it closes 11 of the 51 holes: cr10's 9 above and race-car's 2. Exactly those 5 parts' meshes change; the other 1367 are byte-identical, and no hole is new. The cut of race-car's faces has no open, non-manifold or turned mesh edge and no crossings, and its area of 62.4845 mm^2 lies between tess-kerne's 62.4683 and SMLib's 62.5094 (a B-spline face: no exact area). The cut leaves race-car's #1045696 and one of #1055468's two edges (`fanTurns` both ways), and cr10's other 36 holes (their polygons can't be cut, or a `moveTurns` or other skip besides).
 
+Why the cut leaves race-car's two refused `fanTurns` both ways (found by sandbox3 from a dump of the plan at 8cfe9ded): in each, the triangle split is a needle, and points along its split side, within the deflection of that side, lie past its other side at its sharp corner, so the polygon of its corners and those points crosses itself and has no ears. The points along the edge run in order (no reflex corner, no backtracking); the guard isn't involved.
+- #1045696's edge #522423: the triangle is the neighbour's (#1045457, tess-kerne's): a side of 0.1427 mm, its third corner 0.0031 mm over the side's middle (2.5 degrees at its start), and the first point 8.5e-5 mm past the other side, the same whether points are moved or kept.
+- #1055468's edge #545287: the triangle is the face's own, planar: a side of 120.4 mm, its third corner beyond the side's end at 0.059 mm (0.016 degrees), the edge's curve bowing 0.017 to 0.034 mm off the chord, so two points lie 0.012 to 0.023 mm past the other side.
+
+No polygon inside one such triangle can be cut. It would take the triangle across the needle's other side, in the same face, cut with it (the two as one polygon), or that diagonal flipped first.
+
 An earlier decision kept cr10's 45 as holes, on the premise that the face taken and the small face face the same way, one covering the other. That premise was wrong, and this decision replaces it.
 
 The alternatives not taken:
