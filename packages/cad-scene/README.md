@@ -321,35 +321,35 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | Field | Type | What |
 |---|---|---|
 | `entityId` | `Float64Array` | each row's face id |
-| `partSize` | `number` | *longest edge*'s reference: the part's size (tess-kerne's `partSize`); NaN where unknown |
-| `triangles` | `Uint32Array` | *complete*, *triangles*: its triangles, degenerate ones included |
-| `degenerate` | `Uint32Array` | *degenerate*: its triangles with two corners at one position |
-| `nonManifoldEdges` | `Uint32Array` | *manifold* (within the face): its mesh edges, welded by position, used three times or more, or twice the same way |
-| `openEdges` | `Uint32Array` | *manifold* (within the face): its mesh edges used once (its boundary, or holes) |
-| `holeEdges` | `Int32Array` | *manifold* (within the face): of those, the ones on no B-rep edge's polyline (a hole); -1 where the result has no edges |
-| `area` | `Float64Array` | *area*: its mesh's area |
-| `oracleArea` | `Float64Array` | *area*: the area oracle's area, times its shells' uses; NaN where it trusts none |
-| `areaClass` | `Uint8Array` | *area*: an [`AREA`](#area) class |
-| `tolerance` | `Float64Array` | *distance*'s face tolerance (tess-kerne's: the part's uncertainty, else 1e-5, at least 1e-9 x its vertices' box, widened by the face's own); NaN without the model |
-| `deviation` | `Float64Array` | *distance*: its largest distance from the surface, as `deviationCheck` says |
-| `deviationCheck` | `Uint8Array` | *distance*: a [`CHECK`](#check): how `deviation` was found |
-| `normalAngle` | `Float64Array` | *angle*: its largest angle between facet and surface normals, as `normalCheck` says |
-| `normalCheck` | `Uint8Array` | *angle*: a [`CHECK`](#check) |
-| `turned` | `Int32Array` | *turned*: facets turned against the mean of their corners' shipped normals; -1 without normals |
-| `folds` | `Uint32Array` | *folds*: pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from each other (normals more than 90 degrees apart) |
-| `foldArea` | `Float64Array` | *folds*: the area of the smaller triangle of each fold (each triangle once) |
-| `minAngle` | `Float64Array` | *smallest angle*: its smallest triangle angle |
-| `belowMinAngle` | `Uint32Array` | *smallest angle*: its triangles under the request's `minAngle` |
-| `longestEdge` | `Float64Array` | *longest edge*: its longest edge |
-| `expected` | `Float64Array` | *triangles*: its expected triangles |
-| `expectedSource` | `Uint8Array` | *triangles*: an [`EXPECTED`](#expected): where that count came from |
-| `unsewnEdges` | `Int32Array` | *manifold* (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined; -1 where not joined |
-| `orientation` | `Uint8Array` | *oriented*: an [`ORIENTATION`](#orientation), where the result is joined and oriented |
-| `filled` | `Uint8Array` | *complete*: 1 where only the sliver fill meshed the face (no backend did), its row then measured on the filled mesh; 0 otherwise |
+| `partSize` | `number` | `crit-longest-edge`'s reference: the part's size (tess-kerne's `partSize`); NaN where unknown |
+| `triangles` | `Uint32Array` | `crit-complete`, `crit-triangles`: its triangles, degenerate ones included |
+| `degenerate` | `Uint32Array` | `crit-degenerate`: its triangles with two corners at one position |
+| `nonManifoldEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used three times or more, or twice the same way |
+| `openEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges used once (its boundary, or holes) |
+| `holeEdges` | `Int32Array` | `crit-manifold` (within the face): of those, the ones on no B-rep edge's polyline (a hole); -1 where the result has no edges |
+| `area` | `Float64Array` | `crit-area`: its mesh's area |
+| `oracleArea` | `Float64Array` | `crit-area`: the area oracle's area, times its shells' uses; NaN where it trusts none |
+| `areaClass` | `Uint8Array` | `crit-area`: an [`AREA`](#area) class |
+| `tolerance` | `Float64Array` | `crit-distance`'s face tolerance (tess-kerne's: the part's uncertainty, else 1e-5, at least 1e-9 x its vertices' box, widened by the face's own); NaN without the model |
+| `deviation` | `Float64Array` | `crit-distance`: its largest distance from the surface, as `deviationCheck` says |
+| `deviationCheck` | `Uint8Array` | `crit-distance`: a [`CHECK`](#check): how `deviation` was found |
+| `normalAngle` | `Float64Array` | `crit-angle`: its largest angle between facet and surface normals, as `normalCheck` says |
+| `normalCheck` | `Uint8Array` | `crit-angle`: a [`CHECK`](#check) |
+| `turned` | `Int32Array` | `crit-turned`: facets turned against the mean of their corners' shipped normals; -1 without normals |
+| `folds` | `Uint32Array` | `crit-folds`: pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from each other (normals more than 90 degrees apart) |
+| `foldArea` | `Float64Array` | `crit-folds`: the area of the smaller triangle of each fold (each triangle once) |
+| `minAngle` | `Float64Array` | `crit-smallest-angle`: its smallest triangle angle |
+| `belowMinAngle` | `Uint32Array` | `crit-smallest-angle`: its triangles under the request's `minAngle` |
+| `longestEdge` | `Float64Array` | `crit-longest-edge`: its longest edge |
+| `expected` | `Float64Array` | `crit-triangles`: its expected triangles |
+| `expectedSource` | `Uint8Array` | `crit-triangles`: an [`EXPECTED`](#expected): where that count came from |
+| `unsewnEdges` | `Int32Array` | `crit-manifold` (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined; -1 where not joined |
+| `orientation` | `Uint8Array` | `crit-oriented`: an [`ORIENTATION`](#orientation), where the result is joined and oriented |
+| `filled` | `Uint8Array` | `crit-complete`: 1 where only the sliver fill meshed the face (no backend did), its row then measured on the filled mesh; 0 otherwise |
 
 #### `AREA`
 
-[`FaceRecords`](#facerecords)`.areaClass`: the *area* criterion's classes.
+[`FaceRecords`](#facerecords)`.areaClass`: the `crit-area` criterion's classes.
 
 | Value | Name | What |
 |---|---|---|
@@ -361,7 +361,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 
 #### `CHECK`
 
-[`FaceRecords`](#facerecords)`.deviationCheck` and `.normalCheck`: how a *distance* or *angle* value was found.
+[`FaceRecords`](#facerecords)`.deviationCheck` and `.normalCheck`: how a `crit-distance` or `crit-angle` value was found.
 
 | Value | Name | What |
 |---|---|---|
@@ -373,7 +373,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 
 #### `EXPECTED`
 
-[`FaceRecords`](#facerecords)`.expectedSource`: where the *triangles* criterion's expected count came from.
+[`FaceRecords`](#facerecords)`.expectedSource`: where the `crit-triangles` criterion's expected count came from.
 
 | Value | Name | What |
 |---|---|---|
@@ -384,7 +384,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 
 #### `ORIENTATION`
 
-[`FaceRecords`](#facerecords)`.orientation`: the *oriented* criterion.
+[`FaceRecords`](#facerecords)`.orientation`: the `crit-oriented` criterion.
 
 | Value | Name | What |
 |---|---|---|
@@ -845,7 +845,7 @@ The options, each on by default unless said: `edges` (keep B-rep edges in the me
 
 - **`faceFailures(mesh, { expected, measured: { measures, deflection } })`** judges each face's triangles against its measures: `failed` (no triangles, for a face over d x d), `partly` (short by more than max(3 % of A, d x P)), `excess` (over by more than max(10 % of A, d x P)), `unverified` (triangles but no sound area: the backend found it unsound, or over 1e20: `MAX_PLAUSIBLE_AREA`), with A the face's area, d the linear deflection and P the perimeter (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BOUNDARY_SLACK`). The fractions are relative tolerances, and d x P allows the strip along its boundary that a legitimate mesh, up to d inside the surface, may lose. A mesh can't legitimately be over its face by d x P, only by its boundary chords cutting past concave edges, so where the judge has the model and A is the area oracle's, the excess allowance is max(10 % of A, 1.5 x B) instead, B the bulge of the face's boundary chords past its edge curves within the surface (`bulge.ts`, `BULGE_FACTOR`; for faces one shell uses, over by more than 10 % but within d x P). A face several shells use (AP209's solids sharing faces) is meshed once in each under its one id and judged against its measures times its uses (`FaceMeasures.uses`).
 - **The area oracle in the measures** (`oracle`, default on): where the result has the oracle's area for a face and the backend's measure is unsound or missing, or more than 1 % off it (`ORACLE_DISAGREE`) where the oracle's error is within 1e-3 of its area (`ORACLE_REPLACE`), `Part.measures` keeps the oracle's area and perimeter, with a warning per part counting those replaced and `by` saying so (`occt ..., the area oracle's for 2 faces`): a backend can mesh a face wrongly and measure it as wrongly. `oracle: false` keeps the backend's.
-- **Errors** (each a warning instead under a target whose *manifold* only warns, rendering's): faces meshed short of or over their area ("N faces meshed short of or over their measured area: #ids"), beside the backends' "N faces failed to mesh"; **open edges** from every backend ("N edges along which the meshes of the faces they join don't meet": `openEdges`, the model edges two or more meshed faces use with a polyline segment only one triangle has, vertices matched by exact position; a free edge isn't counted); and **meshes that aren't a closed, oriented manifold** over the model's closed shells whose faces all have triangles (`shellDefects`, `manifold.ts`; `manifold: false` opts out): the mesh welded at exact positions, every mesh edge used exactly twice, once each way, every vertex's triangles one closed fan; topology only, no self-intersection test; degenerate triangles not judged. Its message names the first three bad edges (the model edge each lies on and each face's uses), and the faces it names go on the mesh as `Mesh.defectFaces` (with those edges' segments as `Mesh.defectEdgePositions`) for consumers that mark them. It sees what no other check does: a face meshed as its complement with its area right, or wound against its neighbours.
+- **Errors** (each a warning instead under a target whose `crit-manifold` only warns, rendering's): faces meshed short of or over their area ("N faces meshed short of or over their measured area: #ids"), beside the backends' "N faces failed to mesh"; **open edges** from every backend ("N edges along which the meshes of the faces they join don't meet": `openEdges`, the model edges two or more meshed faces use with a polyline segment only one triangle has, vertices matched by exact position; a free edge isn't counted); and **meshes that aren't a closed, oriented manifold** over the model's closed shells whose faces all have triangles (`shellDefects`, `manifold.ts`; `manifold: false` opts out): the mesh welded at exact positions, every mesh edge used exactly twice, once each way, every vertex's triangles one closed fan; topology only, no self-intersection test; degenerate triangles not judged. Its message names the first three bad edges (the model edge each lies on and each face's uses), and the faces it names go on the mesh as `Mesh.defectFaces` (with those edges' segments as `Mesh.defectEdgePositions`) for consumers that mark them. It sees what no other check does: a face meshed as its complement with its area right, or wound against its neighbours.
 - **Failed faces' outlines** (`outlines`): the backend's polylines for a wholly failed face, else the model's (cad-brep's `faceOutlines`, every face listed by the model, so a face missing from the mesh is found too); for a part that failed, a mesh of its faces' outlines alone.
 
 ## The repairs
@@ -899,43 +899,43 @@ The targets are data, cad-scene's `TARGETS`; `stepconv --describe-target <name>`
 
 ### Target criteria
 
-Each face's mesh is measured by these, in this order (the tie-break's order too). The true limit is what a mesh should meet; the target sets the multiple of it past which a mesh is warned of and the one past which it is an error.
+Each face's mesh is measured by these, in this order (the tie-break's order too). Each criterion's name is `crit-` and a few words (letters, digits and dashes), the name it goes by everywhere. The true limit is what a mesh should meet; the target sets the multiple of it past which a mesh is warned of and the one past which it is an error.
 
 | Criterion | What it measures | True limit | For OCCT and SMLib |
 |---|---|---|---|
-| *complete* | Complete: the face has triangles (warned of where only the sliver fill meshed it, judged on the filled mesh) | | measured |
-| *manifold* | Manifold: within the face, and sewn into its shell after the exact join | | measured |
-| *oriented* | Oriented: a closed shell's mesh faces out (turned over and warned of where it doesn't) | | measured |
-| *area* | Area against the area oracle's, where it trusts one (its error within 1% of it, `JUDGE_RELATIVE`) | short by more than max(3% of A, d x P), over by more than max(10% of A, d x P); a face one shell uses, over by more than 10% but within d x P, over by more than 1.5 x its boundary chords' bulge where that can be measured (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BULGE_FACTOR`) | measured |
-| *distance* | Distance from the surface | max(d, the face's tolerance) | unchecked by default |
-| *angle* | Angle between normals | the angular deflection | unchecked by default |
-| *turned* | Turned triangles: a facet against the mean of its corners' normals, as shipped | none | measured |
-| *folds* | Folds: two triangles sharing an edge, wound consistently, their facets more than 90 degrees apart; judged by the folded triangles' share of the face's mesh area | none | measured |
-| *smallest angle* | Smallest triangle angle (in 3D) | the target's minAngle, 10 degrees | measured |
-| *longest edge* | Longest edge | none, or 5% of the part's size under analysis | measured |
-| *triangles* | Triangles per face | min(ceiling, max(200,000, 64 x the face's expected count)); the ceiling 10M on desktops, 2M on phones and tablets (`H_FLOOR`, `H_MULTIPLE`) | where an expected count is known |
-| *degenerate* | Degenerate triangles (two corners at one position) | none | measured; dropped and counted |
-| *self-intersection* | Geometric self-intersection | not checked | |
+| `crit-complete` | Complete: the face has triangles (warned of where only the sliver fill meshed it, judged on the filled mesh) | | measured |
+| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join | | measured |
+| `crit-oriented` | Oriented: a closed shell's mesh faces out (turned over and warned of where it doesn't) | | measured |
+| `crit-area` | Area against the area oracle's, where it trusts one (its error within 1% of it, `JUDGE_RELATIVE`) | short by more than max(3% of A, d x P), over by more than max(10% of A, d x P); a face one shell uses, over by more than 10% but within d x P, over by more than 1.5 x its boundary chords' bulge where that can be measured (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BULGE_FACTOR`) | measured |
+| `crit-distance` | Distance from the surface | max(d, the face's tolerance) | unchecked by default |
+| `crit-angle` | Angle between normals | the angular deflection | unchecked by default |
+| `crit-turned` | Turned triangles: a facet against the mean of its corners' normals, as shipped | none | measured |
+| `crit-folds` | Folds: two triangles sharing an edge, wound consistently, their facets more than 90 degrees apart; judged by the folded triangles' share of the face's mesh area | none | measured |
+| `crit-smallest-angle` | Smallest triangle angle (in 3D) | the target's minAngle, 10 degrees | measured |
+| `crit-longest-edge` | Longest edge | none, or 5% of the part's size under analysis | measured |
+| `crit-triangles` | Triangles per face | min(ceiling, max(200,000, 64 x the face's expected count)); the ceiling 10M on desktops, 2M on phones and tablets (`H_FLOOR`, `H_MULTIPLE`) | where an expected count is known |
+| `crit-degenerate` | Degenerate triangles (two corners at one position) | none | measured; dropped and counted |
+| `crit-self-intersection` | Geometric self-intersection | not checked | |
 
-*distance* and *angle* of a backend other than tess-kerne are "unchecked", never "passed"; where the oracle trusts no area, *area* is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (*triangles*) is tess-kerne's size metric's (`expectedCounts`), computable for any backend's face; tess-kerne's own faces carry the count their cap meshed to, so they can't fail *triangles*.
+`crit-distance` and `crit-angle` of a backend other than tess-kerne are "unchecked", never "passed"; where the oracle trusts no area, `crit-area` is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (`crit-triangles`) is tess-kerne's size metric's (`expectedCounts`), computable for any backend's face; tess-kerne's own faces carry the count their cap meshed to, so they can't fail `crit-triangles`.
 
 ### How targets disposition criteria
 
 | Criterion | Rendering | Manufacturing | Analysis |
 |---|---|---|---|
-| *complete* | error | error | error |
-| *manifold* | warn | error | error |
-| *oriented* | warn | warn | warn |
-| *area* | warn past the true limit; error past 25% | warn; error past 15% | error past the true limit |
-| *distance* | warn past 1 x; error past 10 x | warn past 1 x; error past 2 x | warn past 1 x; error past 2 x |
-| *angle* | warn past 1 x | warn past 1 x; error past 2 x | warn past 1 x; error past 2 x |
-| *turned* | warn | warn | warn |
-| *folds* | warn past 0.1% of the area; error past 5% | warn; error past 1% | warn; error past 0.1% |
-| *smallest angle* | not judged (10 degrees still asked of the backends) | warn | warn past 1 x; error past 1.5 x |
-| *longest edge* | warn | warn | warn past 1 x; error past 1.5 x (true limit 5% of the part's size) |
-| *triangles* | error past 1 x | error past 1 x | error past 1 x |
-| *degenerate* | warn | warn | warn |
-| *self-intersection* | not checked | not checked | not checked |
+| `crit-complete` | error | error | error |
+| `crit-manifold` | warn | error | error |
+| `crit-oriented` | warn | warn | warn |
+| `crit-area` | warn past the true limit; error past 25% | warn; error past 15% | error past the true limit |
+| `crit-distance` | warn past 1 x; error past 10 x | warn past 1 x; error past 2 x | warn past 1 x; error past 2 x |
+| `crit-angle` | warn past 1 x | warn past 1 x; error past 2 x | warn past 1 x; error past 2 x |
+| `crit-turned` | warn | warn | warn |
+| `crit-folds` | warn past 0.1% of the area; error past 5% | warn; error past 1% | warn; error past 0.1% |
+| `crit-smallest-angle` | not judged (10 degrees still asked of the backends) | warn | warn past 1 x; error past 1.5 x |
+| `crit-longest-edge` | warn | warn | warn past 1 x; error past 1.5 x (true limit 5% of the part's size) |
+| `crit-triangles` | error past 1 x | error past 1 x | error past 1 x |
+| `crit-degenerate` | warn | warn | warn |
+| `crit-self-intersection` | not checked | not checked | not checked |
 | meshing asked | minAngle 10 degrees | and elementary faces' stretch capped at 16 | elementary faces' stretch capped at 1 (1.5 past 200,000 expected triangles) and their size at their width, free-form faces' stretch capped at 1 (their point cap 8 x their expected count; their own past 200,000 expected triangles, with a warning: `freeFormStretchBudget`), the longest edge 5%, shape flips |
 | time per part (in a worker) | the pool's (tess-workers' 120 s) | the pool's | 15 minutes (`limits.timeoutMs`; a host's lower limit wins: `targetTimeoutMs`) |
 | fallback asked | where a face is in error | where a face is in error | where a face misses any true limit |
@@ -948,7 +948,7 @@ Only the faces the trigger names choose between the two meshes; a face merely wa
 
 ### What users see
 
-- **Diagnostics** (`tessellateScene`): each face in error an error, each face warned of a warning, its source the face and its message the criteria past their levels with their values and whose mesh it is (`"face #91425: its mesh can't be checked against its area (occt finds its geometry unsound) (occt's mesh; an error under the rendering target's limits, so withheld)"`; a face without triangles names who didn't mesh it); and a warning per part counting the faces withheld and warned of by criterion, *smallest angle* and *longest edge* counted there alone unless the face is also warned of or in error for something else. A face the fallback mends has none; the fallback's own warning names the faces it took.
+- **Diagnostics** (`tessellateScene`): each face in error an error, each face warned of a warning, its source the face and its message the criteria past their levels with their values and whose mesh it is (`"face #91425: its mesh can't be checked against its area (occt finds its geometry unsound) (occt's mesh; an error under the rendering target's limits, so withheld)"`; a face without triangles names who didn't mesh it); and a warning per part counting the faces withheld and warned of by criterion, `crit-smallest-angle` and `crit-longest-edge` counted there alone unless the face is also warned of or in error for something else. A face the fallback mends has none; the fallback's own warning names the faces it took.
 - **The viewer:** an error withholds the face's mesh and opens the problems dialog; a warning keeps the face, reachable later through the About box.
 - **`stepconv`**: every mesh output has a target, by default manufacturing for 3MF, rendering for glTF and three.js, none for STEP (`--target` gives one, with `--step-meshes`). A part with a face withheld, or with no mesh, fails the target: the run exits 4 with nothing written, the summary naming the parts; `--exclude-failing` leaves those parts out and writes the rest (exit 0, or 3 with `--strict`), their errors still said. Under manufacturing and analysis a mesh that isn't a closed, oriented manifold fails the same way.
 - **Levels and records:** a level records its target and its withheld faces (`Lod.target`, `Lod.withheld`); `chooseLod`'s exact match, and so `exportView`'s `target`, wants the same target. The per-face record behind the classes (`TessellationRequest.records`, `TessellationResult.records`, `FaceRecords`, cad-scene's `records.ts`) is described in [`docs/dev-notes.md`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/docs/dev-notes.md).
