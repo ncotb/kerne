@@ -22,7 +22,8 @@
 // parts.failed errors, and this process's own meshing's) fails or not by the host's load and which core it ran on:
 // where such parts differ between stepconv's run and this process's expectation, the format's comparison is left out
 // and the parts named as timing-dependent, not a problem; where both have the same, compared as usual, parts named.
-// Prints, per format, sizes and the summary's import, tessellation and export times, the exits by code, and the
+// Prints, per format, sizes and the summary's import, tessellation and export times, what the fallback meshed (the
+// summary's: parts whole by why, a time limit's errorCode among them, and faces in parts), the exits by code, and the
 // runs exiting 4 with the criteria their withheld faces are in error by, the parts not manifold and without a mesh;
 // the parts over a time limit.
 // PLANT=cap: in about one file in 10 (corpus.ts's plantedPart), the expectation's first B-rep part made failed on the
@@ -46,7 +47,7 @@ import * as THREE from 'three';
 import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type TargetName, manifoldProblems,
   meshDeflections, placedName, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef,
   type Scene } from '../packages/cad-scene/src/index.ts';
-import { stepconv, type StepconvSummary } from '../packages/kerne-cli/src/stepconv.ts';
+import { stepconv, type FallbackCounts, type StepconvSummary } from '../packages/kerne-cli/src/stepconv.ts';
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
 import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -72,6 +73,8 @@ interface Result {
   failing: [Format, string][];
   /** Parts failed on a time limit: the format, whether the run's and the expectation's differ, and the parts. */
   timed: [Format, boolean, string][];
+  /** Each run's fallback counts, from its summary (exit 0 and 4 alike). */
+  fallback: [Format, FallbackCounts][];
   runs: [number, Format][];
   /** Planted (PLANT), and seen: under cap, timing-dependent in every format and no problem; under fail, a problem. */
   planted: boolean; seen: boolean;
@@ -221,7 +224,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
   async file(f, job) {
     const r: Result = { placed: 0, hidden: 0, notSolid: 0, triangles: 0, sampled: 0, startup: [],
       totals: Object.fromEntries(FORMATS.map((x) => [x, zero()])) as Result['totals'], issues: [], problems: [],
-      tooLarge: [], runs: [], exits: [], failing: [], timed: [], planted: false, seen: false };
+      tooLarge: [], runs: [], exits: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
@@ -329,6 +332,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       // (Every run here meshes: tessellation's time given, healing's in it.)
       const st = secs(s);
       if (!(st.tessellate > 0) || s.times.heal !== undefined) fp(`summary times ${JSON.stringify(s.times)}`);
+      if (s.fallback) r.fallback.push([format, s.fallback]);
+      else fp('summary without the fallback\'s counts');
       if (code === 4) {
         // (Nothing written; the criteria the withheld faces fail, counted over the parts, and parts with no mesh.)
         if (fs.existsSync(out)) fp('exit 4 with the output written');
@@ -416,6 +421,7 @@ if (import.meta.main) {
   const exits = new Map<string, number>();
   const failing: string[] = [];
   const timed: string[] = [];
+  const fallback = new Map(FORMATS.map((x) => [x, { whole: 0, wholeBy: {}, parts: 0, faces: 0 } as FallbackCounts]));
   let timedDiffer = 0, planted = 0, seen = 0;
   const t0 = Date.now();
   await runFiles(import.meta.url, check, files.map((f) => ({ path: f, job: { sample: sample.has(f) } })),
@@ -439,6 +445,11 @@ if (import.meta.main) {
       for (const [x, code] of r.exits) exits.set(`${x} ${code}`, (exits.get(`${x} ${code}`) ?? 0) + 1);
       for (const [x, why] of r.failing) failing.push(`${name} ${x}: ${why}`);
       if (r.planted) { planted++; if (r.seen) seen++; }
+      for (const [x, c] of r.fallback) {
+        const t = fallback.get(x)!;
+        t.whole += c.whole; t.parts += c.parts; t.faces += c.faces;
+        for (const [why, n] of Object.entries(c.wholeBy)) t.wholeBy[why] = (t.wholeBy[why] ?? 0) + n;
+      }
       for (const [x, differ, parts] of r.timed) {
         if (differ) timedDiffer++;
         timed.push(`${name} ${x}: ${differ ? 'timing-dependent (not compared): ' : 'in both: '}${parts}`);
@@ -455,6 +466,10 @@ if (import.meta.main) {
     console.log(`${format}: ${(t.bytes / 1e6).toFixed(1)} MB, ${t.parts} placed parts, ${t.triangles} triangles; `
       + `import ${s1(t.import)}, ${t.healed ? 'healing and ' : ''}tessellation ${s1(t.tessellate)}, `
       + `export ${s1(t.export)}, main ${s1(t.wall)}`);
+    const fb = fallback.get(format)!;
+    const by = Object.entries(fb.wholeBy).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    console.log(`  by the fallback: ${fb.whole} parts whole${by.length ? ` (${by.map(([w, n]) => `${w} ${n}`)
+      .join(', ')})` : ''}; ${fb.faces} faces in ${fb.parts} parts`);
   }
   const st = counts.startup.sort((a, b) => a - b);
   if (st.length) console.log(`bin sample: ${counts.sampled} files x ${FORMATS.length} formats; startup (wall time less `

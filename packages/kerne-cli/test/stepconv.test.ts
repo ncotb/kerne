@@ -17,7 +17,7 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { PoolTessellator } from '@ncotb/tess-workers';
-import { failedParts, failingParts, listed, notManifoldParts, stepconv, type StepconvSummary }
+import { failedParts, failingParts, fallbackOf, listed, notManifoldParts, stepconv, type StepconvSummary }
   from '../src/stepconv.ts';
 import { assembly, kerneBuilt, cube, load, root, run, sink, skip, smlibBuilt, tmp, triangles, wireframe }
   from './stepconv-helpers.ts';
@@ -686,6 +686,10 @@ test('stepconv: the summary as data, to --summary-json and onSummary', { skip },
   assert.deepEqual([r.code, r.data.target, r.data.withheld, r.data.parts.placed, r.data.triangles],
     [0, 'rendering', { faces: 0, byCriterion: {} }, 1, 12]);
   assert.equal(r.data.profile, 'medium');
+  // The fallback's counts: nothing by it on the cube; none without a fallback, or without meshing (below).
+  assert.deepEqual(r.data.fallback, { whole: 0, wholeBy: {}, parts: 0, faces: 0 });
+  const nf = await runs([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '-j', '2']);
+  assert.deepEqual([nf.code, nf.data.fallback], [0, undefined]);
   // A part with no mesh: failed, and failing the target.
   const broken = path.join(tmp, 'broken-summary.stp');
   fs.writeFileSync(broken, fs.readFileSync(cube, 'latin1').replace(/CLOSED_SHELL\('',\([^)]*\)\)/,
@@ -700,6 +704,7 @@ test('stepconv: the summary as data, to --summary-json and onSummary', { skip },
   assert.equal(st.data.parts.tessellated, undefined);
   assert.deepEqual([st.data.parts.total, st.data.parts.placed], [5, 18]);
   assert.equal(st.data.withheld, undefined);
+  assert.equal(st.data.fallback, undefined);
 });
 // Each failed part's errors: the part's own (by its source) of severity error, code and data whole; not a face's (its
 // own source), a warning, another part's, a meshed part's; none for a part that said none.
@@ -727,6 +732,32 @@ test('failedParts: the B-rep parts without a mesh, each with its errors\' codes 
     [2, []],
     [4, [{ code: 'mesh.partFailed', data: failed }]]]);
   void s2;
+});
+
+// What the fallback meshed: whole parts by why (a thrown problem by its errorCode), faces counted once per part
+// whatever said them (fallback.faces and fallback.face), a part with faces counted once; sourceless and other codes
+// not counted.
+test('fallbackOf: parts whole by why, and the parts and faces with faces by the fallback', () => {
+  const [a, b, c, e] = [1, 2, 3, 4].map((id) => ({ format: 'step', id }));
+  const base = { primary: 'kerne', fallback: 'smlib' };
+  const d = (code: string, data: object, source?: object) => ({ severity: 'warning', message: 'm', code,
+    data: { ...base, ...data }, ...(source ? { source } : {}) });
+  const diagnostics = [
+    d('fallback.part', { problems: [{ kind: 'threw', error: 'w', errorCode: 'cpuTimeout' }] }, a),
+    d('fallback.part', { problems: [{ kind: 'threw', error: 'w' }] }, b),
+    d('fallback.part', { problems: [{ kind: 'faces', how: 'failed', count: 2 }, { kind: 'open', count: 1 }] }, c),
+    d('fallback.part', {}, e),
+    d('fallback.faces', { target: 'manufacturing', problems: [], faces: [10, 11] }, c),
+    d('fallback.face', { face: 11, problems: [] }, c),
+    d('fallback.face', { face: 12, problems: [] }, c),
+    d('fallback.face', { face: 10, problems: [] }, e),
+    d('fallback.face', { face: 99, problems: [] }),
+    d('fallback.noBetter', { problems: [] }, a),
+    d('fallback.wire', { kind: 'curve', id: 5 }, b),
+  ] as unknown as Parameters<typeof fallbackOf>[0];
+  assert.deepEqual(fallbackOf(diagnostics), { whole: 4,
+    wholeBy: { 'threw:cpuTimeout': 1, threw: 1, faces: 1, 'none said': 1 }, parts: 2, faces: 4 });
+  assert.deepEqual(fallbackOf([]), { whole: 0, wholeBy: {}, parts: 0, faces: 0 });
 });
 
 test('failingParts: a part withholding faces at these deflections, not at another edges\' angle', () => {

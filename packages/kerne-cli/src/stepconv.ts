@@ -666,7 +666,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, ...(target ? { target: target.name } : {}),
-      ...(asked !== undefined ? { minAngle: asked } : {}) });
+      ...(asked !== undefined ? { minAngle: asked } : {}), fallback: fallback !== undefined });
     opts.onSummary?.(data);
     if (o['summary-json'] !== undefined) fs.writeFileSync(o['summary-json'], `${JSON.stringify(data, null, 2)}\n`);
     if (!o.quiet) io.stderr.write(summaryText(data, diagnostics, o.verbose, o['keep-failing'], pool?.timeoutMs));
@@ -795,7 +795,16 @@ export interface StepconvSummary {
    * counted under each).
    */
   withheld?: { faces: number; byCriterion: Partial<Record<Criterion, number>> };
+  /** Meshed (a FallbackTessellator), what its fallback backend meshed: fallbackOf. */
+  fallback?: FallbackCounts;
 }
+
+/**
+ * What the fallback backend meshed: parts whole (`fallback.part`), by why (the primary's first problem's kind, a
+ * thrown one's as `threw:` and its `errorCode`, else `threw`), and the parts with faces by it (`fallback.faces`,
+ * `fallback.face`) and those faces.
+ */
+export interface FallbackCounts { whole: number; wholeBy: Record<string, number>; parts: number; faces: number }
 
 /** A part in the summary: its index in the scene, and its source's id (a STEP part's representation). */
 export interface PartRef { part: number; id?: number | string }
@@ -818,12 +827,36 @@ export function failedParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, 
   return failed.map((i) => [i, bySource.get(scene.parts[i]!.sources[0]) ?? []] as const);
 }
 
+/** What the fallback backend meshed, from tessellateScene's diagnostics (each part's by its source). */
+export function fallbackOf(diagnostics: readonly Diagnostic[]): FallbackCounts {
+  const out: FallbackCounts = { whole: 0, wholeBy: {}, parts: 0, faces: 0 };
+  const faces = new Map<object, Set<number>>();
+  const add = (src: object, f: number) => {
+    let set = faces.get(src);
+    if (!set) faces.set(src, set = new Set());
+    set.add(f);
+  };
+  for (const d of diagnostics) {
+    if (!d.source) continue;
+    if (hasCode(d, 'fallback.part')) {
+      const p = d.data.problems?.[0];
+      const why = !p ? 'none said' : p.kind === 'threw' ? `threw${p.errorCode ? `:${p.errorCode}` : ''}` : p.kind;
+      out.whole++;
+      out.wholeBy[why] = (out.wholeBy[why] ?? 0) + 1;
+    } else if (hasCode(d, 'fallback.faces')) for (const f of d.data.faces) add(d.source, f);
+    else if (hasCode(d, 'fallback.face')) add(d.source, d.data.face);
+  }
+  out.parts = faces.size;
+  for (const set of faces.values()) out.faces += set.size;
+  return out;
+}
+
 /** The summary's facts, from the run. */
 export function summaryOf(scene: Scene, r: { exit: number; meshed: number | undefined;
   meshes: ReadonlyMap<number, unknown>; view: ExportView;
   written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
   cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
-  failing: readonly number[]; target?: string; minAngle?: number }): StepconvSummary {
+  failing: readonly number[]; target?: string; minAngle?: number; fallback?: boolean }): StepconvSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
   const walk = (n: ExportView['roots'][number]) => {
@@ -860,6 +893,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     }),
     diagnostics: { errors: count('error'), warnings: count('warning'), notes: count('info') },
     ...(r.target ? { withheld: withheldOf(scene, r.target, r.deflections, r.minAngle) } : {}),
+    ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
   };
 }
 
