@@ -7291,20 +7291,19 @@ await check('look along an axis and fit', async () => {
   expect(b.tampered.length === 1 && b.tampered[0].kind === 'end' && b.tampered[0].key === 'views'
     && (b.tampered[0].now as { fit?: boolean })?.fit === true,
     `the end's Fit otherwise: ${k}`);
-  // A Y-up file: the isos the world's, the first what the gnomon's origin asks for.
+  // A Y-up file: the isos the world's.
   const glb = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
     await cadViewer.ready;
     await cadViewer.idle();
     viewer.setView('front', { instant: true });
-    const asked = viewer.gnomonView('iso');
     ui.controls().find((c) => c.key === 'Fit').setValue(false);
     ui.controls().find((c) => c.key === 'Iso (top, front, right)').$button.click();
     const s = viewer.cameraState();
     const d = s.position.map((x, i) => x - s.target[i]), n = Math.hypot(...d);
-    return { asked, dir: d.map((x) => x / n), up: s.up };
-  })()`) as { after: { asked: string; dir: number[]; up: number[] } };
+    return { dir: d.map((x) => x / n), up: s.up };
+  })()`) as { after: { dir: number[]; up: number[] } };
   // (Fit off: the view's up as given, not made perpendicular.)
-  expect(glb.after.asked === 'isoFrontRight' && near(glb.after.dir, [s3, -s3, s3]) && near(glb.after.up, [0, 0, 1]),
+  expect(near(glb.after.dir, [s3, -s3, s3]) && near(glb.after.up, [0, 0, 1]),
     `a Y-up file: the world's iso: ${JSON.stringify(glb.after)}`);
   return undefined;
 });
@@ -10360,12 +10359,11 @@ await check('axes gnomon', async () => {
   return undefined;
 });
 // Clicks on the gnomon, by real mouse input: a label looks along its axis, that axis pointing at the viewer, or away
-// when it already does; the origin's box with an axis's symbol in it (a view along an axis) rolls the view 45 degrees
-// clockwise, [ and ] roll it 45 degrees counterclockwise and clockwise; otherwise the origin's box looks iso and does
-// nothing in the iso view;
-// each a press of the View menu's button (recorded as that control), never a pick; the pointer a hand over a label;
-// a finger's tap reaches further than a click. A GLB's labels are its own axes (its y the world's Z). Expectations
-// are the world's directions, the view's back read from the camera.
+// when it already does; the origin's box rolls the view 90 degrees clockwise, with an axis's symbol in it (a view along
+// an axis) or not (recorded as a roll); [ and ] roll it 45 degrees counterclockwise and clockwise; a label's a press of
+// the View menu's button (recorded as that control), never a pick; the pointer a hand over a label; a finger's tap
+// reaches further than a click. A GLB's labels are its own axes (its y the world's Z). Expectations are the world's
+// directions, the view's back read from the camera.
 await check('axes gnomon clicks', async () => {
   const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
@@ -10397,7 +10395,7 @@ await check('axes gnomon clicks', async () => {
     for (const [k, t] of ['z', 'z', 'x', 'y', 'y'].entries()) out[`${k} ${t}`] = await click(t);
     const up = async () => await evaluate(sid,
       'viewer.camera.up.toArray().map((v) => Math.round(v * 1000) / 1000)') as number[];
-    // The origin's box in a view along an axis (front, the y symbol there): rolled clockwise, still front.
+    // The origin's box in a view along an axis (front, the y symbol there): rolled 90 degrees clockwise, still front.
     out.alongOrigin = { back: await click('o'), up: await up() };
     // [ and ]: counterclockwise, then clockwise.
     for (const [key, code] of [['[', 'BracketLeft'], [']', 'BracketRight']] as const) {
@@ -10438,17 +10436,16 @@ await check('axes gnomon clicks', async () => {
       out.tapNear = await back();
       await evaluate(sid, `(async () => { viewer.setView('front', { instant: true }); await cadViewer.idle(); })()`);
     }
-    // A turn off every axis, then the origin: iso; again: nothing.
+    // A turn off every axis (no symbol), then the origin: rolled 90 degrees clockwise; again: 180 in all.
     await evaluate(sid, `(() => { const c = viewer.camera, t = viewer.controls.target;
       const off = c.position.clone().sub(t).applyAxisAngle(c.up.clone().set(0.3, 0.2, 1).normalize(), 0.5);
       c.position.copy(t).add(off);
       c.lookAt(t); viewer.redraw(); return cadViewer.idle(); })()`);
-    out.oblique = await back();
-    out.iso = await click('o');
-    const controls = 'cadViewer.recording().events.filter((e) => e.type === "control").length';
-    out.controlsBefore = await evaluate(sid, controls);
-    out.isoAgain = await click('o');
-    out.controlsAfter = await evaluate(sid, controls);
+    out.oblique = { back: await back(), up: await up() };
+    out.rolled = { back: await click('o'), up: await up() };
+    out.rolledAgain = { back: await click('o'), up: await up() };
+    out.rolls = await evaluate(sid, `cadViewer.recording().events.filter((e) => e.type === 'roll')
+      .map((e) => e.degrees)`);
     // A hand over a label, none away from the gnomon.
     const [x, y] = await at('x') as [number, number];
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' }, sid);
@@ -10489,25 +10486,64 @@ await check('axes gnomon clicks', async () => {
   expect(is(a['3 y'], [0, 1, 0]) && is(a['4 y'], [0, -1, 0]), `y: back, then front: ${j}`);
   const s2 = Math.SQRT1_2, along = a.alongOrigin as { back: number[]; up: number[] };
   // (Clockwise as seen from the front: the camera's up turns to the screen's left, -X.)
-  expect(is(along.back, [0, -1, 0]) && is(along.up, [-s2, 0, s2]),
-    `the origin's box in a view along an axis: rolled 45 degrees clockwise: ${j}`);
+  expect(is(along.back, [0, -1, 0]) && is(along.up, [-1, 0, 0]),
+    `the origin's box in a view along an axis: rolled 90 degrees clockwise: ${j}`);
   const keyed = (k: string) => a[k] as { back: number[]; up: number[] };
-  expect(is(keyed('[').back, [0, -1, 0]) && is(keyed('[').up, [0, 0, 1]) && is(keyed(']').up, [-s2, 0, s2]),
+  expect(is(keyed('[').back, [0, -1, 0]) && is(keyed('[').up, [-s2, 0, s2]) && is(keyed(']').up, [-1, 0, 0]),
     `[ and ]: rolled counterclockwise and clockwise: ${j}`);
-  expect(is(a.twice as number[], [s2, 0, s2]), `[ twice in one flight: 90 degrees: ${j}`);
+  expect(is(a.twice as number[], [0, 0, 1]), `[ twice in one flight: 90 degrees: ${j}`);
   expect(is(a.clickNear, [0, -1, 0]) && is(a.tapNear, [0, 0, 1]), `a tap reaches further than a click: ${j}`);
-  expect(!is(a.oblique, [s3, -s3, s3]) && is(a.iso, [s3, -s3, s3]), `the origin's box: iso: ${j}`);
-  expect(is(a.isoAgain, [s3, -s3, s3]) && a.controlsAfter === a.controlsBefore, `iso again: nothing: ${j}`);
+  // (Clockwise as seen: the up across the view turns toward the screen's left, so old x new = the view's back. The
+  // ups compared across the view: a camera's up needn't be square to its line of sight.)
+  type Cam = { back: number[]; up: number[] };
+  const ob = a.oblique as Cam, ro = a.rolled as Cam, ro2 = a.rolledAgain as Cam;
+  const across = (u: number[]) => {
+    const d = u.reduce((n, x, i) => n + x * ob.back[i]!, 0), w = u.map((x, i) => x - d * ob.back[i]!);
+    const n = Math.hypot(...w);
+    return w.map((x) => x / n);
+  };
+  const cross = (u: number[], v: number[]) => [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!,
+    u[0]! * v[1]! - u[1]! * v[0]!];
+  expect(!is(ob.back, [s3, -s3, s3]) && is(ro.back, ob.back) && is(cross(across(ob.up), across(ro.up)), ob.back),
+    `the origin's box off every axis: rolled 90 degrees clockwise, the same back: ${j}`);
+  expect(is(ro2.back, ob.back) && is(across(ro2.up), across(ob.up).map((x) => -x)),
+    `again: 180 degrees in all: ${j}`);
+  expect(JSON.stringify(a.rolls) === '[-90,-90,-90]', `the origin's rolls recorded as rolls: ${j}`);
   expect(a.hand === 'pointer' && a.away === '', `the pointer: ${j}`);
-  const views = ['Top', 'Bottom', 'Right', 'Back', 'Front', 'Roll -45', 'Roll +45', 'Roll -45', 'Roll +45',
-    'Roll +45', 'Top',
-    'Iso (top, front, right)'].map((v) => v.startsWith('Roll') ? `View/${v}` : `View/Look Along an Axis/${v}`);
+  const views = ['Top', 'Bottom', 'Right', 'Back', 'Front', 'Roll +45', 'Roll -45', 'Roll +45', 'Roll +45', 'Top']
+    .map((v) => v.startsWith('Roll') ? `View/${v}` : `View/Look Along an Axis/${v}`);
   expect(JSON.stringify(a.recorded) === JSON.stringify(views) && a.picks === 1,
     `recorded as the views' buttons, one pick (the click near z): ${j}`);
   expect(is(a.glbY, [0, 0, 1]), `a GLB's y: the world's Z, top: ${j}`);
   const sh = a.shifted as { back: number[]; kept: boolean; fit: boolean; last: string };
   expect(is(sh.back, [0, 0, 1]) && sh.kept && sh.fit && sh.last === 'View/Look Along an Axis/Top shift',
     `shift-clicked: Fit the other way, recorded so: ${j}`);
+  return undefined;
+});
+// The gnomon origin's roll as a recording holds it (a roll event, Ui.roll) and replayed: the same up at the end, no
+// divergences.
+await check('axes gnomon roll replayed', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    viewer.setView('front', { instant: true });
+    await cadViewer.idle();
+    cadViewer.record(true);
+    ui.roll(-90);
+    await cadViewer.idle();
+    return { rec: cadViewer.record(false), up: viewer.camera.up.toArray() };
+  })()`) as { after: { rec: { events: { type: string; degrees?: number }[] }; up: number[] } };
+  const b = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const report = await cadViewer.replay(${JSON.stringify(r.after.rec)});
+    return { report, up: viewer.camera.up.toArray() };
+  })()`) as { after: { report: { divergences: unknown[]; applied: number; steps: number }; up: number[] } };
+  const is = (v: number[], w: number[]) => v.every((x, i) => Math.abs(x - w[i]!) < 1e-3);
+  const j = JSON.stringify({ rolls: r.after.rec.events.filter((e) => e.type === 'roll'), up: r.after.up,
+    replayed: b.after });
+  expect(JSON.stringify(r.after.rec.events.filter((e) => e.type === 'roll').map((e) => e.degrees)) === '[-90]' &&
+    is(r.after.up, [-1, 0, 0]), `recorded: a roll of -90, front's up turned to -X: ${j}`);
+  expect(b.after.report.divergences.length === 0 && b.after.report.applied === b.after.report.steps &&
+    is(b.after.up, [-1, 0, 0]), `replayed: the same up: ${j}`);
   return undefined;
 });
 // The gnomon's labels in a flight (iso to front, a second, eased): every frame, each label moves a little (no jump);

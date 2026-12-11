@@ -53,7 +53,7 @@ import { capCeilingOf, clearCache, defaultSettings, deflectionsOf, wantedOf, wor
   from './tessellation.ts';
 import { touchUi } from './input-modes.ts';
 import { classifyDevice, DEVICE_PROFILES, deviceSignals, type DeviceClass } from './device.ts';
-import { axisView, Gnomon, sameTurn, type GnomonTarget } from './gnomon.ts';
+import { axisView, Gnomon, type GnomonTarget } from './gnomon.ts';
 import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
@@ -392,7 +392,7 @@ export class Viewer {
   private gnomonDrawn?: { x: number; y: number; width: number; height: number };
   /** A click on the gnomon asks for a view (the View menu's own button, so recordings have it); else setView. */
   onGnomonView?: (view: ViewName, shift: boolean) => void;
-  /** A click on the gnomon's axis symbol (the origin's box, an axis along the line of sight): a roll, in degrees. */
+  /** A click on the gnomon's origin box: a roll, in degrees (Viewer.roll's sense); else roll. */
   onGnomonRoll?: (degrees: number) => void;
   /** A click on a corner or an edge of the view cube asks for a view along it (camera.ts's cubeLook); else setView. */
   onCubeLook?: (look: { dir: readonly [number, number, number]; up: readonly [number, number, number] },
@@ -616,12 +616,12 @@ export class Viewer {
       if (e.button > 0 || performance.now() - d.t > 600) return;
       // A tap that registered, marked where it was (tap-mark.ts: a finger hides what it touches).
       if (finger) this.tapMark(e.clientX, e.clientY);
-      // On the gnomon: its view (or nothing, if the view is that already), not a pick; the origin's box with an axis's
-      // symbol in it, the view rolled 45 degrees clockwise about that axis.
+      // On the gnomon: its view (or nothing, if the view is that already), not a pick; the origin's box (an axis's
+      // symbol in it or not), the view rolled 90 degrees clockwise about the line of sight.
       const target = this.gnomonTarget(e.clientX, e.clientY, finger);
-      if (target === 'iso' && this.gnomon.symbol) {
-        if (this.onGnomonRoll) this.onGnomonRoll(-45);
-        else this.roll(-45);
+      if (target === 'origin') {
+        if (this.onGnomonRoll) this.onGnomonRoll(-90);
+        else this.roll(-90);
         return;
       }
       if (target) {
@@ -1023,7 +1023,7 @@ export class Viewer {
   }
 
   /**
-   * What of the gnomon is at a point (client pixels) as last drawn: a label, or the origin's box (iso); `touch`, a
+   * What of the gnomon is at a point (client pixels) as last drawn: a label, or the origin's box; `touch`, a
    * finger's tap, which reaches further.
    */
   gnomonTarget(clientX: number, clientY: number, touch = false): GnomonTarget | undefined {
@@ -1052,18 +1052,13 @@ export class Viewer {
 
   /**
    * The view a click on the gnomon asks for: along the axis clicked, that axis pointing at the viewer (away if it
-   * already does), or from the origin's box Iso (top, front, right); undefined if the view is that already (iso) or
-   * there's none.
+   * already does), a face of the view cube's; undefined for the origin's box (a roll) or a corner or edge of the cube
+   * (none of the named views).
    */
   gnomonView(target: GnomonTarget): ViewName | undefined {
     if (typeof target === 'object') return this.gnomon.cubeView(target.cube);
-    if (target !== 'iso') return axisView('xyz'.indexOf(target), this.gnomon.axesInWorld, this.back());
-    const iso: ViewName = 'isoFrontRight';
-    const to = viewCamera(this.cameraState(), iso, this.gnomon.axesInWorld);
-    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(
-      new THREE.Vector3().fromArray(to.position), new THREE.Vector3().fromArray(to.target),
-      new THREE.Vector3().fromArray(to.up)));
-    return sameTurn(turn, this.camera.quaternion) ? undefined : iso;
+    if (target === 'origin') return undefined;
+    return axisView('xyz'.indexOf(target), this.gnomon.axesInWorld, this.back());
   }
 
   /**

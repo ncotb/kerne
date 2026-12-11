@@ -70,6 +70,8 @@ export type RecordedEvent = { t: number } & (
   | { type: 'detection'; detection: EdgeDetection }
   /** A view along a corner or an edge of the view cube (its direction and up in the world), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift?: true }
+  /** The view rolled by a click on the gnomon's origin box: degrees, counterclockwise as seen (negative, clockwise). */
+  | { type: 'roll'; degrees: number }
   /**
    * A run of Mesh edge detection; once done, what it did: `found` as data (what replay compares), `result` in words
    * (an older recording's alone, not compared). `on`: absent in older recordings, whose runs worked on every part.
@@ -287,6 +289,7 @@ export class Recorder {
     else if (e.type === 'look') {
       this.push({ type: 'look', dir: e.dir, up: e.up, ...(e.shift ? { shift: true as const } : {}) });
     }
+    else if (e.type === 'roll') this.push({ type: 'roll', degrees: e.degrees });
     else if (e.type === 'detect') {
       // What it did, once done, into its event (already in its place).
       const ev: Untimed<Extract<RecordedEvent, { type: 'detect' }>> = { type: 'detect', detection: e.detection,
@@ -478,6 +481,9 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
     } else if (e.type === 'look') {
       ui.lookToward(e.dir, e.up, !!e.shift);
       applied++;
+    } else if (e.type === 'roll') {
+      ui.roll(e.degrees);
+      applied++;
     } else if (e.type === 'detect') {
       // Done before the next event, whatever the pace; what it did compared with what it did then.
       const r = await ui.detectEdges(e.detection, e.selectionOnly, e.on ?? 'all');
@@ -625,7 +631,7 @@ export function legacyPath(path: string, viewer?: Viewer): string {
 
 /** The events replay applies (and so waits for the viewer before). */
 const APPLIED = new Set<RecordedEvent['type']>(['load', 'control', 'api', 'select', 'camera', 'pick', 'state',
-  'detection', 'detect', 'look']);
+  'detection', 'detect', 'look', 'roll']);
 
 /** What a replay in real time shows besides the events themselves: the pointer, and the camera turning in drags. */
 class Show {

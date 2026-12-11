@@ -74,15 +74,15 @@ export const NOT_REPLAYED = new RegExp('^(File/(?!Device$)|View/Copy link|View/I
   'Settings/(Theme|Layout|Touch behaviours|Shortcut hints|Reset to defaults)$)');
 
 /**
- * Whether replay acts on an event (ReplayReport's `steps`): loads, controls but those above, calls, selections in
- * the tree, by id or in Pick...'s list (and a double click's, undoing its first click's pick), cameras, picks, states,
+ * Whether replay acts on an event (ReplayReport's `steps`): loads, controls but those above, calls, selections in the
+ * tree, by id or in Pick...'s list (and a double click's, undoing its first click's pick), cameras, picks, states,
  * appearance overrides set in the tree, Mesh edge detection's values and runs, views along the view cube's corners and
- * edges. The rest are kept for reading: pointer moves, the wheel, statuses, and the selections a pick or a control
- * made, which replay makes again.
+ * edges, rolls by the gnomon's origin box. The rest are kept for reading: pointer moves, the wheel, statuses, and the
+ * selections a pick or a control made, which replay makes again.
  */
 export const isStep = (e: RecordedEvent) => (e.type === 'control' ? !NOT_REPLAYED.test(e.path) : e.type === 'select'
   ? e.source === 'tree' || e.source === 'id' || e.source === 'list' || e.source === 'double'
-  : ['load', 'api', 'camera', 'pick', 'state', 'appearance', 'detection', 'detect', 'look'].includes(e.type));
+  : ['load', 'api', 'camera', 'pick', 'state', 'appearance', 'detection', 'detect', 'look', 'roll'].includes(e.type));
 
 /** A replay's outcome in words. */
 export function replayed(r: { steps: number; applied: number; aborted?: ReplayAborted }): string {

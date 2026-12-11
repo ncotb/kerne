@@ -151,6 +151,11 @@ export interface Ui {
    * Fit says, the other way with `shift`; recorded.
    */
   lookToward(dir: readonly number[], up: readonly number[], shift: boolean): void;
+  /**
+   * Rolls the view `degrees` about the line of sight (counterclockwise as seen; negative, clockwise), as a click on the
+   * gnomon's origin box does; recorded.
+   */
+  roll(degrees: number): void;
   /** Mesh edge detection's values (edge-dialog.ts), for every load's detection too. */
   edgeDetection(): EdgeDetection;
   /** Mesh edge detection's values set, remembered in this browser (valid ones: edges.ts's detectionProblem). */
@@ -223,6 +228,8 @@ export type UiEvent =
   | { type: 'detection'; detection: EdgeDetection }
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
+  /** The view rolled by a click on the gnomon's origin box (Viewer.onGnomonRoll): degrees, Viewer.roll's sense. */
+  | { type: 'roll'; degrees: number }
   /** A run of Mesh edge detection, as it begins; `done` with what it did. */
   | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on: DetectOn; done: Promise<EdgeRun> }
   /** About's Mesh again pressed (or `Ui.meshAgain` called). */
@@ -817,8 +824,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const zoomAll = view.add({ all: () => viewer.zoomAll() }, 'all').name('Zoom all');
   // Enabled while something is selected.
   const zoomSelected = view.add({ zoom: () => ui.zoomSelected() }, 'zoom').name('Zoom selected').disable();
-  // The view turned about the line of sight, counterclockwise (+) or clockwise as seen ([ and ]; the gnomon's axis
-  // symbol, clockwise); keyed in ASCII.
+  // The view turned about the line of sight, counterclockwise (+) or clockwise as seen ([ and ]); keyed in ASCII.
   const rollPlus = keyed(view.add({ roll: () => viewer.roll(45) }, 'roll').name('Roll +45\u00b0'), 'Roll +45');
   const rollMinus = keyed(view.add({ roll: () => viewer.roll(-45) }, 'roll').name('Roll -45\u00b0'), 'Roll -45');
   // The file's axes over the view (gnomon.ts), and the view cube in the gnomon, shown with or without the axes
@@ -868,8 +874,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     { bubbles: true, cancelable: true, shiftKey }));
   // A click on the gnomon presses the view's button, as the user would (recorded as that control).
   viewer.onGnomonView = pressView;
-  // A click on its axis symbol presses Roll -45 (recorded as that control).
-  viewer.onGnomonRoll = (degrees) => press(degrees > 0 ? rollPlus : rollMinus);
+  // A click on its origin box: the view rolled (recorded as a roll of its own: no button rolls 90 degrees).
+  viewer.onGnomonRoll = (degrees) => {
+    hooks.onEvent?.({ type: 'roll', degrees });
+    viewer.roll(degrees);
+  };
   // A click on a corner or an edge of the view cube: a view along it, as a button's (Fit, shift the other way).
   viewer.onCubeLook = (look, shift) => {
     hooks.onEvent?.({ type: 'look', dir: [...look.dir], up: [...look.up], shift });
@@ -1776,6 +1785,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     views: () => ({ ...looking }),
     lookToward: (dir, up, shift) => viewer.onCubeLook!({ dir: [dir[0]!, dir[1]!, dir[2]!],
       up: [up[0]!, up[1]!, up[2]!] }, shift),
+    roll: (degrees) => viewer.onGnomonRoll!(degrees),
     setViews: (v) => {
       Object.assign(looking, v);
       fitControl.updateDisplay();
