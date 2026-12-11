@@ -1,21 +1,21 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 9.3; speed 5574 on 1 thread, 55547 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 13.5; speed 4953 on 1 thread, 48181 on 18
 SMLib against OCCT (native route), medium profile: 517 files (0 over 1000 MB skipped), 3258 B-rep parts; OCCT meshes 3117 (141 empty or failed, not compared)
   SMLib status: ok 3110, error 5, timeout 0, crash 2, empty 0
-  faces: 135 of 83683 (0.16%) of OCCT's without SMLib triangles; 0 extra; 137 facing opposite to OCCT's (against the model face's normal: SMLib's 8, OCCT's 129, not told 0)
-  mesh area against OCCT's (faces both mesh): within 0.1% 60269, within 1% 19804, within 5% 2851, > 5% 624
-  exact area (SMLib's measure) against OCCT's measure: within 0.1% 79678, within 1% 2772, within 5% 490, > 5% 608, unmeasured 0
+  faces: 135 of 83683 (0.16%) of OCCT's without SMLib triangles; 0 extra; 136 facing opposite to OCCT's (against the model face's normal: SMLib's 8, OCCT's 128, not told 0)
+  mesh area against OCCT's (faces both mesh): within 0.1% 60271, within 1% 19804, within 5% 2851, > 5% 622
+  exact area (SMLib's measure) against OCCT's measure: within 0.1% 79680, within 1% 2772, within 5% 490, > 5% 606, unmeasured 0
   against the area oracle (61344 faces both mesh it trusts): smlibExact 0.1% 61297 1% 17 5% 8 >5% 22; occtExact 0.1% 60404 1% 729 5% 158 >5% 53; smlibMesh 0.1% 48265 1% 11816 5% 1210 >5% 53; occtMesh 0.1% 46304 1% 14297 5% 616 >5% 127
   faceFailures by its own measures, smlib: failed 31, partly 2, excess 14, unverified 0
-  faceFailures by its own measures, occt: failed 82, partly 33, excess 192, unverified 21
-  complete (no face missing, off by 5% or flipped): 2984 of 3117 (95.73%) parts
+  faceFailures by its own measures, occt: failed 82, partly 33, excess 192, unverified 20
+  complete (no face missing, off by 5% or flipped): 2985 of 3117 (95.77%) parts
   faces meshed again alone: 515, 257 better so
   open model edges (edges of two or more meshed faces whose meshes don't meet along them, vertices matched exactly): SMLib 73 in 15 parts (its own error: 73 in 15), OCCT 29 in 9; shared edges without an edge polyline, not judged: SMLib 103, OCCT 4
-  triangles: SMLib 12646859, OCCT 31830056; meshing 12301.2 s SMLib, 3625.0 s OCCT (wall time per request, summed); SMLib's (SMLIB_TIMES): build 0.0 s, tessellate 0.0 s, measures 0.0 s
-  1390 s, 2 processes x 3 workers per backend
+  triangles: SMLib 12646859, OCCT 31830326; meshing 13239.9 s SMLib, 4097.1 s OCCT (wall time per request, summed); SMLib's (SMLIB_TIMES): build 0.0 s, tessellate 0.0 s, measures 0.0 s
+  1536 s, 2 processes x 3 workers per backend
 
-     624 mesh areas differ by over 5%  e.g. gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #2536 face #2501; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #141; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #9325
-     608 exact areas (measures) differ by over 5%  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18496; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #7475; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17500; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #8708
-     129 face facing opposite to OCCT's, against the model's normal: occt  e.g. gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3283; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3364; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3418; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3472
+     622 mesh areas differ by over 5%  e.g. gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #2536 face #2501; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #141; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #9325
+     606 exact areas (measures) differ by over 5%  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18496; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #7475; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17500; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #8708
+     128 face facing opposite to OCCT's, against the model's normal: occt  e.g. gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3283; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3364; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3418; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3472
      109 info smlib.retried  e.g. gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049: 2 faces meshed badly in their shells, meshed again alone, unhealed, healed, with shorter edges or larger (0 better so); gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #569: 3 faces meshed badly in their shells, meshed again alone, unhealed, healed, with shorter edges or larger (2 better so); gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #2536: 1 faces meshed badly in their shells, meshed again alone, unhealed, healed, with shorter edges or larger (0 better so); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: 8 faces meshed badly in their shells, meshed again alone, unhealed, healed, with shorter edges or larger (1 better so)
       64 face OCCT meshes, SMLib not  e.g. gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11845; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #16311
       53 SMLib's mesh area off the oracle's by over 5%  e.g. gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #2304; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #231952 face #416439; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #507347; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #108750
