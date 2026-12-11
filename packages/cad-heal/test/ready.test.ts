@@ -86,10 +86,10 @@ test('healScene: a signal stops healing; the parts healed keep their models and 
   assert.deepEqual(ready, [0]);
   assert.deepEqual(said(s), [100]);
   // (Healed before, stopped early again: no time left from the earlier healing on the parts it didn't reach.)
-  const c2 = new AbortController();
+  const c2 = new AbortController(), reason = new Error('x');
   await healScene(s, { healer });
-  await assert.rejects(healScene(s, { healer, signal: c2.signal, onPart: () => c2.abort(new Error('x')) }),
-    (e) => (e as Error).message === 'x');
+  await assert.rejects(healScene(s, { healer, signal: c2.signal, onPart: () => c2.abort(reason) }),
+    (e) => e === reason);
   assert.deepEqual(s.parts.map((p) => !!p.work?.heal), [true, false, false, false]);
 });
 
@@ -100,14 +100,13 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
   const ok = (req: { model: HealedPart['model']; source?: SourceId }): HealedPart => ({ model: req.model,
     changed: false, ms: 1, diagnostics: [{ ...HEALED, source: req.source! }] });
   for (const aborted of [true, false]) {
-    const s = healTestScene(), c = new AbortController();
+    const s = healTestScene(), c = new AbortController(), stopped = new Error('stopped');
     const healer: PartHealer = async (req) => {
       if (req.source!.id === 100) return ok(req);
-      if (aborted) c.abort(new Error('stopped'));
+      if (aborted) c.abort(stopped);
       throw disposed;
     };
-    await assert.rejects(healScene(s, { healer, signal: c.signal }),
-      (e) => (aborted ? (e as Error).message === 'stopped' : e === disposed));
+    await assert.rejects(healScene(s, { healer, signal: c.signal }), (e) => e === (aborted ? stopped : disposed));
     assert.deepEqual(said(s), aborted ? [100] : []);
   }
   const s = healTestScene();

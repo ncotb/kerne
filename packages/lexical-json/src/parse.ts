@@ -7,14 +7,68 @@ export interface JsonObject {
   [key: string]: JsonValue;
 }
 
-export class JsonParseError extends Error {
+/** What's wrong with the text, by kind: JsonParseError's `code`, each with its `data`. */
+export interface JsonParseData {
+  endOfInput: Record<string, never>;
+  /** A character no value starts with. */
+  unexpected: { char: string };
+  /** A literal misspelt. */
+  expectedLiteral: { word: 'true' | 'false' | 'null' };
+  expectedKey: Record<string, never>;
+  expectedColon: Record<string, never>;
+  duplicateKey: { key: string };
+  expectedCommaOrBrace: Record<string, never>;
+  expectedCommaOrBracket: Record<string, never>;
+  /** Text after the value. */
+  trailingText: Record<string, never>;
+  /** A digit missing: a number's first, after its decimal point, or in its exponent. */
+  expectedDigit: { at: 'start' | 'fraction' | 'exponent' };
+  /** A real too large for a double. */
+  realOutOfRange: { text: string };
+  unterminatedString: Record<string, never>;
+  controlCharacter: Record<string, never>;
+  invalidEscape: Record<string, never>;
+  invalidUnicodeEscape: Record<string, never>;
+  invalidUtf8: Record<string, never>;
+}
+export type JsonParseCode = keyof JsonParseData;
+
+/** Each code's words, from its data: the error's message, which nothing reads back. */
+export const JSON_PARSE_MESSAGES: { [C in JsonParseCode]: (data: JsonParseData[C]) => string } = {
+  endOfInput: () => 'unexpected end of input',
+  unexpected: ({ char }) => `unexpected '${char}'`,
+  expectedLiteral: ({ word }) => `expected '${word}'`,
+  expectedKey: () => 'expected a key',
+  expectedColon: () => "expected ':'",
+  duplicateKey: ({ key }) => `duplicate key ${JSON.stringify(key)}`,
+  expectedCommaOrBrace: () => "expected ',' or '}'",
+  expectedCommaOrBracket: () => "expected ',' or ']'",
+  trailingText: () => 'unexpected text after the value',
+  expectedDigit: ({ at }) => at === 'start' ? 'expected a digit'
+    : at === 'fraction' ? 'expected a digit after the decimal point' : 'expected a digit in the exponent',
+  realOutOfRange: ({ text }) => `real ${text} is out of range`,
+  unterminatedString: () => 'unterminated string',
+  controlCharacter: () => 'control character in string',
+  invalidEscape: () => 'invalid escape',
+  invalidUnicodeEscape: () => 'invalid \\u escape',
+  invalidUtf8: () => 'invalid UTF-8 in string',
+};
+
+/** Invalid JSON: what's wrong (`code`, `data`) and where (`offset`, in bytes). */
+export class JsonParseError<C extends JsonParseCode = JsonParseCode> extends Error {
+  readonly code: C;
+  readonly data: JsonParseData[C];
   readonly offset: number;
-  constructor(message: string, offset: number) {
-    super(`${message} at byte ${offset}`);
+  constructor(code: C, data: JsonParseData[C], offset: number) {
+    super(`${JSON_PARSE_MESSAGES[code](data)} at byte ${offset}`);
     this.name = 'JsonParseError';
+    this.code = code;
+    this.data = data;
     this.offset = offset;
   }
 }
+
+const NONE: Record<string, never> = {};
 
 const QUOTE = 0x22, BACKSLASH = 0x5c, COMMA = 0x2c, COLON = 0x3a, MINUS = 0x2d, PLUS = 0x2b, DOT = 0x2e;
 const LBRACKET = 0x5b, RBRACKET = 0x5d, LBRACE = 0x7b, RBRACE = 0x7d;
@@ -33,7 +87,7 @@ export function parseJson(input: Uint8Array | string): JsonValue {
   p.ws();
   const v = p.value();
   p.ws();
-  if (p.pos < p.b.length) throw p.error('unexpected text after the value');
+  if (p.pos < p.b.length) throw p.error('trailingText', NONE);
   return v;
 }
 
@@ -65,12 +119,12 @@ class Parser {
       case 0x6e: return this.literal('null', null);
     }
     if (c === MINUS || (c !== undefined && c >= 0x30 && c <= 0x39)) return this.number();
-    throw this.error(c === undefined ? 'unexpected end of input' : `unexpected '${String.fromCharCode(c)}'`);
+    throw c === undefined ? this.error('endOfInput', NONE) : this.error('unexpected', { char: String.fromCharCode(c) });
   }
 
-  literal<T>(word: string, v: T): T {
+  literal<T>(word: 'true' | 'false' | 'null', v: T): T {
     for (let i = 0; i < word.length; i++) {
-      if (this.b[this.pos + i] !== word.charCodeAt(i)) throw this.error(`expected '${word}'`);
+      if (this.b[this.pos + i] !== word.charCodeAt(i)) throw this.error('expectedLiteral', { word });
     }
     this.pos += word.length;
     return v;
@@ -82,15 +136,15 @@ class Parser {
     this.ws();
     if (this.b[this.pos] === RBRACE) { this.pos++; return o; }
     for (;;) {
-      if (this.b[this.pos] !== QUOTE) throw this.error('expected a key');
+      if (this.b[this.pos] !== QUOTE) throw this.error('expectedKey', NONE);
       const at = this.pos;
       const k = this.string();
       this.ws();
-      if (this.b[this.pos] !== COLON) throw this.error("expected ':'");
+      if (this.b[this.pos] !== COLON) throw this.error('expectedColon', NONE);
       this.pos++;
       this.ws();
       const v = this.value();
-      if (Object.hasOwn(o, k)) throw new JsonParseError(`duplicate key ${JSON.stringify(k)}`, at);
+      if (Object.hasOwn(o, k)) throw new JsonParseError('duplicateKey', { key: k }, at);
       // defineProperty, so that a "__proto__" key is an ordinary property, as with JSON.parse.
       if (k === '__proto__') Object.defineProperty(o, k,
         { value: v, enumerable: true, writable: true, configurable: true });
@@ -101,7 +155,7 @@ class Parser {
       if (c === COMMA) { this.ws(); continue; }
       if (c === RBRACE) return o;
       this.pos--;
-      throw this.error("expected ',' or '}'");
+      throw this.error('expectedCommaOrBrace', NONE);
     }
   }
 
@@ -118,7 +172,7 @@ class Parser {
       if (c === COMMA) { this.ws(); continue; }
       if (c === RBRACKET) return a;
       this.pos--;
-      throw this.error("expected ',' or ']'");
+      throw this.error('expectedCommaOrBracket', NONE);
     }
   }
 
@@ -129,13 +183,13 @@ class Parser {
     if (b[i] === MINUS) i++;
     if (b[i] === 0x30) i++;
     else if (b[i]! >= 0x31 && b[i]! <= 0x39) while (b[i]! >= 0x30 && b[i]! <= 0x39) i++;
-    else throw this.at(i, 'expected a digit');
+    else throw this.at(i, 'expectedDigit', { at: 'start' });
     let real = false;
     if (b[i] === DOT) {
       real = true;
       const d = ++i;
       while (b[i]! >= 0x30 && b[i]! <= 0x39) i++;
-      if (i === d) throw this.at(i, 'expected a digit after the decimal point');
+      if (i === d) throw this.at(i, 'expectedDigit', { at: 'fraction' });
     }
     if (b[i] === 0x65 || b[i] === 0x45) {
       real = true;
@@ -143,14 +197,14 @@ class Parser {
       if (b[i] === PLUS || b[i] === MINUS) i++;
       const d = i;
       while (b[i]! >= 0x30 && b[i]! <= 0x39) i++;
-      if (i === d) throw this.at(i, 'expected a digit in the exponent');
+      if (i === d) throw this.at(i, 'expectedDigit', { at: 'exponent' });
     }
     let text = '';
     for (let k = s; k < i; k++) text += String.fromCharCode(b[k]!);
     this.pos = i;
     if (!real) return BigInt(text);
     const x = Number(text);
-    if (!Number.isFinite(x)) throw this.at(s, `real ${text} is out of range`);
+    if (!Number.isFinite(x)) throw this.at(s, 'realOutOfRange', { text });
     return x;
   }
 
@@ -161,10 +215,10 @@ class Parser {
     // Fast path: no escapes.
     for (;;) {
       const c = b[i];
-      if (c === undefined) throw this.at(i, 'unterminated string');
+      if (c === undefined) throw this.at(i, 'unterminatedString', NONE);
       if (c === QUOTE) break;
       if (c === BACKSLASH) return this.escaped(i);
-      if (c < 0x20) throw this.at(i, 'control character in string');
+      if (c < 0x20) throw this.at(i, 'controlCharacter', NONE);
       if (c > 0x7f) ascii = false;
       i++;
     }
@@ -179,7 +233,7 @@ class Parser {
     let out = this.slice(this.pos, i, false);
     for (;;) {
       const c = b[i];
-      if (c === undefined) throw this.at(i, 'unterminated string');
+      if (c === undefined) throw this.at(i, 'unterminatedString', NONE);
       if (c === QUOTE) { this.pos = i + 1; return out; }
       if (c === BACKSLASH) {
         const e = b[i + 1];
@@ -200,7 +254,7 @@ class Parser {
               const d = h >= 0x30 && h <= 0x39 ? h - 0x30
                 : h >= 0x41 && h <= 0x46 ? h - 0x37
                   : h >= 0x61 && h <= 0x66 ? h - 0x57 : -1;
-              if (d < 0) throw this.at(i + k, 'invalid \\u escape');
+              if (d < 0) throw this.at(i + k, 'invalidUnicodeEscape', NONE);
               u = u * 16 + d;
             }
             // Surrogates, paired or not, are kept as code units, as JSON.parse does.
@@ -208,14 +262,14 @@ class Parser {
             i += 4;
             break;
           }
-          default: throw this.at(i - 1, 'invalid escape');
+          default: throw this.at(i - 1, 'invalidEscape', NONE);
         }
         continue;
       }
       const s = i;
       let ascii = true;
       while (i < b.length && b[i] !== QUOTE && b[i] !== BACKSLASH) {
-        if (b[i]! < 0x20) throw this.at(i, 'control character in string');
+        if (b[i]! < 0x20) throw this.at(i, 'controlCharacter', NONE);
         if (b[i]! > 0x7f) ascii = false;
         i++;
       }
@@ -232,15 +286,15 @@ class Parser {
     try {
       return utf8.decode(this.b.subarray(s, e));
     } catch {
-      throw this.at(s, 'invalid UTF-8 in string');
+      throw this.at(s, 'invalidUtf8', NONE);
     }
   }
 
-  at(offset: number, msg: string): JsonParseError {
-    return new JsonParseError(msg, offset);
+  at<C extends JsonParseCode>(offset: number, code: C, data: JsonParseData[C]): JsonParseError<C> {
+    return new JsonParseError(code, data, offset);
   }
 
-  error(msg: string): JsonParseError {
-    return new JsonParseError(msg, this.pos);
+  error<C extends JsonParseCode>(code: C, data: JsonParseData[C]): JsonParseError<C> {
+    return this.at(this.pos, code, data);
   }
 }

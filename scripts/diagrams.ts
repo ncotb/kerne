@@ -74,7 +74,29 @@ export interface Inline {
   source: string;
 }
 
-/** A Markdown file's sources still written in it, each before its image. Throws on one malformed. */
+/**
+ * A diagram's source block malformed in a Markdown file (`file`, `line` of the block where it has one): `noImage` (not
+ * followed by its image), `imageNotRelativeSvg` (its image not a relative .svg path: `image`), `unclosed` (a block
+ * not closed by </script> on a line of its own).
+ */
+export class DiagramError extends Error {
+  readonly code: 'noImage' | 'imageNotRelativeSvg' | 'unclosed';
+  readonly file: string;
+  readonly line: number | undefined;
+  readonly image: string | undefined;
+  constructor(code: DiagramError['code'], file: string, line?: number, image?: string) {
+    super(code === 'noImage' ? `${file}:${line}: a diagram's source must be followed by its image, ![...](x.svg)`
+      : code === 'imageNotRelativeSvg' ? `${file}:${line}: a diagram's image must be a relative .svg path: ${image}`
+        : `${file}: a diagram's script block isn't closed by </script> on a line of its own`);
+    this.name = 'DiagramError';
+    this.code = code;
+    this.file = file;
+    this.line = line;
+    this.image = image;
+  }
+}
+
+/** A Markdown file's sources still written in it, each before its image. Throws a DiagramError on one malformed. */
 export function inlineIn(text: string, markdown: string): Inline[] {
   const out: Inline[] = [];
   // (Blocks on lines of their own: a document may name the tag in its text.)
@@ -82,16 +104,16 @@ export function inlineIn(text: string, markdown: string): Inline[] {
   for (const m of text.matchAll(re)) {
     const img = /^!\[[^\]]*\]\(([^)\s]+)\)$/.exec(m[2]!);
     const line = text.slice(0, m.index).split('\n').length;
-    if (!img) throw new Error(`${markdown}:${line}: a diagram's source must be followed by its image, ![...](x.svg)`);
+    if (!img) throw new DiagramError('noImage', markdown, line);
     const rel = img[1]!;
     if (!rel.endsWith('.svg') || /^[a-z]+:|^\//.test(rel)) {
-      throw new Error(`${markdown}:${line}: a diagram's image must be a relative .svg path: ${rel}`);
+      throw new DiagramError('imageNotRelativeSvg', markdown, line, rel);
     }
     out.push({ start: m.index, end: m.index + m[0].length - m[2]!.length,
       image: path.posix.normalize(path.posix.join(path.posix.dirname(markdown), rel)), source: m[1]! });
   }
   if (out.length !== (text.match(/^<script type="text\/x-mermaid">$/gm) ?? []).length) {
-    throw new Error(`${markdown}: a diagram's script block isn't closed by </script> on a line of its own`);
+    throw new DiagramError('unclosed', markdown);
   }
   return out;
 }

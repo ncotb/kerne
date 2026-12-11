@@ -146,7 +146,9 @@ test('values the JSON form cannot hold, and documents that are not raw JSON', ()
   assert.deepEqual(badValues.map(([s]) => failure(() => valueFromJson(parseJson(s)))),
     badValues.map(([, c, w]) => [c, w]));
   // The class's own words: where, then what.
-  assert.throws(() => valueFromJson(true), { message: 'value: true is not a raw value (logicals are {"enum":"T"})' });
+  const words = new RawJsonError('what was wrong', 'value[2]', 'logical');
+  assert.deepEqual([words.name, words.message, words.code, words.where],
+    ['RawJsonError', 'value[2]: what was wrong', 'logical', 'value[2]']);
 
   const doc = (body: string) => `{"format":"kerne raw","version":1,"source":"step","header":[],"data":[${body}]}`;
   const at = 'data[0].instances[0]';
