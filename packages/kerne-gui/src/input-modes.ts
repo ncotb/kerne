@@ -19,9 +19,18 @@ export const modes: { layout: Layout; touch: Switch; hints: Switch } = { layout:
 const media = (q: string) => typeof matchMedia === 'function' && matchMedia(q).matches;
 const root = () => document.documentElement;
 
+/** What each Auto is now (Settings shows it beside Auto), whatever is chosen: by the rules below. */
+export function autoModes(): { layout: 'narrow' | 'wide'; touch: 'on' | 'off'; hints: 'on' | 'off' } {
+  return { layout: media(NARROW_QUERY) ? 'narrow' : 'wide', touch: media(COARSE_QUERY) ? 'on' : 'off',
+    hints: media(FINE_QUERY) || root().classList.contains('cv-keyboard') ? 'on' : 'off' };
+}
+
+/** Told after the classes are applied again (a choice, the media changing, a keyboard seen): Settings' Auto labels. */
+export const modesApplied: (() => void)[] = [];
+
 /** The narrow layout: chosen, or (auto) a window at most 700 CSS pixels wide. */
 export function isNarrow(): boolean {
-  return modes.layout === 'auto' ? media(NARROW_QUERY) : modes.layout === 'narrow';
+  return modes.layout === 'auto' ? autoModes().layout === 'narrow' : modes.layout === 'narrow';
 }
 
 /** Whether an event's pointer gets a finger's adaptations: chosen, or (auto) whether it's a finger. */
@@ -31,7 +40,7 @@ export function touchUi(pointerType: string): boolean {
 
 /** Whether the page gets a finger's adaptations: chosen, or (auto) whether the primary pointer is coarse. */
 export function coarse(): boolean {
-  return modes.touch === 'auto' ? media(COARSE_QUERY) : modes.touch === 'on';
+  return modes.touch === 'auto' ? autoModes().touch === 'on' : modes.touch === 'on';
 }
 
 /**
@@ -39,8 +48,7 @@ export function coarse(): boolean {
  * physical keyboard has been seen (`cv-keyboard`: a tablet's keyboard isn't told to the page any other way).
  */
 export function hintsShown(): boolean {
-  return modes.hints === 'auto' ? media(FINE_QUERY) || root().classList.contains('cv-keyboard')
-    : modes.hints === 'on';
+  return (modes.hints === 'auto' ? autoModes().hints : modes.hints) === 'on';
 }
 
 /** The root's classes as the choices and the media say now. */
@@ -49,6 +57,7 @@ export function applyModes(): void {
   r.toggle('cv-narrow', isNarrow());
   r.toggle('cv-coarse', coarse());
   r.toggle('cv-hints', hintsShown());
+  for (const f of modesApplied) f();
 }
 
 /** The lists listened to, kept: a MediaQueryList nothing refers to can be collected, its listeners with it. */

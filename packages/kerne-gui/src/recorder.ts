@@ -44,6 +44,7 @@ import { AXIS_VIEWS, interpolateCamera, legacyIso, upIso } from './camera.ts';
 import { clientInfo, type ClientInfo } from './client-info.ts';
 import { formatOf } from './formats.ts';
 import { nodeForPick } from './selection.ts';
+import { settingPath } from './settings-store.ts';
 import { setSideWidth, sideWidth } from './side-handle.ts';
 import { withEdgeAngle, type TessellationSettings } from './tessellation.ts';
 import type { Ui, UiEvent } from './ui.ts';
@@ -605,20 +606,26 @@ const FOLDERS_MOVED: readonly [RegExp, string][] = [
   [/^Section\//, 'View/Section/'],
 ];
 
-/**
- * A recorded control's path now: one renamed or moved (MOVED, FOLDERS_MOVED) at its new place; Look Along an Axis's
- * Iso (recordings before 2026-11-27: `iso`, the world's) and Iso X, Y and Z (before 2026-11-29: the file's axis up) the
- * button that looks the same (legacyIso), where one does.
- */
 /** A control's recorded value as the control takes it now: Selected details' on or off, once a checkbox. */
 export function legacyValue(path: string, value: unknown): unknown {
   if (path === 'Settings/Selected details' && typeof value === 'boolean') return value ? 'on' : 'off';
   return value;
 }
 
+/**
+ * A recorded control's path now: one renamed or moved (MOVED, FOLDERS_MOVED; then a setting moved within Settings
+ * since, settings-store.ts's settingPath) at its new place; Look Along an Axis's Iso (recordings before 2026-11-27:
+ * `iso`, the world's) and Iso X, Y and Z (before 2026-11-29: the file's axis up) the button that looks the same
+ * (legacyIso), where one does.
+ */
 export function legacyPath(path: string, viewer?: Viewer): string {
-  if (MOVED[path]) return MOVED[path];
-  for (const [from, to] of FOLDERS_MOVED) if (from.test(path)) return path.replace(from, to);
+  let p = MOVED[path] ?? path;
+  if (p === path) {
+    const f = FOLDERS_MOVED.find(([from]) => from.test(p));
+    if (f) p = p.replace(f[0], f[1]);
+  }
+  if (p.startsWith('Settings/')) p = `Settings/${settingPath(p.slice('Settings/'.length))}`;
+  if (p !== path) return p;
   const old = { Iso: 'iso', 'Iso X': 'isoX', 'Iso Y': 'isoY', 'Iso Z': 'isoZ' } as const;
   const m = /^View\/Look Along an Axis\/(Iso|Iso X|Iso Y|Iso Z)$/.exec(path);
   if (!m || !viewer) return path;

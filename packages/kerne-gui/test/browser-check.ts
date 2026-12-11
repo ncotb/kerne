@@ -133,7 +133,7 @@ const longName = 'nut_3-with-a-name-long-enough-to-be-the-widest-row-in-any-font
     text.replace(occurrence, `NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','${longName}'`), 'latin1');
 }
 // as1 with nut_3 named in GBK, its bytes raw as a Chinese CAD system writes them (D7F3 D0CD: \u5de6 \u578b), for
-// Text encoding (STEP).
+// STEP text encoding.
 {
   const text = fs.readFileSync(step, 'latin1'), occurrence = "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_3'";
   fs.writeFileSync(path.join(content, 'as1-gbk.stp'),
@@ -5915,8 +5915,8 @@ await check('re-heal in place', async () => {
     return { rec: r, events: r.events.filter((e) => e.type === 'control').map((e) => /Mesh again/.test(e.path)
       ? 'press' : e.path + '=' + e.value), triangles: viewer.stats().triangles };
   })()`) as { after: { rec: unknown; events: string[]; triangles: number } };
-  expect(rec.after.events.join() === 'Settings/B-Rep Meshing/Heal B-reps=false,press,' +
-    'Settings/B-Rep Meshing/Heal B-reps=true,press',
+  expect(rec.after.events.join() === 'Settings/B-Rep Healing/Heal B-reps=false,press,' +
+    'Settings/B-Rep Healing/Heal B-reps=true,press',
     `recorded: ${JSON.stringify(rec.after.events)}`);
   const played = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check`, `(async () => {
     await cadViewer.idle();
@@ -6010,7 +6010,8 @@ await check('heal pcurveMissing', async () => {
 });
 // Our own tessellator in the browser (tess-kerne's module in the pool's workers, as Vite bundles it): the assembly
 // with backend=kerne and no fallback, its triangles those it gives here in Node, at the controls' default min angle and
-// at 0 (fewer, the request's minAngle) after Mesh again, in meshedWith; the controls, closed; healing in the same
+// at 0 (fewer, the request's minAngle) after Mesh again, in meshedWith; its two controls in B-Rep Meshing (no folder
+// of tess-kerne's); healing in the same
 // workers before kerne meshes, on (heal.stp's fixes said) and off; keepFailing=1, a face that kerne fails by
 // construction (conical-surface's #77 at a deflection of 1.2e-6 mm, past its point cap, set in the page: the address
 // sets no deflection)
@@ -6040,22 +6041,23 @@ await check('tess-kerne', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&backend=kerne&fallback=none&check`,
     `(async () => {
     await cadViewer.idle();
-    const folder = ui.folders().find((f) => f.key === 'tess-kerne');
-    const debug = folder.foldersRecursive().find((f) => f.key === 'Debugging');
+    const folder = ui.folders().find((f) => f.key === 'B-Rep Meshing');
+    const own = ['Min triangle corner (degrees)', 'Keep faces that would fail']
+      .map((k) => folder.controllers.find((c) => c.key === k));
     const first = { triangles: viewer.stats().triangles, parts: viewer.model.parts, meshing: viewer.model.meshing,
-      meshedWith: viewer.model.meshedWith, closed: folder._closed, debugClosed: debug._closed,
-      controls: folder.controllersRecursive().map((c) => [c.key, c.getValue()]) };
-    folder.controllersRecursive().find((c) => c.key === 'Min angle (degrees)').setValue(0);
+      meshedWith: viewer.model.meshedWith, noFolder: !ui.folders().some((f) => f.key === 'tess-kerne'),
+      controls: own.map((c) => [c.key, c.getValue()]) };
+    own[0].setValue(0);
     await ${again}();
     const zero = { triangles: viewer.stats().triangles, parts: viewer.model.parts,
       minAngle: viewer.model.meshedWith.minAngle };
     // The debugging switch ticked in the page: a pool of its own, its backend saying so.
-    debug.controllers.find((c) => c.key === 'Keep faces that would fail').setValue(true);
+    own[1].setValue(true);
     await ${again}();
     return { first, zero, kept: { backend: viewer.model.meshing.backend, keep: viewer.model.meshedWith.keepFailing } };
   })()`) as { after: { first: { triangles: number; parts: { done: number; failed: number };
     meshing: { backend: string }; meshedWith: { backend: string; fallback: string; minAngle: number;
-      keepFailing: boolean }; closed: boolean; debugClosed: boolean; controls: [string, unknown][] };
+      keepFailing: boolean }; noFolder: boolean; controls: [string, unknown][] };
     zero: { triangles: number; parts: { done: number; failed: number }; minAngle: number };
     kept: { backend: string; keep: boolean } } };
   const a = r.after, j = JSON.stringify(a);
@@ -6065,8 +6067,8 @@ await check('tess-kerne', async () => {
   expect(a.first.triangles === plain, `${a.first.triangles} triangles, expected ${plain} (Node's): ${j}`);
   expect(a.first.meshedWith.backend === 'kerne' && a.first.meshedWith.fallback === 'none'
     && a.first.meshedWith.minAngle === 10 && !a.first.meshedWith.keepFailing, `meshedWith: ${j}`);
-  expect(a.first.closed && a.first.debugClosed && JSON.stringify(a.first.controls)
-    === '[["Min angle (degrees)",10],["Keep faces that would fail",false]]', `the controls: ${j}`);
+  expect(a.first.noFolder && JSON.stringify(a.first.controls)
+    === '[["Min triangle corner (degrees)",10],["Keep faces that would fail",false]]', `the controls: ${j}`);
   expect(none < plain && a.zero.triangles === none && a.zero.parts.failed === 0 && a.zero.minAngle === 0,
     `min angle 0: ${a.zero.triangles} triangles, expected ${none}: ${j}`);
   expect(a.kept.keep && a.kept.backend.endsWith('(debugging: tess-kerne keeps the faces it would fail)'),
@@ -7566,8 +7568,8 @@ await check('selected details by device', async () => {
   expect(a.on, `On: shown on a phone too: ${j}`);
   return undefined;
 });
-// Text encoding (STEP): Auto guesses GBK for raw Chinese names and says so in its label and a warning; another chosen,
-// the file is read again in it (said as chosen); Auto again, the guess back.
+// STEP text encoding (keyed Text encoding (STEP)): Detect guesses GBK for raw Chinese names and says so in its label
+// and a warning; another chosen, the file is read again in it (said as chosen); Detect again, the guess back.
 await check('text encoding', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1-gbk.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -7589,12 +7591,43 @@ await check('text encoding', async () => {
   })()`) as { after: Record<'auto' | 'latin' | 'again', { names: string[]; label: string; said: unknown[] }> };
   const a = r.after, j = JSON.stringify(a);
   const gbk = '{"encoding":"gbk","guessed":true}';
-  expect(a.auto.names.includes('nut_\u5de6T\u578b') && a.auto.label === 'Auto (GBK (Chinese))'
+  expect(a.auto.names.includes('nut_\u5de6T\u578b') && a.auto.label === 'Detect (GBK (Chinese))'
     && JSON.stringify(a.auto.said) === `[${gbk}]`, `guessed GBK: ${j}`);
-  expect(a.latin.names.includes('nut_\u00d7\u00f3T\u00d0\u00cd') && a.latin.label === 'Auto'
+  expect(a.latin.names.includes('nut_\u00d7\u00f3T\u00d0\u00cd') && a.latin.label === 'Detect'
     && JSON.stringify(a.latin.said) === '[{"encoding":"iso-8859-1","guessed":false}]', `ISO 8859-1 chosen: ${j}`);
   expect(a.again.names.includes('nut_\u5de6T\u578b') && JSON.stringify(a.again.said) === `[${gbk}]`,
-    `Auto again: ${j}`);
+    `Detect again: ${j}`);
+  return undefined;
+});
+// Settings' Autos say what they are: Theme's the system's, Layout's, Touch behaviours' and Shortcut hints' by the
+// media (a desktop's window: wide, no touch, hints), each again as the media change (a dark system, a narrow window).
+await check('settings autos', async () => {
+  const labels = `['Theme', 'Layout', 'Touch behaviours', 'Shortcut hints']
+    .map((k) => ui.control('Settings/' + k).$select.options[0].textContent)`;
+  const evaluate = async (sid: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sid)) as { result: { value: unknown } }).result.value;
+  const r = await page('?check', `(async () => { await cadViewer.ready; return ${labels}; })()`, {
+    then: async (sid) => {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, sid);
+      const { width, height } = await evaluate(sid, '({ width: innerWidth, height: innerHeight })') as
+        { width: number; height: number };
+      await send('Emulation.setDeviceMetricsOverride', { width: 500, height, deviceScaleFactor: 1, mobile: false },
+        sid);
+      // (The media's change events come when the page next renders: until the labels change, at most 3 s.)
+      const changed = await evaluate(sid, `(async () => {
+        const first = JSON.stringify(${labels});
+        for (let t = 0; t < 60 && JSON.stringify(${labels}) === first; t++) {
+          await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 50)));
+        }
+        return ${labels};
+      })()`);
+      await send('Emulation.setEmulatedMedia', { features: [] }, sid);
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sid);
+      return changed;
+    } }) as { after: string[]; then: string[] };
+  const j = JSON.stringify(r);
+  expect(r.after.join() === 'Auto (light),Auto (wide),Auto (off),Auto (on)', `as loaded: ${j}`);
+  expect(r.then.join() === 'Auto (dark),Auto (narrow),Auto (off),Auto (on)', `a dark system, a narrow window: ${j}`);
   return undefined;
 });
 // The browser's Back (back.ts), by the browser's own history (DevTools' navigateToHistoryEntry, as the button does),
@@ -7838,13 +7871,14 @@ await check('control folders', async () => {
         const f = ui.settings.folders.find((x) => x.domElement === el);
         if (f) return [f.key, f._closed, f.controllers.map((x) => x.key + (x._disabled ? ' (off)' : ''))];
         return ui.settings.controllers.find((x) => x.domElement === el).key;
-      }), enabled: !!b && !b._disabled && document.fullscreenEnabled };
+      }), renamed: ['Text encoding (STEP)', 'Limit ms'].map((k) => ui.settings.controllers.find((x) => x.key === k)
+        .$name.textContent), enabled: !!b && !b._disabled && document.fullscreenEnabled };
   })()`, { then: async (sessionId) => {
     const on = await evaluate(sessionId, press);
     const off = await evaluate(sessionId, press);
     return { on, off };
   } }) as { after: { file: string[]; view: string[]; selection: string[]; rendering: boolean; settings: unknown[];
-    enabled: boolean;
+    enabled: boolean; renamed: string[];
     transparency: { list: string[]; closed: boolean; parent: boolean; last: boolean }; paths: string[];
     old: { divergences: Div[]; applied: number; steps: number }; replayed: unknown[] };
     then: { on: { full: boolean; label: string; shown: string }; off: { full: boolean; label: string;
@@ -7868,19 +7902,21 @@ await check('control folders', async () => {
   expect(!a.rendering, `no Rendering: ${j}`);
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
-  expect(JSON.stringify(a.settings) === JSON.stringify(['Theme', 'Device', 'Layout', 'Touch behaviours',
-    'Shortcut hints', 'Axes', 'Cube', 'Look and fit', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms',
-    'Selected details', 'Confirm before leaving', 'Antialiasing (SMAA)',
+  // (By their keys: two reworded keep their old ones, shown as reworded.)
+  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms', `reworded: ${j}`);
+  expect(JSON.stringify(a.settings) === JSON.stringify(['Theme', 'Text encoding (STEP)', 'Device', 'Layout',
+    'Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube', 'Tap marks',
+    'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving', 'Antialiasing (SMAA)',
     ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)']],
     ['Appearances', true, ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour',
       'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)']],
-    ['Lighting', true, ['Shininess', 'Specular', 'Ambient light', 'Headlight', 'Reset lighting to defaults']],
-    ['Ambient Occlusion', true, ['Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']],
-    'Text encoding (STEP)',
+    ['Lighting', true, ['Shininess', 'Specular', 'Ambient light', 'Headlight', 'Reset lighting to defaults',
+      'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']],
+    ['B-Rep Healing', true, ['Heal B-reps']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
-      'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Timeout (s, 0: none)', 'Cache (IndexedDB)',
-      'Heal B-reps', 'Defaults']]]),
-    `Settings: its controls, then Section, Appearances, Lighting, Ambient Occlusion, Text encoding (STEP) and B-Rep ` +
+      'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Min triangle corner (degrees)',
+      'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)', 'Defaults']]]),
+    `Settings: its controls, then Section, Appearances, Lighting (ambient occlusion last), B-Rep Healing and B-Rep ` +
     `Meshing, folded: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
     && !t.off.full && t.off.label === 'Enter fullscreen' && t.off.shown === 'Enter fullscreen',

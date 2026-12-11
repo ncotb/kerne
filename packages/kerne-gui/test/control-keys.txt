@@ -8,11 +8,9 @@ Selection/Transparency
 Settings/Section
 Settings/Appearances
 Settings/Lighting
-Settings/Ambient Occlusion
+Settings/B-Rep Healing
 Settings/B-Rep Meshing
-Settings/B-Rep Meshing/Healing fixes
-Settings/B-Rep Meshing/tess-kerne
-Settings/B-Rep Meshing/tess-kerne/Debugging
+Settings/B-Rep Healing/Healing fixes
 File/Open file...
 File/Load Demo or URL...
 File/Save original...
@@ -75,21 +73,21 @@ Recording/Download recording
 Recording/Replay recording...
 Recording/Stop replay
 Settings/Theme
+Settings/Text encoding (STEP)
 Settings/Device
 Settings/Layout
 Settings/Touch behaviours
 Settings/Shortcut hints
+Settings/Selected details
+Settings/Look and fit
 Settings/Axes
 Settings/Cube
-Settings/Look and fit
 Settings/Tap marks
 Settings/Tap mark ms
 Settings/Wait for double tap
 Settings/Limit ms
-Settings/Selected details
 Settings/Confirm before leaving
 Settings/Antialiasing (SMAA)
-Settings/Text encoding (STEP)
 Settings/Section/Caps on closed parts
 Settings/Section/Cap style
 Settings/Section/Hatch width (pixels)
@@ -107,10 +105,34 @@ Settings/Lighting/Specular
 Settings/Lighting/Ambient light
 Settings/Lighting/Headlight
 Settings/Lighting/Reset lighting to defaults
-Settings/Ambient Occlusion/Ambient occlusion
-Settings/Ambient Occlusion/AO intensity
-Settings/Ambient Occlusion/AO radius (pixels)
-Settings/Ambient Occlusion/AO quality
+Settings/Lighting/Ambient occlusion
+Settings/Lighting/AO intensity
+Settings/Lighting/AO radius (pixels)
+Settings/Lighting/AO quality
+Settings/B-Rep Healing/Heal B-reps
+Settings/B-Rep Healing/Healing fixes/strayPole
+Settings/B-Rep Healing/Healing fixes/pcurveMissingOnPlane
+Settings/B-Rep Healing/Healing fixes/pcurveMissingOnElementary
+Settings/B-Rep Healing/Healing fixes/pcurveMissingOnFreeForm
+Settings/B-Rep Healing/Healing fixes/pcurveReparam
+Settings/B-Rep Healing/Healing fixes/pcurveReplace
+Settings/B-Rep Healing/Healing fixes/pcurveEnds
+Settings/B-Rep Healing/Healing fixes/edgeTolerance
+Settings/B-Rep Healing/Healing fixes/vertexTolerance
+Settings/B-Rep Healing/Healing fixes/orientShells
+Settings/B-Rep Healing/Healing fixes/pcurveTight
+Settings/B-Rep Healing/Healing fixes/coincidentEdges
+Settings/B-Rep Healing/Healing fixes/trimOvershoot
+Settings/B-Rep Healing/Healing fixes/vertexOnEdge
+Settings/B-Rep Healing/Healing fixes/vertexSplit
+Settings/B-Rep Healing/Healing fixes/looseSide
+Settings/B-Rep Healing/Healing fixes/poleClose
+Settings/B-Rep Healing/Healing fixes/shortEdgeCollapse
+Settings/B-Rep Healing/Healing fixes/sliverCollapse
+Settings/B-Rep Healing/Healing fixes/segmentJoin
+Settings/B-Rep Healing/Healing fixes/loopSense
+Settings/B-Rep Healing/Healing fixes/flatPieceDrop
+Settings/B-Rep Healing/Healing fixes/Fit (mm)
 Settings/B-Rep Meshing/Backend
 Settings/B-Rep Meshing/Fallback
 Settings/B-Rep Meshing/Target
@@ -118,32 +140,8 @@ Settings/B-Rep Meshing/Profile
 Settings/B-Rep Meshing/Deflection (mm)
 Settings/B-Rep Meshing/Surface angle (degrees)
 Settings/B-Rep Meshing/Edge angle (degrees)
+Settings/B-Rep Meshing/Min triangle corner (degrees)
 Settings/B-Rep Meshing/Timeout (s, 0: none)
+Settings/B-Rep Meshing/Keep faces that would fail
 Settings/B-Rep Meshing/Cache (IndexedDB)
-Settings/B-Rep Meshing/Heal B-reps
 Settings/B-Rep Meshing/Defaults
-Settings/B-Rep Meshing/Healing fixes/strayPole
-Settings/B-Rep Meshing/Healing fixes/pcurveMissingOnPlane
-Settings/B-Rep Meshing/Healing fixes/pcurveMissingOnElementary
-Settings/B-Rep Meshing/Healing fixes/pcurveMissingOnFreeForm
-Settings/B-Rep Meshing/Healing fixes/pcurveReparam
-Settings/B-Rep Meshing/Healing fixes/pcurveReplace
-Settings/B-Rep Meshing/Healing fixes/pcurveEnds
-Settings/B-Rep Meshing/Healing fixes/edgeTolerance
-Settings/B-Rep Meshing/Healing fixes/vertexTolerance
-Settings/B-Rep Meshing/Healing fixes/orientShells
-Settings/B-Rep Meshing/Healing fixes/pcurveTight
-Settings/B-Rep Meshing/Healing fixes/coincidentEdges
-Settings/B-Rep Meshing/Healing fixes/trimOvershoot
-Settings/B-Rep Meshing/Healing fixes/vertexOnEdge
-Settings/B-Rep Meshing/Healing fixes/vertexSplit
-Settings/B-Rep Meshing/Healing fixes/looseSide
-Settings/B-Rep Meshing/Healing fixes/poleClose
-Settings/B-Rep Meshing/Healing fixes/shortEdgeCollapse
-Settings/B-Rep Meshing/Healing fixes/sliverCollapse
-Settings/B-Rep Meshing/Healing fixes/segmentJoin
-Settings/B-Rep Meshing/Healing fixes/loopSense
-Settings/B-Rep Meshing/Healing fixes/flatPieceDrop
-Settings/B-Rep Meshing/Healing fixes/Fit (mm)
-Settings/B-Rep Meshing/tess-kerne/Min angle (degrees)
-Settings/B-Rep Meshing/tess-kerne/Debugging/Keep faces that would fail

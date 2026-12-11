@@ -14,8 +14,8 @@ import { showAbout } from './about.ts';
 import { catalogUrl, demoPicker } from './demo.ts';
 import { VERSION } from './version.ts';
 import { documentActivity, onReactivated, UpdateCheck, updateText } from './update-check.ts';
-import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, type ThemeChoice, VIEW_BACKGROUNDS }
-  from './theme.ts';
+import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, systemTheme, type ThemeChoice,
+  VIEW_BACKGROUNDS } from './theme.ts';
 import { askUrl, showBusy, showDialog } from './dialog.ts';
 import { installBack, reloadPage } from './back.ts';
 import { formatIds, modelIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from './step-ids.ts';
@@ -28,7 +28,7 @@ import { highlightForNode, highlightForPick, Highlighter, instancesOf, nodeForPi
 import { addSideHandle } from './side-handle.ts';
 import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
 import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
-import { applyModes, followMedia, isNarrow, modes } from './input-modes.ts';
+import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES, defaultSettings, knownBackends, profileSettings, TARGET_NAMES, type TessellationSettings }
@@ -910,8 +910,17 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   fullscreen();
   file.add({ about: () => about() }, 'about').name('About...');
   file.add({ settings: () => showSettings() }, 'settings').name('Settings...');
-  const themeControl = sgui.add(theme, 'choice', { Auto: 'auto', Light: 'light', Dark: 'dark' }).name('Theme')
-    .onChange((c: ThemeChoice) => setTheme(c));
+  // A choice's first option (Auto, Detect) saying what it is now: renamed in place (lil-gui's options() would make a
+  // new control, losing its handler, place and key).
+  const relabelFirst = (c: unknown, text: string) => {
+    const s = c as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
+    s._names[0] = s.$select.options[0]!.textContent = text;
+    s.updateDisplay();
+  };
+  const autoTheme = () => `Auto (${systemTheme()})`;
+  const themeControl = sgui.add(theme, 'choice', { [autoTheme()]: 'auto', Light: 'light', Dark: 'dark' })
+    .name('Theme').onChange((c: ThemeChoice) => setTheme(c));
+  onSystemTheme(() => relabelFirst(themeControl, autoTheme()));
   // Filled once what they drive exists (below).
   const selFolder = gui.addFolder('Selection');
 
@@ -1058,11 +1067,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     for (const c of lights) c.updateDisplay();
     restyle();
   } }, 'reset').name('Reset lighting to defaults');
-  const occlusion = sgui.addFolder('Ambient Occlusion');
-  occlusion.add(look, 'ao').name('Ambient occlusion').onChange(restyle);
-  occlusion.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
-  occlusion.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
-  occlusion.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
+  // Ambient occlusion at the bottom of Lighting (its reset leaves them).
+  lighting.add(look, 'ao').name('Ambient occlusion').onChange(restyle);
+  lighting.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
+  lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
+  lighting.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
     .onChange(restyle);
   sectionLook.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
     .name('Cap style').onChange(restyle);
@@ -1117,19 +1126,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   deflections.push(step.add(settings, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom),
     step.add(settings, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom),
     step.add(settings, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom));
+  // (Read by tess-kerne alone, where it's the backend or the fallback; so is the debugging switch below.)
+  step.add(settings, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
   step.add(settings, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
+  step.add(settings, 'keepFailing').name('Keep faces that would fail');
   step.add(settings, 'cache').name('Cache (IndexedDB)');
+  // (Healing's settings too: one set of defaults for both folders.)
+  step.add({ defaults: () => assign(defaultSettings(DEVICE_PROFILES[viewer.device])) }, 'defaults').name('Defaults');
   // Healing (cad-heal), before meshing; its fixes under a disclosure, closed.
-  step.add(settings, 'heal').name('Heal B-reps');
-  const fixes = step.addFolder('Healing fixes').close();
+  const healing = sgui.addFolder('B-Rep Healing');
+  healing.add(settings, 'heal').name('Heal B-reps');
+  const fixes = healing.addFolder('Healing fixes').close();
   for (const f of HEAL_FIXES) fixes.add(settings.healFixes, f);
   fixes.add(settings, 'healFit').name('Fit (mm)');
-  // tess-kerne's own settings (read only where it's the backend or the fallback), under a disclosure, closed; its
-  // debugging switch in a folder of its own, named so.
-  const kerne = step.addFolder('tess-kerne').close();
-  kerne.add(settings, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min angle (degrees)');
-  kerne.addFolder('Debugging').close().add(settings, 'keepFailing').name('Keep faces that would fail');
-  step.add({ defaults: () => assign(defaultSettings(DEVICE_PROFILES[viewer.device])) }, 'defaults').name('Defaults');
   shown();
 
   // The tree panel: a new one for each model; refreshed (at most once a frame) as meshes arrive.
@@ -1885,12 +1894,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     sectionFolder, views] as unknown as (Control | GUI)[]);
 
   // Settings' controls above its folders: the page's, the input's, what's shown, then the folders.
-  const layoutControl = sgui.add(modes, 'layout', { Auto: 'auto', Narrow: 'narrow', Wide: 'wide' }).name('Layout')
-    .onChange(applyModes);
-  const touchControl = sgui.add(modes, 'touch', { Auto: 'auto', On: 'on', Off: 'off' }).name('Touch behaviours')
-    .onChange(applyModes);
-  const hintsControl = sgui.add(modes, 'hints', { Auto: 'auto', On: 'on', Off: 'off' }).name('Shortcut hints')
-    .onChange(applyModes);
+  const auto = autoModes();
+  const layoutControl = sgui.add(modes, 'layout', { [`Auto (${auto.layout})`]: 'auto', Narrow: 'narrow',
+    Wide: 'wide' }).name('Layout').onChange(applyModes);
+  const touchControl = sgui.add(modes, 'touch', { [`Auto (${auto.touch})`]: 'auto', On: 'on', Off: 'off' })
+    .name('Touch behaviours').onChange(applyModes);
+  const hintsControl = sgui.add(modes, 'hints', { [`Auto (${auto.hints})`]: 'auto', On: 'on', Off: 'off' })
+    .name('Shortcut hints').onChange(applyModes);
+  // Their Autos say what they are as the media change (a window resized, a mouse plugged in, a keyboard seen).
+  modesApplied.push(() => {
+    const a = autoModes();
+    relabelFirst(layoutControl, `Auto (${a.layout})`);
+    relabelFirst(touchControl, `Auto (${a.touch})`);
+    relabelFirst(hintsControl, `Auto (${a.hints})`);
+  });
   const axesControl = sgui.add(axes, 'on').name('Axes').onChange(gnomonChanged);
   const cubeControl = sgui.add(cube, 'on').name('Cube').onChange(gnomonChanged);
   const motionControl = sgui.add(looking, 'motion', { Sequential: 'steps', Simultaneous: 'together' })
@@ -1898,7 +1915,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const tapControls = [sgui.add(taps, 'marks').name('Tap marks').onChange(applyTaps),
     sgui.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onChange(applyTaps),
     sgui.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
-    sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onChange(applyTaps)];
+    keyed(sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Double tap limit ms'), 'Limit ms')
+      .onChange(applyTaps)];
   const autoDetails = () => `Auto (${viewer.device === 'phone' ? 'off' : 'on'})`;
   const detailsControl = sgui.add(selection, 'details', { [autoDetails()]: 'auto', On: 'on', Off: 'off' })
     .name('Selected details').onChange(describe);
@@ -1911,34 +1929,26 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       body: ['Going back leaves this page: the model and what you did with it here go with it.'],
       buttons: [{ label: 'Stay', value: 'cancel', primary: true }, { label: 'Leave', value: 'leave' }] }))
       .button === 'leave' });
-  // Its Auto says what it is for the device, as Device changes: the option renamed in place (lil-gui's options()
-  // would make a new control, losing its handler, place and key).
-  const relabelDetails = () => {
-    const c = detailsControl as unknown as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
-    c._names[0] = c.$select.options[0]!.textContent = autoDetails();
-    c.updateDisplay();
-  };
-  // A STEP file's text encoding (Viewer.encoding): Auto guesses it per file, its label saying the guess for the model
-  // shown (relabelEncoding); changed, the model's file is read again (Mesh again does, where it's changed).
+  // Its Auto says what it is for the device, as Device changes.
+  const relabelDetails = () => relabelFirst(detailsControl, autoDetails());
+  // A STEP file's text encoding (Viewer.encoding): Detect guesses it per file, its label saying the guess for the
+  // model shown (relabelEncoding); changed, the model's file is read again (Mesh again does, where it's changed).
+  // (Keyed by its old label.)
   const encodingChoice = { encoding: viewer.encoding };
   const autoEncoding = () => {
     const t = viewer.model?.textEncoding;
-    return t?.guessed ? `Auto (${ENCODING_NAMES[t.encoding]})` : 'Auto';
+    return t?.guessed ? `Detect (${ENCODING_NAMES[t.encoding]})` : 'Detect';
   };
-  const encodingControl = sgui.add(encodingChoice, 'encoding', { Auto: 'auto', ...Object.fromEntries(
-    TEXT_ENCODINGS.map((e) => [ENCODING_NAMES[e], e])) }).name('Text encoding (STEP)')
+  const encodingControl = keyed(sgui.add(encodingChoice, 'encoding', { Detect: 'auto', ...Object.fromEntries(
+    TEXT_ENCODINGS.map((e) => [ENCODING_NAMES[e], e])) }).name('STEP text encoding'), 'Text encoding (STEP)')
     .onChange((e: TextEncoding | 'auto') => {
       viewer.encoding = e;
       if (viewer.model?.format === 'step') void meshAgain();
     });
-  const relabelEncoding = () => {
-    const c = encodingControl as unknown as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
-    c._names[0] = c.$select.options[0]!.textContent = autoEncoding();
-    c.updateDisplay();
-  };
-  layOut(sgui, [themeControl, deviceControl, layoutControl, touchControl, hintsControl, axesControl, cubeControl,
-    motionControl, ...tapControls, detailsControl, confirmControl, smaaControl, sectionLook, appearances, lighting,
-    occlusion, encodingControl, step] as unknown as (Control | GUI)[]);
+  const relabelEncoding = () => relabelFirst(encodingControl, autoEncoding());
+  layOut(sgui, [themeControl, encodingControl, deviceControl, layoutControl, touchControl, hintsControl,
+    detailsControl, motionControl, axesControl, cubeControl, ...tapControls, confirmControl, smaaControl, sectionLook,
+    appearances, lighting, healing, step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.
