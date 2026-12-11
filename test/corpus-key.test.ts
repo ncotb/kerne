@@ -49,6 +49,16 @@ test('diagnosticKey: the code and its kind fields; ids, counts, names and words 
   assert.equal(d('info', 'heal.tolerancesGrown', { by: 0.5, kind: 'edge' }), 'info heal.tolerancesGrown kind=edge');
   // `name` is a key field only where the code says so.
   assert.equal(d('warning', 'import.shearKept', { name: 'g' }), 'warning import.shearKept');
+  // A thrown error carried in a diagnostic: its pool error code a kind, its words and time limit not.
+  assert.equal(d('error', 'tessellation.failed', { error: 'timed out after 120000 ms', errorCode: 'cpuTimeout',
+    timeoutMs: 120000 }), 'error tessellation.failed errorCode=cpuTimeout');
+  assert.notEqual(d('error', 'tessellation.failed', { error: 'w', errorCode: 'trap' }),
+    d('error', 'tessellation.failed', { error: 'w', errorCode: 'cpuTimeout' }));
+  assert.equal(d('error', 'fallback.failedToo', { fallback: 'smlib', error: 'w', errorCode: 'trap' }),
+    'error fallback.failedToo errorCode=trap');
+  // A failed part's backend and kind: the kind a key, the backend and reason not (one tally is one backend's).
+  assert.equal(d('error', 'mesh.partFailed', { backend: 'smlib', kind: 'outOfMemory', reason: 'out of memory' }),
+    'error mesh.partFailed kind=outOfMemory');
   // No code: grouped apart, never by words.
   assert.equal(d('warning', undefined), 'warning (no code)');
 });

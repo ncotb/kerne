@@ -41,7 +41,8 @@ import { hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/s
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
+  from './corpus.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -90,8 +91,10 @@ interface PerBackend {
   noFaces: number;
   meshed: number;
   failedWhole: number;
-  /** Parts failed whole by why (the error, its numbers as N). */
+  /** Parts failed whole by why: diagnosticKey of the part's error, or errorKey of what was thrown. */
   whyWhole: Record<string, number>;
+  /** Each why's examples: the part and the error's words (for people, never a key). */
+  whyExamples: Record<string, string[]>;
   withFailed: number;
   noClosedShell: number;
   checked: number;
@@ -105,7 +108,8 @@ interface PerBackend {
   bad: { where: string; score: number; line: string }[];
   crossers: { where: string; rate: number; line: string }[];
 }
-const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWhole: 0, whyWhole: {}, withFailed: 0,
+const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWhole: 0, whyWhole: {}, whyExamples: {},
+  withFailed: 0,
   noClosedShell: 0, checked: 0,
   manifold: 0, crossing: 0, fit: 0, partsWith: {}, totals: {}, bad: [], crossers: [] });
 function fresh() {
@@ -358,15 +362,16 @@ export const check: FileCheck<string, Tallies> = {
     // Each part's mesh per backend (undefined where the part failed whole): tessellateScene's, or with RAW the
     // backend's own result.
     let results: (TessellationResult | Mesh | undefined)[][];
-    // (Why a part failed whole, per backend by part index: the thrown error's, or tessellateScene's error diagnostic.)
-    const why: Map<number, string>[] = BACKENDS.map(() => new Map());
+    // (Why a part failed whole, per backend by part index: the key and words of the thrown error, or of
+    // tessellateScene's error diagnostic, mesh.partFailed's before any other.)
+    const why: Map<number, { key: string; words: string }>[] = BACKENDS.map(() => new Map());
     // (The parts, per backend by part index, with an error that faces failed to mesh: mesh.facesFailed.)
     const facesFailed: Set<number>[] = BACKENDS.map(() => new Set());
     if (RAW) results = await Promise.all(parts.map((p) => {
       const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: false };
       return Promise.all(BACKENDS.map((b, bi) => pools[b].tessellate(req).catch((e: Error) => {
-        why[bi]!.set(parts.indexOf(p), e.message);
+        why[bi]!.set(parts.indexOf(p), { key: errorKey(e), words: e.message });
         return undefined;
       })))
         .then((rs) => (ctx.progress(`${name} #${p.sources[0]!.id}`), rs));
@@ -383,7 +388,9 @@ export const check: FileCheck<string, Tallies> = {
       byBackend.forEach((r, bi) => {
         for (const d of r.diagnostics) {
           const k = d.source ? bySource.get(d.source) : undefined;
-          if (k !== undefined && d.severity === 'error' && !why[bi]!.has(k)) why[bi]!.set(k, d.message);
+          if (k !== undefined && d.severity === 'error' && (!why[bi]!.has(k) || hasCode(d, 'mesh.partFailed'))) {
+            why[bi]!.set(k, { key: diagnosticKey(d), words: d.message });
+          }
           if (k !== undefined && d.severity === 'error' && hasCode(d, 'mesh.facesFailed')) facesFailed[bi]!.add(k);
         }
       });
@@ -399,8 +406,9 @@ export const check: FileCheck<string, Tallies> = {
         if (!r && facesFailed[bi]!.has(k)) { B.withFailed++; return; }
         if (!r) {
           B.failedWhole++;
-          const w = (why[bi]!.get(k) ?? 'no mesh, no error said').replace(/[\d.]+/g, 'N').slice(0, 90);
-          B.whyWhole[w] = (B.whyWhole[w] ?? 0) + 1;
+          const w = why[bi]!.get(k) ?? { key: 'no error said', words: '' };
+          B.whyWhole[w.key] = (B.whyWhole[w.key] ?? 0) + 1;
+          (B.whyExamples[w.key] ??= []).push(`${where}: ${w.words.split('\n')[0]!.slice(0, 120)}`);
           return;
         }
         B.meshed++;
@@ -464,7 +472,8 @@ function report(label: string, T: Tallies): void {
       + `manifold ${pct(B.manifold, B.checked)}, crossing (sampled) ${B.crossing}, manifold and no crossing `
       + `${pct(B.fit, B.checked)}`);
     const whys = Object.entries(B.whyWhole).sort((x, y) => y[1] - x[1]);
-    if (whys.length) console.log(`    failed whole, by why: ${whys.map(([w, n]) => `${n} ${w}`).join('; ')}`);
+    if (whys.length) console.log('    failed whole, by why:');
+    for (const [w, n] of whys) console.log(`      ${n} ${w}  e.g. ${B.whyExamples[w]!.toSorted()[0]}`);
     console.log(`    parts with (total): ${DEFECTS.map((k) => `${DEFECT_LABEL[k]} ${B.partsWith[k] ?? 0} `
       + `(${B.totals[k] ?? 0})`).join(', ')}`);
   }
