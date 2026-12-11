@@ -66,10 +66,10 @@ test('problem rows: a failed-faces error\'s causes on a line after its message, 
 test('the target\'s warnings, by code: listed apart, not counted; the other warnings as before', () => {
   const src = (id: number) => ({ format: 'step', id });
   const target = { name: 'rendering', minAngle: 0.1 };
-  const finding = [{ criterion: 'f' as const, value: 0.01, limit: 0.1 }];
+  const finding = [{ criterion: 'crit-smallest-angle' as const, value: 0.01, limit: 0.1 }];
   const d: Diagnostic[] = [
     { ...coded('warning', 'target.summary', { target, withheld: [], warned: [1, 2], errors: [],
-      warnings: [{ criterion: 'f', faces: [1, 2] }] }), source: src(3812) },
+      warnings: [{ criterion: 'crit-smallest-angle', faces: [1, 2] }] }), source: src(3812) },
     { ...coded('warning', 'face.verdict', { face: 64, target, error: false, by: 'tess-kerne', findings: finding }),
       source: src(64) },
     { ...said('warning', 'reference beyond the largest instance id'), source: src(69) },
@@ -94,7 +94,8 @@ test('a failed face\'s cause: its backend\'s, else the target\'s error on it, it
   const src = (id: number) => ({ format: 'step', id });
   const target = { name: 'rendering', minAngle: 0.1 };
   const verdict = (face: number, error: boolean) => coded(error ? 'error' : 'warning', 'face.verdict',
-    { face, target, error, by: 'smlib', findings: [{ criterion: 'f' as const, value: 0.01, limit: 0.1 }] });
+    { face, target, error, by: 'smlib',
+      findings: [{ criterion: 'crit-smallest-angle' as const, value: 0.01, limit: 0.1 }] });
   const d: Diagnostic[] = [
     { ...coded('info', 'mesh.causes', { causes: [{ face: 65, status: 'invalidModel', cause: 'an edge not sampled' }] }),
       source: src(62) },
