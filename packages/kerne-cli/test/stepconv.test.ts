@@ -17,7 +17,8 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { PoolTessellator } from '@ncotb/tess-workers';
-import { failingParts, listed, notManifoldParts, stepconv, type StepconvSummary } from '../src/stepconv.ts';
+import { failedParts, failingParts, listed, notManifoldParts, stepconv, type StepconvSummary }
+  from '../src/stepconv.ts';
 import { assembly, kerneBuilt, cube, load, root, run, sink, skip, smlibBuilt, tmp, triangles, wireframe }
   from './stepconv-helpers.ts';
 
@@ -691,6 +692,8 @@ test('stepconv: the summary as data, to --summary-json and onSummary', { skip },
     "CLOSED_SHELL('',(#999999))"), 'latin1');
   const b = await runs([broken, '-o', path.join(tmp, 'broken-summary.json'), '-j', '0', '--exclude-failing']);
   assert.deepEqual([b.code, b.data.parts.failed.length, b.data.parts.failing.length], [0, 1, 1]);
+  // (Its shell without faces: nothing meshed and no error said, so none listed.)
+  assert.deepEqual(b.data.parts.failed[0]!.errors, []);
   // STEP output, not meshed: no tessellated count, the placements the scene's.
   const st = await runs([assembly, '-o', path.join(tmp, 'summary.stp'), '-j', '0']);
   assert.equal(st.code, 0, st.stderr);
@@ -698,6 +701,34 @@ test('stepconv: the summary as data, to --summary-json and onSummary', { skip },
   assert.deepEqual([st.data.parts.total, st.data.parts.placed], [5, 18]);
   assert.equal(st.data.withheld, undefined);
 });
+// Each failed part's errors: the part's own (by its source) of severity error, code and data whole; not a face's (its
+// own source), a warning, another part's, a meshed part's; none for a part that said none.
+test('failedParts: the B-rep parts without a mesh, each with its errors\' codes and data', () => {
+  const src = (id: number) => ({ format: 'step', id });
+  const brep = { format: 'step', model: new DataView(new ArrayBuffer(8)) };
+  const parts = [{ sources: [src(1)], brep }, { sources: [src(2)], brep }, { sources: [src(3)], brep },
+    { sources: [src(4)] }, { sources: [src(5)], brep }];
+  const scene = { parts } as unknown as Parameters<typeof failedParts>[0];
+  const [s0, s1, s2, , s4] = parts.map((p) => p.sources[0]!);
+  const cap = { error: 'over its CPU time', errorCode: 'cpuTimeout', timeoutMs: 120_000 };
+  const failed = { backend: 'tess-kerne', kind: 'invalidModel', reason: 'r' };
+  const diagnostics = [
+    { severity: 'error', message: 'm', code: 'tessellation.failed', data: cap, source: s1 },
+    { severity: 'warning', message: 'm', code: 'mesh.notManifold', data: {}, source: s1 },
+    { severity: 'error', message: 'm', code: 'mesh.faceFailed', data: { kind: 'x' }, source: src(2) },
+    { severity: 'error', message: 'm', code: 'mesh.partFailed', data: failed, source: s1 },
+    { severity: 'error', message: 'm', code: 'mesh.partFailed', data: failed, source: s0 },
+    { severity: 'error', message: 'm', code: 'mesh.partFailed', data: failed, source: s4 },
+  ] as unknown as Parameters<typeof failedParts>[2];
+  // Part 0 meshed; 3 no B-rep; 4 failed too (its error listed).
+  const meshes = new Map([[0, {}]]);
+  assert.deepEqual(failedParts(scene, meshes, diagnostics), [
+    [1, [{ code: 'tessellation.failed', data: cap }, { code: 'mesh.partFailed', data: failed }]],
+    [2, []],
+    [4, [{ code: 'mesh.partFailed', data: failed }]]]);
+  void s2;
+});
+
 test('failingParts: a part withholding faces at these deflections, not at another edges\' angle', () => {
   const lod = (edge: number) => ({ mesh: { origin: [0, 0, 0] as [number, number, number],
     positions: new Float32Array(), indices: new Uint32Array(), faces: [] }, from: 'tessellated' as const,
