@@ -96,7 +96,7 @@ Returns a `HealedPart`: `model` (the healed model, or the one given where nothin
 
 ### `healScene(scene, opts?, module?): Promise<void>`
 
-Heals every part with a B-rep model in place: `part.brep.model` replaced where it changed, `part.brep.analysis` set, `part.brep.outline` redrawn from the healed model (a moved pole moves it), `part.brep.healMs` set to the part's `ms` (deleted where healing failed), and the parts' diagnostics appended to `scene.diagnostics` in the parts' order however many heal at once. With healing off, only the parts healed before (with an analysis) are visited, put back as their sources. `opts` a `HealSceneOptions`: `HealOptions` plus
+Heals every part with a B-rep model in place: `part.brep.model` replaced where it changed, `part.brep.analysis` set, `part.brep.healMs` set to the part's `ms` (deleted where healing failed), and the parts' diagnostics appended to `scene.diagnostics` in the parts' order however many heal at once. With healing off, only the parts healed before (with an analysis) are visited, put back as their sources. `opts` a `HealSceneOptions`: `HealOptions` plus
 
 - `healer`: a `PartHealer`, where each part heals (default: `healPart` here, with `module`);
 - `concurrency`: parts at once (default 1);

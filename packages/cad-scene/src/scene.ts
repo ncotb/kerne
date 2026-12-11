@@ -254,14 +254,6 @@ export interface Brep {
    * (curved faces bulge past their vertices), an estimate of where it is before it's meshed (sceneBounds).
    */
   vertexBox?: Box;
-  /**
-   * The outlines of the part's faces drawn from the source itself (STEP: their edges along their curves), for faces
-   * that fail to mesh or a part that does (tessellateScene's `outlines`): every face's id, in order, and the outlines
-   * of `faces` (all if absent), minus the part's origin. Optional; a function, since it's work only needed
-   * on demand.
-   */
-  outline?: (o: { linearDeflection: number; angularDeflection: number; faces?: ReadonlySet<number> }) =>
-    { faces: number[]; positions: Float32Array; outlines: { source: number; start: number; count: number }[] };
 }
 
 /** One level of detail of a part: a mesh, where it came from, and how fine it is where that's known. */
@@ -319,7 +311,7 @@ export interface Mesh {
   pointSources?: (number | null)[];
   /**
    * Outlines of faces that failed to mesh (faceFailures), from the backend (a failed piece's edges) or else the
-   * source (BrepPart.outline): polylines, all concatenated, one or more a face (its edges).
+   * B-rep model (cad-brep's faceOutlines): polylines, all concatenated, one or more a face (its edges).
    */
   faceOutlinePositions?: Float32Array;
   faceOutlines?: { source: number; start: number; count: number }[];

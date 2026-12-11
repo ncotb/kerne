@@ -17,7 +17,7 @@ import { threejsJson } from '@ncotb/threejs-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
 import { defaultSettings } from '../src/tessellation.ts';
-import { analysisFor, BrepBuilder, openBrep, rowCount } from '@ncotb/cad-brep';
+import { analysisFor, BrepBuilder, faceOutlines, openBrep, rowCount } from '@ncotb/cad-brep';
 
 const DEFAULT_SETTINGS = defaultSettings('coarse');
 
@@ -510,12 +510,13 @@ test('meshModelIn: the scene kept by a load meshed again (Mesh again): a mesh pe
   assert.ok(meshable(kept!).every((i) => !isLent(kept!, i)));
 });
 
-test('handOver and takeBack: one copy, moved; the stand-in throws on any use; outlines made from the model taken '
-  + 'back; parts sharing a buffer given their own', { skip }, async () => {
+test('handOver and takeBack: one copy, moved; the stand-in throws on any use; the model taken back readable; parts '
+  + 'sharing a buffer given their own', { skip }, async () => {
   const scene = await importModel(stepInput(), {}, { heal: { heal: false } });
   const part = meshable(scene)[0]!, brep = scene.parts[part]!.brep!;
   const before = [...new Uint8Array(brep.model.buffer)].join();
-  const outlined = (s: Scene) => s.parts[part]!.brep!.outline!({ linearDeflection: 0.5, angularDeflection: 0.5 });
+  const o = { linearDeflection: 0.5, angularDeflection: 0.5 };
+  const outlined = (s: Scene, i = part) => faceOutlines(s.parts[i]!.brep!.model, s.parts[i]!.origin, o);
   const want = outlined(scene).outlines.length;
   assert.ok(want > 0);
   const held = handOver(scene, part);
@@ -526,7 +527,7 @@ test('handOver and takeBack: one copy, moved; the stand-in throws on any use; ou
   assert.throws(() => handOver(scene, part), /with the page already/);
   assert.throws(() => needModels(scene, meshable(scene)), /B-rep models are with the page/);
   assert.doesNotThrow(() => needModels(scene, meshable(scene).filter((i) => i !== part)));
-  // Back: the same bytes, the outlines from them (the import's closure held the old views).
+  // Back: the same bytes, readable (outlined) again.
   // (An analysis it didn't lend refused, nothing taken back.)
   assert.throws(() => takeBack(scene, [[part, { ...held, analysis: new ArrayBuffer(8) }]]),
     /analysis wasn't lent/);
@@ -536,14 +537,14 @@ test('handOver and takeBack: one copy, moved; the stand-in throws on any use; ou
   assert.equal([...new Uint8Array(scene.parts[part]!.brep!.model.buffer)].join(), before);
   assert.equal(outlined(scene).outlines.length, want);
   assert.throws(() => takeBack(scene, [[part, held]]), /B-rep model wasn't lent/);
-  // Two parts on one buffer: the second given a copy (a transfer would detach both), its outlines from the copy.
+  // Two parts on one buffer: the second given a copy (a transfer would detach both), readable.
   const other = scene.parts.findIndex((p, i) => i !== part && p.brep);
   scene.parts[other]!.brep!.model = scene.parts[part]!.brep!.model;
   ownBuffers(scene);
   const [a, b] = [part, other].map((i) => scene.parts[i]!.brep!.model.buffer);
   assert.notEqual(a, b);
   assert.equal([...new Uint8Array(b!)].join(), before);
-  assert.ok(scene.parts[other]!.brep!.outline!({ linearDeflection: 0.5, angularDeflection: 0.5 }).outlines.length > 0);
+  assert.ok(outlined(scene, other).outlines.length > 0);
 });
 
 const healInput = async (): Promise<ModelInput> => {

@@ -93,21 +93,6 @@ test('progress within the faces and shells steps: at most every PROGRESS_MS, say
   assert.deepEqual(quick.filter((w) => w.includes(', ')), []);
 });
 
-test("healScene: a changed part's outline drawn from its healed model, an unchanged part's kept", async () => {
-  const { healTestScene } = await import('./scene.ts');
-  const { faceOutlines } = await import('../../cad-brep/src/index.ts');
-  const scene = healTestScene(), kept = () => ({ faces: [], positions: new Float32Array(), outlines: [] });
-  for (const p of scene.parts) [p.brep!.outline, p.origin] = [kept, [1, 2, 3]];
-  await healScene(scene);
-  const [stray, , , solid] = scene.parts;
-  assert.equal(solid!.brep!.outline, kept);
-  assert.notEqual(stray!.brep!.outline, kept);
-  const o = { linearDeflection: 0.1, angularDeflection: 0.5 };
-  assert.deepEqual(stray!.brep!.outline!(o), faceOutlines(stray!.brep!.model, stray!.origin, o));
-  assert.deepEqual(stray!.brep!.outline!({ ...o, faces: new Set([8]) }),
-    faceOutlines(stray!.brep!.model, stray!.origin, o, new Set([8])));
-});
-
 test('healScene with parts healing at once: diagnostics in the parts\' order however they finish, each part its own '
   + 'result, at most `concurrency` at a time', async () => {
   const { healTestScene } = await import('./scene.ts');

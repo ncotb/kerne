@@ -305,7 +305,7 @@ Kerne's corpus (517 STEP files from many CAD systems, about 3,300 parts) has fac
 
 ## Models in a scene
 
-- **One model per part.** A scene part (cad-scene's `Part`) with exact geometry has `part.brep`: `model` (the `BrepData`), `format` (the source format: `'step'`, `'iges'` or `'brep'`), `vertexBox` (the box of its vertices: an estimate of where the part is before meshing, not a bound), `outline` (a function giving faces' outlines for display when meshing fails, over `faceOutlines`), and, where cad-heal healed it, `analysis` (the analysis buffer of the healed model) and `healMs`. [cad-scene's README](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md) documents the scene.
+- **One model per part.** A scene part (cad-scene's `Part`) with exact geometry has `part.brep`: `model` (the `BrepData`), `vertexBox` (the box of its vertices: an estimate of where the part is before meshing, not a bound), and, where cad-heal healed it, `analysis` (the analysis buffer of the healed model) and `healMs`. [cad-scene's README](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md) documents the scene.
 - **Coordinates:** the part's own, in millimetres. Placements of the part in the assembly are the scene's, outside the model, and always rigid; a placement's mirror or scale is baked into a copy of the part's model (`transformBrep`). `part.origin` is a point near the geometry that backends subtract, in double precision, before converting positions to `Float32`.
 - **Ids beyond the model:** faces' ids are what meshes (`Mesh.faces`), face colours (`part.faceMaterials`), measures (`part.measures`), layers, picking and failure reports are keyed by, and edges' ids what meshing results name edge polylines and wireframe curves by.
 - **Immutable:** nothing writes into a model after it's built. Caches key on its bytes (tess-cache), and pools copy it to workers.
@@ -338,7 +338,7 @@ Add rows in dependency order: curves (a curve before any curve that refers to it
 
 A model can't be changed in place. To edit: decode the rows, change them, build a new buffer with `BrepBuilder` (remapping row references where rows are added or removed; geometry must still come before what refers to it), or, keeping every row where it is, write changed columns with `writeBrep`; validate it, then update the part:
 
-- `part.brep.model` the new buffer; `part.brep.vertexBox` recomputed from the vertices; `part.brep.outline` rebuilt over the new model (a closure over `faceOutlines`, made in a function that holds nothing else large: a closure keeps alive whatever its scope's other closures use); `part.brep.analysis` dropped or replaced (it is tied to the old buffer by its hash).
+- `part.brep.model` the new buffer; `part.brep.vertexBox` recomputed from the vertices; `part.brep.analysis` dropped or replaced (it is tied to the old buffer by its hash).
 - The part's tessellated levels (`lods` with `from: 'tessellated'`) and `measures` are stale: drop them and mesh the part again (`tessellateScene` with `parts`). The mesh cache keys on the model's bytes, so it can't return stale meshes.
 - `faceMaterials` and anything else keyed by face or edge id (a viewer's overrides, edge picks) follow the ids: keep ids stable across edits, and drop entries for faces and edges that are gone.
 - `part.closed` (whether the faces bound solids) if the edit changes it; `part.origin` if the geometry moved far.

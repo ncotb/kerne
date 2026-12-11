@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { type Diagnostic, hasCode, messageOf, partInstances, sceneBounds, validate, type Mat4 } from '@ncotb/cad-scene';
-import { rowCount } from '@ncotb/cad-brep';
+import { faceOutlines, rowCount } from '@ncotb/cad-brep';
 import { parseStep } from '@ncotb/step-parser';
 import { importStep, type ImportProgress } from '../src/index.ts';
 
@@ -189,7 +189,7 @@ test('progress: each phase as it begins, the representations counted through par
   assert.equal(again[0], 'structure');
 });
 
-test('the scene keeps nothing of the import: its parts\' outlines hold their models, not the file', async () => {
+test('the scene keeps nothing of the import: not the file', async () => {
   v8.setFlagsFromString('--expose-gc');
   const gc = vm.runInNewContext('gc') as () => void;
   let result: Awaited<ReturnType<typeof importStep>> | undefined = await importStep(file(DATA));
@@ -202,7 +202,8 @@ test('the scene keeps nothing of the import: its parts\' outlines hold their mod
   assert.equal(held.deref(), undefined);
   // (The scene in use after: it was alive throughout.)
   const part = scene.parts.find((p) => p.brep)!;
-  assert.ok(part.brep!.outline!({ linearDeflection: 1, angularDeflection: 1, faces: new Set() }).faces.length);
+  assert.ok(faceOutlines(part.brep!.model, part.origin, { linearDeflection: 1, angularDeflection: 1 }, new Set())
+    .faces.length);
 });
 
 test('components, parts, units and placements', async () => {

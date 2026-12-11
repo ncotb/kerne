@@ -1,14 +1,13 @@
-// Loading a model as a stream of events (docs/dev-notes.md), in the model worker (model-worker.ts, so the page
-// never waits on parsing). Every format goes through the library's importers into the scene model (one path; three.js's
+// Loading a model as a stream of events (docs/dev-notes.md), in the model worker (model-worker.ts, so the page never
+// waits on parsing). Every format goes through the library's importers into the scene model (one path; three.js's
 // loaders dropped): STEP (step-import), glTF and GLB (gltf-import), three.js JSON (threejs-import), 3MF (3mf-import).
-// The scene comes first, without its parts' B-rep models and outlines (an outline is a function, which can't cross
-// to another thread), its mesh parts' levels with it; then, with Heal B-reps, the models healed (cad-heal) in the
-// tessellation pool's workers, several at once, its progress as the import's healing phase, and which parts are still
-// to heal (the healing and healed events: the tree's spinners); then each placed brep
+// The scene comes first, without its parts' B-rep models, its mesh parts' levels with it; then, with Heal B-reps, the
+// models healed (cad-heal) in the tessellation pool's workers, several at once, its progress as the import's healing
+// phase, and which parts are still to heal (the healing and healed events: the tree's spinners); then each placed brep
 // part's mesh as tessellation delivers it, with its B-rep model and analysis handed over to the page (the buffers
 // transferred: handOver below); then the end, with healing's and the tessellation's diagnostics and what meshed it.
 
-import { faceOutlines, openAnalysis, openBrep } from '@ncotb/cad-brep';
+import { openAnalysis, openBrep } from '@ncotb/cad-brep';
 import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTimes, type Diagnostic, type LodWanted,
   type Measures, type Mesh, type MeshedBy as FacesMeshedBy, type Scene, type SceneBounds, TARGETS, type TargetName,
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
@@ -183,7 +182,7 @@ export type ModelEvent =
 export const PROGRESS_MS = 200;
 
 /**
- * The scene without its parts' B-rep models and outline functions (the model worker meshes; the page needs neither):
+ * The scene without its parts' B-rep models (the model worker meshes; the page needs none):
  * what can be posted to another thread.
  */
 export function postable(scene: Scene): Scene {
@@ -247,9 +246,7 @@ export function takeBack(scene: Scene, models: readonly (readonly [number, PartM
   }
   for (const [part, m] of models) {
     const p = scene.parts[part]!, brep = p.brep!;
-    const model = openBrep(m.model), origin = p.origin;
-    brep.model = model;
-    brep.outline = ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
+    brep.model = openBrep(m.model);
     if (m.analysis) brep.analysis = openAnalysis(m.analysis);
   }
 }
@@ -269,9 +266,7 @@ export function ownBuffers(scene: Scene): void {
   for (const p of scene.parts) {
     if (!p.brep) continue;
     if (seen.has(p.brep.model.buffer)) {
-      const model = openBrep(p.brep.model.buffer.slice(0)), origin = p.origin;
-      p.brep.model = model;
-      if (p.brep.outline) p.brep.outline = ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
+      p.brep.model = openBrep(p.brep.model.buffer.slice(0));
     }
     seen.add(p.brep.model.buffer);
   }

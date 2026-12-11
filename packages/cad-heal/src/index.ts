@@ -15,14 +15,14 @@
 // here, or in parallel through a PartHealer (a worker pool's, tess-workers). The geometry is cad-geom's (its
 // WebAssembly module, `init`).
 
-import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, faceOutlines, LOOP_KIND,
-  MEASURE_TRUST, modelHash, openBrep, PROVENANCE, rowCount, writeAnalysis } from '@ncotb/cad-brep';
+import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, LOOP_KIND, MEASURE_TRUST,
+  modelHash, openBrep, PROVENANCE, rowCount, writeAnalysis } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
   shellBox, solidShells, STATUS } from '@ncotb/cad-oracle';
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
-import { type Brep, coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
-  type Scene, type SourceId, spanOf, type Vec3, type WorkMeter } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
+  type Scene, type SourceId, spanOf, type WorkMeter } from '@ncotb/cad-scene';
 import { type CurvesRecord, healCurves } from './curves.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
@@ -784,7 +784,7 @@ export interface HealSceneOptions extends HealOptions {
   onPart?: (done: number, total: number) => void;
   /**
    * Told each part with a model as it's ready to mesh (its index; for cad-scene's partFeed, read by tessellateScene's
-   * `ready`): at once for those not to be healed, else as each is healed (its model, analysis and outline set) or its
+   * `ready`): at once for those not to be healed, else as each is healed (its model and analysis set) or its
    * healer elsewhere fails (its model as imported).
    */
   onReady?: (part: number) => void;
@@ -796,13 +796,12 @@ export interface HealSceneOptions extends HealOptions {
 }
 
 /**
- * Heals every part's model in the scene in place, its analysis (of the healed model) set beside it, its outline drawn
- * from the healed model (a moved pole moves it), and its diagnostics added to the scene's in the parts' order however
- * many heal at once. A part healed before (its analysis says so) heals again from its source's values, and with
- * healing off is put back as its source (healPart's rules). `progress` is told each part as it starts, and where
- * healing is in it after the part's name. A part a healer elsewhere fails on (its worker crashed, a time limit)
- * keeps its model as it was, with a warning; healing here throws, as does a pool disposed (tess-workers' PoolError
- * 'disposed') unless the signal stopped healing.
+ * Heals every part's model in the scene in place, its analysis (of the healed model) set beside it, and its diagnostics
+ * added to the scene's in the parts' order however many heal at once. A part healed before (its analysis says so) heals
+ * again from its source's values, and with healing off is put back as its source (healPart's rules). `progress` is told
+ * each part as it starts, and where healing is in it after the part's name. A part a healer elsewhere fails on (its
+ * worker crashed, a time limit) keeps its model as it was, with a warning; healing here throws, as does a pool disposed
+ * (tess-workers' PoolError 'disposed') unless the signal stopped healing.
  */
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
   // Healing off: only the parts healed before, put back as their sources.
@@ -850,10 +849,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
         onReady?.(i);
         continue;
       }
-      if (r.changed) {
-        brep.model = r.model;
-        if (brep.outline) brep.outline = outlineOf(r.model, part.origin);
-      }
+      if (r.changed) brep.model = r.model;
       if (r.analysis) brep.analysis = r.analysis;
       brep.healMs = r.ms;
       said[k] = r.diagnostics;
@@ -865,12 +861,4 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
   await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(concurrency ?? 1), parts.length)) }, run));
   for (const d of said) if (d) for (const x of d) scene.diagnostics.push(x);
   if (signal?.aborted) throw signal.reason;
-}
-
-/**
- * A healed part's outline, in a function of its own: a closure made in healScene would share its scope's context,
- * keeping every part's request and result.
- */
-function outlineOf(model: BrepData, origin: Vec3): NonNullable<Brep['outline']> {
-  return ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
 }
