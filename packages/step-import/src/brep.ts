@@ -118,7 +118,7 @@ function vertexPointsOf(r: Reader): Map<number, number> {
 
 /** Each file's largest instance id: a model's fresh ids (its copies') start above it, so none is a real entity's. */
 const largestIds = new WeakMap<Reader['model'], number>();
-function largestIdOf(r: Reader): number {
+export function largestIdOf(r: Reader): number {
   let n = largestIds.get(r.model);
   if (n === undefined) {
     n = 0;

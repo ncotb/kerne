@@ -70,6 +70,12 @@ export interface Scene {
    * (not carried in our extras). Absent: the scene's own axes (STEP, 3MF).
    */
   fileAxes?: Mat4;
+  /**
+   * The least id a fresh row in a part's B-rep model may take: one above every id in the source file (STEP's instance
+   * ids), so a row made later (healing's split edges: cad-heal's HealOptions.firstFreshId) takes no other entity's id.
+   * Absent: the models' own ids are the only ones.
+   */
+  firstFreshId?: number;
   /** File-level metadata. */
   properties: Properties;
   diagnostics: Diagnostic[];

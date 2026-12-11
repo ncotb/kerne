@@ -136,12 +136,15 @@ export class Topo {
   copies: { id: number; source: number; path: number[] }[] = [];
   /** The given model's copies by id. */
   private copyOf = new Map<number, { source: number; path: number[] }>();
-  /** The next fresh id: one above every id in the given model, its copies' included (as the builder's default). */
+  /**
+   * The next fresh id: one above every id in the given model, its copies' included, and at least `firstFreshId` (the
+   * source file's, so none is another entity's there: HealOptions.firstFreshId).
+   */
   private nextId = 1;
 
   readonly d: BrepData;
 
-  constructor(d: BrepData) {
+  constructor(d: BrepData, firstFreshId = 1) {
     this.d = d;
     const p = d.vertex.point;
     for (let i = 0; i < rowCount(d, 'vertex'); i++) {
@@ -184,7 +187,7 @@ export class Topo {
     const tables = ['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face', 'shell', 'body', 'item'] as const;
     for (const t of tables) for (const x of d[t].id) if (x > top) top = x;
     for (const x of this.copies) top = Math.max(top, x.id, x.source);
-    this.nextId = top + 1;
+    this.nextId = Math.max(top + 1, firstFreshId);
   }
 
   /**
@@ -840,9 +843,9 @@ function pairs(d: BrepData): Pair[] {
 }
 
 /** One merge applied to d (rows of d): the edited topology, or undefined where it can't be (said nowhere: left). */
-function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, part: number):
+function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, part: number, fresh: number):
   { t: Topo; merged: Merged; dropped: number; near: Vec[] } | undefined {
-  const t = new Topo(d), ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
+  const t = new Topo(d, fresh), ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
   const A = fromVertex(params, d, ea, p.v)!, B = fromVertex(params, d, eb, p.v)!;
   const farA = d.edge.start[ea] === p.v ? d.edge.end[ea]! : d.edge.start[ea]!;
   const farB = d.edge.start[eb] === p.v ? d.edge.end[eb]! : d.edge.start[eb]!;
@@ -1160,10 +1163,11 @@ function crossesMore(module: GeomModule, g: Geometry, d: BrepData, w: ReturnType
  * undefined where there's none. `ranges` the given model's edges' parameters at start and end where known (the curves
  * step's, which the face API takes a while to derive for an edge whose range the source leaves out; NaN: not known).
  * `shared`: a geometry on `model`, used for the first round where `model`'s bytes are `given`'s (its projections of
- * bare uses, which a free-form part can take seconds to make, reused); the caller's to dispose.
+ * bare uses, which a free-form part can take seconds to make, reused); the caller's to dispose. `firstFreshId` the
+ * least fresh id a split's copies take (Topo's).
  */
 export function mergeCoincident(module: GeomModule, given: BrepData, ranges?: Float64Array,
-  shared?: { geometry: Geometry; model: BrepData }): CoincidentResult | undefined {
+  shared?: { geometry: Geometry; model: BrepData }, firstFreshId = 1): CoincidentResult | undefined {
   const reuse = shared && sameBytes(shared.model, given) ? shared.geometry : undefined;
   let d = given;
   const merged: Merged[] = [], removed: number[] = [];
@@ -1229,7 +1233,7 @@ export function mergeCoincident(module: GeomModule, given: BrepData, ranges?: Fl
         if (!inTrouble(p)) continue;
         const ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
         // (Left where its neighbours lie on each other along the stretch: the merge would fold them.)
-        const x = folds(g, params, d, p, st, tol.part) ? undefined : apply(g, params, d, p, st, tol.part);
+        const x = folds(g, params, d, p, st, tol.part) ? undefined : apply(g, params, d, p, st, tol.part, firstFreshId);
         if (x) {
           const wx = x.t.write();
           // (Left where it makes another face using either edge cross itself in (u, v) more than before: the merged

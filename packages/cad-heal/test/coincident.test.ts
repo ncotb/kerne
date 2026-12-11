@@ -9,7 +9,7 @@ import { AT_VERTEX, FOLD_ANGLE, LENGTH, measure, MIN_LENGTH, mergeCoincident, PA
 import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
-import { healFix } from '@ncotb/cad-scene';
+import { healFix, type Scene } from '@ncotb/cad-scene';
 import { dataOf, rounded } from './util.ts';
 
 const module = await init();
@@ -334,6 +334,38 @@ test('coincidentEdges in healPart: said, switched off by name, healed again from
     assert.equal(same.changed, false);
   });
 
+test('coincidentEdges in healPart: a split\'s fresh ids from HealOptions.firstFreshId where above the model\'s; '
+  + 'healScene gives the scene\'s where the options don\'t', async () => {
+  const d = cusp(0.01, 0.01), j = brepToJson(d);
+  const ids = [...j.curves, ...j.surfaces, ...j.vertices, ...j.edges, ...j.faces, ...j.shells, ...j.bodies, ...j.items]
+    .map((x) => x.id ?? 0);
+  for (const f of j.faces) {
+    for (const l of f.loops) if (l.kind === 'edge') for (const c of l.coedges) ids.push(c.id ?? 0);
+  }
+  let top = 0;
+  for (const x of ids) top = Math.max(top, x);
+  const fresh = (m: BrepData) => [...m.copy.id];
+  const plain = await healPart(d, {}, module), n = fresh(plain.model).length;
+  assert.ok(n > 0, 'the merge split an edge');
+  assert.deepEqual(fresh(plain.model), Array.from({ length: n }, (_, k) => top + 1 + k));
+  const floor = top + 1000, above = await healPart(d, { firstFreshId: floor }, module);
+  assert.deepEqual(fresh(above.model), Array.from({ length: n }, (_, k) => floor + k));
+  assert.deepEqual(validateBrep(above.model).filter((x) => x.code === 'brep.duplicateId'), []);
+  // At or below the model's own: as without it.
+  for (const low of [2, top + 1]) {
+    const below = await healPart(d, { firstFreshId: low }, module);
+    assert.deepEqual(new Uint8Array(below.model.buffer), new Uint8Array(plain.model.buffer), `${low}`);
+  }
+  const { healScene } = await import('../src/index.ts');
+  const scene = (first?: number) => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
+    overrides: [], properties: {}, diagnostics: [], ...(first !== undefined ? { firstFreshId: first } : {}),
+    parts: [{ name: 'p', sources: [], origin: [0, 0, 0], brep: { model: d } }] }) as unknown as Scene;
+  const healed = async (s: Scene, o = {}) => (await healScene(s, o, module), fresh(s.parts[0]!.brep!.model));
+  assert.deepEqual(await healed(scene(floor)), fresh(above.model));
+  assert.deepEqual(await healed(scene()), fresh(plain.model));
+  assert.deepEqual(await healed(scene(floor), { firstFreshId: floor + 5 }), fresh(above.model).map((x) => x + 5));
+});
+
 /**
  * A triangle F (id 1) as trj12_b3 #23876 has it: A along the x axis from W = (1, 0) to V = (0, 0), B from V to
  * Q = (0.9, q) within the tolerance 0.01 of A whole (within a tenth of it where q is), C from Q back to W. F_a (2)
@@ -637,8 +669,8 @@ test('Topo.split: the second piece and each use\'s second copies with fresh ids,
     j.copies = [{ id: copyId, source: 9, path: [77] }];
     return brepFromJson(j);
   };
-  const splitFirst = (d: BrepData, drop?: number) => {
-    const t = new Topo(d);
+  const splitFirst = (d: BrepData, drop?: number, floor?: number) => {
+    const t = new Topo(d, floor);
     t.v.push({ point: [0.5, 0, 0], tol: 1e-7, id: 0, from: -1 });
     const { hi } = t.split(0, 0, 1, 0.5, t.v.length - 1);
     if (drop !== undefined) t.removedFaces.add(drop);
@@ -646,10 +678,12 @@ test('Topo.split: the second piece and each use\'s second copies with fresh ids,
   };
   const copies = (m: BrepData) => Array.from({ length: m.copy.id.length }, (_, k) => [m.copy.id[k], m.copy.source[k],
     Array.from(m.pool.copyPath.subarray(m.copy.first[k]!, m.copy.first[k]! + m.copy.count[k]!))]);
-  // Fresh ids from one above the largest: the copy table's (400), else another table's (a face's 300).
-  for (const [faceId, copyId, fresh] of [[300, 400, 401], [300, 150, 301]] as const) {
+  // Fresh ids from one above the largest: the copy table's (400), else another table's (a face's 300); from the
+  // least fresh id given where that's above (900), not where it's below (200).
+  for (const [faceId, copyId, fresh, floor] of [[300, 400, 401, undefined], [300, 150, 301, undefined],
+    [300, 400, 900, 900], [300, 400, 401, 200]] as const) {
     const d = cube(faceId, copyId), uses = [...d.coedge.edge.keys()].filter((c) => d.coedge.edge[c] === 0);
-    const { m } = splitFirst(d);
+    const { m } = splitFirst(d, undefined, floor);
     // The edge's second piece copies 9 (its id's source) through 77; each use's second copies the use's id.
     assert.deepEqual(copies(m), [[copyId, 9, [77]], [fresh, 9, [77]], [fresh + 1, d.coedge.id[uses[0]!], []],
       [fresh + 2, d.coedge.id[uses[1]!], []]]);
