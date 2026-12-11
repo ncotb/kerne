@@ -120,7 +120,7 @@ Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): fr
 - `fixesOn(opts)`: the fixes the options turn on, in `HEAL_FIXES` order (none where `heal` is false); throws on an unknown name. `fixesMask(fixes)`: the healing row's bitmask.
 - `HEAL_BY_DEFAULT` (true): whether importers heal unless told (step-import, `stepconv`, kerne-gui).
 - `PCURVE_FIT_TOLERANCE` (0.0025 mm): `MESH_FIT` (0.05, tess-kerne's own fraction of the deflection for projecting a bare use) x the fine profile's linear deflection, so a stored p-curve is as good as the mesher's own at every profile.
-- `HEAL_VERSION` (15): bumped whenever the same model and options heal to other bytes, so a model healed by another version heals again from its source.
+- `HEAL_VERSION` (30): bumped whenever the same model and options heal to other bytes, so a model healed by another version heals again from its source.
 
 ### Workers
 
@@ -144,11 +144,12 @@ pool.dispose();
 ### Lower level
 
 - `compactCurves(model, sourceCurves)`: the model without the curve rows from `sourceCurves` on (healing's) that nothing references, references renumbered (itself where there are none); the source's rows are always kept. healPart calls it.
+- `trimsAsBases(model)`: cad-brep's rule 4 (`trimAsBasis`) on every use of a model edited in place: `{model, based}`, the model itself where no use takes its basis. healPart calls it last.
 - `traceRows(traces)`: the analysis's trace rows from the curves' walk's record, in coedge order.
 
 ## What healing writes
 
-The healed model holds the repairs themselves (p-curves made or reparameterized, tolerances grown, edges split and merged, faces turned, poles moved); healing only appends curve rows, so the source's stay. Its analysis (cad-brep's analysis buffer, `analysis-layout.ts`, tied to the healed model by its SHA-256) holds:
+The healed model holds the repairs themselves (p-curves made or reparameterized, tolerances grown, edges split and merged, faces turned, poles moved); healing only appends curve rows, so the source's stay. It's the builder's own model, a fixed point of cad-brep's rules: where healing gives an edge the range a use's trimmed p-curve is trimmed to, the use takes the trim's basis as rule 4 has it (`trimsAsBases`, last), so a rebuild (a JSON round trip) gives the same bytes. Its analysis (cad-brep's analysis buffer, `analysis-layout.ts`, tied to the healed model by its SHA-256) holds:
 
 - **per coedge:** `pcurveFrom` (none, given, healed), `deviation` (its p-curve's measured deviation), `givenPcurve` and `givenRange` (the source's);
 - **per edge and vertex:** `toleranceFrom`, `givenTolerance`, `toleranceError` (1 where healing grew the tolerance past its error limit: input beyond repair); per edge `rangeFrom` and `givenRange`;

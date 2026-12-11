@@ -86,6 +86,29 @@ export interface CanonicalInput {
   note: (d: BrepDiagnostic) => void;
 }
 
+/**
+ * Rule 4 for one use of an edge with vertices: where its p-curve is trimmed and the trims' parameters, in the edge's
+ * start-to-end order, are the edge's range (within PARAM_MATCH), the basis it's trimmed from (through any trims of
+ * trims) and those parameters on it; else undefined (no range, other parameters, not trimmed). `trimOf` a curve row's
+ * basis and sense where it's trimmed, `trims` a trimmed row's parameters as its evaluator has them (increasing). The
+ * builder applies it to every use; a model edited in place applies it again where it gives an edge a range, or a
+ * rebuild of the model (from JSON) changes it.
+ */
+export function trimAsBasis(pcurve: number, edgeRange: readonly [number, number] | undefined, sameSense: boolean,
+  trimOf: (k: number) => { basis: number; sense: boolean } | undefined,
+  trims: (k: number) => [number, number] | undefined): { pcurve: number; range: [number, number] } | undefined {
+  const trimmed = trimOf(pcurve) ? trims(pcurve) : undefined;
+  if (!trimmed || !trimmed.every(Number.isFinite) || !edgeRange) return undefined;
+  let withBasis = sameSense, pc = pcurve;
+  for (let k = trimOf(pc); k; k = trimOf(pc)) {
+    if (!k.sense) withBasis = !withBasis;
+    pc = k.basis;
+  }
+  const range: [number, number] = withBasis ? trimmed : [trimmed[1], trimmed[0]];
+  const same = (a: number, b: number) => Math.abs(a - b) <= PARAM_MATCH * (1 + Math.max(Math.abs(a), Math.abs(b)));
+  return same(range[0], edgeRange[0]) && same(range[1], edgeRange[1]) ? { pcurve: pc, range } : undefined;
+}
+
 const turn = (o: Orientation): Orientation => o === 'forward' ? 'reversed' : o === 'reversed' ? 'forward' : o;
 
 export function canonical(x: CanonicalInput): Canonical {
@@ -173,21 +196,15 @@ export function canonical(x: CanonicalInput): Canonical {
   // edge's start where `sameSense`.
   // (Each edge's range before rule 12 splits any: what its uses' trims are measured against.)
   const edgeRanges = edges.map((e) => e.range);
+  const trimOf = (k: number) => {
+    const q = x.curve(k);
+    return q.kind === 'trimmed' ? q : undefined;
+  };
   const pcurveOf = (c: Coedge): { pcurve?: number; range?: [number, number] } => {
-    const e = edges[c.edge]!, er = edgeRanges[c.edge];
-    let pc = c.pcurve;
+    const e = edges[c.edge]!, pc = c.pcurve;
     if (pc === undefined || e.start === undefined || e.end === undefined) return pc === undefined ? {} : { pcurve: pc };
-    const trimmed = x.curve(pc).kind === 'trimmed' ? x.curveRange(pc) : undefined;
-    if (!trimmed || !trimmed.every(Number.isFinite) || !er) return { pcurve: pc };
-    let withBasis = joined[c.edge]!.sameSense;
-    for (let k = x.curve(pc); k.kind === 'trimmed'; k = x.curve(pc)) {
-      if (!k.sense) withBasis = !withBasis;
-      pc = k.basis;
-    }
-    const range: [number, number] = withBasis ? trimmed : [trimmed[1], trimmed[0]];
-    const same = (a: number, b: number) => Math.abs(a - b) <= PARAM_MATCH * (1 + Math.max(Math.abs(a), Math.abs(b)));
-    if (!same(range[0], er[0]) || !same(range[1], er[1])) return { pcurve: c.pcurve! };
-    return { pcurve: pc, range: c.range ?? range };
+    const b = trimAsBasis(pc, edgeRanges[c.edge], joined[c.edge]!.sameSense, trimOf, x.curveRange);
+    return b ? { pcurve: b.pcurve, range: c.range ?? b.range } : { pcurve: pc };
   };
   // Rule 12: an edge across the junction of a curve that closes without a period (a closed B-spline: its parameter
   // runs from its start to its end, and the edge from near its end round past the junction to near its start) is two
