@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 13.4; speed 5463 on 1 thread, 56285 on 18
-517 files, 3258 B-rep parts, 86142 faces, 411866 coedges, with OCCT; 401 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.5; speed 5652 on 1 thread, 67755 on 18
+517 files, 3258 B-rep parts, 86142 faces, 411866 coedges, with OCCT; 310 s
 
 ## Projections made, by status, method and surface
   171935  ok: planeAffine (plane)
@@ -387,7 +387,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #25568 coedge 907: 1.46 off its curve, 1.46 from ours
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #30668 coedge 1202: 1.23 off its curve, 1.23 from ours
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #31735 coedge 1282: 2.20 off its curve, 2.20 from ours
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #5840 face #4310 coedge 56: 126 off its curve, 126 from ours
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #5840 face #4310 coedge 56: 124 off its curve, 124 from ours
   613  the model's p-curve off its curve at the curve's parameters (10-100 x tol): not at its parameter, or off (plane)
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #14 coedge 1: 0.699 off its curve, 0.699 from ours
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #14 coedge 5: 0.699 off its curve, 0.699 from ours
@@ -408,19 +408,19 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/xr1-db-214_3.stp #526 face #489 coedge 29: 9.94 off its curve, 9.94 from ours
       gkv311-opencascade-dataset/step/xr1-db-214_3.stp #526 face #489 coedge 30: 1.93 off its curve, 1.93 from ours
       gkv311-opencascade-dataset/step/xr1-db-214_3.stp #526 face #489 coedge 31: 9.94 off its curve, 9.94 from ours
-  241  the model's p-curve off its curve at the curve's parameters (10-100 x tol): not at its parameter, or off (cylinder)
+  244  the model's p-curve off its curve at the curve's parameters (10-100 x tol): not at its parameter, or off (cylinder)
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #22090 coedge 734: 0.0000889 off its curve, 0.0000898 from ours
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #11087 face #10144 coedge 18: 1.75 off its curve, 1.75 from ours
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #11087 face #10261 coedge 31: 2.56 off its curve, 2.56 from ours
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #11087 face #10261 coedge 35: 1.75 off its curve, 1.75 from ours
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #9256 face #8369 coedge 23: 1.28 off its curve, 1.28 from ours
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #9256 face #8369 coedge 19: 1.39 off its curve, 1.39 from ours
   226  within 10 x tol in 3D, not a whole number of periods apart in (u, v) (torus)
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #390426 face #390615 coedge 15: 0.0000305 off its curve, 0.0000368 from ours
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #389484 face #389673 coedge 15: 0.0000305 off its curve, 0.0000368 from ours
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2472: 3.46e-7 off its curve, 0.00267 from ours
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2474: 0.00000145 off its curve, 0.00339 from ours
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2475: 2.41e-7 off its curve, 0.00186 from ours
-  202  the model's p-curve off its curve at the curve's parameters (over 100 x tol): not at its parameter, or off (cylinder)
+  199  the model's p-curve off its curve at the curve's parameters (over 100 x tol): not at its parameter, or off (cylinder)
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #392941 coedge 1: 12.0 off its curve, 12.0 from ours
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #392941 coedge 3: 12.0 off its curve, 12.0 from ours
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392627 coedge 1: 12.0 off its curve, 12.0 from ours
@@ -443,10 +443,10 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #39956 coedge 1281: 6.84e-8 off its curve, 0.00288 from ours
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #43537 coedge 1469: 2.94e-7 off its curve, 0.00225 from ours
   74  the model's p-curve off its curve at the curve's parameters (over 100 x tol): not at its parameter, or off (sphere)
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910 coedge 0: 17.2 off its curve, 17.2 from ours
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910 coedge 1: 119 off its curve, 119 from ours
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910 coedge 2: 17.2 off its curve, 17.2 from ours
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910 coedge 3: 37.8 off its curve, 37.8 from ours
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910 coedge 0: 14.6 off its curve, 14.6 from ours
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910 coedge 1: 102 off its curve, 102 from ours
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910 coedge 2: 14.6 off its curve, 14.6 from ours
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910 coedge 3: 32.2 off its curve, 32.2 from ours
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11945 coedge 4: 11.8 off its curve, 11.8 from ours
   66  a seam's use a whole number of periods apart (below) (cylinder)
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #392941 coedge 0: 3.99e-9 off its curve, 3.99e-9 from ours
@@ -498,11 +498,11 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #18820 coedge 845: 0.00510 off its curve, 0.00439 from ours
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #18820 coedge 847: 0.0660 off its curve, 0.0633 from ours
   18  the model's p-curve off its curve at the curve's parameters (10-100 x tol): not at its parameter, or off (sphere)
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1121 coedge 0: 0.870 off its curve, 0.870 from ours
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1121 coedge 1: 0.870 off its curve, 0.870 from ours
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1121 coedge 0: 0.736 off its curve, 0.736 from ours
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1121 coedge 1: 0.736 off its curve, 0.736 from ours
       gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1121 coedge 2: 0.766 off its curve, 0.771 from ours
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1183 coedge 3: 0.870 off its curve, 0.870 from ours
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1183 coedge 4: 0.870 off its curve, 0.870 from ours
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1183 coedge 3: 0.736 off its curve, 0.736 from ours
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1183 coedge 4: 0.736 off its curve, 0.736 from ours
   14  the same, a whole number of periods apart (revolution)
   12  the model's p-curve off its curve at the curve's parameters (over 100 x tol): not at its parameter, or off (extrusion)
       gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1529 coedge 16: 11.4 off its curve, 11.4 from ours
@@ -599,18 +599,18 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
 ## OCCT: the route its p-curve took
   172214  computed on request (a plane's) (plane)
   110930  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cylinder)
-  67203  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
+  67201  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
   19984  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
   14064  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
   6599  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
   5990  the shape's own (the model's: OCCT echoing it) (cylinder)
-  5429  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (extrusion)
-  5134  the shape's own (the model's: OCCT echoing it) (bspline)
+  5431  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (extrusion)
+  5136  the shape's own (the model's: OCCT echoing it) (bspline)
   2095  ShapeFix_Edge::FixAddPCurve (OCCT projecting) (revolution)
   1326  the shape's own (the model's: OCCT echoing it) (torus)
   300  the shape's own (the model's: OCCT echoing it) (cone)
   249  the shape's own (the model's: OCCT echoing it) (sphere)
-  130  the shape's own (the model's: OCCT echoing it) (extrusion)
+  128  the shape's own (the model's: OCCT echoing it) (extrusion)
   44  the shape's own (the model's: OCCT echoing it) (revolution)
   4  failed: no p-curve made (bspline)
       gkv311-opencascade-dataset/step/trj7_k1-id-214.stp #44 face #849 coedge 118
@@ -652,7 +652,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
 ## OCCT: its (u, v) against ours at the same 3D points
   171905  the same: computed on request (a plane's) (plane)
   88897  the same: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cylinder)
-  36729  the same: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
+  36727  the same: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
   17581  ours not ok: not compared
   15527  the same: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
   10988  the same: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
@@ -683,7 +683,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
   5455  not compared: OCCT's (u, v) differs on extrusion
   4196  the same: the shape's own (the model's: OCCT echoing it) (cylinder)
   3912  the same: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
-  3300  the same: the shape's own (the model's: OCCT echoing it) (bspline)
+  3298  the same: the shape's own (the model's: OCCT echoing it) (bspline)
   2516  not a whole number of periods apart, 0.1-1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
       gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #243 coedge 21: ours (5.074463861253504, 4.974099229980843), OCCT (5.074714509474865, 4.975715351327294), tol 0.005
       gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #243 coedge 23: ours (3.1995923590171405, 3.0012907530644535), OCCT (3.199752276622516, 2.9982598142796246), tol 0.005
@@ -721,7 +721,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #425 coedge 38: ours (0.22439947525602832, 0), OCCT (6.507584782436, 3.972054645197177e-16), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #425 coedge 39: ours (-1.0132127607821028e-12, 0.20284330938848524), OCCT (6.283185307179586, 0.20284330938720396), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #15900 coedge 82: ours (6.283185307179586, -2.6369630220372478), OCCT (0, -2.6369630220372438), tol 0.0000010000000000000002
-  980  not a whole number of periods apart, 0.1-1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (bspline)
+  984  not a whole number of periods apart, 0.1-1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (bspline)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #264 coedge 4: ours (0.03337895232688853, 0.6809835313380196), OCCT (0.03338361314567785, 0.6809806365100183), tol 0.001
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #264 coedge 6: ours (0.0001451216649754495, 0.48598974056066296), OCCT (0.00015005534016892776, 0.4859922671065771), tol 0.001
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #264 coedge 7: ours (0.04278789854160647, 0.296292874524704), OCCT (0.0427911885105953, 0.29629552756994426), tol 0.001
@@ -929,8 +929,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238 coedge 9: ours (0.07466693428657134, 0.9919590070889657), OCCT (0.08280569553592085, 0.9919590070773102), tol 0.013647142049885342
       gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2404 coedge 11: ours (-1.1483672726641156, -0.4920152262018941), OCCT (-1.132772761191479, -0.5247456023012362), tol 0.013647142049885342
   36  the same, a whole number of periods apart: the shape's own (the model's: OCCT echoing it) (sphere)
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 15: ours (3.141592653589793, 0.08918450677119029), OCCT (-3.1415926535892, 0.0891845067711903), tol 0.0211974296284
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 17: ours (6.283185307179586, 0.08918450677119029), OCCT (0, 0.0891845067711903), tol 0.0211974296284
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 15: ours (3.141592653589793, 0.08918450677119029), OCCT (-3.1415926535892, 0.08918450677119023), tol 0.0211974296284
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 17: ours (6.283185307179586, 0.08918450677119029), OCCT (0, 0.08918450677119023), tol 0.0211974296284
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 18: ours (3.365992128846207, 1.2485830947966643), OCCT (-2.917193178332786, 1.2485830947963998), tol 0.0211974296284
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12104 coedge 19: ours (6.283185307179586, 1.2878674337805862), OCCT (0, 1.2878674337803973), tol 0.0211974296284
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12104 coedge 20: ours (3.141592653589793, 1.2878674337805862), OCCT (-3.1415926535892, 1.2878674337803973), tol 0.0211974296284
@@ -1285,7 +1285,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #816 loop 0
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #938 loop 0
   14321  continuous; no seam; some uses by FixAddPCurve (cylinder)
-  11304  continuous; no seam; some uses by FixAddPCurve (bspline)
+  11302  continuous; no seam; some uses by FixAddPCurve (bspline)
   4516  continuous but for joints a whole period apart; no seam; some uses by FixAddPCurve (bspline)
       gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #81 face #613 loop 0
       gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #81 face #613 loop 1
@@ -1313,7 +1313,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #1520 loop 0
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #1912 loop 0
   1246  continuous; no seam; some uses by FixAddPCurve (extrusion)
-  1181  continuous; no seam; none by FixAddPCurve (bspline)
+  1185  continuous; no seam; none by FixAddPCurve (bspline)
   957  continuous; no seam; none by FixAddPCurve (cylinder)
   856  continuous but for jumps along a pole line; no seam; some uses by FixAddPCurve (bspline)
       gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #891 face #2996 loop 0
@@ -1536,12 +1536,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4876 face #4823 loop 0
       gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #2536 face #2413 loop 0
   14  continuous; seam uses on our copies; some uses by FixAddPCurve (torus)
-  13  with joints apart in (u, v) (the widest 1e-4 to 1e-2); no seam; none by FixAddPCurve (bspline)
-      gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #16102 loop 0
-      gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #25935 loop 0
-      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #2272 loop 0
-      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #2539 loop 0
-      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #2866 loop 1
   12  not every use's p-curve made or compared; no seam; none by FixAddPCurve (cylinder)
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 loop 0
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 loop 0
@@ -1555,6 +1549,12 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #1545 face #1645 loop 0
       gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #1258 face #1461 loop 0
       gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #1258 face #1492 loop 0
+  11  with joints apart in (u, v) (the widest 1e-4 to 1e-2); no seam; none by FixAddPCurve (bspline)
+      gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #16102 loop 0
+      gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #25935 loop 0
+      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #2272 loop 0
+      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #2539 loop 0
+      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #2272 loop 0
   11  continuous but for joints a whole period apart; seam uses on our copies; some uses by FixAddPCurve (sphere)
       gkv311-opencascade-dataset/step/bug31685_2.stp #17 face #7564 loop 0
       gkv311-opencascade-dataset/step/bug31685_2.stp #17 face #7916 loop 0
