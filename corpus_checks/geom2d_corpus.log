@@ -1,8 +1,8 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 7.5; speed 5103 on 1 thread, 16929 on 18
-517 files, 3258 B-rep parts, 86142 faces, 84873 judged (79921 with projected p-curves), with OCCT; 1314 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 17.5; speed 4967 on 1 thread, 49582 on 18
+517 files, 3258 B-rep parts, 86142 faces, 84877 judged (79921 with projected p-curves), with OCCT; 887 s
 
 ## Faces not judged
-  641  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): plane
+  622  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): plane
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504
       gkv311-opencascade-dataset/step/brep_wv2.stp #949 face #107
@@ -64,11 +64,9 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/xr1-db-214_3.stp #526 face #383
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3530
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3742
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1474
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1707
       gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2864
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #3372
       gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #3416
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #3645
       gkv311-opencascade-dataset/step/trj2_d2-db-214.stp #1001 face #609
       gkv311-opencascade-dataset/step/trj2_d2-db-214.stp #1001 face #717
       gkv311-opencascade-dataset/step/trj2_d2-db-214.stp #1001 face #792
@@ -283,7 +281,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #1127
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #1163
       gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #5309
-  292  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): cylinder
+  229  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): cylinder
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #392941
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392627
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392762
@@ -315,16 +313,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj9_io1-oc-214.stp #10 face #589
       gkv311-opencascade-dataset/step/trj9_io1-oc-214.stp #10 face #640
       gkv311-opencascade-dataset/step/trj9_io1-oc-214.stp #10 face #691
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11988
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12030
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12357
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12398
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #11087 face #10144
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1805
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2011
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2188
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2441
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2626
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #6888
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #7131
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #8013
@@ -343,11 +331,9 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/r103ec.stp #9 face #3749
       gkv311-opencascade-dataset/step/r103ec.stp #9 face #4470
       gkv311-opencascade-dataset/step/r103ec.stp #9 face #4606
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #219
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #294
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #11661
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #12111
-  287  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): bspline
+  180  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): bspline
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #9372
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #9919
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #10123
@@ -358,11 +344,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #14399
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #21628
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #25568
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #5840 face #4310
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #5840 face #4375
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #5840 face #5242
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #5840 face #5307
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #2608 face #1115
       gkv311-opencascade-dataset/step/trj2_f1-db-214.stp #785 face #637
       gkv311-opencascade-dataset/step/trj2_f1-db-214.stp #785 face #670
       gkv311-opencascade-dataset/step/trj2_f1-db-214.stp #785 face #706
@@ -370,18 +351,12 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj2_f1-db-214.stp #785 face #752
       gkv311-opencascade-dataset/step/xr1-db-214_3.stp #526 face #489
       gkv311-opencascade-dataset/step/xr1-db-214_3.stp #526 face #500
-      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #1192
-      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #1313
-      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #1422
-      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #1590
-      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #1821
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1306
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1966
-      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #1192
-      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #1313
-      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #1422
-      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #1590
-      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #1821
+      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #3134
+      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #3945
+      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #4174
+      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #3134
+      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #3945
+      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #4174
       gkv311-opencascade-dataset/step/xr1-db-214_4.stp #505 face #218
       gkv311-opencascade-dataset/step/xr1-db-214_4.stp #505 face #260
       gkv311-opencascade-dataset/step/xr1-db-214_4.stp #505 face #429
@@ -428,26 +403,21 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj3_s1-db-214.stp #3687 face #3502
       gkv311-opencascade-dataset/step/trj3_s1-db-214.stp #3687 face #3529
       gkv311-opencascade-dataset/step/trj3_s1-db-214.stp #1270 face #500
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2790
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2950
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3014
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3246
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2242
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2794
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2954
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #3018
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #3250
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4203
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4970
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #5197
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #4207
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #4974
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #5201
       gkv311-opencascade-dataset/step/trj3_t2-db-214.stp #785 face #637
       gkv311-opencascade-dataset/step/trj3_t2-db-214.stp #785 face #670
       gkv311-opencascade-dataset/step/trj3_t2-db-214.stp #785 face #706
       gkv311-opencascade-dataset/step/trj3_t2-db-214.stp #785 face #717
       gkv311-opencascade-dataset/step/trj3_t2-db-214.stp #785 face #752
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #834
       gkv311-opencascade-dataset/step/trj8_c2-db-214.stp #5 face #317
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #10891
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #11186
-  131  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): torus
+  117  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): torus
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392710
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392813
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392310 face #392396
@@ -468,10 +438,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1877
       gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1906
       gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4486
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2492
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2544
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #3137
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #3185
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #17158
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #17777
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #17830
@@ -486,16 +452,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/OCC623.step #11 face #12312
       gkv311-opencascade-dataset/step/screw.step #11 face #709
       gkv311-opencascade-dataset/step/screw.step #11 face #874
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3615
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3666
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4694
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4741
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #3619
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #3670
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #4698
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #4745
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #895
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823
   68  pcurveProjectionFailed (cone)
       gkv311-opencascade-dataset/step/trj8_k1-ac-203.stp #2712 face #1006
       gkv311-opencascade-dataset/step/trj8_k1-ac-203.stp #2712 face #1041
@@ -527,7 +483,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #102
       gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #243
       gkv311-opencascade-dataset/step/bug33398.step #13688 face #82
-  66  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): sphere
+  39  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): sphere
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38569
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #39956
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #52322
@@ -537,30 +493,16 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #22822
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #27528
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #38061
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11910
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #11945
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12104
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12282
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1121
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1183
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #3088
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #2586 face #2765
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #2586 face #2792
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #2017 face #2507
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #2017 face #2541
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #1660 face #1663
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2055
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2116
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4646
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2059
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2120
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #4650
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3166
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #7409
   36  no p-curve, nor a 3D curve to project: Cimatron E
-  32  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): cone
+  29  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): cone
       gkv311-opencascade-dataset/step/trj2_io1-ec-214.stp #9 face #86
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #2046
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #2143
@@ -571,8 +513,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #38274
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #38480
       gkv311-opencascade-dataset/step/trj9_io1-oc-214.stp #10 face #83
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #3016
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #3064
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830
       gkv311-opencascade-dataset/step/bug30053.stp #11 face #944
       gkv311-opencascade-dataset/step/bug30053.stp #11 face #1151
@@ -583,7 +523,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/r103ec.stp #9 face #572
       gkv311-opencascade-dataset/step/r103ec.stp #9 face #3202
       gkv311-opencascade-dataset/step/r103ec.stp #9 face #3423
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #938
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #1840
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #12032
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #12370
@@ -678,30 +617,25 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #961 face #1208
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #62 face #491
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #62 face #849
-  5  pcurveRangeOff (extrusion)
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1529
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1759
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2269
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4421
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4586
   4  noPcurveRange (plane)
       gkv311-opencascade-dataset/step/bug31292.stp #62 face #65
       gkv311-opencascade-dataset/step/bug31292.stp #62 face #423
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132
+  3  pcurveRangeOff (extrusion)
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2269
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4421
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4586
   3  noPcurveRange (cone)
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92597
-  2  pcurveRangeOff (sphere)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314
   2  noPcurveRange (bspline)
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763
 
 ## Nesting (nest2) against the source's bounds, by loop
-  72693  outer, outermost: agree
+  72697  outer, outermost: agree
   17015  bound unknown: outermost
   11963  inner, inside an outer: agree
   3838  inner, outermost on a periodic surface (a band's or a winding loop)
@@ -750,10 +684,10 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp #5079 face #1255 loop 2
 
 ## Points on the boundary (classify2: on)
-  810112  on
+  810140  on
 
 ## Points moved off the boundary by 10 x tol (classify2: in on the face's side, out on the other)
-  1576681  agree
+  1576727  agree
   17058  not judged: the face under 8 x tol across (its points moved under 2 x tol)
   5389  on: another boundary within 10 x tol (not judged)
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #2766
@@ -926,7 +860,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #4761: out
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #4761: out
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18116: out
-  2222  disagrees (listed by face below)
+  2232  disagrees (listed by face below)
   1550  disagrees at 10 x tol, agrees at 2 x: a narrow face
 
 ## Faces by their moved points, and surface
@@ -934,9 +868,9 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
   27225  agree (plane)
   16169  agree (bspline)
   4538  agree (cone)
-  3641  agree (torus)
-  2178  agree (sphere)
-  1305  agree (extrusion)
+  3640  agree (torus)
+  2179  agree (sphere)
+  1307  agree (extrusion)
   604  agree (revolution)
   496  some points the wrong way round (plane)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141: 1 of 24: (-35.35235605956669, -51.58336545758316) in, want out
@@ -1137,7 +1071,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #4761: 4 of 28: (6.229590428051751, 1.1277791699211084) out, want in; (6.230044744896038, 2.262807938309118) out, want in; (0.05314056228354831, 2.262807938309118) out, want in
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18116: 4 of 20: (6.22486770847035, 3.550411971489327) out, want in; (6.225612908654593, 4.378747987780957) out, want in; (0.057572398524992636, 4.378747987780957) out, want in
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18689: 4 of 12: (5.879040292893622, -1.6165800571438584) out, want in; (5.926042450036887, -0.6928200244902247) out, want in; (0.3571428571426995, -0.6928200244902247) out, want in
-  14  some points the wrong way round (sphere)
+  15  some points the wrong way round (sphere)
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7855: 2 of 12: (2.636932218058959, 0.4712388865537221) in, want out; (2.6369322180589574, 1.0995574238343928) in, want out
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #10207: 2 of 16: (3.403600246877874, -1.6207963267948966) out, want in; (3.403600246782134, -1.6207963267948966) out, want in
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #10456: 2 of 16: (3.4036002464275246, 1.6207963267948966) out, want in; (3.403600246444557, 1.6207963267948966) out, want in
@@ -1149,6 +1083,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9883: 3 of 21: (2.4787932903791168, 0.39802113410568785) out, want in; (3.2251512864005107, -0.05394399765635436) out, want in; (3.218600535318071, -0.10721332235758158) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10152: 7 of 23: (5.469011956260638, -1.8172096734560579) out, want in; (4.494611590315052, -1.6923864278424445) out, want in; (4.5639542141781275, -0.7039569416767878) in, want out
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10172: 8 of 24: (5.465484145067696, -1.848518475971676) out, want in; (5.5834856147814, -0.8012728865896801) in, want out; (4.492406661599923, -1.7238161089756692) out, want in
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: 2 of 12: (3.158825652181295, 5.18362787842218) in, want out; (3.158825652181295, 5.8119464091400195) in, want out
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #41740: 2 of 16: (1.7088702692025128, 1.6925111511371966) out, want in; (1.7424230602699846, 1.6925111511371966) out, want in
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #49677: 2 of 16: (1.441105283625358, 1.6925111511371966) out, want in; (1.5526689428117704, 1.6925111511371964) out, want in
   12  a model defect: a loop overlapping itself (some points the wrong way round there) (bspline)
@@ -1177,12 +1112,13 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #44786: 4 of 36: (-0.6891862979523333, 29.76614428600448) out, want in; (-0.6825196312856667, 29.76614428600448) in, want out; (-0.6891862979523333, 29.766766778339214) out, want in
       gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #24921: 2 of 28: (3.1268074464436264, 54.83700677460128) out, want in; (3.1264826523027334, 54.83797254660127) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10198: 4 of 18: (2.626866025783495, -2.1943425748406966) out, want in; (2.5427316843433876, -2.3599171008471247) out, want in; (1.6982660646132115, -1.9706038526518548) out, want in
+  3  some points the wrong way round (torus)
+      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10091: 2 of 20: (2.5944612803121587, 2.623213912698022) out, want in; (2.5607679343713974, 2.592531116906302) out, want in
+      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10187: 2 of 9: (1.1131599923139157, 1.8997122309763206) out, want in; (1.427930961977406, 1.6431360954663452) out, want in
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: 8 of 24: (0.0032681553324352378, 2.04203522483298) in, want out; (0.003409439057079024, 2.6703537555508197) in, want out; (0.002898492832720264, 0.47123889803838015) in, want out
   2  a model defect: a loop overlapping itself (some points the wrong way round there) (sphere)
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #20296: 2 of 16: (3.4036002462627573, 1.5207963267948965) out, want in; (3.4036002462432426, 1.5207963267948965) out, want in
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #60155: 2 of 16: (7.242174445927958, 1.4490815024045922) out, want in; (6.991008087235969, 1.4490815024045922) out, want in
-  2  some points the wrong way round (torus)
-      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10091: 2 of 20: (2.5944612803121587, 2.623213912698022) out, want in; (2.5607679343713974, 2.592531116906302) out, want in
-      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10187: 2 of 9: (1.1131599923139157, 1.8997122309763206) out, want in; (1.427930961977406, 1.6431360954663452) out, want in
   1  a model defect: a loop overlapping itself (some points the wrong way round there) (extrusion)
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #20797: 2 of 54: (0.5953371670158377, 811.504970862358) out, want in; (0.5953371670158377, 833.502130369582) out, want in
   1  some points the wrong way round (revolution)
@@ -1191,8 +1127,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21453: 2 of 24: (6.357371380022334, 3.6249697900011237) in, want out; (6.208999234336953, 3.6249697900011237) in, want out
 
 ## Loops (selfIntersect2)
-  105652  simple
-  1188  touching itself (pinched)
+  105654  simple
+  1189  touching itself (pinched)
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #26 loop 0: (-1.249000902703301e-16, 0.11052243103527959)
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #3622 loop 0: (4.917540477429879, -0.12990588069640294)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295 loop 0: (0, 1)
@@ -1454,6 +1390,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #922 face #925 loop 0: (-3.3306690738754696e-16, -1.2661036727795003)
       gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #922 face #959 loop 0: (-3.3306690738754696e-16, -51.81132882079)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #278 loop 0: (0.008701489891183403, 0.9940676457774447) (0.9912985101132064, 0.005932353997364845)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314 loop 0: (3.1415926535892, 6.2831853071784)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #14013 loop 0: (2.0957108236356095, -496.824573519457) (3.138007093672945, -496.824573519457)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #15811 loop 0: (3.1423519902767314, -496.824573519457) (4.186722527973232, -496.824573519457)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #18359 loop 0: (3.142351992055838, -2.5)
@@ -1492,7 +1429,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       occt-import-js/test/testfiles/cax-if/dm1-id-214.stp #154 face #489 loop 0: (-1.099649472009596e-15, 1)
       occt-import-js/test/testfiles/cax-if/dm1-id-214.stp #93 face #707 loop 0: (4.4156383178263644e-16, 1)
       occt-import-js/test/testfiles/cax-if/dm1-id-214.stp #93 face #776 loop 0: (-1.4388822911230544e-31, 1)
-  882  crossing itself
+  883  crossing itself
       gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4690 face #4569 loop 0: (17.93739107336077, -1.5000002468120393)
       gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4690 face #4592 loop 0: (17.93739107336077, 1.500000246812039)
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64 loop 0: (0.1493542263396411, 9.105392259017089e-14) (0.048280401082037204, 0.992817461187576)
@@ -1602,6 +1539,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9891 loop 0: (0.8666361539097145, 0.968338513203245)
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9892 loop 0: (0.8666361539068574, 0.9683385132032505)
       gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #178 loop 0: (-5.999999999996106, -13.999962494455076) (-116.99999999999613, -13.999962494455264)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823 loop 0: (0, 3.1415926535892) (0, 1.5707963267946)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15243 loop 0: (0.5303447468199659, -0.0203001495416974) (0.9999999999999886, -0.015681696973097025)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21543 loop 0: (0.4696552531800259, -0.0203001495416974) (-4.302128160561939e-15, -0.015625125035607652)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #20561 loop 0: (3.4797233166351997, 3.6244752784574485) (3.8506595346080825, 3.6244752776614035)
@@ -1696,7 +1634,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18621 loop 0: 
 
 ## Statuses other than ok
-  25488  classify2 invalidModel
+  25608  classify2 invalidModel
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #8679
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #8679
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #8679
@@ -1767,6 +1705,16 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4619
       gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4619
       gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4619
+      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355
+      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355
+      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355
+      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355
+      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15501
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15501
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15501
@@ -1850,17 +1798,20 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21543: 13.2 x tol
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #22003: 11.7 x tol
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #16627: 11.7 x tol
-  6  p-curve ends 100 or more x tol off their vertices (the widest joint)
+  7  p-curve ends 100 or more x tol off their vertices (the widest joint)
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5726: 110.3 x tol
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #469441: 650.5 x tol
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #370985: 164.7 x tol
       gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15510 face #20263: 1891.2 x tol
       gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12615 face #19105: 1904.6 x tol
       gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4619: 958.2 x tol
-  5  no joint past the 3D tolerance
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: 580.3 x tol
+  7  no joint past the 3D tolerance
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5745: 0.0 x tol
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #337922: 0.4 x tol
       gkv311-opencascade-dataset/step/as1_motor.step #5185 face #5333: 0.4 x tol
+      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355: 0.0 x tol
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: 0.0 x tol
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21453: 0.1 x tol
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1465 face #18683: 0.7 x tol
 
@@ -2181,8 +2132,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
   1  the shape's own (the model's) (sphere)
 
 ## The moved points against OCCT's face classifier
-  1542148  agree
-  14042  ours out, OCCT in: agrees a period on (OCCT doesn't reduce (u, v) by the period), within 20 x tol of the seam
+  1542164  agree
+  14038  ours out, OCCT in: agrees a period on (OCCT doesn't reduce (u, v) by the period), within 20 x tol of the seam
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #581: (6.305912579906859, 1.7999999999999983)
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #581: (6.305912579906859, 4.199999999999996)
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #723: (6.315443371695715, 10.499999999999996)
@@ -2718,10 +2669,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1751: (6.283205741038391, 3.895295663532521)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1751: (6.283203847238737, 4.370202816530623)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1873: (6.283205741038391, 3.895295663532521)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: (-0.003409439057079045, 2.6703537555509533)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: (-0.003268155332435323, 2.042035224833291)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: (-0.003009082047429085, 1.0995574287562646)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: (-0.002898492832720276, 0.4712388980384843)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3157 face #18609: (0.002036222966893471, -342.34828268174914)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3157 face #17293: (6.286989440957193, -344.10544027105897)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3126 face #20831: (6.285685307179587, -112.67580364988783)
@@ -4304,7 +4251,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       occt-import-js/test/testfiles/cax-if/sg1-c5-214.stp #422 face #72: (0.9424777960766324, -77.02040351775554)
       occt-import-js/test/testfiles/cax-if/sg1-c5-214.stp #422 face #72: (2.1991148575125496, -77.02040351775554)
       occt-import-js/test/testfiles/cax-if/sg1-c5-214.stp #422 face #177: (-0.942477796077815, 70.00125)
-  4471  ours in, OCCT out: agrees a period on (OCCT doesn't reduce (u, v) by the period)
+  4475  ours in, OCCT out: agrees a period on (OCCT doesn't reduce (u, v) by the period)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295: (-1.294713569427737, 0.9995000000000003)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295: (-2.705286430572262, 0.9995000000000003)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1138 face #1920: (0.3, 0.001999999970197682)
@@ -4774,6 +4721,10 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #803: (1.5708225735140575, 0.7610126718125401)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1793: (-0.3421861638540711, -0.00007874015748031497)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1793: (-0.8170933168521717, -0.00007874015748031497)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: (1.5736948196273202, 0.4712388980383799)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: (1.573805408842029, 1.0995574287562198)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: (1.574064482127035, 2.04203522483298)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823: (1.574205765851679, 2.6703537555508197)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #22441: (-0.7330382858376177, -2.498181818181818)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #22441: (-0.31415926535897887, -2.498181818181818)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3157 face #16427: (-0.22520316605177798, -340.9938936515104)
@@ -4950,8 +4901,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       occt-import-js/test/testfiles/cax-if/io1-cm-214.stp #8840 face #6440: (3.141592977308607, -0.47123889803846897)
       occt-import-js/test/testfiles/cax-if/io1-cm-214.stp #8840 face #6440: (3.141592981953986, -1.0995574287564276)
   2612  OCCT on, ours not (its band wider)
-  1313  not compared: OCCT's (u, v) differs on extrusion
-  1160  ours out, OCCT in: not periodic, the point outside the surface's domain
+  1315  not compared: OCCT's (u, v) differs on extrusion
+  1164  ours out, OCCT in: not periodic, the point outside the surface's domain
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #2306: (-0.00001976099940606866, 0.6992069234257203)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #2306: (-0.000019760995380246825, 0.30079327963003094)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #2333: (-0.000019760999406068655, 0.6992069234257203)
@@ -4965,6 +4916,10 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/bug30014.stp #61091 face #125217: (0.00020390977526917552, -8.043407738895411e-8)
       gkv311-opencascade-dataset/step/bug30014.stp #61091 face #125217: (0.00038120191314634463, -7.988207314127598e-8)
       gkv311-opencascade-dataset/step/bug30014.stp #61091 face #125217: (0.00014822492154328772, 1.0000062300251704)
+      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #3316: (3.14639831301081, 0.33000000000000007)
+      gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #3316: (3.1463983130108097, 0.37000000000000005)
+      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #3316: (3.14639831301081, 0.33000000000000007)
+      gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #3316: (3.1463983130108097, 0.37000000000000005)
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5740: (0.021223715327715567, -3.814320581878971e-7)
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5740: (0.027976800000081407, 1.0000001056064876)
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5741: (0.005631305811395663, 1.0000001021510896)
@@ -5829,6 +5784,11 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88017 face #87658: (6.283347488464109, -1.1981476545255645)
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #79312 face #78925: (6.282661708403988, 0.011213318872050178)
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #19783: (-0.05026121660555864, 0.19301649914962518)
+  4  ours in, OCCT out: agrees a period on (OCCT doesn't reduce (u, v) by the period), the point outside the surface's domain
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (3.1243596549971047, 5.18362787842218)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (3.158825652181295, 5.18362787842218)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (3.1243596549971047, 5.8119464091400195)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (3.158825652181295, 5.8119464091400195)
   3  ours on, OCCT out: agrees a period on (OCCT doesn't reduce (u, v) by the period)
       gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #3078: (-2.0259033023993407, 32.45926782730893)
       gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #13845: (-2.0259033023993442, 32.45926782730895)

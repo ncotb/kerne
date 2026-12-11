@@ -1102,6 +1102,40 @@ test('the native route: a loose face\'s line p-curves on edges with vertices (th
   t.dispose();
 });
 
+test('the native route: a healed loose face\'s line p-curve on an edge with vertices, without a use\'s range, is '
+  + 'bounded over its edge\'s range where the line ends there on the vertices, not by the vertices projected onto '
+  + 'it, which land on another copy', {
+  skip: skip || (fs.existsSync(corpusPath('gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp'))
+    ? false : 'corpus not fetched') }, async () => {
+  // Healed, #877's face #197: a quarter of a cylinder of radius 500, 250 long, u from 3 pi/2 to 2 pi; its edge #189's
+  // vertex at 2 pi inverts to u = 0.
+  const t = new OcctTessellator();
+  await t.init();
+  const bytes = fs.readFileSync(corpusPath('gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp'));
+  const { scene } = await importStep(new Uint8Array(bytes), { heal: { heal: true } });
+  const p = scene.parts.find((q) => q.sources[0]?.id === 877)!;
+  const d = p.brep!.model, e = Array.from(d.edge.id).indexOf(189), c = Array.from(d.coedge.edge).indexOf(e);
+  assert.equal(d.curve.kind[d.coedge.pcurve[c]!], CURVE_KIND.line, 'a line p-curve');
+  assert.ok(Number.isNaN(d.coedge.range[2 * c]!), 'without a use\'s range');
+  const r = await t.tessellate({ ...request(new Uint8Array(d.buffer)), origin: p.origin, measures: true });
+  const want = Math.PI / 2 * 500 * 250;
+  const m = r.measures!.find((x) => x.entityId === 197)!;
+  assert.ok(m.valid && Math.abs(m.area - want) < 1e-6 * want, `OCCT's area ${m.area}, want ${want}`);
+  const face = r.faces.find((x) => x.entityId === 197)!;
+  let area = 0;
+  for (let k = face.start; k < face.start + face.count; k += 3) {
+    const [a, b, e] = [0, 1, 2].map((j) => {
+      const i = 3 * r.indices[k + j]!;
+      return [r.positions[i]!, r.positions[i + 1]!, r.positions[i + 2]!];
+    });
+    const u = [b![0]! - a![0]!, b![1]! - a![1]!, b![2]! - a![2]!];
+    const v = [e![0]! - a![0]!, e![1]! - a![1]!, e![2]! - a![2]!];
+    area += Math.hypot(u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!) / 2;
+  }
+  assert.ok(Math.abs(area - want) < 0.01 * want, `the mesh's area ${area}, want ${want}`);
+  t.dispose();
+});
+
 test('the wrapper gives OCCT the faces\' angle (angularDeflection), not the edges\': the mesh follows it alone',
   { skip }, async () => {
     const t = new OcctTessellator();

@@ -105,7 +105,7 @@ node --max-old-space-size=12000 corpus_checks/step_roundtrip.ts test_corpus/thir
 
 ## Reference outputs
 
-The `.log` files are the outputs the progress document cites. A fresh run's first line is its host (`host: ...`; logs made before there was one lack it), so drop it from both before comparing; then diff everything but the lines with timings (line 2 of the writer and JSON logs, line 1 of the parser, binding and semantic logs; the OCCT checks print no timings), for example (`h` drops the host line):
+The `.log` files are the outputs the progress document cites. A fresh run's first line is its host (`host: ...`; logs made before there was one lack it), so drop it from both before comparing; then diff everything but the lines with timings (a run's total on its first line after the host's in most logs; line 2 of the writer and JSON logs; per stage or per file in the exports', stepconv's, classify's, oracle's, step_route's, manifold's and smlib_occt's), for example (`h` drops the host line):
 
 ```sh
 h() { grep -v '^host: ' "$1"; }
@@ -120,5 +120,6 @@ node corpus_checks/schema_corpus_check.ts > /tmp/s.log && diff <(h corpus_checks
 node corpus_checks/schema_xdict.ts corpus_checks/schema_corpus_check.log
 node corpus_checks/parser_bench.ts gkv311-opencascade-dataset/step/bug31711.stp gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
 ```
+**Times in a log are comparable only between runs on the same host line at a similar load** (the host line records both). Logs are made on a host that may be busy, so a time is a record of that run, not a benchmark, except in the logs whose times are their finding or whose content depends on time (coverage's, heal_effect's and heal_effect_kerne's, which cap parts by CPU time, and the JSON and writer speeds): those are made on an otherwise idle host.
 
 A difference means either a code change or a corpus update; `../test_corpus/README.md` records the corpus versions the logs were made with.
