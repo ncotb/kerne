@@ -47,11 +47,14 @@ test('healScene: a part whose healer elsewhere fails told ready too (as imported
   assert.deepEqual(said(s), [['heal.failed', { error: 'lost' }, 101]]);
 });
 
-test('healScene: each part\'s time its job\'s as its meter is told (not its wait), summed by workTimes', async () => {
+test('healScene: each part\'s time its job\'s as its meter is told (not its wait), summed by workTimes', async (t) => {
+  // (On a clock that moves only as the healers say: exact times, whatever the host's load.)
+  let clock = 50;
+  t.mock.method(performance, 'now', () => clock);
   const s = healTestScene();
   const healer: PartHealer = async (req, _p, meter) => {
     const k = req.source!.id - 100;
-    await new Promise((r) => setTimeout(r, 15));
+    clock += 15;
     meter!.add(5000 + 100 * k, 5000 + 100 * k + 7 * (k + 1));
     return { model: req.model, changed: false, diagnostics: [], ms: 1 } satisfies HealedPart;
   };
@@ -64,9 +67,13 @@ test('healScene: each part\'s time its job\'s as its meter is told (not its wait
   assert.equal(w.healMs, 7 * (1 + 2 + 3 + 4));
   assert.equal(w.healed, 4);
   assert.equal(w.healShare, 1);
-  // Healed again: this healing's times only.
-  await healScene(s, { healer: async (req) => ({ model: req.model, changed: false, diagnostics: [], ms: 1 }) });
-  assert.ok(s.parts.every((p) => p.work!.heal!.startMs < 5000));
+  // Healed again, its meter told nothing: this healing's times only, each the call's.
+  clock = 1000;
+  await healScene(s, { concurrency: 1, healer: async (req) => {
+    clock += 4;
+    return { model: req.model, changed: false, diagnostics: [], ms: 1 };
+  } });
+  s.parts.forEach((p, k) => assert.deepEqual(p.work!.heal, { startMs: 1000 + 4 * k, endMs: 1004 + 4 * k, ms: 4 }));
 });
 
 test('healScene: a signal stops healing; the parts healed keep their models and diagnostics, its reason thrown',
