@@ -194,7 +194,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   healed = compactCurves(edit.finish(), sourceCurves);
   if (fixes.has('coincidentEdges')) {
     progress({ fix: 'coincidentEdges' });
-    merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed });
+    merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed }, opts.firstFreshId);
   }
   if (merge) {
     coincidentSaid(merge, tolerances(healed).part, diagnostics);
@@ -216,7 +216,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   let touch: TouchResult | undefined;
   if (fixes.has('vertexOnEdge')) {
     progress({ fix: 'vertexOnEdge' });
-    touch = mendTouches(geom, healed, curves.ranges);
+    touch = mendTouches(geom, healed, curves.ranges, opts.firstFreshId);
     if (touch) {
       touchSaid(touch, diagnostics);
       curves = mergedRecord(curves, healed, touch);
@@ -815,7 +815,9 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
   // Healing off: only the parts healed before, put back as their sources.
   const off = !fixesOn(opts).length;
-  const { progress, healer, concurrency, onPart, onReady, signal, order, ...options } = opts;
+  const { progress, healer, concurrency, onPart, onReady, signal, order, ...given } = opts;
+  const fresh = given.firstFreshId ?? scene.firstFreshId;
+  const options = fresh !== undefined ? { ...given, firstFreshId: fresh } : given;
   const heal: PartHealer = healer
     ?? ((req, said) => healPart(req.model, { ...req.options, progress: said }, module, req.source, req.analysis));
   const parts = scene.parts.flatMap((p, i) => (p.brep && (!off || p.brep.analysis) ? [i] : []));

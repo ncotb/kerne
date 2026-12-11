@@ -109,6 +109,7 @@ Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): fr
 | `heal` | true | the master switch; false leaves every model as it is, but puts a healed one given its analysis back as its source |
 | `fixes` | each on but `FIXES_OFF_BY_DEFAULT` | `Partial<Record<HealFix, boolean>>`, each fix on or off by its name in `HEAL_FIXES` (aliases aren't taken here) |
 | `pcurveFitTolerance` | `PCURVE_FIT_TOLERANCE` | mm: what a p-curve healing makes for a bare use (a trace's, a pcurveMissing fix's) is fitted within where the curve allows and that's tighter than its edge's tolerance, else at the edge's |
+| `firstFreshId` | one above every id in the model | the least id a row healing makes (a split edge's second piece and its uses') takes: one above the source file's largest id, so none is another entity's in the file (a STEP writer keeps ids). `healScene` gives the scene's `firstFreshId` (STEP's importer sets it) where this is absent |
 | `progress` | none | `(p: HealProgress) => void`, told where healing is: each fix as it starts (`{fix}`), a stage within one (`{fix, stage}`: loopSense's `faceBounds`, orientShells' `faces` and `shells`, at most every `PROGRESS_MS` with `done` and `total` from within), and the stages no one fix's (`curves` every 200 coedges with the face's row and the coedge's and edge's ids, `ranges`, `judging`, `finishing`); consumers read the data, `healProgressWords(p)` gives its words |
 
 ### Constants and helpers (`@ncotb/cad-heal/options`, re-exported by `@ncotb/cad-heal`)

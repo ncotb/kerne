@@ -132,6 +132,7 @@ Every importer leaves its scene in this form, and every consumer may count on it
 | `bounds` | `SceneBounds`, optional | the whole model's bounding sphere ([Bounds](#bounds)) |
 | `sourceUnit` | number, optional | the source file's length unit in millimetres (25.4 for inches, 1000 for glTF's metres); absent, millimetres. What the STEP and 3MF exporters write by default |
 | `fileAxes` | `Mat4`, optional | the file's own axes in the scene's, a rotation alone, where they differ (glTF's and three.js's Y up); absent for STEP and 3MF. It's the file read, not the source it was exported from, so our extras don't carry it (unlike `sourceUnit`) |
+| `firstFreshId` | number, optional | the least id a row made in a part's B-rep model after import may take (cad-heal's split edges): one above the source file's largest id (STEP's importer sets it), so none is another entity's there; absent, one above the model's own. Not carried in our extras |
 | `properties` | `Properties` | the file's metadata ([File metadata](#file-metadata)) |
 | `diagnostics` | `Diagnostic[]` | what the importer and the passes after it said |
 

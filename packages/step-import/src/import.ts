@@ -17,7 +17,7 @@ import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate,
   type Brep, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
   type Layer, type Lod, type Material, type Part, type Properties, type Scene,
   type Vec3 } from '@ncotb/cad-scene';
-import { stepBrep } from './brep.ts';
+import { largestIdOf, stepBrep } from './brep.ts';
 import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
 import type { GeomModule } from '@ncotb/cad-geom';
 import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions, type HealSceneProgress, healSceneProgressWords }
@@ -649,6 +649,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   // representation's, else its first part's.
   const top = s.roots[0] !== undefined ? s.products[s.roots[0]]?.shapes[0] : undefined;
   scene.sourceUnit = mmOf(top !== undefined && s.representations.get(top)?.context?.lengthUnit ? top : partRep[0]);
+  // Rows made after import (healing's) take ids above the file's, as the builder's copies do.
+  scene.firstFreshId = largestIdOf(r) + 1;
   // (A product with one shape and nothing else a part reference where it's placed: cad-scene's leafParts.)
   leafParts(scene);
   // Placements a rotation and a translation, their stretches baked into copies (cad-scene's rigid.ts).
