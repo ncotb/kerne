@@ -22,8 +22,8 @@
 // doesn't know, these included, are ignored in the document, sections, instances and records; value objects must match
 // exactly.
 
-import { formatInt, formatReal, formatString, JsonParseError, parseJson, type JsonObject,
-  type JsonValue } from '@ncotb/lexical-json';
+import { formatInt, formatReal, formatString, type JsonObject, type JsonParseCode, type JsonParseData, JsonParseError,
+  parseJson, type JsonValue } from '@ncotb/lexical-json';
 import { Chunker, concatChunks } from './chunks.ts';
 import { decodeInstance } from './decode.ts';
 import { makeList, type EntityRecord, type Instance, type Value } from './model.ts';
@@ -43,19 +43,24 @@ export type RawJsonErrorCode = 'ndjsonLayout' | 'json' | 'notNdjsonEnvelope' | '
   | 'format' | 'version' | 'source' | 'id' | 'partsAndType' | 'noParts' | 'logical' | 'notValue' | 'derived'
   | 'reference' | 'expectedObject' | 'expectedArray' | 'expectedString';
 
+/** Code `json`'s data: the JSON parser's error (lexical-json's JsonParseError), its offset in the line's bytes. */
+export interface RawJsonParseData { code: JsonParseCode; data: JsonParseData[JsonParseCode]; offset: number }
+
 /**
- * A raw JSON document that isn't a valid raw model (or, `json`, isn't JSON, for the line reader): what was wrong
- * (`code`) and where (`where`, a path such as `data[0].instances[3] (#7).attrs[1]`, or `line 4`); the message is for
- * people.
+ * A raw JSON document that isn't a valid raw model (or, `json`, isn't JSON, for the line reader, `data` the parser's
+ * error): what was wrong (`code`) and where (`where`, a path such as `data[0].instances[3] (#7).attrs[1]`, or
+ * `line 4`); the message is for people.
  */
 export class RawJsonError extends Error {
   readonly code: RawJsonErrorCode;
   readonly where: string;
-  constructor(message: string, where: string, code: RawJsonErrorCode) {
+  readonly data: RawJsonParseData | undefined;
+  constructor(message: string, where: string, code: RawJsonErrorCode, data?: RawJsonParseData) {
     super(`${where}: ${message}`);
     this.name = 'RawJsonError';
     this.code = code;
     this.where = where;
+    this.data = data;
   }
 }
 
@@ -231,7 +236,8 @@ export function readJsonLines(input: Uint8Array | string): RawJsonDocument {
     try {
       j = parseJson(text);
     } catch (e) {
-      throw e instanceof JsonParseError ? new RawJsonError(e.message, where, 'json') : e;
+      throw e instanceof JsonParseError
+        ? new RawJsonError(e.message, where, 'json', { code: e.code, data: e.data, offset: e.offset }) : e;
     }
     if (!seenEnvelope) {
       const top = envelope(j, where);
