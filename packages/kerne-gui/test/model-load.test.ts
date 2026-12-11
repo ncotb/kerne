@@ -6,11 +6,11 @@ import v8 from 'node:v8';
 import vm from 'node:vm';
 import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, TessellationResult, Tessellator }
   from '@ncotb/cad-scene';
-import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, levelBuffers,
-  loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable, takeBack,
-  type ModelEvent, type ModelInput } from '../src/model-load.ts';
+import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, LentError,
+  levelBuffers, loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable,
+  takeBack, type ModelEvent, type ModelInput } from '../src/model-load.ts';
 import type { PartModel } from '../src/part-model.ts';
-import { exportView, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
+import { exportView, healFix, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { threejsJson } from '@ncotb/threejs-export';
@@ -523,20 +523,23 @@ test('handOver and takeBack: one copy, moved; the stand-in throws on any use; th
   // (As imported, not healed: no analysis.)
   assert.deepEqual(Object.keys(held), ['model']);
   assert.ok(isLent(scene, part));
-  assert.throws(() => brep.model.face, /part \d+'s B-rep model is with the page \(reading face\)/);
-  assert.throws(() => handOver(scene, part), /with the page already/);
-  assert.throws(() => needModels(scene, meshable(scene)), /B-rep models are with the page/);
+  assert.throws(() => brep.model.face, (e) => e instanceof LentError && e.code === 'lent' && e.parts[0] === part
+    && e.key === 'face');
+  assert.throws(() => handOver(scene, part), (e) => e instanceof LentError && e.code === 'alreadyLent'
+    && e.parts[0] === part);
+  assert.throws(() => needModels(scene, meshable(scene)), (e) => e instanceof LentError && e.code === 'modelsLent'
+    && e.parts.join() === `${part}`);
   assert.doesNotThrow(() => needModels(scene, meshable(scene).filter((i) => i !== part)));
   // Back: the same bytes, readable (outlined) again.
   // (An analysis it didn't lend refused, nothing taken back.)
   assert.throws(() => takeBack(scene, [[part, { ...held, analysis: new ArrayBuffer(8) }]]),
-    /analysis wasn't lent/);
+    (e) => e instanceof LentError && e.code === 'analysisNotLent' && e.parts[0] === part);
   assert.ok(isLent(scene, part));
   takeBack(scene, [[part, held]]);
   assert.ok(!isLent(scene, part));
   assert.equal([...new Uint8Array(scene.parts[part]!.brep!.model.buffer)].join(), before);
   assert.equal(outlined(scene).outlines.length, want);
-  assert.throws(() => takeBack(scene, [[part, held]]), /B-rep model wasn't lent/);
+  assert.throws(() => takeBack(scene, [[part, held]]), (e) => e instanceof LentError && e.code === 'notLent');
   // Two parts on one buffer: the second given a copy (a transfer would detach both), readable.
   const other = scene.parts.findIndex((p, i) => i !== part && p.brep);
   scene.parts[other]!.brep!.model = scene.parts[part]!.brep!.model;
@@ -551,10 +554,9 @@ const healInput = async (): Promise<ModelInput> => {
   const { healTestScene, stepOf } = await import('../../cad-heal/test/scene.ts');
   return { format: 'step', bytes: stepOf(healTestScene()) };
 };
-const healingSaid = (d: { message: string }[]) => d.flatMap((x) => {
-  const m = /^(strayPole|pcurve\w+|edgeTolerance|vertexTolerance|tolerances grown):/.exec(x.message);
-  return m ? [m[1]!] : [];
-});
+// (Healing's diagnostics: the fix each is said by, else its code.)
+const healingSaid = (d: { code?: string; data?: unknown }[]) =>
+  d.flatMap((x) => x.code?.startsWith('heal.') ? [healFix(x) ?? x.code] : []);
 
 test('loadModelIn with heal on: the scene first, then healing in the pool (its phase told), the healed models meshed '
   + 'and kept, healing\'s diagnostics with the end', async () => {
@@ -593,11 +595,13 @@ test('loadModelIn with heal on: the scene first, then healing in the pool (its p
   assert.ok(meshes.every((e, k) => e.analysis && transfers[k]!.includes(e.analysis)
     && transfers[k]!.includes(e.model)));
   const analyses = meshes.map((e) => [...new Uint8Array(e.analysis!)].join());
-  for (const p of kept!.parts) assert.throws(() => p.brep!.analysis!.edge, /B-rep analysis is with the page/);
+  for (const p of kept!.parts) {
+    assert.throws(() => p.brep!.analysis!.edge, (e) => e instanceof LentError && e.code === 'lent' && e.key === 'edge');
+  }
   // An analysis that doesn't come back with its model refused, nothing taken back.
   const back = handed(events);
   assert.throws(() => takeBack(kept!, [...back.slice(0, -1), [back.at(-1)![0], { model: back.at(-1)![1].model }]]),
-    /analysis didn't come back/);
+    (e) => e instanceof LentError && e.code === 'analysisMissing');
   assert.ok(meshable(kept!).every((i) => isLent(kept!, i)));
   takeBack(kept!, back);
   for (const p of kept!.parts) assert.ok(data.has(new Uint8Array(p.brep!.model.buffer).length));

@@ -13,9 +13,21 @@ import { compact } from './compact.ts';
 
 declare const __KERNE_DEMOS_CATALOG__: string | undefined;
 
+/** A catalog refused: `notRevision` a revision that isn't one, `notCatalog` JSON that isn't a catalog. */
+export class CatalogError extends Error {
+  readonly code: 'notRevision' | 'notCatalog';
+  constructor(code: CatalogError['code'], message: string) {
+    super(message);
+    this.name = 'CatalogError';
+    this.code = code;
+  }
+}
+
 /** The dataset's catalog at a revision (a branch, tag or commit); throws if `rev` isn't one. */
 export function datasetCatalog(rev = 'main'): string {
-  if (!/^[\w][\w.-]*$/.test(rev)) throw new Error(`not a revision of the dataset: ${JSON.stringify(rev)}`);
+  if (!/^[\w][\w.-]*$/.test(rev)) {
+    throw new CatalogError('notRevision', `not a revision of the dataset: ${JSON.stringify(rev)}`);
+  }
   return `https://huggingface.co/datasets/ncotb/mcad-step/resolve/${rev}/catalog.json`;
 }
 
@@ -62,7 +74,7 @@ const isText = (x: unknown): x is string => typeof x === 'string' && x !== '';
 /** The catalog's models (those disabled or malformed, and files malformed, left out); throws if it isn't a catalog. */
 export function parseCatalog(json: unknown): Demo[] {
   const models = (json as { models?: unknown } | null)?.models;
-  if (!Array.isArray(models)) throw new Error('not a catalog of demo models');
+  if (!Array.isArray(models)) throw new CatalogError('notCatalog', 'not a catalog of demo models');
   const out: Demo[] = [];
   for (const m of models as Record<string, unknown>[]) {
     if (!m || m.disabled === true || !isText(m.name) || !isText(m.title) || !Array.isArray(m.files)) continue;

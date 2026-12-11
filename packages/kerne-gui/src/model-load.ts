@@ -196,13 +196,32 @@ export function postable(scene: Scene): Scene {
 // stand-ins for it and its analysis that throw on any use (lentModel), so nothing here reads what it doesn't hold.
 // Models of parts never meshed (not placed) stay here.
 
+/**
+ * A part's model or analysis used where it isn't: `lent` a stand-in read (`key`), `alreadyLent` handed over twice,
+ * `notLent` a model taken back that wasn't lent, `analysisNotLent` or `analysisMissing` an analysis back without its
+ * model's or a model back without its analysis, `modelsLent` models needed that are with the page (`parts`).
+ */
+export class LentError extends Error {
+  readonly code: 'lent' | 'alreadyLent' | 'notLent' | 'analysisNotLent' | 'analysisMissing' | 'modelsLent';
+  readonly parts: readonly number[];
+  readonly key: string | undefined;
+  constructor(code: LentError['code'], message: string, parts: readonly number[], key?: string) {
+    super(message);
+    this.name = 'LentError';
+    this.code = code;
+    this.parts = parts;
+    this.key = key;
+  }
+}
+
 /** The stand-ins of models and analyses with the page. */
 const lentModels = new WeakSet<object>();
 
 /** A stand-in for a part's model (or its analysis) while the page holds it: any use throws. */
 function lentModel<T>(part: number, what = 'B-rep model'): T {
   const m = new Proxy({}, { get(_t, key) {
-    throw new Error(`part ${part}'s ${what} is with the page (reading ${String(key)}): borrow it back first`);
+    throw new LentError('lent',
+      `part ${part}'s ${what} is with the page (reading ${String(key)}): borrow it back first`, [part], String(key));
   } });
   lentModels.add(m);
   return m as T;
@@ -220,7 +239,9 @@ export const isLent = (scene: Scene, part: number) => {
  */
 export function handOver(scene: Scene, part: number): PartModel {
   const brep = scene.parts[part]!.brep!;
-  if (lentModels.has(brep.model)) throw new Error(`part ${part}'s B-rep model is with the page already`);
+  if (lentModels.has(brep.model)) {
+    throw new LentError('alreadyLent', `part ${part}'s B-rep model is with the page already`, [part]);
+  }
   const out: PartModel = { model: brep.model.buffer };
   brep.model = lentModel(part);
   if (brep.analysis) {
@@ -231,17 +252,19 @@ export function handOver(scene: Scene, part: number): PartModel {
 }
 
 /**
- * Models and analyses back from the page, by part (their buffers, transferred): opened again, each part's outlines
- * made from its model (the closure the import made held the old views). Each must come back as it went: an analysis
- * with the model it went with, none without.
+ * Models and analyses back from the page, by part (their buffers, transferred): opened again. Each must come back as
+ * it went: an analysis with the model it went with, none without.
  */
 export function takeBack(scene: Scene, models: readonly (readonly [number, PartModel])[]): void {
   for (const [part, m] of models) {
     const p = scene.parts[part];
-    if (!p?.brep || !lentModels.has(p.brep.model)) throw new Error(`part ${part}'s B-rep model wasn't lent`);
+    if (!p?.brep || !lentModels.has(p.brep.model)) {
+      throw new LentError('notLent', `part ${part}'s B-rep model wasn't lent`, [part]);
+    }
     const lentAnalysis = !!p.brep.analysis && lentModels.has(p.brep.analysis);
     if (lentAnalysis !== !!m.analysis) {
-      throw new Error(`part ${part}'s B-rep analysis ${m.analysis ? 'wasn\'t lent' : 'didn\'t come back'}`);
+      throw new LentError(m.analysis ? 'analysisNotLent' : 'analysisMissing',
+        `part ${part}'s B-rep analysis ${m.analysis ? 'wasn\'t lent' : 'didn\'t come back'}`, [part]);
     }
   }
   for (const [part, m] of models) {
@@ -254,7 +277,10 @@ export function takeBack(scene: Scene, models: readonly (readonly [number, PartM
 /** Throws unless the worker holds the models of these parts (a caller that didn't take them back first). */
 export function needModels(scene: Scene, parts: readonly number[]): void {
   const lent = parts.filter((i) => isLent(scene, i));
-  if (lent.length) throw new Error(`${lent.length} parts' B-rep models are with the page (part ${lent[0]}...)`);
+  if (lent.length) {
+    throw new LentError('modelsLent', `${lent.length} parts' B-rep models are with the page (part ${lent[0]}...)`,
+      lent);
+  }
 }
 
 /**

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { datasetCatalog, DEFAULT_CATALOG, figures, formatLabel, formatSize, legacyDemo, parseCatalog, type DemoFile }
-  from '../src/demo.ts';
+import { CatalogError, datasetCatalog, DEFAULT_CATALOG, figures, formatLabel, formatSize, legacyDemo, parseCatalog,
+  type DemoFile } from '../src/demo.ts';
 
 test('sizes in powers of 1000, one decimal, rounding up into the next unit', () => {
   const cases: [number, string][] = [
@@ -31,7 +31,9 @@ test('a catalog: its well-formed models and files, in order, what they lack fill
       schema: '', parts: 0, placed: 0, faces: 0, triangles: { medium: 2 } }] },
   ]);
   assert.deepEqual(parseCatalog({ models: [] }), []);
-  for (const bad of [null, [], {}, { models: {} }, 'x']) assert.throws(() => parseCatalog(bad), /not a catalog/);
+  for (const bad of [null, [], {}, { models: {} }, 'x']) {
+    assert.throws(() => parseCatalog(bad), (e) => e instanceof CatalogError && e.code === 'notCatalog');
+  }
 });
 
 test('a file\'s format: its AP from its name, else its schema\'s first word, else its name', () => {
@@ -69,6 +71,6 @@ test("the dataset's catalog at a revision: main by default, a branch, tag or com
     assert.equal(datasetCatalog(rev), `https://huggingface.co/datasets/ncotb/mcad-step/resolve/${rev}/catalog.json`);
   }
   for (const rev of ['', '../x', 'a/b', 'a b', '.hidden', '-x', 'a?b', 'a#b']) {
-    assert.throws(() => datasetCatalog(rev), /not a revision of the dataset/, rev);
+    assert.throws(() => datasetCatalog(rev), (e) => e instanceof CatalogError && e.code === 'notRevision', rev);
   }
 });

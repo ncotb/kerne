@@ -53,11 +53,13 @@ export interface UpdateState {
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-/** `within`'s own rejection: `p` didn't settle in time (told apart by class, not by its words). */
+/** `within`'s own rejection: `p` didn't settle in `ms` (told apart by class, not by its words). */
 export class TimedOut extends Error {
-  constructor(message: string) {
+  readonly ms: number;
+  constructor(message: string, ms: number) {
     super(message);
     this.name = 'TimedOut';
+    this.ms = ms;
   }
 }
 
@@ -66,7 +68,7 @@ export async function within<T>(p: Promise<T>, ms: number, what: string): Promis
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([p, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new TimedOut(what)), ms);
+      timer = setTimeout(() => reject(new TimedOut(what, ms)), ms);
     })]);
   } finally {
     clearTimeout(timer);
