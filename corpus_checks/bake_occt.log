@@ -1,4 +1,4 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 9.2; speed 5161 on 1 thread, 47247 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 27.3; speed 4352 on 1 thread, 38900 on 18
 517 files (up to 1000 MB), 3115 parts x 3 transforms, 257736 faces compared
    2871  facing the other way (loose geometry)
            gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245 (mirror) face #235: -1.0000
@@ -50,17 +50,17 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
            gkv311-opencascade-dataset/step/bug30790.step #2448 (turn, scale 2.5, move) face #4947
            gkv311-opencascade-dataset/step/bug30790.step #2448 (turn, scale 2.5, move) face #5139
            gkv311-opencascade-dataset/step/bug30790.step #2448 (turn, scale 2.5, move) face #6535
-     80  OCCT's measured area not s^2 times (loose geometry)
+     79  OCCT's measured area not s^2 times (loose geometry)
            gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 (turn, scale 2.5, move) face #9758: 0.4523226123870305, 0.45231275470791754
            gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 (mirror, turn, scale 0.3) face #9758: 0.006513445618373236, 0.006513303667794676
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (mirror) face #2028: 45.60374392335977, 136.82253024745447
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (mirror) face #4241: 45.6075100824848, 136.81123559324772
-     21  centroids apart (loose geometry)
+     20  centroids apart (loose geometry)
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (mirror) face #2028: 3.58e+0
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (mirror) face #4241: 3.58e+0
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (turn, scale 2.5, move) face #3078: 7.01e-1
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (turn, scale 2.5, move) face #4679: 5.00e+0
-     14  mesh areas over 2% apart (loose geometry)
+     13  mesh areas over 2% apart (loose geometry)
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (mirror) face #2028: 45.4715382708145, 136.48619473806477
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (mirror) face #4241: 45.48796782912459, 136.48676337320202
            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 (turn, scale 2.5, move) face #4679: 359.117375564751, 380.25366474344264
