@@ -13,7 +13,7 @@ import { modelFaceArea, trustedArea } from '../../cad-scene/src/area-oracle.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
 import { type Estimate, type FaceMeasure, init, MAX_MOMENT_DEGREE, Oracle, OracleError,
-  trusted } from '../src/index.ts';
+  type OracleErrorData, trusted } from '../src/index.ts';
 
 const pkg = path.join(import.meta.dirname, '..');
 const built = fs.existsSync(path.join(pkg, 'dist/cad_oracle.wasm'));
@@ -1020,4 +1020,17 @@ test('sphere faces whose edges pass through the axis where the engine finds no c
         `#${id}: ${m.area.value} +/- ${m.area.error}, ok, against ${ref.area}`);
     }
   }
+});
+
+test('a module this layer doesn\'t speak to: OracleError \'module\', with the function it lacks or its version',
+  async () => {
+  // (Fake glue over an empty wasm module: no build needed.)
+  const wasm = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  type Glue = NonNullable<NonNullable<Parameters<typeof init>[0]>['glue']>;
+  const glue = (exports: object) => (async () => exports) as unknown as Glue;
+  const module = (e: unknown) => e instanceof OracleError && e.code === 'module'
+    ? e.data as OracleErrorData['module'] : undefined;
+  await assert.rejects(init({ glue: glue({}), wasm }), (e) => module(e)?.missing === 'co_api_version');
+  await assert.rejects(init({ glue: glue({ _co_api_version: () => 99 }), wasm }),
+    (e) => module(e)?.version?.have === 99 && module(e)?.version?.want !== 99 && module(e)?.missing === undefined);
 });

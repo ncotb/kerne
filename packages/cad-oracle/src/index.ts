@@ -72,12 +72,20 @@ export interface OracleErrorData {
   disposed: Record<string, never>;
   /** faceMoments' degree, not a whole number from 0 to MAX_MOMENT_DEGREE. */
   degree: { degree: number };
+  /**
+   * The module isn't the one this layer speaks to (stale, or its glue from another build): co_api_version missing,
+   * or its API version and this layer's.
+   */
+  module: { missing?: string; version?: { have: number; want: number } };
 }
 export type OracleErrorCode = keyof OracleErrorData;
 
 const ORACLE_ERROR_MESSAGES: { readonly [C in OracleErrorCode]: (d: OracleErrorData[C]) => string } = {
   disposed: () => 'cad-oracle: the Oracle is disposed',
   degree: (d) => `cad-oracle: a moment's degree is a whole number from 0 to ${MAX_MOMENT_DEGREE}, not ${d.degree}`,
+  module: (d) => `cad-oracle: the module ${d.missing !== undefined ? `lacks ${d.missing}`
+    : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-oracle/build.sh `
+    + 'module), with its glue from the same build',
 };
 
 /** An Oracle's refusal: `code` its kind, `data` its facts, the message made from them. */
@@ -202,10 +210,9 @@ async function load(opts: OracleInitOptions): Promise<OracleModule> {
     printErr: () => {},
   }), failed])) as OracleExports;
   const version = exports._co_api_version;
-  if (typeof version !== 'function' || version() !== API_VERSION) {
-    throw new Error(`cad-oracle: the module's API isn't version ${API_VERSION}: rebuild it (packages/cad-oracle/`
-      + 'build.sh module), with its glue from the same build');
-  }
+  if (typeof version !== 'function') throw new OracleError('module', { missing: 'co_api_version' });
+  const have = version();
+  if (have !== API_VERSION) throw new OracleError('module', { version: { have, want: API_VERSION } });
   return { exports };
 }
 

@@ -33,6 +33,11 @@ export interface GeometryErrorData {
   deflection: { deflection: number };
   /** paramAtLength's lengths, not one per parameter. */
   lengths: { params: number; lengths: number };
+  /**
+   * The module isn't the one this layer speaks to (stale, or its glue from another build): a function it lacks
+   * (cg_api_version where it has none), or its API version and this layer's.
+   */
+  module: { missing?: string; version?: { have: number; want: number } };
 }
 export type GeometryErrorCode = keyof GeometryErrorData;
 
@@ -40,6 +45,9 @@ const GEOMETRY_ERROR_MESSAGES: { readonly [C in GeometryErrorCode]: (d: Geometry
   disposed: () => 'cad-geom: Geometry used after dispose()',
   deflection: (d) => `cad-geom: deflection ${d.deflection} refused`,
   lengths: (d) => `cad-geom: paramAtLength has ${d.lengths} lengths for ${d.params} parameters`,
+  module: (d) => `cad-geom: the module ${d.missing !== undefined ? `lacks ${d.missing}`
+    : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-geom/build.sh `
+    + 'module), with its glue from the same build',
 };
 
 /** A Geometry's refusal: `code` its kind, `data` its facts, the message made from them. */
@@ -127,10 +135,9 @@ async function load(opts: GeomInitOptions): Promise<GeomModule> {
     printErr: () => {},
   }), failed])) as GeomExports;
   const version = exports._cg_api_version;
-  if (typeof version !== 'function' || version() !== API_VERSION) {
-    throw new Error(`cad-geom: the module's API isn't version ${API_VERSION}: rebuild it (packages/cad-geom/build.sh `
-      + 'module), with its glue from the same build');
-  }
+  if (typeof version !== 'function') throw new GeometryError('module', { missing: 'cg_api_version' });
+  const have = version();
+  if (have !== API_VERSION) throw new GeometryError('module', { version: { have, want: API_VERSION } });
   return { exports };
 }
 
@@ -812,7 +819,7 @@ export class Geometry {
   /** The module's cg_<name> (cad_geom_api.cpp; build.sh exports each). */
   private fn(name: string): Fn {
     const f = this.x[`_cg_${name}`];
-    if (!f) throw new Error(`cad-geom: the module lacks cg_${name}: rebuild it (packages/cad-geom/build.sh module)`);
+    if (!f) throw new GeometryError('module', { missing: `cg_${name}` });
     return f;
   }
 

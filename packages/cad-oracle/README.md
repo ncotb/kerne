@@ -49,7 +49,7 @@ The package exports `.` (`src/index.ts`, with `src/judge.ts`'s and `src/shells.t
 ### Loading
 
 - **`init(opts?: { glue?, wasm? }): Promise<OracleModule>`** loads the module. With no options, the package's `dist/cad_oracle.{mjs,wasm}`, loaded once and shared (a failed load is retried on the next call); with `glue` (the Emscripten factory, or its URL) and/or `wasm` (bytes, a URL, or a compiled `WebAssembly.Module`), a host's (a bundler's URLs), loaded each call. The glue and the module must come from the same build. Rejects where the module doesn't load or its C API version (`co_api_version`) isn't the one the layer speaks (8): rebuild with `packages/cad-oracle/build.sh module`.
-- **`new Oracle(module, buffer, opts?)`** copies the model's bytes into the module (an `ArrayBuffer` or a view) and opens it; throws cad-brep's `BrepFormatError` (code `'refused'`) where it isn't one. `Oracle.of(buffer, opts?)` does the same on the default module. `dispose()` (or `using`) frees it; a call after that throws an `OracleError` (code `'disposed'`). One module serves any number of oracles.
+- **`new Oracle(module, buffer, opts?)`** copies the model's bytes into the module (an `ArrayBuffer` or a view) and opens it; throws cad-brep's `BrepFormatError` (code `'refused'`) where it isn't one. `Oracle.of(buffer, opts?)` does the same on the default module. `dispose()` (or `using`) frees it; a call after that throws an `OracleError` (code `'disposed'`). `init` rejects a module this layer doesn't speak to, stale or its glue from another build, with an `OracleError` (code `'module'`: the function it lacks, or its API version and the wanted one). One module serves any number of oracles.
 - **`OracleOptions`** (all optional):
 
 | Option | Default | What |

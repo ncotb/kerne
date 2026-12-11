@@ -9,7 +9,8 @@ import { test } from 'node:test';
 import { BrepBuilder, BrepFormatError, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from '../../cad-brep/src/index.ts';
 import { curveEvaluator, surfaceEvaluator } from '../../cad-brep/src/geometry.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
-import { CERTAINTY, Geometry, GeometryError, init, meshDeviationJudge, STATUS } from '../src/index.ts';
+import { CERTAINTY, type GeomFactory, Geometry, GeometryError, type GeometryErrorData, type GeomModule, init,
+  meshDeviationJudge, STATUS } from '../src/index.ts';
 
 const dist = path.join(import.meta.dirname, '../dist');
 const built = fs.existsSync(path.join(dist, 'cad_geom.wasm')) && fs.existsSync(path.join(dist, 'cad_geom.mjs'));
@@ -1323,4 +1324,19 @@ test('meshDeviationJudge: a face\'s triangles\' worst sampled distance from its 
   assert.equal(judge.worst(model, { ...tri(0, [0, 0, 0]), faces: [{ entityId: whole, start: 0, count: 0 }] }, whole),
     undefined);
   assert.equal(judge.worst(model, { ...tri(0, [0, 0, 0]), faces: [] }, 99999), undefined);
+});
+
+test('a module this layer doesn\'t speak to: GeometryError \'module\', with the function it lacks or its version',
+  async () => {
+  // (Fake glue over an empty wasm module: no build needed.)
+  const wasm = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  const glue = (exports: object) => (async () => exports) as unknown as GeomFactory;
+  const module = (e: unknown) => e instanceof GeometryError && e.code === 'module'
+    ? e.data as GeometryErrorData['module'] : undefined;
+  await assert.rejects(init({ glue: glue({}), wasm }), (e) => module(e)?.missing === 'cg_api_version');
+  await assert.rejects(init({ glue: glue({ _cg_api_version: () => 99 }), wasm }),
+    (e) => module(e)?.version?.have === 99 && module(e)?.version?.want !== 99 && module(e)?.missing === undefined);
+  // A module that answers its version but lacks a function a query needs.
+  const fake = { exports: { HEAPU8: new Uint8Array(8), _malloc: () => 0, _free: () => {} } } as unknown as GeomModule;
+  assert.throws(() => new Geometry(fake, new Uint8Array(8)), (e) => module(e)?.missing === 'cg_model_new');
 });
