@@ -10,6 +10,7 @@ export { BREP_FORMAT_MESSAGES, type BrepFormatCode, type BrepFormatData, type Br
   from './columns.ts';
 export { brepSourceOf } from './sources.ts';
 export { BrepBuilder, type BuilderOptions } from './builder.ts';
+export { trimAsBasis } from './canonical.ts';
 export { transformBrep } from './bake.ts';
 export { SIMILARITY_TOLERANCE } from './transform.ts';
 export { sha256WordsJs } from './sha256.ts';

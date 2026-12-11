@@ -24,6 +24,7 @@ import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
 import { type Brep, coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
   type Scene, type SourceId, spanOf, type Vec3, type WorkMeter } from '@ncotb/cad-scene';
 import { type CurvesRecord, healCurves } from './curves.ts';
+import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, joinSaid, keptPoles, looseSaid, loopsTurnedSaid,
@@ -53,6 +54,7 @@ import { type HealProgress, healProgressWords, type HealSceneProgress } from './
 export { FIX_ALIASES, FIXES_OFF_BY_DEFAULT, fixesMask, fixesNamed, fixesOn, HEAL_BY_DEFAULT, HEAL_FIXES, HEAL_VERSION,
   type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE, UnknownFixError } from './options.ts';
 export { compactCurves } from './compact.ts';
+export { trimsAsBases } from './bases.ts';
 export { type HealProgress, healProgressWords, type HealSceneProgress, healSceneProgressWords } from './progress.ts';
 
 export interface HealedPart {
@@ -378,6 +380,10 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       if (loose.reversed.length) healed = loose.model;
     }
   }
+  // Rule 4 where healing gave an edge the range its use's trims are, so a rebuild (from JSON) gives the model back
+  // (bases.ts); the trimmed rows of healing's own then unreferenced dropped.
+  const bases = trimsAsBases(healed);
+  if (bases.based) healed = compactCurves(bases.model, sourceCurves);
   // The oracle's measure of every face as judging takes it (its relTol and projection, the model alone), kept in the
   // analysis so a judge of the healed model's meshes reads it rather than measuring again.
   progress({ stage: 'judging' });
@@ -386,7 +392,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const changed = before ? !sameBytes(healed, model) : pre.edited || edit.edited || !!split || !!close || !!collapse
     || !!join || !!slivers || !!sense || !!merge || !!trim || !!touch || !!flat || !!shells?.perm
     || !!shells?.flipped.length
-    || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0;
+    || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0 || bases.based > 0;
   const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
     rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat))))))));
   const out = await analysisOf(healed, givenRows(given, rows), curves,
