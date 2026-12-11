@@ -28,6 +28,7 @@
 //               must be counted kept (turned), not failed, and not a hole
 //   PLANT=turned  each file's first part's first face ours meshes emptied in ours's result, its cause's kind turned
 //               triangles and its figures 3 turned: it must be counted failed by ours as turned, "3 triangles turned"
+//   (hole, kept, turned: a run that plants no face fails, as one whose files' first parts have none)
 // (progress on standard error)
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -78,9 +79,12 @@ class Recorder implements Tessellator {
  * triangles turned, by its cause's kind and figures (turned); a copy.
  */
 const planted = new Set<number>();
+/** Faces planted over the run (a run that plants none proves nothing). */
+let plantedFaces = 0;
 function emptied(r: TessellationResult): TessellationResult {
   const f = r.faces.find((x) => x.count > 0 && x.entityId !== null);
   if (!f) return r;
+  if (!planted.has(f.entityId!)) plantedFaces++;
   planted.add(f.entityId!);
   if (PLANT === 'kept') {
     return { ...r, defects: [{ entityId: f.entityId!, pastLimits: false, what: '3 triangles turned', turned: 3 }],
@@ -352,6 +356,6 @@ if (PLANT === 'curves') {
   console.log(`\nPLANT=part: ${n} parts with faces and no triangles, of ${perFile.size} planted`);
   if (n < perFile.size) process.exitCode = 1;
 } else if (PLANT) {
-  console.log(`\nPLANT=${PLANT}: ${plantMissed} planted faces miscounted`);
-  if (plantMissed) process.exitCode = 1;
+  console.log(`\nPLANT=${PLANT}: ${plantedFaces} faces planted, ${plantMissed} miscounted`);
+  if (plantMissed || !plantedFaces) process.exitCode = 1;
 }

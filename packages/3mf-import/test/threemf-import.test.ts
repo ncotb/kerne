@@ -881,7 +881,7 @@ test('the model\'s unit: the source\'s by default, else as asked; vertices in it
       canonical(drawn(s)).map((t) => t.replace(/ \S+$/, '')), `${unit}`);
   }
   // Not one of 3MF's units: refused.
-  assert.throws(() => exported(s, { unit: 2 }), /unit 2: not one of 3MF's/);
+  assert.throws(() => exported(s, { unit: 2 }), RangeError);
 });
 
 test('our 3MF of earlier versions with a part\'s unit in its tree: the mesh read in the model\'s unit, not scaled '

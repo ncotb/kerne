@@ -29,7 +29,7 @@ console.log(stringify({ count: 5n, length: 5, list: new Float64Array([0.1, 2]) }
 console.log(formatReal(1e21), formatReal(-0));               // 1e+21 -0.0
 ```
 
-`parseJson` takes bytes or a string; `formatInt` and `formatString` write single values.
+`parseJson` takes bytes or a string, and throws a `JsonParseError` on invalid JSON: what is wrong by its `code` (`JsonParseCode`: `unexpected`, `duplicateKey`, `expectedDigit`, `invalidUtf8`, ...) and `data` (`JsonParseData`), where by its `offset` in bytes; its message is for people. `formatInt` and `formatString` write single values.
 
 ## More
 

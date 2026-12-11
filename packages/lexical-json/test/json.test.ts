@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatInt, formatReal, formatString, JsonParseError, parseJson, stringify,
-  type JsonValue } from '../src/index.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { formatInt, formatReal, formatString, JSON_PARSE_MESSAGES, type JsonParseCode, JsonParseError, parseJson,
+  stringify, type JsonValue } from '../src/index.ts';
 
 let seed = 4242;
 const rand = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0);
@@ -87,20 +88,51 @@ test('structure matches JSON.parse on documents without numbers', () => {
   assert.equal(Object.getPrototypeOf(o), Object.prototype);
 });
 
-test('errors', () => {
-  const bad: [string, RegExp][] = [
-    ['', /end of input/], ['[1,]', /unexpected ']'/], ['[1 2]', /expected ',' or ']'/], ['{"a":1,}', /expected a key/],
-    ['{"a" 1}', /expected ':'/], ['{"a":1 "b":2}', /expected ',' or '}'/], ['{"a":1,"a":2}', /duplicate key "a"/],
-    ['01', /after the value/], ['1.', /after the decimal point/], ['.5', /unexpected '\.'/], ['+1', /unexpected '\+'/],
-    ['-', /expected a digit/], ['1e', /exponent/], ['1e400', /out of range/], ['NaN', /unexpected 'N'/],
-    ['"abc', /unterminated string/], ['"a\nb"', /control character/], ['"\\x"', /invalid escape/],
-    ['"\\u12G4"', /invalid \\u escape/], ['tru', /expected 'true'/], ['[1] x', /after the value/],
-    ["'a'", /unexpected/],
+test('errors: each kind by its code and data, where it is by its offset', () => {
+  const none = {};
+  const bad: [string, JsonParseCode, unknown, number][] = [
+    ['', 'endOfInput', none, 0], ['[1,]', 'unexpected', { char: ']' }, 3],
+    ['[1 2]', 'expectedCommaOrBracket', none, 3], ['{"a":1,}', 'expectedKey', none, 7],
+    ['{"a" 1}', 'expectedColon', none, 5], ['{"a":1 "b":2}', 'expectedCommaOrBrace', none, 7],
+    ['{"a":1,"a":2}', 'duplicateKey', { key: 'a' }, 7], ['01', 'trailingText', none, 1],
+    ['1.', 'expectedDigit', { at: 'fraction' }, 2], ['.5', 'unexpected', { char: '.' }, 0],
+    ['+1', 'unexpected', { char: '+' }, 0], ['-', 'expectedDigit', { at: 'start' }, 1],
+    ['1e', 'expectedDigit', { at: 'exponent' }, 2], ['1e400', 'realOutOfRange', { text: '1e400' }, 0],
+    ['NaN', 'unexpected', { char: 'N' }, 0], ['"abc', 'unterminatedString', none, 4],
+    ['"a\nb"', 'controlCharacter', none, 2], ['"\\x"', 'invalidEscape', none, 2],
+    ['"\\u12G4"', 'invalidUnicodeEscape', none, 5], ['tru', 'expectedLiteral', { word: 'true' }, 0],
+    ['[1] x', 'trailingText', none, 4], ["'a'", 'unexpected', { char: "'" }, 0],
+    ['"a\\nb', 'unterminatedString', none, 5], ['"a\\n\x01"', 'controlCharacter', none, 4],
+    ['[1, ]', 'unexpected', { char: ']' }, 4],
   ];
-  for (const [text, re] of bad) assert.throws(() => parseJson(text),
-    (e) => e instanceof JsonParseError && re.test(e.message), text);
-  assert.throws(() => parseJson(Uint8Array.of(0x22, 0xc3, 0x28, 0x22)), /invalid UTF-8/);
-  assert.throws(() => parseJson('[1, ]'), (e) => e instanceof JsonParseError && e.offset === 4);
+  for (const [text, code, data, offset] of bad) {
+    assert.throws(() => parseJson(text), (e) => e instanceof JsonParseError && e.code === code
+      && isDeepStrictEqual(e.data, data) && e.offset === offset, `${JSON.stringify(text)}: ${code}`);
+  }
+  assert.throws(() => parseJson(Uint8Array.of(0x22, 0xc3, 0x28, 0x22)),
+    (e) => e instanceof JsonParseError && e.code === 'invalidUtf8' && e.offset === 1);
+});
+
+test('JsonParseError: its words from its code and data, then where', () => {
+  const said: [JsonParseCode, unknown, string][] = [
+    ['endOfInput', {}, 'unexpected end of input'], ['unexpected', { char: ']' }, "unexpected ']'"],
+    ['expectedLiteral', { word: 'null' }, "expected 'null'"], ['expectedKey', {}, 'expected a key'],
+    ['expectedColon', {}, "expected ':'"], ['duplicateKey', { key: 'a"b' }, 'duplicate key "a\\"b"'],
+    ['expectedCommaOrBrace', {}, "expected ',' or '}'"], ['expectedCommaOrBracket', {}, "expected ',' or ']'"],
+    ['trailingText', {}, 'unexpected text after the value'], ['expectedDigit', { at: 'start' }, 'expected a digit'],
+    ['expectedDigit', { at: 'fraction' }, 'expected a digit after the decimal point'],
+    ['expectedDigit', { at: 'exponent' }, 'expected a digit in the exponent'],
+    ['realOutOfRange', { text: '1e400' }, 'real 1e400 is out of range'],
+    ['unterminatedString', {}, 'unterminated string'],
+    ['controlCharacter', {}, 'control character in string'], ['invalidEscape', {}, 'invalid escape'],
+    ['invalidUnicodeEscape', {}, 'invalid \\u escape'], ['invalidUtf8', {}, 'invalid UTF-8 in string'],
+  ];
+  assert.deepEqual(new Set(said.map(([c]) => c)), new Set(Object.keys(JSON_PARSE_MESSAGES)));
+  for (const [code, data, words] of said) {
+    const e = new JsonParseError(code, data as never, 7);
+    assert.equal(e.message, `${words} at byte 7`);
+    assert.deepEqual([e.name, e.code, e.data, e.offset], ['JsonParseError', code, data, 7]);
+  }
 });
 
 test('stringify: kinds, typed arrays, indentation', () => {
