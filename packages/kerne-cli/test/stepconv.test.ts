@@ -592,7 +592,7 @@ test('stepconv: the target by format (glTF and three.js rendering, 3MF manufactu
     assert.deepEqual(fs.readFileSync(out), fs.readFileSync(plain));
     // Analysis: its 14 mm diagonals past 5 % of its size where a worker has the part's size (tess-kerne's), on
     // every face and in SMLib's mesh too: each withheld, the part failing, nothing written; on the main thread no
-    // part's size, (g) unverified, passing.
+    // part's size, crit-longest-edge unverified, passing.
     fs.rmSync(out);
     const a = await run([cube, '-o', out, '-b', 'occt', '--target', 'analysis', '-j', workers]);
     if (workers === '0') { assert.equal(a.code, 0, a.stderr); continue; }
@@ -632,8 +632,8 @@ test('stepconv: the target by format (glTF and three.js rendering, 3MF manufactu
   assert.equal(g.code, 4);
   assert.match(g.stderr, /error: 1 part fails the rendering target/);
   // --exclude-failing leaves out the parts failing, whatever faces of them pass: the assembly under analysis on the
-  // main thread (no part's size, so (g) unverified), each of its 5 parts with a few faces under 6.7 degrees (f past
-  // 1.5 x) and the rest passing.
+  // main thread (no part's size, so crit-longest-edge unverified), each of its 5 parts with a few faces under 6.7
+  // degrees (crit-smallest-angle past 1.5 x) and the rest passing.
   const placed = (x: string) => Number(/, (\d+) placed;/.exec(x)![1]);
   assert.equal(placed((await run([assembly, '-o', out, '-b', 'occt', '--target', 'none', '-j', '0'])).stderr), 18);
   // (-v: each face in error an error of its own, listed before the parts' summaries.)
@@ -646,7 +646,7 @@ test('stepconv: the target by format (glTF and three.js rendering, 3MF manufactu
 });
 
 // The summary as data (--summary-json, onSummary): the same object both ways, its counts the text's, the faces withheld
-// by criterion (the cube's 6 faces under analysis, each past (g) the longest edge, from tess-kerne's worker knowing the
+// by criterion (the cube's 6 faces under analysis, each past crit-longest-edge, from tess-kerne's worker knowing the
 // part's size), the part failing the target, a part with no mesh failed, STEP output not tessellated.
 test('stepconv: the summary as data, to --summary-json and onSummary', { skip }, async () => {
   const runs = async (args: string[]) => {
@@ -666,7 +666,7 @@ test('stepconv: the summary as data, to --summary-json and onSummary', { skip },
   const d = a.data;
   assert.equal(d.exit, 4);
   assert.equal(d.target, 'analysis');
-  assert.deepEqual(d.withheld, { faces: 6, byCriterion: { g: 6 } });
+  assert.deepEqual(d.withheld, { faces: 6, byCriterion: { 'crit-longest-edge': 6 } });
   assert.equal(d.parts.failing.length, 1);
   assert.deepEqual(d.parts.failed, []);
   assert.equal(d.parts.tessellated, 1);

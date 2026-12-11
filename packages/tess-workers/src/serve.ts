@@ -63,7 +63,7 @@ const isHelper = (t: unknown): t is RecordHelper => typeof (t as RecordHelper | 
 /**
  * tess-kerne with its defaults, for the records of another backend's results: its module instantiated on the first
  * request asking for records (only then: it's a few MB of WebAssembly; importing the package loads none), unless
- * the backend is tess-kerne, whose own instance gives the part's size (its (h) is what it reports). Imported
+ * the backend is tess-kerne, whose own instance gives the part's size (its crit-triangles is what it reports). Imported
  * statically: the viewer's worker bundles tess-kerne anyway, and a dynamic import there is a build warning.
  */
 let helper: Promise<RecordHelper> | undefined;
@@ -83,7 +83,10 @@ const recordHelper = (tess: Tessellator) => isHelper(tess) ? Promise.resolve(tes
 const inputsCache = new Map<string, RecordInputs>();
 const INPUTS_KEPT = 8;
 
-/** The result's triage records (cad-scene's records.ts) for its request, (g) and (h) by tess-kerne. */
+/**
+ * The result's triage records (cad-scene's records.ts) for its request, crit-longest-edge and crit-triangles by
+ * tess-kerne.
+ */
 async function withRecords(tess: Tessellator, req: TessellationRequest, r: TessellationResult): Promise<void> {
   if (req.format !== 'cad-brep') return;
   const data = new Uint8Array(req.data);
@@ -98,8 +101,8 @@ async function withRecords(tess: Tessellator, req: TessellationRequest, r: Tesse
   let inputs = inputsCache.get(key);
   if (!inputs) {
     try {
-      // (tess-kerne's own results: (h) the counts it capped by, which it reports; another backend's only where the
-      // request pays for tess-kerne's first meshing, recordExpected, else unmeasured here.)
+      // (tess-kerne's own results: crit-triangles the counts it capped by, which it reports; another backend's only
+      // where the request pays for tess-kerne's first meshing, recordExpected, else unmeasured here.)
       const h = await recordHelper(tess);
       inputs = isHelper(tess) || !req.recordExpected ? { partSize: h.partSize(req.data) }
         : { partSize: h.partSize(req.data), expected: h.expectedCounts(req) };

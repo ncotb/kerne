@@ -176,7 +176,7 @@ struct PartOptions {
   /**
    * The largest stretch cap elementaryStretchBudget grades a face's to. minAngle holds in the metric, so at a stretch s
    * a face's least angle in 3D is about atan(tan(minAngle) / s): at 1.5, 6.7 degrees for minAngle 10, the analysis
-   * target's (f) error level; any more and the graded faces fail it.
+   * target's crit-smallest-angle error level; any more and the graded faces fail it.
    */
   static constexpr double kMaxGradedStretch = 1.5;
   /**

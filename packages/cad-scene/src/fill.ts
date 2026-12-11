@@ -344,7 +344,7 @@ export function fillResult(d: BrepData, r: TessellationResult, deflection: numbe
     folded: f.folded }),
     ...r.diagnostics.filter((x) => !isFailedError(x))];
   if (left.length) diagnostics.push(failedError(left));
-  // (Triage records judge (k) and the rest on the filled mesh: records.ts's recordFilled.)
+  // (Triage records judge crit-complete and the rest on the filled mesh: records.ts's recordFilled.)
   return { ...f.result, diagnostics, ...(r.records ? { records: recordFilled(r.records, f.result, d, deflection) }
     : {}) };
 }

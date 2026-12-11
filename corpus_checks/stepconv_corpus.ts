@@ -255,7 +255,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const level = (i: number) => scene.parts[i]!.lods.find((l) => l.target === target && l.minAngle === minAngle);
       const breps = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
       const failed = breps.filter((i) => !meshes.has(i));
-      const manifoldError = TARGETS[target].levels.a.error !== undefined;
+      const manifoldError = TARGETS[target].levels['crit-manifold'].error !== undefined;
       const notManifold = breps.filter((i) => meshes.has(i) && manifoldError && level(i)?.mesh.defectFaces?.length);
       const failing = breps.filter((i) => !meshes.has(i) || level(i)?.withheld?.length || notManifold.includes(i));
       const withheld = breps.reduce((n, i) => n + (meshes.has(i) ? level(i)?.withheld?.length ?? 0 : 0), 0);

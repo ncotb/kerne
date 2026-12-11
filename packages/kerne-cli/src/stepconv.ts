@@ -722,13 +722,13 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
 
 /**
  * The brep parts failing the target named: meshed with a face withheld (Lod.withheld) at these deflections, smallest
- * angle and target, or, under a target whose (a) is an error (manufacturing, analysis), not a closed, oriented
- * manifold over its closed shells (Mesh.defectFaces); or not meshed at all; by index.
+ * angle and target, or, under a target whose crit-manifold is an error (manufacturing, analysis), not a closed,
+ * oriented manifold over its closed shells (Mesh.defectFaces); or not meshed at all; by index.
  */
 export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, target: string, d: Deflections,
   minAngle?: number): number[] {
   const out: number[] = [];
-  const manifold = TARGETS[target as TargetName]?.levels.a.error !== undefined;
+  const manifold = TARGETS[target as TargetName]?.levels['crit-manifold'].error !== undefined;
   scene.parts.forEach((part, i) => {
     if (!part.brep) return;
     if (!meshes.has(i)) { out.push(i); return; }
@@ -744,7 +744,7 @@ export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>,
  */
 export function notManifoldParts(scene: Scene, failing: readonly number[], target: string, d: Deflections,
   minAngle?: number): number[] {
-  if (TARGETS[target as TargetName]?.levels.a.error === undefined) return [];
+  if (TARGETS[target as TargetName]?.levels['crit-manifold'].error === undefined) return [];
   return failing.filter((i) => levelOf(scene.parts[i]!, target, d, minAngle)?.mesh.defectFaces?.length);
 }
 

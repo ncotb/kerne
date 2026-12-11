@@ -504,9 +504,9 @@ export const joinedMessage = (edges: number[]): string => messageOf('mesh.joined
 /**
  * joinEdges on a result whose diagnostics say it's open along edges (openEdgesCount), its diagnostics made to say what
  * is left: the open-edge errors replaced by one for the edges still open, and a note of those joined. Others as they
- * are. Its triage records (TessellationResult.records), where it has them, get each face's edges still open (a.2:
- * recordSewn); their other values stay the backend's mesh's, as shipped. `joined`, where the caller has it:
- * joinEdges of `r` at this deflection (zipJoin's), taken rather than joined again.
+ * are. Its triage records (TessellationResult.records), where it has them, get each face's edges still open
+ * (crit-manifold, sewn: recordSewn); their other values stay the backend's mesh's, as shipped. `joined`, where the
+ * caller has it: joinEdges of `r` at this deflection (zipJoin's), taken rather than joined again.
  */
 export function joinResult(d: BrepData, r: TessellationResult, deflection: number, joined?: Joined):
   TessellationResult {
