@@ -38,7 +38,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { CURVE_KIND, decode, openBrep, rowCount, SURFACE_KIND, type BrepData } from '../packages/cad-brep/src/index.ts';
-import { hasCode, LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene } from '../packages/cad-scene/src/index.ts';
+import { hasCode, LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene }
+  from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
@@ -46,8 +47,7 @@ import { differences, isIdDifference, modelSize, walk } from '../packages/step-e
 import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusDir, corpusFiles, diagnosticKey, partSubset, plantedPart, plantVerdict, shortName }
   from './corpus.ts';
-import { addInto, type FileCheck, type FileContext, importProgress, runFiles }
-  from './runner.ts';
+import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
 
 const EXAMPLES = 3;
 const plant = process.env.PLANT;
