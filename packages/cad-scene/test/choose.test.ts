@@ -45,6 +45,10 @@ function sound(): TessellationResult {
 const without = (r: TessellationResult, id: number): TessellationResult => ({ ...r, faces: r.faces.map((f) =>
   (f.entityId === id ? { ...f, count: 0 } : f)) });
 
+/** `r` with face `id`'s first triangle alone: half its area, crit-area an error under rendering (past 25 %). */
+const halved = (r: TessellationResult, id: number): TessellationResult => ({ ...r, faces: r.faces.map((f) =>
+  (f.entityId === id ? { ...f, count: 3 } : f)) });
+
 /**
  * `r` with a degenerate triangle (two corners one vertex) added to face `id`: crit-degenerate, a warning under every
  * target.
@@ -265,6 +269,9 @@ test('tessellateScene\'s target: a face withheld that the fallback meshed too na
   // under manufacturing, so put back; the primary's has none.
   assert.deepEqual(await faceErrors(() => without(sound(), 23), () => moved(sound(), 0.3), 'manufacturing'),
     [['noTriangles', 23, ['a'], 'b', ['crit-manifold']]]);
+  // The fallback's mesh of it half its area: meshed, so not named as not meshing it; its area error said.
+  assert.deepEqual(await faceErrors(() => without(sound(), 23), () => halved(sound(), 23), 'rendering'),
+    [['noTriangles', 23, ['a'], 'b', ['crit-area']]]);
   // Only the primary's to judge (the fallback's passing elsewhere, no part asked): its criteria alone; outside a
   // FallbackTessellator, the tessellator's name.
   const one = fake('a', () => without(sound(), 23));

@@ -57,6 +57,11 @@ test('crit-complete, crit-manifold, crit-oriented, crit-turned, crit-degenerate:
   const both = { ...TARGETS.rendering, levels: { ...TARGETS.rendering.levels,
     'crit-manifold': { warn: 1, error: 1 } } };
   assert.equal(classify(one({ nonManifoldEdges: 1 }), 0, both, ctx).criteria['crit-manifold'].class, 'error');
+  // Each criterion by its own level: a target failing a turned-over shell but only warning of turned triangles.
+  const strict = { ...TARGETS.rendering, levels: { ...TARGETS.rendering.levels, 'crit-oriented': { error: 1 } } };
+  assert.equal(classify(one({ orientation: ORIENTATION.turned }), 0, strict, ctx).criteria['crit-oriented'].class,
+    'error');
+  assert.equal(classify(one({ turned: 2 }), 0, strict, ctx).criteria['crit-turned'].class, 'warn');
 });
 
 test('crit-area: off its area, a warning, an error past the target\'s fraction (analysis: past the true limit)', () => {
@@ -197,6 +202,10 @@ test('the targets as tess-kerne\'s README has them; describeTarget names each cr
     /^ {2}crit-folds .*: warn past 0\.1 % of the area; error past 5 % of the /m);
   assert.match(text, /^ {2}crit-folds .*: warn past 1 x; error past 0\.1 % of the area$/m);
   assert.match(text, /^ {2}crit-complete .*: error$/m);
+  // Criteria without a magnitude worded by their level alone.
+  for (const x of ['crit-manifold', 'crit-oriented', 'crit-turned', 'crit-degenerate']) {
+    assert.match(text, new RegExp(`^ {2}${x} .*: (warn|error)$`, 'm'), x);
+  }
   assert.match(text, /^ {2}crit-self-intersection .*: allowed$/m);
   assert.match(text, /meshing limits: smallest angle 10 deg, longest edge 5 % of the part's size, elementary/);
   assert.match(text,
