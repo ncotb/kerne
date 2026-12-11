@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { parseJson } from '@ncotb/lexical-json';
 import {
   fileDocument, formatValue, instanceJson, jsonChunks, makeList, parseStep, RawJsonError, type RawJsonErrorCode,
@@ -36,6 +37,16 @@ DATA;
 ENDSEC;
 END-ISO-10303-21;
 `;
+
+/** A RawJsonError's data, from what throws it. */
+const failureData = (f: () => unknown) => {
+  try {
+    f();
+  } catch (e) {
+    if (e instanceof RawJsonError) return e.data;
+  }
+  throw new Error('no RawJsonError');
+};
 
 test('A == B == C: parse -> JSON -> load -> Part 21 -> parse', () => {
   const a = parse(FILE);
@@ -245,6 +256,13 @@ DATA('first',('A'));#1=P(#2);ENDSEC;DATA('second',('B'));ENDSEC;END-ISO-10303-21
     }
   };
   assert.deepEqual(bad.map(([t]) => failure(t)), bad.map(([, c, w]) => [c, w]));
+  // A line that isn't JSON: the parser's error as data, its offset in the line.
+  assert.throws(() => readJsonLines(`${env}\n{"data":{}}\n{"id":1,`), (e) => e instanceof RawJsonError
+    && e.code === 'json' && e.where === 'line 3'
+    && isDeepStrictEqual(e.data, { code: 'expectedKey', data: {}, offset: 8 }));
+  assert.throws(() => readJsonLines(`${env}\n{"data":{},"data":{}}`), (e) => e instanceof RawJsonError
+    && isDeepStrictEqual(e.data, { code: 'duplicateKey', data: { key: 'data' }, offset: 11 }));
+  assert.equal(failureData(() => readJsonLines(`${env}\n{"data":{}}\n{"id":1,"type":"P","attrs":[true]}`)), undefined);
   // The whole-document reader refuses NDJSON, with a pointer to the right reader.
   assert.throws(() => readJson(lines[0]!), { code: 'ndjsonLayout', where: 'document' });
 });
