@@ -347,16 +347,20 @@ test('natural bounds, vertex loops, poly loops (as edge loops), a wire, a face s
 });
 
 test('ADVANCED_FACE only where Part 42 allows it, else FACE_SURFACE', () => {
-  /** A square face on a plane whose first side's curve is `side`; its surface `surface` if given. */
+  /**
+   * A square face on a plane whose first side's curve is `side`; its surface `surface` if given; its first use's
+   * p-curve `pcurve`, its edge's range 0 to 1 where `ranged`.
+   */
   const square = (side: (b: BrepBuilder) => number, surface?: (b: BrepBuilder, plane: number) => number,
-    pcurve?: 'trimmed' | 'composite') => {
+    pcurve?: 'trimmed' | 'composite', ranged = false) => {
     const b = new BrepBuilder();
     const c = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
     const vs = c.map((point) => b.addVertex({ point }));
     const first = side(b);
     const lines = c.map((p, k) => k === 0 ? first : b.addCurve({ kind: 'line', point: p, direction:
       [c[(k + 1) % 4]![0]! - p[0]!, c[(k + 1) % 4]![1]! - p[1]!, 0], magnitude: 1 }));
-    const es = lines.map((curve, k) => b.addEdge({ curve, start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: true }));
+    const es = lines.map((curve, k) => b.addEdge({ curve, start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: true,
+      ...(ranged && k === 0 ? { range: [0, 1] as [number, number] } : {}) }));
     const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
     const t2 = pcurve ? b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [0, 0],
       direction: [1, 0], magnitude: 1 }), trim1: { parameter: 0 }, trim2: { parameter: 1 }, sense: true,
@@ -383,9 +387,11 @@ test('ADVANCED_FACE only where Part 42 allows it, else FACE_SURFACE', () => {
     selfIntersect: false, refDirection: [0, 0, 1] }))), ['FACE_SURFACE']);
   assert.deepEqual(faceType(square((b) => b.addCurve({ kind: 'composite', segments: [{ curve: line(b),
     sameSense: true, transition: 'continuous' }], selfIntersect: false }))), ['FACE_SURFACE']);
-  // A p-curve that's a composite curve: not either. (A trimmed one the builder unwraps to its basis: advanced then.)
+  // A p-curve that's a composite curve or a trimmed one: not either. (A trimmed one over its edge's range the builder
+  // unwraps to its basis: advanced then.)
   assert.deepEqual(faceType(square(line, undefined, 'composite')), ['FACE_SURFACE']);
-  assert.deepEqual(faceType(square(line, undefined, 'trimmed')), ['ADVANCED_FACE']);
+  assert.deepEqual(faceType(square(line, undefined, 'trimmed')), ['FACE_SURFACE']);
+  assert.deepEqual(faceType(square(line, undefined, 'trimmed', true)), ['ADVANCED_FACE']);
   // Surfaces: an offset or rectangular trimmed surface isn't an advanced face's; an extrusion of a line is, of a
   // trimmed curve not.
   assert.deepEqual(faceType(square(line, (b, plane) => b.addSurface({ kind: 'offset', basis: plane, distance: 1,

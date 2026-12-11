@@ -766,8 +766,8 @@ export interface StepconvSummary {
     tessellated?: number;
     /** Placed in the output (or, with nothing written for failing the target, that it would have had). */
     placed: number;
-    /** B-rep parts without a mesh (tessellation failed). */
-    failed: PartRef[];
+    /** B-rep parts without a mesh (tessellation failed), each with why: its errors' codes and data. */
+    failed: FailedPart[];
     /** Under a target, the parts failing it (failingParts): left out with --exclude-failing, else nothing written. */
     failing: PartRef[];
     /**
@@ -800,6 +800,24 @@ export interface StepconvSummary {
 /** A part in the summary: its index in the scene, and its source's id (a STEP part's representation). */
 export interface PartRef { part: number; id?: number | string }
 
+/**
+ * A B-rep part without a mesh: its errors (severity error, the part their source), each its code and the whole of its
+ * data (`mesh.partFailed`'s backend and kind; `tessellation.failed`'s and `fallback.failedToo`'s `errorCode`, a
+ * pool's `cpuTimeout` or `timeout`), in the order said.
+ */
+export interface FailedPart extends PartRef { errors: { code: string; data: unknown }[] }
+
+/** The B-rep parts without a mesh, by index, each with its errors (by its source: the part's first). */
+export function failedParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, diagnostics: readonly Diagnostic[]) {
+  const failed = scene.parts.flatMap((p, i) => (p.brep && !meshes.has(i) ? [i] : []));
+  const bySource = new Map(failed.map((i) => [scene.parts[i]!.sources[0], [] as { code: string; data: unknown }[]]));
+  for (const d of diagnostics) {
+    if (d.severity !== 'error' || !d.source || d.code === undefined) continue;
+    bySource.get(d.source)?.push({ code: d.code, data: d.data });
+  }
+  return failed.map((i) => [i, bySource.get(scene.parts[i]!.sources[0]) ?? []] as const);
+}
+
 /** The summary's facts, from the run. */
 export function summaryOf(scene: Scene, r: { exit: number; meshed: number | undefined;
   meshes: ReadonlyMap<number, unknown>; view: ExportView;
@@ -825,7 +843,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   return {
     exit: r.exit,
     parts: { total: scene.parts.length, brep, ...(meshed ? { tessellated: r.meshed } : {}), placed,
-      failed: meshed ? scene.parts.flatMap((p, i) => (p.brep && !r.meshes.has(i) ? [ref(i)] : [])) : [],
+      failed: meshed ? failedParts(scene, r.meshes, r.diagnostics).map(([i, errors]) => ({ ...ref(i), errors })) : [],
       failing: r.failing.map(ref),
       notManifold: r.target ? notManifoldParts(scene, r.failing, r.target, r.deflections, r.minAngle).map(ref) : [] },
     triangles,

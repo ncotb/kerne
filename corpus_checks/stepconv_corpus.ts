@@ -18,8 +18,16 @@
 //     welded mesh is a closed, oriented manifold of positive volume (the others are left out with warnings);
 //   - in the sample, the bin's outputs byte-identical to main's, its exit code, standard output and summary
 //     (--summary-json, but for times and caches' counts) the same; its wall time against its times gives the startup.
+// A part failed on a pool's time limit (an error whose data's errorCode is cpuTimeout or timeout: the summary's
+// parts.failed errors, and this process's own meshing's) fails or not by the host's load and which core it ran on:
+// where such parts differ between stepconv's run and this process's expectation, the format's comparison is left out
+// and the parts named as timing-dependent, not a problem; where both have the same, compared as usual, parts named.
 // Prints, per format, sizes and the summary's import, tessellation and export times, the exits by code, and the
-// runs exiting 4 with the criteria their withheld faces are in error by, the parts not manifold and without a mesh.
+// runs exiting 4 with the criteria their withheld faces are in error by, the parts not manifold and without a mesh;
+// the parts over a time limit.
+// PLANT=cap: in about one file in 10 (corpus.ts's plantedPart), the expectation's first B-rep part made failed on the
+// CPU cap: each must be named timing-dependent, none a problem. PLANT=fail: the same failed for another reason: each a
+// problem.
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS), stepconv given --workers to fit (its outputs don't
 // depend on it; its times do).
 // Usage:
@@ -44,9 +52,8 @@ import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { cachedMesher, reportMeshCache, stepconvCacheArgs } from './mesh-cache.ts';
-import { corpusFiles, repoDir, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/stepconv.ts');
 const FORMATS = ['json', 'glb', 'gltf', '3mf'] as const;
@@ -63,7 +70,19 @@ interface Result {
   /** Each format's exit code; and where it was 4, the criteria the withheld faces are in error by, or "no mesh". */
   exits: [Format, number][];
   failing: [Format, string][];
+  /** Parts failed on a time limit: the format, whether the run's and the expectation's differ, and the parts. */
+  timed: [Format, boolean, string][];
   runs: [number, Format][];
+  /** Planted (PLANT), and seen: under cap, timing-dependent in every format and no problem; under fail, a problem. */
+  planted: boolean; seen: boolean;
+}
+
+const PLANT = process.env.PLANT;
+
+/** Whether an error says a pool's time limit (CPU or wall): its data's errorCode, whatever the code carrying it. */
+function timeLimited(d: { data?: unknown }): boolean {
+  const c = (d.data as { errorCode?: unknown } | undefined)?.errorCode;
+  return c === 'cpuTimeout' || c === 'timeout';
 }
 
 // The process's own: its meshing pool and workers, its glTF reader, its directory for outputs.
@@ -202,7 +221,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
   async file(f, job) {
     const r: Result = { placed: 0, hidden: 0, notSolid: 0, triangles: 0, sampled: 0, startup: [],
       totals: Object.fromEntries(FORMATS.map((x) => [x, zero()])) as Result['totals'], issues: [], problems: [],
-      tooLarge: [], runs: [], exits: [], failing: [] };
+      tooLarge: [], runs: [], exits: [], failing: [], timed: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
@@ -215,9 +234,20 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       '3mf': 'manufacturing' };
     const byTarget = new Map<TargetName, { meshed: number; view: ExportView; failing: number[]; failed: number[];
       notManifold: number[]; withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number;
-      viewTriangles: number }>();
+      viewTriangles: number; timed: number[] }>();
+    const planted = PLANT !== undefined && plantedPart(shortName(f)) && scene.parts.some((p) => p.brep);
+    r.planted = planted;
     for (const target of new Set(Object.values(TARGET))) {
-      const { meshes } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target });
+      const { meshes, diagnostics } = await tessellateScene(scene, tess,
+        { ...deflections, concurrency: workers, target });
+      // (The parts without a mesh whose errors say a pool's time limit; the plant's part one, or failed otherwise.)
+      const timed = scene.parts.flatMap((p, i) => (p.brep && !meshes.has(i) && diagnostics.some((d) =>
+        d.severity === 'error' && d.source === p.sources[0] && timeLimited(d)) ? [i] : []));
+      const first = scene.parts.findIndex((p) => p.brep);
+      if (planted && first >= 0 && meshes.has(first)) {
+        meshes.delete(first);
+        if (PLANT === 'cap') timed.push(first);
+      }
       const minAngle = TARGETS[target].meshing.minAngle;
       const view = exportView(scene, { ...deflections, minAngle, target, edges: false, curves: false });
       // (The parts without a mesh, and those failing the target: without one, with faces withheld, or, where the
@@ -236,7 +266,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       walk({ parts: view.parts, children: view.roots } as ExportNode);
       byTarget.set(target, { meshed: meshes.size, view, failing, failed, notManifold, withheld,
         placed: placedParts(view, scene),
-        viewPlaced, viewTriangles });
+        viewPlaced, viewTriangles, timed: timed.sort((a, b) => a - b) });
     }
     const rendering = byTarget.get('rendering')!;
     r.placed = rendering.placed.length;
@@ -253,7 +283,12 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       '3mf': placedOf('3mf').filter((p) => p.visible && p.solid).map((p) => ({ triangles: p.triangles })),
     };
 
+    // (Emptied before each format, whichever way the last one's comparison ended: a sidecar left over is another's.)
+    const clear = () => {
+      for (const d of [dir, binDir]) for (const x of fs.readdirSync(d)) if (x !== 'bin') fs.rmSync(path.join(d, x));
+    };
     for (const format of FORMATS) {
+      clear();
       const out = path.join(dir, `model.${format}`);
       const stdout = sink(), stderr = sink();
       const t = performance.now();
@@ -264,6 +299,16 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const fp = (m: string) => problem(`${format}: ${m}`);
       const tv = byTarget.get(TARGET[format])!;
       r.exits.push([format, code]);
+      // (Parts failed on a time limit: by their errors' data, in the run and here.)
+      const ranTimed = (s?.parts.failed ?? []).filter((x) => x.errors.some(timeLimited)).map((x) => x.part)
+        .sort((a, b) => a - b);
+      if (ranTimed.length || tv.timed.length) {
+        const differ = ranTimed.join() !== tv.timed.join();
+        const ids = (xs: number[]) => xs.map((i) => `#${scene.parts[i]!.sources[0]?.id ?? `part ${i}`}`).join(' ')
+          || 'none';
+        r.timed.push([format, differ, differ ? `run ${ids(ranTimed)}, expected ${ids(tv.timed)}` : ids(ranTimed)]);
+        if (differ) continue;
+      }
       const wantCode = tv.failing.length ? 4 : 0;
       if (code !== wantCode) fp(`exit ${code}, expected ${wantCode}: ${stderr.text().split('\n')[0]}`);
       if (stdout.text()) fp('standard output not empty');
@@ -335,9 +380,14 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         }
         if (format === FORMATS[0]) r.sampled++;
       }
-      for (const d of [dir, binDir]) for (const x of fs.readdirSync(d)) if (x !== 'bin') fs.rmSync(path.join(d, x));
     }
+    clear();
     r.issues = [...issues];
+    if (planted) {
+      const differ = FORMATS.filter((x) => r.timed.some(([y, d]) => y === x && d)).length;
+      r.seen = PLANT === 'cap' ? differ === FORMATS.length && !r.problems.length
+        : FORMATS.every((x) => r.problems.some((m) => m.startsWith(`${x}: `)));
+    }
     return r;
   },
   teardown() {
@@ -348,7 +398,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
   const sampleSize = Number(process.argv[4] ?? 20);
   const files = corpusFiles(process.argv[2]).filter((f) => fs.statSync(f).size <= maxBytes);
@@ -365,6 +415,8 @@ if (import.meta.main) {
   const slowest: [number, string, Format][] = [];
   const exits = new Map<string, number>();
   const failing: string[] = [];
+  const timed: string[] = [];
+  let timedDiffer = 0, planted = 0, seen = 0;
   const t0 = Date.now();
   await runFiles(import.meta.url, check, files.map((f) => ({ path: f, job: { sample: sample.has(f) } })),
     process.argv.slice(2), (f, out) => {
@@ -386,6 +438,11 @@ if (import.meta.main) {
       for (const [ms, x] of r.runs) slowest.push([ms, name, x]);
       for (const [x, code] of r.exits) exits.set(`${x} ${code}`, (exits.get(`${x} ${code}`) ?? 0) + 1);
       for (const [x, why] of r.failing) failing.push(`${name} ${x}: ${why}`);
+      if (r.planted) { planted++; if (r.seen) seen++; }
+      for (const [x, differ, parts] of r.timed) {
+        if (differ) timedDiffer++;
+        timed.push(`${name} ${x}: ${differ ? 'timing-dependent (not compared): ' : 'in both: '}${parts}`);
+      }
     });
 
   const s1 = (x: number) => `${x.toFixed(1)} s`;
@@ -414,6 +471,11 @@ if (import.meta.main) {
     + `the parts, the parts not a closed manifold, and those without a mesh): ${failing.length} of `
     + `${counts.files * FORMATS.length}`);
   for (const x of failing.sort()) console.log(`  ${x}`);
+  console.log(`parts failed on a time limit (CPU cap or wall timeout), a file in a format: ${timed.length}; `
+    + `the run's and the expectation's differing, so the format not compared: ${timedDiffer}`);
+  for (const x of timed.sort()) console.log(`  ${x}`);
+  if (PLANT) console.log(`PLANT=${PLANT}: ${planted} files planted, ${seen} seen`);
   console.log(`problems ${counts.problems}`);
   for (const p of problems) console.log(`  ${p}`);
+  if (PLANT) plantVerdict(planted, seen);
 }

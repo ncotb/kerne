@@ -6,8 +6,9 @@
 //     files, parts whose healing failed (kept as imported: heal.failed) by why, the CPU cap, the wall timeout, or the
 //     pool's error code;
 //   - per backend: faces meshed (with triangles) as imported and healed, faces gained and lost (each listed with its
-//     cause), parts failed (an error, a timeout, a crash, no triangles) either way, each named with its errors
-//     (parts without faces apart: nothing to mesh), triangles, OCCT's measure's validity;
+//     cause; a face the healed model doesn't have, healing removed or merged it, counted lost as that), parts
+//     failed (an error, a timeout, a crash, no triangles) either way, each named with its errors (parts without faces
+//     apart: nothing to mesh), triangles, OCCT's measure's validity;
 //   - cad-oracle: faces whose area it trusts as imported and healed;
 //   - healing's diagnostics: by severity and by message (numbers and ids folded), the parts with a tolerance error;
 //   - the files with the most faces lost or gained per backend, and with the largest change in triangles;
@@ -245,9 +246,12 @@ export const check: FileCheck<undefined, Result> = {
           M.gainedEx.push(`${where} face #${id}${cbOf(id)}`);
         }
         const ca = causes(ra), ka = ra instanceof Error ? new Map<number, string>() : failedCauseKeys(ra);
+        // (A face the healed model doesn't have, healing removed or merged into another: not one the mesher lost.)
+        const healedFaces = new Set(Array.from({ length: rowCount(da, 'face') }, (_, f) => da.face.id[f]!));
         for (const id of mb.keys()) if (!ma.has(id)) {
           M.lost++;
-          const why = ra instanceof Error ? `the part: ${errorKey(ra)}` : partFailedAfter ? 'the part failed'
+          const why = !healedFaces.has(id) ? 'not in the healed model (healing removed it or merged it into another)'
+            : ra instanceof Error ? `the part: ${errorKey(ra)}` : partFailedAfter ? 'the part failed'
             : ka.get(id) ?? 'no cause given';
           const words = ra instanceof Error ? ra.message.split('\n')[0]! : ca.get(id) ?? why;
           M.lostEx.push(`${where} face #${id}: ${words}`);

@@ -202,36 +202,42 @@ test('tessellateScene: a pool disposed under it (a PoolError \'disposed\') stops
 });
 
 test('tessellateScene: each part\'s meshing time (Part.work.mesh), its jobs\' as its meter is told, else the call\'s; '
-  + 'workTimes sums them', async () => {
-  const here = scene(), t0 = performance.now();
-  await tessellateScene(here, fake((tag) => 10 * (tag + 1)), { ...D, concurrency: 5 });
+  + 'workTimes sums them', async (t) => {
+  // (On a clock that moves only as the backends and tidier say: exact times, whatever the host's load. One part at a
+  // time, so no part's span holds another's moves.)
+  let clock = 50;
+  t.mock.method(performance, 'now', () => clock);
+  const here = scene();
+  await tessellateScene(here, fake(() => 0, (tag) => { clock += 10 * (tag + 1); }), { ...D, concurrency: 1 });
   for (const tag of [0, 1, 3, 4]) {
     const w = here.parts[partOf(tag)]!.work!.mesh!;
-    assert.ok(w.ms >= 10 * (tag + 1) - 1 && w.ms < 10 * (tag + 1) + 25, `${tag}: ${w.ms}`);
-    assert.ok(w.startMs >= t0 && w.endMs >= w.startMs + w.ms - 1e-9);
+    assert.equal(w.ms, 10 * (tag + 1), `${tag}`);
+    assert.ok(w.startMs >= 50 && w.endMs === w.startMs + w.ms, `${tag}: ${JSON.stringify(w)}`);
   }
-  // A backend elsewhere: its jobs told to the request's meter, waiting for them not counted.
+  // A backend elsewhere: its jobs told to the request's meter, waiting for them (30) not counted; this thread's time
+  // on the result (the tidier's 2, told no meter) counted.
   const s = scene();
-  await tessellateScene(s, fake(() => 30, (tag, req) => {
+  await tessellateScene(s, fake(() => 0, (tag, req) => {
     assert.ok(req.meter);
+    clock += 30;
     req.meter.add(1000 * (tag + 1), 1000 * (tag + 1) + 2);
     req.meter.add(1000 * (tag + 1) + 5, 1000 * (tag + 1) + 6);
-  }), { ...D, concurrency: 5 });
+  }), { ...D, concurrency: 1, tidier: async (tr) => { clock += 2; return { result: tr.result }; } });
   for (const tag of [0, 1, 3, 4]) {
     const w = s.parts[partOf(tag)]!.work!.mesh!;
     assert.equal(w.startMs, 1000 * (tag + 1));
-    // (Its jobs' 3 ms, and tessellateScene's own time on the result: more than nothing.)
-    assert.ok(w.ms > 3 && w.ms < 8, `${tag}: ${w.ms}`);
+    assert.equal(w.ms, 3 + 2, `${tag}`);
   }
   const w = workTimes(s, 0);
   assert.equal(w.meshed, 5);
   assert.equal(w.healed, 0);
   assert.equal(w.healShare, 0);
-  assert.ok(Math.abs(w.meshMs - s.parts.reduce((n, p) => n + (p.work?.mesh?.ms ?? 0), 0)) < 1e-9);
+  assert.equal(w.meshMs, s.parts.reduce((n, p) => n + (p.work?.mesh?.ms ?? 0), 0));
   // Meshed again: the part's time this run's (a failed part's kept as one: its time was spent).
   assert.ok(s.parts[2]!.work!.mesh);
-  await tessellateScene(s, fake(), { ...D, parts: [0] });
-  assert.ok(s.parts[0]!.work!.mesh!.startMs !== 1000 && s.parts[0]!.work!.mesh!.ms < 25);
+  clock = 9000;
+  await tessellateScene(s, fake(() => 0, () => { clock += 7; }), { ...D, parts: [0] });
+  assert.deepEqual(s.parts[0]!.work!.mesh, { startMs: 9000, endMs: 9007, ms: 7 });
   assert.equal(s.parts[1]!.work!.mesh!.startMs, 2000);
 });
 
