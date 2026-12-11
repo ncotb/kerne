@@ -1036,7 +1036,8 @@ test('the native route: line p-curves without a coedge range (as healing\'s pcur
     fs.existsSync(corpusPath(`gkv311-opencascade-dataset/step/${f}`))) ? false : 'corpus not fetched') }, async () => {
   // A Geom2d_Line given its own range (+/-2e100) on its face runs OCCT's shape processing or meshing without end:
   // these two parts healed did, each meshing in under a second once bounded. (#542's line p-curves are healing's,
-  // without a range; #6268's are its source's trimmed lines, each taking its trim's parameters as its range.)
+  // without a range; #6268's are its source's trimmed lines on edges of the same parameters, each taking its trim's
+  // parameters as its range, and healing's, without one, for its trims over other parameters than their edges'.)
   const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
     export: 'OcctTessellator' },
     workers: 2, timeoutMs: 60_000 });
@@ -1058,7 +1059,8 @@ test('the native route: line p-curves without a coedge range (as healing\'s pcur
         }
       }
       assert.ok(lines > 0, `${f} #${id}: line p-curves`);
-      assert.equal(unranged > 0, bare, `${f} #${id}: line p-curves without a coedge range`);
+      assert.ok(unranged > 0, `${f} #${id}: line p-curves without a coedge range`);
+      if (!bare) assert.ok(unranged < lines, `${f} #${id}: line p-curves with a coedge range`);
       const r = await pool.tessellate({ ...request(new Uint8Array(d.buffer)), origin: p.origin });
       const faces = new Set(r.faces.filter((x) => x.count > 0).map((x) => x.entityId));
       assert.equal(faces.size, rowCount(d, 'face'), `${f} #${id}: every face meshed`);
@@ -1073,8 +1075,9 @@ test('the native route: a loose face\'s line p-curves on edges with vertices (th
   + 'every face, each valid', {
   skip: skip || (['trj4_k1_geo-pe-203.stp', 'trj9_c2-pe-203.stp'].every((f) =>
     fs.existsSync(corpusPath(`gkv311-opencascade-dataset/step/${f}`))) ? false : 'corpus not fetched') }, async () => {
-  // Unhealed: #6268's face #3802 has line p-curves trimmed 0 to 1 on circles running 0 to pi; its faces #4694 and
-  // #4741, on a torus from u = -pi to 0, lines along u, whose vertices invert to the copy from pi to 2 pi.
+  // Unhealed: #6268's face #3802 has line p-curves (its source's trims over their edges' parameters, read as their
+  // lines) beside trims kept (0 to 1 on circles running 0 to pi); its faces #4694 and #4741, on a torus from u = -pi
+  // to 0, trims kept along u, whose vertices invert to the copy from pi to 2 pi.
   const t = new OcctTessellator();
   await t.init();
   for (const [f, id] of [['trj4_k1_geo-pe-203.stp', 6268], ['trj9_c2-pe-203.stp', 113]] as const) {
