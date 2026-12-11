@@ -286,7 +286,7 @@ for (const f of corpusFiles(process.argv[2] ?? 'test_corpus/demos.txt')) {
       bump(C.ours, cls);
       K.failed++;
       if (hole) bump(C.after, cls), K.holes++;
-      if (PLANT === 'hole' && planted.has(id) && !(cause === 'not in our diagnostics' && hole)) plantMissed++;
+      if (PLANT === 'hole' && planted.has(id) && !(!whole && !causes.has(id) && hole)) plantMissed++;
       if (PLANT === 'turned' && planted.has(id) && (cls !== 'turned' || detail !== '3 triangles turned')) plantMissed++;
       listed.push(`${name}\t#${p.sources[0]!.id}\t#${id}\t${kind}\t${cls}${detail ? ` (${detail})` : ''}: `
         + `${cause.slice(0, 200)}\t${hole ? 'HOLE' : 'fallback meshes it'}`);
