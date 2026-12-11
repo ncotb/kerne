@@ -1,4 +1,4 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 13.3; speed 4828 on 1 thread, 45191 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.3; speed 6046 on 1 thread, 75770 on 18
 ## as read (heal: false)
 
 517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 3257 B-rep models as the oracle says; 15950363 reals checked
@@ -36,8 +36,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
 
 ## healed (cad-heal's default fixes)
 
-517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 2977 B-rep models as the oracle says; 10837991 reals checked
-   3871  2D rows no coedge uses (their surface unknown: not checked)
+517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 2977 B-rep models as the oracle says; 10833390 reals checked
+   4085  2D rows no coedge uses (their surface unknown: not checked)
            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938
            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624
            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392310
@@ -107,11 +107,16 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
            gkv311-opencascade-dataset/step/bug30790.step #2469: [88] 26, 84
            gkv311-opencascade-dataset/step/bug30790.step #2457: [88] 34, 286
            gkv311-opencascade-dataset/step/bug30790.step #2454: [88] 58, 192
-     11  coedge.range changed
+     19  coedge.range changed
            gkv311-opencascade-dataset/step/t4mec.stp #9: [126] 0.000042826307789994487, 0.00004282630778967482
-           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [658] 0.09879547410507875, 0.0987954780540935
-           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: [7] 0.020052051665269015, 0.02005205170146698
-           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11240: [9] 0.8429572556160926, 0.842957245684506
+           gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543: [14] 0, NaN
+           gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #11087: [174] NaN, 0
+           gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #9256: [26] 0, NaN
+     14  coedge.pcurve changed
+           gkv311-opencascade-dataset/step/bug30790.step #2472: [154] 89, -1
+           gkv311-opencascade-dataset/step/bug30790.step #2469: [84] -1, 87
+           gkv311-opencascade-dataset/step/bug30790.step #2457: [150] 87, -1
+           gkv311-opencascade-dataset/step/bug30790.step #2454: [12] -1, 87
      11  pool.curveReal within 1e-12 of the model's size only (rounding near zero)
            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542: [1789] 0.0000047700430262365145 x 10, 0.0000477004302621431
            gkv311-opencascade-dataset/step/ec_turbine-A.stp #11: [19169] -3.552713678800501e-15 x 10, -2.6645352591003757e-14
@@ -127,11 +132,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383: 33, 35
            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12450: 0, 2
            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12420: 0, 2
-      6  coedge.pcurve changed
-           gkv311-opencascade-dataset/step/bug30790.step #2472: [154] 89, -1
-           gkv311-opencascade-dataset/step/bug30790.step #2469: [84] -1, 87
-           gkv311-opencascade-dataset/step/bug30790.step #2457: [150] 87, -1
-           gkv311-opencascade-dataset/step/bug30790.step #2454: [12] -1, 87
       4  parts whose factor isn't the file's (a representation's unit not the one changed)
            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938
            nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_07_asme1_rd.stp #7830
