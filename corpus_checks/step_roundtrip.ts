@@ -46,7 +46,8 @@ import { differences, isIdDifference, modelSize, walk } from '../packages/step-e
 import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusDir, corpusFiles, diagnosticKey, partSubset, plantedPart, plantVerdict, shortName }
   from './corpus.ts';
-import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
+import { addInto, type FileCheck, type FileContext, importProgress, runFiles }
+  from './runner.ts';
 
 const EXAMPLES = 3;
 const plant = process.env.PLANT;
