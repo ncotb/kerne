@@ -25,6 +25,36 @@ export const END_CHECK = ['unchecked', 'same', 'periods', 'seamOther', 'differen
 export type EndCheck = (typeof END_CHECK)[number];
 export type PcurveMethod = (typeof PCURVE_METHOD)[number];
 
+/** What a Geometry refuses, a caller's bug, by GeometryError's code: its data. */
+export interface GeometryErrorData {
+  /** Used after dispose(). */
+  disposed: Record<string, never>;
+  /** setDeflection's deflection, not a number at least 0. */
+  deflection: { deflection: number };
+  /** paramAtLength's lengths, not one per parameter. */
+  lengths: { params: number; lengths: number };
+}
+export type GeometryErrorCode = keyof GeometryErrorData;
+
+const GEOMETRY_ERROR_MESSAGES: { readonly [C in GeometryErrorCode]: (d: GeometryErrorData[C]) => string } = {
+  disposed: () => 'cad-geom: Geometry used after dispose()',
+  deflection: (d) => `cad-geom: deflection ${d.deflection} refused`,
+  lengths: (d) => `cad-geom: paramAtLength has ${d.lengths} lengths for ${d.params} parameters`,
+};
+
+/** A Geometry's refusal: `code` its kind, `data` its facts, the message made from them. */
+export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> extends Error {
+  readonly code: C;
+  readonly data: GeometryErrorData[C];
+
+  constructor(code: C, data: GeometryErrorData[C]) {
+    super((GEOMETRY_ERROR_MESSAGES[code] as (x: GeometryErrorData[C]) => string)(data));
+    this.name = 'GeometryError';
+    this.code = code;
+    this.data = data;
+  }
+}
+
 /** The module's C API version this layer speaks (cg_api_version). */
 const API_VERSION = 3;
 
@@ -533,7 +563,7 @@ export class Geometry {
   /** paramAtLength from t0[i] forward by length[i] at relTol. */
   paramAtLength(row: number, t0: ArrayLike<number>, length: ArrayLike<number>, relTol: number): Estimates {
     const n = t0.length;
-    if (length.length !== n) throw new RangeError('cad-geom: paramAtLength needs as many lengths as parameters');
+    if (length.length !== n) throw new GeometryError('lengths', { params: n, lengths: length.length });
     const [s, value, error, statuses] = this.call('curve_param_at_length', row, { f64: t0 }, { f64: length }, n,
       relTol, { out: 'f64', n }, { out: 'f64', n }, { out: 'u8', n });
     return { status: STATUS[s]!, value: value as Float64Array, error: error as Float64Array,
@@ -687,7 +717,9 @@ export class Geometry {
    * this where more). Before any face is asked of.
    */
   setDeflection(deflection: number): void {
-    if (this.fn('model_deflection')(this.live(), deflection) !== 0) throw new RangeError(`deflection ${deflection}`);
+    if (this.fn('model_deflection')(this.live(), deflection) !== 0) {
+      throw new GeometryError('deflection', { deflection });
+    }
   }
 
   // -- Faces: 2D geometry on a face's loops (geom2d.h; cad_geom_api.cpp says how the loops, periods, pole lines and
@@ -785,7 +817,7 @@ export class Geometry {
   }
 
   private live(): number {
-    if (this.handle < 0) throw new Error('cad-geom: Geometry used after dispose()');
+    if (this.handle < 0) throw new GeometryError('disposed', {});
     return this.handle;
   }
 

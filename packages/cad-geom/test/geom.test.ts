@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { BrepBuilder, BrepFormatError, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from '../../cad-brep/src/index.ts';
 import { curveEvaluator, surfaceEvaluator } from '../../cad-brep/src/geometry.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
-import { CERTAINTY, Geometry, init, meshDeviationJudge, STATUS } from '../src/index.ts';
+import { CERTAINTY, Geometry, GeometryError, init, meshDeviationJudge, STATUS } from '../src/index.ts';
 
 const dist = path.join(import.meta.dirname, '../dist');
 const built = fs.existsSync(path.join(dist, 'cad_geom.wasm')) && fs.existsSync(path.join(dist, 'cad_geom.mjs'));
@@ -151,6 +151,9 @@ test('batches: shapes, statuses per item and per row, alternatives from the scra
   const L = g.arcLength(5, [0, 1, 1, 3], 1e-12);
   assert.deepEqual(Array.from(L.value, (v) => Math.round(v * 1e9) / 1e9), [2, 4]);
   const t = g.paramAtLength(5, [0, 1], [2, 4], 1e-12);
+  assert.throws(() => g.paramAtLength(5, [0, 1], [2], 1e-12), (e) => e instanceof GeometryError
+    && e.code === 'lengths' && (e as GeometryError<'lengths'>).data.params === 2
+    && (e as GeometryError<'lengths'>).data.lengths === 1);
   assert.ok(Math.abs(t.value[0]! - 1) < 1e-10 && Math.abs(t.value[1]! - 3) < 1e-10);
   // The cusp's singular parameter; breaks.
   using sg = new Geometry(module, ref('case-singular-s1.cbr'));
@@ -194,7 +197,7 @@ test('a buffer that isn\'t a model throws; use after dispose throws; a host\'s g
     (e) => e instanceof BrepFormatError && e.code === 'refused');
   const g = new Geometry(module, new Uint8Array(MODELS.cube().finish().buffer));
   g.dispose();
-  assert.throws(() => g.curveInfo(0), /after dispose/);
+  assert.throws(() => g.curveInfo(0), (e) => e instanceof GeometryError && e.code === 'disposed');
   g.dispose();  // twice is harmless
   // The host's own copy of the module: bytes and the glue's URL.
   const own = await init({ glue: new URL('../dist/cad_geom.mjs', import.meta.url),
@@ -1144,7 +1147,9 @@ test('an edge off its face\'s surface: placed within offSurfaceLimit (the mesher
     }
     {
       using g = new Geometry(module, liftedSide(0.01, 1e-5));
-      assert.throws(() => g.setDeflection(-1), /deflection/);
+      assert.throws(() => g.setDeflection(-1),
+        (e) => e instanceof GeometryError && e.code === 'deflection'
+          && (e as GeometryError<'deflection'>).data.deflection === -1);
     }
     // The tolerance's term at its edge, with no deflection: the curve's distance at a tolerance of a hundredth of it
     // placed, at a little less refused (the projection's distance the same at both).
