@@ -194,7 +194,7 @@ test('poolHealer: healJob in the pool by the module given, its progress passed, 
   assert.deepEqual(said, [{ fix: 'strayPole' }]);
 });
 
-test('healing time: healPart\'s wall ms, set on each part healScene heals (healMs), cleared where its healing fails',
+test('healing time: healPart\'s wall ms, set on each part healScene heals (healMs), kept where its healing fails',
   async () => {
   const geom = await (await import('@ncotb/cad-geom')).init();
   const { cylinderSide } = await import('./models.ts');
@@ -208,9 +208,9 @@ test('healing time: healPart\'s wall ms, set on each part healScene heals (healM
   let n = 0;
   await healScene(scene, { healer: async (req) => {
     if (n++ === 1) throw new Error('worker died');
-    return { model: req.model, changed: false, diagnostics: [], ms: 42 };
+    return { model: req.model, changed: false, state: 'healed', diagnostics: [], ms: 42 };
   } });
-  assert.deepEqual(scene.parts.map((p) => p.brep?.healMs), [42, undefined, undefined]);
+  assert.deepEqual(scene.parts.map((p) => p.brep?.healMs), [42, 7, undefined]);
   // Healed here, healScene's own healPart: its time.
   const here = { parts: [part()], diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(here, {}, geom);

@@ -15,7 +15,7 @@
 // here, or in parallel through a PartHealer (a worker pool's, tess-workers). The geometry is cad-geom's (its
 // WebAssembly module, `init`).
 
-import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, LOOP_KIND, MEASURE_TRUST,
+import { analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, healingOf, LOOP_KIND, MEASURE_TRUST,
   modelHash, openBrep, PROVENANCE, rowCount, writeAnalysis } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
@@ -65,6 +65,12 @@ export interface HealedPart {
   changed: boolean;
   /** The healed model's analysis (of `model`, by its hash); absent where no fix ran. */
   analysis?: BrepAnalysis;
+  /**
+   * What `model` is: 'healed' a model this call healed; 'kept' a healed model given back as it was (healed by these
+   * options and HEAL_VERSION already); 'none' not a healed one (cad-brep's healingOf: no healing row, or one whose
+   * fixes are 0, a healed model put back as its source). healScene's Brep.healMs follows it.
+   */
+  state: 'healed' | 'kept' | 'none';
   diagnostics: Diagnostic[];
   /**
    * The part's healing time: the wall time of its healPart call (milliseconds, performance.now) on the thread it ran
@@ -93,14 +99,14 @@ export async function healPart(model: BrepData, opts: HealOptions = {}, module?:
 async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModule, source?: SourceId,
   analysis?: BrepAnalysis): Promise<Omit<HealedPart, 'ms'>> {
   const fixes = new Set(fixesOn(opts));
-  if (!fixes.size && !analysis) return { model, changed: false, diagnostics: [] };
+  if (!fixes.size && !analysis) return { model, changed: false, state: 'none', diagnostics: [] };
   const fit = opts.pcurveFitTolerance ?? PCURVE_FIT_TOLERANCE;
   const before = analysis ? await healedBy(model, analysis) : undefined;
   if (!fixes.size && !before?.fixes) {
-    return { model, changed: false, ...(before ? { analysis: before.analysis } : {}), diagnostics: [] };
+    return { model, changed: false, ...(before ? { analysis: before.analysis } : {}), state: 'none', diagnostics: [] };
   }
   if (before && before.fixes === fixesMask(fixes) && Object.is(before.fit, fit) && before.version === HEAL_VERSION) {
-    return { model, changed: false, analysis: before.analysis, diagnostics: [] };
+    return { model, changed: false, analysis: before.analysis, state: 'kept', diagnostics: [] };
   }
   const given = before?.source ? before.source
     : before?.restorable ? restored(model, before.analysis, before.sourceCurves) : model;
@@ -114,7 +120,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       healing: { fixes: [0], pcurveFitTolerance: [fit], version: [HEAL_VERSION],
         sourceCurves: [rowCount(given, 'curve')], strayPoles: [poles] } });
     const changed = !sameBytes(given, model);
-    return { model: changed ? given : model, changed, analysis: out, diagnostics };
+    return { model: changed ? given : model, changed, analysis: out, state: 'none', diagnostics };
   }
   const sourceCurves = before?.source ? rowCount(given, 'curve') : before?.sourceCurves ?? rowCount(model, 'curve');
   const diagnostics: Diagnostic[] = [];
@@ -410,7 +416,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     join || split || close || collapse || slivers || fins || sense || merge || trim || touch || flat ? given
       : undefined, loose, bounds, lateBounds);
   if (source) for (const x of diagnostics) x.source = source;
-  return { model: changed ? healed : model, changed, analysis: out, diagnostics };
+  return { model: changed ? healed : model, changed, analysis: out, state: 'healed', diagnostics };
 }
 
 /** The face API's projection records (Geometry.projectionRecord) of every coedge without a p-curve, concatenated, for
@@ -436,14 +442,15 @@ function bareProjections(g: Geometry, d: BrepData): Float64Array {
  * its model the source's but for moved poles); `source` the source model itself where healing changed its topology.
  */
 async function healedBy(model: BrepData, analysis: BrepAnalysis) {
-  const a = await analysisFor(model, analysis);
-  if (analysisRowCount(a, 'healing') !== 1) return;
+  // (healingOf checks the analysis is the model's: `analysis` is then read as it is.)
+  const h = await healingOf(model, analysis), a = analysis;
+  if (!h) return;
   const restorable = (['vertex', 'edge', 'coedge'] as const)
     .every((t) => analysisRowCount(a, t) === rowCount(model, t));
   // (Where healing changed the topology, the source itself: the given values are of the healed rows.)
   const source = analysisRowCount(a, 'source') ? openBrep(a.source.model.slice()) : undefined;
-  return { analysis: a, restorable, source, fixes: a.healing.fixes[0]!, fit: a.healing.pcurveFitTolerance[0]!,
-    version: a.healing.version[0]!, sourceCurves: a.healing.sourceCurves[0]!, strayPoles: a.healing.strayPoles[0]! };
+  return { analysis: a, restorable, source, fixes: h.fixes, fit: h.pcurveFitTolerance, version: h.version,
+    sourceCurves: h.sourceCurves, strayPoles: h.strayPoles };
 }
 
 /**
@@ -865,7 +872,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
           throw e;
         }
         timed();
-        delete brep.healMs;
+        // (Its model and analysis kept as they were, so its healMs too.)
         // (A timeout says its limit and where healing was; a lost worker or a job's own error, its message.)
         const why = poolErrorIs(e, 'timeout', 'cpuTimeout') ? { timeoutMs: e.timeoutMs!, cpu: e.code === 'cpuTimeout',
           ...(e.lastProgress ? { last: e.lastProgress.message } : {}) } : { error: `${(e as Error).message ?? e}`,
@@ -877,7 +884,9 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
       }
       if (r.changed) brep.model = r.model;
       if (r.analysis) brep.analysis = r.analysis;
-      brep.healMs = r.ms;
+      // (Present exactly where the model is a healed one, the time of the healing that made it.)
+      if (r.state === 'healed') brep.healMs = r.ms;
+      else if (r.state === 'none') delete brep.healMs;
       said[k] = r.diagnostics;
       timed();
       onPart?.(++done, parts.length);
