@@ -279,32 +279,32 @@ const num = (x: number) => String(+x.toPrecision(3));
 const pct = (x: number) => `${num(100 * x)} %`;
 
 /** Criteria whose warnings are counted in the part's summary alone: most faces of most meshes have them. */
-export const SUMMARY_ONLY: ReadonlySet<Criterion> = new Set(['f', 'g']);
+export const SUMMARY_ONLY: ReadonlySet<Criterion> = new Set(['crit-smallest-angle', 'crit-longest-edge']);
 /** How many faces a summary names for a criterion counted there alone (SUMMARY_ONLY). */
 export const SUMMARY_NAMED = 5;
 
 /**
  * Each criterion in a few words with its limit under `target`, as a summary counts faces by it and as a withheld face
- * names what the fallback's mesh of it fails; `warn`, the class counted is warnings ((k) warned of: only the sliver
- * fill meshed it).
+ * names what the fallback's mesh of it fails; `warn`, the class counted is warnings (crit-complete warned of: only
+ * the sliver fill meshed it).
  */
 function criterionWords(x: Criterion, target: TargetWords, warn = false): string {
   const deg = (r: number) => num(r * 180 / Math.PI);
   switch (x) {
-    case 'k': return warn ? 'meshed only by the sliver fill' : 'no triangles';
-    case 'a': return 'not manifold or not sewn into its shell';
-    case 'j': return 'its shell faced in (turned over)';
-    case 'b': return 'its area off the measured area';
-    case 'c': return 'off its surface past the linear deflection';
-    case 'd': return 'normals off past the angular deflection';
-    case 'e': return 'triangles turned against its normals';
-    case 'm': return 'folded';
-    case 'f': return `a triangle angle under ${deg(target.minAngle)} deg`;
-    case 'g': return target.maxEdge !== undefined
+    case 'crit-complete': return warn ? 'meshed only by the sliver fill' : 'no triangles';
+    case 'crit-manifold': return 'not manifold or not sewn into its shell';
+    case 'crit-oriented': return 'its shell faced in (turned over)';
+    case 'crit-area': return 'its area off the measured area';
+    case 'crit-distance': return 'off its surface past the linear deflection';
+    case 'crit-angle': return 'normals off past the angular deflection';
+    case 'crit-turned': return 'triangles turned against its normals';
+    case 'crit-folds': return 'folded';
+    case 'crit-smallest-angle': return `a triangle angle under ${deg(target.minAngle)} deg`;
+    case 'crit-longest-edge': return target.maxEdge !== undefined
       ? `an edge longer than ${num(100 * target.maxEdge)} % of the part's size` : 'an edge too long';
-    case 'h': return 'too many triangles';
-    case 'l': return 'degenerate triangles';
-    case 'i': return 'self-intersecting';
+    case 'crit-triangles': return 'too many triangles';
+    case 'crit-degenerate': return 'degenerate triangles';
+    case 'crit-self-intersection': return 'self-intersecting';
   }
 }
 
@@ -312,22 +312,24 @@ function criterionWords(x: Criterion, target: TargetWords, warn = false): string
 function reason(c: CriterionFinding, who: string): string {
   const v = c.value ?? NaN, l = c.limit ?? NaN;
   switch (c.criterion) {
-    case 'k': return v > 0 ? 'meshed only by the sliver fill' : 'no triangles';
-    case 'a': return `${v} ${v === 1 ? 'edge' : 'edges'} not manifold or not sewn`;
-    case 'j': return 'its shell faced in (turned over)';
-    case 'b': return c.unmeasured ? `its mesh can't be checked against its area (${who} finds its geometry unsound)`
+    case 'crit-complete': return v > 0 ? 'meshed only by the sliver fill' : 'no triangles';
+    case 'crit-manifold': return `${v} ${v === 1 ? 'edge' : 'edges'} not manifold or not sewn`;
+    case 'crit-oriented': return 'its shell faced in (turned over)';
+    case 'crit-area': return c.unmeasured
+      ? `its mesh can't be checked against its area (${who} finds its geometry unsound)`
       : `its mesh's area ${num(v)} against ${num(l)} (${pct(c.ratio ?? 0)} ${v < l ? 'short' : 'over'})`;
-    case 'c': return c.unmeasured ? `off its surface past ${num(l)} mm (by how much not measured)`
+    case 'crit-distance': return c.unmeasured ? `off its surface past ${num(l)} mm (by how much not measured)`
       : `up to ${num(v)} mm off its surface, past ${num(l)}`;
-    case 'd': return c.unmeasured ? `its normals off past ${num(l * 180 / Math.PI)} deg (by how much not measured)`
+    case 'crit-angle': return c.unmeasured
+      ? `its normals off past ${num(l * 180 / Math.PI)} deg (by how much not measured)`
       : `its normals up to ${num(v * 180 / Math.PI)} deg off, past ${num(l * 180 / Math.PI)}`;
-    case 'e': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
-    case 'm': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
-    case 'f': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;
-    case 'g': return `longest edge ${num(v)} mm, past ${num(l)}`;
-    case 'h': return `${v} triangles, past ${l}`;
-    case 'l': return `${v} degenerate ${v === 1 ? 'triangle' : 'triangles'}`;
-    case 'i': return 'self-intersecting';
+    case 'crit-turned': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
+    case 'crit-folds': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
+    case 'crit-smallest-angle': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;
+    case 'crit-longest-edge': return `longest edge ${num(v)} mm, past ${num(l)}`;
+    case 'crit-triangles': return `${v} triangles, past ${l}`;
+    case 'crit-degenerate': return `${v} degenerate ${v === 1 ? 'triangle' : 'triangles'}`;
+    case 'crit-self-intersection': return 'self-intersecting';
   }
 }
 

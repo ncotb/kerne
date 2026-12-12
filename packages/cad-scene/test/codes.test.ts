@@ -148,32 +148,36 @@ test('codes: the verdicts\' and the fallback\'s messages from their data', () =>
   const m = messageOf, target = { name: 'rendering', minAngle: Math.PI / 18 };
   // (Problems as carried words: problemsWords's own words are pinned below.)
   const x: MeshProblem[] = [{ kind: 'said', text: 'x', code: 'c', data: {} }];
-  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'c', value: 0.5,
-    limit: 0.1 }, { criterion: 'a', value: 1 }, { criterion: 'b', value: 0.9, limit: 1, ratio: 0.1 }],
-  fallback: { by: 'b', criteria: ['k', 'b'] } }), 'face #3: up to 0.5 mm off its surface, past 0.1; 1 edge not '
-    + 'manifold or not sewn; its mesh\'s area 0.9 against 1 (10 % short) (a\'s mesh; an error under the rendering '
-    + 'target\'s limits, so withheld); the fallback\'s (b) mesh of it is in error too (no triangles, its area off the '
-    + 'measured area)');
-  assert.equal(m('face.verdict', { face: 3, target, error: false, by: 'a', findings: [{ criterion: 'c', limit: 0.1,
-    unmeasured: true }] }), 'face #3: off its surface past 0.1 mm (by how much not measured) (a\'s mesh; a warning '
-    + 'under the rendering target\'s limits)');
+  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-distance',
+    value: 0.5, limit: 0.1 }, { criterion: 'crit-manifold', value: 1 },
+    { criterion: 'crit-area', value: 0.9, limit: 1, ratio: 0.1 }],
+  fallback: { by: 'b', criteria: ['crit-complete', 'crit-area'] } }),
+    'face #3: up to 0.5 mm off its surface, past 0.1; 1 edge not manifold or not sewn; its mesh\'s area 0.9 '
+    + 'against 1 (10 % short) (a\'s mesh; an error under the rendering target\'s limits, so withheld); the '
+    + 'fallback\'s (b) mesh of it is in error too (no triangles, its area off the measured area)');
+  assert.equal(m('face.verdict', { face: 3, target, error: false, by: 'a', findings: [{ criterion: 'crit-distance',
+    limit: 0.1, unmeasured: true }] }),
+    'face #3: off its surface past 0.1 mm (by how much not measured) (a\'s mesh; a warning under the rendering '
+    + 'target\'s limits)');
   assert.equal(m('face.noTriangles', { face: 3, by: ['a', 'b'], target }), 'face #3: no triangles (neither a nor b '
     + 'meshed it)');
-  assert.equal(m('face.noTriangles', { face: 3, by: ['a'], target, fallback: { by: 'b', criteria: ['c'] } }),
+  assert.equal(m('face.noTriangles', { face: 3, by: ['a'], target, fallback: { by: 'b',
+    criteria: ['crit-distance'] } }),
     'face #3: no triangles (a didn\'t mesh it); the fallback\'s (b) mesh of it is in error too (off its surface past '
     + 'the linear deflection)');
   assert.equal(m('face.noTriangles', { face: 3, by: ['a'], target, fallback: { by: 'b', criteria: [] } }),
     'face #3: no triangles (a didn\'t mesh it)');
   const seven = [3, 4, 5, 6, 7, 8, 9];
-  assert.equal(m('target.summary', { target, withheld: [1, 2], warned: seven, errors: [{ criterion: 'k', faces: [1,
-    2] }], warnings: [{ criterion: 'f', faces: seven }, { criterion: 'c', faces: [3] }] }), '2 faces withheld as '
-    + 'errors under the rendering target\'s limits (no triangles 2); 7 faces warned of under the rendering '
-    + 'target\'s limits (a triangle angle under 10 deg 7: #3, #4, #5, #6, #7, ... (2 more); off its surface past '
-    + 'the linear deflection 1)');
+  assert.equal(m('target.summary', { target, withheld: [1, 2], warned: seven,
+    errors: [{ criterion: 'crit-complete', faces: [1, 2] }],
+    warnings: [{ criterion: 'crit-smallest-angle', faces: seven }, { criterion: 'crit-distance', faces: [3] }] }),
+    '2 faces withheld as errors under the rendering target\'s limits (no triangles 2); 7 faces warned of under the '
+    + 'rendering target\'s limits (a triangle angle under 10 deg 7: #3, #4, #5, #6, #7, ... (2 more); off its '
+    + 'surface past the linear deflection 1)');
   assert.equal(m('target.summary', { target: { ...target, maxEdge: 0.1 }, withheld: [], warned: [3], errors: [],
-    warnings: [{ criterion: 'g', faces: [3] }, { criterion: 'k', faces: [3] }] }), '1 face warned of under the '
-    + 'rendering target\'s limits (an edge longer than 10 % of the part\'s size 1: #3; meshed only by the sliver fill '
-    + '1)');
+    warnings: [{ criterion: 'crit-longest-edge', faces: [3] }, { criterion: 'crit-complete', faces: [3] }] }),
+    '1 face warned of under the rendering target\'s limits (an edge longer than 10 % of the part\'s size 1: #3; '
+    + 'meshed only by the sliver fill 1)');
   assert.equal(m('fallback.part', { primary: 'a', fallback: 'b', problems: x, wires: { curves: [4], points: [] } }),
     'meshed by the fallback backend (b), since a\'s mesh had problems: x; 1 wireframe curve (#4) left out of a\'s '
     + 'result');

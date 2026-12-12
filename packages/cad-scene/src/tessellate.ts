@@ -68,8 +68,8 @@ export interface TessellateOptions {
   /**
    * Check each part's mesh, as kept (after dropDegenerate and orient), is a closed, oriented manifold over its model's
    * closed shells (manifold.ts's shellDefects), with a diagnostic per part where it isn't (an error; a warning under a
-   * target whose (a) only warns, rendering's) and its defects on the mesh (Mesh.defectFaces, defectEdgePositions).
-   * Default true.
+   * target whose crit-manifold only warns, rendering's) and its defects on the mesh (Mesh.defectFaces,
+   * defectEdgePositions). Default true.
    */
   manifold?: boolean;
   /**
@@ -256,14 +256,15 @@ function finding(x: Criterion, c: CriterionClass): CriterionFinding {
 }
 
 /**
- * A result judged by a target (tessellateScene's `target`): each face classed by its record (classifyAll), the faces
- * in error withheld (their triangles left out, their ranges kept with none). Each face in error gets an error and
- * each face warned of a warning of its own, but for (f) and (g) (smallest angles and longest edges, warned of on most
- * faces of most meshes: counted in the part's warning alone), its source the face (`format`'s id), saying why and
- * whose mesh it is (TessellationResult.meshedBy, else `backend`) and, where the fallback meshed a withheld face too,
- * how its mesh fails; and the part a warning counting the faces withheld and warned of by criterion. The backend's
- * own errors that faces failed to mesh leave out the faces judged here (one diagnostic per face: a face without
- * triangles is in error under every target). The records stay the meshes' as judged, the withheld faces' included.
+ * A result judged by a target (tessellateScene's `target`): each face classed by its record (classifyAll), the faces in
+ * error withheld (their triangles left out, their ranges kept with none). Each face in error gets an error and each
+ * face warned of a warning of its own, but for crit-smallest-angle and crit-longest-edge (smallest angles and longest
+ * edges, warned of on most faces of most meshes: counted in the part's warning alone), its source the face (`format`'s
+ * id), saying why and whose mesh it is (TessellationResult.meshedBy, else `backend`) and, where the fallback meshed a
+ * withheld face too, how its mesh fails; and the part a warning counting the faces withheld and warned of by criterion.
+ * The backend's own errors that faces failed to mesh leave out the faces judged here (one diagnostic per face: a face
+ * without triangles is in error under every target). The records stay the meshes' as judged, the withheld faces'
+ * included.
  */
 export function judgeByTarget(r: TessellationResult, target: Target, ctx: { linearDeflection: number;
   angularDeflection: number; backend?: string; format?: string }): { result: TessellationResult; withheld: number[];
@@ -286,11 +287,11 @@ export function judgeByTarget(r: TessellationResult, target: Target, ctx: { line
     const err = f.overall === 'error', cls = err ? 'error' : 'warn', w = who(f.entityId);
     const theirs = err ? also.get(f.entityId) : undefined;
     // A face without triangles: that alone (its other criteria follow from it), and who didn't mesh it.
-    if (err && f.criteria.k.class === 'error' && !(f.criteria.k.value! > 0)) {
-      const names = fe && theirs?.includes('k') ? [w, fe.by] : [w];
+    if (err && f.criteria['crit-complete'].class === 'error' && !(f.criteria['crit-complete'].value! > 0)) {
+      const names = fe && theirs?.includes('crit-complete') ? [w, fe.by] : [w];
       diagnostics.push({ ...coded('error', 'face.noTriangles', { face: f.entityId, by: names, target: words,
-        ...(fe && theirs && !theirs.includes('k') && theirs.length ? { fallback: { by: fe.by, criteria: theirs } }
-          : {}) }), source: { format, id: f.entityId } });
+        ...(fe && theirs && !theirs.includes('crit-complete') && theirs.length
+          ? { fallback: { by: fe.by, criteria: theirs } } : {}) }), source: { format, id: f.entityId } });
       continue;
     }
     const findings = CRITERIA.filter((x) => f.criteria[x].class === cls && (err || !SUMMARY_ONLY.has(x)))
@@ -496,8 +497,9 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
             ...(source ? { source } : {}) });
         }
       }
-      // (Under a target whose (a) only warns, rendering's, the mesh's open edges and its other defects are warnings.)
-      const warnOnly = !!target && target.levels.a.error === undefined;
+      // (Under a target whose crit-manifold only warns, rendering's, the mesh's open edges and its other defects are
+      // warnings.)
+      const warnOnly = !!target && target.levels['crit-manifold'].error === undefined;
       if (mesh && (opts.manifold ?? true)) {
         const all = shellDefects(brep.model, mesh), openSaid = openEdgesCount(diagnostics) > 0;
         const x = reported(all, openSaid);

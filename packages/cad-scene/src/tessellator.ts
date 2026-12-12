@@ -75,7 +75,7 @@ export interface TessellationRequest {
    */
   minAngle?: number;
   /**
-   * The longest a triangle's edge may be, as a fraction of the part's size (tess-kerne's partSize; criterion g in
+   * The longest a triangle's edge may be, as a fraction of the part's size (tess-kerne's partSize; crit-longest-edge in
    * the package's README.md), for a backend that can aim at it (tess-kerne); others ignore it. Absent: none.
    */
   maxEdge?: number;
@@ -136,13 +136,14 @@ export interface TessellationRequest {
   measures?: boolean;
   /**
    * Also return each face's triage record (`records`, records.ts), measured where the request runs (tess-workers'
-   * worker); with `measures` so (b) has the area oracle's areas. Default false.
+   * worker); with `measures` so crit-area has the area oracle's areas. Default false.
    */
   records?: boolean;
   /**
-   * With `records`, a foreign backend's faces' (h) counted by tess-kerne's first meshing (`KerneTessellator.
-   * expectedCounts`), at about one tess-kerne edge phase a part (packages/tess-kerne/docs/dev-notes.md); without, (h)
-   * is a tess-kerne meshing's of the same part where FallbackTessellator has one, else unmeasured. Default false.
+   * With `records`, a foreign backend's faces' crit-triangles counted by tess-kerne's first meshing (`KerneTessellator.
+   * expectedCounts`), at about one tess-kerne edge phase a part (packages/tess-kerne/docs/dev-notes.md); without,
+   * crit-triangles is a tess-kerne meshing's of the same part where FallbackTessellator has one, else unmeasured.
+   * Default false.
    */
   recordExpected?: boolean;
   /**
@@ -164,60 +165,63 @@ export interface WorkMeter {
  */
 export interface FaceRecords {
   entityId: Float64Array;
-  /** (g)'s reference: the part's size (tess-kerne's partSize), NaN where unknown. */
+  /** crit-longest-edge's reference: the part's size (tess-kerne's partSize), NaN where unknown. */
   partSize: number;
-  /** (k) and (h): its triangles, degenerate ones included. */
+  /** crit-complete and crit-triangles: its triangles, degenerate ones included. */
   triangles: Uint32Array;
-  /** (l): triangles with two corners at one position. */
+  /** crit-degenerate: triangles with two corners at one position. */
   degenerate: Uint32Array;
   /**
-   * (a.1), its mesh edges welded by position, degenerate triangles left out: edges used three times or more, or twice
-   * the same way; edges used once (its boundary, or holes); of those, the ones on no B-rep edge's polyline (a hole;
-   * -1 where the result has no edges).
+   * crit-manifold (within the face), its mesh edges welded by position, degenerate triangles left out: edges used three
+   * times or more, or twice the same way; edges used once (its boundary, or holes); of those, the ones on no B-rep
+   * edge's polyline (a hole; -1 where the result has no edges).
    */
   nonManifoldEdges: Uint32Array;
   openEdges: Uint32Array;
   holeEdges: Int32Array;
-  /** (b): its mesh's area, the area oracle's (times its shells' uses; NaN where it trusts none), records.ts's AREA. */
+  /**
+   * crit-area: its mesh's area, the area oracle's (times its shells' uses; NaN where it trusts none), records.ts's
+   * AREA.
+   */
   area: Float64Array;
   oracleArea: Float64Array;
   areaClass: Uint8Array;
   /**
-   * (c)'s face tolerance: tess-kerne's Tolerances::face, the part's (its uncertainty, else 1e-5, at least 1e-9 x
-   * its vertices' box) widened by the face's own; NaN without the model.
+   * crit-distance's face tolerance: tess-kerne's Tolerances::face, the part's (its uncertainty, else 1e-5, at least
+   * 1e-9 x its vertices' box) widened by the face's own; NaN without the model.
    */
   tolerance: Float64Array;
-  /** (c) and (d): the backend's own values where it reports them, as records.ts's CHECK says. */
+  /** crit-distance and crit-angle: the backend's own values where it reports them, as records.ts's CHECK says. */
   deviation: Float64Array;
   deviationCheck: Uint8Array;
   normalAngle: Float64Array;
   normalCheck: Uint8Array;
-  /** (e): facets against the mean of their corners' shipped normals (-1: no normals). */
+  /** crit-turned: facets against the mean of their corners' shipped normals (-1: no normals). */
   turned: Int32Array;
   /**
-   * (m): folds, pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from
-   * each other (normals more than 90 degrees apart), and the area of the smaller triangle of each (each triangle
+   * crit-folds: folds, pairs of its triangles sharing an edge, wound consistently across it, whose facets face away
+   * from each other (normals more than 90 degrees apart), and the area of the smaller triangle of each (each triangle
    * once). A coarse mesh of a small blend can turn that far without folding, so targets judge the area's share.
    */
   folds: Uint32Array;
   foldArea: Float64Array;
-  /** (f): its smallest angle, and its triangles under the request's minAngle. */
+  /** crit-smallest-angle: its smallest angle, and its triangles under the request's minAngle. */
   minAngle: Float64Array;
   belowMinAngle: Uint32Array;
-  /** (g): its longest edge. */
+  /** crit-longest-edge: its longest edge. */
   longestEdge: Float64Array;
-  /** (h): its expected triangles and where the count came from (records.ts's EXPECTED). */
+  /** crit-triangles: its expected triangles and where the count came from (records.ts's EXPECTED). */
   expected: Float64Array;
   expectedSource: Uint8Array;
   /**
-   * (a.2): its mesh edges on a model edge not shared exactly with that edge's other uses once joined (-1: not
-   * joined); (j): records.ts's ORIENTATION, written where the result is joined and oriented.
+   * crit-manifold (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined
+   * (-1: not joined); crit-oriented: records.ts's ORIENTATION, written where the result is joined and oriented.
    */
   unsewnEdges: Int32Array;
   orientation: Uint8Array;
   /**
-   * (k): 1 where only the sliver fill meshed the face (fill.ts's fillResult: no backend did), its row then measured
-   * on the filled mesh; 0 otherwise.
+   * crit-complete: 1 where only the sliver fill meshed the face (fill.ts's fillResult: no backend did), its row then
+   * measured on the filled mesh; 0 otherwise.
    */
   filled: Uint8Array;
 }
@@ -394,8 +398,8 @@ export interface TessellationResult {
   defects?: FaceDefect[];
   /**
    * What the backend measured of its own faces' meshes (tess-kerne's), for their triage records (records.ts): its
-   * deviation (c) and normal (d) checks, each records.ts's CHECK with its value (NaN where none), and the expected
-   * count its point cap meshed the face to (0: none).
+   * deviation (crit-distance) and normal (crit-angle) checks, each records.ts's CHECK with its value (NaN where none),
+   * and the expected count its point cap meshed the face to (0: none).
    */
   reported?: { entityId: number; deviationCheck: number; deviation: number; normalCheck: number; normalAngle: number;
     expected: number }[];

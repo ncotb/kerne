@@ -12,7 +12,7 @@ import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { OBJECT_TYPE, read3mf } from '../../3mf-export/test/read3mf.ts';
-import { assembly, cube, hidden, root, run, skip, tmp } from './stepconv-helpers.ts';
+import { assembly, cube, hidden, refusal, root, run, saidWith, skip, tmp } from './stepconv-helpers.ts';
 
 test('stepconv: --extras in every format; --gltf-compression, --gltf-draco-bits', { skip }, async () => {
   const out = (ext: string) => path.join(tmp, `extras${ext}`);
@@ -53,18 +53,19 @@ test('stepconv: --extras in every format; --gltf-compression, --gltf-draco-bits'
   };
   assert.ok(await size(['--gltf-draco-bits', '8']) < await size([]));
   // Usage errors.
-  const bad = async (args: string[], message: RegExp) => {
-    const r = await run([cube, '-j', '0', ...args]);
-    assert.equal(r.code, 1);
-    assert.match(r.stderr, message);
-  };
-  await bad(['-o', out('.glb'), '--gltf-compression', 'zip'], /--gltf-compression must be draco, meshopt or none/);
-  await bad(['-o', out('.json'), '--gltf-compression', 'none'], /--gltf-compression applies to glb and gltf output/);
-  await bad(['-o', out('.3mf'), '--gltf-draco-bits', '12'], /--gltf-draco-bits applies to glb and gltf output/);
-  await bad(['-o', out('.glb'), '--gltf-compression', 'meshopt', '--gltf-draco-bits', '12'],
-    /--gltf-draco-bits applies to Draco compression/);
-  for (const bits of ['0', '31', '1.5', 'x']) await bad(['-o', out('.glb'), '--gltf-draco-bits', bits],
-    /--gltf-draco-bits must be a whole number from 1 to 30/);
+  const bad = async (args: string[]) => refusal(await run([cube, '-j', '0', ...args]));
+  assert.deepEqual(await bad(['-o', out('.glb'), '--gltf-compression', 'zip']), [1, 'notAllowed',
+    { option: 'gltf-compression', given: 'zip', allowed: ['draco', 'meshopt', 'none'] }]);
+  assert.deepEqual(await bad(['-o', out('.json'), '--gltf-compression', 'none']), [1, 'onlyFor',
+    { option: 'gltf-compression', format: 'gltf' }]);
+  assert.deepEqual(await bad(['-o', out('.3mf'), '--gltf-draco-bits', '12']), [1, 'onlyFor',
+    { option: 'gltf-draco-bits', format: 'gltf' }]);
+  assert.deepEqual(await bad(['-o', out('.glb'), '--gltf-compression', 'meshopt', '--gltf-draco-bits', '12']),
+    [1, 'needs', { option: 'gltf-draco-bits', needs: 'draco' }]);
+  for (const bits of ['0', '31', '1.5', 'x']) {
+    assert.deepEqual(await bad(['-o', out('.glb'), '--gltf-draco-bits', bits]), [1, 'badNumber',
+      { option: 'gltf-draco-bits', rule: 'range', min: 1, max: 30 }], bits);
+  }
 });
 
 // Open shells only.
@@ -89,7 +90,7 @@ test('stepconv: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, 
   const flags = async (file: string, args: string[]) => {
     const f = await run([file, '-o', out, '-j', '2', ...args]);
     assert.equal(f.code, 0, f.stderr);
-    return { stderr: f.stderr, model: await read3mf(new Uint8Array(fs.readFileSync(out)), { full: false }) };
+    return { ...f, model: await read3mf(new Uint8Array(fs.readFileSync(out)), { full: false }) };
   };
   const assembled = (await flags(assembly, ['--3mf-assembly'])).model;
   assert.equal(assembled.items.length, 1);
@@ -101,17 +102,24 @@ test('stepconv: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, 
   // Open shells: left out with a warning each, or written as surfaces.
   const left = await flags(shells, []);
   // (Open shells in the file: said so too.)
-  assert.match(left.stderr, new RegExp(/\n  warning: #\d+: part 'small_shell' is not a closed, oriented manifold /
-    .source + /\(an open shell in the source, \d+ boundary edges\); left out\n/.source));
+  const notManifold = (r: typeof left) => saidWith(r, 'export.notManifold').map((d) => [d.severity, d.data.name,
+    d.data.sourceClosed, d.data.surface, d.data.problems.map((p) => p.kind)]);
+  // (Both its shells open: each said, an open shell in the source with boundary edges.)
+  assert.deepEqual(notManifold(left), [['warning', 'big_shell', false, false, ['boundary']],
+    ['warning', 'small_shell', false, false, ['boundary']]]);
+  assert.ok(saidWith(left, 'export.notManifold')
+    .every((d) => d.data.problems.every((p) => 'edges' in p && p.edges > 0)));
   assert.equal(left.model.items.length, 0);
   const surfaces = await flags(shells, ['--3mf-surfaces']);
-  assert.match(surfaces.stderr, /written as a surface object/);
+  assert.deepEqual(notManifold(surfaces), [['warning', 'big_shell', false, true, ['boundary']],
+    ['warning', 'small_shell', false, true, ['boundary']]]);
   assert.deepEqual([...surfaces.model.meshes.values()].map((m) => m.type), [OBJECT_TYPE.surface, OBJECT_TYPE.surface]);
   // Hidden instances (here an open shell, so written as surfaces to count).
   const lax = await flags(hidden, ['--3mf-surfaces']);
-  assert.match(lax.stderr, /\n  warning: 1 hidden part instance left out \(3MF has no visibility\)\n/);
+  assert.deepEqual(saidWith(lax, 'export.hiddenLeftOut').map((d) => [d.severity, d.data]),
+    [['warning', { count: 1, format: '3MF' }]]);
   const kept = await flags(hidden, ['--3mf-surfaces', '--keep-hidden']);
-  assert.doesNotMatch(kept.stderr, /hidden/);
+  assert.deepEqual(saidWith(kept, 'export.hiddenLeftOut'), []);
   assert.equal(kept.model.items.length, lax.model.items.length + 1);
   // To standard output.
   const stdout = spawnSync(process.execPath,
@@ -121,12 +129,10 @@ test('stepconv: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, 
   // 3MF flags with other formats; lines and double-sided faces with 3MF.
   for (const flag of ['--3mf-colorgroup', '--3mf-assembly', '--3mf-surfaces']) {
     const u = await run([cube, '-o', path.join(tmp, 'usage.glb'), flag]);
-    assert.equal(u.code, 1, flag);
-    assert.match(u.stderr, new RegExp(`${flag} applies to 3mf output`));
+    assert.deepEqual(refusal(u), [1, 'onlyFor', { option: flag.slice(2), format: '3mf' }], flag);
   }
   for (const flag of ['--with-edges', '--with-curves', '--unlit-lines', '--double-sided']) {
     const u = await run([cube, '-o', path.join(tmp, 'usage.3mf'), flag]);
-    assert.equal(u.code, 1, flag);
-    assert.match(u.stderr, new RegExp(`${flag} doesn't apply to 3mf output`));
+    assert.deepEqual(refusal(u), [1, 'notFor', { option: flag.slice(2), format: '3mf' }], flag);
   }
 });

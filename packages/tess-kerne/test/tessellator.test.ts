@@ -1509,10 +1509,10 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
   assert.deepEqual(over.result.diagnostics.filter((d) => hasCode(d, 'kerne.overBudget')).map((d) => [d.severity,
     d.data]), [['warning', { face: id, expected: ob[0]!.expected, budget: 1000 }]]);
   assert.deepEqual(over.withheld, [id]);
-  // (Withheld for its smallest angle: triage's verdict on it an error, criterion f.)
+  // (Withheld for its smallest angle: triage's verdict on it an error, crit-smallest-angle.)
   const error = over.diagnostics.find((d) => hasCode(d, 'face.verdict') && d.data.face === id);
   assert.ok(error && hasCode(error, 'face.verdict') && error.data.error, JSON.stringify(over.diagnostics));
-  assert.ok(error.data.findings.some((c) => c.criterion === 'f'));
+  assert.ok(error.data.findings.some((c) => c.criterion === 'crit-smallest-angle'));
   const within = await judged();
   assert.equal(STRETCH_BUDGET, 200_000);
   assert.deepEqual(within.withheld, []);

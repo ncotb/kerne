@@ -6361,9 +6361,10 @@ await check('go to a face', async () => {
   expect(f.selected.length === 1 && f.selected[0]!.endsWith('/face#77') && f.detail, `face=77 selected: ${j}`);
   expect(f.height < f.all, `zoomed to it: ${j}`);
   // (At its point cap there, tess-kerne keeps the face with its mesh, keepDefects, a warning; but its triangles are
-  // past the rendering target's ceiling, (h), so the target withholds it: failed, its error the cause.)
+  // past the rendering target's ceiling, `crit-triangles`, so the target withholds it: failed, its error the cause.)
   expect(f.details.includes('Failed to mesh: its outline is drawn in red') && !!f.verdict
-    && f.verdict.data.by === 'tess-kerne' && f.verdict.data.findings.map((x) => x.criterion).join() === 'h'
+    && f.verdict.data.by === 'tess-kerne'
+    && f.verdict.data.findings.map((x) => x.criterion).join() === 'crit-triangles'
     && f.details.includes(`Cause: ${f.verdict.message}`), `its Details: ${j}`);
   expect(f.rows.length === 1 && f.rows[0]![0] === 'error #77' && f.kept.length === 1
     && f.kept[0]!.severity === 'warning' && JSON.stringify(f.kept[0]!.defects) === '[{"face":77,"capped":true}]',

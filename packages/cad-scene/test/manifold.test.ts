@@ -193,7 +193,7 @@ test('tessellateScene: an error where a part\'s mesh, as kept, isn\'t a closed, 
   const seg = sc.parts[0]!.lods[0]!.mesh.defectEdgePositions!;
   assert.equal(seg.length, 4 * 6);
   assert.ok([...seg].every((v) => v === 0 || v === 1), `${[...seg]}`);
-  // Under a target: a warning where its (a) only warns (rendering), an error where it's one (manufacturing).
+  // Under a target: a warning where its crit-manifold only warns (rendering), an error where it's one (manufacturing).
   for (const [target, severity] of [['rendering', 'warning'], ['manufacturing', 'error']] as const) {
     const t = await tessellateScene(scene(), backend(bad), { ...opts, target });
     assert.deepEqual(t.diagnostics.filter((x) => hasCode(x, 'mesh.notManifold')).map((x) => [x.severity, x.data]),
@@ -207,8 +207,9 @@ test('tessellateScene: an error where a part\'s mesh, as kept, isn\'t a closed, 
   assert.equal(off.parts[0]!.lods[0]!.mesh.defectFaces, undefined);
 });
 
-test('tessellateScene: a mesh open along edges, said by the open-edge error: a warning under a target whose (a) only '
-  + 'warns, else an error; its open mesh edges on the mesh (defectEdgePositions) and their faces (defectFaces)',
+test('tessellateScene: a mesh open along edges, said by the open-edge error: a warning under a target whose '
+  + 'crit-manifold only warns, else an error; its open mesh edges on the mesh (defectEdgePositions) and their faces '
+  + '(defectFaces)',
 async () => {
   // Face 24's first corner moved in its own mesh alone: 4 mesh edges used once, the backend saying the edges open.
   const open = { ...quads(d, { face: 24, corner: 0, by: [0, 0, 1e-3] }), diagnostics: [openEdgesError(2)] };
@@ -223,7 +224,8 @@ async () => {
     assert.ok(!r.diagnostics.some((x) => x.code === 'mesh.notManifold'), String(target));
     const lod = sc.parts[0]!.lods[0]!, mesh = lod.mesh;
     if (target === 'manufacturing') {
-      // There face 24's (a) is an error: it's withheld, its shell then open by design, so no defects on the mesh.
+      // There face 24's crit-manifold is an error: it's withheld, its shell then open by design, so no defects on the
+      // mesh.
       assert.deepEqual(lod.withheld, [24]);
       assert.equal(mesh.defectFaces, undefined);
       continue;
