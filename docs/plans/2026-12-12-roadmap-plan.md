@@ -32,7 +32,6 @@ Contents:
 1. The integration tree of the small items, gated once with the corpus; the corpus logs they move rerun overnight (heal_again, brep_corpus, unit_scale, geom_curves, step_roundtrip, geom2d, and the fallback runs of the appendix).
 2. The kerne-workers rename, while no branch is open against the packages it touches.
 3. The parity plan's phase 1 (`stepconv` to `kerne-cli`), right after, by whoever the user gives the parity plan; the two renames one after the other.
-4. The npm publish of 0.5.0 (the user's login), if still pending, from the release tag: independent of all this.
 
 The renames come before wave 1 so that no lane's branch has to merge across them.
 
