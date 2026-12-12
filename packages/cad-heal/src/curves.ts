@@ -659,8 +659,9 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   for (const { why, t } of notMadeOnPlane.values()) {
     diagnostics.push(coded('warning', 'heal.pcurvesNotOnPlane', { count: t.n, examples: [...t.ex], why }));
   }
+  // An info: the rewrite is exact, the p-curve's image unchanged (any growth is said by growth's own diagnostics).
   if (reparam.n) {
-    diagnostics.push(coded('warning', 'heal.pcurvesReparam', { count: reparam.n, examples: [...reparam.ex] }));
+    diagnostics.push(coded('info', 'heal.pcurvesReparam', { count: reparam.n, examples: [...reparam.ex] }));
   }
   // An info: the range moves by rounding alone, far under any tolerance (the smallLimit rule's reason).
   if (toRange.n) {

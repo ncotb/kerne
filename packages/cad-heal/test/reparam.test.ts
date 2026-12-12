@@ -54,6 +54,7 @@ for (const [name, pcurve, range, want] of [
     for (let k = 1; k < 4; k++) assert.equal(r.model.coedge.pcurve[k], d.coedge.pcurve[k]);
     assert.equal(r.diagnostics.length, 1);
     assert.equal(dataOf(r.diagnostics[0], 'heal.pcurvesReparam').count, 1);
+    assert.equal(r.diagnostics[0]!.severity, 'info', 'an exact rewrite: an info');
     const a = await analysisFor(r.model, r.analysis!);
     assert.equal(a.coedge.pcurveFrom[0], PROVENANCE.healed);
     assert.equal(a.coedge.pcurveFrom[1], PROVENANCE.given);

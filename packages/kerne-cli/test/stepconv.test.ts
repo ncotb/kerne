@@ -560,11 +560,13 @@ test("stepconv: a broken file's problems are warnings, nothing printed but the o
     assert.equal(r.status, 0);
     assert.ok(JSON.parse(r.stdout).object, `workers ${workers}`);
     // Nothing on standard error but the summary's lines: parts, times, healing's and meshing's by part, the
-    // counts, then the first 20 errors and warnings and a line saying there are more.
-    const listedLines = Math.min(20, d.diagnostics.errors + d.diagnostics.warnings) + 1;
+    // counts, then the first 20 errors and warnings and, past 20, a line saying there are more.
+    const problems = d.diagnostics.errors + d.diagnostics.warnings;
+    const listedLines = Math.min(20, problems) + (problems > 20 ? 1 : 0);
     assert.equal(r.stderr.split('\n').length - 1, 4 + listedLines, r.stderr);
-    // (Healed by default: healing's warnings among them, and its notes of ranges put on p-curves' domains.)
-    assert.deepEqual([d.diagnostics.errors, d.diagnostics.warnings, d.diagnostics.notes], [3, 28, 11]);
+    // (Healed by default: healing's warnings among them, and its notes of p-curves rewritten in their edges' parameters
+    // and ranges put on their domains.)
+    assert.deepEqual([d.diagnostics.errors, d.diagnostics.warnings, d.diagnostics.notes], [3, 16, 23]);
     const dangling = d.diagnostics.list.filter((x) => x.code === 'import.danglingRefs' && x.source?.id === 392938);
     assert.deepEqual(dangling.map((x) => x.severity), ['warning']);
     const ids = (dangling[0]!.data as { ids: number[] }).ids;
