@@ -1,6 +1,6 @@
-# Plan: the TypeScript interrogation still sampled, onto cad-geom
+# Plan: the TypeScript interrogation
 
-The backlog item ([`docs/backlog.md`](../backlog.md), "Geometry and tessellation"): "The TypeScript interrogation still sampled, moved onto cad-geom or kept with its limits stated". To be done after the 0.5.0 release. The findings below are from own-tessellator 89fdacf8 (2026-12-10) and the Lead's answers that day; check them against the branch the work starts from.
+The backlog item ([`docs/backlog.md`](../backlog.md), "Geometry and tessellation"): "The TypeScript interrogation still sampled, moved onto cad-geom or kept with its limits stated". To be done after the 0.5.0 release. The findings below are from own-tessellator 89fdacf8 (2026-12-10) and the Lead's answers that day; check them against the branch the work starts from. Updated 2026-12-12 against viewer-refinement 9bd58f06, after its 0.5.0 merge: `Brep.outline` is gone (7977480e), and cad-geom's dependency on cad-brep is a runtime one.
 
 ## Status
 
@@ -15,7 +15,7 @@ The backlog item ([`docs/backlog.md`](../backlog.md), "Geometry and tessellation
 | `nearestParam` | cad-brep `src/geometry.ts` | cad-brep's own curve evaluators (their `param` fallback), `corpus_checks/brep_geometry.ts` |
 | `nearestParams` | cad-brep `src/geometry.ts` | cad-scene `src/bulge.ts`; corpus checks `brep_geometry`, `kerne_corpus`, `smlib_occt` |
 | `edgeParams` | cad-brep `src/geometry.ts` | `faceOutlines`, cad-scene `src/area-oracle.ts`, step-export `src/geometry.ts`, corpus checks `brep_geometry`, `geom_curves`, `oracle_corpus` |
-| `faceOutlines` | cad-brep `src/outlines.ts` | cad-scene `src/rigid.ts`, step-import `src/import.ts`, cad-heal `src/index.ts`, kerne-gui `src/model-load.ts` (the outline of a face that fails to mesh) |
+| `faceOutlines` | cad-brep `src/outlines.ts` | cad-scene `src/tessellate.ts` only (`outlined`: the outlines of the faces that fail to mesh, from the part's model, on `tessellateScene`'s calling thread after the pool's work, where `outlines` is asked) |
 | seam p-curve choice, coinciding p-curves | step-import `src/brep.ts` | the importer: which of a seam's two p-curves each use takes (a side test at the middle parameter), and whether two p-curves on one surface coincide (compared at 5 points of a bounded range, 3 of an unbounded one) |
 | the area oracle | cad-scene `src/area-oracle.ts` | its own evaluations, through `edgeParams` |
 | `area_oracle.ts` | `corpus_checks/` | its own evaluators and `nearestParam`, independent of cad-brep |
@@ -41,7 +41,7 @@ Not yet checked: whether `invertCurve`'s batch form covers `edgeParams`' trim us
   - cad-geom's `src/index.ts` imports `BrepFormatError` from cad-brep.
   - cad-oracle imports the analysis helpers and `sha256WordsJs` from it.
 - **cad-geom reads the buffer in C++, not through cad-brep's TypeScript.** `cad_brep.h` is generated from cad-brep's `layout.ts`, and a test checks it is current. That is a build-time dependency of cad-geom (and cad-oracle) on cad-brep, in the same direction as the runtime one. That is accepted: one direction, cad-geom reading cad-brep's format.
-- **To fix on the way:** cad-geom's `package.json` lists cad-brep only as a devDependency, although `src/index.ts` imports it at runtime.
+- cad-geom's `package.json` lists cad-brep as a runtime dependency, matching `src/index.ts`'s import (fixed in the 0.5.0 merge, 52e36a06).
 - **No cycle for the other callers:**
   - cad-scene already depends on cad-oracle;
   - step-import already depends on cad-geom, and `import.ts` already takes a `GeomModule` for healing.
@@ -57,20 +57,18 @@ Not yet checked: whether `invertCurve`'s batch form covers `edgeParams`' trim us
 
 1. **The handle.** In cad-geom: a function that loads the module once, and a synchronous accessor that throws its own error class with a code (not ready) when called before loading. Every host loads it at startup:
    - the viewer's main thread and its model worker;
-   - each tess-workers pool worker that calls `faceOutlines`;
+   - whatever calls `tessellateScene` with outlines (`faceOutlines` runs there, not in the pool's workers);
    - kerne-cli/stepconv;
    - the tests and the corpus checks.
 2. **Check the API covers the uses.** `invertCurve`'s batch form against `edgeParams`' trims; `invertSurface`/`faceLocalFoot` against the `nearestParams` callers; the seam and coinciding judgements against `classifyOnFace`/`projectionRecord`. Anything missing gets added in cad-geom first.
-3. **Lifetime.** A cad-geom `Geometry` is per model buffer and must be disposed (wasm memory). `faceOutlines` is called lazily through `brep.outline` closures (cad-scene `rigid.ts`, step-import, cad-heal, kerne-gui `model-load.ts`). Decide whether a closure opens a `Geometry` per call or holds one for the part's life, and who disposes it.
+3. **Lifetime.** A cad-geom `Geometry` is per model buffer and must be disposed (wasm memory). `faceOutlines` is called once per part, by `tessellateScene`'s `outlined` on the faces that failed, so a `Geometry` can be opened for that call and disposed after it. The other callers (`bulge.ts`, `area-oracle.ts`, step-export's `geometry.ts`) each work on one model at a time: the same pattern, unless profiling says a part's `Geometry` should be kept for several calls.
 4. **Move.** Move `edgeParams` (replaced by `Geometry.edgeParams`), `nearestParams`, `nearestParam` and `faceOutlines` to their new home (decision 3). cad-brep's curve evaluators lose the sampled fallback: `param` stays where a formula gives it, and callers needing more ask cad-geom. Keep in cad-brep: the layout, builder, decoding, validation, JSON, transforms, bake, canonical form, analysis buffer, and the evaluators (points, derivatives, ranges, formula inverses).
 5. **Callers.**
-   - cad-scene: `bulge.ts`, `rigid.ts`, `area-oracle.ts` (decision 4).
-   - step-export: `geometry.ts`.
-   - step-import: `import.ts`, and `brep.ts`'s two judgements.
-   - cad-heal: `index.ts`.
-   - kerne-gui: `model-load.ts`.
+   - cad-scene: `tessellate.ts` (`faceOutlines`), `bulge.ts` (`nearestParams`), `area-oracle.ts` (`edgeParams`; decision 4).
+   - step-export: `geometry.ts` (`edgeParams`).
+   - step-import: `brep.ts`'s two judgements.
    - Corpus checks: `brep_geometry`, `geom_curves`, `oracle_corpus`, `kerne_corpus`, `smlib_occt`.
-6. **Fix `package.json`s** to match the imports (cad-geom's cad-brep dependency, and whatever the moves add).
+6. **Fix `package.json`s** to match the imports the moves add.
 7. **Tests.**
    - Expectations independent of cad-geom: closed forms, dense searches, OCCT.
    - Planted bugs one at a time.

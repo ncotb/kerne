@@ -2,7 +2,7 @@
 
 Goal: every mesh of a part with a B-rep gets the full set of target criteria, all but `crit-self-intersection`. tess-kerne's meshes have that already. Meshes from OCCT, SMLib or an input file (STEP tessellations linked to a B-rep) get `crit-distance` and `crit-angle` from cad-geom's `meshDeviationJudge`, extended to measure the angle and made fast, with `FaceRecords` saying their values were sampled. A mesh with no B-rep (glTF, three.js, 3MF, a STEP tessellation alone) keeps `crit-distance` and `crit-angle` unmeasured: there's no surface to measure against.
 
-The findings below are from viewer-refinement 38eeabb5 (2026-12-11). Check them against the branch the work starts from. It interacts with the level-of-detail redesign the user is preparing ([`2026-12-10-lod-audit.md`](2026-12-10-lod-audit.md)) and with [`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md) (records whenever there's a target).
+The findings below are from viewer-refinement 38eeabb5 (2026-12-11). Check them against the branch the work starts from. It interacts with the level-of-detail redesign the user is preparing ([`2026-12-11-mesh-slots-plan.md`](2026-12-11-mesh-slots-plan.md), its appendix the audit of today's levels) and with [`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md) (records whenever there's a target).
 
 ## Status today
 

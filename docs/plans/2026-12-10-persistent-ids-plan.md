@@ -1,6 +1,6 @@
 # Plan: persistent unique integer ids for everything referable
 
-Written 2026-12-10 on viewer-refinement (after 6f0feb03). The goal: every referable thing in a scene (scene nodes, B-rep rows, mesh faces and lines) has an integer id that is unique, never reused, and kept across our own save and load and across our own edits, so references to them (view links, recordings, selections, a future kernel's operation history) can be persistent within one scene's life.
+Written 2026-12-10 on viewer-refinement (after 6f0feb03). The goal: every referable thing in a scene (scene nodes, B-rep rows, mesh faces and lines) has an integer id that is unique, never reused, and kept across our own save and load and across our own edits, so references to them (view links, recordings, selections, a future kernel's operation history) can be persistent within one scene's life. How other open source CAD systems name faces, edges and vertices persistently is surveyed in the appendix.
 
 ## Scope and caveats (the user's)
 
@@ -54,3 +54,102 @@ Written 2026-12-10 on viewer-refinement (after 6f0feb03). The goal: every refera
 - Planted bugs: the counter reset to max + 1, a fresh id taken twice, a merge offset left out of one table, a canonical row left without an id.
 - The corpus check from step 1, its log committed.
 - The viewer's browser check for paths by id.
+
+## Appendix: persistent naming in open source CAD
+
+A survey made on 2026-11-14, before this plan, of how open source CAD systems keep references to faces, edges and vertices across rebuilds. Web research only: no code was built or run. Items marked (unverified) rest on one secondary source.
+
+### FreeCAD (realthunder's element map, merged for 1.0, Nov 2024)
+
+- Every shape carries a tag (the owning object's ID) and an optional element map from mapped names to `Face3`, `Edge7` and the like. Many names may map to one element; each name maps to one element.
+- Names come from OCCT's `BRepBuilderAPI_MakeShape` history, in four passes: 1. names of unchanged elements are copied; 2. modified and generated elements are named from their sources, `<src>;:M<i>` or `;:G<i>`, with further sources in brackets, an opcode (`FUS`, `XTR`, `FLT`...) and `;:T<tag>:<len>:<type>`; 3. unnamed children of named parents become `<parent>;:U<i>`; 4. unnamed parents whose children are all named become `<child>;:L(<children>)`. Example: `Edge2;:G1(2_Edge3:2,3_Edge4:2);XTR;:T1:4:F`.
+- Names grow with history, so they're hashed segment by segment through a per-document `StringHasher` (`#a8;:M#a7;RFI;:T2:2:F`).
+- A link (`PropertyLinkSub`) stores both the mapped name and the plain one (`Face10`). On recompute it looks up the mapped name and rewrites the plain one. Files stay readable by older versions.
+- Sketch geometry has persistent IDs, so faces of pads are named from sketch edges.
+- Limits, from its own docs:
+  - Splits are numbered in OCCT's reporting order.
+  - Recovering a lost name (`getRelatedElements`) is a heuristic that needs the user.
+  - Deep history works poorly.
+  - About 30% slower recompute and 27% larger files on one test.
+  - Fillets and chamfers are still the weak spot; FreeCAD 1.1 is still fixing regressions in this code.
+- Sources: https://github.com/realthunder/FreeCAD_assembly3/wiki/Topological-Naming, https://github.com/realthunder/FreeCAD_assembly3/wiki/Topological-Naming-Algorithm, https://wiki.freecad.org/Topological_naming_problem
+
+### SolidCraft (tangency-labs/solidcraft, Rust)
+
+- Its first scheme was geometric: matching sample points, with split pieces numbered by their centres. It was replaced because it silently reattached references after splits, merges and shrinks.
+- The kernel now reports per-operation history (`crates/kernel/src/history.rs`): each result face's origins and how it changed (kept, trimmed, split, merged, blend), and each edge's origin edge or the faces whose meeting made it.
+- `crates/doc/src/lineage.rs` and `history_names.rs` compose these into readable, feature-scoped names:
+  - `F<feature>:side:<sketch curve>`, `:start`, `:end`;
+  - `F<f>:blend(<edge>)`, `F<f>:inner(<face>)`;
+  - pattern copies `<name>@F<pattern>.<instance>`;
+  - imported (STEP) faces `F<import>:link:<digest>`, matched by geometry.
+- **Splits and merges:**
+  - Pieces of a split face are told apart by their neighbours, as in `F2:top#[F2:side:l4,F4:side:l4]`. Failing that they get ordinals `#k`, marked unverified.
+  - A merged face takes the common parent's name and keeps the others as aliases.
+  - Edges are named `<faceA>|<faceB>`, with `~k` when the same pair meets more than once. Lumps are ordered by their least face name, not the kernel's order.
+- **Resolution** (`name_lookup.rs`): exact name, then the single face answering by merge or as a bounded piece, then the piece nearest the stored point (reported), else lost.
+  - Since PR #9567 a lost reference asks the user to reselect, instead of falling back to geometry.
+  - An edge resolves as the one edge between its two resolved faces.
+- **Open problems, PR #7990** (a design proposal accepted as plan of record, partly built by 2026-11-06):
+  - Lineage fallback: search only the faces the reference's own feature made.
+  - A suppressed maker means the pick waits, not that it's lost.
+  - Structured names instead of strings, which today break on `|` and grow with every split.
+  - Ordinals from the feature's definition instead of the kernel's face order. Extrude caps named `bottom#k` resolve differently under truck and SMLib (#5198).
+  - A split pick resolving to all its pieces.
+  - Body identity apart from display name.
+  - Count every resolution by class (exact, merged, pieces, lineage, geometry, lost) and drive "geometry" to zero. One measurement: of 60 later features after an insert, 0 exact, 19 by position, 25 refused, 16 silently wrong.
+- Their test: every name a corpus design stores still resolves, and two builds name alike.
+- Sources: https://docs.solidcraft.io/dev/naming.html, https://github.com/tangency-labs/solidcraft/pull/7990, ROADMAP.md, CONTRIBUTING.md
+
+### Others
+
+- **SolveSpace:** each group has a `remap` table from (source entity, copy tag) to a handle, made once and kept across regenerations (`Group::Remap`). Tags include `REMAP_TOP`, `REMAP_BOTTOM`, `REMAP_LINE_TO_FACE`, `REMAP_PT_TO_LINE` and pattern copy numbers. Generated entities have stable IDs by construction, but only those derived from sketch entities. B-rep faces of booleans aren't referable, and there are no fillets. This is naming by generation rule, not by history.
+- **Dune 3D:** SolveSpace's model with OCCT solids. Sketch-level references are SolveSpace's remap. Fillet and chamfer groups store `std::set<unsigned int> m_edges` (`group_local_operation.hpp`), which are plain edge indices.
+- **SALOME SHAPER** (on OCCT's OCAF `TNaming`): results stored as `TNaming_NamedShape` evolutions (primitive, generated, modify, delete). A selection is stored as a small expression (`Selector_Algo`):
+  - primitive (found on a label);
+  - modification of base shapes;
+  - intersection of higher-level shapes (an edge as faces' intersection);
+  - filter by neighbours;
+  - weak name (a geometric index, the last resort);
+  - container.
+  - Names are strings (`Selector_NameGenerator`) and appear in Python dumps.
+  - It's the closest open implementation of the academic approach. https://docs.salome-platform.org/latest/tui/SHAPER/Selector__Algo_8h_source.html
+- **OCCT `TNaming`/`TNaming_Selector`:** that underlying machinery, available to any OCAF application. FreeCAD doesn't use it.
+- **Zoo KCL** (language open, engine closed):
+  - References are explicit in code. Tags on sketch segments name the side faces they sweep, `tagStart`/`tagEnd` the caps, and `tag = $f` names a face a feature makes.
+  - An edge is named by its adjacent faces (`sideFaces = [...]`) or by `getOppositeEdge`, `getNextAdjacentEdge`, `getCommonEdge`.
+  - The user does the naming, so the program text is the persistent reference.
+- **build123d / CadQuery:** no stored references. Edges are selected by geometric query (`>Z`, sort and filter) or by history of the last operation (`Select.NEW`, `Select.LAST`, `new_edges`). Their stance is that code with queries avoids the problem.
+- **Others:**
+  - OpenSCAD and BRL-CAD are CSG with no face references.
+  - SALOME GEOM uses sub-shape indices.
+  - Fornjot, CADmium and truck have nothing found. Fornjot has no fillets; CADmium (unverified) is dormant.
+  - Ondsel's work was merged back into FreeCAD.
+
+### Literature the open implementations follow
+
+- Kripac 1997, the Topological ID System (Autodesk's).
+- Capoyleas, Chen, Hoffmann 1996, generic naming in generative modelling.
+- Marcheix & Pierra 2002, persistent naming of shells.
+- Bidarra et al. 2005, the case for persistent parametric entities over topological references.
+- Farjana & Han 2018, a review of persistent identification mechanisms.
+- Common pieces: name by creating feature plus a sketch or role identifier; name edges and vertices by their adjacent faces; tell split pieces apart by neighbours; geometric matching as the last, flagged resort.
+
+### Bearing on kerne
+
+- Imported STEP has no history, only entity IDs and names. The only persistent names it can offer are positional (face index in a part's model) or geometric digests, which is what SolidCraft does for linked designs.
+- If B-rep operations come (booleans: CLAUDE.md, Decisions, Scope), the transferable design is:
+  - kernel-reported history per operation (kept, modified, split, merged, generated from), not after-the-fact matching;
+  - structured, feature-scoped names composed from it;
+  - edges as face pairs;
+  - neighbour qualifiers for pieces;
+  - each resolution classed and reported as a diagnostic, never a silent geometric guess.
+
+### SolidCraft in detail (source read at 2286194, 2026-11-14)
+
+- Files: `crates/doc/src/persistent_name.rs` (grammar, typed values), `naming.rs` (edge and vertex names), `name_lookup.rs` (resolution), `solidcore-tess/src/mesher/mod.rs` (edge -> faces).
+- Only faces have names of their own, kept or composed through history. Edge and vertex names are derived, worked out again on every evaluation from the face names and the topology.
+- **Edges:** an edge is named by the names of the faces it bounds, sorted and joined with `|`. Each face appears once, so a seam or an open boundary names one face, and a non-manifold edge names three or more. Several edges with the same faces get `~k`, numbered by their tessellated centroids along the longest axis of their spread. That is geometric, and is reported as not verified.
+- **Resolution:** an exact name first. Otherwise matching by faces, which considers only edges with exactly two faces, so a seam or boundary edge resolves by its exact name or not at all. A `~k` name with one candidate left is taken only when the stored point still lies on it.
+- **Vertices:** named by the sorted names of their incident faces (all faces of all edges at the vertex), `~k` by position. Mesh bodies have none. A construction reference to a vertex also saves the names of the edges meeting there (format 28).
+- **Else:** blend faces nest the rounded edge's name (`F5:blend(A|B)`); split pieces nest neighbour face names. Features are referred to by id (`F<n>`), sketches by id, sketch curves by id inside side-face names, profiles by sets of curve ids, and bodies by display name (#5308 open).
