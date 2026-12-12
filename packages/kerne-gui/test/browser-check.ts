@@ -3938,6 +3938,8 @@ await check('rendering', async () => {
   // plate transparent: AO darkens). With AO off, the frame is what three.js draws without the pass (its own order).
   // N8AO's transparency mode off throughout; the pass only while something transparent shows.
   const t = await page(`?url=${encodeURIComponent('/content/as1-clear.glb')}&check`, `(async () => {
+    // (Any WebGL error the load left, apart from what this does after.)
+    const loadError = viewer.renderer.getContext().getError();
     const ms = []; viewer.display.traverse((o) => { if (o.isMesh) ms.push(...[o.material].flat()); });
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement;
@@ -3951,7 +3953,7 @@ await check('rendering', async () => {
       let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
       return { px, light: sum / (w * h) }; };
     const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
-    viewer.setRender({ ...viewer.render, ao: true, smaa: false, edges: false });
+    viewer.setRender({ ...viewer.render, ao: true, smaa: false, edges: false, peel: false });
     const clearPasses = passes();
     const clearAo = frame().light;
     viewer.setRender({ ...viewer.render, ao: false });
@@ -3964,7 +3966,7 @@ await check('rendering', async () => {
       m.opacity === 0.5).length, aware: viewer.composer.n8ao.configuration.transparencyAware,
       sorted: viewer.renderer.sortObjects, clearPasses, offPasses, clearAo, clearNoAo: off.light,
       unpassedDiff: diff(off.px, unpassed.px), visible: ms.filter((m) => m.visible).length,
-      glError: gl.getError() };
+      loadError, glError: gl.getError() };
     // as1, a part of it transparent: AO kept on the opaque parts.
     await cadViewer.load('/content/as1.glb');
     await cadViewer.idle();
@@ -4021,11 +4023,13 @@ await check('rendering', async () => {
     return { ...out, opaquePasses, mixedPasses, mixedAo, mixedNoAo, occluded, parts: partNodes.length,
       mixedFound: !!mixed, drawnInPass, opaqueAware: viewer.composer.n8ao.configuration.transparencyAware };
   })()`) as { after?: { all: number; clear: number; aware: boolean; sorted: boolean; clearPasses: string[];
-    offPasses: string[]; clearAo: number; clearNoAo: number; unpassedDiff: number; visible: number; glError: number;
+    offPasses: string[]; clearAo: number; clearNoAo: number; unpassedDiff: number; visible: number; loadError: number;
+    glError: number;
     opaquePasses: string[]; mixedPasses: string[]; mixedAo: number; mixedNoAo: number; occluded: number;
     parts: number; mixedFound: boolean; drawnInPass: boolean[]; opaqueAware: boolean } };
   const ta = t.after!;
   const tj = JSON.stringify(ta);
+  expect(ta.loadError === 0, `no WebGL error while loading a transparent model: ${tj}`);
   expect(ta.all > 0 && ta.clear === ta.all && !ta.aware && ta.sorted && ta.glError === 0 && !ta.opaqueAware,
     `transparency: ${tj}`);
   // (The highlights' silhouette last: 'other'.)
@@ -4050,7 +4054,7 @@ await check('rendering', async () => {
 await check('depth peeling', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
     const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement, c = viewer.composer;
-    viewer.setRender({ ...viewer.render, ao: false, smaa: false, edges: false });
+    viewer.setRender({ ...viewer.render, ao: false, smaa: false, edges: false, peel: false });
     for (const o of viewer.display.children) o.visible = false;
     const cam = viewer.camera, target = viewer.controls.target.clone();
     const towards = cam.position.clone().sub(target).normalize();
@@ -4076,7 +4080,9 @@ await check('depth peeling', async () => {
     viewer.materialsChanged();
     await viewer.frames.whenIdle();
     const at = target.clone().project(cam);
-    const pixel = () => { c.render(); c.render(); const px = new Uint8Array(4);
+    // (Still frames, the peel's whole depth: drawn here, not by the viewer, which tells the peel of runs.)
+    const pixel = () => { viewer.peelPass.still(); c.render(); viewer.peelPass.still(); c.render();
+      const px = new Uint8Array(4);
       gl.readPixels(Math.round((at.x + 1) / 2 * canvas.width), Math.round((at.y + 1) / 2 * canvas.height), 1, 1,
         gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px.slice(0, 3)]; };
     const order = (first, second) => { first.renderOrder = 1; second.renderOrder = 2; };
@@ -4089,6 +4095,13 @@ await check('depth peeling', async () => {
     const peelPasses = passes();
     order(far, near); const peeledFarFirst = pixel();
     order(near, far); const peeledNearFirst = pixel();
+    // Resized between peeled frames (the layers' depth read as a sampler before its target's set up again: allocated
+    // at the old size, the framebuffer incomplete): no WebGL error.
+    const beforeResize = gl.getError(), ratio = viewer.renderer.getPixelRatio();
+    viewer.renderer.setSize(300, 200); c.setSize(300, 200, ratio); pixel();
+    viewer.renderer.setSize(320, 240); c.setSize(320, 240, ratio); pixel();
+    const resizeError = gl.getError();
+    viewer.resize(); await viewer.frames.whenIdle();
     // A third plane between them: 2 layers lose the farthest (blue), 3 keep it (as sorted).
     const middle = plane(0x00ff00, 0.5, 0); viewer.materialsChanged(); await viewer.frames.whenIdle();
     viewer.setRender({ ...viewer.render, peel: false }); far.renderOrder = 1; middle.renderOrder = 2;
@@ -4105,14 +4118,27 @@ await check('depth peeling', async () => {
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 2 }); viewer.redraw(); const settled2 = await settle();
     // (Asked for: counted, other frames may come meanwhile and draw the depth anyway.)
     const hooked = typeof p.onMore === 'function', viewerMore = p.onMore;
-    let asks = 0; p.onMore = () => { asks++; viewerMore?.(); };
+    // (The depth known taken back to 1, so 4 is reached only by asking: 2, then 3, then 4.)
+    let asks = 0; p.onMore = () => { asks++; viewerMore?.(); }; p.needed = 1;
+    // (Each frame's layers recorded: asked for, they only grow, none drawn as a run's with fewer.)
+    const recorded = []; const render = p.render.bind(p);
+    p.render = (...x) => { render(...x); recorded.push(p.peeled); };
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); viewer.redraw(); const settled5 = await settle();
+    const settling = recorded.splice(0);
     p.onMore = viewerMore;
     // Moving, frames 100 ms apart: down to 1 layer; still again: the whole depth.
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); await settle();
     const movingPeeled = [];
     for (let k = 0; k < 6; k++) { p.motion(true, 1e6 + 100 * k); c.render(); movingPeeled.push(p.peeled); }
-    p.motion(false, 1e6 + 700); c.render(); const stillPeeled = p.peeled;
+    p.motion(false, 1e6 + 1000); c.render(); const stillPeeled = p.peeled;
+    // Frames close together with the camera still (the pointer's hover redrawing): likewise down to 1; once they
+    // stop, a frame with the whole depth (3 planes: 4), the peel asking for it.
+    const runPeeled = [];
+    for (let k = 0; k < 6; k++) { p.motion(false, 2e6 + 100 * k); c.render(); runPeeled.push(p.peeled); }
+    recorded.length = 0;
+    await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
+    const afterRun = p.peeled, afterRunFrames = recorded.splice(0);
+    p.render = render;
     // An opaque plane in front of the far one, behind the near: the far one hidden, as sorted.
     viewer.display.remove(middle);
     const wall = plane(0xffffff, 1, 0); viewer.materialsChanged(); await viewer.frames.whenIdle();
@@ -4126,12 +4152,12 @@ await check('depth peeling', async () => {
     for (const m of [near, far]) viewer.display.remove(m);
     viewer.materialsChanged(); await viewer.frames.whenIdle();
     const opaquePasses = passes();
-    return { settled5, settled2, hooked, asks, movingPeeled, stillPeeled,
+    return { beforeResize, resizeError, settled5, settled2, hooked, asks, settling, afterRunFrames, movingPeeled, stillPeeled, runPeeled, afterRun,
       right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
       peeledWalled, offPasses, offTargets, opaquePasses, glError: gl.getError() };
-  })()`) as { after?: { settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
-    hooked: boolean; asks: number; movingPeeled: number[]; stillPeeled: number; right: number[]; wrong: number[];
-    peelPasses: string[];
+  })()`) as { after?: { beforeResize: number; resizeError: number; settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
+    hooked: boolean; asks: number; settling: number[]; afterRunFrames: number[]; movingPeeled: number[];
+    stillPeeled: number; runPeeled: number[]; afterRun: number; right: number[]; wrong: number[]; peelPasses: string[];
     peeledFarFirst: number[];
     peeledNearFirst: number[]; three: number[]; twoLayers: number[]; threeLayers: number[]; walled: number[];
     peeledWalled: number[]; offPasses: string[]; offTargets: boolean; opaquePasses: string[]; glError: number } };
@@ -4143,16 +4169,66 @@ await check('depth peeling', async () => {
   expect(a.peelPasses.includes('peel') && !a.peelPasses.includes('transparent'),
     `peeling in the composer: ${j}`);
   expect(near(a.peeledFarFirst, a.right) && near(a.peeledNearFirst, a.right), `peeled, either order: ${j}`);
+  expect(a.beforeResize === 0 && a.resizeError === 0, `resized between peeled frames: ${j}`);
   expect(near(a.threeLayers, a.three) && !near(a.twoLayers, a.three), `the layers' limit: ${j}`);
   expect(near(a.peeledWalled, a.walled), `a transparent plane behind an opaque one: ${j}`);
   expect(a.settled5.peeled === 4 && a.settled5.quiet && a.settled2.peeled === 2 && a.settled2.quiet,
     `the layers by the queries, settled: ${j}`);
   expect(a.hooked && a.asks > 0, `a still frame finding more asks the viewer for another: ${j}`);
+  expect(a.settling.length > 0 && a.settling.every((n, i) => i === 0 || n >= a.settling[i - 1]!),
+    `the frames asked for drawn still, their layers only growing: ${j}`);
+  expect(a.afterRunFrames[0] === 4, `after a run, the first frame the whole depth: ${j}`);
+  expect(a.runPeeled.at(-1) === 1 && a.afterRun === 4, `a run of frames with the camera still, then still: ${j}`);
   expect(a.movingPeeled.at(-1) === 1 && a.stillPeeled >= 3, `the layers while moving and still: ${j}`);
   expect(!a.offPasses.includes('peel') && a.offPasses.includes('transparent') && !a.offTargets,
     `peeling off: ${j}`);
   expect(!a.opaquePasses.includes('peel') && !a.opaquePasses.includes('transparent'), `nothing transparent: ${j}`);
   expect(a.glError === 0, `WebGL error ${a.glError}`);
+  return undefined;
+});
+// The rendering benchmark (bench.ts): every case in order, the sorted and opaque ones peeling nothing, the peeled
+// ones 1 to their maximum (the device's, 4 on a desktop, for half the parts); after it, the render settings and the
+// opacity overrides as they were (one set before it kept); About links to it; `?bench` shows its results.
+await check('bench', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
+    const before = JSON.stringify(viewer.render), m = ui.panel().model;
+    const kept = m.nodes.find((n) => n.kind === 'part');
+    m.setOpacity([kept.id], 0.5); viewer.appearanceChanged(); await viewer.frames.whenIdle();
+    const overrides = JSON.stringify(m.overrides());
+    const b = await cadViewer.bench();
+    // About's link to it.
+    ui.controls().find((c) => c.key === 'About...').$button.click();
+    await new Promise((r) => setTimeout(r, 300));
+    const link = !!document.querySelector('[data-key="about"] [data-action="benchmark"]');
+    document.querySelector('[data-key="about"] button[value="close"]')?.click();
+    return { cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
+      peeled: b.rows.map((x) => x.peeled), times: b.rows.every((x) => x.median > 0 && x.p90 >= x.median),
+      parts: b.parts, triangles: b.triangles, device: b.device, render: JSON.stringify(viewer.render) === before,
+      overrides: JSON.stringify(m.overrides()) === overrides && overrides.includes('0.5'), link };
+  })()`) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number; triangles: number;
+    device: string; render: boolean; overrides: boolean; link: boolean } };
+  const a = r.after!;
+  const j = JSON.stringify(a);
+  const general = ['as shown', 'defaults', 'no ambient occlusion', 'no SMAA', 'no edges', 'thin edges',
+    'AO quality Performance', 'no AO, SMAA or edges'];
+  const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all at 0.3, peeled:${k}`);
+  expect(a.cases.join() === [...general, 'all at 0.3, sorted', ...peeledCases, 'half at 0.3, sorted',
+    'half at 0.3, peeled:4'].join(), `the cases: ${j}`);
+  // ('as shown' has a part at 0.5: peeled, up to the default 4.)
+  expect(a.peeled[0]! >= 1 && a.peeled[0]! <= 4 && a.peeled.slice(1, 9).every((p) => p === 0) &&
+    a.peeled.slice(9, 17).every((p, i) => p >= 1 && p <= i + 1) && a.peeled[17] === 0 && a.peeled[18]! >= 1 &&
+    a.peeled[18]! <= 4, `the layers peeled: ${j}`);
+  expect(a.times && a.parts === 18 && a.triangles === 17706 && a.device === 'desktop', `the timings and model: ${j}`);
+  expect(a.render && a.overrides, `the settings and overrides as they were: ${j}`);
+  expect(a.link, `About's link to it: ${j}`);
+  const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench`, `(async () => {
+    for (let i = 0; i < 900 && !document.querySelector('[data-key="bench"]'); i++)
+      await new Promise((r) => setTimeout(r, 200));
+    const dialog = document.querySelector('[data-key="bench"]');
+    return { shown: !!dialog, rows: dialog ? dialog.querySelectorAll('tr').length : 0,
+      json: dialog ? JSON.parse(dialog.querySelector('textarea').value).rows.length : 0 };
+  })()`) as { after?: { shown: boolean; rows: number; json: number } };
+  expect(d.after!.shown && d.after!.rows === 20 && d.after!.json === 19, `?bench: ${JSON.stringify(d.after)}`);
   return undefined;
 });
 // Sections on the STEP assembly: a plane across X through the middle cuts the model (the renderer's clipping
@@ -8126,13 +8202,14 @@ await check('control folders', async () => {
         return ui.settings.controllers.find((x) => x.domElement === el).key;
       }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults', 'Reset lighting to defaults'].map((k) =>
         ui.settings.controllersRecursive()
-        .find((x) => x.key === k).$name.textContent), enabled: !!b && !b._disabled && document.fullscreenEnabled };
+        .find((x) => x.key === k).$name.textContent),
+      lightingTitle: ui.settings.folders.find((f) => f.key === 'Lighting')?._title, enabled: !!b && !b._disabled && document.fullscreenEnabled };
   })()`, { then: async (sessionId) => {
     const on = await evaluate(sessionId, press);
     const off = await evaluate(sessionId, press);
     return { on, off };
   } }) as { after: { file: string[]; view: string[]; selection: string[]; rendering: boolean; settings: unknown[];
-    enabled: boolean; renamed: string[];
+    enabled: boolean; renamed: string[]; lightingTitle: string;
     transparency: { list: string[]; closed: boolean; parent: boolean; last: boolean }; paths: string[];
     old: { divergences: Div[]; applied: number; steps: number }; replayed: unknown[] };
     then: { on: { full: boolean; label: string; shown: string }; off: { full: boolean; label: string;
@@ -8156,9 +8233,9 @@ await check('control folders', async () => {
   expect(!a.rendering, `no Rendering: ${j}`);
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
-  // (By their keys: four reworded keep their old ones, shown as reworded.)
-  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use lighting defaults',
-    `reworded: ${j}`);
+  // (By their keys: four reworded keep their old ones, shown as reworded; Rendering's folder its old key, Lighting.)
+  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use rendering defaults' &&
+    a.lightingTitle === 'Rendering', `reworded: ${j}`);
   expect(JSON.stringify(a.settings) === JSON.stringify(['Text encoding (STEP)', 'Theme', 'Device', 'Layout',
     ['Interaction', true, ['Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube',
       'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving',
@@ -8169,7 +8246,7 @@ await check('control folders', async () => {
       'Use appearance defaults']],
     ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
       'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality', 'Depth-peeled transparency',
-      'Maximum layers (off)', 'Reset lighting to defaults']],
+      'Maximum layers', 'Reset lighting to defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
       'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Min triangle corner (degrees)',
@@ -9003,7 +9080,7 @@ await check('model details', async () => {
   const row = (r: Shown, l: string) => r.rows.find(([k]) => k === l)?.[1];
   expect(a.file === 'as1-authored.stp (Ann B)' && p.file === 'as1.stp' && b.file === 'bare.json',
     `the author after the name: ${j}`);
-  expect(a.lead === 'Current model (details, errors/warnings):' && a.key === 'modelDetails',
+  expect(a.lead === 'Current model (details, errors/warnings, rendering benchmark):' && a.key === 'modelDetails',
     `the link and title: ${j}`);
   // (The file's name above its header's, which names it as the writer chose: an id, often.)
   expect(row(a, 'File') === 'as1-authored.stp' && row(a, 'Format') === 'step' &&
@@ -11723,15 +11800,16 @@ await check('lights and specular', async () => {
   const reset = a.reset as unknown as { lights: [string, number][]; speculars: number[]; shininess: number;
     edgeWidth: number; shown: number[]; label: string; aaAoBefore: Record<string, unknown>;
     aaAoSet: Record<string, unknown>; aaAo: Record<string, unknown> };
-  expect(reset.label === 'Use lighting defaults' && JSON.stringify(reset.lights) === JSON.stringify(a.before!.lights) &&
+  expect(reset.label === 'Use rendering defaults' &&
+    JSON.stringify(reset.lights) === JSON.stringify(a.before!.lights) &&
     JSON.stringify(reset.speculars) === JSON.stringify(a.before!.speculars) && reset.shininess === 30 &&
     reset.edgeWidth === 3 && JSON.stringify(reset.shown) === JSON.stringify([30, 0.2, 1, 2.5]),
-    `Use lighting defaults: ${JSON.stringify(reset)}`);
+    `Use rendering defaults: ${JSON.stringify(reset)}`);
   // (The antialiasing and ambient occlusion set away from where the page started, every one, then back.)
   const differs = (x: Record<string, unknown>, y: Record<string, unknown>) => ['smaa', 'ao', 'aoIntensity', 'aoRadius',
     'aoQuality'].every((k) => x[k] !== y[k]);
   expect(differs(reset.aaAoSet, reset.aaAoBefore) && JSON.stringify(reset.aaAo) === JSON.stringify(reset.aaAoBefore),
-    `Use lighting defaults: antialiasing and ambient occlusion too: ${JSON.stringify(reset)}`);
+    `Use rendering defaults: antialiasing and ambient occlusion too: ${JSON.stringify(reset)}`);
   return undefined;
 });
 // Settings' Interaction, Section and Appearances each set back by their own defaults button at their bottom: every

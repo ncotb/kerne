@@ -37,7 +37,7 @@ import { fileHead, publishedRows } from './file-details.ts';
 import { LoadFit } from './load-fit.ts';
 import { biasFor, depthBias, dotBias, EDGE_BIAS_PIXELS } from './depth-bias.ts';
 import { modelInput, type Source } from './sources.ts';
-import { DEFAULT_RENDER, EDGES, REVEAL, TRANSPARENT, VERTICES, type RenderSettings } from './style.ts';
+import { DEFAULT_RENDER, EDGES, renderFor, REVEAL, TRANSPARENT, VERTICES, type RenderSettings } from './style.ts';
 import { TriangleEdges } from './triangle-edges.ts';
 import { dotPixels, setDotSize, vertexDiameter, type DiscMaterial } from './vertex-points.ts';
 import { LONG_PRESS_MS } from './context-menu.ts';
@@ -445,7 +445,7 @@ export class Viewer {
    * Rendering: the defaults, with thin edges on phones and tablets (fat ones, 18 ms a frame against 6-9 thin for the
    * bicycle on an Apple M4, would cost their GPUs more).
    */
-  render: RenderSettings = { ...DEFAULT_RENDER, ...(this.device === 'desktop' ? {} : { edgeStyle: 'thin' as const }) };
+  render: RenderSettings = { ...DEFAULT_RENDER, ...renderFor(this.device) };
   /** Progress messages while loading. */
   onStatus?: (text: string) => void;
   /** The node model of the model just shown (its tree, hiding). */
@@ -1119,6 +1119,29 @@ export class Viewer {
   }
 
   /** Applies rendering settings (shininess and specular to every Phong face in the model, the lights, the caps). */
+  /**
+   * The composer's frame drawn `n` times, each waited for (a one-pixel read after it, so the GPU's work counts), for
+   * bench.ts: the median and 90th percentile in ms, and how many layers the last peeled (0 without peeling).
+   */
+  timeFrames(n: number): { median: number; p90: number; peeled: number } {
+    const gl = this.renderer.getContext(), px = new Uint8Array(4), times: number[] = [];
+    const frame = () => {
+      this.composer.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    };
+    // (Timed as a still frame, the peel's whole depth, not a run's.)
+    this.peelPass.still();
+    frame();
+    this.peelPass.peeled = 0;
+    for (let i = 0; i < n; i++) {
+      const t = performance.now();
+      frame();
+      times.push(performance.now() - t);
+    }
+    times.sort((a, b) => a - b);
+    return { median: times[n >> 1]!, p90: times[Math.floor(n * 0.9)]!, peeled: this.peelPass.peeled };
+  }
+
   setRender(s: RenderSettings): void {
     this.render = { ...s };
     this.composer.set(this.render);

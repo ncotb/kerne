@@ -17,6 +17,7 @@ import { documentActivity, onReactivated, UpdateCheck, updateText } from './upda
 import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, systemTheme, type ThemeChoice,
   VIEW_BACKGROUNDS } from './theme.ts';
 import { askUrl, showBusy, showDialog } from './dialog.ts';
+import { bench, showBenchResults } from './bench.ts';
 import { installBack, reloadPage } from './back.ts';
 import { formatIds, modelIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from './step-ids.ts';
 import { count, faceCausesOf, itemDiagnostics, ofKind, problemCounts, showProblems, targetWarning }
@@ -26,7 +27,7 @@ import { AXES, DEFAULT_SECTIONS, type SectionSettings } from './section.ts';
 import { highlightForNode, highlightForPick, Highlighter, instancesOf, nodeForPick, nodesAlong, piecesOf, sphereOf,
   type PickLevel } from './selection.ts';
 import { addSideHandle } from './side-handle.ts';
-import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
+import { DEFAULT_RENDER, renderFor, type RenderSettings } from './style.ts';
 import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
 import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
@@ -524,6 +525,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }
   };
   // (With the model open: its file and author, objects and triangles, as they are now; its metadata.)
+  // About's rendering benchmark (bench.ts): a busy note while it runs, its progress on the status line.
+  const benchmark = async () => {
+    const model = panel?.model;
+    if (!model || viewer.loading) return say('the benchmark needs the model loaded and meshed', true);
+    const done = showBusy('benchmarking', 'Rendering benchmark', 'Drawing the model in each case: up to a minute.');
+    let r;
+    try {
+      r = await bench(viewer, model, (k, n) => say(`benchmark: case ${k + 1} of ${n}`));
+    } finally {
+      done();
+    }
+    say('benchmark done');
+    await showBenchResults(r);
+  };
   const about = () => {
     const m = viewer.model, s = m && viewer.stats();
     const author = typeof m?.properties.author === 'string' ? ` (${m.properties.author})` : '';
@@ -531,7 +546,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
       ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
     file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
-    problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
+    problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary),
+    benchmark: () => void benchmark() } : undefined,
     updates, () => ui.reload ? ui.reload() : reloadPage(),
     () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)),
     () => viewer.clearCache().then(() => {
@@ -1066,8 +1082,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   edgeWidth.show(look.edgeStyle === 'fat');
   // (Edge lines' default the device's, chosen or detected, as Device sets it.)
   appearances.add({ defaults: () => useDefaults(appearances, (path) => path !== 'Appearances/Edge lines' ? undefined
-    : viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin') }, 'defaults').name('Use appearance defaults');
-  const lighting = sgui.addFolder('Lighting');
+    : renderFor(viewer.device).edgeStyle ?? DEFAULT_RENDER.edgeStyle) }, 'defaults').name('Use appearance defaults');
+  // (Keyed by its old title, Lighting: what's remembered and recorded keeps its paths.)
+  const lighting = keyed(sgui.addFolder('Rendering'), 'Lighting');
   lighting.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
   lighting.add(look, 'shininess', 0, 100, 1).name('Shininess').onChange(restyle);
   lighting.add(look, 'specular', 0, 1, 0.05).name('Specular').onChange(restyle);
@@ -1087,7 +1104,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   });
   peelLayers.enable(look.peel);
   // (Keyed by its old label; it set the four lights alone then.)
-  keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use lighting defaults'),
+  // (Maximum layers' default the device's, as Device sets it.)
+  keyed(lighting.add({ defaults: () => useDefaults(lighting, (path) => path !== 'Lighting/Maximum layers' ? undefined
+    : renderFor(viewer.device).peelLayers ?? DEFAULT_RENDER.peelLayers) }, 'defaults').name('Use rendering defaults'),
     'Reset lighting to defaults');
   sectionLook.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
     .name('Cap style').onChange(restyle);
@@ -1109,14 +1128,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (healFixes) Object.assign(settings.healFixes, healFixes);
     shown();
   };
-  // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile and its edge
-  // lines (thin but on desktops: Viewer.render).
+  // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile, its edge lines
+  // and its peeled layers (style.ts's renderFor).
   const device = { choice: 'auto' as DeviceClass | 'auto' };
   const deviceControl = sgui.add(device, 'choice', { [`Auto (${viewer.detectedDevice})`]: 'auto', Phone: 'phone',
     Tablet: 'tablet', Desktop: 'desktop' }).name('Device').onChange((c: DeviceClass | 'auto') => {
     viewer.device = c === 'auto' ? viewer.detectedDevice : c;
     Object.assign(settings, profileSettings(DEVICE_PROFILES[viewer.device]));
-    look.edgeStyle = viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin';
+    const own = { ...DEFAULT_RENDER, ...renderFor(viewer.device) };
+    look.edgeStyle = own.edgeStyle;
+    look.peelLayers = own.peelLayers;
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();

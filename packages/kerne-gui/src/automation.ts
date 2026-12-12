@@ -34,6 +34,7 @@ import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles
 import { pushAll } from './arrays.ts';
 import { addressProblemText, type AddressProblem } from './address-problems.ts';
 import { reloadPage, setAddress } from './back.ts';
+import { bench, type BenchResult } from './bench.ts';
 
 export interface NodeInfo { path: string; kind: string; name: string; hidden: boolean }
 
@@ -103,6 +104,12 @@ export interface CadViewer {
   pickAt(x: number, y: number): { path: string; point: number[]; cap?: string } | undefined;
   /** The view as a PNG data URL, drawn now; with `transparent`, its background transparent (the viewer's matte). */
   screenshot(opts?: { transparent?: boolean }): string;
+  /**
+   * The rendering benchmark on the model shown (bench.ts): what a frame costs as shown and with each of rendering's
+   * costly parts away or added, transparency sorted and depth-peeled; the settings and overrides as they were after.
+   * Rejects with no model.
+   */
+  bench(): Promise<BenchResult>;
   /** Starts recording (recorder.ts), or stops and returns the recording. */
   record(on: boolean): Recording | undefined;
   /** The recording going on (a copy), else the last one stopped. */
@@ -271,9 +278,10 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   const link = (): string => {
     const s = state();
     // (Include device defaults: the settings whose defaults depend on the device spelled out, so the link shows the
-    // same on another: the edge style here, the deflections below.)
+    // same on another: the edge style and the peeled layers here, the deflections below.)
     const spell = ui.linkDeviceDefaults();
-    const render = { ...renderChanges(s.render), ...(spell ? { edgeStyle: s.render.edgeStyle } : {}) };
+    const render = { ...renderChanges(s.render), ...(spell ? { edgeStyle: s.render.edgeStyle,
+      peelLayers: s.render.peelLayers } : {}) };
     const view: ViewState = { camera: s.camera, cut: s.cut, caps: s.caps, render, tree: s.tree, pick: s.pick,
       instances: s.instances, hidden: s.hidden, shown: s.shown, opacity: s.opacity, triangleEdges: s.triangleEdges,
       revealed: s.revealed, unrevealed: s.unrevealed,
@@ -448,6 +456,11 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
         ...(hit.cap ? { cap: hit.cap } : {}) };
     },
     screenshot: (opts) => viewer.snapshot(opts),
+    bench: async () => {
+      const model = ui.panel()?.model;
+      if (!model) throw new Error('no model');
+      return bench(viewer, model);
+    },
     record: () => undefined,
     recording: () => undefined,
     replay: async () => ({ events: 0, steps: 0, applied: 0, divergences: [] }),

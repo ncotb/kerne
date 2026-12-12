@@ -9,8 +9,9 @@
 // How many layers: an occlusion query on each says whether it drew anything, answered a frame or two later (polled
 // without drawing). A frame peels as deep as the last answer needed plus one, to see whether there's more; where that
 // last layer still drew something, the viewer is asked for another frame (`onMore`), up to the Maximum layers. While
-// the camera moves (`motion`), the layers also follow the frames' pace: one fewer while frames come slower than 45 ms
-// apart, one more while they keep the 30 a second the viewer draws at most; once it stops, the whole depth again.
+// frames come one after another (the camera moving, or anything else redrawing: the pointer's hover; `motion`), the
+// layers also follow the frames' pace: one fewer while frames come slower than 45 ms apart, one more while they keep
+// the 30 a second the viewer draws at most; once they stop, one more frame with the whole depth (`onMore` again).
 // The discards are a patch on the transparent materials' fragment shaders (`peelPatched`), put on a material the
 // first frame it's peeled, inert unless PEEL.peelOn is set, so the same materials draw as before elsewhere. Works in
 // linear colour, before the output pass, as TransparentPass.
@@ -30,7 +31,7 @@ const PEEL_EPSILON = 1e-6;
 const SLOW_MS = 45;
 /** Frames this close while it moves (the 30 a second the viewer draws at most, and a little): one layer more. */
 const PACED_MS = 36;
-/** Frames further apart than this aren't one motion's. */
+/** Frames further apart than this aren't one run's: the next is drawn with the whole depth. */
 const MOTION_GAP_MS = 250;
 
 /** A peeled frame's queries, a layer each, and whether it was drawn still (its answer then may ask for more). */
@@ -103,8 +104,10 @@ export class PeelPass extends Pass {
   /** The layers a frame peels while the camera moves, by the frames' pace. */
   private movingLayers = Infinity;
   private moving = false;
-  /** When the last frame was drawn while moving, for the pace. */
-  private lastMoving = -Infinity;
+  /** When the last frame was drawn, for the pace. */
+  private lastFrame = -Infinity;
+  /** The whole depth's frame after a run of frames, once they stop. */
+  private stillTimer?: ReturnType<typeof setTimeout>;
   /** Frames whose answers haven't come. */
   private asked: Asked[] = [];
   private polling = false;
@@ -132,17 +135,31 @@ export class PeelPass extends Pass {
     this.needsSwap = false;
   }
 
-  /** The camera moving (or flying) for the frame about to be drawn, or not; `now` the frame's time. */
+  /**
+   * The frame about to be drawn, at `now`: `moving` while the camera moves or flies. Frames close after one another
+   * count as moving too, whatever draws them (the file's comment).
+   */
   motion(moving: boolean, now: number): void {
-    if (moving) {
-      const gap = now - this.lastMoving;
-      if (gap < MOTION_GAP_MS) {
-        if (gap > SLOW_MS) this.movingLayers = Math.max(1, Math.min(this.movingLayers, this.peeled) - 1);
-        else if (gap < PACED_MS) this.movingLayers = Math.min(this.layers, this.movingLayers + 1);
-      }
-      this.lastMoving = now;
+    const gap = now - this.lastFrame;
+    this.lastFrame = now;
+    if (gap < MOTION_GAP_MS) {
+      if (gap > SLOW_MS) this.movingLayers = Math.max(1, Math.min(this.movingLayers, this.peeled) - 1);
+      else if (gap < PACED_MS) this.movingLayers = Math.min(this.layers, this.movingLayers + 1);
     }
-    this.moving = moving;
+    this.moving = moving || gap < MOTION_GAP_MS;
+  }
+
+
+  /** Another frame, asked of the viewer (`onMore`), drawn still: it's the peel's, not a run's. */
+  private again(): void {
+    this.lastFrame = -Infinity;
+    this.onMore?.();
+  }
+
+  /** The next frame a still one (the whole depth), however close after the last (bench.ts's timed frames). */
+  still(): void {
+    this.moving = false;
+    this.lastFrame = -Infinity;
   }
 
   /** How many layers this frame peels. */
@@ -166,10 +183,12 @@ export class PeelPass extends Pass {
         if (drew === k && gl.getQueryParameter(q, gl.QUERY_RESULT)) drew++;
         gl.deleteQuery(q);
       });
-      this.needed = drew;
+      // (Every layer drew: as deep at least, maybe deeper; a frame peeling fewer while moving can't say less. One that
+      // didn't found the depth.)
+      this.needed = drew < a.queries.length ? drew : Math.max(this.needed, drew);
       more = a.still && drew === a.queries.length && drew < this.layers;
     }
-    if (more) this.onMore?.();
+    if (more) this.again();
   }
 
   /** Polls without drawing until every answer has come. */
@@ -192,7 +211,13 @@ export class PeelPass extends Pass {
       this.targets = { layers: [layer(), layer()], acc: new THREE.WebGLRenderTarget(width, height,
         { type: THREE.HalfFloatType, depthBuffer: false }) };
     }
-    for (const t of [...this.targets.layers, this.targets.acc]) t.setSize(width, height);
+    for (const t of [...this.targets.layers, this.targets.acc]) {
+      t.setSize(width, height);
+      // (A layer's depth is read as the next one's near depth before its own target is set up again: allocated then,
+      // at the size its image says, for good (three.js gives depth textures immutable storage). That size the
+      // target's, or the framebuffer's attachments differ: FRAMEBUFFER_INCOMPLETE_DIMENSIONS after a resize.)
+      if (t.depthTexture) Object.assign(t.depthTexture.image, { width, height });
+    }
     return this.targets;
   }
 
@@ -204,6 +229,7 @@ export class PeelPass extends Pass {
     this.asked = [];
     this.needed = Infinity;
     this.movingLayers = Infinity;
+    clearTimeout(this.stillTimer);
   }
 
   override render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget):
@@ -259,6 +285,11 @@ export class PeelPass extends Pass {
       this.peeled = count;
       this.asked.push({ queries: queries.splice(0), still: !this.moving });
       this.pollSoon();
+      // (A frame with fewer layers than the whole depth: the whole depth once the frames stop.)
+      clearTimeout(this.stillTimer);
+      if (this.moving && count < Math.min(this.layers, this.needed + 1)) {
+        this.stillTimer = setTimeout(() => this.again(), MOTION_GAP_MS);
+      }
       this.faces.drawing(false);
       renderer.setRenderTarget(read);
       if (this.depth?.() && this.copyDepth) this.copyDepth(renderer, opaque);

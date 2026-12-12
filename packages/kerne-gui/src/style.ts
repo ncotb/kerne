@@ -71,8 +71,17 @@ export interface RenderSettings {
 }
 
 export const DEFAULT_RENDER: RenderSettings = { ao: true, aoIntensity: 5, aoRadius: 32, aoQuality: 'High',
-  peel: false, peelLayers: 5, smaa: true, edges: true, edgeStyle: 'fat', edgeWidth: 1.5, vertices: false,
+  peel: true, peelLayers: 4, smaa: true, edges: true, edgeStyle: 'fat', edgeWidth: 1.5, vertices: false,
   depthOffset: 0, triangleEdges: 'off',
   shininess: 30, specular: 0.2, ambient: 1, light: 2.5, capStyle: 'parts', hatchWidth: HATCH_WIDTH,
   highlightColor: '#ffe100', highlightWidth: 2.5, selectionColor: '#ff9a2e',
   alertColor: '#ff0000', revealAlpha: 0.25 };
+
+/**
+ * The settings whose defaults depend on the device's class (device.ts), over DEFAULT_RENDER: on phones and tablets
+ * thin edges (fat ones cost more than their GPUs spare) and fewer peeled layers (a layer about 4 ms there: the dev
+ * notes' measurements).
+ */
+export function renderFor(device: 'phone' | 'tablet' | 'desktop'): Partial<RenderSettings> {
+  return device === 'desktop' ? {} : { edgeStyle: 'thin', peelLayers: 3 };
+}
