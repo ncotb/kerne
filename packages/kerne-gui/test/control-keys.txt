@@ -137,6 +137,7 @@ Settings/B-Rep Healing/Healing fixes/sliverCollapse
 Settings/B-Rep Healing/Healing fixes/segmentJoin
 Settings/B-Rep Healing/Healing fixes/loopSense
 Settings/B-Rep Healing/Healing fixes/flatPieceDrop
+Settings/B-Rep Healing/Healing fixes/finDrop
 Settings/B-Rep Healing/Healing fixes/Fit (mm)
 Settings/B-Rep Meshing/Backend
 Settings/B-Rep Meshing/Fallback
