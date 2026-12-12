@@ -12,6 +12,21 @@ npm install @ncotb/kerne-cli
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`step-parser`](https://github.com/ncotb/kerne/blob/main/packages/step-parser/README.md): `step2json`: reading the file, the semantic layer and the JSON writers; the text encodings.
+- [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md): `stepconv`'s input: STEP to a scene, healed.
+- [`step-export`](https://github.com/ncotb/kerne/blob/main/packages/step-export/README.md): `stepconv`'s STEP output, and OCCT's STEP route.
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene, `tessellateScene`, the meshing profiles and targets, the fallback, and `exportView`.
+- [`cad-heal`](https://github.com/ncotb/kerne/blob/main/packages/cad-heal/README.md): the healing options and healing in the pool's workers.
+- [`tess-kerne`](https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/README.md): the default backend (its options' limits).
+- [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md): the other backends, loaded by name only when chosen (`--backend`, `--fallback`).
+- [`tess-workers`](https://github.com/ncotb/kerne/blob/main/packages/tess-workers/README.md): running the backends in a pool of workers.
+- [`tess-cache`](https://github.com/ncotb/kerne/blob/main/packages/tess-cache/README.md): the mesh cache in a directory (`--cache`).
+- [`threejs-export`](https://github.com/ncotb/kerne/blob/main/packages/threejs-export/README.md), [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): `stepconv`'s outputs.
+
+Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfconsortium/lib3mf), [`@types/three`](https://www.npmjs.com/package/@types/three), [`fflate`](https://www.npmjs.com/package/fflate) and [`three`](https://www.npmjs.com/package/three).
+
 ## Commands
 
 - `stepconv`: STEP to three.js JSON, glTF/GLB, 3MF or STEP (`stepconv model.step -o model.glb`; `stepconv --help`).
@@ -24,6 +39,9 @@ Both tools (`bin/step2json.ts`, `bin/stepconv.ts`) read a file or standard input
 ```
 Usage: step2json [options] <file.stp | file.stpZ | ->
 
+Converts a STEP file to JSON. '-' reads standard input.
+
+Options:
   -o, --output <file>    write here instead of standard output
   -m, --mode <mode>      raw (default): every instance, losslessly
                          semantic: product structure, units, styles, validation properties
@@ -32,6 +50,9 @@ Usage: step2json [options] <file.stp | file.stpZ | ->
       --instances        semantic mode: list every product instance with its transform
       --check            semantic mode: check every instance against the schema; adds diagnostics
       --pretty           semantic mode: indent the output
+      --encoding <name>  the text encoding of strings written in raw non-ASCII bytes (Part 21 asks for ASCII
+                         with escapes): auto (default: guessed per file, said in a diagnostic), utf-8, gbk,
+                         shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
   -q, --quiet            no summary on standard error
   -h, --help             show this help
 ```
@@ -79,6 +100,9 @@ On the largest corpus file (59 MB, 537k instances), raw output takes 1.2 s and s
 
 ```
 Usage: stepconv [options] <file.stp | file.stpZ | -> -o <output>
+
+Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
+reads standard input; '-o -' writes standard output (with --format).
 
 Formats:
   threejs    .json        three.js JSON Object Scene format 4 (THREE.ObjectLoader)
@@ -143,31 +167,44 @@ Options:
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: B-rep parts meshed, and their meshes written as tessellated geometry beside their
                            exact geometry, for readers that can't mesh it (AP242)
+      --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
+                           with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
+                           shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
       --heal, --no-heal    heal the parts' B-rep models before anything else reads them (cad-heal), or leave them
-                           exactly as imported (default: as imported); what healing changed is
-                           in the warnings, a tolerance grown past its limit an error
+                           exactly as imported (default: healed); what healing
+                           changed is in the warnings, a tolerance grown past its limit an error
       --heal-on <fixes>, --heal-off <fixes>
                            these fixes on or off (comma-separated), healing on: strayPole, pcurveMissingOnPlane,
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
-                           trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse (all on
-                           by default but shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for
-                           every bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
-                           pcurveMissing: the last two;
+                           trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop (all on by default but
+                           shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
+                           on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
+                           the last two;
                            orientShells turns a solid's shell facing into its material; pcurveTight fits p-curves
                            tightly where the loose projections collapse a face; coincidentEdges merges consecutive
                            edges within their tolerance of each other, removing a face left with no area;
                            trimOvershoot trims two edges crossing near their vertex at the crossing; vertexOnEdge
                            gives two loops of a face meeting at a point a shared vertex there; vertexSplit gives a
                            vertex whose uses meet at points apart a vertex per point; looseSide gives a loose face
-                           with one loop on a sphere or torus the side away from its neighbours; poleClose closes a
-                           face's loop left open at a pole through the pole; shortEdgeCollapse collapses edges
-                           shorter than their tolerance, merging their vertices, removing a face left with none)
+                           with one loop on a sphere or torus the side away from its neighbours, and reverses the
+                           loops of a loose face on a surface not closed both ways that run against its sense;
+                           poleClose closes a face's loop left open at a pole through the pole; shortEdgeCollapse
+                           collapses edges shorter than their tolerance, merging their vertices, removing a face
+                           left with none;
+                           sliverCollapse removes a face narrower than its tolerance along its whole length, its
+                           sides made one edge; segmentJoin joins a curve-bounded face's boundary segments that meet
+                           in another order or sense than the source gives; loopSense takes a face's free edge on
+                           a circle the other way round where its loops would otherwise wind round its surface as
+                           no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
+                           other, facing opposite ways, within the tolerance, enclosing no volume)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default 0.0025: as fine as the fine profile meshes)
-  -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0: one at a time
-                           on the main thread, without a timeout
-      --timeout <s>        per part, in a worker (default 120); 0: none
+  -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0:
+                           one at a time on the main thread, without a timeout
+      --timeout <s>        per part, in a worker (default 120; under the analysis target
+                           900); 0: none
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default 1024)
       --strict             exit 3 if a part fails to tessellate or is excluded (the output is written all the
@@ -175,15 +212,21 @@ Options:
       --target <name>      rendering, manufacturing, analysis or none: what the meshes are for (cad-scene's README):
                            the target's meshing limits asked of the backends, each face's mesh chosen between the
                            backend's and the fallback's by its levels, a face in error withheld and its part
-                           failing the run: exit 4, nothing written (default: 3MF manufacturing, glTF and three.js
-                           rendering, STEP none)
-      --exclude-failing    with a target, the parts with a face in error (or that failed to tessellate) left out
-                           and the rest written, their errors still said
+                           failing the run, as does a mesh not a closed manifold under manufacturing and analysis:
+                           exit 4, nothing written (default: 3MF manufacturing, glTF and three.js rendering, STEP
+                           none)
+      --exclude-failing    with a target, the parts failing it (a face in error, a mesh not a closed manifold
+                           under manufacturing or analysis, or a part that failed to tessellate) left out and the
+                           rest written, their errors still said
       --describe-target <name>
                            print the target's levels, each criterion's true limit, its meshing limits and when
                            the fallback is asked; exit
-  -v, --verbose            the summary lists every error, warning and note, not the first 20 errors and warnings
+  -v, --verbose            the summary lists every error, warning and note, not the first 20 errors and warnings,
+                           and says the time per part in a worker
   -q, --quiet              no summary on standard error
+      --summary-json <file>
+                           also write the summary as JSON to this file (the counts, times, failing parts and faces
+                           withheld by criterion: StepconvSummary), with --quiet too
   -h, --help               show this help
 ```
 
@@ -212,6 +255,10 @@ import 0.0 s, tessellation 0.5 s (medium: 0.1 mm, 15 deg), export 0.0 s
 0 errors, 0 warnings, 1 notes
 ```
 
+For programs, the same summary as data: `--summary-json <file>` writes it as JSON (with `-q` too), and `stepconv(argv, io, { onSummary })` hands it over in the same process (`StepconvSummary`): the exit code; the parts (all, B-rep, tessellated, placed; those that failed to tessellate, each with its errors' codes and data (a pool's time limit, for one, `errorCode` `cpuTimeout` or `timeout`), and those failing the target, each by index and source id); triangles; bytes written; the profile, deflections and target; the times in ms (import, tessellation with healing's overlapping time in it, export, and each phase's parts' time, `work`); each mesh cache's counts; the errors, warnings and notes counted, and every diagnostic said (`diagnostics.list`: each one's severity, code, data and source, the whole list, whatever the text lists: on a large model, a `face.verdict` for each of many faces), as `SaidDiagnostic`; under a target the faces withheld, with how many are in error by each criterion (a face under each it's past); whether `--keep-failing` kept faces; and the pool's time per part in ms (0: none; absent without a pool); and, meshed with a fallback backend, what it meshed: parts whole (by why: the first backend's problem's kind, a thrown one's `errorCode`), and the parts with faces by it and those faces. The JSON is written in pieces, the list an entry a line, so a long list never makes one string. Read it rather than the text, which is for people and may change.
+
+Where `stepconv` stops before converting, it says why as a code and data: a `StepconvRefusal` (`refusals.ts`), handed to `opts.onRefused` (`code`, `data`, `exit`: 1 for a usage refusal, such as `notAllowed` with the option, the value given and those allowed, or `onlyFor` with the option and the output format it applies to; 2 for a failure: `read`, `write`, `backendStart`, `heal`, with the file system's `nodeCode` where it gives one). Standard error says its words (`refusalMessage`, one builder per code), then for a usage refusal the usage.
+
 What each format holds:
 
 | | three.js JSON | glTF / GLB | 3MF |
@@ -234,7 +281,7 @@ Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rend
 
 ## As functions
 
-The two tools (above), also as functions: `step2json(argv, io)` and `stepconv(argv, io)` take the arguments as the command line has them and the streams to use (`{stdin, stdout, stderr}`), and return the exit code. The `bin/` scripts call them with the process's arguments and streams; tests and other programs can call them with their own.
+The two tools (above), also as functions: `step2json(argv, io)` and `stepconv(argv, io, opts?)` take the arguments as the command line has them and the streams to use (`{stdin, stdout, stderr}`), and return the exit code. The `bin/` scripts call them with the process's arguments and streams; tests and other programs can call them with their own.
 
 ```ts
 import { stepconv, step2json } from '@ncotb/kerne-cli';

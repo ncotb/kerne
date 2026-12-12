@@ -5,16 +5,16 @@
 // trusted by one and not the other are tallied by why. Planted bugs, in about one part in 10 (corpus.ts's
 // plantedPart): PLANT=angle converts the part's cones' semi-angles twice (each such cone face must differ),
 // PLANT=sense turns over its first face (it must differ). Several files at once (runner.ts: CHILDREN).
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=12000 corpus_checks/area_model.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, type CurveEvaluator, openBrep, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
 import { parseStep } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { AreaOracle, modelFaceArea, trusted } from './area_oracle.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { AreaOracle, modelFaceArea, trusted, unsupportedKey } from './area_oracle.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 // The process's own size limit (from its command line).
 let maxMB = 1000;
@@ -76,7 +76,7 @@ export const check: FileCheck<undefined, Result> = {
     const name = shortName(path);
     const bytes = new Uint8Array(fs.readFileSync(path));
     const oracle = new AreaOracle(parseStep(bytes));
-    const { scene, semantics } = await importStep(bytes, importProgress(ctx));
+    const { scene, semantics } = await importStep(bytes, { ...importProgress(ctx), heal: { heal: false } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0) continue;
@@ -110,11 +110,11 @@ export const check: FileCheck<undefined, Result> = {
         } else if (ta) {
           if (rows.has(f)) R.plantedCaught++;
           else {
-            const why = b.ok ? `untrusted (${b.flags.join(', ') || 'error'})` : `unsupported: ${b.reason}`;
-            note(`file trusted, model ${why}`, where);
+            const why = b.ok ? `untrusted (${b.flags.join(', ') || 'error'})` : `unsupported: ${unsupportedKey(b)}`;
+            note(`file trusted, model ${why}`, b.ok ? where : `${where}: ${b.reason}`);
           }
         } else if (tb) note(`model trusted, file ${a.ok ? `untrusted (${a.flags.join(', ') || 'error'})`
-          : `unsupported: ${a.reason.replace(/#\d+/g, '#N')}`}`, where);
+          : `unsupported: ${unsupportedKey(a)}`}`, a.ok ? where : `${where}: ${a.reason}`);
       }
     }
     return R;
@@ -122,7 +122,7 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
@@ -135,6 +135,7 @@ if (import.meta.main) {
   console.log(`largest relative difference where both are trusted: ${worst.toExponential(2)} (${worstAt})`);
   if (plant) {
     console.log(`PLANT=${plant}: ${plantedFaces} faces planted (trusted by the file), ${plantedCaught} differ`);
+    plantVerdict(plantedFaces, plantedCaught);
   }
   for (const [k, v] of [...tally].sort((x, y) => y[1].n - x[1].n)) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));

@@ -97,8 +97,9 @@ export async function remoteFiles(repo = DATASET, rev = 'main'): Promise<RemoteF
     const r: Response = await fetch(url);
     if (!r.ok) throw new Error(`${url}: ${r.status}`);
     const page = await r.json() as (RemoteFile & { type: string })[];
-    out.push(...page.filter((e) => e.type === 'file').map((e) => ({ path: e.path, oid: e.oid,
-      ...(e.lfs ? { lfs: { oid: e.lfs.oid } } : {}) })));
+    for (const e of page) {
+      if (e.type === 'file') out.push({ path: e.path, oid: e.oid, ...(e.lfs ? { lfs: { oid: e.lfs.oid } } : {}) });
+    }
     url = /<([^>]+)>;\s*rel="next"/.exec(r.headers.get('link') ?? '')?.[1];
   }
   return out;

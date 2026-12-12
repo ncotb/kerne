@@ -3,8 +3,9 @@ import test from 'node:test';
 import { analysisFor, CURVE_KIND, PROVENANCE } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { cylinderSide, line2, planeArc, planeDisk, rationalArc, sphereOverPole } from './models.ts';
-import { sameParameterGap, uvAt } from './util.ts';
+import { cylinderSide, line2, planeArc, planeDisk, rationalArc, sphereOverPole, UP } from './models.ts';
+import { dataOf, rounded, sameParameterGap, uvAt } from './util.ts';
+import { hasCode, healFix } from '@ncotb/cad-scene';
 
 const module = await init();
 const TWO_PI = 2 * Math.PI;
@@ -18,13 +19,30 @@ test('pcurveReplace: a circle\'s p-curve off by half a unit in v, replaced by th
   assert.equal(r.model.curve.kind[c], CURVE_KIND.line, 'a coaxial circle\'s is a line');
   assert.ok(sameParameterGap(module, r.model, 0, [0, TWO_PI]) < 1e-9);
   assert.deepEqual([...r.model.coedge.range.subarray(0, 2)], [0, TWO_PI]);
-  const replace = r.diagnostics.filter((x) => x.message.startsWith('pcurveReplace:'));
+  const replace = r.diagnostics.filter((x) => healFix(x) === 'pcurveReplace');
   assert.equal(replace.length, 1);
-  assert.match(replace[0]!.message,
-    /^pcurveReplace: 1 p-curves replaced .* 0 on planes dropped .*up to 0\.500 mm off.*coedge #21/);
+  const x = rounded(dataOf(replace[0], 'heal.pcurvesReplaced'));
+  assert.deepEqual([x.replaced, x.dropped, x.worstGiven], [1, 0, 0.5]);
   const a = await analysisFor(r.model, r.analysis!);
   assert.equal(a.coedge.pcurveFrom[0], PROVENANCE.healed);
   assert.ok(a.coedge.deviation[0]! < 1e-9, 'the projection\'s error recorded');
+});
+
+test('pcurveReplace: on a face given a period up in u, the replacement on the copy its given p-curve is on',
+  async () => {
+  // (A projection lands on the surface's own copy, u from 0 to 2 pi: its loop's neighbours a period away.)
+  const d = cylinderSide({ ...UP, bottom: { pcurve: line2([TWO_PI, 0.5], [1, 0]), range: [0, TWO_PI] } }).finish();
+  const r = await healPart(d, {}, module);
+  assert.notEqual(r.model.coedge.pcurve[0], d.coedge.pcurve[0], 'replaced');
+  assert.ok(sameParameterGap(module, r.model, 0, [0, TWO_PI]) < 1e-9);
+  for (const t of [0, 1, TWO_PI]) {
+    const [u, v] = uvAt(module, r.model, 0, t);
+    assert.ok(Math.abs(u - (TWO_PI + t)) < 1e-9 && Math.abs(v) < 1e-9, `at ${t}: (${u}, ${v})`);
+  }
+  // And the given p-curve running against its edge, from 4 pi down to 2 pi: its copy by its ends' midpoint, 3 pi.
+  const back = cylinderSide({ ...UP, bottom: { pcurve: line2([2 * TWO_PI, 0.5], [-1, 0]), range: [0, TWO_PI] } });
+  const rb = await healPart(back.finish(), {}, module);
+  assert.ok(Math.abs(uvAt(module, rb.model, 0, 1)[0] - (TWO_PI + 1)) < 1e-9);
 });
 
 test('pcurveReplace: a seam\'s two uses off in u, each replaced by its own side of the seam', async () => {
@@ -41,8 +59,8 @@ test('pcurveReplace: on a plane an off p-curve is dropped, its range with it', a
   const r = await healPart(d, {}, module);
   assert.equal(r.model.coedge.pcurve[0], -1);
   assert.ok(Number.isNaN(r.model.coedge.range[0]!) && Number.isNaN(r.model.coedge.range[1]!));
-  assert.match(r.diagnostics.find((x) => x.message.startsWith('pcurveReplace:'))!.message,
-    /0 p-curves replaced .* 1 on planes dropped/);
+  const x = dataOf(r.diagnostics.find((y) => healFix(y) === 'pcurveReplace'), 'heal.pcurvesReplaced');
+  assert.deepEqual([x.replaced, x.dropped], [0, 1]);
   const a = await analysisFor(r.model, r.analysis!);
   assert.equal(a.coedge.pcurveFrom[0], PROVENANCE.none);
 });
@@ -52,10 +70,10 @@ test('pcurveReplace: a curve off its plane, its p-curve right: the projection is
   const d = planeArc(undefined, undefined, 0.1).finish();
   const r = await healPart(d, {}, module);
   assert.equal(r.model.coedge.pcurve[0], d.coedge.pcurve[0]);
-  const x = r.diagnostics.find((y) => y.message.startsWith('pcurveReplace:'))!;
+  const x = r.diagnostics.find((y) => healFix(y) === 'pcurveReplace')!;
   assert.equal(x.severity, 'warning');
-  assert.match(x.message,
-    /^pcurveReplace: 1 p-curves off their edges' curves kept \(the projection not nearer\): coedge #41/);
+  const kept = dataOf(x, 'heal.pcurvesKept');
+  assert.deepEqual([kept.count, kept.why], [1, 'notNearer']);
 });
 
 test('pcurveReplace: a p-curve kept off its edge\'s curve by at most max(1e-3 mm, the part\'s tolerance): an info, '
@@ -63,12 +81,12 @@ test('pcurveReplace: a p-curve kept off its edge\'s curve by at most max(1e-3 mm
   // The arc lifted off its plane by 2e-3 (about 5.7e-4 measured; the part's tolerance 1e-6) and 0.01.
   for (const [off, severity] of [[2e-3, 'info'], [0.01, 'warning']] as const) {
     const r = await healPart(planeArc(undefined, undefined, off).finish(), {}, module);
-    const x = r.diagnostics.filter((y) => y.message.startsWith('pcurveReplace:'));
+    const x = r.diagnostics.filter((y) => healFix(y) === 'pcurveReplace');
     assert.deepEqual(x.map((y) => y.severity), [severity], `${off}: ${JSON.stringify(r.diagnostics)}`);
-    assert.match(x[0]!.message, severity === 'info'
-      ? new RegExp(String.raw`^pcurveReplace: 1 p-curves off their edges' curves by at most 0\.00100 mm kept `
-        + String.raw`\(the projection not nearer\): coedge #41`)
-      : /^pcurveReplace: 1 p-curves off their edges' curves kept \(the projection not nearer\)/);
+    if (severity === 'info') {
+      const kept = dataOf(x[0], 'heal.pcurvesKeptSmall');
+      assert.deepEqual([kept.count, kept.small, kept.why], [1, 1e-3, 'notNearer']);
+    } else assert.deepEqual([dataOf(x[0], 'heal.pcurvesKept').count], [1]);
   }
 });
 
@@ -77,7 +95,7 @@ test('pcurveReplace: a circle\'s p-curve half a turn round (affine, not a kind r
   const d = planeDisk({ kind: 'circle', position: { origin: [0, 0], xDir: [-1, 0] }, radius: 1 }).finish();
   const r = await healPart(d, {}, module);
   assert.equal(r.model.coedge.pcurve[0], -1, 'on a plane: dropped');
-  assert.ok(r.diagnostics.some((x) => x.message.startsWith('pcurveReparam: 1 p-curves parameterized as an affine')));
+  assert.ok(r.diagnostics.some((x) => (hasCode(x, 'heal.pcurvesReparamKind') && x.data.count === 1)));
 });
 
 test('pcurveReplace off keeps an off p-curve', async () => {
@@ -99,9 +117,8 @@ test('pcurveReplace: on a plane the curve off it by a little, its p-curve far of
   const d = planeArc(rationalArc([[0, 0], [1, 1.5], [2, 0]], [1, 0.5, 2]), [0, 1], 0.1).finish();
   const r = await healPart(d, {}, module);
   assert.equal(r.model.coedge.pcurve[0], -1);
-  const m = r.diagnostics.find((x) => x.message.startsWith('pcurveReplace:'))!.message;
-  const [, said] = /the projections up to (\S+) mm/.exec(m)!;
-  assert.ok(Number(said) > 0.02 && Number(said) < 0.1, m);
+  const x = dataOf(r.diagnostics.find((y) => healFix(y) === 'pcurveReplace'), 'heal.pcurvesReplaced');
+  assert.ok(x.worstNew > 0.02 && x.worstNew < 0.1, `${x.worstNew}`);
 });
 
 test('pcurveReplace: a projection over a pole is three pieces, not one p-curve: the off p-curve kept, said',
@@ -110,6 +127,6 @@ test('pcurveReplace: a projection over a pole is three pieces, not one p-curve: 
   const d = sphereOverPole(line2([0.3, 0], [0, 1], 0.5), [0, Math.PI]).finish();
   const r = await healPart(d, {}, module);
   assert.equal(r.model.coedge.pcurve[0], d.coedge.pcurve[0]);
-  assert.match(r.diagnostics.find((x) => x.message.startsWith('pcurveReplace:'))!.message,
-    /^pcurveReplace: 1 p-curves off their edges' curves kept \(the projection several pieces\): coedge #81/);
+  const kept = dataOf(r.diagnostics.find((x) => healFix(x) === 'pcurveReplace'), 'heal.pcurvesKept');
+  assert.deepEqual([kept.count, kept.why], [1, 'severalPieces']);
 });

@@ -62,6 +62,18 @@ struct PartOptions {
   int maxPointsPerFace = -1;
   double capFloor = 200000, capMultiple = 64, capCeiling = 10000000;
   /**
+   * The part's memory budget in bytes (0, the default: none): before each face's meshing, what the part holds (its
+   * faces' triangles, all of them, at part.cpp's kKeptBytesPerTriangle; the kept verdicts' verdictBudget where
+   * reuseVerdicts) and what the meshing may take (its point cap at kMeshingBytesPerTriangle) are counted against it,
+   * and where they pass it the face's cap is lowered to fit (FaceMesh::capBeforeMemory): refinement stops there, the
+   * face capped as at any cap, its boundary meshed whatever the cap (at 0, its boundary's mesh alone; the account
+   * doesn't stop a part of many faces past it). Counted from triangles, not the allocator, so the mesh is the same
+   * bits on every host, and the same as without a budget where no face reaches a lowered cap. The C API's default is
+   * WebAssembly's 4 GB less room for the rest (tess_kerne_api.cpp), which every caller of the module (browsers, Node,
+   * stepconv) gets.
+   */
+  double memoryBudget = 0;
+  /**
    * The smallest angle refinement aims for in each face's triangles, in radians, in the criteria's metric (mesh2d.h's
    * MeshOptions::minAngle; clamped to [0, kMaxMinAngle], 30 degrees): the triangles' shape, which neither the
    * deflection nor the angle between normals asks for. 10 degrees by default; 0 for none.
@@ -121,14 +133,14 @@ struct PartOptions {
   /**
    * A face meshed again with its size metric's stretch (long size over short) capped at this (Deflections::
    * stretchCap), keeping its first point cap, where its mesh is far over its patch (the triangles' 3D area over their
-   * (u, v) area times |S_u x S_v| at each centroid past 1 + retryRatio: a lantern, long triangles across a thin,
-   * curved band) and it isn't a sliver narrower than its boundary's offset from the surface, or where its meshing
-   * failed (not its boundary); after the first meshings and again after the split rounds, which then run on; kept
-   * where the better mesh (ok, and under its patch ratio before), else meshed as before. A face far over its patch
-   * still is meshed once more with every triangle over its own patch by as much refused too (thinner than the
-   * refinement floor, the criteria pass it), so refinement splits their long edges (the boundary's in the rounds);
-   * kept, and the face so in the rounds after, where ok and under its patch ratio before or asking splits, else
-   * meshed as before (and so from any such meshing that ends at its point cap).
+   * (u, v) area times |S_u x S_v| at each centroid past 1 + retryRatio: a lantern, long triangles across a thin, curved
+   * band) and it isn't a sliver narrower than its boundary's offset from the surface (never a failed face; one at its
+   * point cap is ok then, failCapped failing it after); after the first meshings and again after the split rounds,
+   * which then run on; kept where the better mesh (ok, and under its patch ratio before), else meshed as before. A face
+   * far over its patch still is meshed once more with every triangle over its own patch by as much refused too (thinner
+   * than the refinement floor, the criteria pass it), so refinement splits their long edges (the boundary's in the
+   * rounds); kept, and the face so in the rounds after, where ok and under its patch ratio before or asking splits,
+   * else meshed as before (and so from any such meshing that ends at its point cap).
    * 0: never.
    */
   double retryStretch = 16, retryRatio = 0.1;
@@ -147,6 +159,41 @@ struct PartOptions {
    * Free-form faces aren't capped, as their stretch is what lets many mesh within the point cap. 0: never.
    */
   double elementaryStretchCap = 0;
+  /**
+   * Elementary faces' size metric held in 3D, every way, to this times the face's width (Deflections::widthSize in
+   * their criteria, the retry's too), so a narrow face's long boundary segments are past the size and split: its
+   * triangles across it, not along it. With an isotropic metric (elementaryStretchCap 1) a plane's size is maxEdge
+   * whatever its width. 0: not held.
+   */
+  double elementaryWidthSize = 0;
+  /**
+   * Where elementaryStretchCap is under kMaxGradedStretch: an elementary face whose size metric expects more than this
+   * many triangles over its first boundary (FaceMesh::capExpected's count) has its cap doubled, to at most
+   * kMaxGradedStretch, while it expects more (FaceMesh::gradedStretch, an info), so a face far larger than its
+   * deflection (a 64 m torus at 0.1 mm) costs less. 0: not graded.
+   */
+  double elementaryStretchBudget = 200000;
+  /**
+   * The largest stretch cap elementaryStretchBudget grades a face's to. minAngle holds in the metric, so at a stretch s
+   * a face's least angle in 3D is about atan(tan(minAngle) / s): at 1.5, 6.7 degrees for minAngle 10, the analysis
+   * target's crit-smallest-angle error level; any more and the graded faces fail it.
+   */
+  static constexpr double kMaxGradedStretch = 1.5;
+  /**
+   * Free-form faces' (all but elementaryStretchCap's kinds) size metric's stretch capped at this from their first
+   * meshing, their retry's too (at most retryStretch). Their point cap's multiple is then freeFormCapMultiple, not
+   * capMultiple: where a curvature band narrower than the criteria's grid hides from the expected count (a near-cusp
+   * along a long extrusion), the face ends at its cap and fails rather than taking the part past its time limit.
+   * 0: never.
+   */
+  double freeFormStretchCap = 0;
+  double freeFormCapMultiple = 8;
+  /**
+   * Where freeFormStretchCap is set: a free-form face whose capped size metric expects more triangles than this over
+   * its first boundary keeps its own stretch (FaceMesh::overBudget, a warning: a screw thread isotropic asks millions
+   * of points along its helix, and its edges' samples alone take minutes). 0: none.
+   */
+  double freeFormStretchBudget = 200000;
   /**
    * Elementary faces' MeshOptions::lensAngle, in radians: a point encroaches a fixed segment only where it sees it at
    * this angle or more in the metric, so a triangle under minAngle beside a segment within the size (a capped stretch's
@@ -174,8 +221,12 @@ struct PartOptions {
    * within the deflection, which a fan of their corners would leave. FaceMesh::fannedUnderTolerance, a warning; its
    * triangles aren't judged (below the tolerance the model doesn't say where the surface is). A face whose one loop
    * lies wholly within the part's tolerance of a pole (FaceBoundary::loopAtPole: no domain in (u, v)) is fanned so
-   * too, at once, from its sample nearest the pole, its samples maybe farther apart than the tolerance. False: meshed
-   * as any face, a loop wholly at a pole failed.
+   * too, at once, from its sample nearest the pole, its samples maybe farther apart than the tolerance. A face of one
+   * loop wider than that but no wider than the tolerance across (every point of each of two sides of its loop, split
+   * at two corners, within the tolerance of the other, the surface between within it of them; strip.h) still failed
+   * after the rounds and the repairs is zipped between them the same way (aquarium's #216030, a thread's ribbon 131.9
+   * mm long and 0.004 mm wide, an edge crossing the other in (u, v)); FaceMesh::stripWidth, a warning naming its
+   * width. False: meshed as any face, a loop wholly at a pole failed.
    */
   bool fanUnderTolerance = true;
   /**
@@ -286,8 +337,10 @@ struct PartOptions {
    * shipped and for its deviation (within max(d, the face's tolerance)), the collapse undone where any
    * fails. Then any triangle still turned: one of its corners that is the mesher's own point collapsed onto each of
    * that point's neighbours, nearest first, until one holds the same checks with the result manifold and no (u, v)
-   * area changing sign (a bounded number of tries a face). Only faces that would otherwise fail for a turned triangle
-   * change. Faces at their point cap that failCapped fails aren't tried.
+   * area changing sign (a bounded number of tries a face); then, on what that leaves, a few sweeps keeping a collapse
+   * where the triangles it touches are fewer turned than before (round a boundary point off its surface no single
+   * collapse leaves none). Only faces that would otherwise fail for a turned triangle change. Faces at their point cap
+   * that failCapped fails aren't tried.
    */
   bool collapseTurned = true;
   /**
@@ -300,6 +353,9 @@ struct PartOptions {
    * else undone. On by default.
    */
   bool collapseNeedles = true;
+  /** Each edge whose curve crosses itself beyond its tolerance stepped over (edges.h's EdgeOptions::stepOverTangles,
+   * PartMesher::edges().tangles()); on by default. */
+  bool stepOverTangles = true;
   /**
    * Each face's domain meshed in a plane it develops to (develop.h): a cone's exact development, an isometry onto a
    * plane sector, its apex in the face or not; any other face's under x = sqrt(E) u + F / sqrt(E) v,
@@ -336,13 +392,21 @@ struct PartOptions {
 /** FaceMesh::thinByAngle's bins: under 1, 2, 5, 8 and 10 degrees, and the rest. */
 constexpr int kThinBins = 6;
 
+/**
+ * Whether a face failed for its boundary crossing itself in (u, v) or running through its own point: the faces whose
+ * uses the loosen pass fits again (EdgeMesh::loosen).
+ */
+bool failedForCrossing(FaceCause c);
+
 /** FaceMesh::inserted's kinds: size, thinness, mesh2d's refusal kinds 0 to 7, and kept from the last mesh. */
 constexpr int kInsertionKinds = 11;
 
 struct FaceMesh {
   /**
    * ok; or why the face has no mesh: unsupported (a surface kind cad-geom lacks, a face with no loops),
-   * invalidModel (a boundary that isn't a domain), or the boundary's or the mesher's own status.
+   * invalidModel (a boundary that isn't a domain), the boundary's or the mesher's own status, or noConvergence where
+   * its meshing threw (std::bad_alloc, out of memory, or another std::exception; the face not meshed again, the
+   * part's other faces meshed on).
    */
   Status status = Status::unsupported;
   /**
@@ -350,6 +414,20 @@ struct FaceMesh {
    * the mesher's segments that cross, its criteria), else empty.
    */
   std::string cause;
+  /** The cause's kind (edges.h's FaceCause; none where cause is empty). */
+  FaceCause code = FaceCause::none;
+  /**
+   * The figures its cause states, as numbers, each -1 (or NaN) where it states none: what consumers read, never the
+   * words. turned, triangles turned against its surface; deviation, at least that x d, past deviationLimit x
+   * max(d, tol) = within mm; foldedEdges, a pole's fan's edges used twice the same way; windingFaults, edges used
+   * twice the same way or more than twice; cappedTriangles, where it states its point cap, the triangles it stopped
+   * at (the cap in cap, capExpected, capBeforeMemory); memoryGiB, out of memory in WebAssembly, the memory in use.
+   * An edge or vertex off its surface: offSurface, offSurfaceWithin and their rows, below.
+   */
+  struct CauseFigures {
+    int turned = -1, foldedEdges = -1, windingFaults = -1;
+    double deviation = NAN, deviationLimit = NAN, within = NAN, cappedTriangles = -1, memoryGiB = -1;
+  } figures;
   /** The face's vertices: its boundary's points first (edges' samples, exactly), then the mesher's. */
   std::vector<Vec3> points;
   /** Unit normals, the face's (the surface's, turned where the face's sense is false); at a pole, the limit. */
@@ -444,12 +522,23 @@ struct FaceMesh {
   std::string note;
   /** Whether a seam's side in (u, v) wasn't settled by its neighbours (FaceBoundary's Status::singular), meshed. */
   bool seamUnsettled = false;
-  /** Fanned from its boundary, smaller than the part's tolerance (PartOptions::fanUnderTolerance). */
+  /**
+   * Fanned from its boundary, smaller than the part's tolerance, or zipped between two sides of it, narrower
+   * (PartOptions::fanUnderTolerance).
+   */
   bool fannedUnderTolerance = false;
+  /** A strip's width (fannedUnderTolerance, zipped), else NaN. */
+  double stripWidth = NAN;
   /** Meshed as two loops overlapping, its boundary crossing itself in 3D (PartOptions::meshCurls). */
   bool curled = false;
   /** Its point cap in triangles (PartOptions::capFloor and the rest) and the expected count it came from. */
   double cap = 0, capExpected = 0;
+  /** The cap PartOptions::memoryBudget lowered its last meshing's from, else 0. */
+  double capBeforeMemory = 0;
+  /** The stretch cap PartOptions::elementaryStretchBudget raised its first criteria's to, else 0. */
+  double gradedStretch = 0;
+  /** Where PartOptions::freeFormStretchBudget left it its own stretch: its capped metric's expected count; else 0. */
+  double overBudget = 0;
   /** Whether refinement stopped at the point cap (maxPointsPerFace): the face failed, or kept (failCapped false). */
   bool capped = false;
   /** Its boundary's FaceBoundary::againstSense: a loop against the face's sense, meshed as the sense has it. */

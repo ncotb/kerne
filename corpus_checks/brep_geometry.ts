@@ -7,6 +7,7 @@
 // (corpus.ts's plantedPart): PLANT=pcurve moves the part's first p-curve line on an elementary surface half a unit
 // sideways, PLANT=vertex moves its first vertex by 0.01 (each must show; those that don't are listed). Several files
 // at once (runner.ts: CHILDREN).
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=12000 corpus_checks/brep_geometry.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, CURVE_KIND, decode, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from
@@ -14,9 +15,8 @@ import { type BrepData, CURVE_KIND, decode, LOOP_KIND, openBrep, rowCount, SURFA
 import { curveEvaluator, type CurveEvaluator, edgeParams, nearestParam, nearestParams, surfaceEvaluator,
   type SurfaceEvaluator, type Vec } from '../packages/cad-brep/src/geometry.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 // The process's own size limit (from its command line).
 let maxMB = 1000;
@@ -80,7 +80,8 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(path).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(path);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(path)), importProgress(ctx));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(path)),
+      { ...importProgress(ctx), heal: { heal: false } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0) continue;
@@ -194,13 +195,13 @@ export const check: FileCheck<undefined, Result> = {
         }
       }
     }
-    R.caught.push(...caught);
+    for (const x of caught) R.caught.push(x);
     return R;
   },
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
@@ -213,6 +214,7 @@ if (import.meta.main) {
   if (plant) {
     console.log(`PLANT=${plant}: ${planted} parts planted, ${caught.size} with a distance over 1e-3 mm`);
     for (const w of plantedAt) if (!caught.has(w)) console.log(`  not seen: ${w}`);
+    plantVerdict(planted, plantedAt.filter((w) => caught.has(w)).length);
   }
   for (const [k, h] of Object.entries(H)) {
     const total = h.counts.reduce((a, b) => a + b, 0);

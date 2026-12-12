@@ -132,7 +132,7 @@ for (const path of corpusFiles(process.argv[2])) {
       const tx = types.get(x);
       if (local.has(x) || !tx || tx.some(stopsWalk)) continue;
       local.add(x);
-      walk.push(...(refs.get(x) ?? []));
+      for (const y of refs.get(x) ?? []) walk.push(y);
     }
     for (const x of local) {
       const tx = types.get(x)!;

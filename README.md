@@ -18,9 +18,8 @@ Contents:
 * [Command-Line Tools](#command-line-tools)
 * [Viewer](#viewer)
 * [Architecture](#architecture)
-* [Package APIs](#package-apis)
+* [Packages](#packages)
 * [Testing](#testing)
-* [Roadmap](#roadmap)
 * [Backlog](#backlog)
 * [Contributing](#contributing)
 * [License](#license)
@@ -29,30 +28,37 @@ Contents:
 
 ## Introduction
 
-kerne is to be a foundation layer for mechanical CAD: it wraps MCAD kernels (today OCCT and SMLib, beside our own tessellator, tess-kerne) for use in Node.js and, as WebAssembly, in the browser, mediated by its own scene and B-rep data structures. It is the first codebase of [ncotb](https://github.com/ncotb) ("new CAD on the block"): we, and perhaps others, will build new open-source MCAD systems on it as their foundational dependency, possibly with kernels that can be swapped or combined.
+kerne is a foundation layer for mechanical CAD: it wraps MCAD kernels (today OCCT and SMLib, beside our own tessellator, tess-kerne) for use in Node.js and, as WebAssembly, in the browser, mediated by its own scene and B-rep data structures. It is the first codebase of [ncotb](https://github.com/ncotb) ("new CAD on the block").
 
 Beside being a library with an API, kerne is itself a Swiss army knife for the file formats and kernels it supports, through two entry points with about the same features: the kerne command-line tool, to grow out of today's `stepconv`, and a GUI, to grow out of today's [viewer](#viewer), already named kerne in its package, `kerne-gui`. kerne-gui is usable on its own, and will also expose an extensibility API, so that it can be the foundation of new GUIs.
 
-Today it reads CAD files into memory and converts them. That means [STEP](docs/step_tutorial.md) (ISO 10303-21 files including AP203, AP214 and AP242), glTF/GLB, three.js JSON and 3MF, read into the same scene model. **[Live demo](https://ncotb.github.io/kerne/)**: the [viewer](#viewer), in the browser, on your own STEP, glTF, three.js or 3MF files. Nothing is uploaded; it works offline once loaded. Or open one of the demo models there (click a picture), or any of the others in its **Load Demo or URL...**, from the [mcad-step dataset](https://huggingface.co/datasets/ncotb/mcad-step):
+Today it reads CAD files into memory, heals them, tessellates them, optionally visualizes them, and converts them. That means [STEP](docs/step_tutorial.md) (ISO 10303-21 files including AP203, AP214 and AP242), glTF/GLB, three.js JSON and 3MF, imported into the kerne scene model, healed, tessellated, visualized and/or exported to any of those formats.
 
-| [![The Open Hardware Mobile Manipulator](https://huggingface.co/datasets/ncotb/mcad-step/resolve/main/previews/ohmm.png)](https://ncotb.github.io/kerne/?model=demo/ohmm-ap242.step) | [![The Rapid Prototyped Biped](https://huggingface.co/datasets/ncotb/mcad-step/resolve/main/previews/rpbp.png)](https://ncotb.github.io/kerne/?model=demo/rpbp-ap242.step) |
-|:---:|:---:|
-| [`ohmm`](https://ncotb.github.io/kerne/?model=demo/ohmm-ap242.step): 71 parts | [`rpbp`](https://ncotb.github.io/kerne/?model=demo/rpbp-ap242.step): 50 parts |
+**[Live demo](https://ncotb.github.io/kerne/)**: the [viewer](#viewer), in the browser, on your own STEP, glTF, three.js or 3MF files. Nothing is uploaded; it works offline once loaded. Or open one of the demo models there (click a picture), or any of the others in its **Load Demo or URL...**, from our [mcad-step test dataset](https://huggingface.co/datasets/ncotb/mcad-step):
 
-| [![The viewer showing an assembly: the model tree on the left with a part selected, the part's details over the view, and the controls on the right](kerne-vw.jpg)](./kerne-vw.jpg) |
+| [![The Open Hardware Mobile Manipulator](kerne-ohmm.png)](https://ncotb.github.io/kerne/?model=demo/ohmm-ap242.step) | [![The Rapid Prototyped Biped](kerne-rpbp.png)](https://ncotb.github.io/kerne/?model=demo/rpbp-ap242.step) | [![The LightArm actuator in a section view, its cut faces hatched in each part's colour](kerne-lightarm.jpg)](https://ncotb.github.io/kerne/?model=https%3A%2F%2Fhuggingface.co%2Fdatasets%2Fncotb%2Fmcad-step%2Fresolve%2Fmain%2Fmodels%2Flightarm.stpZ#camera=42.435494%2C-161.604145%2C125.459294%2C-9.500001%2C0%2C52.8%2C-0.12917%2C0.371808%2C0.919279%2C202.005903&cut=y%3A0%3Aflip&caps=1&tree=1&detail=0&pick=part&instances=0) |
+|:---:|:---:|:---:|
+| [`ohmm`](https://ncotb.github.io/kerne/?model=demo/ohmm-ap242.step): 71 parts | [`rpbp`](https://ncotb.github.io/kerne/?model=demo/rpbp-ap242.step): 50 parts | [`lightarm`](https://ncotb.github.io/kerne/?model=https%3A%2F%2Fhuggingface.co%2Fdatasets%2Fncotb%2Fmcad-step%2Fresolve%2Fmain%2Fmodels%2Flightarm.stpZ#camera=42.435494%2C-161.604145%2C125.459294%2C-9.500001%2C0%2C52.8%2C-0.12917%2C0.371808%2C0.919279%2C202.005903&cut=y%3A0%3Aflip&caps=1&tree=1&detail=0&pick=part&instances=0): 55 parts |
+
+| [![The viewer showing an engine and gearbox: the model tree on the left with two assemblies hidden and a piston selected, the piston's details over the view (its exact area by the oracle, its mesh's volume, triangles and edges), the view cube and axes, and the controls on the right](kerne-vw.jpg)](https://ncotb.github.io/kerne/?model=https%3A%2F%2Fhuggingface.co%2Fdatasets%2Fncotb%2Fmcad-step%2Fresolve%2Fmain%2Fmodels%2Fautomotive-engine.stpZ#camera=-582.45607%2C-1355.483399%2C911.725742%2C128.066131%2C-644.961199%2C201.203542%2C0.408248%2C0.408248%2C0.816497%2C1420.257937%2C0%2C-113.620635&cut=none&caps=1&tree=1&detail=0&pick=part&instances=0&hide=Engine+and+Gearbox+full+Assembly%2FEngine+Shroud+and+Tin+%3C1%3E&hide=Engine+and+Gearbox+full+Assembly%2FGenerator+Assembly+%3C1%3E&select=Engine+and+Gearbox+full+Assembly%2FEngine+plus+Flywheel+%3C1%3E%2FPiston+and+pneul+%3C2%3E%2Fpiston) |
 | --- |
-| Engine model by Christian Stark. |
+| [`automotive-engine`](https://ncotb.github.io/kerne/?model=https%3A%2F%2Fhuggingface.co%2Fdatasets%2Fncotb%2Fmcad-step%2Fresolve%2Fmain%2Fmodels%2Fautomotive-engine.stpZ#camera=-582.45607%2C-1355.483399%2C911.725742%2C128.066131%2C-644.961199%2C201.203542%2C0.408248%2C0.408248%2C0.816497%2C1420.257937%2C0%2C-113.620635&cut=none&caps=1&tree=1&detail=0&pick=part&instances=0&hide=Engine+and+Gearbox+full+Assembly%2FEngine+Shroud+and+Tin+%3C1%3E&hide=Engine+and+Gearbox+full+Assembly%2FGenerator+Assembly+%3C1%3E&select=Engine+and+Gearbox+full+Assembly%2FEngine+plus+Flywheel+%3C1%3E%2FPiston+and+pneul+%3C2%3E%2Fpiston) by Christian Stark, live in the viewer from the mcad-step dataset. |
 
 In more detail:
 
 - **a STEP parser and writer** in pure TypeScript with no runtime dependencies: lossless, schema-aware, tolerant of real-world files, and fast (about 230 MB/s to index, 140 MB/s to decode);
 - **a scene model**: the assembly tree with transforms and instancing, names, part numbers, units, colours and layers, as the file states them and as well as they can be recovered from imperfect files;
-- **a B-rep model**: each part's exact geometry (curves, surfaces, topology) in one format-neutral buffer, healed at import, with exact measures of it;
-- **tessellation by WebAssembly backends** behind one per-part interface: our own tessellator, tess-kerne (the default), SMLib (NVIDIA's usd-brep, Apache-2.0; the default fallback, for the parts tess-kerne fails) and our own build of OCCT 8.1 (optional), run in a pool of workers with timeouts and an optional cache;
+- **a B-rep model**: each part's exact geometry (curves, surfaces, topology) in one format-neutral buffer that every backend, exporter and kernel operation reads, built at import from STEP's Part 42 geometry;
+- **our own area and volume oracle** (`cad-oracle`): exact lengths, areas, volumes and moments by integration over the exact curves and surfaces, never a mesh, each value with an a posteriori error and a status; point classification against closed shells and which side of its shell a face faces; and judging any tessellator's meshes (ours included, sharing none of its code) against the exact geometry;
+- **our own B-rep healer** (`cad-heal`): a pass on each part's model that repairs what CAD systems tolerate (p-curves off their edges or missing, tolerances smaller than their gaps, stray poles, coincident edges, vertices standing for two points, loops open at a pole, shells facing into their material), each fix with its diagnostic and opt-out; unlike OCCT's and SMLib's healers it acts on the scene's own model, so every consumer, the exporters included, sees the same repairs, and it orients shells by exact signed volume and point classification rather than one ray, keeping the source's values beside its changes;
+- **our own customizable tessellator** (`tess-kerne`, the default) with more capability than OCCT's or SMLib's: every edge meshed once and shared, so faces meet exactly; spacing guaranteed from the curves' and surfaces' derivative bounds rather than sampled; faces meshed by constrained Delaunay refinement against an anisotropic metric, with a minimum angle; meshing targets (rendering, manufacturing, analysis) whose limits it is held to; poles, folds and thin faces handled; and a verdict per face (meshed, kept with a defect, failed), so a fallback backend can replace just the faces it fails;
+- **a worker pool for healing and tessellation** (`tess-workers`, worker threads in Node and Web Workers in browsers), and in the future other kernel operations: parts run in parallel across cores with timeouts (by CPU time where there is one), memory limits that recycle a worker, and a mesh cache (`tess-cache`: in memory, on disk or in IndexedDB) keyed by the part and the request;
+- **WebAssembly builds of OCCT and SMLib** behind the same per-part interface, as additional options for tessellation, and in the future other kernel operations: SMLib (NVIDIA's usd-brep, Apache-2.0; the default fallback, for the parts or faces tess-kerne fails) and our own build of OCCT 8.1 (optional, with its patches);
 - **exporters** to three.js JSON, glTF/GLB, 3MF and STEP (each part's exact geometry, from its B-rep model, with its meshes beside it as an option), and **importers** of STEP, glTF/GLB, three.js JSON and 3MF: our own files with extras come back as the scene they were written from, other files as their own tree of parts and assemblies;
-- **two command-line tools**, `step2json` (STEP to JSON, lossless or semantic) and `stepconv` (STEP to three.js, glTF, 3MF or STEP).
+- **two command-line tools**, `step2json` (STEP to JSON, lossless or semantic) and `stepconv` (STEP to three.js, glTF, 3MF or STEP);
+- **a full-featured visualizer** (`kerne-gui`) with interactive 3D and tree views: an orthographic camera with trackball controls, a view cube and axes, the assembly tree with hiding, revealing, picking and selection with details (exact areas and volumes beside the mesh's), appearance overrides, section planes with caps, healing and meshing settings, export to every format kerne writes, screenshots, links that reproduce a view, and recording and replay; on desktops, phones and tablets, as an offline-first progressive web app (nothing is uploaded).
 
-Version 0.4.1, alpha, on npm under `@ncotb` (see [Installing](#installing)), for Node 24.6 or later; a checkout runs the TypeScript sources directly (see [Building From Source](#building-from-source)). A browser-based [viewer](#viewer) shows models in three.js, and more input formats are on the [roadmap](#roadmap).
+Version 0.5.0, alpha (the packages on npm under `@ncotb` are at 0.4.1: see [Installing](#installing)), for Node 24.6 or later; a checkout runs the TypeScript sources directly (see [Building From Source](#building-from-source)). More input formats are in the [backlog](#backlog).
 
 ```sh
 stepconv bracket.step -o bracket.glb          # STEP to GLB: tess-kerne, SMLib for what it fails, 0.1 mm, all cores
@@ -188,7 +194,7 @@ An npm workspace of 25 packages, in seven groups. Arrows point from a group to t
 
 ![The formats and STEP reading](docs/diagrams/formats-and-step-reading.svg)
 
-**Tessellation and geometry.** The applications mesh through a cache and a worker pool, whose workers load the backends' modules and cad-oracle's (tess-workers itself depends on tess-kerne alone); dashed arrows are C++ compiled into a module (cad-geom's library in tess-kerne's and cad-oracle's).
+**Tessellation and geometry.** The applications mesh through a cache and a worker pool, whose workers load the backends' modules and cad-oracle's (tess-workers itself depends on tess-kerne alone); dashed arrows are C++ compiled into a module (cad-geom's library in tess-kerne's and cad-oracle's). Not drawn (the diagram's layout can't take another arrow): cad-scene depends on cad-oracle too, for its kinds of why a measure or an orientation is unknown and their words, never its module.
 
 ![Tessellation and geometry](docs/diagrams/tessellation-and-geometry.svg)
 
@@ -216,111 +222,113 @@ The two meet in a part's `brep`, and in the ids: faces' and edges' ids in the B-
 
 How each format is read into the scene, how its parts are tessellated (the stack of fallback, cache, worker pool and backend, and the meshes' repairs and judging) and how scenes are written: [`packages/cad-scene/README.md`](packages/cad-scene/README.md#files-importing-and-exporting).
 
-## Package APIs
+## Packages
 
-All packages are ES modules with TypeScript types. Matrices are column-major `Float64Array`s (as three.js and glTF). Each is summarized here with a link to its README, which documents its API.
+All packages are ES modules with TypeScript types. Matrices are column-major `Float64Array`s (as three.js and glTF). Each is summarized here with links to its README, which documents its API, and its dev notes where it has them, and its direct dependencies (those its tests alone use left out). Each package's README says why it has each dependency.
 
-### `step-parser` (Part 21)
+### `step-parser`
 
-The parser in three layers, each usable alone: Layer 1 the file as Part 21 (an index of every instance, instances decoded on demand, the writer, raw JSON, subsets), Layer 2 the file against its schema, Layer 3 what the file means (products, assemblies and placements, units, styles, validation properties). [Its README](packages/step-parser/README.md).
+The STEP (Part 21) parser in three layers, each usable alone: Layer 1 the file as Part 21 (an index of every instance, instances decoded on demand, the writer, raw JSON, subsets), Layer 2 the file against its schema, Layer 3 what the file means (products, assemblies and placements, units, styles, validation properties). [README](packages/step-parser/README.md), [dev notes](packages/step-parser/docs/dev-notes.md). Depends on [`lexical-json`](#lexical-json) and [`step-schemas`](#step-schemas).
 
 ### `step-schemas`
 
-The EXPRESS dictionaries for AP203, AP214 and AP242, generated from stepcode's schemas: entities' attributes in Part 21 order, types, selects and enumerations. [Its README](packages/step-schemas/README.md).
+The EXPRESS dictionaries for AP203, AP214 and AP242, generated from stepcode's schemas: entities' attributes in Part 21 order, types, selects and enumerations. [README](packages/step-schemas/README.md), [dev notes](packages/step-schemas/docs/dev-notes.md). No dependencies (stepcode is needed only to generate the dictionaries again).
 
 ### `lexical-json`
 
-JSON that keeps integers and reals apart by how they are written, as Part 21 does (`5` and `5.0` differ): step-parser's raw JSON, and format-agnostic. [Its README](packages/lexical-json/README.md).
+JSON that keeps integers and reals apart by how they are written, as Part 21 does (`5` and `5.0` differ): step-parser's raw JSON, and format-agnostic. [README](packages/lexical-json/README.md). No dependencies.
 
 ### `cad-brep`
 
-One part's B-rep as one `ArrayBuffer` (curves, surfaces and topology as typed-array tables), its builder, views, validation, geometry and JSON, the analysis buffer beside it, and C headers for native readers. [Its README](packages/cad-brep/README.md).
+One part's B-rep as one `ArrayBuffer` (curves, surfaces and topology as typed-array tables), its builder, views, validation, geometry and JSON, the analysis buffer beside it, and C headers for native readers. [README](packages/cad-brep/README.md), [dev notes](packages/cad-brep/docs/dev-notes.md). No dependencies.
 
 ### `cad-geom`
 
-Shape interrogation on B-rep models in C++ compiled to WebAssembly: curves and surfaces evaluated, bounded, inverted and measured, p-curves projected, and the face queries (classification, nesting, creases) the mesher and the oracle share. [Its README](packages/cad-geom/README.md).
+Shape interrogation on B-rep models in C++ compiled to WebAssembly: curves and surfaces evaluated, bounded, inverted and measured, p-curves projected, and the face queries (classification, nesting, creases) the mesher and the oracle share. [README](packages/cad-geom/README.md), [dev notes](packages/cad-geom/docs/dev-notes.md). Depends on [`cad-brep`](#cad-brep) (its C headers too, at build time); compiled in: [Eigen](https://gitlab.com/libeigen/eigen)'s headers.
 
 ### `cad-oracle`
 
-Exact measures of B-rep models (edge lengths, areas, moments, fluxes, point classification against shells) by integration over the exact geometry: see [`packages/cad-oracle/README.md`](packages/cad-oracle/README.md).
+Exact measures of B-rep models (edge lengths, areas, moments, fluxes, point classification against shells) by integration over the exact geometry. [README](packages/cad-oracle/README.md), [dev notes](packages/cad-oracle/docs/dev-notes.md). Depends on [`cad-brep`](#cad-brep) (its C headers too, at build time); compiled in: [`cad-geom`](#cad-geom)'s library and [Eigen](https://gitlab.com/libeigen/eigen)'s headers.
 
 ### `cad-kinematics`
 
-Rigid motions: the exponential and logarithm maps of SO(3) and SE(3), and screw interpolation between poses, which the viewer's camera moves along. [Its README](packages/cad-kinematics/README.md).
+Rigid motions: the exponential and logarithm maps of SO(3) and SE(3), and screw interpolation between poses, which the viewer's camera moves along. [README](packages/cad-kinematics/README.md). No dependencies.
 
 ### `cad-heal`
 
-Healing of B-rep models before anything else sees them: see [packages/cad-heal/README.md](packages/cad-heal/README.md).
+Healing of B-rep models before anything else sees them. [README](packages/cad-heal/README.md), [dev notes](packages/cad-heal/docs/dev-notes.md). Depends on [`cad-brep`](#cad-brep), [`cad-geom`](#cad-geom), [`cad-oracle`](#cad-oracle) and [`cad-scene`](#cad-scene).
 
 ### `cad-scene`
 
-The scene model every importer produces and every exporter consumes, the `Tessellator` interface backends implement, `tessellateScene` to drive one over a scene (the meshing profiles, the repairs, faces that fail to mesh), and `exportView` for exporters. [Its README](packages/cad-scene/README.md).
+The scene model every importer produces and every exporter consumes, the `Tessellator` interface backends implement, `tessellateScene` to drive one over a scene (the meshing profiles, the repairs, faces that fail to mesh), and `exportView` for exporters. [README](packages/cad-scene/README.md), [dev notes](packages/cad-scene/docs/dev-notes.md). Depends on [`cad-brep`](#cad-brep) and [`cad-oracle`](#cad-oracle).
 
 ### `step-import`
 
-STEP to a scene (`importStep`): components, occurrences, parts with their B-rep models, AP242 tessellated geometry, materials, layers, names, optionally healed. [Its README](packages/step-import/README.md), with what it does with files.
+STEP to a scene (`importStep`): components, occurrences, parts with their B-rep models, AP242 tessellated geometry, materials, layers, names, optionally healed. [README](packages/step-import/README.md), with what it does with files, [dev notes](packages/step-import/docs/dev-notes.md). Depends on [`step-parser`](#step-parser), [`cad-brep`](#cad-brep), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal) and [`cad-geom`](#cad-geom) (its types only).
 
 ### `step-export`
 
-A part's B-rep model as STEP (`stepPart`), and a whole scene as a STEP file (`exportStep`): what `step-import` reads, written back. [Its README](packages/step-export/README.md).
+A part's B-rep model as STEP (`stepPart`), and a whole scene as a STEP file (`exportStep`): what `step-import` reads, written back. [README](packages/step-export/README.md), [dev notes](packages/step-export/docs/dev-notes.md). Depends on [`step-parser`](#step-parser), [`cad-brep`](#cad-brep) and [`cad-scene`](#cad-scene).
 
 ### `threejs-import`
 
-three.js JSON (the Object Scene format) to a scene: our files with extras back as they were written, others as their own tree of parts and components. [Its README](packages/threejs-import/README.md).
+three.js JSON (the Object Scene format) to a scene: our files with extras back as they were written, others as their own tree of parts and components. [README](packages/threejs-import/README.md). Depends on [`cad-scene`](#cad-scene).
 
 ### `gltf-import`
 
-glTF 2.0 (GLB, or `.gltf` with its buffers) to a scene, through glTF-Transform, Draco and meshopt decoded: our files with extras back as they were written, others as their own tree. [Its README](packages/gltf-import/README.md).
+glTF 2.0 (GLB, or `.gltf` with its buffers) to a scene, through glTF-Transform, Draco and meshopt decoded: our files with extras back as they were written, others as their own tree. [README](packages/gltf-import/README.md). Depends on [`cad-scene`](#cad-scene), [`@gltf-transform/core`](https://www.npmjs.com/package/@gltf-transform/core), [`@gltf-transform/extensions`](https://www.npmjs.com/package/@gltf-transform/extensions), [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf) and [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer).
 
 ### `3mf-import`
 
-3MF (core, the Materials extension's colours, the Production extension's model parts) to a scene, by our own streaming zip and XML readers: our files with extras back as they were written, others as their build's items and components. [Its README](packages/3mf-import/README.md).
+3MF (core, the Materials extension's colours, the Production extension's model parts) to a scene, by our own streaming zip and XML readers: our files with extras back as they were written, others as their build's items and components. [README](packages/3mf-import/README.md). Depends on [`cad-scene`](#cad-scene) and [`fflate`](https://www.npmjs.com/package/fflate).
 
 ### `tess-kerne`
 
-Our own tessellator, a `Tessellator` in C++ as WebAssembly on `cad-geom`'s interrogation: kerne's default backend. [Its README](packages/tess-kerne/README.md).
+Our own tessellator, a `Tessellator` in C++ as WebAssembly on `cad-geom`'s interrogation: kerne's default backend. [README](packages/tess-kerne/README.md), [dev notes](packages/tess-kerne/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene) and [`cad-brep`](#cad-brep) (its C headers too, at build time); compiled in: [`cad-geom`](#cad-geom)'s library and [Eigen](https://gitlab.com/libeigen/eigen)'s headers.
 
-### `kerne-occt`, `kerne-smlib`
+### `kerne-occt`
 
-The backends, each a `Tessellator`: give it one part's model, get back its triangles with the face each came from, edges, wireframe curves and points, and measures. [`kerne-occt`](packages/kerne-occt/README.md) wraps OCCT 8.1 (LGPL-2.1, our build and patches; its native route builds OCCT's shapes from the model, its STEP route reads our written STEP as its oracle); [`kerne-smlib`](packages/kerne-smlib/README.md) wraps SMLib (NVIDIA's usd-brep, Apache-2.0: exact face areas, healed faces meshed again alone, faces meshed apart joined exactly), kerne's default fallback.
+A `Tessellator` on OCCT 8.1 (LGPL-2.1, our build and patches): give it one part's model, get back its triangles with the face each came from, edges, wireframe curves and points, and measures. Its native route builds OCCT's shapes from the model; its STEP route reads our written STEP, as its oracle. [README](packages/kerne-occt/README.md), [dev notes](packages/kerne-occt/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene); compiled in: [OCCT](https://github.com/Open-Cascade-SAS/OCCT), and [`cad-brep`](#cad-brep)'s C header at build time.
+
+### `kerne-smlib`
+
+A `Tessellator` on SMLib (NVIDIA's usd-brep, Apache-2.0), as `kerne-occt` is on OCCT: exact face areas, healed faces meshed again alone, faces meshed apart joined exactly; kerne's default fallback. [README](packages/kerne-smlib/README.md), [dev notes](packages/kerne-smlib/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene); compiled in: SMLib from [usd-brep](https://github.com/NVIDIA-Omniverse/usd-brep), and [`cad-brep`](#cad-brep)'s C header at build time.
 
 ### `tess-workers`
 
-Any backend in a pool of workers (`worker_threads` in Node, module Web Workers in browsers): a timeout per request on wall or CPU time, workers replaced after a trap or above a memory limit, results' buffers transferred; the same workers run jobs (cad-heal's healing, cad-scene's tidying). [Its README](packages/tess-workers/README.md).
+Any backend in a pool of workers (`worker_threads` in Node, module Web Workers in browsers): a timeout per request on wall or CPU time, workers replaced after a trap or above a memory limit, results' buffers transferred; the same workers run jobs (cad-heal's healing, cad-scene's tidying). [README](packages/tess-workers/README.md), [dev notes](packages/tess-workers/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene), [`cad-brep`](#cad-brep), [`cad-oracle`](#cad-oracle) and [`tess-kerne`](#tess-kerne).
 
 ### `tess-cache`
 
-A `Tessellator` in front of another that keeps its results, keyed by a SHA-256 of the backend's version (with its module's hash), the request and the model: in memory, a directory (Node) or IndexedDB (browsers), compressed, evicted by GreedyDual-Size-Frequency, failures cached but not timeouts. [Its README](packages/tess-cache/README.md).
+A `Tessellator` in front of another that keeps its results, keyed by a SHA-256 of the backend's version (with its module's hash), the request and the model: in memory, a directory (Node) or IndexedDB (browsers), compressed, evicted by GreedyDual-Size-Frequency, failures cached but not timeouts. [README](packages/tess-cache/README.md), [dev notes](packages/tess-cache/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene).
 
-### `threejs-export`, `gltf-export`, `3mf-export`
+### `threejs-export`
 
-Each takes the scene and its export view (`exportView`) and writes one format, in chunks, deterministically: [`threejs-export`](packages/threejs-export/README.md) three.js JSON, [`gltf-export`](packages/gltf-export/README.md) glTF/GLB (Draco or meshopt compression, GPU instancing), [`3mf-export`](packages/3mf-export/README.md) 3MF (an item per placed part or the assembly as components). What each format holds: [`kerne-cli`'s README](packages/kerne-cli/README.md), under `stepconv`.
+The scene and its export view (`exportView`) as three.js JSON, in chunks, deterministically. What each format holds: [`kerne-cli`'s README](packages/kerne-cli/README.md), under `stepconv`. [README](packages/threejs-export/README.md). Depends on [`cad-scene`](#cad-scene).
 
-### `cli` (`kerne-cli`)
+### `gltf-export`
 
-The two tools (see [Command-Line Tools](#command-line-tools) and its README), also as functions (`step2json(argv, io)`, `stepconv(argv, io)`). [Its README](packages/kerne-cli/README.md).
+The scene and its export view as glTF/GLB, in chunks, deterministically: Draco or meshopt compression, GPU instancing. [README](packages/gltf-export/README.md), [dev notes](packages/gltf-export/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene), [`@gltf-transform/core`](https://www.npmjs.com/package/@gltf-transform/core), [`@gltf-transform/extensions`](https://www.npmjs.com/package/@gltf-transform/extensions), [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf) and [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer).
 
-### `vite` (`@ncotb/vite`)
+### `3mf-export`
 
-The Vite preset a browser app bundles kerne's packages with (see [Installing](#installing)). [Its README](packages/vite/README.md).
+The scene and its export view as 3MF, in chunks, deterministically: an item per placed part or the assembly as components. [README](packages/3mf-export/README.md), [dev notes](packages/3mf-export/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene) and [`fflate`](https://www.npmjs.com/package/fflate).
+
+### `kerne-cli`
+
+The two tools (see [Command-Line Tools](#command-line-tools)), also as functions (`step2json(argv, io)`, `stepconv(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`tess-workers`](#tess-workers), [`tess-cache`](#tess-cache), [`threejs-export`](#threejs-export), [`gltf-export`](#gltf-export) and [`3mf-export`](#3mf-export).
+
+### `kerne-gui`
+
+The viewer, kerne's GUI (see [Viewer](#viewer)): a single-page progressive web app on three.js. [README](packages/kerne-gui/README.md), [dev notes](packages/kerne-gui/docs/dev-notes.md). Depends on [`step-import`](#step-import), [`step-export`](#step-export), [`threejs-import`](#threejs-import), [`gltf-import`](#gltf-import), [`3mf-import`](#3mf-import), [`threejs-export`](#threejs-export), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`cad-brep`](#cad-brep), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`cad-kinematics`](#cad-kinematics), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`tess-workers`](#tess-workers), [`tess-cache`](#tess-cache), [`@ncotb/vite`](#vite), [`three`](https://www.npmjs.com/package/three), [`n8ao`](https://www.npmjs.com/package/n8ao), [`postprocessing`](https://www.npmjs.com/package/postprocessing), [`@headless-tree/core`](https://www.npmjs.com/package/@headless-tree/core), [`modern-screenshot`](https://www.npmjs.com/package/modern-screenshot), [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf), [`vite`](https://www.npmjs.com/package/vite), [`vite-plugin-pwa`](https://www.npmjs.com/package/vite-plugin-pwa) and [`@vitejs/plugin-basic-ssl`](https://www.npmjs.com/package/@vitejs/plugin-basic-ssl).
+
+### `vite`
+
+`@ncotb/vite`: the Vite preset a browser app bundles kerne's packages with (see [Installing](#installing)). [README](packages/vite/README.md). Depends on [`vite`](https://www.npmjs.com/package/vite), as a peer dependency.
 
 ## Testing
 
 The package tests (`npm test`, `npm run typecheck`), the browser checks, and the corpus checks that run the code over 517 real-world STEP files against OCCT and each output format's own reader or validator: [`docs/testing.md`](docs/testing.md), with the test corpus.
-
-## Roadmap
-
-Done in 0.1.0: the STEP parser and writer, schema binding and semantic extraction, `step2json`; the scene model and STEP importer; the OCCT backend with workers and caching; the three.js, glTF and 3MF exporters and `stepconv`. Done in 0.2.0: the [viewer](#viewer); levels of detail in the scene model; importers of glTF/GLB, three.js JSON and 3MF, through which the viewer reads every format; AP242 tessellated geometry read as it is; B-rep face measures; leaf products as placed parts, so round trips keep the tree; exports in the input's frame. Done in 0.3.0: the B-rep model ([`packages/cad-brep`](packages/cad-brep/README.md)), each part's curves, surfaces and topology parsed into a format-neutral buffer at import, replacing STEP subsets, read natively by OCCT and SMLib and written back to STEP; millimetres throughout; rigid placements; the canonical model; the SMLib backend and the fallback backend, with the exact join, the per-face fallback and the sliver fill; the area oracle; reproducible WebAssembly modules from pinned toolchains, and Linux. Done in 0.4.0: the project renamed kerne, its packages under `@ncotb/` and published to npm (0.4.1); our own tessellator, tess-kerne, the default backend, with SMLib its fallback; the targets (rendering, manufacturing, analysis) by which meshes are judged.
-
-Next, roughly in order:
-
-1. **Large files in the browser:** reading instance bytes on demand instead of holding the file, 64-bit offsets.
-2. **More of STEP:** PMI (semantic and graphical), user-defined attributes, materials, SHUOs, per-curve colours, named coordinate systems.
-3. **Our own tessellator, healer and oracle, finished** (`packages/tess-kerne`, `cad-geom`, `cad-heal` and `cad-oracle`, each with its `docs/dev-notes.md`): no failed faces on modern CAD files without the fallback; meshes that meet the manufacturing and analysis targets (well-shaped triangles, not stretched ones, where analysis asks for them); healing that settles what real files still get wrong; exact measures the oracle trusts on every kind of face; and speed on the largest models.
-4. **More formats** (the scene and tessellator interface were designed for them), by value:
-   - **OCCT BREP** (`.brep`), OCCT documents (`.xbf`) and **FreeCAD** (`.FCStd`, whose `.brp` shapes OCCT reads).
-
-Not planned for now: AP242 XML (`.stpx`); JT (ISO 14306), whose precise geometry is mostly Parasolid's and whose meshes a file may leave out; IGES, used mostly for legacy data whose unconnected trimmed surfaces need high-quality sewing (both in [`docs/file_format_research.md`](docs/file_format_research.md), their specifications in `third_party/`).
 
 ## Backlog
 

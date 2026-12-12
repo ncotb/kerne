@@ -1,39 +1,62 @@
 export type * from './scene.ts';
 export type * from './tessellator.ts';
-export { failedPart, TessellationError } from './errors.ts';
+export { idsNamed, type Named, type NamedKind } from './named.ts';
+export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type InvariantCode, InvariantError,
+  NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields, TessellationError, thrownData }
+  from './errors.ts';
+export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
+export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
-  partInstances, validate, type ComponentInstance,
+  partInstances, sceneProblems, type SceneProblem, type SceneProblemKind, validate, type ComponentInstance,
   type PartInstance } from './walk.ts';
 export { badFaces, compareVerdicts, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
 export { type DeviationJudge, deviationJudge, setDeviationJudge } from './deviation.ts';
 export { areaOracle, type AreaOracle, type FaceArea, modelFaceArea, OFF_SURFACE, ORACLE_DENSITY, ORACLE_DISAGREE,
-  ORACLE_RELATIVE, ORACLE_REPLACE, oracleAreas, oracleMeasures, setAreaOracle, TS_AREA_ORACLE, type OracleArea, type OracleFlag,
-  type OracleOptions, type OracleResult, type OracleSurface, type OracleUnsupported, trustedArea }
+  ORACLE_RELATIVE, ORACLE_REPLACE, oracleAreas, oracleMeasures, setAreaOracle, TS_AREA_ORACLE, type OracleArea,
+  type OracleFlag, type OracleOptions, type OracleResult, type OracleSurface, type OracleUnsupported, trustedArea }
   from './area-oracle.ts';
-export { edgeUsers, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesMessage } from './open-edges.ts';
-export { notManifoldCount, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects, shellsManifold,
-  type ShellDefects } from './manifold.ts';
+export { edgeUsers, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesError, openEdgesMessage }
+  from './open-edges.ts';
+export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type CriterionFinding, type DefectEdgeUse,
+  DIAGNOSTIC_MESSAGES, type DiagnosticCode, type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect,
+  hasCode, IDS_NAMED, KEPT_HEAD, type MeshProblem, messageOf, namedIds, problemsWords, type TargetWords,
+  type Thrown } from './codes.ts';
+export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, type HealDiagnosticData, healFix,
+  type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
+export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
+  type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
+  type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
+export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type StepWriteProblem,
+  WRITE_IDS_NAMED } from './export-codes.ts';
+export { KERNE_MESSAGES, KERNE_REFUSAL_WORDS, type KerneDiagnosticData, type KerneRefusal } from './kerne-codes.ts';
+export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
+  shellsManifold, type ShellDefects } from './manifold.ts';
 export { composeResults } from './compose.ts';
-export { failedMessage, faceTolerance, FILL_WIDTH, filledMessage, fillFaces, fillResult, type Filled }
-  from './fill.ts';
-export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECTED, faceRecords, ORIENTATION, type RecordInputs,
-  recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected } from './records.ts';
+export { failedError, failedMessage, FILL_SKIP_WORDS, type FillSkip, faceTolerance, FILL_WIDTH, filledMessage,
+  fillFaces, fillResult, type Filled, isFailedError } from './fill.ts';
+export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECTED, faceRecords, ORIENTATION,
+  type RecordInputs, recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected }
+  from './records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
   type CriterionClass, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
-  resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, wantsFallback } from './targets.ts';
-export { JOIN_CORNER, JOIN_SNAP, joinedMessage, joinEdges, joinResult, type Joined } from './join.ts';
-export { dispatchOrder, type PartOrder } from './order.ts';
-export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type Zipped, zipFaces, zipJoin, zippedMessage,
-  zipResult } from './zip.ts';
-export { poolTidier, type Tidier, tidyJob, type TidyOptions, type TidyRequest, tidyResult, type TidyRunner }
-  from './tidy.ts';
-export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, wrongShells }
+  resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
+  from './targets.ts';
+export { JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult, type Joined,
+  type SplitFlipsWhy } from './join.ts';
+export { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
+export { partFeed, type PartFeed } from './feed.ts';
+export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';
+export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type ZipBand, type Zipped, type ZipSkip,
+  zipFaces, zipJoin, zippedMessage, zipResult, zipSkipWords } from './zip.ts';
+export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,
+  tidyResult, type TidyRunner } from './tidy.ts';
+export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
 export { tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';
 export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections,
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
-export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, INSIDE_OUT, manifoldProblems,
+export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, scaleMesh, scalePart, weld, type FaceFailure } from './mesh.ts';
 export { exportView, placedName, pruneView, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
@@ -49,7 +72,7 @@ export { countTransform, describeTransforms, noTransformCounts, TRANSFORM_KINDS,
 export { rigidPart, rigidPlacements, stretchMesh } from './rigid.ts';
 export { dropEmptyAssemblies, dropEmptyComponents } from './empty.ts';
 export { assertRigid, isRigid, SceneBuilder } from './scene-builder.ts';
-export { AUTHOR_PLACEHOLDERS, authorOf, standardMetadata, type StandardMetadata } from './file-metadata.ts';
+export { AUTHOR_PLACEHOLDERS, authorOf, GENERATORS, standardMetadata, type StandardMetadata } from './file-metadata.ts';
 export { around, boundScene, boxesSphere, boxMeshes, grow, meshBox, sceneBounds } from './bounds.ts';
 export { drain, paced } from './steps.ts';
 export { isLeaf, leafParts } from './leaf.ts';

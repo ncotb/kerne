@@ -1,11 +1,12 @@
-// Each face's record for mesh triage (the package's README.md's criteria): what a backend's mesh of the face
-// measures by criteria k, a, b, c, d, e, m, f, g, h and l, whoever made it. faceRecords measures a result as its
-// backend shipped it (tess-workers' worker, after the request, with TessellationRequest.records); a.2 (sewn) and j
-// (oriented) exist only once the result is joined and its shells oriented, so whoever joins it writes them (recordSewn,
-// recordOriented). targets.ts classes the records.
+// Each face's record for mesh triage (the package's README.md's criteria): what a backend's mesh of the face measures
+// by every criterion but crit-oriented and crit-self-intersection, whoever made it. faceRecords measures a result as
+// its backend shipped it (tess-workers' worker, after the request, with TessellationRequest.records); crit-manifold's
+// sewn part and crit-oriented exist only once the result is joined and its shells oriented, so whoever joins it writes
+// them (recordSewn, recordOriented). targets.ts classes the records.
 
 import type { BrepData } from '@ncotb/cad-brep';
 import { type BulgeCache, chordBulge, newBulgeCache } from './bulge.ts';
+import { IdMap, KeyIndex } from './coincident.ts';
 import { BOUNDARY_SLACK, BULGE_FACTOR, EXCESS_FRACTION, MAX_PLAUSIBLE_AREA, MISSING_FRACTION, weld } from './mesh.ts';
 import { edgeUsers } from './open-edges.ts';
 import type { Mesh } from './scene.ts';
@@ -17,30 +18,36 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  */
 export const RECORDS_VERSION = 4;
 
-/** tess-kerne's smallest angle by default (its minAngle), the true limit of (f) where a request gives none. */
+/**
+ * tess-kerne's smallest angle by default (its minAngle), the true limit of crit-smallest-angle where a request gives
+ * none.
+ */
 export const DEFAULT_MIN_ANGLE = 10 * Math.PI / 180;
 
 /**
- * (b)'s classes, as FaceRecords stores them: unverified where the oracle trusts no area; unmeasurable where it trusts
- * none and the backend's own measure of the face (TessellationResult.measures) says its geometry is unsound.
+ * crit-area's classes, as FaceRecords stores them: unverified where the oracle trusts no area; unmeasurable where it
+ * trusts none and the backend's own measure of the face (TessellationResult.measures) says its geometry is unsound.
  */
 export const AREA = { pass: 0, short: 1, over: 2, unverified: 3, unmeasurable: 4 } as const;
 /**
- * (c) and (d): unchecked (a foreign backend's, trusted); measured (the value the worst found, so the face passes
- * where it's within the limit); a lower bound (the measuring stopped at the first point past the limit); passed with
- * no value (nothing was past the limit, nothing measured); failed with no value.
+ * crit-distance and crit-angle: unchecked (a foreign backend's, trusted); measured (the value the worst found, so the
+ * face passes where it's within the limit); a lower bound (the measuring stopped at the first point past the limit);
+ * passed with no value (nothing was past the limit, nothing measured); failed with no value.
  */
 export const CHECK = { unchecked: 0, measured: 1, lowerBound: 2, passed: 3, failedUnmeasured: 4 } as const;
 
 /**
- * (h)'s expected count: none (unmeasured: no count asked, or the face failed before tess-kerne's count); tess-kerne's
- * first meshing's (tc_expected_counts, with TessellationRequest.recordExpected); the backend's own cap's (tess-kerne's
- * results); another backend's cap on its meshing of the same part (a foreign backend's face, where FallbackTessellator
- * has tess-kerne's mesh of the part: shareExpected).
+ * crit-triangles' expected count: none (unmeasured: no count asked, or the face failed before tess-kerne's count);
+ * tess-kerne's first meshing's (tc_expected_counts, with TessellationRequest.recordExpected); the backend's own cap's
+ * (tess-kerne's results); another backend's cap on its meshing of the same part (a foreign backend's face, where
+ * FallbackTessellator has tess-kerne's mesh of the part: shareExpected).
  */
 export const EXPECTED = { none: 0, firstMeshing: 1, backend: 2, otherCap: 3 } as const;
 
-/** (j): as the backend shipped it (judged right, or not judged: orient.ts's wrongShells), or turned by orientResult. */
+/**
+ * crit-oriented: as the backend shipped it (judged right, or not judged: orient.ts's wrongShells), or turned by
+ * orientResult.
+ */
 export const ORIENTATION = { asShipped: 0, turned: 1 } as const;
 
 /**
@@ -54,9 +61,11 @@ export interface RecordInputs {
 
 /**
  * The record of every face of `model` (by source id, a face a backend split summed over its pieces; faces the result
- * doesn't mesh have a row with no triangles), measured on `r` as shipped: k, a.1, b (against the result's area
- * oracle), c and d (the backend's own where it reports them, TessellationResult.reported; else unchecked), e (against
- * the shipped normals; unchecked without them), m (from the facets alone), f, g, h (with `inputs`) and l. Positions
+ * doesn't mesh have a row with no triangles), measured on `r` as shipped: crit-complete, crit-manifold within
+ * the face, crit-area (against the result's area oracle), crit-distance and crit-angle (the backend's own where it
+ * reports them, TessellationResult.reported; else unchecked), crit-turned (against the shipped normals; unchecked
+ * without them), crit-folds (from the facets alone), crit-smallest-angle, crit-longest-edge, crit-triangles (with
+ * `inputs`) and crit-degenerate. Positions
  * are Float32 minus the origin, compared exactly: a degenerate triangle has two corners at one position, and mesh
  * edges are welded by position.
  */
@@ -78,17 +87,19 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
   const nv = p.length / 3, ep = r.edges && r.edgePositions ? r.edgePositions : undefined;
   const all = ep ? new Float32Array(p.length + ep.length) : p;
   if (ep) all.set(p), all.set(ep, p.length);
-  const welded = weld(all), w = welded.remap, nw = welded.positions.length / 3;
-  const key = (a: number, b: number) => (a < b ? a * nw + b : b * nw + a);
+  const w = weld(all).remap;
+  // (A welded edge's number in `x`, either way round; numbered, not keyed by a Map: a part's, past a Map's limit.)
+  const key = (x: KeyIndex, a: number, b: number) => (a < b ? x.add(a, b) : x.add(b, a));
+  const found = (x: KeyIndex, a: number, b: number) => (a < b ? x.get(a, b) : x.get(b, a)) >= 0;
   const minAngle = req.minAngle ?? DEFAULT_MIN_ANGLE;
   // The mesh edges along a B-rep edge's polyline, where the result has them: a once-used edge off them is a hole in
   // its face.
-  let onPolylines: Set<number> | undefined;
+  let onPolylines: KeyIndex | undefined;
   if (ep) {
-    onPolylines = new Set();
+    onPolylines = new KeyIndex(2);
     for (const e of r.edges!) for (let q = e.start; q + 1 < e.start + e.count; q++) {
       const a = w[nv + q]!, b = w[nv + q + 1]!;
-      if (a !== b) onPolylines.add(key(a, b));
+      if (a !== b) key(onPolylines, a, b);
     }
   }
   const ranges: { start: number; count: number }[][] = Array.from({ length: n }, () => []);
@@ -96,8 +107,9 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
   const v = (i: number, c: number) => p[3 * i + c]!;
   for (let k = 0; k < n; k++) {
     // By welded edge: uses, net direction, the first use's facet normal (unnormalized), triangle and its area.
-    const edges = new Map<number, { uses: number; net: number; n: number[]; t: number; a: number }>();
-    const folded = new Map<number, number>();  // (m): the smaller triangle of each fold, by triangle, its area
+    const edgeIds = new KeyIndex(2);
+    const edges: { x: number; y: number; uses: number; net: number; n: number[]; t: number; a: number }[] = [];
+    const folded = new IdMap<number>();  // crit-folds: the smaller triangle of each fold, by triangle, its area
     let triangles = 0, degenerate = 0, area = 0, turned = 0, below = 0, smallest = Infinity, longest = 0, folds = 0;
     for (const { start, count } of ranges[k]!) {
       for (let t = start; t < start + count; t += 3) {
@@ -125,25 +137,27 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
           if (cr[0]! * s[0]! + cr[1]! * s[1]! + cr[2]! * s[2]! < 0) turned++;
         }
         for (const [x, y] of [[wa, wb], [wb, wc], [wc, wa]] as const) {
-          const e = edges.get(key(x, y)) ?? { uses: 0, net: 0, n: cr, t, a: twice / 2 };
+          const id = key(edgeIds, x, y);
+          if (id === edges.length) edges.push({ x, y, uses: 0, net: 0, n: cr, t, a: twice / 2 });
+          const e = edges[id]!;
           const dir = x < y ? 1 : -1;
-          // (m) a fold: the second use, wound the other way (consistently), its facet facing away from the first's.
+          // crit-folds, a fold: the second use, wound the other way (consistently), its facet facing away from the
+          // first's.
           if (e.uses === 1 && e.net === -dir && cr[0]! * e.n[0]! + cr[1]! * e.n[1]! + cr[2]! * e.n[2]! < 0) {
             folds++;
             if (e.a <= twice / 2) folded.set(e.t, e.a);
             else folded.set(t, twice / 2);
           }
           e.uses++, e.net += dir;
-          edges.set(key(x, y), e);
         }
       }
     }
     let nonManifold = 0, open = 0, holes = 0;
-    for (const [k2, { uses, net }] of edges) {
+    for (const { x, y, uses, net } of edges) {
       if (uses > 2 || (uses === 2 && net !== 0)) nonManifold++;
       else if (uses === 1) {
         open++;
-        if (onPolylines && !onPolylines.has(k2)) holes++;
+        if (onPolylines && !found(onPolylines, x, y)) holes++;
       }
     }
     out.triangles[k] = triangles;
@@ -218,8 +232,8 @@ const asMesh = (r: TessellationResult): Mesh => ({ origin: r.origin, positions: 
   faces: r.faces.map((f) => ({ source: f.entityId, start: f.start, count: f.count })) });
 
 /**
- * (b): each face's mesh area against the result's area oracle (TessellationResult.oracle), by faceFailures' rules (a
- * face used by several shells meshed once in each; over judged against its boundary chords' bulge where `model` lets
+ * crit-area: each face's mesh area against the result's area oracle (TessellationResult.oracle), by faceFailures' rules
+ * (a face used by several shells meshed once in each; over judged against its boundary chords' bulge where `model` lets
  * it be measured, BULGE_FACTOR); unverified where the oracle trusts no area, unmeasurable where besides the backend's
  * own measure finds the face unsound (TessellationResult.measures' `valid`).
  */
@@ -253,9 +267,10 @@ function judgeAreas(out: FaceRecords, r: TessellationResult, model: BrepData | u
 }
 
 /**
- * (c), (d) and (h) where the backend reports its own (TessellationResult.reported: tess-kerne's): its deviation and
- * normal checks as CHECK says, and the expected count its point cap meshed the face to (its last meshing's), so it
- * can't fail (h) against a slightly different number; other backends' (h) the first meshing's (RecordInputs).
+ * crit-distance, crit-angle and crit-triangles where the backend reports its own (TessellationResult.reported:
+ * tess-kerne's): its deviation and normal checks as CHECK says, and the expected count its point cap meshed the face to
+ * (its last meshing's), so it can't fail crit-triangles against a slightly different number; other backends'
+ * crit-triangles the first meshing's (RecordInputs).
  */
 function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMap<number, number>): void {
   for (const x of r.reported ?? []) {
@@ -270,8 +285,9 @@ function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMa
 }
 
 /**
- * The records with (a.2) written: each face's model edges along which the joined result's mesh is still open (`open`,
- * edge ids: openEdges'), 0 for the rest; unchanged (-1) where the result has no edge polylines to judge by.
+ * The records with crit-manifold (sewn) written: each face's model edges along which the joined result's mesh is still
+ * open (`open`, edge ids: openEdges'), 0 for the rest; unchanged (-1) where the result has no edge polylines to judge
+ * by.
  */
 export function recordSewn(records: FaceRecords, model: BrepData, open: readonly number[], hasEdges: boolean):
   FaceRecords {
@@ -308,7 +324,7 @@ export function recordFilled(records: FaceRecords, filled: TessellationResult, m
   return { ...(out as unknown as FaceRecords), filled: mark };
 }
 
-/** The records with (j) written: the faces of the shells orientResult turned over (`faces`, ids) turned. */
+/** The records with crit-oriented written: the faces of the shells orientResult turned over (`faces`, ids) turned. */
 export function recordOriented(records: FaceRecords, faces: ReadonlySet<number>): FaceRecords {
   const orientation = new Uint8Array(records.entityId.length);
   records.entityId.forEach((id, k) => { orientation[k] = faces.has(id) ? ORIENTATION.turned : ORIENTATION.asShipped; });
@@ -366,9 +382,9 @@ export function recordsFromJson(j: unknown): FaceRecords | undefined {
 }
 
 /**
- * `records` with (h) taken from `from`, another backend's records of the same part, where `from` has its own cap's
- * count (EXPECTED.backend: tess-kerne's) and `records` doesn't: its source EXPECTED.otherCap. `records` itself where
- * nothing is taken.
+ * `records` with crit-triangles taken from `from`, another backend's records of the same part, where `from` has its own
+ * cap's count (EXPECTED.backend: tess-kerne's) and `records` doesn't: its source EXPECTED.otherCap. `records` itself
+ * where nothing is taken.
  */
 export function shareExpected(records: FaceRecords, from: FaceRecords): FaceRecords {
   const rowOf = new Map<number, number>();

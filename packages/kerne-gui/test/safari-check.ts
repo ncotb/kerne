@@ -174,15 +174,18 @@ const open = async (query: string) => {
     addEventListener('error', (e) => pageErrors.push(String(e.message)));
     addEventListener('unhandledrejection', (e) => pageErrors.push(String(e.reason)));`);
 };
-/** What a page says of its model: parts, triangles, errors (and any saying an object isn't disposable), meshing. */
+/**
+ * What a page says of its model: parts, triangles, errors, healing's failures (WebKit's `using` without the dispose
+ * symbols fails every part's: dispose-symbols.ts), meshing.
+ */
 const MODEL = `const m = viewer.model, d = m?.diagnostics ?? [];
   return { parts: m?.parts ?? null, triangles: viewer.stats().triangles,
     errors: d.filter((x) => x.severity === 'error').map((x) => x.message.slice(0, 200)),
-    disposable: d.filter((x) => /not disposable/.test(x.message)).length,
+    healFailed: d.filter((x) => x.code === 'heal.failed').length,
     backend: m?.meshing?.backend ?? null, cacheRun: m?.meshing?.cacheRun ?? null,
     pageErrors: window.pageErrors ?? [] };`;
 interface Model { parts: { total: number; done: number; failed: number } | null; triangles: number; errors: string[];
-  disposable: number; backend: string | null; cacheRun: { backend: string; hits: number; misses: number }[] | null;
+  healFailed: number; backend: string | null; cacheRun: { backend: string; hits: number; misses: number }[] | null;
   pageErrors: string[] }
 
 const only = process.env.ONLY?.split(',');
@@ -200,9 +203,9 @@ const check = async (name: string, body: () => Promise<string | undefined>) => {
   }
   process.stderr.write(`${name}: ${((performance.now() - t) / 1000).toFixed(1)} s\n`);
 };
-/** Every part meshed, no error, nothing not disposable, triangles drawn, no page errors: '' if so, else why. */
+/** Every part meshed, no error, no healing failed, triangles drawn, no page errors: '' if so, else why. */
 const meshedWell = (m: Model, what: string) => !m.parts || m.parts.total === 0 || m.parts.failed !== 0
-  || m.parts.done !== m.parts.total || m.errors.length || m.disposable || m.triangles <= 0 || m.pageErrors.length
+  || m.parts.done !== m.parts.total || m.errors.length || m.healFailed || m.triangles <= 0 || m.pageErrors.length
   ? `${what}: ${JSON.stringify(m)}` : '';
 
 // The STEP assembly healed (the default) and meshed by tess-kerne, SMLib its fallback: healing and the oracle run

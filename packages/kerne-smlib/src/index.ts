@@ -3,7 +3,10 @@
 // each part's B-rep model, heals it and meshes it; our wrapper is AGPL-3.0-only, as the module is as a whole.
 
 import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
-import { edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
+
+export { builderWarnings, FAILURE_KINDS, meshDiagnostics, partFailed } from './builder.ts';
 
 interface SmlibModule {
   HEAPU8: Uint8Array;
@@ -49,7 +52,8 @@ interface SmlibModule {
 const KINDS: EdgeKind[] = ['shared', 'seam', 'free', 'degenerate'];
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 9;
+const ADAPTER = 12;
+
 
 /** The upstream source the module is built from (third_party/pull.sh). */
 const SOURCE = 'SMLib (usd-brep 1.0.1, 3fd5b95)';
@@ -83,6 +87,8 @@ export interface SmlibInitOptions {
   wasm?: BufferSource | URL | string | WebAssembly.Module;
   /** Names the build in `info.version` in place of the module's hash; required with a compiled module. */
   version?: string;
+  /** Give each result SMLib's own times (`result.smlib.times`); off by default, so results are the same each run. */
+  times?: boolean;
 }
 
 export interface SmlibOptions {
@@ -115,6 +121,7 @@ export class SmlibTessellator implements Tessellator {
   readonly heal: boolean;
   readonly scale: number;
   private m?: SmlibModule;
+  private times = false;
   /** SMLib's printed messages during a call: dropped (it prints debugging text only). */
   constructor(opts: SmlibOptions = {}) {
     this.heal = opts.heal ?? true;
@@ -127,8 +134,10 @@ export class SmlibTessellator implements Tessellator {
   async init(opts: SmlibInitOptions = {}): Promise<void> {
     if (this.m) return;
     const { glue, wasm, version } = opts;
-    if (wasm instanceof WebAssembly.Module && version === undefined) throw new TypeError(
-      'kerne-smlib: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash');
+    this.times = opts.times ?? false;
+    if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
+      'kerne-smlib: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
+      'needsVersion');
     const glueUrl = glue === undefined ? new URL('../dist/kerne_smlib.mjs', import.meta.url).href : String(glue);
     const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as SmlibFactory;
     let bytes: BufferSource | undefined;
@@ -156,8 +165,8 @@ export class SmlibTessellator implements Tessellator {
     const missing = REQUIRED_EXPORTS.filter((k) => (this.m as unknown as Record<string, unknown>)[k] === undefined);
     if (missing.length) {
       this.m = undefined;
-      throw new Error(`kerne-smlib: the module lacks ${missing.join(', ')}: is native/smlib_tess.cpp linked in, with `
-        + 'the exports packages/kerne-smlib/build.sh lists?');
+      throw new BackendError(`kerne-smlib: the module lacks ${missing.join(', ')}: is native/smlib_tess.cpp linked in, `
+        + 'with the exports packages/kerne-smlib/build.sh lists?', 'moduleLacks', { missing });
     }
     this.info.version = `${version ?? SOURCE}${id ? `, wasm ${id}` : ''}, adapter ${ADAPTER}`
       + (this.heal ? '' : ', unhealed') + (this.scale === 1 ? '' : `, scale ${String(this.scale)}`);
@@ -165,8 +174,11 @@ export class SmlibTessellator implements Tessellator {
 
   async tessellate(req: TessellationRequest): Promise<TessellationResult> {
     const m = this.m;
-    if (!m) throw new Error('SmlibTessellator: call init() first');
-    if (req.format !== 'cad-brep') throw new Error(`SmlibTessellator: format '${req.format}' isn't taken`);
+    if (!m) throw new BackendError('SmlibTessellator: call init() first', 'notInitialized');
+    if (req.format !== 'cad-brep') {
+      throw new BackendError(`SmlibTessellator: format '${req.format}' isn't taken`, 'formatRefused',
+        { format: req.format });
+    }
     const origin = req.origin ?? [0, 0, 0];
     // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB.)
     const ptr = m._malloc(req.data.length) >>> 0;
@@ -187,12 +199,10 @@ export class SmlibTessellator implements Tessellator {
     }
     const diag = JSON.parse(m.UTF8ToString(m._smlib_diag() >>> 0)) as Record<string, unknown>;
     const diagnostics: TessellationResult['diagnostics'] = [];
-    for (const w of Array.isArray(diag.builder) ? diag.builder as string[] : []) diagnostics.push(
-      { severity: 'warning', message: `SMLib builder: ${w}` });
+    for (const d of builderWarnings(diag.builder)) diagnostics.push(d);
     if (rc !== 0) {
       m._smlib_free();
-      diagnostics.push({ severity: 'error', message: rc === -5 ? `SMLib builder: ${String(diag.error)}`
-        : `SMLib: ${String(diag.error)}` });
+      diagnostics.push(partFailed(rc, diag));
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice(p >>> 2, (p >>> 2) + n);
@@ -252,29 +262,15 @@ export class SmlibTessellator implements Tessellator {
       result.pointIds = Array.from(u32(m._smlib_point_ids(), np), id);
     }
     m._smlib_free();
-    // (The faces the builder left out among them: a face without triangles is a failure, whatever the cause, which
-    // the builder's warnings say.)
-    const failures = Number(diag.failures ?? 0) + Number(diag.leftOut ?? 0);
-    if (failures) diagnostics.push({ severity: 'error', message: `${failures} faces failed to mesh` });
-    if (diag.retried) {
-      diagnostics.push({ severity: 'info', message: `${String(diag.retried)} faces meshed badly in their shells, `
-        + `meshed again alone, unhealed, healed, with shorter edges or larger (${String(diag.improved)} `
-        + 'better so)' });
+    // (The faces the builder left out among the failed: a face without triangles is a failure, whatever the cause,
+    // which the builder's warnings say.)
+    const { stats, diagnostics: meshed } = meshDiagnostics(diag);
+    for (const d of meshed) diagnostics.push(d);
+    if (this.times) {
+      stats.times = { buildMs: Number(diag.msBuild ?? 0), tessellateMs: Number(diag.msTessellate ?? 0),
+        measuresMs: Number(diag.msMeasures ?? 0) };
     }
-    if (diag.folded) {
-      diagnostics.push({ severity: 'info', message: `${String(diag.folded)} triangles SMLib made twice or folded back `
-        + 'on themselves removed' });
-    }
-    if (diag.unjoined) {
-      diagnostics.push({ severity: 'error', message: `${String(diag.unjoined)} edges along which the meshes of the `
-        + "faces they join don't meet: the mesh is open there" });
-    }
-    if (diag.tessError) diagnostics.push({ severity: 'warning', message: `SMLib: ${String(diag.tessError)}` });
-    // (SMLib's own times, for corpus_checks/smlib_occt.ts.)
-    if (globalThis.process?.env.SMLIB_TIMES) {
-      diagnostics.push({ severity: 'info', message: `times ${String(diag.msBuild)} ${String(diag.msTessellate)} `
-        + `${String(diag.msMeasures)}` });
-    }
+    result.smlib = stats;
     return result;
   }
 

@@ -23,16 +23,17 @@
 // UNIT=mm|cm|m|in|ft writes every form in that unit (each format's default without it: 3MF the source's, the others
 // metres), read back as written (our extras say a glTF's or three.js's unit).
 // PLANT=move|colour|hide|edge perturbs every imported scene (a vertex of its first triangle mesh moved 1 mm, its
-// first material's red changed, its first placed part hidden, an edge dropped), to show the check fails then (the
-// edge not in the 3MF forms, which compare no lines).
+// first material's red changed, its first placed part hidden, an edge dropped), to show the check fails then; counted
+// only where it changed what the form compares (not the edge in the 3MF forms, which compare no lines, nor the hidden
+// part where the form skips hidden placements; not a scene without a material, root or edge).
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 // Usage: node --max-old-space-size=12000 corpus_checks/roundtrip_corpus.ts [file-list.txt] [max MB, default 2]
 // (progress on standard error)
 
 import fs from 'node:fs';
-import { exportView, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, placedName, pruneView,
-  tessellateScene, validate, viewDifferences, type ExportView, type ExportNode, type Mat4, type PartRef, type Scene }
-  from '../packages/cad-scene/src/index.ts';
+import { exportView, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances, placedName,
+  pruneView, tessellateScene, validate, viewDifferences, type ExportView, type ExportNode, type Mat4, type PartRef,
+  type Scene } from '../packages/cad-scene/src/index.ts';
 import { import3mf } from '../packages/3mf-import/src/index.ts';
 import { threemf, type ThreeMfOptions } from '../packages/3mf-export/src/index.ts';
 import { glb, type GltfOptions } from '../packages/gltf-export/src/index.ts';
@@ -42,9 +43,8 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { importThreejs } from '../packages/threejs-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 // The process's own meshing pool and workers.
 let tess: WorkerTessellator, workers = 1;
@@ -70,10 +70,12 @@ const GLTF: Partial<Record<Form, GltfOptions>> = {
   'glb-meshopt': { compression: 'meshopt', hidden: 'extension' },
   'glb-instanced': { compression: 'none', hidden: 'extension', instancing: true },
 };
-const zero = () => ({ files: 0, same: 0, invalid: 0, failed: 0, notLoaded: 0, exportMs: 0, importMs: 0, bytes: 0 });
+/** Per form; `planted` the files a plant changed (in what the form compares), `seen` those of them found to differ. */
+const zero = () => ({ files: 0, same: 0, invalid: 0, failed: 0, notLoaded: 0, exportMs: 0, importMs: 0, bytes: 0,
+  planted: 0, seen: 0 });
 type Totals = Record<Form, ReturnType<typeof zero>>;
 /** One file's results: `empty` with nothing to export (no placed part with a mesh), so not compared. */
-interface Result { empty: boolean; totals: Totals; problems: string[] }
+interface Result { empty: boolean; totals: Totals; problems: string[]; unseen: string[] }
 
 /**
  * The largest placed part mesh's extent, millimetres in the world (each placement's scale applied), and how far from
@@ -104,23 +106,43 @@ function largest(view: ExportView): { extent: number; reach: number; local: numb
   return { extent: most, reach, local: far };
 }
 
-/** The planted bug, if any, in an imported scene. */
-function perturb(s: Scene): void {
-  if (!plant) return;
+/**
+ * The planted bug, if any, in an imported scene, and whether it changed what the form compares: a scene without a
+ * material, a root or an edge takes none; a vertex moves 1 mm or 10 x the form's tolerance, whichever is more; a
+ * hidden root counts only where it hides a part with triangles and the form doesn't skip hidden placements, an edge
+ * only where it compares lines.
+ */
+function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; tolerance: number }): boolean {
+  if (!plant) return false;
   const part = s.parts.find((p) => p.lods[0]?.mesh.indices.length);
   if (plant === 'move' && part) {
     const m = part.lods[0]!.mesh;
-    m.positions[m.indices[0]! * 3] = m.positions[m.indices[0]! * 3]! + 1;
+    m.positions[m.indices[0]! * 3] = m.positions[m.indices[0]! * 3]! + Math.max(1, 10 * compares.tolerance);
+    return true;
   }
-  if (plant === 'colour' && s.materials[0]) s.materials[0].color = [(s.materials[0].color[0] + 0.5) % 1,
-    s.materials[0].color[1], s.materials[0].color[2]];
-  if (plant === 'hide' && s.roots.length) s.overrides.push({ path: [0], visible: false, sources: [] });
-  if (plant === 'edge') {
+  if (plant === 'colour' && s.materials[0]) {
+    s.materials[0].color = [(s.materials[0].color[0] + 0.5) % 1, s.materials[0].color[1], s.materials[0].color[2]];
+    return true;
+  }
+  const hides = () => {
+    for (const x of partInstances(s)) {
+      if (x.path[0] === 0 && x.visible && (s.parts[x.part]!.lods[0]?.mesh.indices.length ?? 0) > 0) return true;
+    }
+    return false;
+  };
+  if (plant === 'hide' && s.roots.length && compares.hidden && hides()) {
+    s.overrides.push({ path: [0], visible: false, sources: [] });
+    return true;
+  }
+  if (plant === 'edge' && compares.lines) {
     const e = s.parts.find((p) => p.lods[0]?.mesh.edges?.some((x) => x.kind === 'shared' || x.kind === 'free'));
     const m = e?.lods[0]!.mesh;
-    if (m) m.edges = m.edges!.filter((x, i, all) => i !== all.findIndex((y) => y.kind === 'shared' ||
-      y.kind === 'free'));
+    if (m) {
+      m.edges = m.edges!.filter((x, i, all) => i !== all.findIndex((y) => y.kind === 'shared' || y.kind === 'free'));
+      return true;
+    }
   }
+  return false;
 }
 
 export const check: FileCheck<undefined, Result> = {
@@ -132,7 +154,7 @@ export const check: FileCheck<undefined, Result> = {
   },
   async file(f) {
     const r: Result = { empty: false, totals: Object.fromEntries(FORMS.map((x) => [x, zero()])) as Totals,
-      problems: [] };
+      problems: [], unseen: [] };
     const name = shortName(f);
     const bytes = fs.readFileSync(f);
     const { scene } = await importStep(bytes);
@@ -175,7 +197,15 @@ export const check: FileCheck<undefined, Result> = {
           back = (await importGltf(out.bytes)).scene;
           t.importMs += performance.now() - ti;
         }
-        perturb(back);
+        // Draco's step: 14 bits over a part mesh's extent; meshopt's 16 over its volume; doubled for rounding at both
+        // ends, and the default 1e-4 mm for the lossless forms.
+        // Instancing's transforms are float32 translation, rotation and scale: a few float32 steps at the model's
+        // reach.
+        const tolerance = form === 'glb-draco' ? 2 * extent / 16383 : form === 'glb-meshopt' ? 2 * extent / 65535
+          : form === 'glb-instanced' ? Math.max(1e-4, 8 * reach * 2 ** -24)
+            : THREEMF[form] ? Math.max(1e-4, 4 * local * 2 ** -24) : undefined;
+        const skipHidden = form === 'glb-draco' || form === '3mf-assembly';
+        const planted = perturb(back, { hidden: !skipHidden, lines: !THREEMF[form], tolerance: tolerance ?? 1e-4 });
         const invalid = validate(back);
         if (invalid.length) { t.invalid++; problem(`invalid: ${invalid.slice(0, 3).join('; ')}`); }
         const o = GLTF[form], o3 = THREEMF[form];
@@ -212,17 +242,15 @@ export const check: FileCheck<undefined, Result> = {
         const kept = o3 ? heldView.roots.map(only).map(o3.build === 'assembly' ? spaced : (n) => n) : [];
         const written = o3 ? pruneView({ ...heldView, parts: heldView.parts.filter(has), roots: kept }, has)
           : pruneView(view, o?.hidden === 'extension' || form === 'json' ? undefined : (p) => p.visible);
-        // Draco's step: 14 bits over a part mesh's extent; meshopt's 16 over its volume; doubled for rounding at both
-        // ends, and the default 1e-4 mm for the lossless forms.
-        // Instancing's transforms are float32 translation, rotation and scale: a few float32 steps at the model's
-        // reach.
-        const tolerance = form === 'glb-draco' ? 2 * extent / 16383 : form === 'glb-meshopt' ? 2 * extent / 65535
-          : form === 'glb-instanced' ? Math.max(1e-4, 8 * reach * 2 ** -24)
-            : o3 ? Math.max(1e-4, 4 * local * 2 ** -24) : undefined;
         const d = viewDifferences({ scene: held, view: written }, { scene: back, view: exportView(back, opts) },
-          { tolerance, skipHidden: form === 'glb-draco' || form === '3mf-assembly', lines: !o3, max: 3 });
+          { tolerance, skipHidden, lines: !o3, max: 3 });
         if (d.length) problem(d.join(' | ').slice(0, 600));
         else t.same++;
+        if (planted) {
+          t.planted++;
+          if (d.length) t.seen++;
+          else r.unseen.push(`${form} ${name}`);
+        }
       } catch (e) {
         t.failed++;
         problem(`threw: ${(e as Error).stack?.slice(0, 300)}`);
@@ -237,14 +265,14 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
   const all = corpusFiles(process.argv[2]);
   const list = all.filter((f) => fs.statSync(f).size <= maxBytes);
   const skipped = all.length - list.length;
   const totals = Object.fromEntries(FORMS.map((x) => [x, zero()])) as Totals;
   const problems: string[] = [];
-  const empty: string[] = [];
+  const empty: string[] = [], unseen: string[] = [];
   let files = 0;
   const t0 = Date.now();
   await runFiles(import.meta.url, check, list.map((f) => ({ path: f, job: undefined })), process.argv.slice(2),
@@ -260,6 +288,7 @@ if (import.meta.main) {
         totals[x][k] += r.totals[x][k];
       }
       for (const p of r.problems) if (problems.length < 300) problems.push(p);
+      for (const x of r.unseen) unseen.push(x);
     });
 
   console.log(`${files} files (${skipped} over the size limit), ${((Date.now() - t0) / 1000).toFixed(0)} s` +
@@ -273,4 +302,12 @@ if (import.meta.main) {
   }
   console.log(`problems ${problems.length}`);
   for (const p of problems) console.log(`  ${p}`);
+  if (plant) {
+    // Every file and form the plant changed must differ.
+    const planted = FORMS.reduce((n, x) => n + totals[x].planted, 0);
+    const seen = FORMS.reduce((n, x) => n + totals[x].seen, 0);
+    console.log(`PLANT=${plant}: ${planted} files and forms planted, ${seen} seen`);
+    console.log(`  not seen: ${unseen.slice(0, 20).join('; ') || 'none'}`);
+    plantVerdict(planted, seen);
+  }
 }

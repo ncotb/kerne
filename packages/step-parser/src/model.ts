@@ -1,5 +1,7 @@
 // The raw instance model: Part 21 values exactly as written, with no schema knowledge. See README.md.
 
+import { STEP_DIAGNOSTIC_MESSAGES, type StepDiagnosticCode, type StepDiagnosticData } from './codes.ts';
+
 export type Value =
   | { k: 'int'; v: number | bigint }
   | { k: 'real'; v: number }
@@ -79,18 +81,55 @@ export type Severity = 'error' | 'warning' | 'info';
 
 export interface Diagnostic {
   severity: Severity;
+  /** For people; logic tests `code` and reads `data`, never this. */
   message: string;
   /** Byte offset in the input, when known. */
   offset?: number;
   /** Instance id, when the problem belongs to one instance. */
   id?: number;
+  /** What it says, for code (as cad-scene's codes.ts): every parser diagnostic has one (codes.ts). */
+  code: StepDiagnosticCode;
+  /** The code's data. */
+  data: StepDiagnosticData[StepDiagnosticCode];
 }
 
+/** A diagnostic with a code: its message made from its data. */
+export type StepCodedDiagnostic<C extends StepDiagnosticCode = StepDiagnosticCode> = { [K in C]: {
+  severity: Severity;
+  message: string;
+  offset?: number;
+  id?: number;
+  code: K;
+  data: StepDiagnosticData[K];
+} }[C];
+
+/** A diagnostic of `code` with `data`, its message the code's (a place added by the caller where it has one). */
+export function stepCoded<C extends StepDiagnosticCode>(severity: Severity, code: C, data: StepDiagnosticData[C]):
+  StepCodedDiagnostic<C> {
+  const message = (STEP_DIAGNOSTIC_MESSAGES as Record<StepDiagnosticCode, (d: unknown) => string>)[code](data);
+  return { severity, message, code, data } as unknown as StepCodedDiagnostic<C>;
+}
+
+/** Whether `d` has code `code` (its `data` then that code's). */
+export function stepHasCode<C extends StepDiagnosticCode>(d: { code?: StepDiagnosticCode }, code: C):
+  d is StepCodedDiagnostic<C> {
+  return d.code === code;
+}
+
+/** What a malformed instance's decoding met: a ParseError's `code`. */
+export type ParseErrorCode = 'emptyComplex' | 'textAfterList' | 'unterminatedComment' | 'expectedChar'
+  | 'textAfterEnd' | 'expectedDigits' | 'expectedKeyword' | 'expectedCommaOrParen' | 'unterminatedString'
+  | 'invalidBinaryDigit' | 'unterminatedBinary' | 'invalidEnumeration' | 'unexpectedEnd' | 'unexpectedChar'
+  | 'expectedNumber';
+
+/** A malformed instance: what was met (`code`) and where (`offset`, a byte); the message is for people. */
 export class ParseError extends Error {
   readonly offset: number;
-  constructor(message: string, offset: number) {
+  readonly code: ParseErrorCode;
+  constructor(message: string, offset: number, code: ParseErrorCode) {
     super(`${message} at byte ${offset}`);
     this.name = 'ParseError';
     this.offset = offset;
+    this.code = code;
   }
 }

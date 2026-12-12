@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { exportView, identity, multiply, type Mat4, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { exportView, identity, multiply, type Mat4, type Mesh, NotRigidError, type Scene } from '@ncotb/cad-scene';
+
+/** A NotRigidError naming `where`. */
+const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
+  && (where === undefined || e.where === where);
 import { formatFloat32, ROOT_TRANSFORM, threejsChunks, threejsJson } from '../src/index.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
 
@@ -39,7 +43,7 @@ function scene(): Scene {
   const brep = (name: string) => (
     { name, sources: [{ format: 'step', id: 50 }], properties: { pn: 'X-1' },
     origin: [0, 0, 0] as [number, number, number], lods: [],
-    brep: { format: 'step' as const, model: new BrepBuilder().finish() } });
+    brep: { model: new BrepBuilder().finish() } });
   return {
     unit: 'millimetre',
     components: [
@@ -283,7 +287,7 @@ test('transforms: placements as ObjectLoader decomposes them; a scene with one n
   for (const [k, v] of [[4, 0.6], [0, -1]] as const) {
     const t = scene();
     t.components[0]!.children[0]!.transform[k] = v;
-    assert.throws(() => threejsChunks(t, view), /component 0 \(asm\), child 0: a transform that isn't a rotation/);
-    assert.throws(() => threejsJson(t, view), /isn't a rotation and a translation/);
+    assert.throws(() => threejsChunks(t, view), notRigid('component 0 (asm), child 0'));
+    assert.throws(() => threejsJson(t, view), notRigid('component 0 (asm), child 0'));
   }
 });

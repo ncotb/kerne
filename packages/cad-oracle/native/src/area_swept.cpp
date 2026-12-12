@@ -25,21 +25,28 @@ namespace {
 LoopPieces loopPieces(Oracle::Impl& I, int f, double Pu, double Pv) {
   LoopPieces L;
   const Model& model = I.model;
-  auto fail = [&](Status st, const char* why) {
+  auto fail = [&](Status st, Why why) {
     L.status = st, L.why = why;
     return std::move(L);
   };
   const int32_t np = cg_face_pieces(I.h, f);
   if (np < 0) return fail(Status::invalidModel, faceStatusWhy(-np));
-  std::vector<int> loopOf(model.coedges(), -1);
-  for (int l = model.faceFirstLoop(f); l < model.faceFirstLoop(f) + model.faceLoopCount(f); l++)
+  // Each coedge's edge loop, over the span of the face's own coedges (the part's whole would be a pass over every
+  // coedge per face measured).
+  const int l0 = model.faceFirstLoop(f), l1 = l0 + model.faceLoopCount(f);
+  int lo = model.coedges(), hi = 0;
+  for (int l = l0; l < l1; l++)
+    if (model.loopCount(l) > 0)
+      lo = std::min(lo, model.loopFirst(l)), hi = std::max(hi, model.loopFirst(l) + model.loopCount(l));
+  std::vector<int> loopOf(std::max(0, hi - lo), -1);
+  for (int l = l0; l < l1; l++)
     for (int k = model.loopFirst(l); k < model.loopFirst(l) + model.loopCount(l); k++)
-      if (model.loopKind(l) == CBR_LOOP_EDGE) loopOf[k] = l;
+      if (model.loopKind(l) == CBR_LOOP_EDGE) loopOf[k - lo] = l;
   {
     const double* sc = cg_scratch();
     for (int i = 0; i < np; i++) {
       const int c = static_cast<int>(sc[3 * i]);
-      L.pieces.push_back({c, c >= 0 && c < model.coedges() ? loopOf[c] : -1, sc[3 * i + 1], sc[3 * i + 2]});
+      L.pieces.push_back({c, c >= lo && c < hi ? loopOf[c - lo] : -1, sc[3 * i + 1], sc[3 * i + 2]});
     }
   }
   // Each loop's pieces unwrapped: a piece's start brought within half a period of the previous piece's end; the
@@ -62,7 +69,7 @@ LoopPieces loopPieces(Oracle::Impl& I, int f, double Pu, double Pv) {
       L.windV.push_back(Pv > 0 ? std::round((b.y - a.y) / Pv) : 0);
     }
   }
-  if (!ok) return fail(Status::invalidModel, "a p-curve not evaluated");
+  if (!ok) return fail(Status::invalidModel, Why::pcurveNotEvaluated);
   return L;
 }
 
@@ -71,13 +78,13 @@ SweptFace sweptFace(Oracle::Impl& I, int f) {
   const Model& model = I.model;
   const int s = F.surface = model.faceSurface(f);
   F.extrusion = model.surfaceKind(s) == CBR_SURFACE_EXTRUSION;
-  auto fail = [&](Status st, const char* why) {
+  auto fail = [&](Status st, Why why) {
     F.status = st, F.why = why;
     return F;
   };
   const double* R = model.surfaceReals(s);
   F.C = I.curve(model.surfaceInts(s)[0]);
-  if (!F.C) return fail(Status::unsupported, "a profile curve not supported");
+  if (!F.C) return fail(Status::unsupported, Why::profileKind);
   double info[16];
   if (int32_t r = cg_face_info(I.h, f, NAN, info)) return fail(Status::invalidModel, faceStatusWhy(r));
   F.Pu = info[1], F.Pv = info[2];
@@ -102,7 +109,7 @@ SweptFace sweptFace(Oracle::Impl& I, int f) {
   if (info[6] > 0) F.flags |= flagProjectedBoundary;
   if (info[7] + info[8] > 0) F.flags |= flagEdgesPlaced;
   LoopPieces L = loopPieces(I, f, F.Pu, F.Pv);
-  if (*L.why) return fail(L.status, L.why);
+  if (L.why != Why::none) return fail(L.status, L.why);
   F.pieces = std::move(L.pieces);
   for (double w : L.windU) F.windU += w;
   // Any loop winding v by itself, whatever the others do: two winding it opposite ways (a band round a tube between
@@ -241,24 +248,24 @@ FaceMeasure Oracle::Impl::swept(int f) {
   const int s = model.faceSurface(f);
   const bool extrusion = model.surfaceKind(s) == CBR_SURFACE_EXTRUSION;
   m.method = extrusion ? Method::extrusion : Method::revolution;
-  auto fail = [&](Status st, const char* why) {
+  auto fail = [&](Status st, Why why) {
     m.area = {NAN, INFINITY, st};
     m.why = why;
     return m;
   };
   const double* R = model.surfaceReals(s);
   const Curve* C = curve(model.surfaceInts(s)[0]);
-  if (!C) return fail(Status::unsupported, "a profile curve not supported");
+  if (!C) return fail(Status::unsupported, Why::profileKind);
 
   const SweptFace F = sweptFace(*this, f);
-  if (*F.why) return fail(F.status, F.why);
+  if (F.why != Why::none) return fail(F.status, F.why);
   m.flags |= F.flags;
   // A loop winding v takes the seam's term where the surface is a torus's like (seamTerm); else (a loop winding u with
   // no pole for the face to hold, loops whose windings don't cancel) the term the method lacks is no part of any
   // error.
   const bool seam = (F.flags & flagWinds) && !extrusion && F.Pu > 0 && F.Pv > 0 && F.poleV.empty() && F.windU == 0
     && F.windV == 0;
-  if ((F.flags & flagWinds) && !seam) return fail(Status::unsupported, kWindsWhy);
+  if ((F.flags & flagWinds) && !seam) return fail(Status::unsupported, Why::winds);
   if (F.pieces.empty()) {
     // Bounded by nothing: a revolution closed in v (its profile closed, or meeting the axis at both ends) is its
     // whole area, 2 pi int rho |C'|; anything else is unbounded, nothing to measure.
@@ -357,7 +364,7 @@ FaceMeasure Oracle::Impl::swept(int f) {
 
   SweptTotals T = sweptIntegral(*this, F, 1, [&](double u, double v, double* out) { *out = H({u, v}); },
     {F.size * F.size}, options.relTol);
-  if (T.failed) return fail(Status::invalidModel, "a p-curve not evaluated");
+  if (T.failed) return fail(Status::invalidModel, Why::pcurveNotEvaluated);
   double sum = T.value[0];
   Status status = T.status;
   if (gStatus != Status::ok && status == Status::ok) status = gStatus;

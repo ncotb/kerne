@@ -108,7 +108,10 @@ export function splitVertices(module: GeomModule, d: BrepData): SplitResult | un
       if (!(dist(gp[i]!.p, gp[j]!.p) > APART * tv)) joint[top(i)] = top(j);
     }
     const points = new Map<number, number[]>();
-    gp.forEach((x, i) => (points.get(top(i)) ?? points.set(top(i), []).get(top(i))!).push(...x.ns));
+    gp.forEach((x, i) => {
+      const to = points.get(top(i)) ?? points.set(top(i), []).get(top(i))!;
+      for (const n of x.ns) to.push(n);
+    });
     if (points.size < 2) continue;
     const gs = [...points.values()].map((ns) => ({ ns, p: mean(ns) }));
     // The group nearest the vertex's point keeps it; each other one gets its own at its ends' mean.

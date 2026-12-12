@@ -3,7 +3,10 @@
 
 import type { Diagnostic, EdgeKind, TessellationRequest, TessellationResult, Tessellator,
   TessellatorInfo } from '@ncotb/cad-scene';
-import { openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, coded, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { builderWarnings, partAborted, partFailed } from './builder.ts';
+
+export { builderWarnings, FAILURE_KINDS, partAborted, partFailed } from './builder.ts';
 
 interface OcctModule {
   HEAPU8: Uint8Array;
@@ -65,11 +68,11 @@ export const MAX_MESSAGES = 10;
 export const MAX_MESSAGE_CHARS = 1000;
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 4;
+const ADAPTER = 8;
 
 /** Collects one tessellate call's messages, within the limits. Exported for the tests. */
 export class Messages {
-  readonly kept: string[] = [];
+  readonly kept: { text: string; charsLeftOut: number }[] = [];
   chars = 0;
   dropped = 0;
   add(text: string): void {
@@ -77,12 +80,12 @@ export class Messages {
     if (!t) return;
     if (this.kept.length === MAX_MESSAGES || this.chars === MAX_MESSAGE_CHARS) { this.dropped++; return; }
     const kept = t.slice(0, MAX_MESSAGE_CHARS - this.chars);
-    this.kept.push(kept.length < t.length ? `${kept}...` : kept);
+    this.kept.push({ text: kept, charsLeftOut: t.length - kept.length });
     this.chars += kept.length;
   }
   diagnostics(): Diagnostic[] {
-    const d: Diagnostic[] = this.kept.map((t) => ({ severity: 'warning', message: `OCCT: ${t}` }));
-    if (this.dropped) d.push({ severity: 'warning', message: `OCCT: ${this.dropped} more messages left out` });
+    const d: Diagnostic[] = this.kept.map((k) => coded('warning', 'occt.printed', k));
+    if (this.dropped) d.push(coded('warning', 'occt.printedLeftOut', { count: this.dropped }));
     return d;
   }
 }
@@ -158,6 +161,8 @@ export class OcctTessellator implements Tessellator {
     if (this.route === 'native') this.info.formats = ['cad-brep', 'step'];
   }
   private m?: OcctModule;
+  /** A new instance of the module init loaded, for one a call left dead (an abort inside OCCT). */
+  private instantiate?: () => Promise<OcctModule>;
   /** Where OCCT's messages go during a tessellate call; outside one (init) they're dropped. */
   private messages?: Messages;
 
@@ -170,8 +175,9 @@ export class OcctTessellator implements Tessellator {
   async init(opts: OcctInitOptions = {}): Promise<void> {
     if (this.m) return;
     const { glue, wasm, version } = opts;
-    if (wasm instanceof WebAssembly.Module && version === undefined) throw new TypeError(
-      'kerne-occt: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash');
+    if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
+      'kerne-occt: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
+      'needsVersion');
     const glueUrl = glue === undefined ? new URL('../dist/kerne_occt.mjs', import.meta.url).href : String(glue);
     const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as OcctFactory;
     let bytes: BufferSource | undefined;
@@ -185,24 +191,27 @@ export class OcctTessellator implements Tessellator {
     }
     const id = bytes && await wasmId(bytes);
     // Emscripten waits on `done` without a way to fail, so a failed instantiation rejects alongside it.
-    let fail!: (e: unknown) => void;
-    const failed = new Promise<never>((_, reject) => (fail = reject));
-    this.m = (await Promise.race([factory({
-      instantiateWasm: (imports, done) => {
-        WebAssembly.instantiate(module, imports).then(done, fail);
-        return {};
-      },
-      // OCCT prints to standard output (and maybe error): kept as diagnostics instead of written anywhere.
-      print: (text) => this.messages?.add(text),
-      printErr: (text) => this.messages?.add(text),
-    }), failed])) as OcctModule;
+    const instantiate = async () => {
+      let fail!: (e: unknown) => void;
+      const failed = new Promise<never>((_, reject) => (fail = reject));
+      return (await Promise.race([factory({
+        instantiateWasm: (imports, done) => {
+          WebAssembly.instantiate(module, imports).then(done, fail);
+          return {};
+        },
+        // OCCT prints to standard output (and maybe error): kept as diagnostics instead of written anywhere.
+        print: (text) => this.messages?.add(text),
+        printErr: (text) => this.messages?.add(text),
+      }), failed])) as OcctModule;
+    };
+    this.m = await instantiate();
     // Emscripten's glue names every export it expects, undefined where the module lacks it: so the value, not the
     // key (another build's minified exports can still fill the names, so this doesn't catch every wrong module).
     const missing = REQUIRED_EXPORTS.filter((k) => (this.m as unknown as Record<string, unknown>)[k] === undefined);
     if (missing.length) {
       this.m = undefined;
-      throw new Error(`kerne-occt: the module lacks ${missing.join(', ')}: is native/occt_tess.cpp linked in, with the `
-        + 'exports packages/kerne-occt/build.sh lists?');
+      throw new BackendError(`kerne-occt: the module lacks ${missing.join(', ')}: is native/occt_tess.cpp linked in, `
+        + 'with the exports packages/kerne-occt/build.sh lists?', 'moduleLacks', { missing });
     }
     // Our OCCT patches the module was built with, named unless the host names its build itself.
     const patches = this.m._occt_patches ? this.m.UTF8ToString(this.m._occt_patches()) : '';
@@ -210,25 +219,30 @@ export class OcctTessellator implements Tessellator {
     const name = version ?? ours + (patches ? ` + patches ${patches}` : '');
     if (this.route === 'native' && !this.m._occt_tessellate_model) {
       this.m = undefined;
-      throw new Error('kerne-occt: the native route needs a module with _occt_tessellate_model '
-        + "(a build since phase 7); route: 'step' reads STEP with an older one");
+      throw new BackendError('kerne-occt: the native route needs a module with _occt_tessellate_model '
+        + "(a build since phase 7); route: 'step' reads STEP with an older one", 'moduleLacks',
+        { missing: ['_occt_tessellate_model'] });
     }
+    this.instantiate = instantiate;
     this.info.version = `${name}${id ? `, wasm ${id}` : ''}, adapter ${ADAPTER}`
       + (this.route === 'native' ? ', native builder' : '');
   }
 
   async tessellate(req: TessellationRequest): Promise<TessellationResult> {
+    if (!this.m && this.instantiate) this.m = await this.instantiate();
     const m = this.m;
-    if (!m) throw new Error('OcctTessellator: call init() first');
+    if (!m) throw new BackendError('OcctTessellator: call init() first', 'notInitialized');
     const native = req.format === 'cad-brep';
-    if (native ? this.route !== 'native' : req.format !== 'step') throw new Error(
-      `OcctTessellator: format '${req.format}' isn't taken by the ${this.route} route`);
+    if (native ? this.route !== 'native' : req.format !== 'step') throw new BackendError(
+      `OcctTessellator: format '${req.format}' isn't taken by the ${this.route} route`, 'formatRefused',
+      { format: req.format });
     const origin = req.origin ?? [0, 0, 0];
     const ptr = m._malloc(req.data.length);
     m.HEAPU8.set(req.data, ptr);
     let rc: number;
     const messages = this.messages = new Messages();
     m._occt_set_measures?.(req.measures ? 1 : 0);
+    let aborted = false;
     try {
       // (OCCT's one angle is the faces' angle, angularDeflection: it turns half of it per chord along edges, as the
       // profiles' edge angle asks: cad-scene's docs/dev-notes.md.)
@@ -236,21 +250,30 @@ export class OcctTessellator implements Tessellator {
         origin[0], origin[1], origin[2])
         : m._occt_tessellate(ptr, req.data.length, req.rootId ?? 0, req.linearDeflection, req.angularDeflection, 0,
           origin[0], origin[1], origin[2]);
+    } catch (e) {
+      // An abort inside OCCT (a trap: nothing in our wrapper aborts) leaves the instance dead: the part fails, and
+      // the next call gets a new instance. Anything else is ours to throw.
+      if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+      aborted = true;
+      this.m = undefined;
+      rc = 0;
     } finally {
-      m._free(ptr);
+      if (!aborted) m._free(ptr);
       this.messages = undefined;
+    }
+    if (aborted) {
+      const diagnostics = messages.diagnostics();
+      diagnostics.push(partAborted());
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
     }
     const diagText = m.UTF8ToString(m._occt_diag());
     const diag = JSON.parse(diagText) as Record<string, unknown>;
     const diagnostics = messages.diagnostics();
     // The builder's: faces it left out.
-    for (const w of Array.isArray(diag.builder) ? diag.builder as string[] : []) diagnostics.push(
-      { severity: 'warning', message: `native builder: ${w}` });
+    for (const d of builderWarnings(diag.builder)) diagnostics.push(d);
     if (rc !== 0) {
       m._occt_free();
-      diagnostics.push({ severity: 'error',
-        message: rc === -5 ? `native builder: ${String(diag.error)}`
-          : `OCCT: ${String(diag.error)}${diag.what ? `: ${String(diag.what)}` : ''}` });
+      diagnostics.push(partFailed(rc, diag));
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
     }
     // Copy out of the heap: it can move on the next allocation.
@@ -329,14 +352,13 @@ export class OcctTessellator implements Tessellator {
       result.pointIds = Array.from(u32(m._occt_point_ids(), np), id);
     }
     m._occt_free();
-    if (diag.unmapped) diagnostics.push(
-      { severity: 'info', message: `${String(diag.unmapped)} faces without a STEP entity id` });
+    if (diag.unmapped) diagnostics.push(coded('info', 'occt.facesUnmapped', { count: Number(diag.unmapped) }));
     if (diag.noTriangulation) diagnostics.push(
-      { severity: 'error', message: `${String(diag.noTriangulation)} faces failed to mesh` });
+      coded('error', 'mesh.facesFailed', { count: Number(diag.noTriangulation), faces: [] }));
     if (diag.curvesUnmapped) diagnostics.push(
-      { severity: 'info', message: `${String(diag.curvesUnmapped)} curves without a STEP entity id` });
+      coded('info', 'occt.curvesUnmapped', { count: Number(diag.curvesUnmapped) }));
     if (diag.curvesNoPolygon) diagnostics.push(
-      { severity: 'warning', message: `${String(diag.curvesNoPolygon)} curves failed to discretize` });
+      coded('warning', 'occt.curvesNoPolygon', { count: Number(diag.curvesNoPolygon) }));
     return result;
   }
 
@@ -346,5 +368,6 @@ export class OcctTessellator implements Tessellator {
 
   dispose(): void {
     this.m = undefined;
+    this.instantiate = undefined;
   }
 }

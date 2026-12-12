@@ -13,12 +13,13 @@ import { VERSION } from './version.ts';
 export const REPOSITORY = 'https://github.com/ncotb/kerne';
 
 /**
- * Shows it, with the model open (rows of a table, its metadata behind a details link: file-details.ts, and its
- * errors and warnings behind another: `problems`, problems.ts's dialog), if any, and with `updates` Check for updates
- * (only when pressed: update-check.ts), saying whether the server has another version (`updates`' state, shared with
- * the controls' badge) with Reload (`reload`, by default a plain reload); with `client`, a Client details link
- * (client-info.ts's dialog). With `clearCache`, Clear mesh cache (the dialog left open, the button saying it's done);
- * with a model, Mesh again, which closes it. Resolves when it's closed, with `meshAgain` if that closed it.
+ * Shows it, with the model open (rows of a table, its metadata behind a details link: file-details.ts, and its errors
+ * and warnings behind another: `problems`, problems.ts's dialog), if any, and with `updates` Check for updates (only
+ * when pressed: update-check.ts), saying whether the server has another version (`updates`' state, shared with the
+ * controls' badge) with Reload (`reload`, by default a plain reload); with `client`, a Client details link
+ * (client-info.ts's dialog). With `clearCache`, Clear mesh cache (the dialog left open, the button disabled once
+ * pressed, its label kept); with a model, Mesh again, which closes it. Resolves when it's closed, with `meshAgain` if
+ * that closed it.
  */
 export async function showAbout(model?: { rows: [string, string][]; properties: Properties;
   stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void },
@@ -28,10 +29,11 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
   update.className = 'update';
   update.hidden = !updates;
   const text = document.createElement('span');
-  const button = (label: string, f: () => void) => {
+  const button = (key: string, label: string, f: () => void) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = label;
+    b.dataset.action = key;
     b.addEventListener('click', f);
     return b;
   };
@@ -47,7 +49,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
     reloadButton.hidden = checking || !t;
     reloadButton.disabled = !updates?.state.ready;
   };
-  const check = button('Check for updates', () => {
+  const check = button('checkUpdates', 'Check for updates', () => {
     checking = check.disabled = true;
     show();
     void updates?.check(true).then((r) => {
@@ -58,7 +60,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
       show();
     });
   });
-  const reloadButton = button('Reload', reload);
+  const reloadButton = button('reload', 'Reload', reload);
   // The button first and the result beside it (index.html), so the button never moves as the result changes.
   update.append(check, text, reloadButton);
   show();
@@ -70,7 +72,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
   };
   updates?.listeners.add(changed);
   try {
-    const r = await showDialog({
+    const r = await showDialog({ key: 'about',
       title: 'kerne',
       body: [
         'Views STEP, glTF, three.js and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +
@@ -85,17 +87,19 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         ...(import.meta.env.PROD ? [{ text: ' What the viewer bundles, and under which licenses: ' },
           { text: 'licenses.md', href: new URL('licenses.md', document.baseURI).href }, { text: '.' }] : [])],
         [{ text: 'Source: ' }, { text: REPOSITORY.replace('https://', ''), href: REPOSITORY }],
-        ...(client ? [[{ text: 'Client details', action: client }]] : []),
-        ...(model ? [[{ text: 'Current model (' }, { text: 'details', action: () => void showFileDetails(
-          model.properties, model.stretched, model.file) }, { text: ', ' },
-        { text: 'errors/warnings', action: model.problems }, { text: '):' }], model.rows] : ['No model open.']),
+        ...(client ? [[{ text: 'Client details', action: client, key: 'clientDetails' }]] : []),
+        ...(model ? [[{ text: 'Current model (' }, { text: 'details', key: 'modelDetails', action: () =>
+          void showFileDetails(model.properties, model.stretched, model.file) }, { text: ', ' },
+        { text: 'errors/warnings', action: model.problems, key: 'problems' }, { text: '):' }], model.rows]
+          : ['No model open.']),
       ],
       buttons: [
         ...(model ? [{ label: 'Mesh again', value: 'meshAgain' }] : []),
+        // (Disabled once pressed, its label kept, so the row doesn't move on a narrow screen; the status line says
+        // it's done, or why not, when the button comes back.)
         ...(clearCache ? [{ label: 'Clear mesh cache', value: 'clear', action: (b: HTMLButtonElement) => {
           b.disabled = true;
-          void clearCache().then(() => { b.textContent = 'Mesh cache cleared'; },
-            (e: Error) => { b.textContent = `Not cleared: ${e.message}`; });
+          void clearCache().catch(() => { b.disabled = false; });
         } }] : []),
         { label: 'Close', value: 'close', primary: true }],
     });

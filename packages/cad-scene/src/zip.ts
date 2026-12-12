@@ -12,9 +12,12 @@
 // triangles cover what the face's mesh covered, as close to its points.
 
 import type { BrepData } from '@ncotb/cad-brep';
+import { KeyIndex, pointKey } from './coincident.ts';
+import { coded, messageOf } from './codes.ts';
+import { InvariantError } from './errors.ts';
 import { joinEdges, type Joined } from './join.ts';
-import { edgeUsers, openEdges, openEdgesCount, openEdgesMessage } from './open-edges.ts';
-import { nearestOnPolyline } from './nearest.ts';
+import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
+import { NearestPoints, nearestOnPolyline, WithinBoxes } from './nearest.ts';
 import { recordSewn } from './records.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
@@ -27,6 +30,40 @@ export const ZIP_WIDTH = 1;
  */
 export const ZIP_SPLIT_CORNERS = 8;
 
+/** Why a face's band (its open runs' strip) wasn't zipped. */
+export type ZipBand = 'closedRun' | 'innerNotOnePath' | 'noTriangleFacing' | 'ringFacesNoWay';
+const ZIP_BAND_WORDS: { readonly [B in ZipBand]: string } = { closedRun: 'a closed run',
+  innerNotOnePath: 'its inner side not one path', noTriangleFacing: 'no triangle facing the face\'s way',
+  ringFacesNoWay: 'a ring whose band faces no way throughout' };
+
+const ZIP_SKIP_WORDS = {
+  manyFaces: 'an open edge of three or more faces',
+  notSharedAlone: 'an open edge not shared with the other backend\'s face alone',
+  polylinesUnchained: 'polylines that don\'t chain',
+  neighbourOffPolyline: 'its neighbour\'s mesh not on the polyline',
+  boundaryOffPolylines: 'its boundary off the polylines by more than the width',
+  noBoundaryAlongOpen: 'no boundary along an open edge',
+  polylineOffBoundary: 'a polyline off its old boundary by more than the width',
+  oldPointsOff: 'its old points off the new triangles by more than the width',
+  trianglesOverlap: 'its triangles then overlapping',
+  boundaryNotPolylines: 'its boundary then not its edges\' polylines',
+} as const;
+
+/**
+ * Why a face wasn't zipped: a kind, or its band not zipped (and its loop neither), with why its band wasn't (none:
+ * it had no closed run).
+ */
+export type ZipSkip = { kind: keyof typeof ZIP_SKIP_WORDS }
+  | { kind: 'bandNotZipped' | 'neitherZipped'; band?: ZipBand };
+
+/** A ZipSkip's words, for people: nothing reads them back. */
+export function zipSkipWords(x: ZipSkip): string {
+  if (x.kind !== 'bandNotZipped' && x.kind !== 'neitherZipped') return ZIP_SKIP_WORDS[x.kind];
+  const band = 'band' in x && x.band ? ZIP_BAND_WORDS[x.band] : '';
+  return x.kind === 'bandNotZipped' ? `its band not zipped (${band})`
+    : `neither its band (${band}) nor its loop (no triangle facing the face's way) zipped`;
+}
+
 export interface Zipped {
   /** The result, zipped (`r` itself where nothing was). */
   result: TessellationResult;
@@ -36,8 +73,8 @@ export interface Zipped {
   faces: number[];
   /** The edges still open, by id (openEdges on the result). */
   open: number[];
-  /** Why each face asked for with an open edge wasn't zipped, by id. */
-  skipped: Map<number, string>;
+  /** Why each face asked for with an open edge wasn't zipped, by id (zipSkipWords its words). */
+  skipped: Map<number, ZipSkip>;
   /**
    * The open edges of three or more faces met (not a manifold in the model: left as they are, the faces with them not
    * zipped), by id, each with how far apart its polylines are where it has several (manyFacesGap).
@@ -50,13 +87,24 @@ const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dist = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const kp = (p: V3) => `${p[0] + 0},${p[1] + 0},${p[2] + 0}`;
-const pair = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+/** A set of points' pairs (by their numbers), either way round. */
+const pairs = () => new KeyIndex(2);
+const pairIn = (s: KeyIndex, a: number, b: number) => (a < b ? s.get(a, b) : s.get(b, a));
+const pairTo = (s: KeyIndex, a: number, b: number) => (a < b ? s.add(a, b) : s.add(b, a));
 
 /** q's distance from polyline P. */
 function project(P: readonly V3[], q: V3): { d: number } {
   if (P.length === 1) return { d: dist(P[0]!, q) };
   return { d: nearestOnPolyline(P, q)?.d ?? Infinity };
+}
+
+/** Segments' boxes, for WithinBoxes. */
+function segmentBoxes(segs: readonly (readonly [V3, V3])[]): WithinBoxes {
+  const b = new Float64Array(6 * segs.length);
+  segs.forEach(([p, q], i) => {
+    for (let c = 0; c < 3; c++) b[6 * i + c] = Math.min(p[c]!, q[c]!), b[6 * i + 3 + c] = Math.max(p[c]!, q[c]!);
+  });
+  return new WithinBoxes(b);
 }
 
 /** p's distance from triangle abc. */
@@ -94,10 +142,13 @@ type Corner = V3 | number;
  * (that edge's polyline's points) or within the width of a run, every point of a run within the width of the face's
  * old boundary along it, every point of its dropped triangles within the width of the new ones, the new triangles
  * facing as its vertex normals (else the old triangles) say, its mesh then an oriented manifold whose boundary is only
- * its edges' polylines'. A result without edge polylines comes back as it is.
+ * its edges' polylines'. A result without edge polylines comes back as it is. `work`, where given, counts the old
+ * points and triangles (and their trees' nodes) looked at for which way new triangles face.
  */
-export function zipFaces(d: BrepData, r: TessellationResult, deflection: number, faces: ReadonlySet<number>): Zipped {
-  const skipped = new Map<number, string>(), many = new Map<number, { edge: number; polylines: number; gap: number }>();
+export function zipFaces(d: BrepData, r: TessellationResult, deflection: number, faces: ReadonlySet<number>,
+  work?: { visited: number }): Zipped {
+  const skipped = new Map<number, ZipSkip>();
+  const many = new Map<number, { edge: number; polylines: number; gap: number }>();
   const manyFaces = () => [...many.values()].sort((a, b) => a.edge - b.edge);
   const none = (open: number[]): Zipped => ({ result: r, zipped: [], faces: [], open, skipped,
     manyFaces: manyFaces() });
@@ -111,6 +162,8 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
   let used = positions.length / 3;
   const at = (i: number): V3 => [positions[3 * i]!, positions[3 * i + 1]!, positions[3 * i + 2]!];
   const nat = (i: number): V3 => [normals![3 * i]!, normals![3 * i + 1]!, normals![3 * i + 2]!];
+  // Points by number (the same where their coordinates are), for sets and maps of them past a Map's limit.
+  const points = new KeyIndex(6), kp = (p: V3) => pointKey(points, p);
   const key = (i: number) => kp(at(i));
   const add = (p: V3, n: V3 | undefined) => {
     if (3 * (used + 1) > positions.length) {
@@ -140,15 +193,16 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     polyline.set(e.entityId, polyline.has(e.entityId) ? null : pts);
     (polylines.get(e.entityId) ?? polylines.set(e.entityId, []).get(e.entityId)!).push(pts);
   }
-  // A face's mesh edges by position: how many of its triangles have each, and one of them (its offset, its ends as
-  // that triangle runs).
+  // A face's mesh edges by position (numbered in `keys`): how many of its triangles have each, and one of them (its
+  // offset, its ends as that triangle runs).
   const meshEdges = (t: readonly number[]) => {
-    const m = new Map<string, { n: number; a: number; b: number; tri: number }>();
+    const m = { keys: pairs(), n: [] as number[], a: [] as number[], b: [] as number[], tri: [] as number[] };
     for (let k = 0; k < t.length; k += 3) for (let j = 0; j < 3; j++) {
       const a = t[k + j]!, b = t[k + (j + 1) % 3]!, ka = key(a), kb = key(b);
       if (ka === kb) continue;
-      const s = pair(ka, kb), c = m.get(s);
-      if (c) c.n++; else m.set(s, { n: 1, a, b, tri: k });
+      const e = pairTo(m.keys, ka, kb);
+      if (e < m.n.length) m.n[e]!++;
+      else m.n.push(1), m.a.push(a), m.b.push(b), m.tri.push(k);
     }
     return m;
   };
@@ -165,11 +219,11 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     // neighbour's), free (its mesh without the polyline, its other faces without triangles: no mesh to meet, only the
     // polyline), joined. (Its own mesh judged, not openEdges alone: an edge whose other face only the sliver fill
     // meshed can be left unjudged, or joined without its points.)
-    const own = new Set(meshEdges(t).keys());
+    const own = meshEdges(t).keys;
     const lacks = (P: readonly V3[]) => P.some((p, i) => i + 1 < P.length && kp(p) !== kp(P[i + 1]!)
-      && !own.has(pair(kp(p), kp(P[i + 1]!))));
+      && pairIn(own, kp(p), kp(P[i + 1]!)) < 0);
     const loops: Use[][] = [];
-    let bad = '';
+    let bad: keyof typeof ZIP_SKIP_WORDS | undefined;
     for (let k = d.face.firstLoop[row]!, end = k + d.face.loopCount[row]!; k < end && !bad; k++) {
       if (d.loop.kind[k] !== 1) continue;
       const cs: Use[] = [];
@@ -190,19 +244,18 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
           if (others.length > 1) {
             const Ps = polylines.get(id) ?? [];
             many.set(id, { edge: id, polylines: Ps.length, gap: manyFacesGap(Ps) });
-            bad = 'an open edge of three or more faces'; break;
+            bad = 'manyFaces'; break;
           }
-          if (others.length !== 1 || faces.has(others[0]!) || !P) { bad = 'an open edge not shared with the other '
-            + 'backend\'s face alone'; break; }
+          if (others.length !== 1 || faces.has(others[0]!) || !P) { bad = 'notSharedAlone'; break; }
           kind = 'open';
         }
         cs.push({ id, P, kind, ends: [from, to].filter((v) => v >= 0).map((v) => ({ p: vpoint(v), tol: vtol(v) })) });
       }
       loops.push(cs);
     }
-    if (bad) { skipped.set(face, bad); continue; }
+    if (bad) { skipped.set(face, { kind: bad }); continue; }
     if (!loops.flat().some((c) => c.kind === 'open')) continue;
-    const fail = (s: string) => { skipped.set(face, s); };
+    const fail = (x: ZipSkip) => { skipped.set(face, x); };
     // The runs: in each loop with an open coedge, the coedges open or free one after another (a loop all such, one
     // closed run from its first).
     const runs: Run[] = [];
@@ -215,20 +268,21 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         const run: Run = { uses: [], A: [], closed: all };
         for (let k = s, m = 0; m < n && on[k % n]; k++, m++) {
           const c = cs[k % n]!;
-          if (!c.P) { bad = 'an edge without a polyline'; break; }
+          // (Open and free coedges have polylines.)
+          if (!c.P) throw new InvariantError('runNoPolyline', c.id);
           if (run.A.length && kp(run.A[run.A.length - 1]!) !== kp(c.P[0]!)) {
-            bad = 'polylines that don\'t chain'; break;
+            bad = 'polylinesUnchained'; break;
           }
-          run.A.push(...(run.A.length ? c.P.slice(1) : c.P));
+          for (const x of run.A.length ? c.P.slice(1) : c.P) run.A.push(x);
           run.uses.push(c);
         }
         if (bad) break;
-        if (all && kp(run.A[0]!) !== kp(run.A[run.A.length - 1]!)) { bad = 'polylines that don\'t chain'; break; }
+        if (all && kp(run.A[0]!) !== kp(run.A[run.A.length - 1]!)) { bad = 'polylinesUnchained'; break; }
         if (run.uses.some((c) => c.kind === 'open')) runs.push(run);
       }
       if (bad) break;
     }
-    if (bad) { fail(bad); continue; }
+    if (bad) { fail({ kind: bad }); continue; }
     const vertices = (us: readonly Use[]) => us.flatMap((c) => c.ends);
     // The width at a point: the deflection's, or within a vertex's tolerance of it that tolerance.
     const wAt = (p: V3, vs: readonly { p: V3; tol: number }[]) => vs.reduce((m, v) => (dist(p, v.p) <= v.tol
@@ -237,31 +291,44 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     // (open by openEdges), a boundary within the width of every point of it (a neighbour meshed a hair off the
     // polyline: the face zipped to the polyline, the join closes the rest; ohmm-ap242 #1201's at 0.003 mm). Else
     // zipping this face can't close it, or (the meshes meeting off the polyline) would open it.
-    const segsOf = new Map<number, { all: Set<string>; rim: [V3, V3][] }>();
+    const segsOf = new Map<number, { all: KeyIndex; rim: [V3, V3][]; near?: WithinBoxes }>();
     const meets = (c: Use) => {
       const g = users.get(c.id)!.find((x) => x !== face)!;
       if (!segsOf.has(g)) {
-        const all = meshEdges(tris.get(g)!);
-        segsOf.set(g, { all: new Set(all.keys()), rim: [...all.values()].filter((x) => x.n === 1)
-          .map((x) => [at(x.a), at(x.b)]) });
+        const all = meshEdges(tris.get(g)!), rim: [V3, V3][] = [];
+        for (let e = 0; e < all.n.length; e++) if (all.n[e] === 1) rim.push([at(all.a[e]!), at(all.b[e]!)]);
+        segsOf.set(g, { all: all.keys, rim });
       }
       const s = segsOf.get(g)!;
       if (c.P!.every((p, i) => i + 1 === c.P!.length || kp(p) === kp(c.P![i + 1]!)
-        || s.all.has(pair(kp(p), kp(c.P![i + 1]!))))) return true;
-      return open.has(c.id) && c.P!.every((p) => s.rim.some(([a, b]) => project([a, b], p).d <= wAt(p, c.ends)));
+        || pairIn(s.all, kp(p), kp(c.P![i + 1]!)) >= 0)) return true;
+      if (!open.has(c.id)) return false;
+      // (The rim's segments within the width of each point: found in a tree of their boxes.)
+      const near = s.near ??= segmentBoxes(s.rim);
+      const v0 = near.visited;
+      const all = c.P!.every((p) => {
+        const w = wAt(p, c.ends);
+        return near.some(p, w, (k) => project(s.rim[k]!, p).d <= w);
+      });
+      if (work) work.visited += near.visited - v0;
+      return all;
     };
     if (runs.some((run) => run.uses.some((c) => c.kind === 'open' && !meets(c)))) {
-      fail('its neighbour\'s mesh not on the polyline'); continue;
+      fail({ kind: 'neighbourOffPolyline' }); continue;
     }
     // Its boundary segments: along a joined edge (both ends that edge's polyline's points), else a run's (the
     // nearest, within the width).
     const me = meshEdges(t);
-    const joinedPts = loops.flat().filter((c) => c.kind === 'joined' && c.P).map((c) => new Set(c.P!.map(kp)));
+    const joinedPts = loops.flat().filter((c) => c.kind === 'joined' && c.P).map((c) => {
+      const x = new KeyIndex(1);
+      for (const p of c.P!) x.add(kp(p));
+      return x;
+    });
     const along = runs.map(() => [] as { a: number; b: number; tri: number }[]);
-    for (const s of me.values()) {
-      if (s.n !== 1) continue;
-      const ka = key(s.a), kb = key(s.b);
-      if (joinedPts.some((x) => x.has(ka) && x.has(kb))) continue;
+    for (let e = 0; e < me.n.length; e++) {
+      if (me.n[e] !== 1) continue;
+      const s = { a: me.a[e]!, b: me.b[e]!, tri: me.tri[e]! }, ka = key(s.a), kb = key(s.b);
+      if (joinedPts.some((x) => x.get(ka) >= 0 && x.get(kb) >= 0)) continue;
       let best = -1, bd = Infinity;
       runs.forEach((run, k) => {
         const vs = vertices(run.uses), da = project(run.A, at(s.a)).d, db = project(run.A, at(s.b)).d;
@@ -269,26 +336,41 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
           best = k; bd = Math.max(da, db);
         }
       });
-      if (best < 0) { bad = 'its boundary off the polylines by more than the width'; break; }
+      if (best < 0) { bad = 'boundaryOffPolylines'; break; }
       along[best]!.push(s);
     }
-    if (bad) { fail(bad); continue; }
+    if (bad) { fail({ kind: bad }); continue; }
     // Every point of a run within the width of the face's old boundary along it.
     for (let k = 0; k < runs.length && !bad; k++) {
       const run = runs[k]!, segs = along[k]!, vs = vertices(run.uses);
-      if (!segs.length) { bad = 'no boundary along an open edge'; break; }
+      if (!segs.length) { bad = 'noBoundaryAlongOpen'; break; }
+      // (Whether some segment lies within the width: those near found in a tree of their boxes.)
+      const ends = segs.map((x) => [at(x.a), at(x.b)] as [V3, V3]), near = segmentBoxes(ends);
       for (const p of run.A) {
-        let m = Infinity;
-        for (const s of segs) m = Math.min(m, project([at(s.a), at(s.b)], p).d);
-        if (m > wAt(p, vs)) { bad = 'a polyline off its old boundary by more than the width'; break; }
+        const w = wAt(p, vs);
+        if (!near.some(p, w, (i) => project(ends[i]!, p).d <= w)) {
+          bad = 'polylineOffBoundary'; break;
+        }
       }
+      if (work) work.visited += near.visited;
     }
-    if (bad) { fail(bad); continue; }
+    if (bad) { fail({ kind: bad }); continue; }
     const pos = (x: Corner): V3 => (typeof x === 'number' ? at(x) : x);
     // Which way a triangle should face: the face's vertex normals at its corners (a polyline point's its nearest old
     // point's), else the old triangle nearest it.
-    const olds = [...new Set(t)];
-    const nearOld = (p: V3) => olds.reduce((m, q) => (dist(at(q), p) < dist(at(m), p) ? q : m));
+    const olds: number[] = [], oldSeen = new KeyIndex(1);
+    for (const v of t) if (oldSeen.get(v) < 0) oldSeen.add(v), olds.push(v);
+    // (The nearest old point, and old triangle by their centres, the first of equal distances; the first point where
+    // its own distance isn't a number, the first triangle where none is a number below infinity.)
+    let oldTree: NearestPoints | undefined, centreTree: NearestPoints | undefined;
+    const nearOld = (p: V3) => {
+      const first = dist(at(olds[0]!), p);
+      if (first !== first) return olds[0]!;
+      oldTree ??= new NearestPoints(olds.map(at));
+      const i = oldTree.nearest(p);
+      if (work) work.visited += oldTree.visited, oldTree.visited = 0;
+      return olds[i < 0 ? 0 : i]!;
+    };
     const refOf = (c: readonly Corner[]): V3 => {
       if (normals) {
         const n: V3 = [0, 0, 0];
@@ -299,12 +381,12 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         return n;
       }
       const p = c.map(pos), g: V3 = [0, 1, 2].map((x) => (p[0]![x]! + p[1]![x]! + p[2]![x]!) / 3) as V3;
-      let best = 0, bd = Infinity;
-      for (let k = 0; k < t.length; k += 3) {
-        const q = [0, 1, 2].map((x) => at(t[k + x]!));
-        const dg = dist(g, [0, 1, 2].map((x) => (q[0]![x]! + q[1]![x]! + q[2]![x]!) / 3) as V3);
-        if (dg < bd) { bd = dg; best = k; }
-      }
+      centreTree ??= new NearestPoints(Array.from({ length: t.length / 3 }, (_, k) => {
+        const q = [0, 1, 2].map((x) => at(t[3 * k + x]!));
+        return [0, 1, 2].map((x) => (q[0]![x]! + q[1]![x]! + q[2]![x]!) / 3) as V3;
+      }));
+      const i = centreTree.nearest(g), best = 3 * Math.max(0, i);
+      if (work) work.visited += centreTree.visited, centreTree.visited = 0;
       const q = [0, 1, 2].map((x) => at(t[best + x]!));
       return cross(sub(q[1]!, q[0]!), sub(q[2]!, q[0]!));
     };
@@ -312,7 +394,10 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       const p = c.map(pos);
       return dot(cross(sub(p[1]!, p[0]!), sub(p[2]!, p[0]!)), refOf(c));
     };
-    const flat = (c: readonly Corner[]) => new Set(c.map((x) => kp(pos(x)))).size < 3;
+    const flat = (c: readonly Corner[]) => {
+      const [a, b, e] = c.map((x) => kp(pos(x)));
+      return a === b || b === e || a === e;
+    };
     // The band between two sides, each from the run's start to its end, zipped: at each step the triangle advancing
     // one side or the other that faces the way the face does (wound as made, or the other way throughout), of the two
     // the one with the shorter new edge. Undefined where neither does, either way. (Of no area where two corners are
@@ -366,43 +451,55 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
       return best;
     };
     // The bands, run by run: the dropped triangles' boundary not along the run as one path, from near its start.
-    const drop = new Set<number>();
-    for (const segs of along) for (const s of segs) drop.add(s.tri);
+    // (Each triangle's mark by its first corner's place in `t`, and the triangles in the order first marked.)
+    const drop = new Uint8Array(t.length), dropOrder: number[] = [];
+    for (const segs of along) for (const s of segs) if (!drop[s.tri]) drop[s.tri] = 1, dropOrder.push(s.tri);
     // (A closed run: the whole loop, from its polylines alone, below.)
     let made: Corner[][] | undefined = runs.some((x) => x.closed) ? undefined : [];
-    let band = runs.some((x) => x.closed) ? 'a closed run' : '';
+    let band: ZipBand | undefined = runs.some((x) => x.closed) ? 'closedRun' : undefined;
     for (let k = 0; k < runs.length && made; k++) {
       const run = runs[k]!, segs = along[k]!;
-      const runSegs = new Set(segs.map((s) => pair(key(s.a), key(s.b))));
+      const runSegs = pairs();
+      for (const s of segs) pairTo(runSegs, key(s.a), key(s.b));
       const mine: number[] = [];
       for (const s of segs) mine.push(t[s.tri]!, t[s.tri + 1]!, t[s.tri + 2]!);
       const inner: [number, number][] = [];
-      for (const [s, c] of meshEdges(mine)) {
-        if (c.n !== 1 || runSegs.has(s)) continue;
+      const me2 = meshEdges(mine);
+      for (let e = 0; e < me2.n.length; e++) {
+        const c = { a: me2.a[e]!, b: me2.b[e]!, tri: me2.tri[e]! };
+        if (me2.n[e] !== 1 || pairIn(runSegs, key(c.a), key(c.b)) >= 0) continue;
         const j = [0, 1, 2].find((x) => mine[c.tri + x] === c.a)!;
         inner.push(mine[c.tri + (j + 1) % 3] === c.b ? [c.a, c.b] : [c.b, c.a]);
       }
-      const next = new Map<string, [number, number]>(), into = new Set<string>();
+      // (Each point's segment out of it, by the point's number in `from`; the points segments go into.)
+      const from = new KeyIndex(1), next: [number, number][] = [], into = new KeyIndex(1);
       let path = inner.length > 0;
-      for (const s of inner) { if (next.has(key(s[0]))) path = false; next.set(key(s[0]), s); into.add(key(s[1])); }
-      const heads = inner.filter((s) => !into.has(key(s[0])));
-      if (!path || heads.length !== 1) { made = undefined; band = 'its inner side not one path'; break; }
+      for (const s of inner) {
+        const k = key(s[0]);
+        if (from.get(k) >= 0) path = false;
+        next[from.add(k)] = s;
+        into.add(key(s[1]));
+      }
+      const heads = inner.filter((s) => into.get(key(s[0])) < 0);
+      if (!path || heads.length !== 1) { made = undefined; band = 'innerNotOnePath'; break; }
       const B: number[] = [heads[0]![0]];
       for (let s: [number, number] | undefined = heads[0], n = 0; s && n <= inner.length; n++) {
-        B.push(s[1]); s = next.get(key(s[1]));
+        B.push(s[1]);
+        const k = from.get(key(s[1]));
+        s = k < 0 ? undefined : next[k];
       }
-      if (B.length !== inner.length + 1) { made = undefined; band = 'its inner side not one path'; break; }
+      if (B.length !== inner.length + 1) { made = undefined; band = 'innerNotOnePath'; break; }
       const A0 = run.A[0]!, A1 = run.A[run.A.length - 1]!, b0 = at(B[0]!), b1 = at(B[B.length - 1]!);
       if (dist(b0, A0) + dist(b1, A1) > dist(b0, A1) + dist(b1, A0)) B.reverse();
       const zipped1 = zip(run.A, B);
-      if (!zipped1) { made = undefined; band = 'no triangle facing the face\'s way'; break; }
-      made.push(...zipped1);
+      if (!zipped1) { made = undefined; band = 'noTriangleFacing'; break; }
+      for (const x of zipped1) made.push(x);
     }
     let keep: number[] = [];
-    let dropped = [...drop];
+    let dropped = dropOrder;
     let vs = vertices(runs.flatMap((x) => x.uses));
     if (made) {
-      for (let k = 0; k < t.length; k += 3) if (!drop.has(k)) keep.push(t[k]!, t[k + 1]!, t[k + 2]!);
+      for (let k = 0; k < t.length; k += 3) if (!drop[k]) keep.push(t[k]!, t[k + 1]!, t[k + 2]!);
     }
     // Else a ring (two loops, each one closed run): the band between the loops' polylines, from their nearest points,
     // the second the way whose point a quarter round lies nearer the first's (ohmm-ap242 #1201's four bands between
@@ -419,25 +516,25 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
         dropped = [];
         for (let k = 0; k < t.length; k += 3) dropped.push(k);
         vs = vertices(loops.flat());
-      } else band = 'a ring whose band faces no way throughout';
+      } else band = 'ringFacesNoWay';
     }
     // Else a face of one loop, again from its loop's polylines alone.
     if (!made) {
       if (loops.length !== 1 || loops[0]!.some((c) => !c.P)) {
-        fail(`its band not zipped (${band})`); continue;
+        fail({ kind: 'bandNotZipped', ...(band ? { band } : {}) }); continue;
       }
       const L: V3[] = [], corners: number[] = [];
       for (const c of loops[0]!) {
-        if (L.length && kp(L[L.length - 1]!) !== kp(c.P![0]!)) { bad = 'polylines that don\'t chain'; break; }
+        if (L.length && kp(L[L.length - 1]!) !== kp(c.P![0]!)) { bad = 'polylinesUnchained'; break; }
         if (!corners.length || corners[corners.length - 1] !== Math.max(L.length - 1, 0)) {
           corners.push(Math.max(L.length - 1, 0));
         }
-        L.push(...(L.length ? c.P!.slice(1) : c.P!));
+        for (const x of L.length ? c.P!.slice(1) : c.P!) L.push(x);
       }
-      if (bad || kp(L[0]!) !== kp(L[L.length - 1]!)) { fail('polylines that don\'t chain'); continue; }
+      if (bad || kp(L[0]!) !== kp(L[L.length - 1]!)) { fail({ kind: 'polylinesUnchained' }); continue; }
       made = zipLoop(L.slice(0, -1), corners.filter((i) => i < L.length - 1));
       if (!made) {
-        fail(`neither its band (${band}) nor its loop (no triangle facing the face's way) zipped`);
+        fail({ kind: 'neitherZipped', ...(band ? { band } : {}) });
         continue;
       }
       keep = [];
@@ -447,43 +544,62 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     }
     // Every point of the dropped triangles within the width of the new ones.
     const newTris = made.map((c) => c.map(pos) as [V3, V3, V3]);
-    const oldPts = new Map<string, number>();
-    for (const k of dropped) for (let j = 0; j < 3; j++) oldPts.set(key(t[k + j]!), t[k + j]!);
+    // (Each position once: the last vertex there.)
+    const oldAt = new KeyIndex(1), oldPts: number[] = [];
+    for (const k of dropped) for (let j = 0; j < 3; j++) oldPts[oldAt.add(key(t[k + j]!))] = t[k + j]!;
+    // (A point is off where every new triangle's distance is a number beyond the width there. The triangles near
+    // found in a tree of their boxes; those whose distance may not be a number, of no area to rounding or with a
+    // coordinate not finite, tried for every point.)
+    const boxes = new Float64Array(6 * newTris.length), always: number[] = [];
+    newTris.forEach(([a, b, c], i) => {
+      for (let x = 0; x < 3; x++) {
+        boxes[6 * i + x] = Math.min(a[x]!, b[x]!, c[x]!), boxes[6 * i + 3 + x] = Math.max(a[x]!, b[x]!, c[x]!);
+      }
+      const ab = sub(b, a), ac = sub(c, a), l = dot(ab, ab) * dot(ac, ac), g = l - dot(ab, ac) ** 2;
+      if (!(g > 1e-9 * l) || ![...a, ...b, ...c].every(Number.isFinite)) always.push(i);
+    });
+    const near = new WithinBoxes(boxes);
+    const within = (p: V3, w: number) => (i: number) => {
+      const [a, b, c] = newTris[i]!;
+      return !(triDist(p, a, b, c) > w);
+    };
     let off = false;
-    for (const i of oldPts.values()) {
-      const p = at(i);
-      let m = Infinity;
-      for (const [a, b, c] of newTris) { m = Math.min(m, triDist(p, a, b, c)); if (m <= width) break; }
-      if (m > wAt(p, vs)) { off = true; break; }
+    for (const i of oldPts) {
+      const p = at(i), w = wAt(p, vs), ok = within(p, w);
+      if (work) work.visited += always.length;
+      if (!always.some(ok) && !near.some(p, w, ok)) { off = true; break; }
     }
-    if (off) { fail('its old points off the new triangles by more than the width'); continue; }
+    if (work) work.visited += near.visited;
+    if (off) { fail({ kind: 'oldPointsOff' }); continue; }
     // New vertices for the polylines' points (each its nearest old point's normal).
-    const fresh = new Map<string, number>();
+    const freshAt = new KeyIndex(1), fresh: number[] = [];
     const vertex = (x: Corner) => {
       if (typeof x === 'number') return x;
-      const s = kp(x);
-      if (!fresh.has(s)) fresh.set(s, add(x, normals ? nat(nearOld(x)) : undefined));
-      return fresh.get(s)!;
+      const s = freshAt.add(kp(x));
+      if (s === fresh.length) fresh.push(add(x, normals ? nat(nearOld(x)) : undefined));
+      return fresh[s]!;
     };
     const now = [...keep];
-    for (const c of made) now.push(...c.map(vertex));
+    for (const c of made) for (const x of c) now.push(vertex(x));
     // An oriented manifold then: each mesh edge in at most two of its triangles, run opposite ways.
-    const runs2 = new Map<string, number>();
+    // (Each edge's ways so far: 1 from its lower point's number, 2 from the higher's.)
+    const runs2 = pairs(), ways: number[] = [];
     let crossed = false;
     for (let k = 0; k < now.length && !crossed; k += 3) for (let j = 0; j < 3; j++) {
       const ka = kp(pos(now[k + j]!)), kb = kp(pos(now[k + (j + 1) % 3]!));
       if (ka === kb) continue;
-      const s2 = pair(ka, kb), way = ka < kb ? 1 : 2, w0 = runs2.get(s2) ?? 0;
+      const s2 = pairTo(runs2, ka, kb), way = ka < kb ? 1 : 2, w0 = ways[s2] ?? 0;
       if (w0 & way || w0 === 3) { crossed = true; break; }
-      runs2.set(s2, w0 | way);
+      ways[s2] = w0 | way;
     }
-    if (crossed) { fail('its triangles then overlapping'); continue; }
+    if (crossed) { fail({ kind: 'trianglesOverlap' }); continue; }
     // Its boundary then: only its edges' polylines' segments.
-    const on = new Set<string>();
-    for (const c of loops.flat()) if (c.P) c.P.forEach((p, i) => { if (i + 1 < c.P!.length) on.add(pair(kp(p),
-      kp(c.P![i + 1]!))); });
-    if ([...meshEdges(now)].some(([s, c]) => c.n === 1 && !on.has(s))) {
-      fail('its boundary then not its edges\' polylines'); continue;
+    const on = pairs();
+    for (const c of loops.flat()) if (c.P) c.P.forEach((p, i) => { if (i + 1 < c.P!.length) pairTo(on, kp(p),
+      kp(c.P![i + 1]!)); });
+    const then = meshEdges(now);
+    if (then.n.some((n, e) => n === 1 && pairIn(on, key(then.a[e]!), key(then.b[e]!)) < 0)) {
+      fail({ kind: 'boundaryNotPolylines' }); continue;
     }
     tris.set(face, now);
     zippedFaces.push(face);
@@ -513,20 +629,10 @@ export function manyFacesGap(Ps: readonly (readonly V3[])[]): number {
 }
 
 /** The note for open edges of three or more faces, which the zip leaves to the join. */
-export function manyFacesMessage(edges: Zipped['manyFaces']): string {
-  const n = edges.length;
-  return `${n} open ${n === 1 ? 'edge' : 'edges'} of three or more faces not zipped (not a manifold in the model: `
-    + `left to the join): ${edges.slice(0, 10).map((e) => `#${e.edge} (${e.polylines < 2 ? `${e.polylines} `
-      + `${e.polylines === 1 ? 'polyline' : 'polylines'}` : `its ${e.polylines} polylines up to ${e.gap.toFixed(3)} `
-      + 'apart'})`).join(', ')}${n > 10 ? ', ...' : ''}`;
-}
+export const manyFacesMessage = (edges: Zipped['manyFaces']): string => messageOf('mesh.manyFaces', { edges });
 
 /** The note for edges zipped. */
-export function zippedMessage(n: number, faces: readonly number[]): string {
-  return `${n} ${n === 1 ? 'edge' : 'edges'} zipped: ${faces.length === 1 ? 'a face\'s mesh' : 'faces\' meshes'} from `
-    + `the other backend made again along ${n === 1 ? 'it' : 'them'} to meet the neighbours' points (`
-    + `${faces.slice(0, 10).map((f) => `#${f}`).join(', ')}${faces.length > 10 ? ', ...' : ''})`;
-}
+export const zippedMessage = (edges: number[], faces: number[]): string => messageOf('mesh.zipped', { edges, faces });
 
 /**
  * zipFaces on a result whose diagnostics say it's open along edges (openEdgesCount), before it's joined: of `faces`,
@@ -552,12 +658,12 @@ export function zipJoin(d: BrepData, r: TessellationResult, deflection: number, 
   for (const e of joined.open) for (const f of users.get(e) ?? []) if (faces.has(f)) need.add(f);
   if (!need.size) return { result: r, joined };
   const z = zipFaces(d, r, deflection, need);
-  const many: Diagnostic[] = z.manyFaces.length ? [{ severity: 'info', message: manyFacesMessage(z.manyFaces) }] : [];
+  const many: Diagnostic[] = z.manyFaces.length ? [coded('info', 'mesh.manyFaces', { edges: z.manyFaces })] : [];
   // (Nothing zipped: the result's mesh as it was, so the join made of it still holds.)
   if (!z.zipped.length) return { result: many.length ? { ...r, diagnostics: [...r.diagnostics, ...many] } : r, joined };
-  const diagnostics: Diagnostic[] = [{ severity: 'info', message: zippedMessage(z.zipped.length, z.faces) }, ...many,
+  const diagnostics: Diagnostic[] = [coded('info', 'mesh.zipped', { edges: z.zipped, faces: z.faces }), ...many,
     ...r.diagnostics.filter((x) => !openEdgesCount([x]))];
-  if (z.open.length) diagnostics.push({ severity: 'error', message: openEdgesMessage(z.open.length) });
+  if (z.open.length) diagnostics.push(openEdgesError(z.open));
   const out = { ...z.result, diagnostics };
   return { result: out.records ? { ...out, records: recordSewn(out.records, d, z.open, true) } : out };
 }

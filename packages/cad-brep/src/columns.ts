@@ -39,9 +39,88 @@ export function columnsOf<T extends TableSpecs>(tables: T): ColumnOf<keyof T & s
 
 export const headerBytes = (columns: number) => 8 + 8 * columns;
 
-/** A buffer that isn't one (a model's or an analysis's): wrong magic, column count or offsets. Thrown: a bug of
- * whoever made it. */
-export class BrepFormatError extends Error {}
+/**
+ * What's wrong with a buffer that isn't a model's or an analysis's (`tooShort` under its header, `magic`, `columns`
+ * their count, `columnFit` a column past the buffer or misaligned, `columnWidth` not whole rows, `tableRows` a
+ * table's columns of different rows, `single` not one row of its single table), or an analysis not of its model
+ * (`otherModel` its hash, `analysisRows` a table's rows, `traceRows` its trace's coedges); `refused`, a native
+ * reader's refusal (cad_brep.h's, which says no more).
+ */
+export type BrepFormatCode = keyof BrepFormatData;
+
+/** The native reader that refused a buffer (its method where it has several). */
+export type BrepReader = 'KerneTessellator.expectedCounts' | 'KerneTessellator.partSize' | 'cad-oracle' | 'cad-geom';
+
+/** Each code's data: what its words state. */
+export interface BrepFormatData {
+  tooShort: { bytes: number };
+  magic: { magic: string; want: string };
+  columns: { count: number; want: number };
+  columnFit: { table: string; column: string; count: number; offset: number };
+  columnWidth: { table: string; column: string; count: number; width: number };
+  tableRows: { table: string; rows: number[] };
+  single: { table: string };
+  otherModel: Record<string, never>;
+  analysisRows: { table: string; rows: number; want: number };
+  traceRows: { row: number; coedge: number; coedges: number };
+  refused: { reader: BrepReader };
+}
+
+const REFUSED: Record<BrepReader, string> = {
+  'KerneTessellator.expectedCounts': 'KerneTessellator.expectedCounts: not a cad-brep model',
+  'KerneTessellator.partSize': 'KerneTessellator.partSize: not a cad-brep model',
+  'cad-oracle': 'cad-oracle: not a B-rep model buffer',
+  'cad-geom': 'cad-geom: not a B-rep buffer (cad-brep\'s format)',
+};
+
+/** Each code's words from its data. */
+export const BREP_FORMAT_MESSAGES: { [C in BrepFormatCode]: (x: BrepFormatData[C]) => string } = {
+  tooShort: (x) => `${x.bytes} bytes: too short`,
+  magic: (x) => `magic ${JSON.stringify(x.magic)}, not ${x.want}`,
+  columns: (x) => `${x.count} columns, not ${x.want}`,
+  columnFit: (x) => `${x.table}.${x.column}: ${x.count} values at byte ${x.offset} don't fit`,
+  columnWidth: (x) => `${x.table}.${x.column}: ${x.count} values, not rows of ${x.width}`,
+  tableRows: (x) => `${x.table}: columns of ${x.rows.join(', ')} rows`,
+  single: (x) => `not one ${x.table} row`,
+  otherModel: () => 'an analysis of another model (its hash isn\'t the model buffer\'s SHA-256)',
+  analysisRows: (x) => `analysis ${x.table}: ${x.rows} rows, the model's ${x.want}`,
+  traceRows: (x) => `analysis trace row ${x.row}: coedge ${x.coedge} (${x.coedges} coedges)`,
+  refused: (x) => REFUSED[x.reader],
+};
+
+/**
+ * A buffer that isn't one (a model's or an analysis's), `code` saying how and `data` what (its message made from
+ * them, for people). Thrown: a bug of whoever made it.
+ */
+export class BrepFormatError<C extends BrepFormatCode = BrepFormatCode> extends Error {
+  readonly code: C;
+  readonly data: BrepFormatData[C];
+
+  constructor(code: C, data: BrepFormatData[C]) {
+    super((BREP_FORMAT_MESSAGES[code] as (x: BrepFormatData[C]) => string)(data));
+    this.name = 'BrepFormatError';
+    this.code = code;
+    this.data = data;
+  }
+}
+
+/**
+ * A row referred to before it was added (a builder's: `table` its table, `index` the reference, `count` the rows
+ * added so far). Thrown: a bug of the caller.
+ */
+export class NotAddedError extends RangeError {
+  readonly table: string;
+  readonly index: number;
+  readonly count: number;
+
+  constructor(message: string, table: string, index: number, count: number) {
+    super(message);
+    this.name = 'NotAddedError';
+    this.table = table;
+    this.index = index;
+    this.count = count;
+  }
+}
 
 const makeView = (type: ColumnType, buffer: ArrayBuffer, offset: number, count: number) =>
   type === 'u8' ? new Uint8Array(buffer, offset, count)
@@ -60,27 +139,33 @@ export function openColumns<T extends TableSpecs>(layout: ColumnLayout<T>, input
   const buffer = input instanceof ArrayBuffer ? input
     : input.byteLength === input.buffer.byteLength && input.buffer instanceof ArrayBuffer
       ? input.buffer : input.slice().buffer;
-  if (buffer.byteLength < header) throw new BrepFormatError(`${buffer.byteLength} bytes: too short`);
+  if (buffer.byteLength < header) throw new BrepFormatError('tooShort', { bytes: buffer.byteLength });
   const head = new DataView(buffer);
   const magic = String.fromCharCode(...new Uint8Array(buffer, 0, 4));
-  if (magic !== layout.magic) throw new BrepFormatError(`magic ${JSON.stringify(magic)}, not ${layout.magic}`);
+  if (magic !== layout.magic) throw new BrepFormatError('magic', { magic, want: layout.magic });
   const n = head.getUint32(4, true);
-  if (n !== columns.length) throw new BrepFormatError(`${n} columns, not ${columns.length}`);
+  if (n !== columns.length) throw new BrepFormatError('columns', { count: n, want: columns.length });
   const d: Record<string, Record<string, ArrayLike<number>>> = {};
   columns.forEach((c, k) => {
     const offset = head.getUint32(8 + 8 * k, true), count = head.getUint32(12 + 8 * k, true);
     if (offset % 8 || offset < header || offset + count * BYTES[c.type] > buffer.byteLength) {
-      throw new BrepFormatError(`${c.table}.${c.column}: ${count} values at byte ${offset} don't fit`);
+      throw new BrepFormatError('columnFit', { table: c.table, column: c.column, count, offset });
     }
-    if (count % c.width) throw new BrepFormatError(`${c.table}.${c.column}: ${count} values, not rows of ${c.width}`);
+    if (count % c.width) {
+      throw new BrepFormatError('columnWidth', { table: c.table, column: c.column, count, width: c.width });
+    }
     (d[c.table] ??= {})[c.column] = makeView(c.type, buffer, offset, count);
   });
   for (const t of Object.keys(layout.tables)) {
     if (t === 'pool') continue;
     const rows = columns.filter((c) => c.table === t).map((c) => d[t]![c.column]!.length / c.width);
-    if (rows.some((r) => r !== rows[0])) throw new BrepFormatError(`${t}: columns of ${rows.join(', ')} rows`);
+    if (rows.some((r) => r !== rows[0])) {
+      throw new BrepFormatError('tableRows', { table: t, rows });
+    }
   }
-  if (tableRows(layout, d, layout.single) !== 1) throw new BrepFormatError(`not one ${layout.single} row`);
+  if (tableRows(layout, d, layout.single) !== 1) {
+    throw new BrepFormatError('single', { table: layout.single });
+  }
   return Object.assign(d, { buffer }) as unknown as TablesOf<T> & { readonly buffer: ArrayBuffer };
 }
 

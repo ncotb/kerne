@@ -1,6 +1,8 @@
 // cad-heal's options and fixes by name, without the geometry: what a host's settings (the viewer's page, a CLI's
 // flags) need, importable without cad-geom's module.
 
+import type { HealProgress } from './progress.ts';
+
 /**
  * The fixes, in the order the pass runs them but for `pcurveTight` and `vertexSplit` (added last for the bit order;
  * vertexSplit runs before the curves' fixes, below), pcurveTight with the curves' fixes: a face whose bare uses'
@@ -30,16 +32,31 @@
  * at the other loop's vertex, or two coincident vertices merged (fix/touch.ts). `vertexSplit` runs after strayPole,
  * before the curves' fixes: a vertex whose uses' joints each agree but meet at points apart given a vertex per point
  * (fix/split.ts). `looseSide` runs after orientShells: a loose face on a sphere or torus with one loop is given the
- * side its neighbours' regions say, its loop reversed where Part 42's side is the other (fix/side.ts). `poleClose`
+ * side its neighbours' regions say, its loop reversed where Part 42's side is the other, and a loose face on a surface
+ * not closed both ways whose loops run against its sense (the oracle's orientation flag) has them reversed, the
+ * region they bound its only bounded reading (fix/side.ts). `poleClose`
  * runs after vertexSplit, before the curves' fixes: a face whose one loop is one use of an edge between two vertices
  * within their tolerance of a pole closed through the pole by two lines (fix/close.ts). `shortEdgeCollapse` (off by
  * default) runs after poleClose: an edge shorter than its tolerance collapsed, its vertices merged, a face left with no
- * loop removed (fix/collapse.ts). (The order is also the healing row's bit order: a fix added goes last.)
+ * loop removed (fix/collapse.ts). `sliverCollapse` runs after shortEdgeCollapse: a face narrower than
+ * its tolerance along its whole length removed, its long sides made one edge, its short ends collapsed to vertices
+ * (fix/sliver.ts). `segmentJoin` runs after strayPole, before vertexSplit: a curve-bounded face whose
+ * boundary's segments (edges without vertices) don't join as the source orders and turns them, but do in another
+ * order and sense within the part's uncertainty, joined so (fix/join.ts). `loopSense` runs after
+ * sliverCollapse: a face on a surface closed one way whose loops wind round the period as no face
+ * can, mended where one edge of it alone, taken the other way round its closed curve, makes them bound a region
+ * (fix/sense.ts); and, on the faces as healed, before orientShells, a face whose loops run against its sense by
+ * cad-geom's loopSense turned or its loops reversed as its neighbours say (fix/sense.ts' faceBounds). `flatPieceDrop`
+ * runs after the topology fixes and the ends' settling, before the face bounds and orientShells: a shell's detached
+ * closed piece whose faces lie on each other, facing opposite ways, within the part's tolerance, enclosing no
+ * volume (a slit narrower than the tolerance, its walls come off the solid once their slivers and edges are merged)
+ * dropped (fix/flat.ts).
+ * (The order is also the healing row's bit order: a fix added goes last.)
  */
 export const HEAL_FIXES = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
   'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
   'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose',
-  'shortEdgeCollapse'] as const;
+  'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop'] as const;
 export type HealFix = (typeof HEAL_FIXES)[number];
 
 /**
@@ -78,14 +95,23 @@ export interface HealOptions {
   heal?: boolean;
   /** Under `heal`, each fix on or off by name (each on by default but FIXES_OFF_BY_DEFAULT's). */
   fixes?: Partial<Record<HealFix, boolean>>;
-  /** Told where healing is (each part, each fix, every few hundred coedges), for a caller watching a long part. */
-  progress?: (what: string) => void;
+  /**
+   * Told where healing is (each fix, each stage, every few hundred coedges), for a caller watching a long part: as
+   * data, its words healProgressWords'.
+   */
+  progress?: (p: HealProgress) => void;
   /**
    * The tolerance (mm) a p-curve healing makes for a bare use (a trace's, a pcurveMissing fix's) is fitted within
    * where the curve allows and that's tighter than its edge's tolerance, else at the edge's. Default
    * PCURVE_FIT_TOLERANCE.
    */
   pcurveFitTolerance?: number;
+  /**
+   * The least id a fresh row healing makes (a split's copies) takes: one above the source file's largest id, so none
+   * is another entity's there (a STEP writer keeps ids, and would renumber that entity). Default: one above every id
+   * in the model. healScene gives the scene's (Scene.firstFreshId) where this is absent.
+   */
+  firstFreshId?: number;
 }
 
 /**
@@ -99,7 +125,7 @@ export const PCURVE_FIT_TOLERANCE = 0.0025;
  * The version of what healing makes: bumped when the same model and options heal to other bytes, so a model healed by
  * another version is healed again from its source's values rather than taken as healed (the analysis's healing row).
  */
-export const HEAL_VERSION = 14;
+export const HEAL_VERSION = 30;
 
 /** The fixes as the analysis's healing row holds them: a bit per fix, in HEAL_FIXES order. */
 export function fixesMask(fixes: Iterable<HealFix>): number {
@@ -108,10 +134,21 @@ export function fixesMask(fixes: Iterable<HealFix>): number {
   return m >>> 0;
 }
 
-/** The fixes the options turn on, in HEAL_FIXES's order; none where `heal` is false. Throws on an unknown name. */
-export function fixesOn(opts: HealOptions = {}): HealFix[] {
+/** A fix named in HealOptions.fixes that isn't one of HEAL_FIXES (`fix` the name). Thrown: a bug of the caller. */
+export class UnknownFixError extends Error {
+  readonly fix: string;
+
+  constructor(fix: string) {
+    super(`cad-heal: no fix named ${fix}`);
+    this.name = 'UnknownFixError';
+    this.fix = fix;
+  }
+}
+
+/** The fixes the options turn on, in HEAL_FIXES's order; none where `heal` is false. Throws an UnknownFixError. */
+export function fixesOn(opts: Pick<HealOptions, 'heal' | 'fixes'> = {}): HealFix[] {
   for (const k of Object.keys(opts.fixes ?? {}))
-    if (!(HEAL_FIXES as readonly string[]).includes(k)) throw new Error(`cad-heal: no fix named ${k}`);
+    if (!(HEAL_FIXES as readonly string[]).includes(k)) throw new UnknownFixError(k);
   if (opts.heal === false) return [];
   return HEAL_FIXES.filter((f) => opts.fixes?.[f] ?? !FIXES_OFF_BY_DEFAULT.includes(f));
 }

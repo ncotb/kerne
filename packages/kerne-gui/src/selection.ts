@@ -10,6 +10,7 @@ import { boxesSphere, type Box } from '@ncotb/cad-scene';
 import { biasTowardCamera, keepBias } from './depth-bias.ts';
 import { disposeBorrowing, itemsOf, rangeOf } from './items.ts';
 import type { NodeModel } from './model.ts';
+import { pushAll } from './arrays.ts';
 
 export type PickLevel = 'assembly' | 'part' | 'detail';
 
@@ -43,7 +44,7 @@ export function piecesOf(model: NodeModel, ids: Iterable<number>): Piece[] {
   const some = (o: Drawable, ranges: readonly { start: number; count: number }[]) => {
     if (!ranges.length) return;
     const list = partial.get(o) ?? [];
-    list.push(...ranges.map(({ start, count }) => ({ start, count })));
+    pushAll(list, ranges.map(({ start, count }) => ({ start, count })));
     partial.set(o, list);
   };
   for (const id of ids) {

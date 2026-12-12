@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, PROVENANCE } from '@ncotb/cad-brep';
+import { analysisFor, BrepBuilder, PROVENANCE } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
-import { FIXES_OFF_BY_DEFAULT, fixesNamed, fixesOn, healPart, HEAL_FIXES } from '../src/index.ts';
-import { bsplineCylinder, cylinderSide, line2, planeArc, sphereOverPole } from './models.ts';
-import { sameParameterGap } from './util.ts';
+import { FIXES_OFF_BY_DEFAULT, fixesNamed, fixesOn, healPart, HEAL_FIXES, UnknownFixError } from '../src/index.ts';
+import { bsplineCylinder, cylinderSide, line2, planeArc, sphereOverPole, UP } from './models.ts';
+import { dataOf, sameParameterGap, uvAt } from './util.ts';
+import { healFix } from '@ncotb/cad-scene';
 
 const module = await init();
 /** pcurveMissingOnElementary and pcurveMissingOnFreeForm asked for (each off by default). */
@@ -21,9 +22,8 @@ test('pcurveMissingOnElementary: a cylinder\'s missing p-curves made, in the cir
     assert.ok(sameParameterGap(module, r.model, c, range) < 1e-9, `coedge ${c} the same parameter`);
   }
   assert.equal(r.model.coedge.pcurve[3], d.coedge.pcurve[3], 'the given one left');
-  assert.match(r.diagnostics.find((x) => x.message.startsWith('pcurveMissingOnElementary:'))!.message,
-    new RegExp('^pcurveMissingOnElementary: 3 p-curves made .*coedge #21 \\(edge #11\\), coedge #22 \\(edge #13\\), '
-      + 'coedge #23 \\(edge #12\\)$'));
+  const made = dataOf(r.diagnostics.find((x) => healFix(x) === 'pcurveMissingOnElementary'), 'heal.pcurvesMade');
+  assert.deepEqual([made.fix, made.count], ['pcurveMissingOnElementary', 3]);
   const a = await analysisFor(r.model, r.analysis!);
   assert.deepEqual([...a.coedge.pcurveFrom], [PROVENANCE.healed, PROVENANCE.healed, PROVENANCE.healed,
     PROVENANCE.given]);
@@ -42,7 +42,7 @@ test('pcurveMissingOnElementary and pcurveMissingOnFreeForm: nothing on a plane'
   const d = planeArc().finish();
   const r = await healPart(d, { fixes: { ...ON.fixes, ...FREE.fixes } }, module);
   assert.equal(r.model.coedge.pcurve[1], -1);
-  assert.ok(!r.diagnostics.some((x) => x.message.startsWith('pcurveMissing')));
+  assert.ok(!r.diagnostics.some((x) => healFix(x)?.startsWith('pcurveMissing')));
 });
 
 test('pcurveMissingOnElementary and pcurveMissingOnFreeForm independent: each leaves the other\'s surfaces bare',
@@ -58,7 +58,8 @@ test('fixesNamed: pcurveMissing an alias of elementary and free-form; each fix i
   assert.deepEqual(fixesNamed('pcurveMissing'), ['pcurveMissingOnElementary', 'pcurveMissingOnFreeForm']);
   for (const f of HEAL_FIXES) assert.deepEqual(fixesNamed(f), [f]);
   assert.deepEqual(fixesNamed('nope'), []);
-  assert.throws(() => fixesOn({ fixes: { pcurveMissing: true } as never }), /no fix named pcurveMissing/);
+  assert.throws(() => fixesOn({ fixes: { pcurveMissing: true } as never }),
+    (e) => e instanceof UnknownFixError && e.fix === 'pcurveMissing');
 });
 
 test('pcurveMissingOnElementary: a projection over a pole (three pieces) leaves the coedge without one, said',
@@ -66,8 +67,8 @@ test('pcurveMissingOnElementary: a projection over a pole (three pieces) leaves 
   const d = sphereOverPole().finish();
   const r = await healPart(d, ON, module);
   assert.equal(r.model.coedge.pcurve[0], -1);
-  assert.match(r.diagnostics.find((x) => x.message.includes('left without'))!.message,
-    /^pcurveMissingOnElementary: 1 coedges left without a p-curve \(the projection several pieces\): coedge #81/);
+  const bare = dataOf(r.diagnostics.find((x) => x.code === 'heal.pcurvesNotMade'), 'heal.pcurvesNotMade');
+  assert.deepEqual([bare.fix, bare.count, bare.why], ['pcurveMissingOnElementary', 1, 'severalPieces']);
   assert.ok(r.model.coedge.pcurve[1]! >= 0, 'the equator\'s made');
 });
 
@@ -75,6 +76,56 @@ test('pcurveMissingOnFreeForm: on a B-spline closed in fact, the circles\' p-cur
   const d = bsplineCylinder(line2([1, 0], [0, 1])).finish();
   const r = await healPart(d, FREE, module);
   for (const c of [0, 2]) assert.ok(sameParameterGap(module, r.model, c, [0, TWO_PI]) < 1e-6, `coedge ${c}`);
+});
+
+test('pcurveMissingOnElementary: on a face given a period up in u, the made p-curve on its neighbours\' copy, by '
+  + 'its loop\'s order', async () => {
+  // The bottom circle's use made by projection (on the surface's own copy, u from 0 to 2 pi), then moved so its start
+  // meets the seam's down use's end at u = 2 pi: its own end at 2 pi meets that too, a period off from its start.
+  const d = cylinderSide({ ...UP, bottom: {} }).finish();
+  const r = await healPart(d, ON, module);
+  assert.ok(r.model.coedge.pcurve[0]! >= 0, 'made');
+  for (const t of [0, 1, TWO_PI]) {
+    const [u, v] = uvAt(module, r.model, 0, t);
+    assert.ok(Math.abs(u - (TWO_PI + t)) < 1e-9 && Math.abs(v) < 1e-9, `at ${t}: (${u}, ${v})`);
+  }
+  // The same on the surface's own copy: left where it's made.
+  const own = await healPart(cylinderSide({ bottom: {} }).finish(), ON, module);
+  assert.ok(Math.abs(uvAt(module, own.model, 0, 1)[0] - 1) < 1e-9);
+});
+
+test('pcurveMissingOnElementary: a side made after a reversed arc meets the arc\'s end in the loop\'s order',
+  async () => {
+  // A patch of the cylinder of radius 2 from u = 2 pi + 0.2 to 2 pi + 4 (more than half a turn: the arc's two ends
+  // are more than half a period apart), z from 0 to 5: the bottom arc forward, the right side up, the top arc
+  // reversed, the left side down, its p-curve missing: made at u = 0.2 (the surface's own copy), then 2 pi up, where
+  // the top arc's use ends; its other end at 2 pi + 4 would take it 4 pi up.
+  const [a, c] = [0.2, 4], b = new BrepBuilder();
+  const axis = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
+  const at = (u: number, z: number) => b.addVertex({ point: [2 * Math.cos(u), 2 * Math.sin(u), z] });
+  const [v0, v1, v2, v3] = [at(a, 0), at(c, 0), at(c, 5), at(a, 5)];
+  const circle = (z: number) => b.addCurve({ kind: 'circle', position: { ...axis, origin: [0, 0, z] }, radius: 2 });
+  const side = (u: number) => b.addCurve({ kind: 'line', point: [2 * Math.cos(u), 2 * Math.sin(u), 0],
+    direction: [0, 0, 1], magnitude: 1 });
+  const bottom = b.addEdge({ curve: circle(0), start: v0!, end: v1!, sameSense: true, range: [a, c] });
+  const right = b.addEdge({ curve: side(c), start: v1!, end: v2!, sameSense: true, range: [0, 5] });
+  const top = b.addEdge({ curve: circle(5), start: v3!, end: v2!, sameSense: true, range: [a, c] });
+  const left = b.addEdge({ curve: side(a), start: v0!, end: v3!, sameSense: true, range: [0, 5] });
+  const at2 = (u: number, v: number, du: number, dv: number) => b.addCurve(line2([TWO_PI + u, v], [du, dv]));
+  const face = b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: axis, radius: 2 }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [
+      { edge: bottom, orientation: 'forward', pcurve: at2(0, 0, 1, 0), range: [a, c] },
+      { edge: right, orientation: 'forward', pcurve: at2(c, 0, 0, 1), range: [0, 5] },
+      { edge: top, orientation: 'reversed', pcurve: at2(0, 5, 1, 0), range: [a, c] },
+      { edge: left, orientation: 'reversed' }] }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [{ face, sense: true }] }), sense: true }] }) });
+  const r = await healPart(b.finish(), ON, module);
+  assert.ok(r.model.coedge.pcurve[3]! >= 0, 'made');
+  for (const t of [0, 2.5, 5]) {
+    const [u, v] = uvAt(module, r.model, 3, t);
+    assert.ok(Math.abs(u - (TWO_PI + a)) < 1e-9 && Math.abs(v - t) < 1e-9, `at ${t}: (${u}, ${v})`);
+  }
 });
 
 test('pcurveMissingOnElementary off (its default), or healing off: no p-curve made', async () => {
@@ -125,8 +176,8 @@ test('pcurveMissingOnPlane: a plane\'s bare uses given their curves\' exact imag
     CURVE_KIND.line]);
   assert.ok(sameParameterGap(module, r.model, 0, [0, 1]) < 1e-12, 'the arc\'s image, the same parameter');
   assert.ok(sameParameterGap(module, r.model, 1, [0, 2]) < 1e-12, 'the line\'s');
-  assert.match(r.diagnostics.find((x) => x.message.startsWith('pcurveMissingOnPlane:'))!.message,
-    /^pcurveMissingOnPlane: 2 p-curves made on planes/);
+  assert.equal(dataOf(r.diagnostics.find((x) => healFix(x) === 'pcurveMissingOnPlane'), 'heal.pcurvesOnPlane').count,
+    2);
   const a = await analysisFor(r.model, r.analysis!);
   assert.deepEqual([a.coedge.pcurveFrom[0], a.coedge.pcurveFrom[1]], [PROVENANCE.healed, PROVENANCE.healed]);
   // Independent: the other two leave the plane's bare, and pcurveMissingOnPlane alone a B-spline's.
@@ -149,6 +200,6 @@ test('pcurveMissingOnPlane: a circle turning the other way in the plane\'s (u, v
     faces: [{ face, sense: true }] }), sense: true }] }) });
   const r = await healPart(b.finish(), { fixes: { pcurveMissingOnPlane: true } }, module);
   assert.equal(r.model.coedge.pcurve[0], -1);
-  assert.match(r.diagnostics.find((x) => x.message.startsWith('pcurveMissingOnPlane:'))!.message,
-    /left without a p-curve \(a conic turning the other way in \(u, v\)\)/);
+  assert.equal(dataOf(r.diagnostics.find((x) => healFix(x) === 'pcurveMissingOnPlane'), 'heal.pcurvesNotOnPlane').why,
+    'conicReversed');
 });

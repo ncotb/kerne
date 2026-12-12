@@ -5,6 +5,8 @@ import { healPart } from '../src/index.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from '../src/fix/poles.ts';
 import { tolerances } from '../src/measure.ts';
 import { strayPole } from './models.ts';
+import { healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 // strayPole's part is 2 mm across, so a pole is far past FAR x 2 mm outside its box; its uncertainty 1e-6.
@@ -29,7 +31,7 @@ function pole(d: Model, i: number, row = 0): number[] {
 
 const moved = async (b: ReturnType<typeof strayPole>, on = true) => {
   const d = b.finish(), r = await healPart(d, { fixes: { strayPole: on } }, module);
-  return { d, r, moved: r.diagnostics.find((x) => x.message.startsWith('strayPole:')) };
+  return { d, r, moved: r.diagnostics.find((x) => healFix(x) === 'strayPole') };
 };
 
 test('bug24383\'s shape: the stray pole moved onto its neighbours, the curve\'s first piece back on its plane',
@@ -41,9 +43,8 @@ test('bug24383\'s shape: the stray pole moved onto its neighbours, the curve\'s 
   assert.deepEqual(pole(r.model, 4), [0.5, 1, 0], 'the other poles kept');
   assert.equal(r.changed, true);
   assert.equal(x!.severity, 'warning');
-  assert.match(x!.message, new RegExp(`^strayPole: 1 poles of 1 curves moved onto their neighbours' common point `
-    + `\\(each over ${FAR} x the part's size of 2\\.00 mm outside it, acting on under ${SPAN} of its curve's knot `
-    + `range; up to 5\\.20e\\+7 mm out\\): curve row 0 pole 1 \\(5\\.20e\\+7 mm out\\)$`));
+  assert.deepEqual(rounded(dataOf(x, 'heal.strayPoles')), { moves: [{ curve: { id: 0, row: 0 }, pole: 1,
+    out: 5.2e7 }], size: 2, far: FAR, span: SPAN });
 });
 
 test('the rule\'s constants', () => {

@@ -14,8 +14,10 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <tuple>
 #include <unordered_map>
 
@@ -24,21 +26,35 @@
 #include "cad_geom/surface.h"
 #include "mesh2d_impl.h"
 #include "develop.h"
+#include "deviation.h"
 #include "flip.h"
 #include "poles.h"
+#include "strip.h"
 
 namespace tesskerne {
+
+bool failedForCrossing(FaceCause c) { return c == FaceCause::boundaryCrossing || c == FaceCause::boundaryThroughPoint; }
 
 /** The deviation check's progress: a report as each face's starts, and again every this many triangles measured. */
 constexpr int kDeviationReport = 64;
 /** PartOptions::keepSteiner: a face meshed this many times already is seeded with its last mesh's points. */
 constexpr int kKeepSteinerFrom = 3;
+/**
+ * PartOptions::memoryBudget's account, bytes a triangle: what a part keeps of each face's triangles through its rounds
+ * (its output, its (u, v), the boundary's points and fixed segments, the C API's output buffers), and what a face's
+ * meshing takes of its cap at its height (the mesher's, the flips' and the checks' tables besides). Measured natively
+ * on sit-stand-ap203 #1663 (malloc's bytes in use: about 103 kept, 24 more for the output, and 290 for the meshing,
+ * the verdicts' own budget apart), rounded up; WebAssembly's 32-bit pointers take less.
+ */
+constexpr double kKeptBytesPerTriangle = 128, kMeshingBytesPerTriangle = 320;
 /** PartOptions::retryStretch: the split rounds after the retries past the rounds' own, at most. */
 constexpr int kRetryRounds = 16;
 /** PartOptions::areaBalance's passes over the faces at most. */
 constexpr int kAreaBalancePasses = 6;
 /** collapseAround's tries (a collapse checked) at most, a face: a needle field's hundreds of turned triangles. */
 constexpr int kCollapseTries = 2048;
+// The sweeps after collapseAround's first that take a collapse lessening the turned triangles it touches.
+constexpr int kFewerSweeps = 4;
 /**
  * PartOptions::flipShape: the facet-to-surface normal angle (radians) within which a flip counts as neither better nor
  * worse by it, the metric's least angle then deciding.
@@ -243,6 +259,9 @@ struct PartMesher::Impl {
    */
   std::vector<std::vector<SurfaceCriteria::Crease>> creaseLines;
   std::vector<Box2> critBox;
+  std::vector<double> graded;  // per face: FaceMesh::gradedStretch
+  std::vector<double> firstStretch;  // per face: its first criteria's Deflections::stretchCap (0: none)
+  std::vector<double> overBudget;  // per face: FaceMesh::overBudget
   std::vector<char> retried, retriedKept, sliver;
   std::vector<char> loosened;  // per face: its uses fitted again loosely (EdgeMesh::loosen) after the rounds
   /** Per face, whether it is meshed on its LanternField (retryFace). */
@@ -277,6 +296,7 @@ struct PartMesher::Impl {
   long meshings = 0;
   std::vector<Status> criteriaStatus;
   std::vector<std::string> criteriaWhy;
+  std::vector<FaceCause> criteriaCode;
   std::unique_ptr<EdgeMesh> em;
   std::vector<FaceMesh> faces;
   /** Per face, the edges (model and pseudo) its boundary has points of, and the splits its mesh wants. */
@@ -329,7 +349,7 @@ struct PartMesher::Impl {
   struct CollapseInfo {
     std::vector<Vec2> uv;
     std::vector<std::pair<int32_t, int32_t>> sample;
-    std::set<std::pair<int32_t, int32_t>> fixed;
+    SortedPairs fixed;
     bool usable = false;
   };
   std::vector<CollapseInfo> collapseInfo;
@@ -390,6 +410,7 @@ struct PartMesher::Impl {
     e.angle = o.edgeAngle >= 0 ? o.edgeAngle : o.d.angular;
     if (o.d.maxEdge > 0) e.maxSpacing = o.d.maxEdge;
     e.analysis = o.analysis, e.analysisSize = o.analysisSize;
+    e.stepOverTangles = o.stepOverTangles;
     return e;
   }
 
@@ -553,12 +574,15 @@ struct PartMesher::Impl {
     std::vector<Singularity> sing;
     s.singularities(sing);
     if (sing.empty()) return fans;
-    // At a pole: on its row in (u, v).
-    auto poleOf = [&](const BoundaryPoint& p) -> int {
+    // At a pole: on its row in (u, v), or a copy of it where the fixed coordinate is periodic (rowCopy: a torus's
+    // apex row at both ends of a loop over a period of v), the copy in `row`.
+    const SurfaceDomain dom = s.domain();
+    auto poleOf = [&](const BoundaryPoint& p, double& row) -> int {
       for (size_t g = 0; g < sing.size(); g++) {
         if (sing[g].kind == Singularity::normalVanishes) continue;
         double F = fixedOf(p.uv, sing[g].isoU);
-        if (std::fabs(F - sing[g].at) <= 1e-12 * (1 + std::fabs(sing[g].at))) return static_cast<int>(g);
+        row = rowCopy(sing[g].at, F, sing[g].isoU ? dom.uPeriod : dom.vPeriod);
+        if (std::fabs(F - row) <= 1e-12 * (1 + std::fabs(row))) return static_cast<int>(g);
       }
       return -1;
     };
@@ -566,9 +590,10 @@ struct PartMesher::Impl {
       std::vector<BoundaryPoint>& L = fb.loops[li];
       int n = static_cast<int>(L.size());
       std::vector<int> at(n);
+      std::vector<double> rowAt(n, 0);
       int start = -1;
       for (int i = 0; i < n; i++) {
-        at[i] = poleOf(L[i]);
+        at[i] = poleOf(L[i], rowAt[i]);
         if (at[i] < 0 && start < 0) start = i;
       }
       if (start < 0) continue;
@@ -582,8 +607,9 @@ struct PartMesher::Impl {
           continue;
         }
         int g = at[i], len = 0;
-        while (k + len < n && at[(start + k + len) % n] == g) len++;
-        const Singularity& S = sing[g];
+        while (k + len < n && at[(start + k + len) % n] == g && rowAt[(start + k + len) % n] == rowAt[i]) len++;
+        Singularity S = sing[g];
+        S.at = rowAt[i];
         const BoundaryPoint& a = L[(start + k - 1 + n) % n];
         const BoundaryPoint& b = L[(start + k + len) % n];
         const BoundaryPoint& first = L[i];
@@ -594,7 +620,7 @@ struct PartMesher::Impl {
         double onRow = 1e-9 * (1 + std::fabs(S.at));
         const PoleRing* ring = nullptr;
         for (const PoleRing& pr : rings[f])
-          if (pr.singularity == g && pr.radius > 0) ring = &pr;
+          if (pr.singularity == g && pr.at == S.at && pr.radius > 0) ring = &pr;
         if (len < 2 || !(da * db > 0) || std::fabs(da) <= onRow || std::fabs(db) <= onRow || !ring) {
           for (int j = 0; j < len; j++) out.push_back(L[(start + k + j) % n]);
           k += len;
@@ -689,7 +715,7 @@ struct PartMesher::Impl {
    * one (u, v), a segment through another point, or two that cross; and what they're of (an edge's samples, a cut's,
    * a pole line, a pole's ring).
    */
-  static std::string meshWhy(const Mesh2& mesh, const std::vector<BoundaryPoint>& bp) {
+  static std::pair<FaceCause, std::string> meshWhy(const Mesh2& mesh, const std::vector<BoundaryPoint>& bp) {
     const std::vector<int32_t>& r = mesh.rejected;
     auto of = [&](int32_t i) -> std::string {
       if (i < 0 || i >= static_cast<int32_t>(bp.size())) return "a point";
@@ -700,11 +726,17 @@ struct PartMesher::Impl {
         default: return "a pole's ring or a vertex";
       }
     };
-    if (r.size() == 2) return "two of its boundary's points at one (u, v) (" + of(r[0]) + ", " + of(r[1]) + ")";
+    if (r.size() == 2)
+      return {FaceCause::boundaryCoincident, "two of its boundary's points at one (u, v) (" + of(r[0]) + ", " +
+        of(r[1]) + ")"};
     if (r.size() >= 4 && r[2] == r[3])
-      return "its boundary in (u, v) through its own point (" + of(r[0]) + " through " + of(r[2]) + ")";
-    if (r.size() >= 4) return "its boundary in (u, v) crossing itself (" + of(r[0]) + " and " + of(r[2]) + ")";
-    return "its boundary not a domain in (u, v) (a loop under 3 points, a segment not closed)";
+      return {FaceCause::boundaryThroughPoint, "its boundary in (u, v) through its own point (" + of(r[0]) +
+        " through " + of(r[2]) + ")"};
+    if (r.size() >= 4)
+      return {FaceCause::boundaryCrossing, "its boundary in (u, v) crossing itself (" + of(r[0]) + " and " +
+        of(r[2]) + ")"};
+    return {FaceCause::boundaryNotDomain, "its boundary not a domain in (u, v) (a loop under 3 points, a segment not "
+      "closed)"};
   }
 
   /**
@@ -942,6 +974,15 @@ struct PartMesher::Impl {
     std::unordered_map<Key, Hit, Hash> at;
   };
   mutable std::vector<SpanIndex> spanIndex;
+
+  /**
+   * Face f's caches freed (spanOf's index, its criteria's memos), each made again as asked: a part's faces each hold
+   * theirs through the rounds, which on a part of large faces is most of its memory.
+   */
+  void dropCaches(int f) const {
+    if (static_cast<size_t>(f) < spanIndex.size()) spanIndex[f] = SpanIndex{};
+    if (criteria[f]) criteria[f]->dropMemos();
+  }
 
   bool spanOf(int f, const BoundaryPoint& a, const BoundaryPoint& b, int& edge, int& span, bool& forward) const {
     if (spanIndex.size() <= static_cast<size_t>(f)) spanIndex.resize(f + 1);
@@ -1189,7 +1230,8 @@ struct PartMesher::Impl {
   FaceState saveFace(int f) const {
     return {stateOf(faces, f), stateOf(refused, f), stateOf(last, f), stateOf(wanted, f), stateOf(splitsDropped, f),
       stateOf(crossingRuns, f), stateOf(ringBlocked, f), stateOf(crossingsBefore, f), stateOf(mesherTriangles, f),
-      stateOf(creaseSplits, f), stateOf(creases, f), stateOf(edgesOf, f), stateOf(capKeep, f), stateOf(patchRatio, f), stateOf(retriedKept, f),
+      stateOf(creaseSplits, f), stateOf(creases, f), stateOf(edgesOf, f), stateOf(capKeep, f), stateOf(patchRatio, f),
+      stateOf(retriedKept, f),
       stateOf(lantern, f), stateOf(sliver, f), stateOf(meshedAt, f), stateOf(faceBox, f), stateOf(collapseInfo, f)};
   }
   void restoreFace(int f, const FaceState& x) {
@@ -1307,7 +1349,9 @@ struct PartMesher::Impl {
         "point inverted onto its surface), past %.3g x max(d, tol) = %.3g x %.3g mm", worst / o.d.linear,
         keepLimit / within, keepLimit / within, within);
       fm.status = Status::noConvergence;
-      fm.cause = failedFor(fm, why);
+      fm.figures.deviation = worst / o.d.linear, fm.figures.deviationLimit = keepLimit / within;
+      fm.figures.within = within;
+      fm.cause = failedFor(fm, why), fm.code = FaceCause::pastDeflection;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
       refused[f].clear();
     }
@@ -1334,7 +1378,7 @@ struct PartMesher::Impl {
         fm.offSurfaceEdge >= 0 ? "an edge" : "a vertex", fm.offSurfaceEdge >= 0 ? m.u32(CBR_EDGE_ID)[fm.offSurfaceEdge]
         : fm.offSurfaceVertex >= 0 ? m.u32(CBR_VERTEX_ID)[fm.offSurfaceVertex] : 0u, fm.offSurface, r);
       fm.status = Status::invalidModel;
-      fm.cause = why;
+      fm.cause = why, fm.code = FaceCause::offSurfacePastLimit;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -1688,25 +1732,11 @@ struct PartMesher::Impl {
 
   /**
    * Whether the flat triangle p (its corners' (u, v) uv) of face f is within max(d, the face's tolerance) of its
-   * surface at its barycentric lattice of order 4: each point's surface point at its lattice (u, v) first (an upper
-   * bound on its distance), inverted only where that isn't within. True where checkDeviation is off.
+   * surface (deviation.h's latticeWithin). True where checkDeviation is off.
    */
   bool deviationWithin(int f, const Vec3 p[3], const Vec2 uv[3]) const {
     if (!o.checkDeviation) return true;
-    const Surface& s = *surfaces[f];
-    const SurfaceDomain D = s.domain();
-    const double limit = std::fmax(o.d.linear, cadgeom::Tolerances(m).face(f));
-    for (int i = 0; i <= 4; i++)
-      for (int j = 0; i + j <= 4; j++) {
-        const double wa = i / 4.0, wb = j / 4.0, wc = (4 - i - j) / 4.0;
-        const Vec3 x = wa * p[0] + wb * p[1] + wc * p[2];
-        Vec2 q = wa * uv[0] + wb * uv[1] + wc * uv[2];
-        SurfacePoint sp;
-        if (s.eval(q.x, q.y, 0, sp) == Status::ok && norm(x - sp.p) <= limit) continue;
-        const SurfaceInversion inv = invertSurface(s, x, D.u, D.v, o.d.linear, &q, nullptr, true);
-        if (inv.status != Status::ok || inv.distance > limit) return false;
-      }
-    return true;
+    return latticeWithin(*surfaces[f], p, uv, std::fmax(o.d.linear, cadgeom::Tolerances(m).face(f)), o.d.linear);
   }
 
   /** Face f's triangle t removed: the last mesher triangle moved into its place, the fans after it shifted down. */
@@ -1761,6 +1791,26 @@ struct PartMesher::Impl {
       if (known && !deviationWithin(f, p, uv)) return false;
     }
     return true;
+  }
+
+  /**
+   * Whether face f's triangles listed are within the deviation (as collapseHolds) and fewer than `before` of them
+   * are turned as shipped.
+   */
+  bool fewerTurned(int f, const std::vector<size_t>& tris, int before, const std::vector<Singularity>& sing,
+    double near) const {
+    const FaceMesh& fm = faces[f];
+    int turned = 0;
+    for (size_t t : tris) {
+      const int32_t* v = &fm.triangles[3 * t];
+      turned += turnedAsShipped(f, v[0], v[1], v[2], sing, near);
+      Vec3 p[3];
+      Vec2 uv[3];
+      bool known = true;
+      for (int k = 0; k < 3; k++) p[k] = fm.points[v[k]], known = known && uvOfPoint(f, v[k], uv[k]);
+      if (known && !deviationWithin(f, p, uv)) return false;
+    }
+    return turned < before;
   }
 
   /**
@@ -1823,7 +1873,7 @@ struct PartMesher::Impl {
         const double sAB = dot(pc - pa, pb - pa) / dot(pb - pa, pb - pa);
         if (!(sAB > 0 && sAB < 1)) continue;
         // (An interior long edge: snapping C onto it is in docs/dev-notes.md's backlog, never needed on the corpus.)
-        if (!si.fixed.count(key(A, B))) continue;
+        if (!std::binary_search(si.fixed.begin(), si.fixed.end(), key(A, B))) continue;
         // A boundary span of a model edge: its curve's point nearest C's projection. A split there would fall under
         // the floor: C, interior, collapsed onto the nearer end of AB. (Splitting a longer span there, every face's
         // triangle on it split too, is in docs/dev-notes.md's backlog.)
@@ -1860,13 +1910,19 @@ struct PartMesher::Impl {
    * interior corner (the mesher's own point, in no fixed segment, at no fan) collapsed onto each of that corner's
    * neighbours, nearest first in 3D, until one holds: the result manifold (the two points sharing exactly two
    * neighbours), no triangle's (u, v) area changing sign or vanishing, and collapseHolds of every triangle at the
-   * merged point. At most kCollapseTries tries a face. On points and triangles near the turned ones only, through a
-   * point-to-triangles index; the triangles a collapse leaves are dropped at the end.
+   * merged point. At most kCollapseTries tries a face. Then, on what that leaves turned, sweeps (to kFewerSweeps,
+   * while one collapses any; kCollapseTries tries more) that keep a collapse where the triangles it touches are fewer
+   * turned than before, the rest as above: round a boundary point off its surface, where refinement crowded its own
+   * points, every single collapse leaves some triangle there turned, and the strict test refuses them all. On points
+   * and triangles near the turned ones only, through a point-to-triangles index; the triangles a collapse leaves are
+   * dropped at the end.
    */
   void collapseAround(int f, const std::vector<Singularity>& sing, double near) {
     FaceMesh& fm = faces[f];
     const CollapseInfo& si = collapseInfo[f];
     const size_t nm = mesherTriangles[f], np = si.uv.size();
+    // (Whether a collapse need only lessen the turned triangles it touches, not leave none: the later sweeps.)
+    bool fewer = false;
     std::vector<std::vector<size_t>> at(np);
     std::vector<char> pinned(np, 0), dead(nm, 0);
     for (size_t t = 0; t < nm; t++)
@@ -1904,6 +1960,18 @@ struct PartMesher::Impl {
       int common = 0;
       for (int32_t x : nc) common += x != C && x != E && ne.count(x);
       if (common != 2) return false;
+      int turnedBefore = 0;
+      if (fewer) {
+        std::vector<size_t> touched = atE;
+        for (size_t t : keep) touched.push_back(t);
+        for (size_t t : both) touched.push_back(t);
+        std::sort(touched.begin(), touched.end());
+        touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
+        for (size_t t : touched) {
+          const int32_t* w = &fm.triangles[3 * t];
+          turnedBefore += turnedAsShipped(f, w[0], w[1], w[2], sing, near);
+        }
+      }
       for (size_t t : keep) {
         int32_t v[3] = {fm.triangles[3 * t], fm.triangles[3 * t + 1], fm.triangles[3 * t + 2]};
         const double before = uvArea(v);
@@ -1915,7 +1983,7 @@ struct PartMesher::Impl {
       std::vector<size_t> now;
       for (size_t t : atE) if (!dead[t]) now.push_back(t);
       now.insert(now.end(), keep.begin(), keep.end());
-      if (!collapseHolds(f, now, sing, near)) {
+      if (fewer ? !fewerTurned(f, now, turnedBefore, sing, near) : !collapseHolds(f, now, sing, near)) {
         for (size_t t : keep) for (int k = 0; k < 3; k++) if (fm.triangles[3 * t + k] == E && !has(t, C)) {
           // (Back to C: the corner that was C is the one E took in this triangle, E not among its others.)
           fm.triangles[3 * t + k] = C;
@@ -1928,32 +1996,38 @@ struct PartMesher::Impl {
       return true;
     };
     int tries = 0, done = 0;
-    for (size_t t = 0; t < nm && tries < kCollapseTries; t++) {
-      if (dead[t]) continue;
-      const int32_t* v = &fm.triangles[3 * t];
-      if (!turnedAsShipped(f, v[0], v[1], v[2], sing, near)) continue;
-      bool fixedOne = false;
-      for (int k = 0; k < 3 && !fixedOne && tries < kCollapseTries; k++) {
-        const int32_t C = fm.triangles[3 * t + k];
-        if (static_cast<size_t>(C) >= np || si.sample[C].first != -1 || pinned[C]) continue;
-        std::vector<int32_t> nb;
-        for (size_t u : live(C))
-          for (int j = 0; j < 3; j++)
-            if (fm.triangles[3 * u + j] != C && std::find(nb.begin(), nb.end(), fm.triangles[3 * u + j]) == nb.end())
-              nb.push_back(fm.triangles[3 * u + j]);
-        std::sort(nb.begin(), nb.end(), [&](int32_t a, int32_t b) {
-          return norm(fm.points[a] - fm.points[C]) < norm(fm.points[b] - fm.points[C]);
-        });
-        for (int32_t E : nb) {
-          if (static_cast<size_t>(E) >= np || tries >= kCollapseTries) continue;
-          tries++;
-          if (collapse(C, E)) {
-            fixedOne = true;
-            break;
+    for (int sweep = 0, before = 0; sweep <= kFewerSweeps; sweep++) {
+      if (sweep > 1 && done == before) break;
+      if (sweep == 1) fewer = true, tries = 0;
+      before = done;
+      for (size_t t = 0; t < nm && tries < kCollapseTries; t++) {
+        if (dead[t]) continue;
+        const int32_t* v = &fm.triangles[3 * t];
+        if (!turnedAsShipped(f, v[0], v[1], v[2], sing, near)) continue;
+        bool fixedOne = false;
+        for (int k = 0; k < 3 && !fixedOne && tries < kCollapseTries; k++) {
+          const int32_t C = fm.triangles[3 * t + k];
+          if (static_cast<size_t>(C) >= np || si.sample[C].first != -1 || pinned[C]) continue;
+          std::vector<int32_t> nb;
+          for (size_t u : live(C))
+            for (int j = 0; j < 3; j++)
+              if (fm.triangles[3 * u + j] != C &&
+                std::find(nb.begin(), nb.end(), fm.triangles[3 * u + j]) == nb.end())
+                nb.push_back(fm.triangles[3 * u + j]);
+          std::sort(nb.begin(), nb.end(), [&](int32_t a, int32_t b) {
+            return norm(fm.points[a] - fm.points[C]) < norm(fm.points[b] - fm.points[C]);
+          });
+          for (int32_t E : nb) {
+            if (static_cast<size_t>(E) >= np || tries >= kCollapseTries) continue;
+            tries++;
+            if (collapse(C, E)) {
+              fixedOne = true;
+              break;
+            }
           }
         }
+        done += fixedOne;
       }
-      done += fixedOne;
     }
     if (!done) return;
     // The dropped triangles out, the rest in order; the refused list renumbered (a dropped one's refusal gone).
@@ -2011,7 +2085,8 @@ struct PartMesher::Impl {
     auto movable = [&](int32_t v) { return static_cast<size_t>(v) < np && si.sample[v].first == -1 && !pinned[v]; };
     auto length = [&](int32_t a, int32_t b) { return norm(fm.points[b] - fm.points[a]); };
     auto needle = [&](int32_t i, int32_t j, int32_t k) {
-      const Vec3 p[3] = {fm.points[i], fm.points[j], fm.points[k]}, n[3] = {fm.normals[i], fm.normals[j], fm.normals[k]};
+      const Vec3 p[3] = {fm.points[i], fm.points[j], fm.points[k]},
+                 n[3] = {fm.normals[i], fm.normals[j], fm.normals[k]};
       return isNeedle(p, n, floor);
     };
     // (Turned as shipped or in double; refused by the face's criteria; within the deviation.)
@@ -2097,7 +2172,8 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "a pole's fan folds over itself: %d %s used twice the same way", folded,
         folded == 1 ? "edge" : "edges");
       fm.status = Status::noConvergence;
-      fm.cause = failedFor(fm, why);
+      fm.figures.foldedEdges = folded;
+      fm.cause = failedFor(fm, why), fm.code = FaceCause::poleFanFolded;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -2155,7 +2231,8 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "meshed with %d triangles turned against its surface (their facets against their "
         "corners' normals, refused and not mended)", against);
       fm.status = Status::noConvergence;
-      fm.cause = failedFor(fm, why);
+      fm.figures.turned = against;
+      fm.cause = failedFor(fm, why), fm.code = FaceCause::turnedTriangles;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -2188,20 +2265,27 @@ struct PartMesher::Impl {
       std::snprintf(why, sizeof why, "kept with a defect, but %d %s used twice the same way or more than twice (a "
         "triangle wound backwards)", faults, faults == 1 ? "edge" : "edges");
       fm.status = Status::noConvergence;
-      fm.cause = why;
+      fm.figures.windingFaults = faults;
+      fm.cause = why, fm.code = FaceCause::windingFault;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
 
-  /** A capped face's cause: its cap, and how many triangles it stopped at. */
-  static std::string capCause(const FaceMesh& fm) {
-    char why[200];
-    std::snprintf(why, sizeof why, "refinement stopped at its point cap, %zu triangles (its cap %.0f: %.0f expected)",
-      fm.triangles.size() / 3, fm.cap, fm.capExpected);
+  /** A capped face's cause: its cap, and how many triangles it stopped at (FaceMesh::figures too). */
+  static std::string capCause(FaceMesh& fm) {
+    fm.figures.cappedTriangles = static_cast<double>(fm.triangles.size() / 3);
+    char why[300];
+    if (fm.capBeforeMemory > 0)
+      std::snprintf(why, sizeof why, "refinement stopped at its point cap, %zu triangles (its cap %.0f, lowered from "
+        "%.0f to fit the part's memory budget: %.0f expected)", fm.triangles.size() / 3, fm.cap, fm.capBeforeMemory,
+        fm.capExpected);
+    else
+      std::snprintf(why, sizeof why, "refinement stopped at its point cap, %zu triangles (its cap %.0f: %.0f "
+        "expected)", fm.triangles.size() / 3, fm.cap, fm.capExpected);
     return why;
   }
   /** A failure's cause, led by the cap's where the face was kept past failCapped and so failed for another defect. */
-  static std::string failedFor(const FaceMesh& fm, const char* why) {
+  static std::string failedFor(FaceMesh& fm, const char* why) {
     return fm.defectCapped ? capCause(fm) + ", and " + why : std::string(why);
   }
 
@@ -2248,6 +2332,18 @@ struct PartMesher::Impl {
     }
   }
 
+  /**
+   * After the rounds and the repairs: each face still failed that its last meshing found a strip under the part's
+   * tolerance (PartOptions::fanUnderTolerance) meshed once more, zipped.
+   */
+  void stripFailed() {
+    for (size_t f = 0; f < faces.size(); f++) {
+      if (faces[f].status == Status::ok || !strippable[f] || thrown[f]) continue;
+      stripNow[f] = 1;
+      meshFace(static_cast<int>(f));
+    }
+  }
+
   void failCapped() {
     if (!o.failCapped) return;
     for (FaceMesh& fm : faces) {
@@ -2258,7 +2354,7 @@ struct PartMesher::Impl {
         continue;
       }
       fm.status = Status::noConvergence;
-      fm.cause = capCause(fm);
+      fm.cause = capCause(fm), fm.code = FaceCause::capped;
       fm.points.clear(), fm.normals.clear(), fm.triangles.clear(), fm.rejected.clear();
     }
   }
@@ -2384,32 +2480,32 @@ struct PartMesher::Impl {
     return out.slope != 0;
   }
 
-  /** Whether face f is one to retry (PartOptions::retryStretch): ok but far over its patch, or its meshing failed. */
+  /**
+   * Whether face f is one to retry (PartOptions::retryStretch): ok but far over its patch, not a sliver. (A face at
+   * its point cap is ok here, failCapped failing it after the retries.)
+   */
   bool toRetry(int f) const {
     if (!(o.retryStretch > 0) || !criteria[f] || !surfaces[f] || retried[f]) return false;
-    const FaceMesh& fm = faces[f];
-    if (fm.status == Status::ok) return patchRatio[f] > 1 + o.retryRatio && !sliver[f];
-    // (Not where its boundary is what failed: no metric mends that.)
-    const std::string& c = fm.cause;
-    return !(c.find("boundary") != std::string::npos || c.find("not sampled") != std::string::npos ||
-      c.find("seam's side") != std::string::npos);
+    return faces[f].status == Status::ok && patchRatio[f] > 1 + o.retryRatio && !sliver[f];
   }
 
   /**
    * Face f meshed again with its criteria made at the capped stretch, its first point cap kept; the retry kept where
-   * it's the better mesh (ok, and where it was ok before, under its patch ratio then),
+   * it's the better mesh (ok, and under its patch ratio then),
    * else the face meshed again on its own criteria (each meshing a function of its boundary, so as it was). Then, a
    * lantern still, on its LanternField too.
    */
   void retryFace(int f) {
     Deflections d = o.d;
-    d.stretchCap = o.retryStretch;
+    // (Never past its first meshing's cap: an isotropic face's retry isn't stretched to retryStretch.)
+    d.stretchCap = firstStretch[f] > 0 ? std::min(o.retryStretch, firstStretch[f]) : o.retryStretch;
     d.narrowSize = o.retryNarrowSize;
+    if (const int kind = m.surfaceKind(m.faceSurface(f)); kind >= CBR_SURFACE_PLANE && kind <= CBR_SURFACE_TORUS)
+      d.widthSize = o.elementaryWidthSize;
     Status st;
     std::unique_ptr<SurfaceCriteria> c = makeCriteria(m, f, *surfaces[f], critBox[f], d, st);
     if (!c) return;
     retried[f] = 1, retriedKept[f] = 1;
-    const bool okBefore = faces[f].status == Status::ok;
     const double ratioBefore = patchRatio[f];
     capKeep[f] = faces[f].cap;
     c->setOutputOrigin(o.outputOrigin);
@@ -2418,7 +2514,7 @@ struct PartMesher::Impl {
     criteria[f] = std::move(c);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
     meshFace(f);
-    const bool better = faces[f].status == Status::ok && (!okBefore || patchRatio[f] < ratioBefore);
+    const bool better = faces[f].status == Status::ok && patchRatio[f] < ratioBefore;
     if (!better) {
       criteria[f] = std::move(own);
       capKeep[f] = 0;
@@ -2444,14 +2540,59 @@ struct PartMesher::Impl {
    * refused, turned ones among them, so the face is off it from then and meshed again as before.
    */
   void meshFace(int f) {
-    meshOnce(f);
-    // A loop's uses wholly at a pole are kept (FaceBoundary::keptPoleUses), as their edges' other faces have them;
-    // where the face's domain then isn't one (projected, such a use can run the pole line there and back, crossing
-    // the loop), it is meshed again without them, from then on (EdgeMesh::dropPoleUses).
-    if (faces[f].status == Status::invalidModel && em->dropPoleUses(f)) meshOnce(f);
-    if (!lantern[f] || !faces[f].capped) return;
-    lantern[f] = 0;
-    meshOnce(f);
+    if (thrown[f]) return;
+    // A meshing that throws (std::bad_alloc: WebAssembly's 4 GB, or the host's memory, before the face's cap) fails
+    // the face alone, its state dropped: the part's other faces are meshed as they would be.
+    try {
+      meshOnce(f);
+      // A loop's uses wholly at a pole are kept (FaceBoundary::keptPoleUses), as their edges' other faces have them;
+      // where the face's domain then isn't one (projected, such a use can run the pole line there and back, crossing
+      // the loop), it is meshed again without them, from then on (EdgeMesh::dropPoleUses).
+      if (faces[f].status == Status::invalidModel && em->dropPoleUses(f)) meshOnce(f);
+      if (!lantern[f] || !faces[f].capped) return;
+      lantern[f] = 0;
+      meshOnce(f);
+    } catch (const std::exception& e) {
+      failThrown(f, e);
+    }
+  }
+
+  /** Per face, whether its meshing threw (meshFace): failed, and not meshed again. */
+  std::vector<char> thrown;
+  /**
+   * Per face, whether its last meshing found it a strip under the part's tolerance (stripUnderTolerance), and whether
+   * it's to be zipped at once (stripFailed: after the rounds, still failed).
+   */
+  std::vector<char> strippable, stripNow;
+
+  void failThrown(int f, const std::exception& e) {
+    const double cap = faces[f].cap, expected = faces[f].capExpected, before = faces[f].capBeforeMemory;
+    faces[f] = {};
+    memos[f].reset();
+    dropCaches(f);
+    refused[f].clear(), wanted[f].clear(), collapseInfo[f] = {}, last[f] = {};
+    if (f < static_cast<int>(creaseSplits.size())) creaseSplits[f].clear();
+    thrown[f] = 1;
+    char why[300];
+    const bool oom = dynamic_cast<const std::bad_alloc*>(&e) != nullptr;
+    double gib = -1;
+    if (oom) {
+#ifdef __EMSCRIPTEN__
+      gib = static_cast<double>(__builtin_wasm_memory_size(0)) * 65536 / (1 << 30);
+      std::snprintf(why, sizeof why, "out of memory meshing it (%.2f GiB of WebAssembly's 4 in use; its cap %.0f "
+        "triangles, its metric expecting %.0f): defeature it, or mesh it at a lower stretch cap", gib, cap, expected);
+#else
+      std::snprintf(why, sizeof why, "out of memory meshing it (its cap %.0f triangles, its metric expecting %.0f): "
+        "defeature it, or mesh it at a lower stretch cap", cap, expected);
+#endif
+    } else {
+      std::snprintf(why, sizeof why, "its meshing stopped by an exception (%s; its cap %.0f triangles)", e.what(),
+        cap);
+    }
+    faces[f].status = Status::noConvergence;
+    faces[f].cause = why, faces[f].code = oom ? FaceCause::outOfMemory : FaceCause::exception;
+    faces[f].cap = cap, faces[f].capExpected = expected, faces[f].capBeforeMemory = before;
+    faces[f].figures.memoryGiB = gib;
   }
 
   /** Per model edge, the faces whose loops use it (shippedBeside's neighbours). */
@@ -2501,6 +2642,8 @@ struct PartMesher::Impl {
   void meshOnce(int f) {
     at.row = f;
     if (o.progress) o.progress(at);
+    for (int g = 0; g < static_cast<int>(faces.size()); g++)
+      if (g != f) dropCaches(g);
     FaceMesh& out = faces[f];
     out = {};
     out.splitsDropped = splitsDropped[f];
@@ -2510,18 +2653,18 @@ struct PartMesher::Impl {
     if (f < static_cast<int>(creaseSplits.size())) creaseSplits[f].clear();
     edgesOf[f].clear();
     if (!surfaces[f]) {
-      out.cause = "its surface not made (a kind or form cad-geom lacks)";
+      out.cause = "its surface not made (a kind or form cad-geom lacks)", out.code = FaceCause::surfaceNotMade;
       return;
     }
     if (!criteria[f]) {
       out.status = criteriaStatus[f];
-      out.cause = criteriaWhy[f];
+      out.cause = criteriaWhy[f], out.code = criteriaCode[f];
       return;
     }
     FaceBoundary fb = em->face(f);
     if (fb.status != Status::ok && fb.status != Status::singular) {
       out.status = fb.status;
-      out.cause = fb.cause;
+      out.cause = fb.cause, out.code = fb.code;
       return;
     }
     if (fb.status == Status::singular) {
@@ -2668,14 +2811,30 @@ struct PartMesher::Impl {
     for (size_t k = 0; k < fans.size(); k++)
       for (int j : fans[k].chain) ring[k].push_back(boundaryLoops[fans[k].loop][j]);
     MeshOptions mo;
-    // Its cap: max(floor, k x its expected triangles), at most the ceiling (PartOptions::capFloor), in Steiner points
+    // Its cap: max(floor, k x its expected triangles), at most the ceiling (PartOptions::capFloor; k
+    // freeFormCapMultiple on a free-form face under freeFormStretchCap), in Steiner points
     // half as many; maxPointsPerFace, given, instead.
     out.capExpected = domainExpected(d, *criteria[f]);
-    out.cap = std::min(o.capCeiling, std::max(o.capFloor, o.capMultiple * out.capExpected));
+    out.gradedStretch = graded[f];
+    out.overBudget = overBudget[f];
+    const int surfaceKind = m.faceSurface(f) >= 0 ? m.surfaceKind(m.faceSurface(f)) : 0;
+    const double multiple = o.freeFormStretchCap > 0 && !(overBudget[f] > 0) && !(surfaceKind >= CBR_SURFACE_PLANE &&
+      surfaceKind <= CBR_SURFACE_TORUS) ? o.freeFormCapMultiple : o.capMultiple;
+    out.cap = std::min(o.capCeiling, std::max(o.capFloor, multiple * out.capExpected));
     if (capKeep[f] > 0) out.cap = std::min(out.cap, capKeep[f]);  // (a retry keeps the cap it had)
     if (o.expectedOnly) {
-      out.cause = "expected count only (PartOptions::expectedOnly)";
+      out.cause = "expected count only (PartOptions::expectedOnly)", out.code = FaceCause::expectedOnly;
       return;
+    }
+    // (PartOptions::memoryBudget: every face's triangles held, its own last mesh's too until this one replaces it.)
+    out.capBeforeMemory = 0;
+    if (o.memoryBudget > 0) {
+      double held = 0;
+      for (const FaceMesh& g : faces) held += static_cast<double>(g.triangles.size() / 3);
+      const double verdicts = o.reuseVerdicts ? static_cast<double>(o.verdictBudget) : 0;
+      const double room = std::floor((o.memoryBudget - verdicts - kKeptBytesPerTriangle * held) /
+        kMeshingBytesPerTriangle);
+      if (out.cap > room) out.capBeforeMemory = out.cap, out.cap = std::max(0.0, room);
     }
     mo.maxPoints = o.maxPointsPerFace >= 0 ? o.maxPointsPerFace : static_cast<int>(std::min(out.cap / 2, 1e9));
     mo.minAngle = o.minAngle;
@@ -2869,6 +3028,24 @@ struct PartMesher::Impl {
     const bool fannable = o.fanUnderTolerance && d.loops.size() == 1 && d.loops[0].size() >= 3 &&
       std::set<int32_t>(d.loops[0].begin(), d.loops[0].end()).size() == d.points.size() &&
       (fb.loopAtPole ? aroundPole : underTolerance(bp, tol));
+    // (Else a strip, every point within the tolerance of both its sides, zipped between them where it's still failed
+    // after the rounds and the repairs, its edges final (stripFailed): zipped earlier, it would take the place of the
+    // splits and repairs that mend a face, and its neighbours' splits after could leave it behind its edges; zipped
+    // at once where no wider than the deflection, as a fan is, it would take narrow faces that mesh.)
+    std::vector<int32_t> stripTris;
+    const bool stripShape = !fannable && o.fanUnderTolerance && !fb.loopAtPole && d.loops.size() == 1 &&
+      d.loops[0].size() >= 4 && std::set<int32_t>(d.loops[0].begin(), d.loops[0].end()).size() == d.points.size();
+    // (Measured only where it's wanted: to zip the face now, or once its meshing fails.)
+    double stripWidth = stripShape && stripNow[f] ? stripUnderTolerance(*surfaces[f], bp, d.loops[0], tol, stripTris)
+      : NAN;
+    strippable[f] = 0;
+    auto strip = [&](Mesh2& mesh) {
+      mesh = Mesh2{};
+      mesh.status = Status::ok;
+      mesh.points = d.points;
+      mesh.triangles = stripTris;
+      out.fannedUnderTolerance = true, out.stripWidth = stripWidth;
+    };
     auto fan = [&](Mesh2& mesh) {
       mesh = Mesh2{};
       mesh.status = Status::ok;
@@ -2885,9 +3062,11 @@ struct PartMesher::Impl {
       out.status = Status::invalidModel;
       out.cause = o.fanUnderTolerance ? "its edge loop wholly at a pole, not within the part's tolerance of it"
         : "its edge loop wholly within the tolerance of a pole, not fanned (fanUnderTolerance off)";
+      out.code = FaceCause::loopAtPole;
       return;
     }
     if (fannable && (fb.loopAtPole || underTolerance(bp, std::fmin(tol, o.d.linear)))) fan(mesh);
+    else if (stripWidth <= tol) strip(mesh);
     else mesh = meshDomain(d);
     // (Meshing from the seeds failed, or left a triangle its criteria refuse, which a kept point can stand in the way
     // of without the triangle asking a split: from the boundary alone, as the first time. Not where each refused one
@@ -2902,12 +3081,16 @@ struct PartMesher::Impl {
     }
     if (fannable && !out.fannedUnderTolerance && mesh.status != Status::ok && mesh.status != Status::noConvergence)
       fan(mesh);
+    if (stripShape && !stripNow[f] && mesh.status != Status::ok && mesh.status != Status::noConvergence)
+      strippable[f] = stripUnderTolerance(*surfaces[f], bp, d.loops[0], tol, stripTris) <= tol;
     {
       const int meshings = last[f].meshings + 1;
       last[f] = {};
       last[f].meshings = meshings;
     }
-    if (o.keepSteiner && (mesh.status == Status::ok || mesh.status == Status::noConvergence)) {
+    // (Kept only where the next meshing seeds from it, a part holding every face's.)
+    if (o.keepSteiner && last[f].meshings >= kKeepSteinerFrom &&
+      (mesh.status == Status::ok || mesh.status == Status::noConvergence)) {
       last[f].boundary.assign(d.points.begin(), d.points.begin() + nb);
       last[f].steiner.assign(mesh.points.begin() + nb, mesh.points.end());
       last[f].segments = std::move(segsUv);
@@ -2916,7 +3099,8 @@ struct PartMesher::Impl {
     if (mesh.status != Status::ok && mesh.status != Status::noConvergence) {
       // (A boundary whose seam side wasn't settled fails for that.)
       out.status = fb.status == Status::singular ? Status::singular : mesh.status;
-      out.cause = fb.status == Status::singular ? fb.cause : meshWhy(mesh, bp);
+      if (fb.status == Status::singular) out.cause = fb.cause, out.code = fb.code;
+      else std::tie(out.code, out.cause) = meshWhy(mesh, bp);
       // Segments that cross, or one through a point: each segment the refusal names (every one, not the first:
       // mesh2 names them all; a span named twice split once, as split keeps one request a span) that is an edge's
       // span split at its middle (below the refinement floor if need be, SplitRequest::crossing), for the next round
@@ -3245,8 +3429,12 @@ struct PartMesher::Impl {
       for (size_t i = 0; i < bp.size() && i < n; i++)
         si.sample[i] = bp[i].kind == BoundaryPoint::edgeSample
           ? std::pair<int32_t, int32_t>{bp[i].edgeIndex, bp[i].sample} : std::pair<int32_t, int32_t>{-2, -1};
-      for (auto [a, b] : segs) si.fixed.insert({std::min(a, b), std::max(a, b)});
-      si.fixed.insert(ringSegments.begin(), ringSegments.end());
+      SortedPairs fixed;
+      for (auto [a, b] : segs) fixed.push_back({std::min(a, b), std::max(a, b)});
+      fixed.insert(fixed.end(), ringSegments.begin(), ringSegments.end());
+      std::sort(fixed.begin(), fixed.end());
+      // (Copied at its size: shrink_to_fit would swallow a bad_alloc.)
+      si.fixed = SortedPairs(fixed.begin(), std::unique(fixed.begin(), fixed.end()));
       si.usable = true;
     }
     // The fans: each ring's chain to its pole, a point of its own (the run's edge sample there, else the surface's).
@@ -3329,6 +3517,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.surfaces.resize(nf);
   I.criteria.resize(nf);
   I.creaseLines.assign(nf, {}), I.critBox.assign(nf, {}), I.retried.assign(nf, 0), I.retriedKept.assign(nf, 0);
+  I.graded.assign(nf, 0), I.firstStretch.assign(nf, 0), I.overBudget.assign(nf, 0);
   I.loosened.assign(nf, 0);
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});
@@ -3337,7 +3526,10 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.meshedAt.assign(nf, 0);
   I.criteriaStatus.assign(nf, Status::unsupported);
   I.criteriaWhy.assign(nf, "");
+  I.criteriaCode.assign(nf, FaceCause::none);
   I.faces.resize(nf);
+  I.thrown.assign(nf, 0);
+  I.strippable.assign(nf, 0), I.stripNow.assign(nf, 0);
   I.edgesOf.resize(nf);
   I.facesOfEdge.assign(m.edges(), {});
   for (int g = 0; g < nf; g++)
@@ -3389,17 +3581,53 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       if (!(box.x.lo <= box.x.hi)) {
         I.criteriaStatus[f] = fb.status == Status::ok ? Status::invalidModel : fb.status;
         I.criteriaWhy[f] = !fb.cause.empty() ? fb.cause : "its boundary gives no points in (u, v)";
+        I.criteriaCode[f] = !fb.cause.empty() ? fb.code : FaceCause::noBoundaryPoints;
         continue;
       }
       // (PartOptions::elementaryStretchCap: the first criteria of planes, cylinders, cones, spheres and tori.)
       Deflections d = I.o.d;
       int kind = m.surfaceKind(m.faceSurface(f));
-      if (I.o.elementaryStretchCap > 0 && kind >= CBR_SURFACE_PLANE && kind <= CBR_SURFACE_TORUS)
-        d.stretchCap = I.o.elementaryStretchCap;
+      const bool elementary = kind >= CBR_SURFACE_PLANE && kind <= CBR_SURFACE_TORUS;
+      if (I.o.elementaryStretchCap > 0 && elementary) d.stretchCap = I.o.elementaryStretchCap;
+      // (PartOptions::freeFormStretchCap: the other kinds'.)
+      if (I.o.freeFormStretchCap > 0 && !elementary) d.stretchCap = I.o.freeFormStretchCap;
+      if (elementary) d.widthSize = I.o.elementaryWidthSize;
       I.criteria[f] = makeCriteria(m, f, *I.surfaces[f], box, d, I.criteriaStatus[f]);
+      // (The budgets' expected counts: over the first boundary, before the edges are spaced by the metric.)
+      Domain2 dom;
+      for (const auto& l : fb.loops) {
+        dom.loops.emplace_back();
+        for (const BoundaryPoint& p : l)
+          dom.loops.back().push_back(int32_t(dom.points.size())), dom.points.push_back(p.uv);
+      }
+      // (PartOptions::freeFormStretchBudget: a free-form face expecting more at the cap keeps its own stretch.)
+      if (I.o.freeFormStretchBudget > 0 && I.o.freeFormStretchCap > 0 && !elementary && I.criteria[f]) {
+        const double expected = I.domainExpected(dom, *I.criteria[f]);
+        if (expected > I.o.freeFormStretchBudget) {
+          d.stretchCap = I.o.d.stretchCap;
+          Status st;
+          std::unique_ptr<SurfaceCriteria> c = makeCriteria(m, f, *I.surfaces[f], box, d, st);
+          if (c) I.criteria[f] = std::move(c), I.criteriaStatus[f] = st, I.overBudget[f] = expected;
+          else d.stretchCap = I.o.freeFormStretchCap;
+        }
+      }
+      // (PartOptions::elementaryStretchBudget: the cap raised while the metric expects more over the first boundary.)
+      if (I.o.elementaryStretchBudget > 0 && d.stretchCap > 0 && d.stretchCap < PartOptions::kMaxGradedStretch &&
+        elementary && I.criteria[f]) {
+        while (d.stretchCap < PartOptions::kMaxGradedStretch &&
+          I.domainExpected(dom, *I.criteria[f]) > I.o.elementaryStretchBudget) {
+          d.stretchCap = std::min(2 * d.stretchCap, PartOptions::kMaxGradedStretch);
+          Status st;
+          std::unique_ptr<SurfaceCriteria> c = makeCriteria(m, f, *I.surfaces[f], box, d, st);
+          if (!c) break;
+          I.criteria[f] = std::move(c), I.criteriaStatus[f] = st, I.graded[f] = d.stretchCap;
+        }
+      }
       I.critBox[f] = box;
+      I.firstStretch[f] = d.stretchCap;
       if (I.criteria[f]) I.criteria[f]->setOutputOrigin(I.o.outputOrigin);
-      if (!I.criteria[f]) I.criteriaWhy[f] = "no criteria for it (its (u, v) box not finite)";
+      if (!I.criteria[f])
+        I.criteriaWhy[f] = "no criteria for it (its (u, v) box not finite)", I.criteriaCode[f] = FaceCause::noCriteria;
       if (I.criteria[f]) spacing[f] = I.criteria[f]->edgeSpacing() * I.o.edgeSpacingScale;
     }
   }
@@ -3432,8 +3660,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   }
   // (PartOptions::expectedOnly: no triangles to check, retry or split; each face's first meshing's count is all.)
   if (I.o.expectedOnly) return;
-  // (PartOptions::retryStretch: faces far over their patches, or whose meshing failed, meshed again at the capped
-  // stretch, now and once more after the rounds.)
+  // (PartOptions::retryStretch: faces ok but far over their patches meshed again at the capped stretch, now and once
+  // more after the rounds.)
   for (int f = 0; f < nf; f++)
     if (I.toRetry(f)) I.retryFace(f), I.capCheck(f);
   I.rounds = 0;
@@ -3499,7 +3727,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     bool any = false;
     for (int f = 0; f < nf; f++) {
       const FaceMesh& fm = I.faces[f];
-      if (fm.status == Status::ok || I.isFrozen(f) || fm.cause.rfind("its boundary in (u, v)", 0) != 0) continue;
+      if (fm.status == Status::ok || I.isFrozen(f) || !failedForCrossing(fm.code)) continue;
       if (I.em->loosen(f) == 0) continue;
       I.loosened[f] = 1;
       I.meshFace(f), I.capCheck(f), any = true;
@@ -3524,7 +3752,9 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     if (I.areaBalanced > balanced) runRounds(I.rounds + kRetryRounds);
   }
   I.meshFrozenAgain();
+  I.stripFailed();
   I.memos.clear();
+  for (int f = 0; f < nf; f++) I.dropCaches(f);
   if (I.o.collapseTurned) I.collapseTurned();
   // (Once, on the meshes as the rounds, areaBalance, thinTiltLimit and collapseTurned leave them: inside every
   // meshing, collapsing changes the refused triangles and so the rounds' splits, and the meshes after can hold needles

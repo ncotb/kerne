@@ -3,9 +3,9 @@
 // which don't change the triangles: an entry records whether its request asked for them; nor triage records, kept
 // with the version of their measuring). Failures are cached too.
 
-import { edgeAngle, failedPart, RECORDS_VERSION, recordsFromJson, recordsJson, sha256 as digest, TessellationError,
-  type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo }
-  from '@ncotb/cad-scene';
+import { coded, edgeAngle, failedPart, RECORDS_VERSION, recordsFromJson, recordsJson, sha256 as digest,
+  TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator,
+  type TessellatorInfo } from '@ncotb/cad-scene';
 
 /**
  * Where cached results live: bytes by key, evicted beyond `maxBytes` by GreedyDual-Size-Frequency (evict.ts): the
@@ -30,8 +30,8 @@ export interface CacheStore {
   size(): Promise<number>;
 }
 
-/** Changes whenever the key's contents or the encoding change, so old entries are never read. */
-const FORMAT = 7;
+/** Changes whenever the key's contents, the encoding or what a result holds change, so old entries are never read. */
+const FORMAT = 10;
 const MAGIC = 0x37524354; // "TCR7", little-endian
 /**
  * The start of every key of this format. Keys of earlier formats never start so (those before 4 are lower case), so a
@@ -55,10 +55,12 @@ export async function keyPrefix(info: TessellatorInfo): Promise<{ backend: strin
 }
 
 /**
- * The key for a request to a backend: the backend's prefix (`keyPrefix`), then SHA-256 (hex) over the cache format,
- * the backend's name and version, the request's deflections (both angles: the edges' as edgeAngle resolves it, so a
- * request without one keys as one naming its default), its options (its minAngle, maxEdge, elementaryStretchCap and
- * flipShape where given; not its target, which no backend reads), its payload, and its analysis
+ * The key for a request to a backend: the backend's prefix (`keyPrefix`), then SHA-256 (hex) over the cache format, the
+ * backend's name and version, the request's deflections (both angles: the edges' as edgeAngle resolves it, so a request
+ * without one keys as one naming its default), its options (its minAngle, maxEdge, elementaryStretchCap,
+ * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and memoryBudget where given, the last also
+ * where the backend's init gave one, TessellatorInfo.memoryBudget; not its target, which no backend reads), the
+ * options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload, and its analysis
  * where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's meshes don't change). Not whether it
  * asks for edges or measures: a backend's triangles don't depend on them (`Tessellator`), so one entry serves requests
  * with and without.
@@ -72,7 +74,17 @@ export async function cacheKey(info: TessellatorInfo, req: TessellationRequest):
     // (Named, so one can't be read as another when the ones before it are absent.)
     ...(req.maxEdge !== undefined ? [['maxEdge', req.maxEdge]] : []),
     ...(req.elementaryStretchCap !== undefined ? [['elementaryStretchCap', req.elementaryStretchCap]] : []),
+    ...(req.elementaryWidthSize !== undefined ? [['elementaryWidthSize', req.elementaryWidthSize]] : []),
+    ...(req.freeFormStretchCap !== undefined ? [['freeFormStretchCap', req.freeFormStretchCap]] : []),
+    ...(req.elementaryStretchBudget !== undefined ? [['elementaryStretchBudget', req.elementaryStretchBudget]] : []),
+    ...(req.freeFormStretchBudget !== undefined ? [['freeFormStretchBudget', req.freeFormStretchBudget]] : []),
     ...(req.flipShape !== undefined ? [['flipShape', req.flipShape]] : []),
+    // (The request's, else the one the backend's init set: TessellatorInfo.memoryBudget.)
+    ...((req.memoryBudget ?? info.memoryBudget) !== undefined
+      ? [['memoryBudget', req.memoryBudget ?? info.memoryBudget]] : []),
+    // (The options the backend's init was given that change meshes, sorted by name: TessellatorInfo.meshOptions.)
+    ...(info.meshOptions && Object.keys(info.meshOptions).length
+      ? [['meshOptions', Object.keys(info.meshOptions).sort().map((k) => [k, info.meshOptions![k]])]] : []),
   ]));
   // (After the payload, as a key without one ends there: unchanged without it.)
   const an = info.readsAnalysis && req.analysis?.length ? req.analysis : undefined;
@@ -95,7 +107,7 @@ export type CacheEntry =
   | { at: number; thrown: { message: string; timeoutMs?: number } };
 
 type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'curves' | 'pointIds'
-  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics'>> & {
+  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'smlib' | 'kerne'>> & {
   at: number;
   /** What a result's request asked for. */
   asked?: { edges: boolean; measures: boolean; records?: number };
@@ -127,6 +139,7 @@ export function encodeEntry(e: CacheEntry): Uint8Array {
       r.outlines ? { outlines: r.outlines } : {}, r.measures ? { measures: r.measures } : {},
       r.oracle ? { oracle: r.oracle } : {}, r.defects ? { defects: r.defects } : {},
       r.backend !== undefined ? { backend: r.backend } : {}, r.reported ? { reported: r.reported } : {},
+      r.kerne ? { kerne: r.kerne } : {}, r.smlib ? { smlib: r.smlib } : {},
       r.records ? { records: recordsJson(r.records) } : {});
   }
   else if ('thrown' in e) header.thrown = e.thrown;
@@ -162,16 +175,34 @@ export async function unpackEntry(bytes: Uint8Array): Promise<CacheEntry> {
 const through = async (bytes: Uint8Array, t: CompressionStream | DecompressionStream) => new Uint8Array(
   await new Response(new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(t)).arrayBuffer());
 
-/** The entry `encodeEntry` encoded, its arrays each in a buffer of its own. Throws if the bytes aren't one. */
+/**
+ * A cache's own error, by `code`: `notEntry`, bytes that aren't an entry; `truncated`, an entry cut short or
+ * lengthened; `badKey`, a key a store refuses (FileStore's). Consumers read the code, never the words.
+ */
+export class CacheError extends Error {
+  readonly code: 'notEntry' | 'truncated' | 'badKey';
+
+  constructor(message: string, code: 'notEntry' | 'truncated' | 'badKey') {
+    super(message);
+    this.name = 'CacheError';
+    this.code = code;
+  }
+}
+
+/**
+ * The entry `encodeEntry` encoded, its arrays each in a buffer of its own. Throws a CacheError if the bytes aren't
+ * one.
+ */
 export function decodeEntry(bytes: Uint8Array): CacheEntry {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < 8 || view.getUint32(0, true) !== MAGIC) throw new Error('not a cache entry');
+  if (bytes.length < 8 || view.getUint32(0, true) !== MAGIC) throw new CacheError('not a cache entry', 'notEntry');
   const jsonLength = view.getUint32(4, true);
-  if (8 + jsonLength > bytes.length) throw new Error('truncated cache entry');
+  if (8 + jsonLength > bytes.length) throw new CacheError('truncated cache entry', 'truncated');
   const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + jsonLength))) as Header;
   let offset = align(8 + jsonLength);
-  if (offset + header.n.reduce<number>((s, k) => s + 4 * Math.max(k ?? -1, 0), 0) !== bytes.length) throw new Error(
-    'truncated cache entry');
+  if (offset + header.n.reduce<number>((s, k) => s + 4 * Math.max(k ?? -1, 0), 0) !== bytes.length) {
+    throw new CacheError('truncated cache entry', 'truncated');
+  }
   if (header.thrown) return { at: header.at, thrown: header.thrown };
   const take = <T>(k: number, C: new (b: ArrayBuffer) => T): T | undefined => {
     if (k < 0) return undefined;
@@ -203,6 +234,8 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   if (header.defects) r.defects = header.defects;
   if (header.backend !== undefined) r.backend = header.backend;
   if (header.reported) r.reported = header.reported;
+  if (header.smlib) r.smlib = header.smlib;
+  if (header.kerne) r.kerne = header.kerne;
   const records = header.records ? recordsFromJson(header.records) : undefined;
   if (records) r.records = records;
   return { at: header.at, result: r, edges: header.asked!.edges, measures: header.asked!.measures,
@@ -243,7 +276,7 @@ export interface CacheStats {
 
 /**
  * A Tessellator that caches `inner`'s results in `store`, failures included: failed parts' results (isFailure), and
- * requests that throw a TessellationError (`cad-scene`; backend traps) or a WebAssembly trap. Timeouts aren't cached:
+ * requests that throw a TessellationError 'trap' (`cad-scene`) or a WebAssembly trap. Timeouts aren't cached:
  * how long a part takes depends on the machine and its load as much as on the part, so the next request tries again
  * (an entry of one stored before is ignored). Other errors (a worker that died, a pool disposed) aren't the part's,
  * and aren't cached. A cached failure says so in a diagnostic (a result) or its message (a throw). A store holding
@@ -312,7 +345,7 @@ export class CachedTessellator implements Tessellator {
     try {
       r = await this.inner.tessellate(req, onProgress);
     } catch (e) {
-      if (e instanceof TessellationError && e.timeoutMs === undefined) await this.put(key,
+      if (e instanceof TessellationError && e.code === 'trap') await this.put(key,
         { at: Date.now(), thrown: { message: e.message } }, took());
       else if (e instanceof WebAssembly.RuntimeError) await this.put(key,
         { at: Date.now(), thrown: { message: `${e.name}: ${e.message}` } }, took());
@@ -401,7 +434,9 @@ export class CachedTessellator implements Tessellator {
 function answer(e: CacheEntry, req: TessellationRequest): TessellationResult {
   const when = new Date(e.at).toISOString();
   if ('thrown' in e) throw new TessellationError(
-    `${e.thrown.message} (a cached failure from ${when}; retryFailures retries it)`, e.thrown.timeoutMs);
+    `${e.thrown.message} (a cached failure from ${when}; retryFailures retries it)`,
+    e.thrown.timeoutMs === undefined ? 'trap' : 'timeout', e.thrown.timeoutMs === undefined ? { cachedAt: when } : {
+      timeoutMs: e.thrown.timeoutMs, cachedAt: when });
   let r = e.result;
   if (!req.edges && (r.edges || r.edgePositions)) {
     const { edges: _e, edgePositions: _p, ...rest } = r;
@@ -409,5 +444,5 @@ function answer(e: CacheEntry, req: TessellationRequest): TessellationResult {
   }
   if (!isFailure(e)) return r;
   return { ...r, diagnostics: [...r.diagnostics,
-    { severity: 'info', message: `a cached failure from ${when}; retryFailures retries it` }] };
+    coded('info', 'cache.cachedFailure', { at: when })] };
 }

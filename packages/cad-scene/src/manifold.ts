@@ -5,6 +5,7 @@
 
 import type { BrepData } from '@ncotb/cad-brep';
 import { weld } from './mesh.ts';
+import { coded, type DiagnosticData, hasCode, messageOf } from './codes.ts';
 import type { Diagnostic } from './scene.ts';
 
 /** cad-brep's SHELL_KIND.closed. */
@@ -108,20 +109,19 @@ export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indic
     // The shell's triangles (welded corners, degenerate ones left out) and each one's face.
     const tri: number[] = [], faceOf: number[] = [];
     for (const id of ids) {
-      const seen = (uses.get(id) ?? 1) > 1 ? new Set<string>() : undefined;
+      const own: number[] = [];
       for (const f of ranges.get(id)!)
         for (let t = f.start; t + 2 < f.start + f.count; t += 3) {
           const a = remap[mesh.indices[t]!]!, b = remap[mesh.indices[t + 1]!]!, c = remap[mesh.indices[t + 2]!]!;
           if (a === b || b === c || a === c) continue;
-          if (seen) {
-            // (One key per triangle and winding: from its least corner.)
-            const key = a < b && a < c ? `${a},${b},${c}` : b < c ? `${b},${c},${a}` : `${c},${a},${b}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-          }
-          tri.push(a, b, c);
-          faceOf.push(id);
+          own.push(a, b, c);
         }
+      const repeat = (uses.get(id) ?? 1) > 1 ? repeats(own) : undefined;
+      for (let k = 0; k < own.length; k += 3) {
+        if (repeat?.[k / 3]) continue;
+        tri.push(own[k]!, own[k + 1]!, own[k + 2]!);
+        faceOf.push(id);
+      }
     }
     const n = tri.length;
     // Edges: each use as (lower x nv + higher) x 2 + direction, sorted so an edge's uses are adjacent (exact in a
@@ -190,6 +190,28 @@ export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indic
   return out;
 }
 
+/**
+ * Which of these triangles (vertex triples) repeat an earlier one, the same corners wound the same way (from any
+ * corner): 1 for each but the first of its kind.
+ */
+export function repeats(triangles: readonly number[]): Uint8Array {
+  const n = triangles.length / 3, order = new Uint32Array(n), out = new Uint8Array(n);
+  // (Each from its least corner, so a repeat is the same three numbers.)
+  const tri = new Float64Array(3 * n);
+  for (let k = 0; k < n; k++) {
+    const a = triangles[3 * k]!, b = triangles[3 * k + 1]!, c = triangles[3 * k + 2]!;
+    if (a < b && a < c) tri[3 * k] = a, tri[3 * k + 1] = b, tri[3 * k + 2] = c;
+    else if (b < c) tri[3 * k] = b, tri[3 * k + 1] = c, tri[3 * k + 2] = a;
+    else tri[3 * k] = c, tri[3 * k + 1] = a, tri[3 * k + 2] = b;
+    order[k] = k;
+  }
+  const cmp = (x: number, y: number) => tri[3 * x]! - tri[3 * y]! || tri[3 * x + 1]! - tri[3 * y + 1]!
+    || tri[3 * x + 2]! - tri[3 * y + 2]!;
+  order.sort((x, y) => cmp(x, y) || x - y);
+  for (let k = 1; k < n; k++) if (!cmp(order[k - 1]!, order[k]!)) out[order[k]!] = 1;
+  return out;
+}
+
 /** The model edges (ids) every face of a model bounds, by the face's id. */
 function faceEdges(d: BrepData): Map<number, Set<number>> {
   const out = new Map<number, Set<number>>();
@@ -250,49 +272,27 @@ export function reported(x: ShellDefects, openReported: boolean): ShellDefects {
   return { ...x, open, vertices, faces };
 }
 
-/** How many defect edges notManifoldMessage describes one by one. */
-const EDGES_DESCRIBED = 3;
-
-/**
- * A defect edge in words: where it lies and who uses it how often ("on edge #7, used 4 times: twice by #1, ..."; one
- * used twice the same way, "on edge #7, by #1 and #2").
- */
-function edgeWords(e: DefectEdge): string {
-  const where = e.on.length ? `on edge ${e.on.map((x) => `#${x}`).join(' or ')}`
-    : e.uses.length === 1 ? `inside face #${e.uses[0]![0]}` : 'on no edge its faces share';
-  const n = e.uses.reduce((t, [, k]) => t + k, 0);
-  const times = (k: number) => (k === 1 ? 'once' : k === 2 ? 'twice' : `${k} times`);
-  const by = e.uses.map(([f, k]) => `${times(k)} by #${f}`).join(', ');
-  return e.kind === 'misoriented' ? `${where}, by ${e.uses.map(([f]) => `#${f}`).join(' and ')}`
-    : `${where}, used ${n} times: ${by}`;
+/** notManifold's data from shell defects `x` (codes.ts's mesh.notManifold). */
+export function notManifoldData(x: ShellDefects): DiagnosticData['mesh.notManifold'] {
+  return { open: x.open, misoriented: x.misoriented, nonManifold: x.nonManifold, vertices: x.vertices,
+    faces: x.faces.map(([f]) => f), edges: x.edges.map((e) => ({ kind: e.kind, uses: e.uses, on: e.on })) };
 }
 
 /** The error for a mesh that isn't a closed, oriented manifold over its closed shells (every backend's wording). */
 export function notManifoldMessage(x: ShellDefects): string {
-  const edges = x.open + x.misoriented + x.nonManifold;
-  const kinds = [[x.open, 'used once'], [x.misoriented, 'used twice the same way'], [x.nonManifold,
-    'used more than twice']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`);
-  const described = x.edges.slice(0, EDGES_DESCRIBED).map(edgeWords).join('; ')
-    + (x.edges.length > EDGES_DESCRIBED ? '; ...' : '');
-  const what = [edges ? `${edges} mesh ${edges === 1 ? 'edge' : 'edges'} (${kinds.join(', ')}${described
-    ? `: ${described}` : ''})` : '',
-  x.vertices ? `${x.vertices} ${x.vertices === 1 ? 'vertex' : 'vertices'} whose triangles aren't one fan` : '']
-    .filter((s) => s).join(' and ');
-  const ids = x.faces.slice(0, 10).map(([f]) => `#${f}`).join(', ') + (x.faces.length > 10 ? ', ...' : '');
-  return `not a closed, oriented manifold over its closed shells: ${what}; faces ${ids}`;
+  return messageOf('mesh.notManifold', notManifoldData(x));
 }
 
 /**
- * The mesh edges and vertices a diagnostic of notManifoldMessage's counts (an error, or a warning under a target that
+ * The mesh edges and vertices a diagnostic of mesh.notManifold counts (an error, or a warning under a target that
  * only warns of them), summed (0 if none).
  */
 export function notManifoldCount(diagnostics: readonly Diagnostic[]): number {
   let n = 0;
   for (const d of diagnostics) {
-    if (d.severity === 'info' || !d.message.startsWith('not a closed, oriented manifold over its closed shells: '))
-      continue;
-    const e = /: (\d+) mesh edges? /.exec(d.message), v = /(\d+) vert(?:ex|ices) whose/.exec(d.message);
-    n += Number(e?.[1] ?? 0) + Number(v?.[1] ?? 0);
+    if (d.severity !== 'info' && hasCode(d, 'mesh.notManifold')) {
+      n += d.data.open + d.data.misoriented + d.data.nonManifold + d.data.vertices;
+    }
   }
   return n;
 }
@@ -304,5 +304,5 @@ export function notManifoldCount(diagnostics: readonly Diagnostic[]): number {
 export function notManifoldDiagnostic(d: BrepData, mesh: Parameters<typeof shellDefects>[1], openReported = false):
   Diagnostic | undefined {
   const x = reported(shellDefects(d, mesh), openReported);
-  return shellsManifold(x) ? undefined : { severity: 'error', message: notManifoldMessage(x) };
+  return shellsManifold(x) ? undefined : coded('error', 'mesh.notManifold', notManifoldData(x));
 }

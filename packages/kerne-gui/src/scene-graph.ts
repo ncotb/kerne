@@ -21,7 +21,7 @@
 // that walks the model, selection, measures, picking, counts them twice), placed from their meshes by `placeTwins`; a
 // mesh whose faces are all ghosts is `userData.ghost` (no section caps).
 
-import { openAnalysis, openBrep, type BrepAnalysis, type BrepData } from '@ncotb/cad-brep';
+import { brepSourceOf, openAnalysis, openBrep, type BrepAnalysis, type BrepData } from '@ncotb/cad-brep';
 import * as THREE from 'three';
 import { faceFailures, instances, partInstances, placedName, stretchWords, type FaceFailure, type Mat4, type Measures,
   type Mesh, type PartInstance, type Scene, type SourceId } from '@ncotb/cad-scene';
@@ -33,6 +33,7 @@ import { DETECTED_EDGES, setItems, type Item } from './items.ts';
 import { faceIndexAttribute, PICK_INDEX } from './pick-ids.ts';
 import { DEFAULT_RENDER, EDGES, REVEAL, VERTICES } from './style.ts';
 import { DiscMaterial } from './vertex-points.ts';
+import { pushAll } from './arrays.ts';
 
 /** sRGB, as the exporters' default: faces, curves and points without a material. */
 export const DEFAULT_COLOR: readonly [number, number, number] = [0.8, 0.8, 0.8];
@@ -169,8 +170,9 @@ export class SceneGraph implements Looks {
   holdModel(part: number, m: PartModel): THREE.Object3D[] {
     const model = openBrep(m.model);
     this.models.set(part, { model, ...(m.analysis ? { analysis: openAnalysis(m.analysis) } : {}) });
-    // (Healed again, its surfaces and curves may be others.)
+    // (Healed again, its surfaces, curves and copies may be others.)
     this.kinds.delete(part);
+    this.sourceIds.delete(part);
     const was = this.vertices.get(part);
     const now = { points: Float64Array.from(model.vertex.point), ids: Uint32Array.from(model.vertex.id) };
     const same = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length &&
@@ -180,6 +182,20 @@ export class SceneGraph implements Looks {
     const objs = this.made.get(part) ?? [];
     for (const obj of objs) this.addVertices(part, obj);
     return [...objs];
+  }
+
+  /**
+   * The source's id of a model's id (cad-brep's brepSourceOf: a healed split edge's fresh id its source's), as people
+   * are shown it; the id itself while the part's model has never been held.
+   */
+  sourceOf(part: number, id: number): number {
+    let of = this.sourceIds.get(part);
+    if (!of) {
+      const model = this.modelOf(part);
+      if (!model) return id;
+      this.sourceIds.set(part, (of = brepSourceOf(model)));
+    }
+    return of(id);
   }
 
   /**
@@ -199,6 +215,8 @@ export class SceneGraph implements Looks {
 
   /** geometry's answers by part (null: none), until the part's model changes. */
   private readonly kinds = new Map<number, Map<string, Geometry | null>>();
+  /** Each part's model's ids to its sources' (sourceOf), made once its model is held. */
+  private readonly sourceIds = new Map<number, (id: number) => number>();
 
   /** What Details reads of a part (details.ts): its model and analysis where held, its mesh, its measures. */
   readonly sources: DetailSources = {
@@ -294,8 +312,8 @@ export class SceneGraph implements Looks {
     }
     // (The root parts first, as a component's parts come before its children and the exporters write them.)
     const tops = this.root.children;
-    tops.splice(0, tops.length, ...tops.filter((o) => o.userData.cad === 'part'),
-      ...tops.filter((o) => o.userData.cad !== 'part'));
+    const all = tops.splice(0);
+    pushAll(pushAll(tops, all.filter((o) => o.userData.cad === 'part')), all.filter((o) => o.userData.cad !== 'part'));
   }
 
   /**

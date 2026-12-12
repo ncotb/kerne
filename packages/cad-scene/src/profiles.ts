@@ -52,7 +52,7 @@ export const DEFAULT_MESH_PROFILE: MeshProfile = 'medium';
 export function meshDeflections(o: { profile?: MeshProfile; linearDeflection?: number; angularDeflection?: number;
   edgeAngularDeflection?: number } = {}): FullDeflections {
   const p = MESH_PROFILES[o.profile ?? DEFAULT_MESH_PROFILE];
-  if (!p) throw new Error(`unknown meshing profile: ${o.profile}`);
+  if (!p) throw new RangeError(`unknown meshing profile: ${o.profile}`);
   const angular = o.angularDeflection ?? p.angularDeflection;
   return { linearDeflection: o.linearDeflection ?? p.linearDeflection, angularDeflection: angular,
     edgeAngularDeflection: o.edgeAngularDeflection ?? p.edgeAngularDeflection };

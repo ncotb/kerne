@@ -5,11 +5,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { analysisHeaderText } from '../gen/header.ts';
 import {
   ANALYSIS_COLUMNS, ANALYSIS_MAGIC, ANALYSIS_TABLES, analysisFor, analysisRowCount, type AnalysisRows,
-  type AnalysisTableName, type BrepAnalysis, type BrepData, BrepFormatError, COLUMNS, CONTINUITY, FACING,
-  FACING_FROM, LOGICAL, MEASURE_TRUST, modelHash, openAnalysis, openBrep, PER_ENTITY, PROVENANCE, rowCount,
+  type AnalysisTableName, type BrepAnalysis, type BrepData, type BrepFormatCode, type BrepFormatData, BrepFormatError,
+  COLUMNS, CONTINUITY, FACING,
+  FACING_FROM, healingOf, LOGICAL, MEASURE_TRUST, modelHash, openAnalysis, openBrep, PER_ENTITY, PROVENANCE, rowCount,
   SINGULARITY, writeAnalysis,
 } from '../src/index.ts';
 import { sha256Words, sha256WordsJs } from '../src/sha256.ts';
@@ -152,15 +154,16 @@ test('writeAnalysis: a table left out is empty; values a column can\'t hold, mis
     // A typed array of another type is checked as a plain one.
     assert.throws(() => writeAnalysis({ analysis: { model: Int32Array.of(-1, 0, 0, 0, 0, 0, 0, 0),
       uncertainty: [1], measureRelTol: [NaN], measureProject: [0] } }), RangeError);
-    assert.throws(spoil((r) => { delete r.edge!.measured; }), /edge\.measured not given/);
-    assert.throws(spoil((r) => { r.facts = { x: [1] }; }), /facts: not an analysis table/);
+    const single = (e: unknown) => e instanceof BrepFormatError && e.code === 'single' && e.data.table === 'analysis';
+    assert.throws(spoil((r) => { delete r.edge!.measured; }), TypeError);
+    assert.throws(spoil((r) => { r.facts = { x: [1] }; }), TypeError);
     assert.throws(spoil((r) => { r.edge!.measured!.push(1); }), BrepFormatError);
     assert.throws(spoil((r) => { r.face!.uv!.pop(); }), BrepFormatError);
     assert.throws(spoil((r) => {
       const a = r.analysis!;
       a.uncertainty!.push(1), a.measureRelTol!.push(1), a.measureProject!.push(0), a.model!.push(...a.model!);
-    }), /not one analysis row/);
-    assert.throws(() => writeAnalysis({}), /not one analysis row/);
+    }), single);
+    assert.throws(() => writeAnalysis({}), single);
     // The pools' arrays are independent.
     assert.doesNotThrow(spoil((r) => { r.pool!.real!.push(1, 2, 3); }));
   });
@@ -168,34 +171,42 @@ test('writeAnalysis: a table left out is empty; values a column can\'t hold, mis
 test('openAnalysis refuses a buffer whose header is corrupt, and a model buffer; openBrep refuses an analysis',
   async () => {
     const d = MODELS.everyKind().finish(), a = writeAnalysis(sampleRows(d, await modelHash(d)));
-    assert.throws(() => openAnalysis(d.buffer), /magic "CBR6", not CBA8/);
-    assert.throws(() => openBrep(a.buffer), /magic "CBA8", not CBR6/);
-    assert.throws(() => openAnalysis(new ArrayBuffer(8 + 8 * ANALYSIS_COLUMNS.length - 1)), /too short/);
+    // (The code, and the data's fields given.)
+    const format = <C extends BrepFormatCode>(code: C, data: Partial<BrepFormatData[C]>) => (e: unknown) =>
+      e instanceof BrepFormatError && e.code === code
+      && Object.entries(data).every(([k, v]) => isDeepStrictEqual((e.data as Record<string, unknown>)[k], v));
+    assert.throws(() => openAnalysis(d.buffer), format('magic', { magic: 'CBR6', want: 'CBA8' }));
+    assert.throws(() => openBrep(a.buffer), format('magic', { magic: 'CBA8', want: 'CBR6' }));
+    assert.throws(() => openAnalysis(new ArrayBuffer(8 + 8 * ANALYSIS_COLUMNS.length - 1)),
+      format('tooShort', { bytes: 8 + 8 * ANALYSIS_COLUMNS.length - 1 }));
     const col = (table: string, column: string) =>
       ANALYSIS_COLUMNS.findIndex((c) => c.table === table && c.column === column);
     const range = col('edge', 'range'), model = col('analysis', 'model'), face = col('coedge', 'face');
-    const cases: [string, (v: DataView) => void, RegExp][] = [
+    const fit = format('columnFit', { table: 'edge', column: 'range' });
+    const cases: [string, (v: DataView) => void, (e: unknown) => boolean][] = [
       ['column count', (v) => v.setUint32(4, ANALYSIS_COLUMNS.length + 1, true),
-        new RegExp(`columns, not ${ANALYSIS_COLUMNS.length}`)],
-      ['an offset inside the header', (v) => v.setUint32(8 + 8 * range, 8, true), /don't fit/],
+        format('columns', { count: ANALYSIS_COLUMNS.length + 1, want: ANALYSIS_COLUMNS.length })],
+      ['an offset inside the header', (v) => v.setUint32(8 + 8 * range, 8, true), fit],
       ['an aligned offset 8 bytes inside the header',
-        (v) => v.setUint32(8 + 8 * range, 8 * ANALYSIS_COLUMNS.length, true), /don't fit/],
+        (v) => v.setUint32(8 + 8 * range, 8 * ANALYSIS_COLUMNS.length, true), fit],
       ['an offset not 8-byte aligned', (v) => v.setUint32(8 + 8 * range, v.getUint32(8 + 8 * range, true) + 4, true),
-        /don't fit/],
+        fit],
       ['a column past the end', (v) => v.setUint32(12 + 8 * range, (v.byteLength
-        - v.getUint32(8 + 8 * range, true)) / 8 + 2 & ~1, true), /don't fit/],
+        - v.getUint32(8 + 8 * range, true)) / 8 + 2 & ~1, true), fit],
+      ['another column inside the header', (v) => v.setUint32(8 + 8 * face, 8, true),
+        format('columnFit', { table: 'coedge', column: 'face' })],
       ['part of a row', (v) => v.setUint32(12 + 8 * range, v.getUint32(12 + 8 * range, true) - 1, true),
-        /not rows of 2/],
+        format('columnWidth', { table: 'edge', column: 'range', width: 2 })],
       ['a column of another row count', (v) => v.setUint32(12 + 8 * face, v.getUint32(12 + 8 * face, true) - 1, true),
-        /coedge: columns of/],
+        format('tableRows', { table: 'coedge' })],
       ['no analysis row', (v) => {
         for (let k = model; k < model + ANALYSIS_TABLES.analysis.length; k++) v.setUint32(12 + 8 * k, 0, true);
-      }, /not one analysis row/],
+      }, format('single', { table: 'analysis' })],
     ];
-    for (const [what, spoil, message] of cases) {
+    for (const [what, spoil, says] of cases) {
       const bad = a.buffer.slice(0);
       spoil(new DataView(bad));
-      assert.throws(() => openAnalysis(bad), (e) => e instanceof BrepFormatError && message.test(e.message), what);
+      assert.throws(() => openAnalysis(bad), says, what);
     }
     // The last column ending exactly at the buffer's end fits; a view at an offset is copied.
     const last = ANALYSIS_COLUMNS.length - 1, v = new DataView(a.buffer);
@@ -228,7 +239,7 @@ test('analysisFor: an analysis of exactly this model accepted, of any other refu
           .slice(0, 2 * c.width);
         r.trace!.coedge = coedges;
         await assert.rejects(analysisFor(d, writeAnalysis(r as AnalysisRows)),
-          (e) => e instanceof BrepFormatError && /analysis trace row/.test(e.message), `${name} ${coedges}`);
+          (e) => e instanceof BrepFormatError && e.code === 'traceRows', `${name} ${coedges}`);
       }
     }
     // A hash off by one bit, anywhere.
@@ -236,7 +247,7 @@ test('analysisFor: an analysis of exactly this model accepted, of any other refu
       const off = hash.slice();
       off[bit >> 5] = off[bit >> 5]! ^ 1 << (31 - (bit & 31));
       await assert.rejects(analysisFor(d, writeAnalysis(sampleRows(d, off))),
-        (e) => e instanceof BrepFormatError && /another model/.test(e.message), `${name} bit ${bit}`);
+        (e) => e instanceof BrepFormatError && e.code === 'otherModel', `${name} bit ${bit}`);
     }
     // A table of a row count other than the model's: each table, one row more and one fewer.
     for (const t of ENTITIES) {
@@ -251,15 +262,15 @@ test('analysisFor: an analysis of exactly this model accepted, of any other refu
         // (A table of no rows is empty, so accepted: one row fewer than a model's one.)
         if (n === 0) await analysisFor(d, a);
         else {
-          await assert.rejects(analysisFor(d, a), (e) => e instanceof BrepFormatError
-            && new RegExp(`analysis ${t}: ${n} rows, the model's ${n - delta}`).test(e.message), `${name} ${t} ${n}`);
+          await assert.rejects(analysisFor(d, a), (e) => e instanceof BrepFormatError && e.code === 'analysisRows'
+            && isDeepStrictEqual(e.data, { table: t, rows: n, want: n - delta }), `${name} ${t} ${n}`);
         }
       }
     }
     // The model edited after analysis (one byte of one value): refused.
     const edited = openBrep(d.buffer.slice(0));
     edited.vertex.point[0] = edited.vertex.point[0]! + 1;
-    await assert.rejects(analysisFor(edited, a), /another model/, name);
+    await assert.rejects(analysisFor(edited, a), (e) => e instanceof BrepFormatError && e.code === 'otherModel', name);
   }
 });
 
@@ -384,3 +395,35 @@ test('a C and a C++ reader see through cad_analysis.h what the views see', { ski
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+test('healingOf: the healing row of an analysis of this model; none without an analysis or a healing row; an '
+  + 'analysis of another model or of two healing rows refused', async () => {
+  for (const [name, make] of Object.entries(MODELS)) {
+    const d = make().finish(), hash = await modelHash(d);
+    const rows = (healing?: Record<string, number[]>) => {
+      const r = sampleRows(d, hash) as Record<string, unknown>;
+      if (healing) r.healing = healing;
+      else delete r.healing;
+      return writeAnalysis(r as AnalysisRows);
+    };
+    const row = { fixes: [0b1011], pcurveFitTolerance: [0.25], version: [7], sourceCurves: [3], strayPoles: [2] };
+    const want = { fixes: 11, pcurveFitTolerance: 0.25, version: 7, sourceCurves: 3, strayPoles: 2 };
+    const healed = rows(row);
+    assert.deepEqual(await healingOf(d, healed), want, name);
+    assert.deepEqual(await healingOf(d, healed.buffer), want, `${name}: a buffer`);
+    // Put back as its source: a row, no fixes.
+    assert.deepEqual(await healingOf(d, rows({ ...row, fixes: [0] })), { ...want, fixes: 0 }, `${name}: put back`);
+    assert.equal(await healingOf(d, undefined), undefined, `${name}: no analysis`);
+    assert.equal(await healingOf(d, rows()), undefined, `${name}: no healing row`);
+    const two = { fixes: [1, 2], pcurveFitTolerance: [0.1, 0.1], version: [1, 1], sourceCurves: [0, 0],
+      strayPoles: [0, 0] };
+    await assert.rejects(healingOf(d, rows(two)), (e) => e instanceof BrepFormatError && e.code === 'analysisRows'
+      && e.data.table === 'healing' && e.data.rows === 2, `${name}: two rows`);
+    const off = hash.slice();
+    off[0] = off[0]! ^ 1;
+    const other = sampleRows(d, off) as Record<string, unknown>;
+    other.healing = row;
+    await assert.rejects(healingOf(d, writeAnalysis(other as AnalysisRows)),
+      (e) => e instanceof BrepFormatError && e.code === 'otherModel', `${name}: another model's`);
+  }
+});

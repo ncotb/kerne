@@ -13,6 +13,7 @@
 //     gaps, vertex gaps);
 //   - replace: a given p-curve replaced by the projection where the projection is ok and nearer; missing ones made by
 //     projection (max of offSurface, the chosen p-curves' errors, vertex gaps).
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/heal_curves.ts [file-list.txt] [max MB]
 //   SAMPLES=n points per piece (default 17), DENSE=n points per piece of the p-curve's image (default 129).
 //   HEAL=1: each part's model healed first by cad-heal (HEAL=fix,...: those fixes only), its diagnostics counted, and
@@ -24,10 +25,10 @@ import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND 
   '../packages/cad-brep/src/index.ts';
 import { Geometry, init, type GeomModule, type Pcurve } from '../packages/cad-geom/src/index.ts';
 import { healPart, HEAL_FIXES, type HealFix } from '../packages/cad-heal/src/index.ts';
+import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 let maxMB = 1000, module: GeomModule;
 const SAMPLES = Number(process.env.SAMPLES ?? 17), DENSE = Number(process.env.DENSE ?? 129);
@@ -209,8 +210,15 @@ function measurePart(d: BrepData, where: string, R: Result): { keep: Float64Arra
         // (a B-spline closed in fact has a period its row doesn't, and outside the row's domain evaluation gives the
         // edge's clamped point, status outOfDomain); undefined where any evaluation isn't ok.
         const si = g.surfaceInfo(sf);
-        const wrap = (x: number, [lo, hi]: [number, number], period: number) => period > 0 && (x < lo || x > hi)
-          ? x - period * Math.floor((x - lo) / period) : x;
+        // (Then an end past a bound by rounding taken onto it, by the face API's own rule, mirrored: within
+        // 1e-12 x (1 + the bounds' larger magnitude), cad-geom's cad_geom_api.cpp. A range trimmed exactly to the
+        // domain can end there a rounding past it, which evalSurface would refuse.)
+        const onto = (x: number, [lo, hi]: [number, number]) => {
+          const slack = 1e-12 * (1 + Math.max(Math.abs(lo), Math.abs(hi)));
+          return x < lo && x >= lo - slack ? lo : x > hi && x <= hi + slack ? hi : x;
+        };
+        const wrap = (x: number, [lo, hi]: [number, number], period: number) => onto(period > 0 && (x < lo || x > hi)
+          ? x - period * Math.floor((x - lo) / period) : x, [lo, hi]);
         const img = (ts2: number[]) => {
           const e2 = g.evalCoedge(c, ts2, 0), q: number[] = [];
           if (e2.status !== 'ok' || e2.statuses.some((x) => x !== 0)) return undefined;
@@ -356,7 +364,8 @@ function perpendicular(t: number[]): number[] {
  * 10 x the edge's tolerance: PLANT=vertex moves the edge's start vertex off its curve (perpendicular to the curve's
  * tangent there); PLANT=curve moves a line edge's curve off its face's surface (along the surface's normal at the
  * line's foot of its point, less any part along the line); PLANT=pcurve moves a given line p-curve sideways in (u, v)
- * by as much in 3D. Each must make the edge need more than its tolerance (listed where it doesn't).
+ * by as much in 3D. Each must make the edge need more than its tolerance, or leave it unmeasured where it was
+ * measured (listed where it does neither).
  */
 function plantPart(d: BrepData, where: string, keep: Float64Array, R: Result) {
   using g = new Geometry(module, new Uint8Array(d.buffer));
@@ -410,8 +419,12 @@ function plantPart(d: BrepData, where: string, keep: Float64Array, R: Result) {
     }
     const at = `${where} PLANT=${plant} edge ${e} (coedge ${c})`;
     R.planted.push(at);
+    // (NaN: the edge, measured before, now isn't (its face's own check refusing the moved p-curve, say
+    // pcurveRangeOff), which the check says too.)
     const got = measurePart(copy, where, fresh()).keep[e]!;
-    if (!(got > tol)) R.missed.push(`${at}: needs ${got.toExponential(2)} at tol ${tol.toExponential(1)}`);
+    if (!(got > tol) && !Number.isNaN(got)) {
+      R.missed.push(`${at}: needs ${got.toExponential(2)} at tol ${tol.toExponential(1)}`);
+    }
     return;
   }
 }
@@ -432,22 +445,23 @@ function measureTolerances(d: BrepData) {
 }
 
 /** HEAL: the traced coedges counted from healing's diagnostics (their counts, not one per diagnostic). */
-function countTraces(diagnostics: { message: string }[], where: string, R: Result) {
+function countTraces(diagnostics: Diagnostic[], where: string, R: Result) {
   const add = (key: string, n: number) => {
     const e = R.traces[key] ??= { n: 0, ex: [] };
     e.n += n;
     if (e.ex.length < examples) e.ex.push(`${where}: ${n}`);
   };
-  for (const { message: m } of diagnostics) {
-    let x = /^edgeTolerance: (\d+) coedges' curves traced .* given the trace's p-curve, (\d+) of them/.exec(m);
-    if (x) {
-      if (+x[1]! - +x[2]!) add('p-curve kept, within the edge\'s tolerance', +x[1]! - +x[2]!);
-      if (+x[2]!) add('p-curve kept, the edge\'s tolerance grown', +x[2]!);
+  for (const x of diagnostics) {
+    if (hasCode(x, 'heal.tracesKept')) {
+      const { count, grown } = x.data;
+      if (count - grown) add('p-curve kept, within the edge\'s tolerance', count - grown);
+      if (grown) add('p-curve kept, the edge\'s tolerance grown', grown);
     }
-    x = /^edgeTolerance: (\d+) coedges' curves traced onto their surfaces left without a p-curve \((.*)\):/.exec(m);
-    if (x) add(`no p-curve: ${x[2]}`, +x[1]!);
-    x = /^edgeTolerance: (\d+) traces stopped before their curves' ends/.exec(m);
-    if (x) add('stopped (among the above)', +x[1]!);
+    if (hasCode(x, 'heal.tracesBare')) {
+      const why = x.data.why;
+      add(`no p-curve: ${typeof why === 'string' ? why : `projection ${why.projection}`}`, x.data.count);
+    }
+    if (hasCode(x, 'heal.tracesStopped')) add('stopped (among the above)', x.data.count);
   }
 }
 
@@ -458,7 +472,7 @@ function countTraces(diagnostics: { message: string }[], where: string, R: Resul
  * part's size, else a warning. Tallied by whether the part states a tolerance, with the parts the size rule moves from
  * error to warning apart, and any part whose diagnostic's severity differs.
  */
-function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: { severity: string; message: string }[],
+function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: Diagnostic[],
   where: string, R: Result) {
   const t = measureTolerances(source);
   let worst = 0, most = 0, strict = false, byRatio = false, n = 0, worstWhat = '';
@@ -482,7 +496,8 @@ function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: { sever
   tally(R.growth, `${t.stated ? 'states a tolerance' : 'states none'}: ${cls}`, n ? `${where}: ${n} grown, the `
     + `largest ${worst.toPrecision(3)} x (${worstWhat}), the largest growth ${most.toPrecision(3)} mm, size `
     + `${t.size.toPrecision(3)} mm` : undefined);
-  const said = diagnostics.find((x) => x.message.startsWith('tolerances grown:'))?.severity ?? 'none';
+  const said = diagnostics.find((x) => hasCode(x, 'heal.tolerancesGrown') && !x.data.afterTopology)?.severity
+    ?? 'none';
   const want = !n ? 'none' : strict ? 'error' : 'warning';
   if (said !== want) tally(R.growth, `MISMATCH: the diagnostic ${said}, the rule ${want}`, where);
 }
@@ -497,7 +512,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(file).size > maxMB * 1e6) return R;
     R.files++;
     const started = Date.now(), name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)), { heal: { heal: false } });
     for (const part of scene.parts) {
       const source = part.brep?.model;
       if (!source) continue;
@@ -510,8 +525,9 @@ export const check: FileCheck<undefined, Result> = {
           progress: (what) => ctx.progress(`${where}: ${what}`) }, module);
         R.healMs += Date.now() - t;
         d = h.model;
-        for (const x of h.diagnostics) tally(R.healed, x.message.replace(/:.*/, '') + ` (${x.severity})`, `${where}: `
-          + x.message.slice(0, 300));
+        for (const x of h.diagnostics) {
+          tally(R.healed, `${healFix(x) ?? x.code} (${x.severity})`, `${where}: ${x.message.slice(0, 300)}`);
+        }
         classifyGrowth(source, d, h.diagnostics, where, R);
         countTraces(h.diagnostics, where, R);
         if (!measure) continue;
@@ -535,7 +551,7 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const started = Date.now();
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
@@ -550,6 +566,7 @@ if (import.meta.main) {
   if (plant) {
     console.log(`PLANT=${plant}: ${all.planted.length} parts planted, ${all.planted.length - all.missed.length} seen`);
     for (const m of all.missed) console.log(`  not seen: ${m}`);
+    plantVerdict(all.planted.length, all.planted.length - all.missed.length);
   }
   console.log('Slowest files: ' + all.slowest.sort((a, b) => parseFloat(b) - parseFloat(a)).slice(0, 8).join('; '));
   if (heal) {

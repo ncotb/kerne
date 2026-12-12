@@ -68,6 +68,12 @@ test('viewDifferences: none for the same drawing however said; each kind of diff
   assert.equal(viewDifferences(of(scene()), of(unlined), { lines: false }).length, 1);
   unlined.parts[0]!.material = 1;
   assert.ok(one(viewDifferences(of(scene()), of(unlined), { faceIds: false, lines: false }), /triangles/));
+  // A triangle drawn twice against once: each matched once, the second left over, either way round.
+  const twice = scene();
+  twice.parts[0]!.lods[0]!.mesh.indices = Uint32Array.of(0, 1, 2, 0, 1, 2);
+  twice.parts[0]!.lods[0]!.mesh.faces[0]!.count = 6;
+  assert.ok(one(viewDifferences(of(twice), of(scene())), /triangles/));
+  assert.ok(one(viewDifferences(of(scene()), of(twice)), /triangles/));
 });
 
 test('viewDifferences: a triangle with two corners within the tolerance, unmatched, is no difference', () => {

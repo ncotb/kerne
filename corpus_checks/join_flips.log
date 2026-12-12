@@ -1,0 +1,243 @@
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 8.5; speed 5338 on 1 thread, 54821 on 18
+runs fine:rendering, fine:manufacturing, fine:analysis, medium:rendering, medium:manufacturing, medium:analysis (profile:target); healed, chain ours -> SMLib per face; lists test_corpus/demos.txt; WORKERS=4
+23241 s
+fine:rendering: 3408 B-rep parts, 34 composed per face (34 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 92 edges refused as splitFlips in all composites, 89 left open by the tidy
+  path 2 holes' refused edges by why (points moved onto the edge / kept):
+  the other holes' open edges by the join's reason:
+         4  cornerOffEnd
+  holes by the zip's reason:
+         2  noBoundaryAlongOpen
+  holes:
+    ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd
+    ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd
+fine:manufacturing: 3408 B-rep parts, 48 composed per face (59 composites); 56 holes (a face taken, then no triangles), 51 of them beside an edge refused as splitFlips (path 2); 116 edges refused as splitFlips in all composites, 90 left open by the tidy
+  path 2 holes' refused edges by why (points moved onto the edge / kept):
+        51  fanTurns / fanTurns
+        29  twoSplits / twoSplits
+         8  moveTurns / moveTurns
+         2  fanTurns / twoSplits
+  the other holes' open edges by the join's reason:
+         4  cornerOffEnd
+         2  cornersApart
+         1  boundaryLeaves
+         1  cornersApartSnap
+  holes by the zip's reason:
+        27  neitherZipped
+        20  polylinesUnchained
+         3  oldPointsOff
+         2  polylineOffBoundary
+         2  noBoundaryAlongOpen
+         1  neighbourOffPolyline
+         1  boundaryOffPolylines
+  holes:
+    ../demos/automotive-engine.stpZ #2399 face #292799: zip polylineOffBoundary; open #151045 splitFlips (twoSplits / twoSplits)
+    ../demos/automotive-engine.stpZ #2399 face #292801: zip polylineOffBoundary; open #151043 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #458998 face #278902: zip polylinesUnchained; open #257982 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #458998 face #421378: zip neitherZipped; open #274581 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #458998 face #432711: zip polylinesUnchained; open #26812 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #423211 face #55676: zip neitherZipped; open #430046 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #423211 face #166342: zip neitherZipped; open #65547 splitFlips (fanTurns / fanTurns), #257522 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #423211 face #380773: zip neitherZipped; open #46095 splitFlips (fanTurns / fanTurns), #140210 splitFlips (twoSplits / twoSplits), #220182 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #348552 face #43854: zip neitherZipped; open #225607 splitFlips (fanTurns / fanTurns), #289635 splitFlips (fanTurns / fanTurns), #383014 splitFlips (moveTurns / moveTurns)
+    ../demos/cr10-printer.stpZ #348552 face #305320: zip polylinesUnchained; open #385152 splitFlips (twoSplits / twoSplits), #402474 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #348552 face #398657: zip polylinesUnchained; open #340647 splitFlips (fanTurns / fanTurns), #353410 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #95319 face #85735: zip neitherZipped; open #228700 splitFlips (moveTurns / moveTurns), #333724 splitFlips (fanTurns / fanTurns), #476842 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #95319 face #117498: zip polylinesUnchained; open #67166 splitFlips (fanTurns / fanTurns), #131553 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #95319 face #343719: zip polylinesUnchained; open #122504 splitFlips (fanTurns / fanTurns), #316155 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #392909 face #102041: zip polylinesUnchained; open #398960 splitFlips (fanTurns / fanTurns), #404763 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #392909 face #128063: zip polylinesUnchained; open #272144 splitFlips (twoSplits / twoSplits), #404640 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #392909 face #166764: zip neitherZipped; open #131895 splitFlips (fanTurns / fanTurns), #310577 splitFlips (fanTurns / fanTurns), #386868 splitFlips (moveTurns / moveTurns)
+    ../demos/cr10-printer.stpZ #139956 face #117468: zip polylinesUnchained; open #11289 splitFlips (twoSplits / twoSplits), #17020 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #139956 face #264210: zip neitherZipped; open #210485 splitFlips (moveTurns / moveTurns), #398575 splitFlips (fanTurns / fanTurns), #469261 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #139956 face #368147: zip polylinesUnchained; open #36243 splitFlips (fanTurns / fanTurns), #297004 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #274197 face #30355: zip neitherZipped; open #313771 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #274197 face #33766: zip neitherZipped; open #58547 splitFlips (fanTurns / fanTurns), #296252 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #274197 face #267669: zip neitherZipped; open #72782 splitFlips (fanTurns / fanTurns), #297172 splitFlips (twoSplits / twoSplits), #393871 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #125163 face #76668: zip neitherZipped; open #108622 splitFlips (fanTurns / fanTurns), #342713 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #125163 face #388638: zip neitherZipped; open #129448 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #125163 face #411865: zip neitherZipped; open #172247 splitFlips (fanTurns / fanTurns), #396412 splitFlips (twoSplits / twoSplits), #403591 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #15093 face #69304: zip neitherZipped; open #104007 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #15093 face #162424: zip polylinesUnchained; open #396949 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #15093 face #286593: zip polylinesUnchained; open #167673 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #164215 face #74088: zip neitherZipped; open #339004 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #164215 face #185875: zip polylinesUnchained; open #151966 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #164215 face #210185: zip polylinesUnchained; open #139043 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #134478 face #130027: zip neitherZipped; open #92463 splitFlips (fanTurns / fanTurns), #191083 splitFlips (twoSplits / twoSplits), #191681 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #134478 face #278739: zip neitherZipped; open #195804 splitFlips (fanTurns / fanTurns), #423061 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #134478 face #292651: zip neitherZipped; open #296860 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #59460 face #199486: zip neitherZipped; open #417758 splitFlips (moveTurns / moveTurns)
+    ../demos/cr10-printer.stpZ #59460 face #224338: zip polylinesUnchained; open #465935 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #59460 face #480117: zip polylinesUnchained; open #225185 splitFlips (moveTurns / moveTurns)
+    ../demos/cr10-printer.stpZ #172874 face #144781: zip neitherZipped; open #2721 splitFlips (fanTurns / fanTurns), #263457 splitFlips (moveTurns / moveTurns), #280967 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #172874 face #190505: zip polylinesUnchained; open #276377 splitFlips (fanTurns / fanTurns), #460785 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #172874 face #389622: zip polylinesUnchained; open #301985 splitFlips (fanTurns / fanTurns), #400559 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #17812 face #95585: zip neitherZipped; open #146212 cornersApart, #200123 cornersApart
+    ../demos/cr10-printer.stpZ #17812 face #212579: zip neitherZipped; open #72100 splitFlips (fanTurns / fanTurns), #376286 cornersApart, #471114 cornersApart
+    ../demos/cr10-printer.stpZ #17812 face #384601: zip neitherZipped; open #443453 splitFlips (twoSplits / twoSplits), #449195 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #241132 face #22009: zip neitherZipped; open #293191 splitFlips (fanTurns / fanTurns), #431612 splitFlips (twoSplits / twoSplits), #455657 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #241132 face #127086: zip neitherZipped; open #356409 splitFlips (twoSplits / twoSplits), #362100 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #241132 face #479620: zip neitherZipped; open #398445 splitFlips (fanTurns / fanTurns)
+    ../demos/ftc-23511-decode.stpZ #154195 face #843909: zip neighbourOffPolyline; open #521854 splitFlips (fanTurns / fanTurns), #521855 splitFlips (twoSplits / twoSplits), #521859 splitFlips (moveTurns / moveTurns)
+    ../demos/race-car.stpZ #172945 face #1070826: zip boundaryOffPolylines; open #579829 boundaryLeaves
+    ../demos/race-car.stpZ #172945 face #1070834: zip oldPointsOff; open #579756 cornersApartSnap
+    ../demos/race-car.stpZ #172880 face #1065578: zip polylinesUnchained; open #567423 splitFlips (fanTurns / twoSplits)
+    ../demos/race-car.stpZ #172768 face #1060585: zip polylinesUnchained; open #556628 splitFlips (fanTurns / twoSplits)
+    ../demos/race-car.stpZ #172651 face #1055468: zip oldPointsOff; open #545154 splitFlips (twoSplits / twoSplits), #545287 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1045696: zip oldPointsOff; open #522423 splitFlips (fanTurns / fanTurns)
+    ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd
+    ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd
+fine:analysis: 3408 B-rep parts, 1273 composed per face (1286 composites); 55 holes (a face taken, then no triangles), 49 of them beside an edge refused as splitFlips (path 2); 108 edges refused as splitFlips in all composites, 69 left open by the tidy
+  path 2 holes' refused edges by why (points moved onto the edge / kept):
+        66  fanTurns / fanTurns
+  the other holes' open edges by the join's reason:
+        10  cornerOffEnd
+         1  boundaryLeaves
+  holes by the zip's reason:
+        50  oldPointsOff
+         2  polylineOffBoundary
+         2  noBoundaryAlongOpen
+         1  boundaryOffPolylines
+  holes:
+    ../demos/odri-biped.stpZ #6034 face #180552: zip oldPointsOff; open #202271 boundaryLeaves
+    ../demos/race-car.stpZ #173582 face #1098178: zip oldPointsOff; open #642697 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173582 face #1098179: zip oldPointsOff; open #642698 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173582 face #1098182: zip oldPointsOff; open #642704 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173527 face #1094987: zip oldPointsOff; open #635270 splitFlips (fanTurns / fanTurns), #635271 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173527 face #1094990: zip oldPointsOff; open #635273 splitFlips (fanTurns / fanTurns), #635274 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173527 face #1095006: zip oldPointsOff; open #635296 splitFlips (fanTurns / fanTurns), #635297 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173505 face #1093766: zip polylineOffBoundary; open #633230 cornerOffEnd, #633324 cornerOffEnd, #633359 cornerOffEnd
+    ../demos/race-car.stpZ #173505 face #1093950: zip boundaryOffPolylines; open #633445 cornerOffEnd
+    ../demos/race-car.stpZ #173487 face #1092220: zip oldPointsOff; open #628749 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173487 face #1092224: zip oldPointsOff; open #628754 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173487 face #1092227: zip oldPointsOff; open #628758 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172922 face #1068169: zip oldPointsOff; open #573682 splitFlips (fanTurns / fanTurns), #573684 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172922 face #1068274: zip oldPointsOff; open #573783 splitFlips (fanTurns / fanTurns), #573785 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172922 face #1068278: zip oldPointsOff; open #573787 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172922 face #1068289: zip oldPointsOff; open #573799 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172922 face #1068293: zip oldPointsOff; open #573801 splitFlips (fanTurns / fanTurns), #573803 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172922 face #1068296: zip oldPointsOff; open #573805 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172881 face #1065929: zip polylineOffBoundary; open #568204 cornerOffEnd, #568553 cornerOffEnd
+    ../demos/race-car.stpZ #172719 face #1058211: zip oldPointsOff; open #551634 splitFlips (fanTurns / fanTurns), #551636 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172719 face #1058306: zip oldPointsOff; open #551727 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172719 face #1058316: zip oldPointsOff; open #551735 splitFlips (fanTurns / fanTurns), #551737 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172719 face #1058320: zip oldPointsOff; open #551739 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172719 face #1058331: zip oldPointsOff; open #551750 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172719 face #1058335: zip oldPointsOff; open #551753 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172719 face #1058338: zip oldPointsOff; open #551757 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172531 face #1050629: zip oldPointsOff; open #534219 splitFlips (fanTurns / fanTurns), #534221 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172531 face #1050630: zip oldPointsOff; open #534222 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049159: zip oldPointsOff; open #531227 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049192: zip oldPointsOff; open #531274 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049195: zip oldPointsOff; open #531275 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049200: zip oldPointsOff; open #531282 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049203: zip oldPointsOff; open #531283 splitFlips (fanTurns / fanTurns), #531284 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049255: zip oldPointsOff; open #531363 splitFlips (fanTurns / fanTurns), #531365 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049259: zip oldPointsOff; open #531367 splitFlips (fanTurns / fanTurns), #531369 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049622: zip oldPointsOff; open #532199 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049623: zip oldPointsOff; open #532200 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049677: zip oldPointsOff; open #532253 splitFlips (fanTurns / fanTurns), #532255 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049681: zip oldPointsOff; open #532257 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049787: zip oldPointsOff; open #532363 splitFlips (fanTurns / fanTurns), #532364 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172522 face #1049790: zip oldPointsOff; open #532365 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1045725: zip oldPointsOff; open #523297 splitFlips (fanTurns / fanTurns), #523298 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1045728: zip oldPointsOff; open #523299 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1045733: zip oldPointsOff; open #523304 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1045736: zip oldPointsOff; open #523307 splitFlips (fanTurns / fanTurns), #523308 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1045788: zip oldPointsOff; open #523387 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1045792: zip oldPointsOff; open #523391 splitFlips (fanTurns / fanTurns), #523393 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1046155: zip oldPointsOff; open #524223 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1046156: zip oldPointsOff; open #524224 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1046210: zip oldPointsOff; open #524279 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1046214: zip oldPointsOff; open #524281 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172482 face #1046323: zip oldPointsOff; open #524389 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172480 face #1045323: zip oldPointsOff; open #522062 splitFlips (fanTurns / fanTurns)
+    ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd
+    ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd
+medium:rendering: 3408 B-rep parts, 26 composed per face (26 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 58 edges refused as splitFlips in all composites, 55 left open by the tidy
+  path 2 holes' refused edges by why (points moved onto the edge / kept):
+  the other holes' open edges by the join's reason:
+         4  cornerOffEnd
+  holes by the zip's reason:
+         2  noBoundaryAlongOpen
+  holes:
+    ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd
+    ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd
+medium:manufacturing: 3408 B-rep parts, 44 composed per face (54 composites); 35 holes (a face taken, then no triangles), 32 of them beside an edge refused as splitFlips (path 2); 74 edges refused as splitFlips in all composites, 66 left open by the tidy
+  path 2 holes' refused edges by why (points moved onto the edge / kept):
+        38  fanTurns / fanTurns
+        20  twoSplits / twoSplits
+         4  moveTurns / moveTurns
+         2  moveTurns / twoSplits
+  the other holes' open edges by the join's reason:
+         4  cornerOffEnd
+         1  cornersApartSnap
+  holes by the zip's reason:
+        14  neitherZipped
+         9  polylinesUnchained
+         3  oldPointsOff
+         2  polylineOffBoundary
+         2  neighbourOffPolyline
+         2  zipped
+         2  noBoundaryAlongOpen
+         1  boundaryNotPolylines
+  holes:
+    ../demos/automotive-engine.stpZ #2399 face #292801: zip polylineOffBoundary; open #151043 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #458998 face #278902: zip polylinesUnchained; open #257982 splitFlips (twoSplits / twoSplits), #461269 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #458998 face #421378: zip neitherZipped; open #274581 splitFlips (twoSplits / twoSplits), #478726 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #458998 face #432711: zip polylinesUnchained; open #26812 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #348552 face #305320: zip neitherZipped; open #122833 splitFlips (fanTurns / fanTurns), #385152 splitFlips (twoSplits / twoSplits), #402474 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #348552 face #398657: zip neitherZipped; open #331705 splitFlips (fanTurns / fanTurns), #340647 splitFlips (fanTurns / fanTurns), #353410 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #95319 face #117498: zip neitherZipped; open #67166 splitFlips (fanTurns / fanTurns), #131553 splitFlips (fanTurns / fanTurns), #316567 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #95319 face #343719: zip neitherZipped; open #94687 splitFlips (fanTurns / fanTurns), #122504 splitFlips (fanTurns / fanTurns), #316155 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #392909 face #102041: zip neitherZipped; open #345117 splitFlips (fanTurns / fanTurns), #398960 splitFlips (fanTurns / fanTurns), #404763 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #392909 face #128063: zip neitherZipped; open #177350 splitFlips (fanTurns / fanTurns), #272144 splitFlips (twoSplits / twoSplits), #404640 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #139956 face #117468: zip neitherZipped; open #11289 splitFlips (twoSplits / twoSplits), #17020 splitFlips (fanTurns / fanTurns), #451509 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #139956 face #368147: zip neitherZipped; open #36243 splitFlips (fanTurns / fanTurns), #241461 splitFlips (fanTurns / fanTurns), #297004 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #15093 face #69304: zip neitherZipped; open #104007 splitFlips (twoSplits / twoSplits), #439327 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #15093 face #162424: zip polylinesUnchained; open #396949 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #15093 face #286593: zip polylinesUnchained; open #167673 splitFlips (twoSplits / twoSplits), #401846 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #164215 face #74088: zip neitherZipped; open #58848 splitFlips (fanTurns / fanTurns), #339004 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #164215 face #185875: zip polylinesUnchained; open #151966 splitFlips (twoSplits / twoSplits), #385987 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #164215 face #210185: zip polylinesUnchained; open #139043 splitFlips (twoSplits / twoSplits)
+    ../demos/cr10-printer.stpZ #59460 face #199486: zip neitherZipped; open #213490 splitFlips (fanTurns / fanTurns), #417758 splitFlips (moveTurns / moveTurns), #473297 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #59460 face #224338: zip polylinesUnchained; open #365447 splitFlips (fanTurns / fanTurns), #465935 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #59460 face #374193: zip boundaryNotPolylines; open #143335 splitFlips (moveTurns / moveTurns)
+    ../demos/cr10-printer.stpZ #172874 face #190505: zip neitherZipped; open #276377 splitFlips (fanTurns / fanTurns), #295451 splitFlips (fanTurns / fanTurns), #460785 splitFlips (fanTurns / fanTurns)
+    ../demos/cr10-printer.stpZ #172874 face #389622: zip neitherZipped; open #277366 splitFlips (fanTurns / fanTurns), #301985 splitFlips (fanTurns / fanTurns), #400559 splitFlips (twoSplits / twoSplits)
+    ../demos/ftc-23511-decode.stpZ #154267 face #852534: zip neighbourOffPolyline; open #543080 splitFlips (twoSplits / twoSplits), #544197 splitFlips (twoSplits / twoSplits)
+    ../demos/ftc-23511-decode.stpZ #154195 face #843971: zip zipped; open #521380 boundaryLeaves, #522049 splitFlips (moveTurns / moveTurns)
+    ../demos/ftc-23511-decode.stpZ #154181 face #841126: zip neighbourOffPolyline; open #514137 boundaryLeaves, #514372 splitFlips (twoSplits / twoSplits)
+    ../demos/ftc-23511-decode.stpZ #154181 face #841185: zip zipped; open #514723 splitFlips (moveTurns / moveTurns)
+    ../demos/race-car.stpZ #172945 face #1070826: zip polylineOffBoundary; open #579845 splitFlips (fanTurns / fanTurns), #1449467 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172945 face #1070834: zip oldPointsOff; open #579756 cornersApartSnap
+    ../demos/race-car.stpZ #172880 face #1065578: zip polylinesUnchained; open #567423 splitFlips (moveTurns / twoSplits)
+    ../demos/race-car.stpZ #172878 face #1063635: zip oldPointsOff; open #563726 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #172768 face #1060585: zip polylinesUnchained; open #556628 splitFlips (moveTurns / twoSplits)
+    ../demos/race-car.stpZ #172651 face #1055468: zip oldPointsOff; open #545154 splitFlips (twoSplits / twoSplits), #545287 splitFlips (twoSplits / twoSplits)
+    ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd
+    ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd
+medium:analysis: 3408 B-rep parts, 1153 composed per face (1158 composites); 9 holes (a face taken, then no triangles), 3 of them beside an edge refused as splitFlips (path 2); 73 edges refused as splitFlips in all composites, 13 left open by the tidy
+  path 2 holes' refused edges by why (points moved onto the edge / kept):
+         2  fanTurns / fanTurns
+         1  moveTurns / moveTurns
+  the other holes' open edges by the join's reason:
+         9  cornerOffEnd
+         2  cornersApart
+         2  boundaryLeaves
+  holes by the zip's reason:
+         3  noBoundaryAlongOpen
+         2  neitherZipped
+         2  zipped
+         1  polylinesUnchained
+         1  boundaryNotPolylines
+  holes:
+    ../demos/automotive-engine.stpZ #2400 face #293023: zip noBoundaryAlongOpen; open #151458 cornerOffEnd, #151529 cornerOffEnd, #151666 cornerOffEnd, #151667 cornerOffEnd
+    ../demos/ftc-23511-decode.stpZ #154161 face #836175: zip neitherZipped; open #500840 splitFlips (fanTurns / fanTurns)
+    ../demos/race-car.stpZ #173505 face #1093766: zip polylinesUnchained; open #633230 cornersApart, #633324 boundaryLeaves, #633359 boundaryLeaves
+    ../demos/race-car.stpZ #173505 face #1093950: zip boundaryNotPolylines; open #633445 cornersApart
+    ../demos/race-car.stpZ #172440 face #1041680: zip zipped; open #514816 cornerOffEnd
+    ../demos/race-car.stpZ #172440 face #1041689: zip zipped; open #514821 splitFlips (moveTurns / moveTurns)
+    ../demos/so101-arm.stpZ #1752 face #158305: zip neitherZipped; open #102162 splitFlips (fanTurns / fanTurns)
+    ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd
+    ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd
+exit 0

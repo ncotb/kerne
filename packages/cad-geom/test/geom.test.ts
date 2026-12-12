@@ -6,10 +6,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BrepBuilder, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from '../../cad-brep/src/index.ts';
+import { BrepBuilder, BrepFormatError, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from '../../cad-brep/src/index.ts';
 import { curveEvaluator, surfaceEvaluator } from '../../cad-brep/src/geometry.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
-import { CERTAINTY, Geometry, init, meshDeviationJudge, STATUS } from '../src/index.ts';
+import { CERTAINTY, type GeomFactory, Geometry, GeometryError, type GeometryErrorData, type GeomModule, init,
+  meshDeviationJudge, STATUS } from '../src/index.ts';
 
 const dist = path.join(import.meta.dirname, '../dist');
 const built = fs.existsSync(path.join(dist, 'cad_geom.wasm')) && fs.existsSync(path.join(dist, 'cad_geom.mjs'));
@@ -151,6 +152,9 @@ test('batches: shapes, statuses per item and per row, alternatives from the scra
   const L = g.arcLength(5, [0, 1, 1, 3], 1e-12);
   assert.deepEqual(Array.from(L.value, (v) => Math.round(v * 1e9) / 1e9), [2, 4]);
   const t = g.paramAtLength(5, [0, 1], [2, 4], 1e-12);
+  assert.throws(() => g.paramAtLength(5, [0, 1], [2], 1e-12), (e) => e instanceof GeometryError
+    && e.code === 'lengths' && (e as GeometryError<'lengths'>).data.params === 2
+    && (e as GeometryError<'lengths'>).data.lengths === 1);
   assert.ok(Math.abs(t.value[0]! - 1) < 1e-10 && Math.abs(t.value[1]! - 3) < 1e-10);
   // The cusp's singular parameter; breaks.
   using sg = new Geometry(module, ref('case-singular-s1.cbr'));
@@ -190,10 +194,11 @@ test('batches: shapes, statuses per item and per row, alternatives from the scra
 
 test('a buffer that isn\'t a model throws; use after dispose throws; a host\'s glue and wasm', { skip }, async () => {
   const module = await init();
-  assert.throws(() => new Geometry(module, new Uint8Array(64)), /not a B-rep buffer/);
+  assert.throws(() => new Geometry(module, new Uint8Array(64)),
+    (e) => e instanceof BrepFormatError && e.code === 'refused');
   const g = new Geometry(module, new Uint8Array(MODELS.cube().finish().buffer));
   g.dispose();
-  assert.throws(() => g.curveInfo(0), /after dispose/);
+  assert.throws(() => g.curveInfo(0), (e) => e instanceof GeometryError && e.code === 'disposed');
   g.dispose();  // twice is harmless
   // The host's own copy of the module: bytes and the glue's URL.
   const own = await init({ glue: new URL('../dist/cad_geom.mjs', import.meta.url),
@@ -297,7 +302,9 @@ function ownRangeDisk(o: DiskVariant): Uint8Array {
     position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] }, radius: r });
   const plane = b.addSurface({ kind: 'plane',
     position: { origin: [0, 0, 0], axis: [0, 0, o.periodic ? -1 : 1], xDir: [1, 0, 0] } });
-  const a0 = o.atClosure ? 0 : 0.5;
+  // (A closed B-spline's edge can't run across its junction, the builder splitting it there (cad-brep's README.md,
+  // canonical rule 12): the periodic variant's 3D B-spline has its vertex at the junction.)
+  const a0 = o.atClosure || o.periodic ? 0 : 0.5;
   const v0 = b.addVertex({ point: [r * Math.cos(a0), r * Math.sin(a0), 0] });
   const v1 = b.addVertex({ point: [r * Math.cos(3), r * Math.sin(3), 0] });
   const e0 = b.addEdge({ curve, start: v0, end: v1, sameSense: true });
@@ -346,7 +353,7 @@ test('faces: p-curves parameterized otherwise than their curves get their own ra
     };
     // Each piece's ends at the angles they should be at, the face's sense its surface's: 0.5 or 0, 3, 2 pi or 0.
     const ends = [...pieces.travel].map(angleAt);
-    const a0 = o.atClosure ? 0 : 0.5;
+    const a0 = o.atClosure || o.periodic ? 0 : 0.5;
     const near = (x: number, want: number[]) => want.some((y) => Math.abs(x - y) < 1e-9 || Math.abs(x - y - 2 * Math.PI)
       < 1e-9 || Math.abs(x - y + 2 * Math.PI) < 1e-9);
     for (const x of ends) assert.ok(near(x, [a0, 3, 0]), `${name}: ${ends}`);
@@ -1141,7 +1148,9 @@ test('an edge off its face\'s surface: placed within offSurfaceLimit (the mesher
     }
     {
       using g = new Geometry(module, liftedSide(0.01, 1e-5));
-      assert.throws(() => g.setDeflection(-1), /deflection/);
+      assert.throws(() => g.setDeflection(-1),
+        (e) => e instanceof GeometryError && e.code === 'deflection'
+          && (e as GeometryError<'deflection'>).data.deflection === -1);
     }
     // The tolerance's term at its edge, with no deflection: the curve's distance at a tolerance of a hundredth of it
     // placed, at a little less refused (the projection's distance the same at both).
@@ -1315,4 +1324,19 @@ test('meshDeviationJudge: a face\'s triangles\' worst sampled distance from its 
   assert.equal(judge.worst(model, { ...tri(0, [0, 0, 0]), faces: [{ entityId: whole, start: 0, count: 0 }] }, whole),
     undefined);
   assert.equal(judge.worst(model, { ...tri(0, [0, 0, 0]), faces: [] }, 99999), undefined);
+});
+
+test('a module this layer doesn\'t speak to: GeometryError \'module\', with the function it lacks or its version',
+  async () => {
+  // (Fake glue over an empty wasm module: no build needed.)
+  const wasm = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  const glue = (exports: object) => (async () => exports) as unknown as GeomFactory;
+  const module = (e: unknown) => e instanceof GeometryError && e.code === 'module'
+    ? e.data as GeometryErrorData['module'] : undefined;
+  await assert.rejects(init({ glue: glue({}), wasm }), (e) => module(e)?.missing === 'cg_api_version');
+  await assert.rejects(init({ glue: glue({ _cg_api_version: () => 99 }), wasm }),
+    (e) => module(e)?.version?.have === 99 && module(e)?.version?.want !== 99 && module(e)?.missing === undefined);
+  // A module that answers its version but lacks a function a query needs.
+  const fake = { exports: { HEAPU8: new Uint8Array(8), _malloc: () => 0, _free: () => {} } } as unknown as GeomModule;
+  assert.throws(() => new Geometry(fake, new Uint8Array(8)), (e) => module(e)?.missing === 'cg_model_new');
 });

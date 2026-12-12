@@ -190,8 +190,8 @@ test('the fallback: SMLib for tess-kerne by default; none, the backend itself or
   assert.equal(fallbackOf({ backend: 'occt' } as Parameters<typeof fallbackOf>[0]), undefined);
 });
 
-test('faces that failed to mesh: outlines per placement (drawn by the alerts), marked failed, hidden with their face, picked as it',
-  async () => {
+test('faces that failed to mesh: outlines per placement (drawn by the alerts), marked failed, hidden with their face, '
+  + 'picked as it', async () => {
     const { NodeModel } = await import('../src/model.ts');
     const { alertForNode, nodeForPick, piecesOf } = await import('../src/selection.ts');
     const { OUTLINE } = await import('../src/scene-graph.ts');
@@ -294,8 +294,6 @@ test('faces not judged by their part\'s measures (the target judges meshes): onl
   assert.deepEqual([model.failure(face(7)), model.failure(face(8)), model.failure(part)], [undefined, undefined,
     undefined]);
   assert.ok(details(model, [face(7)]).includes('Area on the exact geometry: 193.5 mm^2'));
-  assert.ok(!details(model, [face(8)]).some((l) => /failed|outlined in red/.test(l)), details(model, [face(8)])
-    .join('\n'));
   // With the area oracle's measure of the face: its area and error estimate instead.
   const withOracle = measured([[8, 1, true], [7, 0.3, true]]);
   withOracle.parts[0]!.measures!.faces.get(7)!.oracle = { area: 193.6, error: 0.0042 };

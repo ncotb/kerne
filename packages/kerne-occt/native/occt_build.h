@@ -17,10 +17,19 @@ struct BuiltPart
   // Each face's, edge's and loose point's source id, by the shape it was built as (a curve item's edges take the
   // curve's); those without one aren't in them.
   std::unordered_map<const TopoDS_TShape*, uint32_t> faceIds, edgeIds, pointIds;
-  // What was left out (a face on a surface OCCT can't hold), said as warnings.
-  std::vector<std::string> warnings;
-  // Non-empty: the part wasn't built (a kind the builder doesn't do yet, decision 13), and why.
-  std::string error;
+  // A warning: its kind (a camelCase token, never changed once shipped; kerne-occt's src/builder.ts says each in
+  // words), the entity it's of (curve, edge, face, surface) and its source id, and at most one field (key, value).
+  struct Warning
+  {
+    std::string kind, entity;
+    uint32_t    id = 0;
+    std::string key, value;
+  };
+  // What was left out (a face on a surface OCCT can't hold) or made otherwise, said as warnings.
+  std::vector<Warning> warnings;
+  // Non-empty: the part wasn't built, and why: notModel, notBuilt (a kind the builder doesn't do yet, decision 13:
+  // `unbuilt` its kind, with at most one field), occtFailed (`what` OCCT's exception's text).
+  std::string error, unbuilt, unbuiltKey, unbuiltValue, what;
   // Whether the part has face or surface items (a geometric set's: healing adds no natural bounds there, as the STEP
   // route's doesn't for a geometrically bounded surface representation).
   bool geometricSet = false;

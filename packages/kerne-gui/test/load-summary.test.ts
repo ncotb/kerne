@@ -46,7 +46,8 @@ test('loadSummary: what says nothing left out: no errors or warnings, the fallba
   assert.match(only(1, 0), /, 5\.4k faces \(smlib: 1 part\); /);
 });
 
-test('loadSummary: no fallback backend, and a file with nothing to mesh (a glTF): no parts, profile or backends', () => {
+test('loadSummary: no fallback backend, and a file with nothing to mesh (a glTF): no parts, profile or backends',
+  () => {
   const { fallback: _, ...alone } = base.meshing!.meshedBy!;
   assert.equal(loadSummary({ ...base, warnings: 0, meshing: { ...base.meshing!, meshedBy: { ...alone, parts: {
     primary: 120, fallback: 0, mixed: 0 } } } }), '6m10s (import 12s, heal 1m2s, mesh 4m56s); medium/rendering '

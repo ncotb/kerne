@@ -74,14 +74,16 @@ export const ANALYSIS_TABLES = {
    * the oracle's measure of the face (cad-oracle's FaceMeasure, taken with the analysis row's options): `areaStatus`
    * and `perimeterStatus` its statuses (indices in cad-oracle's STATUS; 255: not measured), `perimeter` value and
    * error, `method` (an index in cad-oracle's METHOD), `flags` its flag bits (cad-oracle's FLAGS), `offSurface` and
-   * `boundary` (as FaceMeasure has them); `fluxCentre` the point its flux was taken about (its solid shell's vertices' box centre;
-   * NaN: none taken) and `flux` the flux of p - c by components (x, y, z: each value and error), `fluxStatus` each
-   * one's STATUS code, the shells step's terms for a closed shell's volume (the sum of the three over its faces / 3);
+   * `boundary` (as FaceMeasure has them); `fluxCentre` the point its flux was taken about (its solid shell's vertices'
+   * box centre; NaN: none taken) and `flux` the flux of p - c by components (x, y, z: each value and error),
+   * `fluxStatus` each one's STATUS code, the shells step's terms for a closed shell's volume (the sum of the three over
+   * its faces / 3);
    * `turned`
    * how healing turned the face, so healing again turns it back, bits: 1 its sense flipped to its loops' by
    * orientShells (they ran against it, its neighbours agreeing with them), 2 turned whole by orientShells to agree with
    * its shell's other faces (sense flipped, loops reversed: an edge was used twice the same way), 4 its loop reversed
-   * by looseSide (a loose face given the side its neighbours say, its sense kept); 0 none.
+   * by looseSide (a loose face given the side its neighbours say, its sense kept), 8 its side as its loop ran, which
+   * looseSide's neighbours confirmed (cad-oracle takes a loose face with 4 or 8 as settled); 0 none.
    */
   face: [['outerLoop', 'i32', 1], ['outerFrom', 'u8', 1], ['uv', 'f64', 4], ['area', 'f64', 2],
     ['areaFrom', 'u8', 1], ['turned', 'u8', 1], ['areaStatus', 'u8', 1], ['perimeter', 'f64', 2],

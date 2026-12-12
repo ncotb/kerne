@@ -1,29 +1,28 @@
-// Loading a model as a stream of events (docs/dev-notes.md), in the model worker (model-worker.ts, so the page
-// never waits on parsing). Every format goes through the library's importers into the scene model (one path; three.js's
+// Loading a model as a stream of events (docs/dev-notes.md), in the model worker (model-worker.ts, so the page never
+// waits on parsing). Every format goes through the library's importers into the scene model (one path; three.js's
 // loaders dropped): STEP (step-import), glTF and GLB (gltf-import), three.js JSON (threejs-import), 3MF (3mf-import).
-// The scene comes first, without its parts' B-rep models and outlines (an outline is a function, which can't cross
-// to another thread), its mesh parts' levels with it; then, with Heal B-reps, the models healed (cad-heal) in the
-// tessellation pool's workers, several at once, its progress as the import's healing phase, and which parts are still
-// to heal (the healing and healed events: the tree's spinners); then each placed brep
+// The scene comes first, without its parts' B-rep models, its mesh parts' levels with it; then, with Heal B-reps, the
+// models healed (cad-heal) in the tessellation pool's workers, several at once, its progress as the import's healing
+// phase, and which parts are still to heal (the healing and healed events: the tree's spinners); then each placed brep
 // part's mesh as tessellation delivers it, with its B-rep model and analysis handed over to the page (the buffers
 // transferred: handOver below); then the end, with healing's and the tessellation's diagnostics and what meshed it.
 
-import { faceOutlines, openAnalysis, openBrep } from '@ncotb/cad-brep';
-import { chooseLod, partInstances, tessellateScene, type Diagnostic, type LodWanted,
-  type Measures, type Mesh, type Scene, type SceneBounds, TARGETS, type TargetName, type TessellationResult,
-  type Tessellator } from '@ncotb/cad-scene';
+import { openAnalysis, openBrep } from '@ncotb/cad-brep';
+import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTimes, type Diagnostic, type LodWanted,
+  type Measures, type Mesh, type MeshedBy as FacesMeshedBy, type Scene, type SceneBounds, TARGETS, type TargetName,
+  type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
 import type { PoolTessellator } from '@ncotb/tess-workers/browser';
 import { import3mf } from '@ncotb/3mf-import';
 import { importGltf, type GltfImportOptions } from '@ncotb/gltf-import';
-import { importStep, type ImportOptions, type ImportProgress } from '@ncotb/step-import';
+import { importStep, type ImportOptions, type ImportProgress, type TextEncoding } from '@ncotb/step-import';
 import { importThreejs } from '@ncotb/threejs-import';
 import type { Format } from './formats.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
-import { deflectionsOf, healingOf, minAngleOf, targetOf, wantedOf, type Tessellation, type TessellationSettings }
-  from './tessellation.ts';
+import { deflectionsOf, healingOf, minAngleOf, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
+  type TessellationSettings } from './tessellation.ts';
 
 /**
  * What meshed a model: the backend's name and version, the workers, the cache's counts (if it was on: since its pool
@@ -36,37 +35,27 @@ export interface Meshing { backend: string; workers: number; cache?: CacheStats;
   cacheLimit?: number;
   /** The faces of the parts meshed (facesOf), and how many of them the fallback meshed. */
   faces?: number; fallbackFaces?: number;
-  /** Milliseconds healing took (healIn, about nothing with healing off) and meshing (tessellateScene) after it. */
+  /**
+   * Milliseconds of healing (healIn, none where it healed nothing) and of meshing (tessellateScene): the two overlap,
+   * so their wall time together split by their shares of the parts' work (cad-scene's workTimes).
+   */
   healMs?: number; meshMs?: number }
 
 /**
  * A result's faces (its ranges' source ids, each once: those withheld too, as their ranges stay) and how many the
- * fallback meshed: `meshedBy`'s (a target's fallback, cad-scene's fallback.ts), else from the name the per-face
- * fallback gives (`tess-kerne 1, with 2 faces by smlib 3`), else all of them where the fallback (`fallback`, its name)
- * meshed the part whole.
+ * fallback meshed (`meshedBy`'s: cad-scene's FallbackTessellator gives it; none without a fallback).
  */
-export function facesOf(r: Pick<TessellationResult, 'faces' | 'meshedBy' | 'backend'>, fallback?: string):
-  { faces: number; fallback: number } {
+export function facesOf(r: Pick<TessellationResult, 'faces' | 'meshedBy'>): { faces: number; fallback: number } {
   const ids = new Set(r.faces.flatMap((f) => (f.entityId === null ? [] : [f.entityId])));
-  let fb = 0;
-  if (r.meshedBy) fb = r.meshedBy.faces.length;
-  else if (fallback && r.backend) {
-    const some = /, with (\d+) faces? by /.exec(r.backend);
-    if (some) fb = Number(some[1]);
-    else if (r.backend === fallback || r.backend.startsWith(`${fallback} `)) fb = ids.size;
-  }
-  return { faces: ids.size, fallback: fb };
+  return { faces: ids.size, fallback: r.meshedBy?.faces.length ?? 0 };
 }
 
-/**
- * A tessellator whose results are counted as they pass (facesOf, summed in `tally`), the rest of it as it is; the
- * fallback by the tessellator's name (FallbackTessellator's `primary+fallback`).
- */
+/** A tessellator whose results are counted as they pass (facesOf, summed in `tally`), the rest of it as it is. */
 export function countingFaces(tess: Tessellator): { tess: Tessellator; tally: { faces: number; fallback: number } } {
-  const tally = { faces: 0, fallback: 0 }, fallback = tess.info.name.split('+')[1];
+  const tally = { faces: 0, fallback: 0 };
   const tessellate: Tessellator['tessellate'] = async (req, onProgress) => {
     const r = await tess.tessellate(req, onProgress);
-    const n = facesOf(r, fallback);
+    const n = facesOf(r);
     tally.faces += n.faces;
     tally.fallback += n.fallback;
     return r;
@@ -103,19 +92,18 @@ export interface MeshedBy { primary: string; fallback?: string; parts: { primary
   mixed: number } }
 
 /**
- * Whose meshes parts have, from the tessellator's name (FallbackTessellator's `primary+fallback`, else a backend's)
- * and each mesh's `backend` (cad-scene's Lod: the backend's name and version, or the primary's naming the fallback's
- * for faces: `tess-kerne 1, with 2 faces by smlib 3`, `tess-kerne with faces from smlib`); a mesh naming none, the
- * primary's.
+ * Whose meshes parts have: the backends by the tessellator's info (FallbackTessellator's `backends`, else its name),
+ * each mesh by its level's `meshedBy` (cad-scene's Lod: the fallback's whole, some of its faces, or none of them); a
+ * mesh without one, the primary's.
  */
-export function meshedByOf(tessellator: string, backends: readonly (string | undefined)[]): MeshedBy {
-  const [primary = tessellator, fallback] = tessellator.split('+');
+export function meshedByOf(info: Pick<TessellatorInfo, 'name' | 'backends'>,
+  levels: readonly (FacesMeshedBy | undefined)[]): MeshedBy {
+  const primary = info.backends?.primary ?? info.name, fallback = info.backends?.fallback;
   const parts = { primary: 0, fallback: 0, mixed: 0 };
-  for (const b of backends) {
-    if (fallback && b !== undefined && (b === fallback || b.startsWith(`${fallback} `))) parts.fallback++;
-    else if (fallback && b !== undefined && (b.includes(` ${fallback} `) || b.endsWith(` ${fallback}`))) {
-      parts.mixed++;
-    } else parts.primary++;
+  for (const m of levels) {
+    if (m?.whole) parts.fallback++;
+    else if (m?.faces.length) parts.mixed++;
+    else parts.primary++;
   }
   return { primary, ...(fallback ? { fallback } : {}), parts };
 }
@@ -132,7 +120,7 @@ export interface ModelInput {
  * importer's options (its progress, its healing: loadModelIn heals afterwards, in the pool's workers).
  */
 export async function importModel(input: ModelInput, gltf: GltfImportOptions = {},
-  step: Pick<ImportOptions, 'onProgress' | 'heal'> = {}): Promise<Scene> {
+  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'> = {}): Promise<Scene> {
   switch (input.format) {
     case 'step': return (await importStep(input.bytes, step)).scene;
     case 'glb': return (await importGltf(input.bytes, gltf)).scene;
@@ -145,15 +133,21 @@ export async function importModel(input: ModelInput, gltf: GltfImportOptions = {
 
 /** A load's file, taken out (`input` cleared) as the import begins: only the import needs it. */
 /** What a load reads (its input, taken), and how edges are found for meshes without their own (else the defaults). */
-export interface ModelSource { input?: ModelInput; edges?: EdgeDetection }
+export interface ModelSource {
+  input?: ModelInput;
+  edges?: EdgeDetection;
+  /** A STEP file's text encoding (step-import's `encoding`): auto where not given. */
+  encoding?: TextEncoding | 'auto';
+}
 
 /**
  * importModel on a source's input, taken out of the source. In a function of its own, which returns at once: a
  * suspended async frame (loadModelIn's, the worker's handler's) keeps its locals, even dead ones, so one that had seen
  * the bytes would keep them through the meshing that follows.
  */
-function importTaken(source: ModelSource, gltf: GltfImportOptions, step: Pick<ImportOptions, 'onProgress' | 'heal'>):
-  Promise<Scene> {
+function importTaken(source: ModelSource, gltf: GltfImportOptions,
+  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'>): Promise<Scene> {
+  if (source.encoding) step = { ...step, encoding: source.encoding };
   const input = source.input;
   if (!input) throw new Error('loadModelIn: the source has no input (already taken)');
   source.input = undefined;
@@ -188,12 +182,11 @@ export type ModelEvent =
 export const PROGRESS_MS = 200;
 
 /**
- * The scene without its parts' B-rep models and outline functions (the model worker meshes; the page needs neither):
+ * The scene without its parts' B-rep models (the model worker meshes; the page needs none):
  * what can be posted to another thread.
  */
 export function postable(scene: Scene): Scene {
-  return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { format: p.brep.format,
-    model: undefined as never } } : p)) };
+  return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { model: undefined as never } } : p)) };
 }
 
 // Who holds each part's B-rep model and its analysis (healing's: cad-heal heals again from the source's values it
@@ -203,13 +196,32 @@ export function postable(scene: Scene): Scene {
 // stand-ins for it and its analysis that throw on any use (lentModel), so nothing here reads what it doesn't hold.
 // Models of parts never meshed (not placed) stay here.
 
+/**
+ * A part's model or analysis used where it isn't: `lent` a stand-in read (`key`), `alreadyLent` handed over twice,
+ * `notLent` a model taken back that wasn't lent, `analysisNotLent` or `analysisMissing` an analysis back without its
+ * model's or a model back without its analysis, `modelsLent` models needed that are with the page (`parts`).
+ */
+export class LentError extends Error {
+  readonly code: 'lent' | 'alreadyLent' | 'notLent' | 'analysisNotLent' | 'analysisMissing' | 'modelsLent';
+  readonly parts: readonly number[];
+  readonly key: string | undefined;
+  constructor(code: LentError['code'], message: string, parts: readonly number[], key?: string) {
+    super(message);
+    this.name = 'LentError';
+    this.code = code;
+    this.parts = parts;
+    this.key = key;
+  }
+}
+
 /** The stand-ins of models and analyses with the page. */
 const lentModels = new WeakSet<object>();
 
 /** A stand-in for a part's model (or its analysis) while the page holds it: any use throws. */
 function lentModel<T>(part: number, what = 'B-rep model'): T {
   const m = new Proxy({}, { get(_t, key) {
-    throw new Error(`part ${part}'s ${what} is with the page (reading ${String(key)}): borrow it back first`);
+    throw new LentError('lent',
+      `part ${part}'s ${what} is with the page (reading ${String(key)}): borrow it back first`, [part], String(key));
   } });
   lentModels.add(m);
   return m as T;
@@ -227,7 +239,9 @@ export const isLent = (scene: Scene, part: number) => {
  */
 export function handOver(scene: Scene, part: number): PartModel {
   const brep = scene.parts[part]!.brep!;
-  if (lentModels.has(brep.model)) throw new Error(`part ${part}'s B-rep model is with the page already`);
+  if (lentModels.has(brep.model)) {
+    throw new LentError('alreadyLent', `part ${part}'s B-rep model is with the page already`, [part]);
+  }
   const out: PartModel = { model: brep.model.buffer };
   brep.model = lentModel(part);
   if (brep.analysis) {
@@ -238,24 +252,24 @@ export function handOver(scene: Scene, part: number): PartModel {
 }
 
 /**
- * Models and analyses back from the page, by part (their buffers, transferred): opened again, each part's outlines
- * made from its model (the closure the import made held the old views). Each must come back as it went: an analysis
- * with the model it went with, none without.
+ * Models and analyses back from the page, by part (their buffers, transferred): opened again. Each must come back as
+ * it went: an analysis with the model it went with, none without.
  */
 export function takeBack(scene: Scene, models: readonly (readonly [number, PartModel])[]): void {
   for (const [part, m] of models) {
     const p = scene.parts[part];
-    if (!p?.brep || !lentModels.has(p.brep.model)) throw new Error(`part ${part}'s B-rep model wasn't lent`);
+    if (!p?.brep || !lentModels.has(p.brep.model)) {
+      throw new LentError('notLent', `part ${part}'s B-rep model wasn't lent`, [part]);
+    }
     const lentAnalysis = !!p.brep.analysis && lentModels.has(p.brep.analysis);
     if (lentAnalysis !== !!m.analysis) {
-      throw new Error(`part ${part}'s B-rep analysis ${m.analysis ? 'wasn\'t lent' : 'didn\'t come back'}`);
+      throw new LentError(m.analysis ? 'analysisNotLent' : 'analysisMissing',
+        `part ${part}'s B-rep analysis ${m.analysis ? 'wasn\'t lent' : 'didn\'t come back'}`, [part]);
     }
   }
   for (const [part, m] of models) {
     const p = scene.parts[part]!, brep = p.brep!;
-    const model = openBrep(m.model), origin = p.origin;
-    brep.model = model;
-    brep.outline = ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
+    brep.model = openBrep(m.model);
     if (m.analysis) brep.analysis = openAnalysis(m.analysis);
   }
 }
@@ -263,7 +277,10 @@ export function takeBack(scene: Scene, models: readonly (readonly [number, PartM
 /** Throws unless the worker holds the models of these parts (a caller that didn't take them back first). */
 export function needModels(scene: Scene, parts: readonly number[]): void {
   const lent = parts.filter((i) => isLent(scene, i));
-  if (lent.length) throw new Error(`${lent.length} parts' B-rep models are with the page (part ${lent[0]}...)`);
+  if (lent.length) {
+    throw new LentError('modelsLent', `${lent.length} parts' B-rep models are with the page (part ${lent[0]}...)`,
+      lent);
+  }
 }
 
 /**
@@ -275,9 +292,7 @@ export function ownBuffers(scene: Scene): void {
   for (const p of scene.parts) {
     if (!p.brep) continue;
     if (seen.has(p.brep.model.buffer)) {
-      const model = openBrep(p.brep.model.buffer.slice(0)), origin = p.origin;
-      p.brep.model = model;
-      if (p.brep.outline) p.brep.outline = ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
+      p.brep.model = openBrep(p.brep.model.buffer.slice(0));
     }
     seen.add(p.brep.model.buffer);
   }
@@ -333,11 +348,11 @@ export function meshBuffers(mesh: Mesh | undefined): ArrayBuffer[] {
 
 /**
  * A part's mesh as the page gets it under a target: its defects (Mesh.defectFaces, defectEdgePositions) dropped where
- * the target only warns of them (its criterion (a) has no error level: rendering's), so that only errors are marked
+ * the target only warns of them (its `crit-manifold` has no error level: rendering's), so that only errors are marked
  * red and drawn as alerts; kept without a target (an error then: tessellateScene's `manifold`).
  */
 export function defectsInError(mesh: Mesh, target: TargetName | undefined): Mesh {
-  if (!target || TARGETS[target].levels.a.error !== undefined) return mesh;
+  if (!target || TARGETS[target].levels['crit-manifold'].error !== undefined) return mesh;
   if (!mesh.defectFaces && !mesh.defectEdgePositions) return mesh;
   const { defectFaces: _f, defectEdgePositions: _e, ...rest } = mesh;
   return rest;
@@ -410,23 +425,30 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   // (The caches' counts as this run starts: its own are the change.)
   const cachesBefore = tessellation.describe()?.caches;
   const t0 = performance.now();
-  const healed = await healIn(scene, settings, pool, n, emit, cancelled);
-  if (cancelled()) return;
-  const t1 = performance.now();
+  // Healing and meshing together: each part meshed once it's healed (or at once, where it isn't healed), in the same
+  // pool, through a feed of the parts ready (cad-scene's partFeed); the parts it never gave go out as it ends.
+  // A cancel stops the dispatch (`signal`), seen as healing ends or a part is meshed.
+  const feed = partFeed(), stop = new AbortController();
+  const halt = () => { if (cancelled() && !stop.signal.aborted) stop.abort(new Error('cancelled')); };
+  const healing = healIn(scene, settings, pool, n, emit, cancelled, feed.push);
+  healing.then(() => (halt(), feed.end()), feed.fail);
   const counted = countingFaces(tess);
   // Faces that fail to mesh, and parts that do (errors, timeouts), outlined from the file (cad-scene's `outlines`).
   const min = minAngleOf(settings), target = targetOf(settings);
   // Each part's mesh, to find its backend after (its Lod's, added once every part is meshed).
   const made = new Map<number, Mesh>();
-  const { diagnostics } = await tessellateScene(scene, counted.tess, { ...deflectionsOf(settings),
+  const meshed = tessellateScene(scene, counted.tess, { ...deflectionsOf(settings),
     ...(min !== undefined ? { minAngle: min } : {}), ...(target ? { target } : {}), edges: true, outlines: true,
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
-    concurrency: n, parts: brep, order: 'cached',
+    concurrency: n, parts: brep, order: 'cached', ready: feed, signal: stop.signal,
+    // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that
+    // fails there fails the part.)
+    tidier: poolTidier(pool, TIDY_MODULE),
     onPart: (part, kept) => {
       if (kept) made.set(part, kept);
       const mesh = kept && defectsInError(kept, target);
-      if (cancelled()) return;
+      if (cancelled()) return halt();
       const measures = scene.parts[part]!.measures;
       // (A backend that gives no edges: found here, with the mesh.)
       const found = mesh && needsEdges(mesh) ? edgesOf(mesh, edges) : undefined;
@@ -435,20 +457,31 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
       emit({ type: 'mesh', part, mesh, ...(measures ? { measures } : {}), ...(found ? { foundEdges: found } : {}),
         ...held }, [...meshBuffers(mesh), ...(found ? [found.buffer as ArrayBuffer] : []), ...partModelBuffers(held)]);
     } });
+  let diagnostics: Diagnostic[];
+  try {
+    diagnostics = (await meshed).diagnostics;
+  } catch (e) {
+    // (Cancelled: ended once its healing has, which the pool's workers stopping cuts short.)
+    if (stop.signal.aborted) return void await healing.catch(() => {});
+    throw e;
+  }
+  const healed = await healing;
   const t2 = performance.now();
   await before;
   if (cancelled()) return;
   const described = tessellation.describe();
-  const meshedBy = meshedByOf(tess.info.name, [...made].map(([i, m]) => scene.parts[i]!.lods.find((l) => l.mesh === m)
-    ?.backend));
+  const meshedBy = meshedByOf(tess.info, [...made].map(([i, m]) => scene.parts[i]!.lods.find((l) => l.mesh === m)
+    ?.meshedBy));
   let meshing: Meshing | undefined;
   if (described) {
     const { caches, ...d } = described;
     const cacheRun = caches?.length && cachesBefore ? cacheRunOf(cachesBefore, caches) : undefined;
+    // (The two overlap: their wall time split by their shares of the parts' work, this run's healing's only.)
+    const share = healed.healed ? workTimes(scene, t0, brep).healShare : 0;
     meshing = { ...d, workers: n, meshedBy, ...(cacheRun ? { cacheRun } : {}), faces: counted.tally.faces,
-      fallbackFaces: counted.tally.fallback, healMs: t1 - t0, meshMs: t2 - t1 };
+      fallbackFaces: counted.tally.fallback, healMs: (t2 - t0) * share, meshMs: (t2 - t0) * (1 - share) };
   }
-  emit({ type: 'done', diagnostics: [...healed, ...diagnostics], ...(meshing ? { meshing } : {}),
+  emit({ type: 'done', diagnostics: [...healed.diagnostics, ...diagnostics], ...(meshing ? { meshing } : {}),
     ...(scene.bounds ? { bounds: scene.bounds } : {}) });
 }
 
@@ -473,21 +506,21 @@ const PART_HEALED = '\0part healed';
 
 /**
  * The scene's models healed as the settings ask, in `pool`'s workers, `workers` at once (none asked: as imported),
- * with healing's diagnostics; the import's healing phase emitted as it goes. Healed already as asked (or as imported,
+ * with healing's diagnostics (and whether it healed now); its parts' healing told as it goes, and each part ready to
+ * mesh to `onReady` (healScene's: at once where it isn't healed). Healed already as asked (or as imported,
  * none asked): kept. Healed otherwise (or a healing of it cancelled partway): healed again in place, each part from
  * its source's values (its analysis's), or put back as its source with healing off; a pole strayPole moved stays
  * moved, said.
  */
 export async function healIn(scene: Scene, settings: Partial<TessellationSettings>,
-  pool: Pick<PoolTessellator, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean):
-  Promise<Diagnostic[]> {
+  pool: Pick<PoolTessellator, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
+  onReady?: (part: number) => void): Promise<{ diagnostics: Diagnostic[]; healed: boolean }> {
   const prior = healingNow.get(scene);
   const now = (async () => {
     await prior?.catch(() => {});
     const key = healingOf(settings), was = healings.get(scene);
-    if ((was?.key ?? '') === key) return was?.diagnostics ?? [];
+    if ((was?.key ?? '') === key) return { diagnostics: was?.diagnostics ?? [], healed: false };
     const before = scene.diagnostics.length;
-    let told = -Infinity;
     // (Marked before the first part changes: a cancel or a throw leaves its models part healed.)
     healings.set(scene, { key: PART_HEALED, diagnostics: [] });
     // The parts healScene heals (healing off: those healed before, put back), each told as it's done.
@@ -502,20 +535,15 @@ export async function healIn(scene: Scene, settings: Partial<TessellationSetting
     try {
       await healScene(scene, { heal: !!key, fixes: settings.healFixes, ...(settings.healFit === undefined ? {}
         : { pcurveFitTolerance: settings.healFit }), concurrency: workers, healer: tellHealed, order: 'largest',
-        onPart: (done, total) => {
-          const t = performance.now();
-          if (cancelled() || (done < total && t - told < PROGRESS_MS)) return;
-          told = t;
-          emit({ type: 'importing', progress: { phase: 'healing', done, total } });
-        } });
+        ...(onReady ? { onReady } : {}) });
     } finally {
       if (!cancelled()) emit({ type: 'healing', parts: [] });
     }
     // (Kept apart from the scene's own, as healing's.)
     const diagnostics = scene.diagnostics.splice(before);
-    if (cancelled()) return [];
+    if (cancelled()) return { diagnostics: [], healed: true };
     healings.set(scene, { key, diagnostics });
-    return diagnostics;
+    return { diagnostics, healed: true };
   })();
   healingNow.set(scene, now);
   return now;

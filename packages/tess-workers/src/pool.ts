@@ -4,24 +4,24 @@
 // cad-heal's healJob healing parts ahead of their meshing), queued with the requests; a pool without a backend runs
 // jobs only. Written against WorkerHandle; node.ts and browser.ts supply the workers.
 
-import { TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
-  type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
+import { BackendError, PoolError, TessellationError, type TessellationProgress, type TessellationRequest,
+  type TessellationResult, type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
 import type { BackendSpec, FromWorker, JobSpec, ToWorker, WorkerHandle } from './protocol.ts';
 
 export interface PoolOptions {
   /** Number of workers. Default: one less than the hardware concurrency, at least 1. */
   workers?: number;
   /**
-   * Per request, in milliseconds; the worker is terminated and the request rejected with a TessellationError. 0: none.
-   * Default `DEFAULT_TIMEOUT_MS`.
+   * Per request, in milliseconds; the worker is terminated and the request rejected with a TessellationError, code
+   * 'timeout'. 0: none. Default `DEFAULT_TIMEOUT_MS`.
    */
   timeoutMs?: number;
   /**
    * Per request, the worker thread's CPU time in milliseconds, so a loaded host doesn't change which parts time out:
    * checked at each progress the backend reports and, where the worker handle can read its thread's CPU time from
    * outside (Node's `cpuUsageMs`), every `cpuPollMs` as well, so a long step that reports nothing is stopped too; the
-   * request then rejected as `timeoutMs`'s are. Where the host gives no thread CPU time (browsers), only `timeoutMs`
-   * applies: set it as the backstop (a multiple of this). 0: none. Default 0.
+   * request then rejected as `timeoutMs`'s are, code 'cpuTimeout'. Where the host gives no thread CPU time (browsers),
+   * only `timeoutMs` applies: set it as the backstop (a multiple of this). 0: none. Default 0.
    */
   cpuTimeoutMs?: number;
   /** How often, in ms, a busy worker's CPU time is read for `cpuTimeoutMs` and jobs' limits. Default 1000. */
@@ -46,9 +46,12 @@ export interface WorkerTessellatorOptions extends PoolOptions {
  * the pool's `cpuPollMs` timer (only where the host gives thread CPU time: keep `timeoutMs` as the backstop).
  */
 export interface RunOptions {
-  onProgress?: (message: string) => void;
+  /** Told the job's progress: its words, and its data where the job gives some (what a consumer reads). */
+  onProgress?: (message: string, data?: unknown) => void;
   timeoutMs?: number;
   cpuTimeoutMs?: number;
+  /** Told the job's time in a worker (cad-scene's WorkMeter), as a request's `meter` is. */
+  meter?: WorkMeter;
 }
 
 interface Job {
@@ -58,12 +61,14 @@ interface Job {
   resolve: (r: never) => void;
   reject: (e: Error) => void;
   onProgress?: (p: TessellationProgress) => void;
-  onJobProgress?: (message: string) => void;
-  /** The last progress (the backend's, or a job's message), for a timeout to say how far it got. */
-  last?: string;
+  onJobProgress?: (message: string, data?: unknown) => void;
+  /** The last progress (the backend's, or a job's message as one), for a timeout to say how far it got. */
+  last?: TessellationProgress;
   timeoutMs: number;
   /** A job's limit on CPU time (RunOptions'); requests use the pool's. */
   cpuTimeoutMs?: number;
+  /** Told its time in a worker (the request's or RunOptions' meter). */
+  meter?: WorkMeter;
 }
 
 /**
@@ -132,13 +137,13 @@ export class PoolTessellator implements Tessellator {
 
   /** The backend's info, as its first worker reported it. */
   get info(): TessellatorInfo {
-    if (!this.infoValue) throw new Error('PoolTessellator: call init() first');
+    if (!this.infoValue) throw new BackendError('PoolTessellator: call init() first', 'notInitialized');
     return this.infoValue;
   }
 
   /** Start the first worker and load the backend in it; the others start as requests arrive. */
   init(): Promise<void> {
-    if (this.disposed) return Promise.reject(new Error('PoolTessellator: disposed'));
+    if (this.disposed) return Promise.reject(disposedError());
     this.initPromise ??= new Promise<void>((resolve, reject) => {
       this.initWait = { resolve, reject };
       this.spawn();
@@ -147,28 +152,35 @@ export class PoolTessellator implements Tessellator {
   }
 
   tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult> {
-    if (this.disposed) return Promise.reject(new Error('PoolTessellator: disposed'));
-    if (!this.infoValue) return Promise.reject(new Error('PoolTessellator: call init() first'));
+    if (this.disposed) return Promise.reject(disposedError());
+    if (!this.infoValue) {
+      return Promise.reject(new BackendError('PoolTessellator: call init() first', 'notInitialized'));
+    }
+    // (The meter stays here: it can't be sent.)
+    const { meter, ...sent } = req;
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
-      this.queue.push({ id, msg: { type: 'tessellate', id, req }, resolve: resolve as (r: never) => void, reject,
-        onProgress, timeoutMs: this.timeoutMs });
+      this.queue.push({ id, msg: { type: 'tessellate', id, req: sent }, resolve: resolve as (r: never) => void, reject,
+        onProgress, timeoutMs: this.timeoutMs, ...(meter ? { meter } : {}) });
       this.pump();
     });
   }
 
   /**
    * Runs `job` on `input` in a worker (protocol.ts's JobSpec), queued with the tessellation requests. A job that
-   * throws rejects with its message; the worker is then replaced, as after a backend's error.
+   * throws rejects with its message, a PoolError 'jobFailed' (its limits 'timeout' and 'cpuTimeout', a lost worker
+   * 'workerLost', the pool disposed 'disposed'); the worker is then replaced, as after a backend's error.
    */
   run<T>(job: JobSpec, input: unknown, opts: RunOptions = {}): Promise<T> {
-    if (this.disposed) return Promise.reject(new Error('PoolTessellator: disposed'));
-    if (!this.infoValue) return Promise.reject(new Error('PoolTessellator: call init() first'));
+    if (this.disposed) return Promise.reject(disposedError());
+    if (!this.infoValue) {
+      return Promise.reject(new BackendError('PoolTessellator: call init() first', 'notInitialized'));
+    }
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       this.queue.push({ id, msg: { type: 'run', id, job, input }, resolve: resolve as (r: never) => void, reject,
         ...(opts.onProgress ? { onJobProgress: opts.onProgress } : {}), timeoutMs: opts.timeoutMs ?? 0,
-        cpuTimeoutMs: opts.cpuTimeoutMs ?? 0 });
+        cpuTimeoutMs: opts.cpuTimeoutMs ?? 0, ...(opts.meter ? { meter: opts.meter } : {}) });
       this.pump();
     });
   }
@@ -178,11 +190,11 @@ export class PoolTessellator implements Tessellator {
     return this.times.get(r);
   }
 
-  /** Terminate every worker; pending requests are rejected. */
+  /** Terminate every worker; pending requests and jobs are rejected with a PoolError 'disposed'. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    const err = new Error('PoolTessellator: disposed');
+    const err = disposedError();
     for (const s of [...this.slots]) this.kill(s, err);
     for (const j of this.queue.splice(0)) j.reject(err);
     this.initWait?.reject(err);
@@ -196,8 +208,8 @@ export class PoolTessellator implements Tessellator {
     s.h.onError((err) => {
       if (s.state === 'dead') return;
       const starting = s.state === 'starting';
-      this.kill(s, new Error(`worker failed: ${err.message}`));
-      if (starting) this.afterStartFailure(new Error(`worker failed to start: ${err.message}`));
+      this.kill(s, new PoolError(`worker failed: ${err.message}`, 'workerLost'));
+      if (starting) this.afterStartFailure(new PoolError(`worker failed to start: ${err.message}`, 'workerLost'));
       this.pump();
     });
     s.h.post(this.backend ? { type: 'init', backend: this.backend } : { type: 'init' });
@@ -215,7 +227,7 @@ export class PoolTessellator implements Tessellator {
         break;
       case 'initError': {
         this.kill(s);
-        this.afterStartFailure(new Error(`backend init failed: ${msg.message}`));
+        this.afterStartFailure(new PoolError(`backend init failed: ${msg.message}`, 'workerLost'));
         break;
       }
       case 'output': {
@@ -226,8 +238,8 @@ export class PoolTessellator implements Tessellator {
       case 'jobProgress': {
         if (s.job && s.job.id === msg.id) {
           const job = s.job;
-          job.last = msg.message;
-          job.onJobProgress?.(msg.message);
+          job.last = { message: msg.message };
+          job.onJobProgress?.(msg.message, msg.data);
           if (msg.cpuMs !== undefined) this.checkCpu(s, job, msg.cpuMs);
         }
         return;
@@ -247,7 +259,7 @@ export class PoolTessellator implements Tessellator {
       case 'progress': {
         if (s.job && s.job.id === msg.id) {
           const job = s.job;
-          job.last = msg.progress.message;
+          job.last = msg.progress;
           job.onProgress?.(msg.progress);
           if (msg.cpuMs !== undefined) this.checkCpu(s, job, msg.cpuMs);
         }
@@ -257,7 +269,7 @@ export class PoolTessellator implements Tessellator {
         // The backend instance may be left broken (a WASM trap), so the worker is replaced.
         const job = this.finish(s);
         this.kill(s);
-        job?.reject(msg.part ? new TessellationError(msg.message, msg.timeoutMs) : new Error(msg.message));
+        if (job) job.reject(errorOf(msg, job));
         break;
       }
     }
@@ -268,7 +280,7 @@ export class PoolTessellator implements Tessellator {
    * A worker died before it was ready: fail init, or, with no other worker alive, every queued request. No more
    * workers start until one is ready, except when none is alive, so a backend that can't load doesn't respawn forever.
    */
-  private afterStartFailure(err: Error): void {
+  private afterStartFailure(err: PoolError): void {
     this.spawnBlocked = true;
     if (this.initWait) {
       this.initWait.reject(err);
@@ -293,10 +305,7 @@ export class PoolTessellator implements Tessellator {
   private checkCpu(s: Slot, job: Job, cpuMs: number): void {
     const limit = this.cpuLimit(job);
     if (!(limit > 0) || !(cpuMs > limit) || s.job !== job) return;
-    const last = job.last === undefined ? '' : ` (last: ${job.last})`;
-    this.kill(s, job.msg.type === 'run'
-      ? new Error(`job ${job.msg.job.export} timed out after ${limit} ms of CPU time${last}`)
-      : new TessellationError(`tessellation timed out after ${limit} ms of CPU time${last}`, limit));
+    this.kill(s, timedOut(job, 'cpuTimeout', limit));
     this.pump();
   }
 
@@ -321,8 +330,10 @@ export class PoolTessellator implements Tessellator {
     clearTimeout(s.timer);
     clearInterval(s.poll);
     s.poll = undefined;
-    s.started = undefined;
     const job = s.job;
+    // (Its time in the worker, from posting to its end however it ended: a result, an error, a timeout.)
+    if (job?.meter && s.started !== undefined) job.meter.add(s.started, performance.now());
+    s.started = undefined;
     s.job = undefined;
     return job;
   }
@@ -333,7 +344,7 @@ export class PoolTessellator implements Tessellator {
     s.state = 'dead';
     this.slots = this.slots.filter((x) => x !== s);
     s.h.terminate();
-    if (job) job.reject(err ?? new Error('worker terminated'));
+    if (job) job.reject(err ?? new PoolError('worker terminated', 'workerLost', jobOf(job)));
   }
 
   private pump(): void {
@@ -349,11 +360,8 @@ export class PoolTessellator implements Tessellator {
       this.watchCpu(s, job);
       s.h.post(job.msg);
       if (job.timeoutMs > 0) {
-        const what = job.msg.type === 'run' ? `job ${job.msg.job.export}` : 'tessellation';
         s.timer = setTimeout(() => {
-          const last = s.job?.last;
-          const m = `${what} timed out after ${job.timeoutMs} ms${last ? ` (last: ${last})` : ''}`;
-          this.kill(s, job.msg.type === 'run' ? new Error(m) : new TessellationError(m, job.timeoutMs));
+          this.kill(s, timedOut(job, 'timeout', job.timeoutMs));
           this.pump();
         }, job.timeoutMs);
       }
@@ -364,4 +372,31 @@ export class PoolTessellator implements Tessellator {
       : Math.min(this.workers - this.slots.length, this.queue.length - starting);
     for (let i = 0; i < more; i++) this.spawn();
   }
+}
+
+const disposedError = () => new PoolError('PoolTessellator: disposed', 'disposed');
+
+/** A job's name for its errors (none for a tessellation request). */
+const jobOf = (job: Job): { job?: string } => (job.msg.type === 'run' ? { job: job.msg.job.export } : {});
+
+/**
+ * `job` stopped at its limit: a request's a TessellationError (the part's: a cache may keep it), a job's a PoolError;
+ * either with the limit, its last progress, and a message saying both.
+ */
+function timedOut(job: Job, code: 'timeout' | 'cpuTimeout', limit: number): Error {
+  const what = job.msg.type === 'run' ? `job ${job.msg.job.export}` : 'tessellation';
+  const m = `${what} timed out after ${limit} ms${code === 'cpuTimeout' ? ' of CPU time' : ''}`
+    + `${job.last ? ` (last: ${job.last.message})` : ''}`;
+  const fields = { timeoutMs: limit, ...(job.last ? { lastProgress: job.last } : {}) };
+  return job.msg.type === 'run' ? new PoolError(m, code, { ...jobOf(job), ...fields })
+    : new TessellationError(m, code, fields);
+}
+
+/** A worker's error for `job`, by its code: the part's (a TessellationError), or the job's or request's own. */
+function errorOf(msg: Extract<FromWorker, { type: 'error' }>, job: Job): Error {
+  const fields = { ...(msg.timeoutMs === undefined ? {} : { timeoutMs: msg.timeoutMs }),
+    ...(job.last ? { lastProgress: job.last } : {}) };
+  return msg.code === 'trap' || msg.code === 'timeout' || msg.code === 'cpuTimeout'
+    ? new TessellationError(msg.message, msg.code, fields)
+    : new PoolError(msg.message, msg.code, { ...jobOf(job), ...fields });
 }

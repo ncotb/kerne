@@ -5,6 +5,7 @@
 // them) can't be one p-curve in the curve's parameter, so isn't used.
 
 import type { Geometry, Pcurve } from '@ncotb/cad-geom';
+import type { ProjectionWhy } from '@ncotb/cad-scene';
 import type { Curve2 } from '../edit.ts';
 
 /** Statuses whose projection is a p-curve with its error measured: ok, or past tol (the curve off its surface, or a
@@ -14,10 +15,10 @@ const USABLE = new Set(['ok', 'invalidModel', 'noConvergence']);
 export type Replacement =
   | { kind: 'drop'; error: number }
   | { kind: 'curve'; curve: Curve2; error: number; range: [number, number] }
-  | { kind: 'none'; why: 'not nearer' | Unusable; error: number };
+  | { kind: 'none'; why: 'notNearer' | Unusable; error: number };
 
 /** Why a projection can't be a coedge's p-curve. */
-export type Unusable = 'several pieces' | 'no model form' | 'not made';
+export type Unusable = ProjectionWhy;
 
 /**
  * Coedge c's edge's curve projected onto its face's surface (`p`, where it's been projected already), as one p-curve
@@ -26,12 +27,12 @@ export type Unusable = 'several pieces' | 'no model form' | 'not made';
  */
 export function projected(g: Geometry, c: number, p: ReturnType<Geometry['projectCoedge']> = g.projectCoedge(c)):
   { curve: Curve2; error: number; range: [number, number] } | { why: Unusable; error: number } {
-  if (!('pieces' in p) || !USABLE.has(p.status)) return { why: 'not made', error: NaN };
+  if (!('pieces' in p) || !USABLE.has(p.status)) return { why: 'notMade', error: NaN };
   const pr = p as Pcurve;
   const pieces = pr.takesTwin ? pr.seamTwin : pr.pieces;
-  if (pieces.length !== 1 || pieces[0]!.poleLine) return { why: 'several pieces', error: pr.error };
+  if (pieces.length !== 1 || pieces[0]!.poleLine) return { why: 'severalPieces', error: pr.error };
   const q = pieces[0]!;
-  if (!q.kind) return { why: 'no model form', error: pr.error };
+  if (!q.kind) return { why: 'noModelForm', error: pr.error };
   return { curve: { kind: q.kind, reals: q.reals, ints: q.ints }, error: pr.error, range: pr.range };
 }
 
@@ -42,8 +43,8 @@ export function projected(g: Geometry, c: number, p: ReturnType<Geometry['projec
  */
 export function replacement(g: Geometry, c: number, onPlane: boolean, given: number): Replacement {
   const p = g.projectCoedge(c);
-  if (!('pieces' in p) || !USABLE.has(p.status)) return { kind: 'none', why: 'not made', error: NaN };
-  if (!((p as Pcurve).error < given)) return { kind: 'none', why: 'not nearer', error: (p as Pcurve).error };
+  if (!('pieces' in p) || !USABLE.has(p.status)) return { kind: 'none', why: 'notMade', error: NaN };
+  if (!((p as Pcurve).error < given)) return { kind: 'none', why: 'notNearer', error: (p as Pcurve).error };
   if (onPlane) return { kind: 'drop', error: (p as Pcurve).error };
   const r = projected(g, c, p);
   return 'why' in r ? { kind: 'none', ...r } : { kind: 'curve', ...r };

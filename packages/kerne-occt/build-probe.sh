@@ -25,14 +25,16 @@ if [ "$B" = build/occt-Os ]; then
 else rm -f dist/occt_probe.wasm.inputs; fi
 EXPORTS='["_occt_probe_read","_occt_probe_faces","_occt_probe_num_faces","_occt_probe_edges",'\
 '"_occt_probe_num_edges","_occt_probe_diag","_occt_probe_eval","_occt_probe_free","_occt_probe_build",'\
-'"_occt_probe_classify","_occt_probe_classify_solid","_occt_probe_pcurve","_malloc",'\
+'"_occt_probe_classify","_occt_probe_classify_solid","_occt_probe_pcurve","_occt_probe_face_reversed",'\
+'"_occt_probe_num_face_reversed","_malloc",'\
 '"_free"]'
 # (-DNo_Exception as OCCT's libraries and build.sh.)
 for f in occt_probe occt_build; do
   em++ -Os -fwasm-exceptions -std=c++17 -DNo_Exception -I"$B/include/opencascade" -I../cad-brep/include \
     -c native/$f.cpp -o build/$f-probe.o
 done
-em++ -Os -fwasm-exceptions build/occt_probe-probe.o build/occt_build-probe.o -Wl,--start-group "${LIBS[@]}" -Wl,--end-group -o dist/occt_probe.mjs \
+em++ -Os -fwasm-exceptions build/occt_probe-probe.o build/occt_build-probe.o \
+  -Wl,--start-group "${LIBS[@]}" -Wl,--end-group -o dist/occt_probe.mjs \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=occtProbe -sENVIRONMENT=node \
   -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=32MB -sSTACK_SIZE=4MB \
   -sEXPORTED_FUNCTIONS="$EXPORTS" -sEXPORTED_RUNTIME_METHODS='["HEAPU8","HEAPF64","UTF8ToString"]'

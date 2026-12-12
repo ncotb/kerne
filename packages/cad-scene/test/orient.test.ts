@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { type BrepData, BrepBuilder, writeAnalysis } from '@ncotb/cad-brep';
 import { box } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { againstHealedMessage, FallbackTessellator, orientResult, shellsOriented, tessellateScene, turnedMessage,
+import { coded, FallbackTessellator, hasCode, orientResult, shellsOriented, tessellateScene, woundClosed,
   wrongShells, type Scene, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { unworded } from './diagnostics.ts';
 
 /**
  * A 4 mm box with a 1 mm void (faces 21-26 and 1021-1026): the void's shell used as `voidSense` says (false: facing
@@ -37,6 +38,22 @@ function volume(r: TessellationResult, ids: (id: number) => boolean): number {
 }
 const inVoid = (id: number) => id > 1000, outside = (id: number) => id < 1000;
 
+test('orient: woundClosed, each edge used as often each way', () => {
+  const tet = [0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2];
+  const w = (t: number[], n = 4) => woundClosed(Uint32Array.from(t), n);
+  assert.ok(w(tet) && w([]));
+  // One triangle turned, one missing, one twice: open or wound both ways.
+  assert.ok(!w([...tet.slice(0, 9), 0, 2, 3]) && !w(tet.slice(0, 9)) && !w([...tet, 0, 1, 3]));
+  // A triangle alone: its edges 0-1 and 1-2 one way, 0-2 the other (adjacent keys, each edge's own balance).
+  assert.ok(!w([0, 1, 2], 3));
+  // An edge used four times, twice each way (two tetrahedra on it); an edge from a vertex to itself ignored.
+  assert.ok(w([...tet, ...tet.map((v) => (v < 2 ? v : v + 2))], 6) && w([...tet, 1, 1, 2, 2, 1, 1]));
+  // Indices near the end of the exact range, and a balance each way that sums to zero over two edges.
+  const big = 6e7, a = big - 4;
+  assert.ok(w(tet.map((v) => a + v), big));
+  assert.ok(!w([0, 1, 2, 0, 1, 3, 2, 3, 0, 3, 2, 1].map((v) => a + v), big));
+});
+
 test('orient: a solid whose shells face out of the material left as it is', () => {
   const d = model();
   const r = quads(d);
@@ -57,7 +74,7 @@ test('orient: a void facing into the material, and an outer shell facing in, tur
     const o = orientResult(d, r, 0.1);
     assert.equal(volume(o, outside), 64);
     assert.equal(volume(o, inVoid), -1);
-    assert.deepEqual(o.diagnostics, [{ severity: 'warning', message: turnedMessage(w) }]);
+    assert.deepEqual(o.diagnostics, [coded('warning', 'mesh.turned', { shells: w.map((x) => x.id) })]);
     assert.deepEqual(wrongShells(d, o, 0.1), []);
     // With a degenerate triangle (two corners at one position, as backends give them) in a face: judged the same.
     const f = r.faces.find((x) => x.entityId === 1021 || (x.entityId === 21 && wrong[0] === 0))!;
@@ -165,11 +182,11 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const d = model(true);
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
-  const message = turnedMessage(wrongShells(d, quads(d), 0.1));
+      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+  const turned = ['mesh.turned', { shells: wrongShells(d, quads(d), 0.1).map((x) => x.id) }];
   const s = scene();
   const out = await tessellateScene(s, backend(quads(d)), { linearDeflection: 0.1 });
-  assert.deepEqual(out.diagnostics.map((x) => x.message), [message]);
+  assert.deepEqual(out.diagnostics.map((x) => [x.code, x.data]), [turned]);
   const mesh = s.parts[0]!.lods[0]!.mesh;
   const asResult = { ...quads(d), positions: mesh.positions, indices: mesh.indices,
     faces: mesh.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })) };
@@ -186,7 +203,8 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
     await t.init();
     const res = await t.tessellate(req);
     assert.equal(volume(res, inVoid), orient ? -1 : 1);
-    assert.equal(res.diagnostics.some((x) => x.message === message), orient);
+    assert.deepEqual(res.diagnostics.filter((x) => hasCode(x, 'mesh.turned')).map((x) => [x.code, x.data]),
+      orient ? [turned] : []);
   }
 });
 
@@ -194,28 +212,29 @@ test('a healed model whose shells healing oriented: a mesh turned is the backend
   // The model's shells as healing recorded them (analysis shell rows, facing found by the volume); the backend's mesh
   // of the void facing into the material all the same.
   const d = model(true), r = quads(d);
-  const head = { analysis: { model: new Array(8).fill(0), uncertainty: [1e-6], measureRelTol: [NaN], measureProject: [0] } };
+  const head = {
+    analysis: { model: new Array(8).fill(0), uncertainty: [1e-6], measureRelTol: [NaN], measureProject: [0] } };
   const analysis = writeAnalysis({ ...head, shell: { volume: [64, 0, 1, 0], facing: [1, 1], facingFrom: [1, 1],
     turned: [0, 0] } });
   assert.ok(shellsOriented(analysis) && shellsOriented(new Uint8Array(analysis.buffer)));
   assert.ok(!shellsOriented(undefined) && !shellsOriented(writeAnalysis(head)));
-  const w = wrongShells(d, r, 0.1), message = againstHealedMessage(w, 'fake 1');
-  assert.match(message, /^1 shell of solids meshed by fake 1 facing into the material, against the healed model's /);
+  const w = wrongShells(d, r, 0.1);
   const o = orientResult(d, r, 0.1, { backend: 'fake 1' });
   assert.equal(volume(o, inVoid), -1);
-  assert.deepEqual(o.diagnostics, [{ severity: 'warning', message }]);
+  const healed = (by: string) => ({ severity: 'warning', code: 'mesh.turned', data: { shells: w.map((x) => x.id),
+    healed: by } });
+  assert.deepEqual(o.diagnostics.map(unworded), [healed('fake 1')]);
   // tessellateScene names its backend; the fallback the tessellator that meshed it.
   const s: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d, analysis } }] };
+      origin: [0, 0, 0], lods: [], brep: { model: d, analysis } }] };
   const b = backend(quads(d));
   const out = await tessellateScene(s, b, { linearDeflection: 0.1 });
-  assert.deepEqual(out.diagnostics.map((x) => x.message),
-    [againstHealedMessage(w, `${b.info.name} ${b.info.version}`)]);
+  assert.deepEqual(out.diagnostics.map(unworded), [{ ...healed(`${b.info.name} ${b.info.version}`),
+    source: { format: 'step', id: 7 } }]);
   const t = new FallbackTessellator(backend(quads(d)), backend(quads(d)));
   await t.init();
   const res = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer), linearDeflection: 0.1,
     angularDeflection: 0.5, analysis: new Uint8Array(analysis.buffer) });
-  assert.ok(res.diagnostics.some((x) => x.message === message.replace('fake 1', `${b.info.name} ${b.info.version}`)),
-    JSON.stringify(res.diagnostics));
+  assert.deepEqual(res.diagnostics.map(unworded), [healed(`${b.info.name} ${b.info.version}`)]);
 });

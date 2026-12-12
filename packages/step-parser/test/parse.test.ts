@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { test } from 'node:test';
-import { formatReal, listItems, makeList, ParseError, parseStep, TYPED_ARRAY_MIN, readStep, type Diagnostic,
-  type Instance, type Value } from '../src/index.ts';
+import { decodeInstance, decodeList, formatReal, listItems, makeList, ParseError, type ParseErrorCode, parseStep,
+  TYPED_ARRAY_MIN, readStep, type Diagnostic, type Instance, type Value } from '../src/index.ts';
 
 const enc = new TextEncoder();
 const parse = (s: string) => parseStep(enc.encode(s));
@@ -144,9 +144,21 @@ END-ISO-10303-21;`);
     { name: 'second', schemas: ['B'], first: 1, last: 3 },
   ]);
   assert.deepEqual([...f.index.ids], [1, 2, 3]);
-  assert.deepEqual(f.diagnostics.map((d) => d.message), [
-    '2 DATA sections (edition 3)', 'ANCHOR section ignored', 'REFERENCE section ignored',
+  assert.deepEqual(f.diagnostics.map((d) => [d.severity, d.code, d.data]), [
+    ['info', 'step.dataSections', { count: 2 }], ['warning', 'step.sectionIgnored', { section: 'anchor' }],
+    ['warning', 'step.sectionIgnored', { section: 'reference' }],
   ]);
+});
+
+test('problems: a header not closed, more DATA sections', () => {
+  const header = parse('ISO-10303-21;HEADER;FILE_DESCRIPTION((\'\'),\'2;1\');');
+  assert.deepEqual(header.diagnostics.map((d) => [d.severity, d.code, d.data]), [
+    ['error', 'step.syntax', { kind: 'sectionNotClosed', section: 'header' }],
+    ['warning', 'step.syntax', { kind: 'noEnd' }], ['error', 'step.syntax', { kind: 'noDataSection' }],
+  ]);
+  const three = parse('ISO-10303-21;HEADER;ENDSEC;DATA;#1=Q(1);ENDSEC;DATA;#2=Q(2);ENDSEC;DATA;#3=Q(3);ENDSEC;'
+    + 'END-ISO-10303-21;');
+  assert.deepEqual(three.diagnostics.map((d) => [d.code, d.data]), [['step.dataSections', { count: 3 }]]);
 });
 
 test('problems: duplicates, malformed instances, truncation', () => {
@@ -157,17 +169,17 @@ test('problems: duplicates, malformed instances, truncation', () => {
 #4=EDGE_CURVE('',#1,#18446744073709551617,#1,.T.);
 #3=B('unterminated);
 `);
-  assert.deepEqual(f.diagnostics.map((d) => [d.message, d.id]), [
-    ['reference beyond the largest instance id (2^32 - 1) read as $', 4], ['unterminated string', undefined],
-    ['DATA section not closed by ENDSEC', undefined], ['missing END-ISO-10303-21;', undefined],
-    ['duplicate instance id #1', 1],
+  assert.deepEqual(f.diagnostics.map((d) => [d.severity, d.code, d.data, d.id]), [
+    ['warning', 'step.referenceBeyond', {}, 4], ['error', 'step.syntax', { kind: 'unterminatedString' }, undefined],
+    ['error', 'step.syntax', { kind: 'sectionNotClosed', section: 'data' }, undefined],
+    ['warning', 'step.syntax', { kind: 'noEnd' }, undefined], ['error', 'step.duplicateId', { id: 1 }, 1],
   ]);
   assert.deepEqual((f.instance(1) as { attrs: unknown[] }).attrs, [{ k: 'int', v: 1 }]); // the first one wins
   // An empty parameter is read as $, with a warning.
   const warnings: Diagnostic[] = [];
   assert.deepEqual((f.instance(2, warnings) as { attrs: unknown[] }).attrs.slice(3),
     [{ k: 'ref', v: 0 }, { k: 'unset' }]);
-  assert.deepEqual(warnings.map((w) => [w.message, w.id]), [['empty parameter read as $', 2]]);
+  assert.deepEqual(warnings.map((w) => [w.code, w.id]), [['step.emptyParameter', 2]]);
   // A reference too large to be an id (OCCT's bug31292.stp) is read as $, with the scan's warning (above) and none
   // when decoded, and doesn't wrap around to #1 in the index.
   assert.deepEqual([...f.index.refsOf(3)], [1, 1]);
@@ -175,7 +187,7 @@ test('problems: duplicates, malformed instances, truncation', () => {
   assert.deepEqual((f.instanceAt(3, warnings) as { attrs: unknown[] }).attrs.slice(1, 4),
     [{ k: 'ref', v: 1 }, { k: 'unset' }, { k: 'ref', v: 1 }]);
   assert.deepEqual(warnings, []);
-  assert.throws(() => f.instanceAt(4), (e) => e instanceof ParseError && /unterminated string/.test(e.message));
+  assert.throws(() => f.instanceAt(4), (e) => e instanceof ParseError && e.code === 'unterminatedString');
   const errors: number[] = [];
   const ok: Instance[] = [...f.instances((p) => errors.push(p))];
   assert.equal(ok.length, 4);
@@ -188,4 +200,33 @@ test('readStep: gzip input and streams', async () => {
   assert.equal(f.count, 6);
   const stream = new Blob([FILE]).stream();
   assert.equal((await readStep(stream)).count, 6);
+});
+
+test('a malformed instance throws a ParseError saying what was met (its code) and where', () => {
+  const cases: [string, ParseErrorCode][] = [
+    ['#1=();', 'emptyComplex'], ['#1=A(/* x);', 'unterminatedComment'], ['1=A();', 'expectedChar'],
+    ['#1=A(); x', 'textAfterEnd'], ['#=A();', 'expectedDigits'], ['#1=(());', 'expectedKeyword'],
+    ['#1=A(1 2);', 'expectedCommaOrParen'], ["#1=A('abc);", 'unterminatedString'],
+    ['#1=A("0G");', 'invalidBinaryDigit'],
+    ['#1=A("0F', 'unterminatedBinary'], ['#1=A(..);', 'invalidEnumeration'], ['#1=A(1,', 'unexpectedEnd'],
+    ['#1=A(%);', 'unexpectedChar'], ['#1=A(-);', 'expectedNumber'],
+  ];
+  const got = cases.map(([t]) => {
+    const b = enc.encode(t);
+    try {
+      decodeInstance(b, 0, b.length);
+      return 'none';
+    } catch (e) {
+      return e instanceof ParseError ? e.code : 'other';
+    }
+  });
+  assert.deepEqual(got, cases.map(([, c]) => c));
+  const list = enc.encode("('a') x");
+  assert.throws(() => decodeList(list, 0, list.length), (e) => e instanceof ParseError && e.code === 'textAfterList'
+    && e.offset === 6);
+  // The header's and the DATA section's, in their diagnostics' data.
+  const g = parse("ISO-10303-21;HEADER;FILE_NAME(1 2);ENDSEC;DATA(('x')) y;ENDSEC;END-ISO-10303-21;");
+  assert.deepEqual(g.diagnostics.flatMap((d) => (d.code === 'step.headerEntity' || d.code === 'step.dataParameters'
+    ? [[d.code, (d.data as { parse: string }).parse]] : [])),
+    [['step.headerEntity', 'expectedCommaOrParen'], ['step.dataParameters', 'textAfterList']]);
 });

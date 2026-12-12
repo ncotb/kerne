@@ -4,13 +4,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
+import { hasCode, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { refuseStaleModules } from '../scripts/check-dist.ts';
+import { hostLine } from '../scripts/host.ts';
 
 export const repoDir = path.resolve(import.meta.dirname, '..');
 export const corpusDir = path.join(repoDir, 'test_corpus/third_party');
 export const defaultList = path.join(repoDir, 'test_corpus/third_party.txt');
 
-/** Absolute paths of the files in a corpus list (default test_corpus/third_party.txt). */
+/**
+ * Absolute paths of the files in a corpus list (default test_corpus/third_party.txt). Every check reads its list here
+ * once, so it's where a check refuses to run on stale modules (scripts/check-dist.ts) or missing files.
+ */
 export function corpusFiles(list = defaultList): string[] {
+  refuseStaleModules();
   const files = fs.readFileSync(list, 'utf8').trim().split('\n').filter((l) => l).map((l) => path.join(corpusDir, l));
   const missing = files.filter((f) => !fs.existsSync(f));
   if (missing.length) {
@@ -43,4 +50,88 @@ export function plantedPart(where: string, every = 10): boolean {
   let h = 0x811c9dc5;
   for (let i = 0; i < where.length; i++) h = Math.imul(h ^ where.charCodeAt(i), 0x01000193) >>> 0;
   return h % every === 0;
+}
+
+/**
+ * A check's first lines: the host's, then on a planted run (PLANT set) the banner that keeps its log from passing for
+ * a reference one.
+ */
+export async function checkHeader(): Promise<string> {
+  const host = await hostLine();
+  return process.env.PLANT ? `${host}\n${PLANTED_BANNER}` : host;
+}
+export const PLANTED_BANNER = 'PLANTED RUN: not a reference log';
+
+/**
+ * A planted run's verdict: the exit code 0 only if something was planted and every plant seen, else 1 (said on
+ * standard error), so the run's own question has a machine answer.
+ */
+export function plantVerdict(planted: number, seen: number): void {
+  if (planted > 0 && seen === planted) return;
+  process.stderr.write(`planted run failed: ${seen} of ${planted} plants seen\n`);
+  process.exitCode = 1;
+}
+
+/**
+ * The data fields that say what kind of problem a diagnostic is, whatever its code: tallies group by them, and by
+ * every boolean field. Anything else (ids, counts, names, words such as `text`, `error`, `reason`) varies within a
+ * kind and is left out, but for KEY_FIELDS' codes.
+ */
+const KIND_FIELDS = new Set(['kind', 'what', 'why', 'dir', 'by', 'side', 'parse', 'how', 'section', 'pool', 'stage',
+  'fix', 'on', 'form', 'status', 'type', 'types', 'unknown', 'schema', 'with', 'declared', 'problem', 'errorCode']);
+/** Codes whose kind is in other fields too: an attribute's problem is its entity's and its name's. */
+const KEY_FIELDS: Record<string, string[]> = {
+  'step.attribute': ['owner', 'name'],
+  'step.attributeCount': ['type', 'count', 'expected'],
+};
+
+/**
+ * A diagnostic's tally key from its severity, code and data, never its words: the code, then its data's kind
+ * fields (KIND_FIELDS, booleans, KEY_FIELDS), nested problems and carried diagnostics (`from`, or `code` with `data`)
+ * followed.
+ */
+export function diagnosticKey(d: { severity: string; code?: string; data?: unknown }): string {
+  return `${d.severity} ${dataKey(d.code, d.data)}`;
+}
+
+function dataKey(code: string | undefined, data: unknown): string {
+  if (code === undefined) return '(no code)';
+  const parts: string[] = [];
+  const extra = new Set(KEY_FIELDS[code] ?? []);
+  const walk = (x: unknown, at: string) => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return;
+    const o = x as Record<string, unknown>;
+    if (typeof o.code === 'string' && 'data' in o) { parts.push(`${at}${dataKey(o.code, o.data)}`); return; }
+    for (const [k, v] of Object.entries(o)) {
+      if (k === 'from') { walk(v, `${at}from `); continue; }
+      const kind = KIND_FIELDS.has(k) || (at === '' && extra.has(k));
+      const scalar = typeof v === 'string' || (typeof v === 'number' && extra.has(k));
+      if (typeof v === 'boolean' || (kind && scalar)) {
+        parts.push(`${at}${k}=${v}`);
+      } else if (kind && Array.isArray(v) && v.every((y) => typeof y === 'string')) {
+        parts.push(`${at}${k}=${v.join(',')}`);
+      } else if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, `${at}${k}.`);
+    }
+  };
+  walk(data, '');
+  return parts.length ? `${code} ${parts.join(' ')}` : code;
+}
+
+/**
+ * A failed part's result (cad-scene's failedPart: no triangles and an error), its tally key and words: the backend and
+ * kind of its mesh.partFailed, else the first error's code; the words that diagnostic's message, for examples only.
+ */
+export function partFailedKey(r: Pick<TessellationResult, 'diagnostics'>): [string, string] {
+  const errors = r.diagnostics.filter((d) => d.severity === 'error');
+  const d = errors.find((x) => hasCode(x, 'mesh.partFailed')) ?? errors[0];
+  if (!d) return ['no error said', ''];
+  const words = d.message.split('\n')[0]!;
+  return [hasCode(d, 'mesh.partFailed') ? `${d.data.backend}: ${d.data.kind}` : d.code ?? 'uncoded', words];
+}
+
+/** A thrown error's tally key: its class and, where it has one, its code. */
+export function errorKey(e: unknown): string {
+  if (!(e instanceof Error)) return `thrown ${typeof e}`;
+  const code = (e as { code?: unknown }).code;
+  return `${e.name}${typeof code === 'string' ? ` ${code}` : ''}`;
 }

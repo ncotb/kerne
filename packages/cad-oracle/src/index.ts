@@ -5,6 +5,8 @@
 // What each means and how it's computed: native/include/cad_oracle/oracle.h; the module's C API is
 // native/src/cad_oracle_api.cpp.
 
+import { BrepFormatError } from '@ncotb/cad-brep';
+
 /** result.h's Status, by code. */
 export const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'] as const;
 export type Status = (typeof STATUS)[number];
@@ -16,10 +18,89 @@ export const FLAGS = { orientation: 1, sphereSide: 2, loose: 4, winds: 8, noLoop
   projectedBoundary: 64, cells: 128, edgesPlaced: 256 } as const;
 export type OracleFlag = keyof typeof FLAGS;
 
+/**
+ * oracle.h's Why in the C API's numbering ('none': no why): why a measure is unsupported or failed, or a point's or a
+ * face's side unknown or on. Decisions test these kinds; ORACLE_WHY_WORDS has their words.
+ */
+export const WHYS = ['none', 'coneZeroAngle', 'degenerateTorus', 'loopKind', 'edgeNo3dCurve', 'edgeCurveKind',
+  'edgeParams', 'edgeAgainstSense', 'winds', 'rowUnclassified', 'rowUnpaired', 'surfaceUnsound', 'noSuchFace',
+  'boundaryError', 'surfaceKind', 'pcurveNotEvaluated', 'profileKind', 'noPcurve', 'pcurveRange', 'pcurveOffDomain',
+  'projectionFailed', 'apiUnsupported', 'invalidModel', 'apiFailed', 'noFiniteBox', 'withinTolerance', 'raysDisagree',
+  'noUsableRay', 'noSecondRay', 'noInteriorPoint', 'noClearOffset', 'movedOffUnknown', 'bothSidesSame', 'noSuchShell',
+  'noSuchShellOrFace', 'loopsAgainstSense'] as const;
+/**
+ * A why: the module's (WHYS but none), or this layer's: a measure not in a stored analysis (notMeasured), a shell's
+ * side with no point classification given or no face with loops to take it at.
+ */
+export type OracleWhy = Exclude<(typeof WHYS)[number], 'none'> | 'notMeasured' | 'noClassification'
+  | 'noFaceWithLoops';
+
+/** Each why's words, for people: nothing reads them back. */
+export const ORACLE_WHY_WORDS: { readonly [W in OracleWhy]: string } = {
+  coneZeroAngle: 'a cone with zero semi-angle', degenerateTorus: 'a degenerate torus',
+  loopKind: 'a loop kind not supported', edgeNo3dCurve: 'an edge without a 3D curve',
+  edgeCurveKind: 'an edge curve not supported', edgeParams: 'an edge\'s parameters not found',
+  edgeAgainstSense: 'an edge\'s vertices against its curve\'s sense',
+  winds: 'a loop winds a period the method has no term for', rowUnclassified: 'a row not classified',
+  rowUnpaired: 'a row\'s crossings not paired', surfaceUnsound: 'the surface not sound near the face',
+  noSuchFace: 'no such face', boundaryError: 'the boundary\'s error past the limit',
+  surfaceKind: 'a surface kind not supported', pcurveNotEvaluated: 'a p-curve not evaluated',
+  profileKind: 'a profile curve not supported', noPcurve: 'a coedge without a p-curve',
+  pcurveRange: 'a coedge\'s p-curve range not found', pcurveOffDomain: 'a p-curve\'s range off its domain',
+  projectionFailed: 'a projection failed', apiUnsupported: 'a curve or surface kind not supported',
+  invalidModel: 'an invalid model', apiFailed: 'the face API failed', noFiniteBox: 'the shell has no finite box',
+  withinTolerance: 'within the tolerance of the shell', raysDisagree: 'rays disagree', noUsableRay: 'no usable ray',
+  noSecondRay: 'no second usable ray', noInteriorPoint: 'no point well inside the face',
+  noClearOffset: 'no offset clear of the shell\'s other faces',
+  movedOffUnknown: 'the point moved off the face unknown',
+  bothSidesSame: 'the points off both sides of the face on the same side of the shell', noSuchShell: 'no such shell',
+  noSuchShellOrFace: 'no such shell or face',
+  loopsAgainstSense: 'a face the rays meet has its loops against its sense', notMeasured: 'not measured',
+  noClassification: 'no point classification', noFaceWithLoops: 'no face with loops',
+};
+
+/** The module's why number as a why, none (undefined) for 0 or a number this layer doesn't know. */
+const whyOf = (k: number): OracleWhy | undefined => (k > 0 && k < WHYS.length ? WHYS[k] as OracleWhy : undefined);
+
 /** The module's C API version this layer speaks (co_api_version). */
-const API_VERSION = 8;
+const API_VERSION = 9;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
+/** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
+export interface OracleErrorData {
+  /** Used after dispose(). */
+  disposed: Record<string, never>;
+  /** faceMoments' degree, not a whole number from 0 to MAX_MOMENT_DEGREE. */
+  degree: { degree: number };
+  /**
+   * The module isn't the one this layer speaks to (stale, or its glue from another build): co_api_version missing,
+   * or its API version and this layer's.
+   */
+  module: { missing?: string; version?: { have: number; want: number } };
+}
+export type OracleErrorCode = keyof OracleErrorData;
+
+const ORACLE_ERROR_MESSAGES: { readonly [C in OracleErrorCode]: (d: OracleErrorData[C]) => string } = {
+  disposed: () => 'cad-oracle: the Oracle is disposed',
+  degree: (d) => `cad-oracle: a moment's degree is a whole number from 0 to ${MAX_MOMENT_DEGREE}, not ${d.degree}`,
+  module: (d) => `cad-oracle: the module ${d.missing !== undefined ? `lacks ${d.missing}`
+    : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-oracle/build.sh `
+    + 'module), with its glue from the same build',
+};
+
+/** An Oracle's refusal: `code` its kind, `data` its facts, the message made from them. */
+export class OracleError<C extends OracleErrorCode = OracleErrorCode> extends Error {
+  readonly code: C;
+  readonly data: OracleErrorData[C];
+
+  constructor(code: C, data: OracleErrorData[C]) {
+    super((ORACLE_ERROR_MESSAGES[code] as (x: OracleErrorData[C]) => string)(data));
+    this.name = 'OracleError';
+    this.code = code;
+    this.data = data;
+  }
+}
+
 export interface Estimate {
   value: number;
   error: number;
@@ -45,8 +126,8 @@ export interface FaceMeasure {
    * refuses the face).
    */
   boundary: number;
-  /** Why the area is unsupported or failed, where it is. */
-  why: string;
+  /** Why the area is unsupported or failed, where it is (ORACLE_WHY_WORDS its words). */
+  why?: OracleWhy;
 }
 
 /**
@@ -129,10 +210,9 @@ async function load(opts: OracleInitOptions): Promise<OracleModule> {
     printErr: () => {},
   }), failed])) as OracleExports;
   const version = exports._co_api_version;
-  if (typeof version !== 'function' || version() !== API_VERSION) {
-    throw new Error(`cad-oracle: the module's API isn't version ${API_VERSION}: rebuild it (packages/cad-oracle/`
-      + 'build.sh module), with its glue from the same build');
-  }
+  if (typeof version !== 'function') throw new OracleError('module', { missing: 'co_api_version' });
+  const have = version();
+  if (have !== API_VERSION) throw new OracleError('module', { version: { have, want: API_VERSION } });
   return { exports };
 }
 
@@ -169,10 +249,11 @@ export interface OracleOptions {
 }
 
 /** co_face's out[0..9] and its why as a FaceMeasure. */
-function faceMeasure(o: Float64Array, why: string): FaceMeasure {
+function faceMeasure(o: Float64Array, why: number): FaceMeasure {
+  const w = whyOf(why);
   return { area: { value: o[0]!, error: o[1]!, status: STATUS[o[2]!]! },
     perimeter: { value: o[3]!, error: o[4]!, status: STATUS[o[5]!]! }, method: METHOD[o[6]!]!,
-    flags: flagsOf(o[7]!), offSurface: o[8]!, boundary: o[9]!, why };
+    flags: flagsOf(o[7]!), offSurface: o[8]!, boundary: o[9]!, ...(w ? { why: w } : {}) };
 }
 
 export const flagsOf = (bits: number) => (Object.keys(FLAGS) as OracleFlag[]).filter((k) => bits & FLAGS[k]);
@@ -191,8 +272,8 @@ export type Vec3 = [number, number, number];
 /** oracle.h's PointClass: a point against a closed shell by parity. */
 export interface PointClass {
   side: 'inside' | 'outside' | 'on' | 'unknown';
-  /** Why on or unknown ('' otherwise). */
-  why: string;
+  /** Why on or unknown, where it is. */
+  why?: OracleWhy;
   /** The deciding ray (from the point, along direction, for length) and its crossings; absent where none decided. */
   ray?: { direction: Vec3; length: number; crossings: number };
   /** Rays tried, and those set aside, by why. */
@@ -205,7 +286,7 @@ export interface PointClass {
 /** oracle.h's ShellSide for one face: which side of its closed shell a point just outside the face lies on. */
 export interface FaceSide {
   side: 'outside' | 'inside' | 'unknown';
-  why: string;
+  why?: OracleWhy;
   /** The point inside the face (well inside, else in at its tolerance), the point moved off it and its class. */
   from: Vec3;
   point: Vec3;
@@ -215,10 +296,10 @@ export interface FaceSide {
 
 const SIDE = ['inside', 'outside', 'on', 'unknown'] as const;
 const FACE_SIDE = ['outside', 'inside', 'unknown'] as const;
-function pointClass(o: Float64Array, why: string): PointClass {
+function pointClass(o: Float64Array, why: number): PointClass {
   const tried = o[6]!, crossings = o[5]!;
-  const side = SIDE[o[0]!]!;
-  return { side, why,
+  const side = SIDE[o[0]!]!, w = whyOf(why);
+  return { side, ...(w ? { why: w } : {}),
     ...(side === 'inside' || side === 'outside' ? { ray: { direction: [o[1]!, o[2]!, o[3]!] as Vec3, length: o[4]!,
       crossings } } : {}),
     tried, rejected: { boundary: o[7]!, tangency: o[8]!, overlap: o[9]!, budget: o[10]!, near: o[11]! },
@@ -249,7 +330,7 @@ export class Oracle {
       opts.refuseRelative ?? 0);
     if (q) this.x._free(q);
     if (r) this.x._free(r);
-    if (this.h < 0) throw new Error('cad-oracle: not a B-rep model buffer');
+    if (this.h < 0) throw new BrepFormatError('refused', { reader: 'cad-oracle' });
   }
 
   /** An Oracle on the default module (init()). */
@@ -273,7 +354,7 @@ export class Oracle {
   }
 
   private live(): number {
-    if (this.h < 0) throw new Error('cad-oracle: the Oracle is disposed');
+    if (this.h < 0) throw new OracleError('disposed', {});
     return this.h;
   }
 
@@ -299,7 +380,7 @@ export class Oracle {
   faceMoments(face: number, opts: { center?: [number, number, number]; degree?: number } = {}): Moment[] {
     const [cx, cy, cz] = opts.center ?? [0, 0, 0], degree = opts.degree ?? 1;
     if (!Number.isInteger(degree) || degree < 0 || degree > MAX_MOMENT_DEGREE) {
-      throw new Error(`cad-oracle: a moment's degree is 0 to ${MAX_MOMENT_DEGREE}, not ${degree}`);
+      throw new OracleError('degree', { degree });
     }
     const exponents: [number, number, number][] = [];
     for (let t = 0; t <= degree; t++)
@@ -338,7 +419,7 @@ export class Oracle {
     const x = this.x, o = x._malloc(13 * 8 + 8);
     try {
       x._co_classify!(this.live(), shell, p[0], p[1], p[2], o, o + 104);
-      return pointClass(x.HEAPF64.slice(o / 8, o / 8 + 13), x.UTF8ToString(x.HEAP32[(o + 104) / 4]!));
+      return pointClass(x.HEAPF64.slice(o / 8, o / 8 + 13), x.HEAP32[(o + 104) / 4]!);
     } finally {
       x._free(o);
     }
@@ -353,9 +434,9 @@ export class Oracle {
     const x = this.x, o = x._malloc(21 * 8 + 8);
     try {
       x._co_shell_side!(this.live(), shell, face, eps, o, o + 168);
-      const v = x.HEAPF64.slice(o / 8, o / 8 + 21), why = x.UTF8ToString(x.HEAP32[(o + 168) / 4]!);
-      return { side: FACE_SIDE[v[0]!]!, why, from: [v[1]!, v[2]!, v[3]!], point: [v[4]!, v[5]!, v[6]!], eps: v[7]!,
-        classified: pointClass(v.subarray(8), '') };
+      const v = x.HEAPF64.slice(o / 8, o / 8 + 21), why = whyOf(x.HEAP32[(o + 168) / 4]!);
+      return { side: FACE_SIDE[v[0]!]!, ...(why ? { why } : {}), from: [v[1]!, v[2]!, v[3]!],
+        point: [v[4]!, v[5]!, v[6]!], eps: v[7]!, classified: pointClass(v.subarray(8), x.HEAP32[(o + 172) / 4]!) };
     } finally {
       x._free(o);
     }
@@ -384,7 +465,7 @@ export class Oracle {
     const x = this.x, p = x._malloc(88);
     try {
       x._co_face!(this.live(), face, p, p + 80);
-      return faceMeasure(x.HEAPF64.subarray(p / 8, p / 8 + 10), x.UTF8ToString(x.HEAP32[(p + 80) / 4]!));
+      return faceMeasure(x.HEAPF64.subarray(p / 8, p / 8 + 10), x.HEAP32[(p + 80) / 4]!);
     } finally {
       x._free(p);
     }
@@ -403,7 +484,7 @@ export class Oracle {
       const o = x.HEAPF64.subarray(p / 8, p / 8 + 20);
       const at = (k: number): Estimate => ({ value: o[10 + 3 * k]!, error: o[11 + 3 * k]!,
         status: STATUS[o[12 + 3 * k]!]! });
-      const measure = faceMeasure(o, x.UTF8ToString(x.HEAP32[(p + 160) / 4]!));
+      const measure = faceMeasure(o, x.HEAP32[(p + 160) / 4]!);
       return o[19] ? { measure, flux: [at(0), at(1), at(2)] } : { measure };
     } finally {
       x._free(p);
@@ -412,4 +493,5 @@ export class Oracle {
 }
 export { AREA_ORACLE_ID, areaOracle, JUDGE_PROJECT, JUDGE_PROJECT_BARE, JUDGE_REL_TOL, JUDGE_RELATIVE, type JudgedArea,
   type ModelLike } from './judge.ts';
-export { shellBox, type ShellModel, shellVolumes, type ShellVolume, solidShells } from './shells.ts';
+export { shellBox, type ShellModel, shellVolumes, type ShellVolume, type ShellVolumeWhy, shellVolumeWhyWords,
+  solidShells } from './shells.ts';

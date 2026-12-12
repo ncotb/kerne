@@ -6,6 +6,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { BrepBuilder } from '../src/builder.ts';
 import type { BrepData } from '../src/data.ts';
 import { rowCount } from '../src/data.ts';
@@ -13,6 +14,7 @@ import * as dec from '../src/decode.ts';
 import { curveEvaluator, nearestParams, normalAt, surfaceEvaluator } from '../src/geometry.ts';
 import { ITEM_KIND } from '../src/layout.ts';
 import { curve2 } from '../src/transform.ts';
+import { brepHasCode } from '../src/validate-codes.ts';
 import { transformBrep } from '../src/bake.ts';
 
 const copiesOf = (d: BrepData) => Array.from({ length: rowCount(d, 'copy') }, (_, k) => dec.copy(d, k));
@@ -259,7 +261,8 @@ test('a baked transform is T of the original: points, curves, surfaces, p-curves
         t[0]! * (t[4]! * t[8]! - t[5]! * t[7]!) - t[3]! * (t[1]! * t[8]! - t[2]! * t[7]!) + t[6]! * (t[1]! * t[5]!
           - t[2]! * t[4]!)) < 0;
       const errors = b.diagnostics.filter((x) => x.severity === 'error');
-      assert.equal(errors.length, swept ? 2 : 0, `${where}: ${JSON.stringify(b.diagnostics)}`);
+      assert.deepEqual(errors.map((x) => brepHasCode(x, 'brep.sweptMirrored') ? x.data.kind : x.code),
+        swept ? ['curveSwept', 'fixedReferenceSwept'] : [], `${where}: ${JSON.stringify(b.diagnostics)}`);
       // Every item drawn once: ids kept, no copies, items as many (less the swept surfaces left out).
       assert.equal(rowCount(baked, 'copy'), 0, where);
       assert.equal(rowCount(baked, 'item'), rowCount(original, 'item') - (swept ? 2 : 0), where);
@@ -302,9 +305,9 @@ test('under a mirror: loops turn, faces where the surface keeps (u, v), p-curves
     sense: true, coedges: [{ edge: e, orientation: 'forward', pcurve: pc }] }] }), transform: TRANSFORMS[0]![1] });
   const d = c.finish();
   // (Its segment an untrimmed line, so no curve-bounded face's joins: said too.)
-  const mirrored = c.diagnostics.filter((x) => !/no ends of its own/.test(x.message));
-  assert.deepEqual(mirrored.map((x) => x.severity), ['warning']);
-  assert.match(mirrored[0]!.message, /curve #77: a conic in \(u, v\) that a mirror would run the other way/);
+  assert.deepEqual(c.diagnostics.map((x) => [x.severity, x.code, x.data]), [
+    ['warning', 'brep.faceSegmentNoEnds', { id: 0 }],
+    ['warning', 'brep.curve2Refused', { row: pc, id: 77, why: 'conicMirrored' }]]);
   assert.equal(d.coedge.pcurve[0], -1);
   // Under a mirror and a scale the cylinder's map is unequal: the offset left out too.
   const o = new BrepBuilder();
@@ -317,7 +320,8 @@ test('under a mirror: loops turn, faces where the surface keeps (u, v), p-curves
   o.addItem({ kind: 'face', ref: o.addFace({ surface: cyl2, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
     sense: true, coedges: [{ edge: e2, orientation: 'forward', pcurve: off }] }] }), transform: TRANSFORMS[2]![1] });
   o.finish();
-  assert.match(o.diagnostics.map((x) => x.message).join(), /a 2D offset curve under an unequal scale/);
+  assert.ok(o.diagnostics.some((x) => x.code === 'brep.curve2Refused'
+    && isDeepStrictEqual(x.data, { row: off, id: 0, why: 'offsetUnequalScale' })), JSON.stringify(o.diagnostics));
 });
 
 test('a transform that isn\'t a similarity: an error, the item left out', () => {
@@ -326,8 +330,8 @@ test('a transform that isn\'t a similarity: an error, the item left out', () => 
     const b = cube();
     b.addItem({ kind: 'point', point: [1, 2, 3], transform: t, id: 9 });
     const d = b.finish();
-    assert.deepEqual(b.diagnostics.map((x) => x.severity), ['error'], String(t));
-    assert.match(b.diagnostics[0]!.message, /item #9 \(point\): a transform that isn't a similarity/);
+    assert.deepEqual(b.diagnostics.map((x) => [x.severity, x.code, x.data]),
+      [['error', 'brep.itemNotSimilarity', { id: 9, kind: 'point' }]], String(t));
     assert.equal(rowCount(d, 'item'), 1);
   }
 });
@@ -398,7 +402,7 @@ test('fresh ids past 2^32 - 1: none, said once', () => {
     10), sense: true }] }) });
   b.addItem({ kind: 'instance', ref: it, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0, 0] });
   const d = b.finish();
-  assert.deepEqual(b.diagnostics.map((x) => x.message), ['copies past id 2^32 - 1 left without ids']);
+  assert.deepEqual(b.diagnostics.map((x) => [x.severity, x.code]), [['warning', 'brep.copiesWithoutIds']]);
   assert.equal(copiesOf(d).length, 1);
   assert.equal(copiesOf(d)[0]!.id, 0xffffffff);
   assert.ok([...d.face.id].filter((x) => x === 0).length > 0);
@@ -409,7 +413,8 @@ test('an instance of an item left out is left out', () => {
   const bad = b.addItem({ kind: 'point', point: [0, 0, 0], transform: [3, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], id: 5 });
   b.addItem({ kind: 'instance', ref: bad, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], id: 6 });
   b.finish();
-  assert.deepEqual(b.diagnostics.map((x) => x.message.replace(/:.*/, '')), ['item #5 (point)', 'item #6 (instance)']);
+  assert.deepEqual(b.diagnostics.map((x) => [x.code, x.data]), [['brep.itemNotSimilarity', { id: 5, kind: 'point' }],
+    ['brep.instanceOfLeftOut', { id: 6, kind: 'instance' }]]);
 });
 
 test('a rectangular trim\'s bounds map with its basis: its corners T of the original\'s', () => {
@@ -458,13 +463,13 @@ test('nested instances compose: the inner transform first, then the outer', () =
 test('a 2D conic under a point reflection (both coordinates negated) keeps its parameter', () => {
   const c: Curve = { kind: 'ellipse', position: { origin: [0.5, 0.25], xDir: [0.6, 0.8] }, semiAxis1: 2, semiAxis2: 1 };
   const m = curve2([-3, -3], c);
-  assert.ok(typeof m !== 'string');
+  assert.ok(!('refused' in m));
   const b = new BrepBuilder(), k0 = b.addCurve(c), k1 = b.addCurve(m), d = b.finish();
   const e0 = curveEvaluator(d, k0)!, e1 = curveEvaluator(d, k1)!;
   for (const t of [0, 1, 2.5, 4]) assert.ok(near(e0.point(t).map((x) => -3 * x), e1.point(t), 1e-12), `${t}`);
   // A reflection of one coordinate has no conic form; an unequal scale neither.
-  assert.match(curve2([1, -1], c) as string, /run the other way round/);
-  assert.match(curve2([1, 2], c) as string, /unequal scale/);
+  assert.deepEqual(curve2([1, -1], c), { refused: 'conicMirrored' });
+  assert.deepEqual(curve2([1, 2], c), { refused: 'conicUnequalScale' });
 });
 
 test('swept surfaces: the profile scaled about its frame\'s origin, the directrix at T; under a mirror, nothing',

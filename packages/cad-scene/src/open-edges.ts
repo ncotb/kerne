@@ -6,21 +6,24 @@
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
 import { weld } from './mesh.ts';
 import type { TessellationResult } from './tessellator.ts';
+import { coded, hasCode, messageOf } from './codes.ts';
 import type { Diagnostic } from './scene.ts';
 
-/** The error for a result open along `n` model edges (every backend's wording). */
+/** The error's message for a result open along `n` model edges (every backend's wording: codes.ts's). */
 export function openEdgesMessage(n: number): string {
-  return `${n} edges along which the meshes of the faces they join don't meet: the mesh is open there`;
+  return messageOf('mesh.openEdges', { count: n });
 }
 
-/** The open edges an error diagnostic of openEdgesMessage's counts, summed over `diagnostics` (0 if none). */
+/** The error for a result open along the model edges `edges` (ids), or along `edges` of them where only counted. */
+export function openEdgesError(edges: readonly number[] | number): Diagnostic {
+  return coded('error', 'mesh.openEdges', typeof edges === 'number' ? { count: edges }
+    : { count: edges.length, edges: [...edges] });
+}
+
+/** The open edges the open-edge errors (mesh.openEdges) count, summed over `diagnostics` (0 if none). */
 export function openEdgesCount(diagnostics: readonly Diagnostic[]): number {
   let n = 0;
-  for (const d of diagnostics) {
-    const m = d.severity === 'error' ? /^(\d+) edges along which the meshes of the faces they join don't meet/
-      .exec(d.message) : null;
-    if (m) n += Number(m[1]);
-  }
+  for (const d of diagnostics) if (d.severity === 'error' && hasCode(d, 'mesh.openEdges')) n += d.data.count;
   return n;
 }
 
@@ -79,22 +82,34 @@ export function openEdges(d: BrepData, r: Pick<TessellationResult, 'positions' |
     drawn.add(e.entityId!);
     for (let k = e.start; k < e.start + e.count; k++) onEdge[remap[nv + k]!] = 1;
   }
-  const uses = new Map<number, number>();
+  // Each such edge's uses, sorted (a Map holds at most 2^24 entries; the keys are exact in a double below 2^53, so
+  // for fewer than 9.4e7 positions).
   const ix = r.indices;
-  for (let t = 0; t + 2 < ix.length; t += 3) {
-    for (let j = 0; j < 3; j++) {
-      const a = remap[ix[t + j]!]!, b = remap[ix[t + (j + 1) % 3]!]!;
-      if (a === b || !onEdge[a] || !onEdge[b]) continue;
-      const k = key(a, b);
-      uses.set(k, (uses.get(k) ?? 0) + 1);
-    }
+  let m = 0;
+  for (let t = 0; t + 2 < ix.length; t += 3) for (let j = 0; j < 3; j++) {
+    const a = remap[ix[t + j]!]!, b = remap[ix[t + (j + 1) % 3]!]!;
+    if (a !== b && onEdge[a] && onEdge[b]) m++;
   }
+  const keys = new Float64Array(m);
+  m = 0;
+  for (let t = 0; t + 2 < ix.length; t += 3) for (let j = 0; j < 3; j++) {
+    const a = remap[ix[t + j]!]!, b = remap[ix[t + (j + 1) % 3]!]!;
+    if (a !== b && onEdge[a] && onEdge[b]) keys[m++] = key(a, b);
+  }
+  keys.sort();
+  // (How many uses a key has: the first index past it less the first at it.)
+  const from = (k: number) => {
+    let lo = 0, hi = m;
+    while (lo < hi) { const mid = (lo + hi) >>> 1; if (keys[mid]! < k) lo = mid + 1; else hi = mid; }
+    return lo;
+  };
+  const uses = (k: number) => from(k + 1) - from(k);
   const open = new Set<number>();
   for (const e of r.edges) {
     if (!drawn.has(e.entityId!) || open.has(e.entityId!)) continue;
     for (let k = e.start; k + 1 < e.start + e.count; k++) {
       const a = remap[nv + k]!, b = remap[nv + k + 1]!;
-      if (a !== b && uses.get(key(a, b)) === 1) { open.add(e.entityId!); break; }
+      if (a !== b && uses(key(a, b)) === 1) { open.add(e.entityId!); break; }
     }
   }
   const unjudged = [...users.keys()].filter((id) => judged(id) && !drawn.has(id));
@@ -105,5 +120,5 @@ export function openEdges(d: BrepData, r: Pick<TessellationResult, 'positions' |
 export function openEdgesDiagnostic(model: BrepData | Uint8Array, r: Parameters<typeof openEdges>[1]):
   Diagnostic | undefined {
   const { open } = openEdges(model instanceof Uint8Array ? openBrep(model) : model, r);
-  return open.length ? { severity: 'error', message: openEdgesMessage(open.length) } : undefined;
+  return open.length ? openEdgesError(open) : undefined;
 }

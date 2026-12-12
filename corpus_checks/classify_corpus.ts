@@ -12,14 +12,14 @@
 // classifier (kerne-occt's probe, build-probe.sh: occt_probe_classify_solid, the part built by the native builder,
 // unhealed), ours against one shell, OCCT's against the solid: a root shell's outside OCCT's out and inside its in, a
 // void's the other way round; EPS_SCALE=k moves the compared points k x eps off their faces instead (ours asked again).
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=8192 corpus_checks/classify_corpus.ts <list> [max MB]
 import fs from 'node:fs';
 import { type BrepData, BODY_KIND, rowCount, SHELL_KIND, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
 import { init, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 import path from 'node:path';
 
 // kerne-occt's probe (build-probe.sh): the part built by the native builder, points classified against its solids.
@@ -101,7 +101,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(file).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)), { heal: { heal: true } });
     for (const part of scene.parts) {
       const d = part.brep?.model;
       if (!d) continue;
@@ -193,16 +193,18 @@ export const check: FileCheck<undefined, Result> = {
             if (plant === 'rays') rays = rays === 'outside' ? 'inside' : rays === 'inside' ? 'outside' : rays;
             else V = -V;
           }
+          const vKnown = volumeOk && !flagged.size && Math.abs(V) > 4 * err;
           const volume = !volumeOk ? 'unknown (a face\'s moments failed)'
             : flagged.size ? `unknown (a face's measure flagged: ${[...flagged].sort().join(', ')})`
             : !(Math.abs(V) > 4 * err) ? 'unknown (|V| within 4 x its error)' : V > 0 ? 'outside' : 'inside';
           tally(R.rays, `${rays}, depth ${depth}`, at);
           tally(R.volume, `${volume}, depth ${depth}`, at);
-          const vKnown = !volume.startsWith('unknown'), rKnown = rays === 'outside' || rays === 'inside';
+          const rKnown = rays === 'outside' || rays === 'inside';
+          const disagree = vKnown && rKnown && volume !== rays;
           const pair = !(vKnown && rKnown) ? `one unknown: rays ${rays}, volume ${volume}`
-            : volume === rays ? `agree: ${rays}` : `disagree: rays ${rays}, volume ${volume}`;
+            : !disagree ? `agree: ${rays}` : `disagree: rays ${rays}, volume ${volume}`;
           tally(R.pair, `${pair}, depth ${depth}`, `${at}: V ${V.toPrecision(6)} +- ${err.toPrecision(2)}`);
-          if (pickHere && pair.startsWith('disagree')) R.caught.push(at);
+          if (pickHere && disagree) R.caught.push(at);
           // A root should face out, a void in.
           if (depth >= 0 && rKnown) {
             const expected = depth % 2 === 0 ? 'outside' : 'inside';
@@ -230,7 +232,7 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const started = Date.now();
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
@@ -246,6 +248,7 @@ if (import.meta.main) {
     const caught = new Set(all.caught);
     console.log(`PLANT=${plant}: ${all.planted} shells planted, ${caught.size} seen`);
     for (const w of all.plantedAt) if (!caught.has(w)) console.log(`  not seen: ${w}`);
+    plantVerdict(all.planted, all.plantedAt.filter((w) => caught.has(w)).length);
   }
   printTally('Rays and volume, shell by shell, by depth', all.pair);
   printTally('Shells by the rays\' verdict and depth', all.rays);

@@ -3,8 +3,8 @@
 // composite is to be joined (joinResult) before it's used.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { failedMessage } from './fill.ts';
-import { edgeUsers, openEdges, openEdgesCount, openEdgesMessage } from './open-edges.ts';
+import { failedError, isFailedError } from './fill.ts';
+import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { composeRecords } from './records.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
@@ -12,8 +12,9 @@ import type { TessellationResult } from './tessellator.ts';
 /**
  * `a` with the faces `faces` (by id) meshed as in `b`: their triangles, measures, defects, own reports, triage records
  * (where both have them, else none) and edges' polylines `b`'s (an edge only these faces use `b`'s, else `a`'s where
- * it has one), the rest `a`'s; both results for the same request (one origin). Normals where both have them. Its diagnostics: `a`'s but its errors for faces that failed and open
- * edges, which are made again for the composite (open edges by openEdges, not yet joined).
+ * it has one), the rest `a`'s; both results for the same request (one origin). Normals where both have them. Its
+ * diagnostics: `a`'s but its errors for faces that failed and open edges, which are made again for the composite (open
+ * edges by openEdges, not yet joined).
  */
 export function composeResults(d: BrepData, a: TessellationResult, b: TessellationResult,
   faces: ReadonlySet<number>): TessellationResult {
@@ -75,12 +76,12 @@ export function composeResults(d: BrepData, a: TessellationResult, b: Tessellati
   else delete out.records;
   // The diagnostics: a's, but its failed faces and open edges told again.
   const kept: Diagnostic[] = a.diagnostics.filter((x) => !(x.severity === 'error'
-    && (/^\d+ faces failed to mesh/.test(x.message) || openEdgesCount([x]))));
+    && (isFailedError(x) || openEdgesCount([x]))));
   const meshed = new Set(outFaces.filter((f) => f.count > 0).map((f) => f.entityId));
   const failed = [...new Set(d.face.id)].filter((id) => id && !meshed.has(id)).sort((x, y) => x - y);
-  if (failed.length) kept.push({ severity: 'error', message: failedMessage(failed) });
-  const open = openEdges(d, out).open.length;
-  if (open) kept.push({ severity: 'error', message: openEdgesMessage(open) });
+  if (failed.length) kept.push(failedError(failed));
+  const open = openEdges(d, out).open;
+  if (open.length) kept.push(openEdgesError(open));
   out.diagnostics = kept;
   return out;
 }

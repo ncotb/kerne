@@ -12,6 +12,10 @@ npm install @ncotb/vite
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`vite`](https://www.npmjs.com/package/vite): a peer dependency: the preset is Vite configuration and plugins, for the app's own Vite.
+
 ## Use
 
 ```ts
@@ -30,7 +34,7 @@ export default defineConfig({
 
 ## Documentation
 
-The [kerne README](https://github.com/ncotb/kerne#readme) documents the packages (its "Package APIs" section), the tools and the architecture.
+The [kerne README](https://github.com/ncotb/kerne#readme) documents the packages (its "Packages" section), the tools and the architecture.
 
 ## License
 

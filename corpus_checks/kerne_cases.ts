@@ -1,7 +1,7 @@
 // tess-kerne's cases from the corpus that a unit fixture doesn't reach: each a part of a file and its faces, meshed
 // (the medium profile, init's defaults) and checked to have none of them failed or kept with a defect (but as a case's
-// `kept` allows), nor any split its refinement asked for dropped (tess-kerne's warning naming the face: a segment no
-// edge, crease or ring has). A file missing from the corpus is skipped, said so. Usage: node --max-old-space-size=12000
+// `kept` allows), nor any split its refinement asked for dropped (result.kerne's splitsDropped: a segment no edge,
+// crease or ring has). A file missing from the corpus is skipped, said so. Usage: node --max-old-space-size=12000
 // corpus_checks/kerne_cases.ts
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import { MESH_PROFILES, type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KerneTessellator } from '../packages/tess-kerne/src/index.ts';
-import { failedCauses, keptDefects } from './kerne_causes.ts';
+import { defectsOf, failedCauses } from './kerne_causes.ts';
 
 // `needles`: also none of the faces' triangles past an aspect (its longest side over its altitude) of 1000.
 // `kept`: the faces may be kept with a defect instead (tess-kerne's keepDefects), within its limits (past them where
@@ -19,7 +19,11 @@ import { failedCauses, keptDefects } from './kerne_causes.ts';
 // may be missing altogether (a surface item's).
 interface Case { file: string; part: number; faces: number[]; why: string; needles?: boolean;
   kept?: { turned: number; area: [number, number]; pastLimits?: boolean }; develop?: boolean;
-  area?: [number, number] }
+  area?: [number, number];
+  /** Healing's fixes turned off for the case's part (a mesher case on a face a fix would remove). */
+  off?: string[];
+  /** The faces are healing's to remove (none of them in the healed model), not the mesher's to mesh. */
+  removed?: boolean }
 const root = path.join(import.meta.dirname, '..', 'test_corpus');
 // (By the models' old names below: LMP1 is demos/race-car, VW automotive-engine, LaPavoni espresso-machine, arm
 // 6dof-arm-concept; test_corpus/demos/pull.sh fetches them.)
@@ -48,23 +52,19 @@ const CASES: Case[] = [
   // mesher couldn't break: a corner of the mesher's own collapsed onto a neighbour (collapseTurned's general case).
   { file: 'third_party/gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp', part: 4779, faces: [1529, 1759],
     why: 'a turned needle\'s corner collapsed onto a neighbour' },
-  // (Meshed in (u, v), where the needles collapseTurned mends arise. #143 kept with 3 turned, past the limits: its
-  // neighbour #40's loop, merged by coincidentEdges, refines their shared edge #1124 more finely, and #143's ring
-  // segment is fixed, blocking its refinement.)
-  // (#139 kept with 1 turned, within the limits: the edges' finer samples beside its pole leave a needle
-  // collapseTurned can't mend.)
+  // (Meshed in (u, v), where the needles collapseTurned mends arise: #139 and #142 meshed clean; #143 kept with 1
+  // turned, within the limits, its ring segment fixed beside the shared edge #1124 its neighbour #40 refines.)
   { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [139, 142],
+    why: 'a turned needle\'s corner collapsed onto a neighbour', develop: false, area: [2.93, 3.02] },
+  { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [143],
     why: 'a turned needle\'s corner collapsed onto a neighbour', develop: false,
     kept: { turned: 1, area: [2.93, 3.02] } },
-  { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [143],
-    why: 'a turned needle\'s corner collapsed onto a neighbour', develop: false,
-    kept: { turned: 3, area: [2.9, 3.2], pastLimits: true } },
   // (In the developed plane #139's needles are slivers beside the ring's crossing on an edge 0.0046 mm off the
-  // surface, asking only the ring's segments split, which its pole's faces never do: kept within the limits.)
+  // surface, asking only the ring's segments split, which its pole's faces never do: meshed clean; #143 as above.)
   { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [139, 142],
-    why: 'slivers beside a pole ring\'s crossing, developed', kept: { turned: 2, area: [2.93, 3.02] } },
+    why: 'slivers beside a pole ring\'s crossing, developed', area: [2.93, 3.02] },
   { file: 'third_party/gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp', part: 22, faces: [143],
-    why: 'slivers beside a pole ring\'s crossing, developed', kept: { turned: 3, area: [2.9, 3.2], pastLimits: true } },
+    why: 'slivers beside a pole ring\'s crossing, developed', kept: { turned: 1, area: [2.93, 3.02] } },
   { file: 'third_party/gkv311-opencascade-dataset/step/bug33398.step', part: 13688, faces: [76],
     why: 'a turned needle\'s corner collapsed onto a neighbour' },
   // Poles' fans folding once welded (PartOptions::failFoldedFans fails them), at an apex with a curve through it: a fan
@@ -112,7 +112,13 @@ const CASES: Case[] = [
   // Faces narrower than their chords' sag, within the deflection everywhere and 8 to 25% off their areas until their
   // boundaries' slivers balance (part.h's areaBalance, 2%): each within 2% of the oracle's area. Two arcs sampled
   // apart (LMP1 #1063045's cone, bug24383 #10019), a line against an arc (VW #291264 a single triangle, LMP1
-  // #1095800), an arc against near-straight B-splines (LMP1 #1058835's cylinder).
+  // #1095800), an arc against near-straight B-splines (LMP1 #1058835's cylinder), a sliver of a part's tolerance
+  // (trj6_b1 #6561, 6.22 mm long, 0.096 mm wide at most, its tolerance 0.10 mm).
+  // (#6561 is a sliver sliverCollapse removes: off, for the mesher's case.)
+  { file: 'third_party/gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp', part: 10, faces: [6561],
+    why: 'a narrow face\'s slivers balanced', area: [0.58617, 0.61009], off: ['sliverCollapse'] },
+  { file: 'third_party/gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp', part: 10, faces: [6561],
+    why: 'a sliver removed by default', removed: true },
   { file: 'demos/automotive-engine.stpZ', part: 2396, faces: [291264], why: 'a narrow face\'s slivers balanced',
     area: [2.0010, 2.0826] },
   { file: 'demos/race-car.stpZ', part: 173556, faces: [1095800], why: 'a narrow face\'s slivers balanced',
@@ -170,8 +176,13 @@ async function tessellator(develop: boolean): Promise<KerneTessellator> {
 }
 let bad = 0;
 const byFile = new Map<string, Case[]>();
-for (const c of CASES) byFile.set(c.file, [...(byFile.get(c.file) ?? []), c]);
-for (const [file, cases] of byFile) {
+// (By file and the fixes a case turns off: one import each.)
+for (const c of CASES) {
+  const key = `${c.file}\0${(c.off ?? []).join(',')}`;
+  byFile.set(key, [...(byFile.get(key) ?? []), c]);
+}
+for (const [key, cases] of byFile) {
+  const file = key.split('\0')[0]!, off = cases[0]!.off ?? [];
   const p = path.join(root, file);
   if (!fs.existsSync(p)) {
     console.log(`skipped ${file}: not in the corpus`);
@@ -179,7 +190,8 @@ for (const [file, cases] of byFile) {
   }
   let bytes = new Uint8Array(fs.readFileSync(p));
   if (/\.stpZ$/i.test(p)) bytes = new Uint8Array(zlib.gunzipSync(bytes));
-  const { scene } = await importStep(bytes);
+  const { scene } = await importStep(bytes, off.length
+    ? { heal: { fixes: Object.fromEntries(off.map((f) => [f, false])) } } : {});
   for (const c of cases) {
     const part = scene.parts.find((q) => q.sources[0]?.id === c.part && q.brep);
     if (!part) {
@@ -187,19 +199,25 @@ for (const [file, cases] of byFile) {
       bad++;
       continue;
     }
+    if (c.removed) {
+      const left = c.faces.filter((f) => part.brep!.model.face.id.includes(f));
+      console.log(`${left.length ? 'FAIL' : 'ok  '} ${file} #${c.part} (${c.why}): ${left.length
+        ? `${left.map((f) => `#${f}`).join(', ')} still in the healed model` : `${c.faces.length} faces removed`}`);
+      if (left.length) bad++;
+      continue;
+    }
     const t = await tessellator(c.develop ?? true);
     const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(part.brep!.model.buffer),
       origin: part.origin, ...MESH_PROFILES.medium });
     const failed = failedCauses(r), still = c.faces.filter((f) => failed.has(f)).map((f) => `#${f} ${failed.get(f)}`);
     // (A face kept with a defect, tess-kerne's keepDefects, is no case met: the case is for meshing it clean.)
-    const kept = keptDefects(r);
+    const kept = new Map(defectsOf(r).map((x) => [x.entityId, x] as const));
     for (const f of c.faces) {
       const k = kept.get(f);
       if (k === undefined) continue;
-      const turned = Number(/(\d+) triangles turned/.exec(k)?.[1] ?? 0);
-      const allowed = c.kept && (c.kept.pastLimits || !/past the limits/.test(k)) && turned <= c.kept.turned
-        && !/larger of d/.test(k);
-      if (!allowed) still.push(`#${f} kept with defects: ${k}`);
+      const allowed = c.kept && (c.kept.pastLimits || !k.pastLimits) && (k.turned ?? 0) <= c.kept.turned
+        && !((k.deviation ?? 0) > 0);
+      if (!allowed) still.push(`#${f} kept with defects: ${k.what}`);
     }
     if (c.kept) {
       for (const f of c.faces) {
@@ -217,8 +235,9 @@ for (const [file, cases] of byFile) {
           + `[${c.area.join(', ')}]`);
       }
     }
-    const drop = r.diagnostics?.find((d) => d.message.includes('split requests dropped'))?.message ?? '';
-    for (const f of c.faces) if (new RegExp(`#${f} \\(`).test(drop)) still.push(`#${f} split requests dropped`);
+    const dropped = new Set((r.kerne?.splitsDropped ?? []).map((x) => x.entityId));
+    if (!r.kerne) still.push('no stats (result.kerne)');
+    for (const f of c.faces) if (dropped.has(f)) still.push(`#${f} split requests dropped`);
     if (c.needles) {
       for (const f of c.faces) if (!failed.has(f) && needles(r, f)) still.push(`#${f} ${needles(r, f)} needles`);
     }

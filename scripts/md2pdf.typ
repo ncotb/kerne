@@ -34,13 +34,18 @@
 #show table: set text(size: 9.5pt)
 #show table: set par(justify: false)
 #show table: it => wide(it)
+// Images in a table one height, so a row of pictures lines up: left to the columns, Typst shrinks each to its
+// column's width, and pictures of different widths come out at different heights. 3.4 in keeps the README's row of
+// three demo pictures within a wide block, and its one-column screenshot near the block's width.
+#show table: set image(height: 3.4in)
 // Code blocks shaded.
 #show raw.where(block: true): it => wide(block(fill: luma(245), inset: 6pt, radius: 2pt, width: 100%, it))
 
 // Images from an `icons/` directory are glyphs in the text (the geometry icons in packages/cad-brep/icons/), a line
 // high on the baseline; from a `diagrams/` directory (scripts/diagrams.ts) diagrams, at their natural size scaled
-// down to a wide block's width and at most 14 cm tall, centred; others blocks, as cmarker places them. Typst reads no URLs: an image at this repository's
-// GitHub URL (raw or blob, any branch; package READMEs link so for npm) is read from the working tree.
+// down to a wide block's width and at most 14 cm tall, centred; others blocks, as cmarker places them. Typst reads no
+// URLs: an image at this repository's GitHub URL (raw or blob, any branch; package READMEs link so for npm) is read
+// from the working tree.
 #let repo-url = regex("^https://(raw\\.githubusercontent\\.com/ncotb/kerne|github\\.com/ncotb/kerne/(blob|raw))/[^/]+/")
 #let picture(path, ..args) = {
   let local = path.replace(repo-url, "/")

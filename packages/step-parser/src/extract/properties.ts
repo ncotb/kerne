@@ -58,20 +58,20 @@ export function extractValidationProperties(r: Reader, units: Units): Validation
         const v: ValidationValue = { name: r.str(item, 'name') ?? '', representation: repName, item: r.id(item) };
         if (r.is(item, 'CARTESIAN_POINT')) {
           const c = numbersOf(r.attr(item, 'coordinates'));
-          if (!c || c.length !== 3) { r.warn('validation point without three coordinates', item); continue; }
-          if (lengthUnit === undefined) r.warn('validation point in a representation without a length unit', item);
+          if (!c || c.length !== 3) { r.warn('step.validation', { kind: 'pointCoordinates' }, item); continue; }
+          if (lengthUnit === undefined) r.warn('step.noLengthUnit', { what: 'validationPoint' }, item);
           const f = lengthUnit ?? 1;
           v.point = [c[0]! * f, c[1]! * f, c[2]! * f];
         } else if (r.is(item, 'MEASURE_REPRESENTATION_ITEM')) {
           const value = r.num(item, 'value_component');
           const unit = units.unit(r.ref(item, 'unit_component'));
           if (value === undefined || unit?.factor === undefined) {
-            r.warn('validation measure without a usable value and unit', item); continue; }
+            r.warn('step.validation', { kind: 'measureUnusable' }, item); continue; }
           v.measure = value * unit.factor;
           v.unit = unit.kind;
         } else if (r.is(item, 'INTEGER_REPRESENTATION_ITEM') || r.is(item, 'VALUE_REPRESENTATION_ITEM')) {
           const n = r.num(item, r.is(item, 'INTEGER_REPRESENTATION_ITEM') ? 'the_value' : 'value_component');
-          if (n === undefined) { r.warn('validation count without a value', item); continue; }
+          if (n === undefined) { r.warn('step.validation', { kind: 'countNoValue' }, item); continue; }
           v.count = n;
         } else {
           continue; // other items (descriptive, qualified...) carry no value we interpret
@@ -104,6 +104,6 @@ function target(r: Reader, d: number): PropertyTarget {
     }
     return { kind: 'shape aspect', aspect: r.id(d), items: [...items] };
   }
-  if (d < 0) r.warn('validation property without a definition');
+  if (d < 0) r.warn('step.validation', { kind: 'noDefinition' });
   return { kind: 'other', id: d >= 0 ? r.id(d) : -1 };
 }

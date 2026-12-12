@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FallbackTessellator, failedPart, tessellateScene, TessellationError, type Scene, type TessellationRequest }
+import { BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode, PoolError,
+  type PoolErrorCode, tessellateScene, TessellationError, type Scene, type TessellationRequest }
   from '@ncotb/cad-scene';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +18,13 @@ const backend = { module: new URL('./fake-backend.ts', import.meta.url).href, ex
 const req = (...data: number[]): TessellationRequest => (
   { format: 'step', data: new Uint8Array(data), rootId: 7, origin: [1, 2, 3], linearDeflection: 0.1,
   angularDeflection: 0.5 });
-const instance = (r: { diagnostics: { message: string }[] }) => r.diagnostics[0]!.message;
+const instance = (r: { backend?: string }) => r.backend;
+/** A PoolError with `code` (and whatever else `and` asks). */
+const pooled = (code: PoolErrorCode, and: (e: PoolError) => boolean = () => true) => (e: unknown) =>
+  e instanceof PoolError && e.code === code && and(e);
+/** A TessellationError with `code` (and whatever else `and` asks). */
+const parts = (code: TessellationError['code'], and: (e: TessellationError) => boolean = () => true) =>
+  (e: unknown) => e instanceof TessellationError && e.code === code && and(e);
 
 async function pool(opts: PoolOptions & { options?: Record<string, unknown> } = {}) {
   const t = new WorkerTessellator({ ...opts, backend: { ...backend, options: opts.options } });
@@ -42,17 +53,18 @@ test('results come back whole, with the backend info, and requests run in parall
 const job = { module: backend.module, export: 'fakeJob' };
 type JobOut = { input: { mode: string }; values: Float64Array; instance: string };
 
-test('run: a job runs in a worker with its progress, its output whole, alongside tessellation requests', async () => {
+test('run: a job runs in a worker with its progress (words and data), its output whole, alongside tessellation '
+  + 'requests', async () => {
   const t = await pool({ workers: 2 });
   try {
-    const seen: string[] = [];
+    const seen: unknown[] = [];
     const [a, r, b] = await Promise.all([
-      t.run<JobOut>(job, { mode: 'echo', n: 5, progress: 2 }, { onProgress: (m) => seen.push(m) }),
+      t.run<JobOut>(job, { mode: 'echo', n: 5, progress: 2 }, { onProgress: (m, d) => seen.push([m, d]) }),
       t.tessellate(req(4, 10)), t.run<JobOut>(job, { mode: 'wait', ms: 100 })]);
     assert.deepEqual(a.input, { mode: 'echo', n: 5, progress: 2 });
     assert.ok(a.values instanceof Float64Array);
     assert.deepEqual([...a.values], [0, 1, 2, 3, 4]);
-    assert.deepEqual(seen, ['step 1', 'step 2']);
+    assert.deepEqual(seen, [['step 1', { step: 1 }], ['step 2', { step: 2 }]]);
     assert.deepEqual([...r.indices], [0, 1, 2]);
     assert.equal(b.values.length, 0);
   } finally {
@@ -66,14 +78,16 @@ test('run: a job that throws rejects with its message (not as a part failure), t
   try {
     const before = (await t.run<JobOut>(job, { mode: 'echo' })).instance;
     await assert.rejects(t.run(job, { mode: 'throw' }),
-      (e) => !(e instanceof TessellationError) && /job refused/.test((e as Error).message));
+      pooled('jobFailed', (e) => e.job === 'fakeJob' && /job refused/.test(e.message)));
     assert.notEqual((await t.run<JobOut>(job, { mode: 'echo' })).instance, before);
     // Longer than the pool's 200 ms for parts: not killed.
     assert.equal((await t.run<JobOut>(job, { mode: 'wait', ms: 400 })).input.mode, 'wait');
     await assert.rejects(t.run(job, { mode: 'hang' }, { timeoutMs: 300 }),
-      (e) => !(e instanceof TessellationError) && (e as Error).message === 'job fakeJob timed out after 300 ms');
+      pooled('timeout', (e) => e.job === 'fakeJob' && e.timeoutMs === 300
+        && e.message === 'job fakeJob timed out after 300 ms'));
     await assert.rejects(t.run(job, { mode: 'hang', progress: 2 }, { timeoutMs: 300 }),
-      (e) => (e as Error).message === 'job fakeJob timed out after 300 ms (last: step 2)');
+      pooled('timeout', (e) => e.lastProgress?.message === 'step 2'
+        && e.message === 'job fakeJob timed out after 300 ms (last: step 2)'));
   } finally {
     t.dispose();
   }
@@ -85,8 +99,8 @@ test('run: a job limited on CPU time is stopped at the first progress past it, n
   const t = await pool({ workers: 1, cpuPollMs: 60_000 });
   try {
     await assert.rejects(t.run(job, { mode: 'spin', ms: 5000 }, { cpuTimeoutMs: 150, timeoutMs: 10_000 }),
-      (e) => !(e instanceof TessellationError)
-        && /^job fakeJob timed out after 150 ms of CPU time \(last: spin \d+\)$/.test((e as Error).message));
+      pooled('cpuTimeout', (e) => e.timeoutMs === 150
+        && /^job fakeJob timed out after 150 ms of CPU time \(last: spin \d+\)$/.test(e.message)));
     assert.equal((await t.run<JobOut>(job, { mode: 'idle', ms: 400 }, { cpuTimeoutMs: 150 })).input.mode, 'idle');
     // Without one, the same spin finishes.
     assert.equal((await t.run<JobOut>(job, { mode: 'spin', ms: 300 })).input.mode, 'spin');
@@ -101,8 +115,8 @@ test('run: a job busy without progress is stopped by the CPU timer at its own li
   try {
     const t0 = performance.now();
     await assert.rejects(t.run(job, { mode: 'hang', progress: 2 }, { cpuTimeoutMs: 250, timeoutMs: 20_000 }),
-      (e) => !(e instanceof TessellationError)
-        && (e as Error).message === 'job fakeJob timed out after 250 ms of CPU time (last: step 2)');
+      pooled('cpuTimeout', (e) => e.timeoutMs === 250
+        && e.message === 'job fakeJob timed out after 250 ms of CPU time (last: step 2)'));
     // (Wall time is never less than CPU time; the upper bound only well under the 20 s backstop, as a loaded host
     // stretches wall time.)
     const took = performance.now() - t0;
@@ -131,8 +145,9 @@ test('run: a missing export rejects; a pool without a backend runs jobs, its inf
   try {
     assert.deepEqual(t.info, NO_BACKEND);
     assert.equal((await t.run<JobOut>(job, { mode: 'echo', n: 2 })).values.length, 2);
-    await assert.rejects(t.run({ ...job, export: 'noSuchJob' }, {}), /has no function 'noSuchJob'/);
-    await assert.rejects(t.tessellate(req(0)), /no backend loaded/);
+    await assert.rejects(t.run({ ...job, export: 'noSuchJob' }, {}),
+      pooled('jobFailed', (e) => /has no function 'noSuchJob'/.test(e.message)));
+    await assert.rejects(t.tessellate(req(0)), pooled('jobFailed', (e) => /no backend loaded/.test(e.message)));
   } finally {
     t.dispose();
   }
@@ -143,11 +158,12 @@ test('a timeout says where the backend last was: its last progress, which the ca
   try {
     const seen: number[] = [];
     await assert.rejects(t.tessellate(req(8, 3), (p) => seen.push(p.faceId!)),
-      (e) => e instanceof TessellationError && e.message === 'tessellation timed out after 300 ms (last: face #3)');
+      parts('timeout', (e) => e.lastProgress?.faceId === 3
+        && e.message === 'tessellation timed out after 300 ms (last: face #3)'));
     assert.deepEqual(seen, [1, 2, 3]);
     // Without progress, the message as it was.
     await assert.rejects(t.tessellate(req(1)),
-      (e) => e instanceof Error && e.message === 'tessellation timed out after 300 ms');
+      parts('timeout', (e) => e.message === 'tessellation timed out after 300 ms'));
   } finally {
     t.dispose();
   }
@@ -163,8 +179,8 @@ test('cpuTimeoutMs: a request past it in its thread\'s CPU time is stopped at it
     // 2 s of CPU wanted: stopped at about 300 ms of it, long before the backstop (the message says which stopped it;
     // the backstop far off, as a loaded host stretches wall time).
     const t0 = performance.now();
-    await assert.rejects(t.tessellate(req(9, 200)), (e) => e instanceof TessellationError && e.timeoutMs === 300
-      && /^tessellation timed out after 300 ms of CPU time \(last: spin \d+\)$/.test(e.message));
+    await assert.rejects(t.tessellate(req(9, 200)), parts('cpuTimeout', (e) => e.timeoutMs === 300
+      && /^tessellation timed out after 300 ms of CPU time \(last: spin \d+\)$/.test(e.message)));
     const took = performance.now() - t0;
     assert.ok(took < 10_000, `stopped after ${took} ms`);
     // 1 s of wall time at little CPU: past the CPU limit in wall time, under it in CPU, so it completes; its times.
@@ -183,8 +199,8 @@ test('cpuTimeoutMs: a request past it in its thread\'s CPU time is stopped at it
   // No progress and little CPU (waiting 2 s): the wall-clock backstop.
   const b = await pool({ workers: 1, cpuTimeoutMs: 300, timeoutMs: 1500, cpuPollMs: 60_000 });
   try {
-    await assert.rejects(b.tessellate(req(4, 200)), (e) => e instanceof TessellationError && e.timeoutMs === 1500
-      && e.message === 'tessellation timed out after 1500 ms');
+    await assert.rejects(b.tessellate(req(4, 200)), parts('timeout', (e) => e.timeoutMs === 1500
+      && e.message === 'tessellation timed out after 1500 ms'));
   } finally {
     b.dispose();
   }
@@ -198,16 +214,16 @@ test('cpuTimeoutMs: a request busy in a step that reports nothing is stopped by 
     assert.equal(t.cpuPollMs, 50);
     // Spins with no progress at all.
     let t0 = performance.now();
-    await assert.rejects(t.tessellate(req(1)), (e) => e instanceof TessellationError && e.timeoutMs === 300
-      && e.message === 'tessellation timed out after 300 ms of CPU time');
+    await assert.rejects(t.tessellate(req(1)), parts('cpuTimeout', (e) => e.timeoutMs === 300
+      && e.message === 'tessellation timed out after 300 ms of CPU time'));
     // (The upper bound only well under the backstop: a loaded host stretches wall time.)
     let took = performance.now() - t0;
     assert.ok(took >= 300 && took < 10_000, `stopped after ${took} ms`);
     // Three progresses, then spins silently: named by the last.
     const seen: string[] = [];
     t0 = performance.now();
-    await assert.rejects(t.tessellate(req(8, 3), (p) => seen.push(p.message)), (e) => e instanceof TessellationError
-      && e.message === 'tessellation timed out after 300 ms of CPU time (last: face #3)');
+    await assert.rejects(t.tessellate(req(8, 3), (p) => seen.push(p.message)), parts('cpuTimeout', (e) =>
+      e.message === 'tessellation timed out after 300 ms of CPU time (last: face #3)'));
     took = performance.now() - t0;
     assert.ok(took < 10_000, `stopped after ${took} ms`);
     assert.deepEqual(seen, ['face #1', 'face #2', 'face #3']);
@@ -270,7 +286,7 @@ test('the CPU timer reads every cpuPollMs while a request runs, and not at all w
     await new Promise((r) => setTimeout(r, 600));
     lag.values = [], lag.arrived = [], lag.asked = [];
     const t0 = performance.now();
-    await assert.rejects(t.tessellate(req(1)), (e) => e instanceof TessellationError && e.timeoutMs === 300);
+    await assert.rejects(t.tessellate(req(1)), parts('cpuTimeout', (e) => e.timeoutMs === 300));
     const took = performance.now() - t0;
     const used = lag.values.map((v) => v - lag.values[0]!);
     const first = used.findIndex((v) => v > 300);
@@ -296,8 +312,8 @@ test('cpuPollMs 0: no CPU timer, so a silent spin meets only the wall-clock back
   + 'never stops a request on CPU', async () => {
   const t = await pool({ workers: 1, cpuTimeoutMs: 200, cpuPollMs: 0, timeoutMs: 1000 });
   try {
-    await assert.rejects(t.tessellate(req(1)), (e) => e instanceof TessellationError && e.timeoutMs === 1000
-      && e.message === 'tessellation timed out after 1000 ms');
+    await assert.rejects(t.tessellate(req(1)), parts('timeout', (e) => e.timeoutMs === 1000
+      && e.message === 'tessellation timed out after 1000 ms'));
   } finally {
     t.dispose();
   }
@@ -317,7 +333,7 @@ test('a request that hangs times out, and the next one gets a new worker', async
   try {
     const before = instance(await t.tessellate(req(0)));
     await assert.rejects(t.tessellate(req(1)),
-      (e) => e instanceof TessellationError && /timed out after 300 ms/.test(e.message) && e.timeoutMs === 300);
+      parts('timeout', (e) => /timed out after 300 ms/.test(e.message) && e.timeoutMs === 300));
     assert.equal(t.timeoutMs, 300);
     const after = instance(await t.tessellate(req(0)));
     assert.notEqual(after, before);
@@ -332,11 +348,10 @@ test('a backend error rejects the request and replaces the worker; requests queu
     const before = instance(await t.tessellate(req(0)));
     const [bad, good] = await Promise.allSettled([t.tessellate(req(2)), t.tessellate(req(0))]);
     assert.equal(bad.status, 'rejected');
-    assert.match((bad as PromiseRejectedResult).reason.message, /RuntimeError: unreachable/);
-    assert.ok((bad as PromiseRejectedResult).reason instanceof TessellationError);
+    assert.ok(parts('trap', (e) => /RuntimeError: unreachable/.test(e.message))((bad as PromiseRejectedResult).reason));
     assert.equal((bad as PromiseRejectedResult).reason.timeoutMs, undefined);
     assert.equal(good.status, 'fulfilled');
-    assert.notEqual(instance((good as PromiseFulfilledResult<{ diagnostics: { message: string }[] }>).value), before);
+    assert.notEqual(instance((good as PromiseFulfilledResult<{ backend?: string }>).value), before);
   } finally {
     t.dispose();
   }
@@ -347,9 +362,9 @@ test("only the part's failures reject with a TessellationError, which keeps its 
   const t = await pool({ workers: 1 });
   try {
     await assert.rejects(t.tessellate(req(6)),
-      (e) => /Error: ordinary/.test((e as Error).message) && !(e instanceof TessellationError));
+      pooled('jobFailed', (e) => /Error: ordinary/.test(e.message)));
     await assert.rejects(t.tessellate(req(7)),
-      (e) => e instanceof TessellationError && /own limit/.test(e.message) && e.timeoutMs === 50);
+      parts('timeout', (e) => /own limit/.test(e.message) && e.timeoutMs === 50));
     assert.equal(t.timeoutMs, 120_000);  // DEFAULT_TIMEOUT_MS
   } finally {
     t.dispose();
@@ -362,7 +377,7 @@ test('a worker that exits rejects its request, and the pool carries on', async (
     const exit = t.tessellate(req(5));
     const queued = t.tessellate(req(0));
     await assert.rejects(exit,
-      (e) => /worker exited with code 3/.test((e as Error).message) && !(e instanceof TessellationError));
+      pooled('workerLost', (e) => /worker exited with code 3/.test(e.message)));
     assert.deepEqual([...(await queued).indices], [0, 1, 2]);
     assert.deepEqual([...(await t.tessellate(req(0))).indices], [0, 1, 2]);
   } finally {
@@ -398,21 +413,23 @@ test('workers are recycled once the backend reports more than maxMemoryBytes', a
 });
 
 test('a backend that fails to load rejects init, and so does a missing export', async () => {
-  await assert.rejects(pool({ options: { fail: true } }), /backend init failed: Error: init refused/);
+  await assert.rejects(pool({ options: { fail: true } }),
+    pooled('workerLost', (e) => /backend init failed: Error: init refused/.test(e.message)));
   const t = new WorkerTessellator({ backend: { ...backend, export: 'Nope' } });
-  await assert.rejects(t.init(), /has no export 'Nope'/);
+  await assert.rejects(t.init(), pooled('workerLost', (e) => /has no export 'Nope'/.test(e.message)));
   t.dispose();
 });
 
 test('dispose rejects pending requests; requests before init and after dispose are refused', async () => {
   const fresh = new WorkerTessellator({ backend });
-  await assert.rejects(fresh.tessellate(req(0)), /call init\(\) first/);
-  assert.throws(() => fresh.info, /call init\(\) first/);
+  await assert.rejects(fresh.tessellate(req(0)), backendError('notInitialized'));
+  assert.throws(() => fresh.info, backendError('notInitialized'));
+  await assert.rejects(fresh.run(job, { mode: 'echo', n: 1 }), backendError('notInitialized'));
   const t = await pool({ workers: 1, timeoutMs: 0 });
   const pending = [t.tessellate(req(1)), t.tessellate(req(0))];
   t.dispose();
-  for (const p of pending) await assert.rejects(p, /disposed/);
-  await assert.rejects(t.tessellate(req(0)), /disposed/);
+  for (const p of pending) await assert.rejects(p, pooled('disposed'));
+  await assert.rejects(t.tessellate(req(0)), pooled('disposed'));
 });
 
 test("when a replacement worker can't load the backend, queued requests fail instead of respawning forever",
@@ -425,10 +442,12 @@ test("when a replacement worker can't load the backend, queued requests fail ins
     await t.tessellate(req(0)); // the first worker retires after this
     await new Promise((r) => setTimeout(r, 600));
     const queued = [t.tessellate(req(0)), t.tessellate(req(0)), t.tessellate(req(0))];
-    for (const p of queued) await assert.rejects(p, /backend init failed: Error: init refused/);
+    for (const p of queued) {
+      await assert.rejects(p, pooled('workerLost', (e) => /backend init failed: Error: init refused/.test(e.message)));
+    }
     assert.equal(spawns, 2);
     // A later request tries one worker again.
-    await assert.rejects(t.tessellate(req(0)), /init refused/);
+    await assert.rejects(t.tessellate(req(0)), pooled('workerLost', (e) => /init refused/.test(e.message)));
     assert.equal(spawns, 3);
   } finally {
     t.dispose();
@@ -446,7 +465,7 @@ test('while another worker is busy, a replacement that fails to load is not retr
     const busy = t.tessellate(req(4, 50)); // 500 ms on the first worker, which then retires
     const queued = [t.tessellate(req(0)), t.tessellate(req(0))];
     await busy;
-    for (const p of queued) await assert.rejects(p, /init refused/);
+    for (const p of queued) await assert.rejects(p, pooled('workerLost', (e) => /init refused/.test(e.message)));
     // The first worker, one replacement while it was busy, and one more once no worker was left.
     assert.equal(spawns, 3);
   } finally {
@@ -475,25 +494,42 @@ test("idle workers don't keep Node running when the pool isn't disposed", () => 
 
 test('workers start whatever flags the process has: process-wide ones, and --input-type with node -e', () => {
   const script = `
-    import { WorkerTessellator } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url).href)};
+    import { WorkerTessellator, workerArgvUsed } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url)
+      .href)};
     const t = new WorkerTessellator({ backend: ${JSON.stringify(backend)}, workers: 1 });
     await t.init();
     await t.tessellate({ format: 'step', data: new Uint8Array([0]), linearDeflection: 0.1, angularDeflection: 0.5 });
     t.dispose();
-    console.log('done');`;
+    console.log('done', JSON.stringify(workerArgvUsed() ?? null));`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tess-workers-'));
   const file = path.join(dir, 'flags.mjs');
   fs.writeFileSync(file, script);
-  const flags = ['--max-old-space-size=4096', '--stack-size=2000'];
+  const flags = ['--max-old-space-size=4096', '--stack-size=2000', '--no-deprecation'];
   try {
-    for (const args of [[...flags, file], [...flags, '--input-type=module', '-e', script],
-      ['--input-type=module', '-e', script]]) {
+    // (Inherited, nothing passed; under --input-type the process-wide flags left out, the rest passed.)
+    for (const [args, passed] of [[[...flags, file], null], [[...flags, '--input-type=module', '-e', script],
+      ['--no-deprecation']], [['--input-type=module', '-e', script], []]] as const) {
       const out = execFileSync(process.execPath, args, { timeout: 20_000, encoding: 'utf8' });
-      assert.equal(out.trim(), 'done', args.slice(0, 3).join(' '));
+      assert.equal(out.trim(), `done ${JSON.stringify(passed)}`, args.slice(0, 3).join(' '));
     }
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
+});
+
+test('workerFlags: the flags Node takes for a worker, each tried alone, by the error\'s code', async () => {
+  const { workerFlags } = await import('../src/node.ts');
+  // (A process-wide flag refused, a per-thread one kept, in their order.)
+  assert.deepEqual(workerFlags(['--max-old-space-size=4096', '--no-warnings', '--max-semi-space-size=16',
+    '--no-deprecation']), ['--no-warnings', '--no-deprecation']);
+  assert.deepEqual(workerFlags([]), []);
+});
+
+test('withoutEntry: the process\'s flags without its entry (--input-type, and the code -e or -p gives)', async () => {
+  const { withoutEntry } = await import('../src/node.ts');
+  assert.deepEqual(withoutEntry(['--a', '--input-type=module', '-e', 'x', '--b', '--eval', 'y', '-p', '1', '--print',
+    '2', '--eval=z', '--print=3', '--c']), ['--a', '--b', '--c']);
+  assert.deepEqual(withoutEntry(['--evaluate', '-ex']), ['--evaluate', '-ex']);
 });
 
 test("serve: a backend module passed in `modules` is used as it is, not imported", async () => {
@@ -522,19 +558,24 @@ test('a FallbackTessellator over two pools that both hang: each times out, and t
     const r = await t.tessellate(req(1));
     assert.ok(failedPart(r));
     assert.deepEqual(r.diagnostics.map((d) => d.severity), ['error', 'error']);
-    assert.match(r.diagnostics[0]!.message, /^tessellation failed: .*timed out after 200 ms/);
-    assert.match(r.diagnostics[1]!.message, /^the fallback backend \(fake\) failed too: .*timed out after 200 ms/);
+    const [first, second] = r.diagnostics;
+    assert.ok(hasCode(first!, 'tessellation.failed') && first.data.errorCode === 'timeout'
+      && first.data.timeoutMs === 200, JSON.stringify(first));
+    assert.ok(hasCode(second!, 'fallback.failedToo') && second.data.fallback === 'fake'
+      && second.data.errorCode === 'timeout' && second.data.timeoutMs === 200, JSON.stringify(second));
     // Through tessellateScene: no mesh, both errors on the part, nothing thrown.
     const step = { ...t, info: { ...t.info, formats: ['cad-brep' as const] },
       tessellate: (q: TessellationRequest) => t.tessellate({ ...q, format: 'step', data: new Uint8Array([1]) }) };
     const scene = { roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0], lods: [],
-      brep: { model: cube().finish(), format: 'cad-brep' } }], diagnostics: [], materials: [] } as
+      brep: { model: cube().finish() } }], diagnostics: [], materials: [] } as
       unknown as Scene;
     const s = await tessellateScene(scene, step as unknown as FallbackTessellator, { join: false, fill: false,
       orient: false, measures: false, manifold: false });
     assert.equal(s.meshes.size, 0);
-    assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.source?.id]), [['error', 5], ['error', 5]]);
-    assert.doesNotMatch(s.diagnostics.map((d) => d.message).join('\n'), /^tessellation failed: .*failed too/m);
+    // (The fallback's two errors as they were, not wrapped in a tessellation failure of tessellateScene's own.)
+    assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.source?.id, d.code]),
+      [['error', 5, 'tessellation.failed'], ['error', 5, 'fallback.failedToo']]);
+    assert.deepEqual(s.diagnostics.map((d) => d.data), r.diagnostics.map((d) => d.data));
   } finally {
     a.dispose();
     b.dispose();

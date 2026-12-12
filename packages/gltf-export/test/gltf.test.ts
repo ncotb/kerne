@@ -1,15 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { WebIO, type Node, type Primitive } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility, type InstancedMesh } from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
-import { exportView, identity, multiply, type ExportView, type Mat4, type Mesh,
+import { exportView, identity, multiply, type ExportView, type Mat4, type Mesh, NotRigidError,
   type Scene } from '@ncotb/cad-scene';
-import { base64, decompose, glb as glbOf, gltfJson as gltfJsonOf, GltfError, MAX_DRACO_FACES, reorderWithinFaces,
-  ROOT_TRANSFORM, srgbToLinear, type GltfOptions } from '../src/index.ts';
+
+/** A NotRigidError naming `where`. */
+const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
+  && (where === undefined || e.where === where);
+import { base64, decompose, glb as glbOf, gltfJson as gltfJsonOf, GLTF_ERROR_MESSAGES, GltfError, MAX_DRACO_FACES,
+  reorderWithinFaces, ROOT_TRANSFORM, srgbToLinear, type GltfOptions } from '../src/index.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
 
 // Most tests check the structure: uncompressed, with extras (the defaults, compressed and without, are tested last).
@@ -53,7 +58,7 @@ function scene(): Scene {
   const brep = (name: string) => (
     { name, sources: [{ format: 'step', id: 50 }], properties: { pn: 'X-1' },
     origin: [0, 0, 0] as [number, number, number], lods: [],
-    brep: { format: 'step' as const, model: new BrepBuilder().finish() } });
+    brep: { model: new BrepBuilder().finish() } });
   return {
     unit: 'millimetre',
     components: [
@@ -204,9 +209,8 @@ test('edges, curves and points on request; edge kinds; hidden instances left out
   const view = viewOf(s, meshes(), { edges: true, curves: true });
   // Hidden instances left out by default, with a warning: one plate and one wire, of the second instance.
   const omitted = await glb(s, view);
-  assert.deepEqual(omitted.diagnostics,
-    [{ severity: 'warning', message: '2 hidden part instances left out (glTF has no visibility without '
-    + 'KHR_node_visibility)' }]);
+  assert.deepEqual(omitted.diagnostics.map((d) => [d.severity, d.code, d.data]),
+    [['warning', 'export.hiddenLeftOut', { count: 2, format: 'glTF' }]]);
   assert.deepEqual(await issues(omitted.bytes), []);
   const od = await io.readBinary(omitted.bytes);
   assert.equal(byName(od.getRoot().listNodes(), 'plate').length, 1);
@@ -507,7 +511,8 @@ test('Draco with extras: faces by a _FACE vertex attribute, vertices two faces s
   const atLimit = await glbOf(one, viewOf(one, new Map([[0, many(MAX_DRACO_FACES)]])), { extras: true });
   assert.ok(atLimit.bytes.length > 0);
   await assert.rejects(glbOf(one, viewOf(one, new Map([[0, many(MAX_DRACO_FACES + 1)]])), { extras: true }),
-    (e: Error) => e instanceof GltfError && /65536 faces in one primitive/.test(e.message));
+    (e) => e instanceof GltfError && e.code === 'tooManyFaces'
+      && isDeepStrictEqual(e.data, { part: 'plate', faces: MAX_DRACO_FACES + 1, max: MAX_DRACO_FACES }));
   // Without extras, or with meshopt, no limit.
   await glbOf(one, viewOf(one, new Map([[0, many(MAX_DRACO_FACES + 1)]])));
   assert.equal(MAX_DRACO_FACES, 65535);
@@ -632,11 +637,27 @@ test('reorderWithinFaces: each face keeps its triangles, reordered', () => {
   assert.deepEqual(Array.from(out.subarray(96)), [25, 26, 27]);
 });
 
+test('GltfError: its words from its code and data', () => {
+  assert.deepEqual([new GltfError('unknownCompression', { compression: 'zip' }),
+    new GltfError('dracoPositionBits', { bits: 31 }),
+    new GltfError('tooManyFaces', { part: 'p', faces: 70000, max: 65535 })].map((e) => [e.name, e.message]), [
+    ['GltfError', "unknown compression 'zip'"],
+    ['GltfError', 'dracoPositionBits must be a whole number from 1 to 30, not 31'],
+    ['GltfError', "part 'p': 70000 faces in one primitive, more than Draco's _FACE attribute can number (65535); write "
+      + 'it without extras or with another compression']]);
+  assert.deepEqual(Object.keys(GLTF_ERROR_MESSAGES).sort(),
+    ['dracoPositionBits', 'tooManyFaces', 'unknownCompression']);
+});
+
 test('options: an unknown compression, Draco bits out of range', async () => {
   const s = scene();
   const view = viewOf(s, meshes());
-  await assert.rejects(glbOf(s, view, { compression: 'zip' as 'none' }), GltfError);
-  for (const bits of [0, 31, 1.5]) await assert.rejects(glbOf(s, view, { dracoPositionBits: bits }), GltfError);
+  await assert.rejects(glbOf(s, view, { compression: 'zip' as 'none' }),
+    (e) => e instanceof GltfError && e.code === 'unknownCompression' && e.data.compression === 'zip');
+  for (const bits of [0, 31, 1.5]) {
+    await assert.rejects(glbOf(s, view, { dracoPositionBits: bits }),
+      (e) => e instanceof GltfError && e.code === 'dracoPositionBits' && e.data.bits === bits);
+  }
   await glbOf(s, view, { dracoPositionBits: 30 });
   await glbOf(s, view, { dracoPositionBits: 1 });
 });
@@ -760,9 +781,9 @@ test('instancing: edges in a node per placement; curves-only parts stay; hidden 
     const m = twice();
     const v0 = viewOf(m, meshes());
     m.components[0]!.children[1]!.transform[k] = v;
-    assert.throws(() => viewOf(m, meshes()), /component 0 \(asm\), child 1: a transform that isn't a rotation/);
-    await assert.rejects(glb(m, v0, { instancing: true }), /isn't a rotation and a translation/);
-    await assert.rejects(gltfJson(m, v0, undefined), /isn't a rotation and a translation/);
+    assert.throws(() => viewOf(m, meshes()), notRigid('component 0 (asm), child 1'));
+    await assert.rejects(glb(m, v0, { instancing: true }), notRigid('component 0 (asm), child 1'));
+    await assert.rejects(gltfJson(m, v0, undefined), notRigid('component 0 (asm), child 1'));
   }
 });
 

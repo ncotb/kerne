@@ -17,7 +17,7 @@
 
 import { type BrepData, ITEM_KIND, LOOP_KIND, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
-import { edgeRange, tolerances } from '../measure.ts';
+import { edgeRange, spaced, tolerances } from '../measure.ts';
 import { type CoincidentResult, Topo } from './coincident.ts';
 
 /** One edge collapsed, as said in the diagnostic (ids). */
@@ -47,7 +47,7 @@ function shortEdges(g: Geometry, d: BrepData): { e: number; length: number; tol:
     if (dist(p, 3 * s, p, 3 * en) > t) continue;
     const r = edgeRange(g, e);
     if (!r) continue;
-    const ts = Array.from({ length: SAMPLES + 1 }, (_, i) => r[0] + (r[1] - r[0]) * i / SAMPLES);
+    const ts = spaced(r[0], r[1], SAMPLES + 1);
     const q = g.evalCurve(c, ts, 0);
     if (q.status !== 'ok' || q.statuses.some((x) => x !== 0)) continue;
     let length = 0;
@@ -117,7 +117,8 @@ export function collapseShortEdges(module: GeomModule, given: BrepData): Collaps
     let vertices = 0;
     for (const [v, ms] of members) {
       vertices += ms.length - 1;
-      const need = Math.max(...ms.map((u) => dist(p, 3 * v, p, 3 * u) + (u === v ? 0 : tol.vertex(u))));
+      const need = ms.reduce((m, u) => Math.max(m, dist(p, 3 * v, p, 3 * u) + (u === v ? 0 : tol.vertex(u))),
+        -Infinity);
       if (need > tol.vertex(v)) t.v[v]!.tol = need;
     }
     const removed = [...t.removedFaces].map((f) => d.face.id[f]!);

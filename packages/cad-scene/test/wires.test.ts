@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
 import { quads } from './meshes.ts';
-import { FallbackTessellator, oracleMeasures, tessellateScene, type Scene, type TessellationRequest,
-  type TessellationResult, type Tessellator } from '../src/index.ts';
+import { type Diagnostic, FallbackTessellator, hasCode, oracleMeasures, tessellateScene, type Scene,
+  type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { addWires, describeWires, missingWires } from '../src/wires.ts';
 
 // The cube with a wireframe curve (#901), a point (#902) and a point with no id beside its solid.
@@ -106,9 +106,11 @@ test('fallback: curves and points the primary left out taken from the fallback, 
   const r = await t.tessellate(request());
   assert.equal(f.calls(), 1);
   assert.deepEqual(missingWires(model, r), { curves: [], points: [] });
-  assert.deepEqual(r.diagnostics.map((d) => [d.severity, d.message]), [
-    ['warning', 'wireframe curve #901 meshed by the fallback backend (f), which a\'s result left out'],
-    ['warning', 'point #902 meshed by the fallback backend (f), which a\'s result left out']]);
+  // (Each diagnostic's severity, code and data.)
+  const said = (x: TessellationResult) => x.diagnostics.map((d) => [d.severity, d.code, d.data]);
+  const wire = (kind: 'curve' | 'point', id: number) => ['warning', 'fallback.wire', { kind, id, primary: 'a',
+    fallback: 'f' }];
+  assert.deepEqual(said(r), [wire('curve', 901), wire('point', 902)]);
   // A model of wires alone, all of them the fallback's: one warning, for the part.
   const w = new BrepBuilder({ uncertainty: 1e-6 });
   w.addItem({ kind: 'curve', ref: w.addCurve({ kind: 'line', point: [2, 0, 0], direction: [0, 0, 1], magnitude: 1 }),
@@ -121,20 +123,18 @@ test('fallback: curves and points the primary left out taken from the fallback, 
   const wr = await new FallbackTessellator(fake('a', bare), fake('f', wireResult))
     .tessellate({ ...request(), data: new Uint8Array(wires.buffer) });
   assert.deepEqual(missingWires(wires, wr), { curves: [], points: [] });
-  assert.deepEqual(wr.diagnostics.map((d) => [d.severity, d.message]), [['warning', 'meshed by the fallback '
-    + 'backend (f), 1 wireframe curve (#901) and 1 point (#902) left out of a\'s result']]);
+  assert.deepEqual(said(wr), [['warning', 'fallback.part', { primary: 'a', fallback: 'f',
+    wires: { curves: [901], points: [902] } }]]);
   // The primary with one of them: the other said alone.
   const one = await new FallbackTessellator(fake('a', () => ({ ...wireResult(), ...result([901]), positions:
     new Float32Array(), indices: new Uint32Array(), faces: [], measures: [], oracle: [], points: undefined,
     pointIds: undefined })), fake('f', wireResult))
     .tessellate({ ...request(), data: new Uint8Array(wires.buffer) });
-  assert.deepEqual(one.diagnostics.map((d) => d.message), ['point #902 meshed by the fallback backend (f), which '
-    + 'a\'s result left out']);
+  assert.deepEqual(said(one), [wire('point', 902)]);
   const curveOnly = await new FallbackTessellator(fake('a', () => ({ ...wireResult(), curves: undefined,
     curvePositions: undefined })), fake('f', wireResult))
     .tessellate({ ...request(), data: new Uint8Array(wires.buffer) });
-  assert.deepEqual(curveOnly.diagnostics.map((d) => d.message), ['wireframe curve #901 meshed by the fallback backend '
-    + '(f), which a\'s result left out']);
+  assert.deepEqual(said(curveOnly), [wire('curve', 901)]);
   // A model of nothing: nothing said.
   const empty = new BrepBuilder({ uncertainty: 1e-6 }).finish();
   const nothing = await new FallbackTessellator(fake('a', bare), fake('f', bare))
@@ -158,23 +158,23 @@ test('fallback: curves and points the primary left out taken from the fallback, 
   for (const f4 of [fake('f', () => new Error('down')), fake('f', () => result())]) {
     const r4 = await new FallbackTessellator(fake('a', () => result()), f4).tessellate(request());
     assert.deepEqual(missingWires(model, r4), { curves: [901], points: [902] });
-    assert.ok(!r4.diagnostics.some((d) => /fallback/.test(d.message)));
+    assert.ok(!r4.diagnostics.some((d) => d.code?.startsWith('fallback.')));
   }
 });
 
 test('tessellateScene: the curves and points no backend delivered said, per part; none where all are', async () => {
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { format: 'step', model } }] });
+      properties: {}, origin: [0, 0, 0], lods: [], brep: { model } }] });
   const lacking = await tessellateScene(scene(), fake('a', () => result([], [902])));
-  const said = lacking.diagnostics.filter((d) => /not meshed/.test(d.message));
-  assert.deepEqual(said.map((d) => [d.severity, d.message, d.source]), [['warning',
-    '1 wireframe curve (#901) not meshed by a (left out of its result)', { format: 'step', id: 7 }]]);
+  const missing = (x: { diagnostics: Diagnostic[] }) => x.diagnostics.filter((d) => hasCode(d, 'mesh.wiresMissing'))
+    .map((d) => [d.severity, d.data, d.source]);
+  const at = { format: 'step', id: 7 };
+  assert.deepEqual(missing(lacking), [['warning', { curves: [901], points: [], backend: 'a' }, at]]);
   const whole = await tessellateScene(scene(), fake('a', () => result([901], [902])));
-  assert.ok(!whole.diagnostics.some((d) => /not meshed/.test(d.message)));
+  assert.deepEqual(missing(whole), []);
   // Behind a fallback that has none of them either: said once, by the chain's name.
   const chain = new FallbackTessellator(fake('a', () => result()), fake('f', () => result()));
   const both = await tessellateScene(scene(), chain);
-  assert.deepEqual(both.diagnostics.filter((d) => /not meshed/.test(d.message)).map((d) => d.message),
-    ['1 wireframe curve (#901) and 1 point (#902) not meshed by a+f (left out of its result)']);
+  assert.deepEqual(missing(both), [['warning', { curves: [901], points: [902], backend: 'a+f' }, at]]);
 });

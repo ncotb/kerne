@@ -9,9 +9,10 @@
 //   - the deflection measured independently: points of sampled triangles (centroid, sides' middles) against the
 //     face's surface by cad-brep's evaluators (not cad-geom, which ours uses), over the linear deflection asked;
 //   - triangles and meshing time against OCCT's, over the parts both mesh: in all, and per file (the ratios);
-//   - the faces our criteria judged by sampling, their deviation not bounded (tess-kerne's diagnostic).
-//   - the uses without p-curves by how ours sampled them: projected within 0.05 x the deflection of their feet, at
-//     the edge's tolerance (the curve farther off its surface), by inversion (tess-kerne's diagnostic).
+//   - the faces our criteria judged by sampling, their deviation not bounded, and the triangles they still refuse
+//     (tess-kerne's account of its run, result.kerne);
+//   - the uses without p-curves by how ours sampled them: projected within 0.05 x the deflection of their feet,
+//     within more than that (the curve farther off its surface), by inversion (result.kerne).
 // Usage: node corpus_checks/kerne_corpus.ts [file-list.txt] [max MB, default 1000]   (progress on standard error)
 //   WORKERS=<n> workers per backend in each process (default: half the process's share, runner.ts)
 //   PLANT=<bug>  a bug planted in our results before they're judged, to prove the check sees it: area (positions
@@ -20,15 +21,14 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
+import { edgeUsers, MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
-import { failedCauses } from './kerne_causes.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { failedCauses, thrownClass } from './kerne_causes.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const EXAMPLES = 4;
 /** Triangles sampled per face for the deflection, evenly through its range. */
@@ -112,11 +112,33 @@ function deflections(d: BrepData, r: R, origin: readonly number[], rowOf: Map<nu
 }
 
 /** PLANT's bug, applied to our result (a copy). */
-function plant(r: R, d: BrepData): R {
+/**
+ * Whether openEdges judges any of the part's edges: one used by two faces or more, all meshed, with a polyline (a part
+ * of unsewn faces has none, and no triangles dropped from it can show as open edges).
+ */
+function judgesEdges(d: BrepData, r: R): boolean {
+  const users = edgeUsers(d), meshed = new Set<number>();
+  for (const f of r.faces) if (f.count > 0 && f.entityId !== null) meshed.add(f.entityId);
+  return (r.edges ?? []).some((e) => {
+    const u = e.entityId === null ? undefined : users.get(e.entityId);
+    return !!u && u.length >= 2 && u.every((f) => meshed.has(f));
+  });
+}
+
+/**
+ * PLANT's bug on one part's result, and how much it changed (`changed`: positions scaled, triangles dropped, vertices
+ * moved, faces emptied; triangles dropped only where openEdges judges an edge): a part it changed nothing in isn't
+ * counted as planted.
+ */
+function plant(r: R, d: BrepData): { r: R; changed: number } {
+  let changed = 0;
   const x: R = { ...r, positions: r.positions.slice(), indices: r.indices.slice(),
     faces: r.faces.map((f) => ({ ...f })) };
-  if (PLANT === 'area') for (let i = 0; i < x.positions.length; i++) x.positions[i] = x.positions[i]! * 1.01;
-  if (PLANT === 'open') {
+  if (PLANT === 'area') {
+    for (let i = 0; i < x.positions.length; i++) x.positions[i] = x.positions[i]! * 1.01;
+    changed = x.positions.length / 3;
+  }
+  if (PLANT === 'open' && judgesEdges(d, r)) {
     const keep: number[] = [];
     const faces = x.faces.map((f) => {
       const start = keep.length;
@@ -125,6 +147,7 @@ function plant(r: R, d: BrepData): R {
       }
       return { ...f, start, count: keep.length - start };
     });
+    changed = (x.indices.length - keep.length) / 3;
     x.indices = Uint32Array.from(keep);
     x.faces = faces;
   }
@@ -136,19 +159,23 @@ function plant(r: R, d: BrepData): R {
     for (let i = 0; i < x.positions.length; i += 3) {
       if (onEdge.has(`${x.positions[i]},${x.positions[i + 1]},${x.positions[i + 2]}`)) continue;
       for (let c = 0; c < 3; c++) x.positions[i + c] = x.positions[i + c]! + 3 * LIN * x.normals[i + c]!;
+      changed++;
     }
   }
   if (PLANT === 'fail') {
     const f = x.faces.find((y) => y.count > 0);
-    if (f) f.count = 0;
+    if (f) {
+      f.count = 0;
+      changed = 1;
+    }
   }
-  void d;
-  return x;
+  return { r: x, changed };
 }
 
 type Status = 'ok' | 'error' | 'timeout' | 'crash';
 const fresh = () => ({
-  files: 0, skippedBig: 0, parts: 0, occtEmpty: 0, compared: 0,
+  files: 0, skippedBig: 0, parts: 0, occtEmpty: 0, compared: 0, plantedParts: 0, plantedSeen: 0,
+  plantedMissed: [] as string[],
   status: { ok: 0, error: 0, timeout: 0, crash: 0 } as Record<Status, number>,
   faces: 0, faceless: 0, facelessOcctToo: 0, occtFaceless: 0,
   causes: new Map<string, number>(),
@@ -162,10 +189,12 @@ const fresh = () => ({
   refused: { faces: 0, triangles: 0, poleSlivers: 0 },
   // Faces our accept() judged by sampling, not bounding (their surfaces' derivative bounds not yet tight).
   sampledFaces: 0,
-  // The uses without p-curves, by how ours sampled them: projected within 0.05 x the deflection, at the edge's
-  // tolerance, by inversion (how often the tight projection fails).
-  projections: { withinMesh: 0, atEdgeTolerance: 0, byInversion: 0 },
+  // The uses without p-curves, by how ours sampled them: projected within 0.05 x the deflection, within more than
+  // that, by inversion (how often the tight projection fails).
+  projections: { withinMesh: 0, pastTight: 0, byInversion: 0 },
   warnings: new Map<string, number>(),
+  /** Each warning key's words, the first seen. */
+  warningWords: new Map<string, string>(),
   tally: new Map<string, { n: number; ex: string[] }>(),
   /** Every face without our triangles, and every part we didn't mesh, each with its cause (the coverage's record). */
   unmeshed: [] as string[],
@@ -223,49 +252,44 @@ export const check: FileCheck<undefined, Tallies> = {
       T.trisOcct += ob.indices.length / 3;
       if (a.r instanceof Error) {
         const m = a.r.message;
-        const k: Status = /timed out/.test(m) ? 'timeout' : /exit|crash|terminated|memory/.test(m) ? 'crash' : 'error';
+        const c = thrownClass(a.r), k: Status = c === 'cpuTimeout' ? 'timeout' : c;
         T.status[k]++;
-        note(`ours ${k}: ${m.replace(/\d+/g, 'N').slice(0, 120)}`, where);
+        note(`ours ${k}: ${errorKey(a.r)}`, `${where}: ${m.split('\n')[0]!.slice(0, 200)}`);
         T.unmeshedParts.push(`${where} (${d.face.surface.length} faces): ${k}: ${m.split('\n')[0]!.slice(0, 200)}`);
         continue;
       }
-      const ca = PLANT ? plant(a.r, d) : a.r;
-      // (Said only where some use fell back from the tight projection; else every use without a p-curve whose edge
-      // has a 3D curve was projected within 0.05 x the deflection.)
-      let fellBack = false;
-      for (const x of ca.diagnostics) {
-        const sm = /^(\d+) faces meshed with their deviation from the surface sampled/.exec(x.message);
-        if (sm) T.sampledFaces += Number(sm[1]);
-        const pm = /^\d+ uses without p-curves: (\d+) projected .*, (\d+) at the edge's tolerance .*, (\d+) by inv/
-          .exec(x.message);
-        if (pm) {
-          fellBack = true;
-          T.projections.withinMesh += Number(pm[1]);
-          T.projections.atEdgeTolerance += Number(pm[2]);
-          T.projections.byInversion += Number(pm[3]);
-        }
-        if (x.severity !== 'warning') continue;
-        // Refused triangles, and of them the slivers in a pole's fan (lane 3's fans are measured by this).
-        const m = /^(\d+) faces meshed with triangles .*: (\d+) triangles, (\d+) of them slivers/.exec(x.message);
-        if (m) {
-          T.refused.faces += Number(m[1]);
-          T.refused.triangles += Number(m[2]);
-          T.refused.poleSlivers += Number(m[3]);
-          if (Number(m[2]) > Number(m[3])) note('triangles refused away from a pole', where);
-          continue;
-        }
-        bump(T.warnings, x.message.replace(/\d+/g, 'N'));
+      const planted = PLANT ? plant(a.r, d) : undefined, ca = planted?.r ?? a.r;
+      // (Whether this part's plant shows where it must: fail as a face without triangles, open as open edges, area as
+      // an area off the oracle's or OCCT's by over 0.1%, deflect as a deflection over 1.5x asked.)
+      let seen = false;
+      if (planted?.changed) T.plantedParts++;
+      // (tess-kerne's account of its run, as data: absent only from a result that isn't tess-kerne's.)
+      const st = ca.kerne;
+      if (!st) note('ours without its stats (result.kerne)', where);
+      if (st) {
+        T.sampledFaces += st.sampled.length;
+        T.projections.withinMesh += st.projections.within;
+        T.projections.pastTight += st.projections.past;
+        T.projections.byInversion += st.projections.byInversion;
+        // Refused triangles, and of them the slivers in a pole's fan.
+        T.refused.faces += st.refused.faces.length;
+        T.refused.triangles += st.refused.triangles;
+        T.refused.poleSlivers += st.refused.poleSlivers;
+        if (st.refused.triangles > st.refused.poleSlivers) note('triangles refused away from a pole', where);
       }
-      if (!fellBack && ca.indices.length) {
-        for (let c = 0; c < d.coedge.edge.length; c++)
-          if (d.coedge.pcurve[c]! < 0 && d.edge.curve[d.coedge.edge[c]!]! >= 0) T.projections.withinMesh++;
+      for (const x of ca.diagnostics) {
+        if (x.severity !== 'warning') continue;
+        const k = diagnosticKey(x);
+        bump(T.warnings, k);
+        if (!T.warningWords.has(k)) T.warningWords.set(k, x.message);
       }
       if (!ca.indices.length) {
+        if (PLANT === 'fail' && planted?.changed) T.plantedSeen++;
         T.status.error++;
         T.unmeshedParts.push(`${where} (${d.face.surface.length} faces): no triangles: `
           + ca.diagnostics.map((x) => x.message).join('; ').slice(0, 300));
-        note(`ours no triangles: ${ca.diagnostics.map((x) => x.message.replace(/\d+/g, 'N')).join('; ')
-          .slice(0, 120)}`, where);
+        note(`ours no triangles: ${ca.diagnostics.map(diagnosticKey).join('; ')}`,
+          `${where}: ${ca.diagnostics.map((x) => x.message).join('; ').slice(0, 300)}`);
         continue;
       }
       T.status.ok++;
@@ -284,6 +308,7 @@ export const check: FileCheck<undefined, Tallies> = {
         const o = ours.get(id), t = theirs.get(id);
         if (!t || !t.tris) T.occtFaceless++;
         if (o && o.tris) continue;
+        if (PLANT === 'fail') seen = true;
         T.faceless++;
         if (!t || !t.tris) T.facelessOcctToo++;
         const c = cause(d, fr, statusOf.get(id));
@@ -294,6 +319,7 @@ export const check: FileCheck<undefined, Tallies> = {
       for (const [who, r] of [['kerne', ca], ['occt', ob]] as const) {
         const n = openEdges(d, r);
         if (n.open.length) {
+          if (who === 'kerne' && PLANT === 'open') seen = true;
           T.open[who].parts++;
           T.open[who].edges += n.open.length;
           if (who === 'kerne') note('open edges in our mesh', `${where} edges ${n.open.slice(0, 3).join(', ')}`);
@@ -306,6 +332,7 @@ export const check: FileCheck<undefined, Tallies> = {
         const t = theirs.get(id);
         if (t && t.tris) {
           const k = bin(Math.abs(o.area - t.area) / Math.max(t.area, 1e-12));
+          if (PLANT === 'area' && k !== '0.1%') seen = true;
           T.meshArea[k]++;
           if (k === 'worse') note('mesh area off OCCT\'s by over 5%', `${where} face #${id}`);
         }
@@ -315,6 +342,7 @@ export const check: FileCheck<undefined, Tallies> = {
         if (!z.ok || !trusted(z) || !(z.area > 0)) continue;
         T.oracle.faces++;
         const k = bin(Math.abs(o.area - z.area) / z.area);
+        if (PLANT === 'area' && k !== '0.1%') seen = true;
         T.oracle.kerne[k]++;
         if (k === 'worse') note('mesh area off the oracle\'s by over 5%', `${where} face #${id}`);
         if (k === '5%') {
@@ -329,11 +357,16 @@ export const check: FileCheck<undefined, Tallies> = {
         for (const [id, ratio] of deflections(d, r, p.origin, rowOf)) {
           const k = ratio === undefined ? 'unmeasured' : dbin(ratio);
           T.deflection[who][k]++;
+          if (who === 'kerne' && PLANT === 'deflect' && (k === '3x' || k === 'worse')) seen = true;
           if (who === 'kerne' && (k === '3x' || k === 'worse')) {
             note(`deflection over ${k === 'worse' ? '3x' : '1.5x'} asked`,
               `${where} face #${id} (${ratio!.toFixed(2)}x)`);
           }
         }
+      }
+      if (planted?.changed) {
+        if (seen) T.plantedSeen++;
+        else T.plantedMissed.push(`${where} (${planted.changed} changed)`);
       }
     }
     return T;
@@ -341,7 +374,7 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();
@@ -361,9 +394,11 @@ if (import.meta.main) {
       }
       for (const [k, n] of r.causes) bump(all.causes, k, n);
       for (const [k, n] of r.warnings) bump(all.warnings, k, n);
+      for (const [k, w] of r.warningWords) if (!all.warningWords.has(k)) all.warningWords.set(k, w);
       r.tally = new Map();
       r.causes = new Map();
       r.warnings = new Map();
+      r.warningWords = new Map();
       if (r.both.trisOcct > 0) {
         ratios.push({ file: shortName(f), tris: r.both.trisKerne / r.both.trisOcct, ms: r.both.msKerne / r.both.msOcct,
           b: { ...r.both } });
@@ -377,6 +412,11 @@ if (import.meta.main) {
   console.log(`tess-kerne against OCCT (native route), medium profile${PLANT ? `, PLANT=${PLANT}` : ''}: ${T.files} `
     + `files (${T.skippedBig} over ${maxBytes / 1e6} MB skipped), ${T.parts} B-rep parts; OCCT meshes ${T.compared} `
     + `(${T.occtEmpty} empty or failed, not compared)`);
+  if (PLANT) {
+    console.log(`  PLANT=${PLANT}: ${T.plantedParts} parts planted, ${T.plantedSeen} seen`);
+    console.log(`  not seen: ${T.plantedMissed.join('; ') || 'none'}`);
+    plantVerdict(T.plantedParts, T.plantedSeen);
+  }
   console.log(`  our status: ${Object.entries(T.status).map(([k, n]) => `${k} ${n}`).join(', ')}`);
   console.log(`  faces without our triangles: ${pct(T.faceless, T.faces)} (OCCT leaves ${T.facelessOcctToo} of them `
     + `too, ${T.occtFaceless} in all); by cause: ${[...T.causes].sort((x, y) => y[1] - x[1])
@@ -401,16 +441,18 @@ if (import.meta.main) {
   };
   const fx = (x: number) => (x >= 10 ? x.toFixed(0) : x.toFixed(2));
   const tr = ratios.map((r) => r.tris), mr = ratios.map((r) => r.ms);
+  const min = (a: number[]) => a.reduce((m, x) => Math.min(m, x), Infinity);
+  const max = (a: number[]) => a.reduce((m, x) => Math.max(m, x), -Infinity);
   console.log(`  ours / OCCT over the parts both mesh: triangles ${fx(T.both.trisKerne / T.both.trisOcct)}, time `
     + `${fx(T.both.msKerne / T.both.msOcct)}; per file (${ratios.length}) triangles median ${fx(med(tr))}, `
-    + `${fx(Math.min(...tr))} to ${fx(Math.max(...tr))}, time median ${fx(med(mr))}, ${fx(Math.min(...mr))} to `
-    + `${fx(Math.max(...mr))}`);
+    + `${fx(min(tr))} to ${fx(max(tr))}, time median ${fx(med(mr))}, ${fx(min(mr))} to ${fx(max(mr))}`);
   console.log(`  triangles our criteria still refuse: ${T.refused.triangles} in ${T.refused.faces} faces, `
     + `${T.refused.poleSlivers} of them slivers in a pole's fan`);
   const P = T.projections;
-  console.log(`  uses without p-curves: ${P.withinMesh + P.atEdgeTolerance + P.byInversion}, projected within 0.05 x `
-    + `the deflection ${P.withinMesh}, at the edge's tolerance ${P.atEdgeTolerance}, by inversion ${P.byInversion}`);
-  console.log(`  our warnings: ${[...T.warnings].map(([k, n]) => `${n} x "${k}"`).join('; ') || 'none'}`);
+  console.log(`  uses without p-curves: ${P.withinMesh + P.pastTight + P.byInversion}, projected within 0.05 x `
+    + `the deflection ${P.withinMesh}, past it ${P.pastTight}, by inversion ${P.byInversion}`);
+  console.log(`  our warnings: ${[...T.warnings].map(([k, n]) => `${n} x ${k} ("${T.warningWords.get(k)}")`).join('; ')
+    || 'none'}`);
   console.log(`  ${((performance.now() - t0) / 1000).toFixed(0)} s, ${children || 1} processes x ${perBackend} workers `
     + 'per backend');
   console.log();

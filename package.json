@@ -1,6 +1,6 @@
 {
   "name": "kerne",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "kerne: a toolkit for CAD files, STEP above all, on the command line and in the browser, and the foundational TypeScript libraries beneath it (ncotb's first codebase): STEP to a scene model, tessellated by WebAssembly backends (our own, SMLib, OCCT), exported to three.js, glTF, 3MF and STEP, with a browser GUI",
   "keywords": [
     "cad",
@@ -36,6 +36,7 @@
     "test": "scripts/build-tests.sh && node scripts/check-dist.ts && node --test --test-timeout=$(( ${TEST_TIMEOUT:-600} * 1000 )) 'packages/*/test/**/*.test.ts' 'test/*.test.ts'",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "diagrams": "node scripts/diagrams.ts",
+    "content-listing": "node scripts/content-listing.ts",
     "viewer": "node packages/kerne-gui/bin/viewer.ts",
     "deploy-viewer": "scripts/deploy-viewer.sh",
     "npm-check": "node scripts/npm-check.ts",
@@ -46,6 +47,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "acorn": "8.19.0",
     "typescript": "^7.0.2"
   }
 }

@@ -8,11 +8,35 @@ export const SETTINGS_KEY = 'kerne-gui.settings';
 
 export type Remembered = Record<string, unknown>;
 
-/** What's remembered (nothing, if nothing is, or it can't be read or parsed). */
+/** Settings moved or renamed: their old paths, and their new. */
+const SETTINGS_MOVED: readonly [RegExp, string][] = [
+  [/^Ambient Occlusion\//, 'Lighting/'],
+  [/^B-Rep Meshing\/(Heal B-reps$|Healing fixes\/)/, 'B-Rep Healing/$1'],
+  [/^B-Rep Meshing\/tess-kerne\/Min angle \(degrees\)$/, 'B-Rep Meshing/Min triangle corner (degrees)'],
+  [/^B-Rep Meshing\/tess-kerne\/Debugging\/(Keep faces that would fail)$/, 'B-Rep Meshing/$1'],
+  [new RegExp('^(Touch behaviours|Shortcut hints|Selected details|Look and fit|Axes|Cube|Tap marks|Tap mark ms|' +
+    'Wait for double tap|Limit ms|Confirm before leaving)$'), 'Interaction/$1'],
+  [/^Antialiasing \(SMAA\)$/, 'Lighting/Antialiasing (SMAA)'],
+];
+
+/** A setting's path (within Settings) now: one moved or renamed at its new place, else as it is. */
+export function settingPath(path: string): string {
+  for (const [from, to] of SETTINGS_MOVED) if (from.test(path)) return path.replace(from, to);
+  return path;
+}
+
+/**
+ * What's remembered (nothing, if nothing is, or it can't be read or parsed), each value under its setting's path now
+ * (settingPath; one remembered at its new path too wins).
+ */
 export function readSettings(): Remembered {
   try {
     const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as unknown;
-    return v && typeof v === 'object' && !Array.isArray(v) ? v as Remembered : {};
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+    const out: Remembered = {};
+    for (const [path, value] of Object.entries(v)) if (settingPath(path) === path) out[path] = value;
+    for (const [path, value] of Object.entries(v)) if (!(settingPath(path) in out)) out[settingPath(path)] = value;
+    return out;
   } catch {
     return {};
   }

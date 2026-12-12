@@ -3,43 +3,49 @@
 // part within HEAL_CPU_TIMEOUT_MS of CPU time), and every B-rep part's model, as imported and healed, meshed by OCCT
 // (its native route) and SMLib (each in a tess-workers pool) at the medium profile with measures:
 //   - cost: healing's CPU time (the process's, its pool's threads included) and wall time per file, the slowest parts'
-//     files, parts that hit the CPU cap (kept as imported);
+//     files, parts whose healing failed (kept as imported: heal.failed) by why, the CPU cap, the wall timeout, or the
+//     pool's error code;
 //   - per backend: faces meshed (with triangles) as imported and healed, faces gained and lost (each listed with its
-//     cause), parts failed (an error, a timeout, a crash, no triangles) either way, each named with its errors,
-//     triangles, OCCT's measure's validity;
+//     cause; a face the healed model doesn't have, healing removed or merged it, counted lost as that), parts
+//     failed (an error, a timeout, a crash, no triangles) either way, each named with its errors (parts without faces
+//     apart: nothing to mesh), triangles, OCCT's measure's validity;
 //   - cad-oracle: faces whose area it trusts as imported and healed;
 //   - healing's diagnostics: by severity and by message (numbers and ids folded), the parts with a tolerance error;
 //   - the files with the most faces lost or gained per backend, and with the largest change in triangles;
 //   - the faces lost by the mesher's cause healed, where the mesher says (tess-kerne);
 //   - shells: how many orientShells turned (the healed analysis's shell rows) and faces it turned (its face rows:
-//     senses flipped to their loops', faces turned whole to agree with their shells), and per backend the shells whose
-// mesh
-//     (joined, as tessellateScene does) faces into the material by orientResult's mesh rule (wrongShells), as imported
-//     and healed (healed: the backend's mesh against the corrected model, which tessellateScene warns of), with the
-//     rule's time.
+//     senses flipped to their loops', faces turned whole to agree with their shells), and per backend the shells
+//     whose mesh (joined, as tessellateScene does) faces into the material by orientResult's mesh rule (wrongShells),
+//     as imported and healed (healed: the backend's mesh against the corrected model, which tessellateScene warns
+//     of), with the rule's time.
 // BACKENDS=occt,smlib,kerne picks the meshers (default occt,smlib; kerne: our own tessellator, tess-kerne); HEAL_ON=
 // fixes on beyond the defaults (HEAL_ON=pcurveMissing,pcurveMissingOnPlane: a p-curve for every bare use; an alias,
 // cad-heal's FIX_ALIASES, as its fixes).
 // HYBRID=1 adds OCCT on the healed model less the p-curves healing added (coedges the source gave none), to tell
 // what OCCT makes of those from what it makes of the rest of the healing.
+// PLANT=healCap, healWall or healJob runs healing's jobs with a CPU cap of 1 ms, a wall timeout of 1 ms, or an export
+// the module doesn't have, so every healed part fails: listed by the CPU cap, the wall timeout, or the pool's
+// jobFailed.
 // Usage: CHILDREN=3 MESH_WORKERS=2 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
 //   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
-import { joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells } from
-  '../packages/cad-scene/src/index.ts';
+import {
+  hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells,
+} from '../packages/cad-scene/src/index.ts';
 import { analysisRowCount, openBrep, rowCount } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
-import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
+import { fixesNamed, type JobRunner, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
+import { failedCauseKeys, failedCauses } from './kerne_causes.ts';
 import { runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const EXAMPLES = 4;
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 type Tally = Record<string, { n: number; ex: string[] }>;
 const hybrid = process.env.HYBRID === '1';
+const PLANT = process.env.PLANT;
 type Backend = 'occt' | 'smlib' | 'kerne' | 'occtHybrid';
 /** HEAL_ON=<fixes>: fixes turned on beyond the defaults (the pcurveMissing ones). */
 const healOn = Object.fromEntries((process.env.HEAL_ON ?? '').split(',').filter(Boolean).flatMap((f) => {
@@ -51,11 +57,13 @@ const healOn = Object.fromEntries((process.env.HEAL_ON ?? '').split(',').filter(
 const INSIDE_EXAMPLES = 60;
 const backends = [...(process.env.BACKENDS ?? 'occt,smlib').split(',') as Backend[],
   ...hybrid ? ['occtHybrid' as const] : []];
-const side = () => ({ parts: 0, failed: 0, faces: 0, triangles: 0, measuresValid: 0, ms: 0,
+const side = () => ({ parts: 0, noFaces: 0, failed: 0, faces: 0, triangles: 0, measuresValid: 0, ms: 0,
   failedEx: [] as string[] });
 const fresh = () => ({
   files: 0, skipped: 0, parts: 0, faces: 0, healCpuMs: 0, healWallMs: 0, importCpuMs: 0,
-  slowest: [] as { ms: number; file: string }[], capped: 0,
+  slowest: [] as { ms: number; file: string }[],
+  /** Parts whose healing failed, by heal.failed's data: cpuTimeout, timeout, the pool's error code, or error. */
+  healFailed: {} as Tally,
   mesh: Object.fromEntries(backends.map((b) => [b as string, { before: side(), after: side(), gained: 0, lost: 0,
     partsGained: 0, partsLost: 0, gainedEx: [] as string[], lostEx: [] as string[], lostBy: {} as Tally,
     inside: { before: 0, after: 0, ms: 0, ex: [] as string[] } }])) as
@@ -71,34 +79,31 @@ const fresh = () => ({
   severity: {} as Record<string, number>, messages: {} as Tally, errorParts: [] as string[],
 });
 type Result = ReturnType<typeof fresh>;
+/** The healing pool, its jobs changed as PLANT says. */
+const planted = (pool: JobRunner): JobRunner => PLANT === 'healCap' || PLANT === 'healWall' || PLANT === 'healJob'
+  ? { run: (job, input, opts) => pool.run(PLANT === 'healJob' ? { ...job, export: 'plantedNoSuchJob' } : job, input,
+    { ...opts, ...PLANT === 'healCap' ? { cpuTimeoutMs: 1 } : PLANT === 'healWall' ? { timeoutMs: 1 } : {} }) }
+  : pool;
 const add = (t: Tally, k: string, ex: string) => {
   const e = t[k] ??= { n: 0, ex: [] };
   e.n++;
   if (e.ex.length < EXAMPLES) e.ex.push(ex);
 };
-/** A diagnostic's message with its numbers, ids and lists folded, so like messages tally together. */
-const fold = (m: string) => m.replace(/#\d+/g, '#N').replace(/\d+(\.\d+)?(e[-+]?\d+)?/g, 'N')
-  .replace(/: (coedge|edge|vertex|face|curve) #.*$/, '')
-  .slice(0, 200);
 
 let maxBytes = 1e9, module: OracleModule;
 const pools = {} as Partial<Record<Backend | 'heal', WorkerTessellator>> & { heal: WorkerTessellator };
 let workers = 1;
+/**
+ * Each part's meshing limit, in its worker thread's CPU time, so what else runs changes less which parts time out
+ * (efficiency cores still take more CPU time than performance cores for the same work); the wall timeout a backstop,
+ * at least 60 s: the CPU limit is checked only at progress and on the pool's poll, so a backstop of a few ms would fire
+ * first on a loaded host.
+ */
+const MESH_CPU_MS = 120_000, MESH_WALL_MS = Math.max(4 * MESH_CPU_MS, 60_000);
 
-/** The mesher's cause for a face failed, where it says (tess-kerne's "faces failed to mesh, by cause" info). */
-function causes(r: TessellationResult | Error): Map<number, string> {
-  const out = new Map<number, string>();
-  if (r instanceof Error) return out;
-  for (const d of r.diagnostics) {
-    if (!d.message.startsWith(BY_CAUSE)) continue;
-    for (const k of d.message.slice(BY_CAUSE.length).split('; ')) {
-      const m = /^(.*) \d+ \((#\d+(?:, #\d+)*)\)$/.exec(k);
-      if (m) for (const id of m[2]!.split(', ')) out.set(Number(id.slice(1)), m[1]!);
-    }
-  }
-  return out;
-}
-const BY_CAUSE = 'faces failed to mesh, by cause: ';
+/** The mesher's cause for a face failed, where it gives one ("status: cause", tess-kerne's mesh.causes data). */
+const causes = (r: TessellationResult | Error): Map<number, string> =>
+  (r instanceof Error ? new Map() : failedCauses(r));
 
 /** Each source face's triangle count in a result. */
 function facesMeshed(r: TessellationResult): Map<number, number> {
@@ -114,7 +119,8 @@ export const check: FileCheck<undefined, Result> = {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
     const pool = (pkg?: string, cls?: string) => new WorkerTessellator({ ...pkg ? { backend: {
-      module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls! } } : {}, workers: meshWorkers });
+      module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls! },
+    cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS } : {}, workers: meshWorkers });
     if (backends.includes('occt') || hybrid) pools.occt = pool('kerne-occt', 'OcctTessellator');
     if (backends.includes('smlib')) pools.smlib = pool('kerne-smlib', 'SmlibTessellator');
     if (backends.includes('kerne')) pools.kerne = pool('tess-kerne', 'KerneTessellator');
@@ -140,7 +146,7 @@ export const check: FileCheck<undefined, Result> = {
     c0 = process.cpuUsage();
     const w0 = performance.now();
     await healImported(after, { heal: { heal: true, concurrency: workers, fixes: healOn,
-      healer: poolHealer(pools.heal, import.meta.resolve('../packages/cad-heal/src/index.ts')) },
+      healer: poolHealer(planted(pools.heal), import.meta.resolve('../packages/cad-heal/src/index.ts')) },
       onProgress: (p) => ctx.progress(`${name}: healing ${p.done}/${p.total}`) });
     const cpu = process.cpuUsage(c0), wall = performance.now() - w0;
     R.healCpuMs += (cpu.user + cpu.system) / 1000, R.healWallMs += wall;
@@ -148,8 +154,11 @@ export const check: FileCheck<undefined, Result> = {
     for (const d of after.diagnostics.slice(nDiag)) {
       R.severity[d.severity] = (R.severity[d.severity] ?? 0) + 1;
       const where = `${name}${d.source ? ` ${JSON.stringify(d.source).slice(0, 80)}` : ''}`;
-      add(R.messages, `${d.severity}: ${fold(d.message)}`, where);
-      if (/healing (failed|stopped)|timed out|CPU/.test(d.message)) R.capped++;
+      add(R.messages, diagnosticKey(d), `${where}: ${d.message}`);
+      if (hasCode(d, 'heal.failed')) {
+        const why = 'timeoutMs' in d.data ? d.data.cpu ? 'cpuTimeout' : 'timeout' : d.data.pool ?? 'error';
+        add(R.healFailed, why, where);
+      }
       if (d.severity === 'error' && R.errorParts.length < EXAMPLES) {
         R.errorParts.push(`${where}: ${d.message.slice(0, 160)}`);
       }
@@ -200,14 +209,17 @@ export const check: FileCheck<undefined, Result> = {
       })));
       for (const [k, b] of backends.entries()) {
         const M = R.mesh[b], rb = runs[2 * k]!, ra = runs[2 * k + 1]!;
-        const meshed = (r: TessellationResult | Error, s: ReturnType<typeof side>) => {
+        const meshed = (r: TessellationResult | Error, s: ReturnType<typeof side>, d: typeof db) => {
           s.parts++;
+          // A part without faces (wires, points) has nothing to mesh: its own class, not a failure.
+          if (rowCount(d, 'face') === 0) { s.noFaces++; return new Map<number, number>(); }
           if (r instanceof Error || failedPart(r) || !r.indices.length) {
             s.failed++;
             // (Every failed part named with what it said: a throw's message, else its errors, else nothing meshed.)
             const errs = r instanceof Error ? [r.message] : r.diagnostics.filter((d) => d.severity === 'error')
               .map((d) => d.message);
-            s.failedEx.push(`${where}: ${errs.length ? errs.join('; ').slice(0, 300) : 'nothing meshed, no error said'}`);
+            s.failedEx.push(`${where}: `
+              + `${errs.length ? errs.join('; ').slice(0, 300) : 'nothing meshed, no error said'}`);
             return new Map<number, number>();
           }
           const m = facesMeshed(r);
@@ -215,10 +227,12 @@ export const check: FileCheck<undefined, Result> = {
           s.measuresValid += (r.measures ?? []).filter((x) => x.valid).length;
           return m;
         };
-        const mb = meshed(rb, M.before), ma = meshed(ra, M.after);
+        const mb = meshed(rb, M.before, db), ma = meshed(ra, M.after, da);
         M.before.ms += times[2 * k]!, M.after.ms += times[2 * k + 1]!;
-        const partFailedBefore = rb instanceof Error || failedPart(rb) || !rb.indices.length;
-        const partFailedAfter = ra instanceof Error || failedPart(ra) || !ra.indices.length;
+        const partFailedBefore = rowCount(db, 'face') > 0
+          && (rb instanceof Error || failedPart(rb) || !rb.indices.length);
+        const partFailedAfter = rowCount(da, 'face') > 0
+          && (ra instanceof Error || failedPart(ra) || !ra.indices.length);
         if (partFailedBefore && !partFailedAfter) M.partsGained++;
         if (!partFailedBefore && partFailedAfter) M.partsLost++;
         const pf = (R.perFile[b] ??= {})[name] ??= { lost: 0, gained: 0, tb: 0, ta: 0 };
@@ -231,15 +245,19 @@ export const check: FileCheck<undefined, Result> = {
           M.gained++;
           M.gainedEx.push(`${where} face #${id}${cbOf(id)}`);
         }
-        const ca = causes(ra);
+        const ca = causes(ra), ka = ra instanceof Error ? new Map<number, string>() : failedCauseKeys(ra);
+        // (A face the healed model doesn't have, healing removed or merged into another: not one the mesher lost.)
+        const healedFaces = new Set(Array.from({ length: rowCount(da, 'face') }, (_, f) => da.face.id[f]!));
         for (const id of mb.keys()) if (!ma.has(id)) {
           M.lost++;
-          const why = ra instanceof Error ? `the part: ${fold(ra.message)}` : partFailedAfter ? 'the part failed'
-            : ca.has(id) ? fold(ca.get(id)!) : 'no cause given';
-          M.lostEx.push(`${where} face #${id}: ${ca.has(id) ? ca.get(id) : why}`);
+          const why = !healedFaces.has(id) ? 'not in the healed model (healing removed it or merged it into another)'
+            : ra instanceof Error ? `the part: ${errorKey(ra)}` : partFailedAfter ? 'the part failed'
+            : ka.get(id) ?? 'no cause given';
+          const words = ra instanceof Error ? ra.message.split('\n')[0]! : ca.get(id) ?? why;
+          M.lostEx.push(`${where} face #${id}: ${words}`);
           const t = M.lostBy[why] ??= { n: 0, ex: [] };
           t.n++;
-          if (t.ex.length < 2) t.ex.push(`${where} face #${id}`);
+          if (t.ex.length < 2) t.ex.push(`${where} face #${id}: ${words}`);
         }
         // Shells meshed facing into the material by the mesh rule, joined as tessellateScene joins them.
         for (const [r, d, k2] of [[rb, db, 'before'], [ra, da, 'after']] as const) {
@@ -264,20 +282,26 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 function merge(all: Result, r: Result) {
-  for (const k of ['files', 'skipped', 'parts', 'faces', 'healCpuMs', 'healWallMs', 'importCpuMs', 'capped'] as const) {
+  for (const k of ['files', 'skipped', 'parts', 'faces', 'healCpuMs', 'healWallMs', 'importCpuMs'] as const) {
     all[k] += r[k];
   }
-  all.slowest.push(...r.slowest);
+  for (const x of r.slowest) all.slowest.push(x);
+  for (const [k, t] of Object.entries(r.healFailed)) {
+    const x = all.healFailed[k] ??= { n: 0, ex: [] };
+    x.n += t.n, x.ex.push(...t.ex.slice(0, EXAMPLES - x.ex.length));
+  }
   all.slowest.sort((a, b) => b.ms - a.ms).splice(10);
   for (const b of backends) {
     const A = all.mesh[b], B = r.mesh[b];
     for (const s of ['before', 'after'] as const) {
-      for (const k of ['parts', 'failed', 'faces', 'triangles', 'measuresValid', 'ms'] as const) A[s][k] += B[s][k];
-      A[s].failedEx.push(...B[s].failedEx);
+      for (const k of ['parts', 'noFaces', 'failed', 'faces', 'triangles', 'measuresValid', 'ms'] as const) {
+        A[s][k] += B[s][k];
+      }
+      for (const x of B[s].failedEx) A[s].failedEx.push(x);
     }
     for (const k of ['gained', 'lost', 'partsGained', 'partsLost'] as const) A[k] += B[k];
-    A.gainedEx.push(...B.gainedEx);
-    A.lostEx.push(...B.lostEx);
+    for (const x of B.gainedEx) A.gainedEx.push(x);
+    for (const x of B.lostEx) A.lostEx.push(x);
     for (const [k, t] of Object.entries(B.lostBy)) {
       const x = A.lostBy[k] ??= { n: 0, ex: [] };
       x.n += t.n, x.ex.push(...t.ex.slice(0, 2 - x.ex.length));
@@ -300,7 +324,7 @@ function merge(all: Result, r: Result) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const all = fresh(), failed: string[] = [];
   const t0 = performance.now();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((p) => ({ path: p, job: undefined })),
@@ -315,14 +339,21 @@ if (import.meta.main) {
   const on = Object.keys(healOn);
   console.log(`\nHealing with cad-heal's default fixes${on.length ? `, and ${on.join(', ')} on` : ''}.`);
   console.log(`Cost: healing ${s(all.healCpuMs)} of CPU (the importing process's, its healing pool included), `
-    + `${s(all.healWallMs)} of wall time summed over files; importing (without healing) ${s(all.importCpuMs)} of CPU; `
-    + `${all.capped} diagnostics of healing cut short`);
+    + `${s(all.healWallMs)} of wall time summed over files; importing (without healing) ${s(all.importCpuMs)} of CPU`);
+  const why = { cpuTimeout: 'the CPU cap', timeout: 'the wall timeout', error: 'an error without a pool code' } as
+    Record<string, string>;
+  const failedBy = Object.entries(all.healFailed).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  console.log(`  parts whose healing failed (kept as imported): ${failedBy.reduce((n, [, t]) => n + t.n, 0)}`);
+  for (const [k, t] of failedBy) console.log(`    ${t.n} by ${why[k] ?? `the pool's ${k}`}: ${t.ex.join(', ')}`);
+  // Planted: every B-rep part's healing fails, by the planted cause.
+  const plantedWhy = { healCap: 'cpuTimeout', healWall: 'timeout', healJob: 'jobFailed' }[PLANT ?? ''];
+  if (plantedWhy) plantVerdict(all.parts, all.healFailed[plantedWhy]?.n ?? 0);
   console.log('  the slowest files to heal (wall):');
   for (const x of all.slowest) console.log(`    ${s(x.ms).padStart(8)}  ${x.file}`);
   for (const b of backends) {
     const M = all.mesh[b];
     console.log(`\n${b}: as imported / healed: parts failed ${M.before.failed} / ${M.after.failed} `
-      + `(of ${M.before.parts}),`
+      + `(of ${M.before.parts}; without faces, so not meshed: ${M.before.noFaces} / ${M.after.noFaces}),`
       + ` faces meshed ${M.before.faces} / ${M.after.faces}, triangles ${M.before.triangles} / ${M.after.triangles},`
       + ` valid measures ${M.before.measuresValid} / ${M.after.measuresValid}, meshing ${s(M.before.ms)} / `
       + `${s(M.after.ms)} (each request's wall time, summed)`);

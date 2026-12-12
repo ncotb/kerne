@@ -112,6 +112,12 @@ std::string jsonEscape(const std::string& t)
   return o;
 }
 
+// The diag of a part OCCT threw on: its kind, and OCCT's text as it gave it (any quote or backslash escaped).
+std::string failureDiag(const char* what)
+{
+  return std::string("{\"error\":\"Standard_Failure\",\"what\":\"") + jsonEscape(what ? what : "") + "\"}";
+}
+
 struct MeshOptions
 {
   int    algo          = -1; // IMeshTools_MeshAlgoType: -1 default (Watson), 0 Watson, 1 Delabella
@@ -595,7 +601,7 @@ int occt_tessellate(const char* data, int len, int rootId, double linDefl, doubl
   }
   catch (const Standard_Failure& e)
   {
-    g.diag = std::string("{\"error\":\"Standard_Failure\",\"what\":\"") + e.what() + "\"}";
+    g.diag = failureDiag(e.what());
     return -3;
   }
   catch (...)
@@ -631,13 +637,25 @@ int occt_tessellate_model(const uint8_t* data, int len, double linDefl, double a
     std::vector<double> aligned(((size_t)len + 7) / 8);
     std::memcpy(aligned.data(), data, (size_t)len);
     BuiltPart b = buildPart(reinterpret_cast<const uint8_t*>(aligned.data()), (size_t)len);
+    // Each warning {kind, entity, ids: [its id] (none for 0), field}; a refusal {error, unbuilt, field, what}.
+    auto str = [](const std::string& t) { return "\"" + jsonEscape(t) + "\""; };
     std::string builder = "[";
     for (size_t i = 0; i < b.warnings.size(); ++i)
-      builder += (i ? ",\"" : "\"") + jsonEscape(b.warnings[i]) + "\"";
+    {
+      const BuiltPart::Warning& w = b.warnings[i];
+      builder += std::string(i ? "," : "") + "{\"kind\":" + str(w.kind) + ",\"entity\":" + str(w.entity)
+        + ",\"ids\":[" + (w.id ? std::to_string(w.id) : "") + "]";
+      if (!w.key.empty()) builder += "," + str(w.key) + ":" + str(w.value);
+      builder += "}";
+    }
     builder += "]";
     if (!b.error.empty())
     {
-      g.diag = "{\"error\":\"" + jsonEscape(b.error) + "\",\"builder\":" + builder + "}";
+      g.diag = "{\"error\":" + str(b.error);
+      if (!b.unbuilt.empty()) g.diag += ",\"unbuilt\":" + str(b.unbuilt);
+      if (!b.unbuiltKey.empty()) g.diag += "," + str(b.unbuiltKey) + ":" + str(b.unbuiltValue);
+      if (!b.what.empty()) g.diag += ",\"what\":" + str(b.what);
+      g.diag += ",\"builder\":" + builder + "}";
       return -5;
     }
     DE_ShapeFixParameters fix = DESTEP_Parameters::GetDefaultShapeFixParameters();
@@ -699,7 +717,7 @@ int occt_tessellate_model(const uint8_t* data, int len, double linDefl, double a
   }
   catch (const Standard_Failure& e)
   {
-    g.diag = std::string("{\"error\":\"Standard_Failure\",\"what\":\"") + jsonEscape(e.what()) + "\"}";
+    g.diag = failureDiag(e.what());
     return -3;
   }
   catch (...)
@@ -752,5 +770,7 @@ int             occt_num_outlines() { return (int)(g.outlines.size() / 3); }
 // (The id arrays' type: an adapter checks for it, and refuses modules whose ids were int32 with -1 for none.)
 int             occt_ids_u32() { return 1; }
 const char*     occt_diag() { return g.diag.c_str(); }
+// For tests: the diag a failure with OCCT's text `what` gives, no input being known to make OCCT say any quote.
+void            occt_test_failure_diag(const char* what) { g.diag = failureDiag(what); }
 void            occt_free() { g = Result(); }
 }

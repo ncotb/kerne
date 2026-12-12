@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Schema, type SchemaDictionary } from '@ncotb/step-schemas';
-import { openModel, parseStep, Reader, readJson, StepModel, writeJson, fileDocument, type Value
-  } from '../src/index.ts';
+import { AmbiguousAttributeError, type AttributeProblem, type Expected, openModel, parseStep, Reader, readJson,
+  StepModel, stepCoded, stepHasCode, writeJson, fileDocument, type Value, type ValueKind } from '../src/index.ts';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -10,8 +10,11 @@ const parse = (s: string) => parseStep(enc.encode(s));
 const file = (schema: string, data: string) =>
   parse(`ISO-10303-21;HEADER;FILE_SCHEMA((${schema ? `'${schema}'` : ''}));ENDSEC;DATA;\n${data}\nENDSEC;`
     + `END-ISO-10303-21;`);
-const messages = (b: { diagnostics: { severity: string; message: string }[] }) => b.diagnostics.map(
-  (d) => `${d.severity}: ${d.message}`);
+/** What was said: each diagnostic's severity, code and data. */
+const said = (b: { diagnostics: { severity: string; code?: string; data?: unknown }[] }) => b.diagnostics.map(
+  (d) => [d.severity, d.code, d.data]);
+/** step.attribute's data. */
+const attr = (owner: string, name: string, problem: AttributeProblem) => ({ owner, name, problem });
 
 const AP214 = 'AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }';
 const DATA = `#1=CARTESIAN_POINT('origin',(0.,-1.5,1.));
@@ -36,13 +39,13 @@ test('openModel: dictionary from FILE_SCHEMA, AP242 fallback, no dictionary', as
   assert.equal(ap242.fallback, undefined); // it would be the same dictionary
   const none = await openModel(file('STRUCTURAL_ANALYSIS_DESIGN', DATA));
   assert.equal(none.schema, undefined);
-  assert.deepEqual(messages(none),
-    ["warning: no dictionary for FILE_SCHEMA ('STRUCTURAL_ANALYSIS_DESIGN'); binding with "
-    + "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF"]);
+  assert.deepEqual(said(none), [['warning', 'step.noDictionary',
+    { schemas: ['STRUCTURAL_ANALYSIS_DESIGN'], fallback: 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF' }]]);
   assert.equal(none.bind(0).schema, none.fallback);
   const bare = await openModel(file('', DATA), { fallback: null });
-  assert.deepEqual(messages(bare), ['warning: no dictionary for FILE_SCHEMA (none)']);
-  assert.deepEqual(messages(bare.bind(0)), ['warning: unknown entity CARTESIAN_POINT']);
+  assert.deepEqual(said(bare), [['warning', 'step.noDictionary', { schemas: [] }]]);
+  assert.deepEqual(said(bare.bind(0)),
+    [['warning', 'step.unbound', { types: ['CARTESIAN_POINT'], unknown: ['CARTESIAN_POINT'] }]]);
 });
 
 test('bind: names, qualified names, complex instances, the tolerance policy', async () => {
@@ -57,7 +60,7 @@ test('bind: names, qualified names, complex instances, the tolerance policy', as
   assert.deepEqual(pt.get('representation_item.name'), { k: 'str', v: 'origin' });
   assert.equal(pt.get('nothing'), undefined);
   assert.deepEqual(pt.diagnostics, []);
-  assert.deepEqual(messages(m.bind(p(3), { check: true })), []); // optional ref_direction is $
+  assert.deepEqual(said(m.bind(p(3), { check: true })), []); // optional ref_direction is $
 
   // A complex instance: each partial's own attributes, with SI_UNIT making NAMED_UNIT.dimensions derived.
   const unit = m.bind(p(4), { check: true });
@@ -69,34 +72,44 @@ test('bind: names, qualified names, complex instances, the tolerance policy', as
   assert.deepEqual(unit.diagnostics, []);
 
   // AP214 derives NAMED_UNIT.dimensions for CONVERSION_BASED_UNIT, but writers give a value.
-  assert.deepEqual(messages(m.bind(p(8), { check: true })),
-    ['warning: NAMED_UNIT.dimensions: value where the schema derives the attribute (*)']);
+  assert.deepEqual(said(m.bind(p(8), { check: true })),
+    [['warning', 'step.attribute', attr('NAMED_UNIT', 'dimensions', { kind: 'valueForDerived' })]]);
   // An AP242 entity in an AP214 file binds with the fallback.
   const cl = m.bind(p(5), { check: true });
   assert.equal(cl.schema, m.fallback);
-  assert.deepEqual(messages(cl),
-    ['info: COORDINATES_LIST not in AUTOMOTIVE_DESIGN; bound with AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF']);
+  assert.deepEqual(said(cl), [['info', 'step.boundWith', { types: ['COORDINATES_LIST'], schema: 'AUTOMOTIVE_DESIGN',
+    with: 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF' }]]);
   assert.deepEqual(cl.get('position_coords'),
     { k: 'list', v: [{ k: 'reals', v: [0, 0, 0] }, { k: 'reals', v: [1, 0, 0] }] });
   // Unknown entities and wrong attribute counts stay positional.
   const unknown = m.bind(p(6));
   assert.equal(unknown.attributes, undefined);
   assert.equal(unknown.get('x'), undefined);
-  assert.deepEqual(messages(unknown), ['warning: unknown entity MYSTERY_ENTITY']);
-  assert.deepEqual(messages(m.bind(p(7))), ['warning: DIRECTION: 3 attributes, schema has 2']);
+  assert.deepEqual(said(unknown),
+    [['warning', 'step.unbound', { types: ['MYSTERY_ENTITY'], unknown: ['MYSTERY_ENTITY'] }]]);
+  // A complex instance: its unknown partials named; with some only in the fallback, those named.
+  const mixed = await openModel(file(AP214, `#1=(MYSTERY_ENTITY()REPRESENTATION_ITEM(''));`));
+  assert.deepEqual(said(mixed.bind(0)), [['warning', 'step.unbound',
+    { types: ['MYSTERY_ENTITY', 'REPRESENTATION_ITEM'], unknown: ['MYSTERY_ENTITY'] }]]);
+  const apart = await openModel(file(AP214, `#1=(COORDINATES_LIST(1,((0.,0.,0.)))GEOMETRIC_REPRESENTATION_ITEM()`
+    + `REPRESENTATION_ITEM(''));`));
+  assert.deepEqual(said(apart.bind(0)), [['info', 'step.boundWith', { types: ['COORDINATES_LIST'],
+    schema: 'AUTOMOTIVE_DESIGN', with: 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF' }]]);
+  assert.deepEqual(said(m.bind(p(7))),
+    [['warning', 'step.attributeCount', { type: 'DIRECTION', count: 3, expected: 2 }]]);
   const short = (await openModel(file(AP214, `#1=DIRECTION('');`))).bind(0);
-  assert.deepEqual([short.attributes, messages(short)],
-    [undefined, ['warning: DIRECTION: 1 attributes, schema has 2']]);
+  assert.deepEqual([short.attributes, said(short)],
+    [undefined, [['warning', 'step.attributeCount', { type: 'DIRECTION', count: 1, expected: 2 }]]]);
   // Without check, only the structural problems are reported.
-  assert.deepEqual(messages(m.bind(p(8))), messages(m.bind(p(8), { check: true })));
+  assert.deepEqual(said(m.bind(p(8))), said(m.bind(p(8), { check: true })));
 
   // AP242 doesn't derive it, so there `*` is the problem. Partials out of order are noted.
   const m242 = await openModel(
     file('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF',
     `#8=(NAMED_UNIT(*)LENGTH_UNIT()CONVERSION_BASED_UNIT('INCH',#9));`
     + `\n#9=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#4);`));
-  assert.deepEqual(messages(m242.bind(0)),
-    ["info: partials not in alphabetical order", "warning: NAMED_UNIT.dimensions: * but the attribute isn't derived"]);
+  assert.deepEqual(said(m242.bind(0)), [['info', 'step.partialsOrder', {}],
+    ['warning', 'step.attribute', attr('NAMED_UNIT', 'dimensions', { kind: 'derivedNotDerived' })]]);
 });
 
 test('types, isInstanceOf, instancesOf, referrers', async () => {
@@ -122,9 +135,10 @@ test('types, isInstanceOf, instancesOf, referrers', async () => {
   assert.deepEqual(ids(m.referrers(p(1))), [3, 12, 13, 14, 15]);
   assert.deepEqual(ids(m.referrers(p(2))), [3, 11, 15]);
   assert.deepEqual(ids(m.referrers(p(14))), []);
-  assert.deepEqual(messages(m.bind(p(14), { check: true })), [
-    'warning: EDGE.edge_start: dangling reference',
-    'warning: EDGE.edge_end: reference to CARTESIAN_POINT, expected VERTEX',
+  assert.deepEqual(said(m.bind(p(14), { check: true })), [
+    ['warning', 'step.attribute', attr('EDGE', 'edge_start', { kind: 'dangling' })],
+    ['warning', 'step.attribute', attr('EDGE', 'edge_end',
+      { kind: 'referenceTo', types: ['CARTESIAN_POINT'], expected: { type: 'VERTEX' } })],
   ]);
 });
 
@@ -162,50 +176,62 @@ test('value checks against declared types', () => {
   const good = `#1=THING('t',1,2.,3,"0F",.T.,.U.,.RED.,4.,LENGTH(5.),(1.,2.),(#2,#3),$,(1,$));\n#2=BASE('b');`
     + `\n#3=TWIN('w','v');\n#4=OTHER('o');`;
   const m = new StepModel(file('TEST', good), new Schema(dict));
-  assert.deepEqual(messages(m.bind(0, { check: true })), []);
-  // Each variation of #1 and the problems it should report.
-  const cases: [string, string[]][] = [
+  assert.deepEqual(said(m.bind(0, { check: true })), []);
+  // Each variation of #1 and the problems it should report: the attribute (owner.name) and the problem.
+  const got = (k: ValueKind['k'], name?: string): ValueKind => (name === undefined ? { k } : { k, name });
+  const expected = (type: string, g: ValueKind, as?: Expected['as']): AttributeProblem =>
+    ({ kind: 'expected', expected: as ? { type, as } : { type }, got: g });
+  const size = (agg: string, n: number, lo: number, hi: number | null): AttributeProblem =>
+    ({ kind: 'aggregateSize', agg, n, lo, hi });
+  const cases: [string, [string, AttributeProblem][]][] = [
     ["THING('t',1.,2,3.,'x',.U.,.X.,.BLUE.,LENGTH(4.),5.,(1.),(#4),7,(1,2,3))", [
-      'THING.i: expected INTEGER, got a real', 'THING.r: expected REAL, got an integer',
-      'THING.b: expected BINARY, got a string',
-      'THING.bool: expected BOOLEAN, got .U.', 'THING.lg: expected LOGICAL, got .X.',
-      'THING.e: .BLUE. is not a COLOUR value',
-      'THING.len: typed parameter LENGTH(...) where a plain value is expected (only SELECT values are typed)',
-      'THING.s: a real without a type name in SELECT MEASURE_OR_BASE', 'THING.pts: LIST of 1 elements, expected [2:3]',
-      'THING.refs: reference to OTHER, expected BASE', 'THING.holes: ARRAY of 3 elements, expected [1:2]',
+      ['THING.i', expected('INTEGER', got('real'))], ['THING.r', expected('REAL', got('int'))],
+      ['THING.b', expected('BINARY', got('str'))],
+      ['THING.bool', expected('BOOLEAN', got('enum', 'U'))], ['THING.lg', expected('LOGICAL', got('enum', 'X'))],
+      ['THING.e', { kind: 'notEnumValue', value: 'BLUE', type: 'COLOUR' }],
+      ['THING.len', { kind: 'typedPlain', type: 'LENGTH' }],
+      ['THING.s', { kind: 'untypedInSelect', got: got('real'), select: 'MEASURE_OR_BASE' }],
+      ['THING.pts', size('LIST', 1, 2, 3)],
+      ['THING.refs', { kind: 'referenceTo', types: ['OTHER'], expected: { type: 'BASE' } }],
+      ['THING.holes', size('ARRAY', 3, 1, 2)],
     ]],
-    ["THING($,'1',2.,.T.,\"0F\",.T.,.U.,'RED',4.,COLOUR(.GREEN.),(1.,'a'),(#2,#99),$,(1,2))", [
-      'BASE.name: $ in a mandatory attribute', 'THING.i: expected INTEGER, got a string',
-      'THING.n: expected NUMBER, got .T.',
-      'THING.e: expected COLOUR, got a string', 'THING.pts: expected REAL, got a string',
-      'THING.refs: dangling reference',
+    // (An attribute's problems each said once: two dangling references one problem, two wrong kinds two.)
+    ["THING($,'1',2.,.T.,\"0F\",.T.,.U.,'RED',4.,COLOUR(.GREEN.),(1.,'a',.T.),(#2,#99,#98),$,(1,2))", [
+      ['BASE.name', { kind: 'unsetMandatory' }], ['THING.i', expected('INTEGER', got('str'))],
+      ['THING.n', expected('NUMBER', got('enum', 'T'))],
+      ['THING.e', expected('COLOUR', got('str'))], ['THING.pts', expected('REAL', got('str'))],
+      ['THING.pts', expected('REAL', got('enum', 'T'))], ['THING.refs', { kind: 'dangling' }],
     ]],
     // a specialization of LENGTH
     ["THING('t',1,2.,3,\"0F\",.T.,.U.,.RED.,4.,POSITIVE_LENGTH(5.),(1.,2.),(#2),$,(1,2))", []],
     ["THING('t',1,2.,3,\"0F\",.T.,.U.,.RED.,4.,#2,(1.,2.),(#2),$,(1,2))", []], // an entity through the inner SELECT
     ["THING('t',1,2.,3,\"0F\",.T.,.U.,.RED.,4.,COLOUR(.BLUE.),(1.,2.),(#2),$,(1,2))",
-      ['THING.s: .BLUE. is not a COLOUR value']],
+      [['THING.s', { kind: 'notEnumValue', value: 'BLUE', type: 'COLOUR' }]]],
     ["THING('t',1,2.,3,\"0F\",.T.,.U.,.RED.,4.,#4,(1.,2.),(#2),$,(1,2))",
-      ['THING.refs: reference to OTHER, expected SELECT MEASURE_OR_BASE'.replace('THING.refs', 'THING.s')]],
+      [['THING.s', { kind: 'referenceTo', types: ['OTHER'], expected: { type: 'MEASURE_OR_BASE', as: 'select' } }]]],
     ["THING('t',1,2.,3,\"0F\",.T.,.U.,.RED.,4.,REAL(1.),(1.,2.),(#2),$,(1,*))", [
-      'THING.s: typed parameter REAL(...) is not in SELECT MEASURE_OR_BASE', 'THING.holes: * inside a value',
+      ['THING.s', { kind: 'typedNotInSelect', type: 'REAL', select: 'MEASURE_OR_BASE' }],
+      ['THING.holes', { kind: 'derivedInside' }],
     ]],
     ["THING('t',1,2.,3,\"0F\",.T.,.U.,.RED.,4.,(1.),(1.,2.),(),$,(1,2))", [
-      'THING.s: expected SELECT MEASURE_OR_BASE, got a list', 'THING.refs: SET of 0 elements, expected [1:?]',
+      ['THING.s', expected('MEASURE_OR_BASE', got('list'), 'select')], ['THING.refs', size('SET', 0, 1, null)],
     ]],
-    ["THING('t',1,2.,3,\"0F\",.T.,.U.,.RED.,4.,#2,(1.,2.),(#2,$),$,(1,2))", ['THING.refs: $ in SET']],
+    ["THING('t',1,2.,3,\"0F\",.T.,.U.,.RED.,4.,#2,(1.,2.),(#2,$),$,(1,2))",
+      [['THING.refs', { kind: 'unsetInAggregate', agg: 'SET' }]]],
   ];
-  for (const [inst, expected] of cases) {
+  for (const [inst, problems] of cases) {
     const mm = new StepModel(file('TEST', `#1=${inst};\n#2=BASE('b');\n#3=TWIN('w','v');\n#4=OTHER('o');`),
       new Schema(dict));
     const b = mm.bind(0, { check: true });
-    assert.deepEqual(b.diagnostics.map((d) => d.message), expected, inst);
-    assert.ok(b.diagnostics.every(
-      (d) => d.severity === (d.message.includes('mandatory') ? 'info' : 'warning') && d.id === 1));
+    assert.deepEqual(b.diagnostics.map((d) => (stepHasCode(d, 'step.attribute')
+      ? [`${d.data.owner}.${d.data.name}`, d.data.problem] : d.code)), problems, inst);
+    assert.ok(b.diagnostics.every((d) => stepHasCode(d, 'step.attribute')
+      && d.severity === (d.data.problem.kind === 'unsetMandatory' ? 'info' : 'warning') && d.id === 1));
   }
   // A name declared by two supertypes is ambiguous unless qualified.
   const twin = m.bind(2);
-  assert.throws(() => twin.get('name'), /ambiguous/);
+  assert.throws(() => twin.get('name'), { name: 'AmbiguousAttributeError', id: 3, attribute: 'name' });
+  assert.throws(() => twin.get('name'), AmbiguousAttributeError);
   assert.deepEqual([twin.get('BASE.name'), twin.get('other.name')],
     [{ k: 'str', v: 'w' }, { k: 'str', v: 'v' }] as Value[]);
 });
@@ -224,8 +250,8 @@ test('raw JSON with attribute names; the loader ignores them', async () => {
   assert.deepEqual(readJson(json), readJson(writeJson(fileDocument(f))));
 });
 
-test('a complex instance\'s REPRESENTATION_ITEM() without its name: read as \'\', a repair; missingNames false: unbound',
-  async () => {
+test('a complex instance\'s REPRESENTATION_ITEM() without its name: read as \'\', a repair; missingNames false: '
+  + 'unbound', async () => {
     const data = `#1=CARTESIAN_POINT('',(0.,0.,0.));
 #2=(BOUNDED_SURFACE()B_SPLINE_SURFACE(1,1,((#1,#1),(#1,#1)),.UNSPECIFIED.,.F.,.F.,.F.)
 B_SPLINE_SURFACE_WITH_KNOTS((2),(2),(0.,1.),(0.,1.),.UNSPECIFIED.)GEOMETRIC_REPRESENTATION_ITEM()
@@ -242,7 +268,7 @@ RATIONAL_B_SPLINE_SURFACE(((1.,1.),(1.,1.))));
     const b = m.bind(1);
     assert.deepEqual(b.get('name'), { k: 'str', v: '' });
     assert.deepEqual(b.get('u_degree'), { k: 'int', v: 1 });
-    const repaired = [{ severity: 'warning', message: 'REPRESENTATION_ITEM() without its name (read as \'\')', id: 2 }];
+    const repaired = [{ ...stepCoded('warning', 'step.itemNameMissing', {}), id: 2 }];
     assert.deepEqual(b.repairs, repaired);
     assert.deepEqual(b.diagnostics, repaired);
     // With its name, nothing repaired; out of order, the same repair.
@@ -251,12 +277,11 @@ RATIONAL_B_SPLINE_SURFACE(((1.,1.),(1.,1.))));
     assert.deepEqual(m.bind(3).get('name'), { k: 'str', v: '' });
     // Only a complex instance's partial: a simple one missing its name stays unbound.
     const simple = m.bind(4);
-    assert.deepEqual([simple.attributes, simple.repairs, messages(simple)],
-      [undefined, [], ['warning: REPRESENTATION_ITEM: 0 attributes, schema has 1']]);
+    const count = (type: string) => [['warning', 'step.attributeCount', { type, count: 0, expected: 1 }]];
+    assert.deepEqual([simple.attributes, simple.repairs, said(simple)], [undefined, [], count('REPRESENTATION_ITEM')]);
     // Only REPRESENTATION_ITEM's: another partial missing its name stays unbound.
     const other = m.bind(5);
-    assert.deepEqual([other.attributes, other.repairs, messages(other)],
-      [undefined, [], ['warning: PRE_DEFINED_ITEM: 0 attributes, schema has 1']]);
+    assert.deepEqual([other.attributes, other.repairs, said(other)], [undefined, [], count('PRE_DEFINED_ITEM')]);
     // A reader reports the repair once, however often it reads the instance.
     const r = new Reader(m);
     r.attr(1, 'name');
@@ -266,7 +291,6 @@ RATIONAL_B_SPLINE_SURFACE(((1.,1.),(1.,1.))));
     // The opt-out: unbound, as before.
     const strict = await openModel(file(AP214, data), { missingNames: false });
     const u = strict.bind(1);
-    assert.deepEqual([u.attributes, u.repairs, messages(u)],
-      [undefined, [], ['warning: REPRESENTATION_ITEM: 0 attributes, schema has 1']]);
+    assert.deepEqual([u.attributes, u.repairs, said(u)], [undefined, [], count('REPRESENTATION_ITEM')]);
     assert.deepEqual(new StepModel(file(AP214, data), strict.schema).bind(1).get('name'), { k: 'str', v: '' });
   });

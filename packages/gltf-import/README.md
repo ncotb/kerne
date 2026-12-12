@@ -12,6 +12,16 @@ npm install @ncotb/gltf-import
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene it builds, through `sceneFromTree`, and its diagnostics.
+- [`@gltf-transform/core`](https://www.npmjs.com/package/@gltf-transform/core): reading glTF and GLB into a document.
+- [`@gltf-transform/extensions`](https://www.npmjs.com/package/@gltf-transform/extensions): glTF's extensions, so files that use them read.
+- [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf): decoding Draco-compressed meshes, loaded only when a file has them.
+- [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer): decoding meshopt-compressed buffers, loaded only when a file has them.
+
+Its tests also use [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md) and [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md).
+
 ## Usage
 
 glTF 2.0 to a scene, read with glTF-Transform: `await importGltf(bytes)` for a GLB, `await importGltf({ json, resources })` for a `.gltf` and the files its buffers name (data URIs need none; one not given is an error). Draco and meshopt are decoded on reading (their decoders imported only for files that use them); in a bundled page, `importGltf(input, { draco: { locateFile: () => wasmUrl } })` tells Draco's decoder where its WebAssembly is (or `wasmBinary`, its bytes), as the viewer's model worker does. It returns the scene and its diagnostics, as `threejs-import` does, through the same `sceneFromTree`.
@@ -31,13 +41,14 @@ console.log(viewDifferences({ scene, view: exportView(scene) }, { scene: back, v
 ```
 
 - **Our files with extras**, beyond what three.js JSON's give: faces by Draco's `_FACE` attribute (Draco reorders triangles); hidden placements written with `KHR_node_visibility` hidden, and those left out (the default) back as hidden where another instance of their component has them, else absent (compare with `viewDifferences`' `skipHidden`); GPU instances (`EXT_mesh_gpu_instancing`) put back in the tree where their extras' `path` says, with their edges, curves and points, the tree nodes the export left empty made again from the names along the path (tree nodes carry their `path` in their extras since 2026-10-29).
-- **Other files**, as three.js JSON's: a node of meshes alone a placed part, every other node a component, the scene's nodes the roots, a part shared wherever the file reuses it, its triangle primitives (if more than one) its faces, numbered from 0, each with its material (Onshape writes a primitive per face, so its parts close up for section caps); line strips and loops as segments, triangle strips and fans as triangles; base colour factors converted from linear (glTF's) to sRGB, except Onshape's (`srgbFactorsFrom(generator)`), which are sRGB already; GPU instances a placement per instance; textures ignored (a warning). glTF-Transform's own messages (an optional extension it doesn't know) become diagnostics.
+- **Other files**, as three.js JSON's: a node of meshes alone a placed part, every other node a component, the scene's nodes the roots, a part shared wherever the file reuses it, its triangle primitives (if more than one) its faces, numbered from 0, each with its material (Onshape writes a primitive per face, so its parts close up for section caps); line strips and loops as segments, triangle strips and fans as triangles; base colour factors converted from linear (glTF's) to sRGB, except Onshape's (`srgbFactorsFrom(generator)`), which are sRGB already; GPU instances a placement per instance; no node read by its name, except in our own files without extras (`asset.generator` is our exporter's, `GENERATORS.gltf`), whose parts' `edges`, `curves` and `points` nodes are their lines and points, as three.js JSON's are; textures ignored (a warning). glTF-Transform's own messages (an optional extension it doesn't know) become diagnostics.
 
 ## Notes
 
 - It reads with glTF-Transform 4.5.1's `WebIO` and `ALL_EXTENSIONS`; the draco3dgltf and meshoptimizer decoders are imported only when a file uses them.
 - glTF-Transform replaces `asset.generator`, so the generator is read from the file's JSON: that's how Onshape's files are told apart (Onshape writes sRGB in `baseColorFactor`: its GLB's factors equal its STEP's).
-- A `.gltf` whose `.bin` isn't given is an error (`files not given: ...`), not an empty scene.
+- A `.gltf` whose `.bin` isn't given is an error (`import.filesMissing`, its URIs in `files`), not an empty scene.
+- Diagnostics carry `import.*` codes and data (cad-scene's `import-codes.ts`); glTF-Transform's own words are `import.gltfLog`'s `text`, for people only.
 - glTF-Transform's warnings become info diagnostics, its errors warnings.
 
 ## More

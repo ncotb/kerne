@@ -53,7 +53,7 @@ test('coverage_corpus: HEAL=1 heals the parts before meshing; without it they ar
     assert.match(off, /; healing off; /);
     assert.match(on, /; healing on \(cad-heal's default fixes\); /);
     assert.match(off, /faces without triangles failed 1 of 9 /);
-    assert.match(off, /heal\.step #\d+ face #\d+ \(plane\): invalidModel: its boundary in \(u, v\) through its own /);
+    assert.match(off, /heal\.step #\d+ face #\d+ \(plane\): invalidModel: boundaryThroughPoint /);
     assert.match(on, /ours parts: ok 4, partial 0, no triangles 0, /);
     assert.match(on, /ours: faces beyond repair \(input, apart from our failures\): 0 of 9 /);
   } finally {
@@ -61,22 +61,12 @@ test('coverage_corpus: HEAL=1 heals the parts before meshing; without it they ar
   }
 });
 
-test('beyondRepair: the far-off cause (a use with no feet on its surface); nothing else, not the face kept far '
-  + 'off or failed for it without keepDefects, nor healing\'s growth past repair', () => {
-  assert.ok(beyondRepair("invalidModel: a use of an edge whose curve is far off its face's surface"));
-  for (const c of ['invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)',
-    'invalidModel: an edge (#0) 0.5 mm off its surface, 50 x max(d, tol)',
-    'invalidModel: a vertex (#66) 3.32 mm off its surface, 33.22 x max(d, tol)',
-    'invalidModel: an edge (#307458) whose tolerance healing grew from 1e-05 to 289 mm, past repair',
-    'invalidModel: a vertex (#74) whose tolerance healing grew from 1e-05 to 3.32 mm, past repair',
-    'noConvergence: an edge (#307458) whose tolerance healing grew from 1e-05 to 289 mm, past repair',
-    'invalidModel: an edge (#307458) whose tolerance healing grew from 1e-05 to 289 mm',
-    'invalidModel: a face (#3) whose tolerance healing grew from 1e-05 to 289 mm, past repair',
-    'invalidModel: an edge (#x) whose tolerance healing grew from 1e-05 to 289 mm, past repair',
-    'invalidModel: an edge (#307458) whose tolerance healing grew from 1e-05 to 289 mm, past repair, and more',
-    "invalidModel: a use of an edge whose curve is far off its face's surface (planted)", 'part over 120 s CPU',
-    'planted: invalidModel: an edge (#307458) whose tolerance healing grew from 1e-05 to 289 mm, past repair']) {
-    assert.ok(!beyondRepair(c), c);
+test('beyondRepair: the far-off cause\'s kind (a use with no feet on its surface); no other kind, not the face kept '
+  + 'far off or failed past its deflection, nor a face given no kind', () => {
+  assert.ok(beyondRepair('edgeOffSurface'));
+  for (const k of [undefined, '', 'boundaryCrossing', 'boundaryThroughPoint', 'useNotPlaced', 'useNotSampled',
+    'pastDeflection', 'capped', 'noTriangles', 'outOfMemory', 'edgeoffsurface', 'edgeOffSurface ']) {
+    assert.ok(!beyondRepair(k), String(k));
   }
 });
 

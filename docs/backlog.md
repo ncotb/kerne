@@ -1,6 +1,6 @@
 # Backlog
 
-Known work not yet scheduled. What is planned, in order, is the README's Roadmap. Work that belongs to one package is in that package's `docs/dev-notes.md`, under "Backlog"; this list holds the rest: new formats, work across packages, the tests', and open questions.
+Known work not yet scheduled. Work that belongs to one package is in that package's `docs/dev-notes.md`, under "Backlog"; this list holds the rest: new formats, work across packages, the tests', and open questions.
 
 ## Each package's
 
@@ -21,6 +21,7 @@ The research behind these is in [`file_format_research.md`](file_format_research
 ## Geometry and tessellation
 
 - An on-demand check for geometric self-intersection, of meshes and of B-reps (faces crossing each other or themselves), apart from meshing; meshing checks topology only (oriented manifold per closed shell).
+- Native backends for Node (the CLI and other Node consumers), beside the WebAssembly modules every host runs today: a Node-API binding over each backend's C API (the functions the WebAssembly glue calls), lifting WebAssembly's 4 GB limit on a part and and running at native speed (tess-kerne keeps about 160-190 bytes per triangle, so a part past roughly 15-20M triangles fits only natively). What it takes: prebuilt binaries per platform for npm, the WebAssembly modules the fallback where none is prebuilt; the backends in child processes rather than worker threads, since a native crash ends the process where a WebAssembly trap is caught (tess-workers); a native OCCT build beside the WebAssembly one; the mesh cache's key naming the build, as native and WebAssembly results may differ in their last bits; the corpus checks run on both.
 - A strict mode for bit-identical results across platforms, at a cost in speed and complexity ([tess-kerne's dev notes](../packages/tess-kerne/docs/dev-notes.md): what differs and the fixes measured; [cad-geom's](../packages/cad-geom/docs/dev-notes.md)).
 - The TypeScript interrogation still sampled, moved onto cad-geom or kept with its limits stated: cad-brep's `nearestParam` (at runtime through `edgeParams` and trims, so `faceOutlines`), `nearestParams`, step-import's seam and coinciding p-curve judgements, cad-scene's area oracle and the corpus checks' `area_oracle.ts` (where each is used and how it fails: cad-brep's dev notes). cad-geom is the rigorous core these would call (inversion and projection with stated certainty, the face API, point classification through cad-oracle; what it still lacks for full rigour: its dev notes).
 
@@ -30,6 +31,11 @@ The research behind these is in [`file_format_research.md`](file_format_research
 
 - Corpus checks whose meshing times out under load give other counts from run to run (`roundtrip_corpus`'s `bug24024_slow_import.stp` "nothing to export"): to be made deterministic. (The viewer's load-sensitive checks: kerne-gui's dev notes.)
 - `backend_speed.ts` and `cache_check.ts` run again and their logs committed, with low power mode off and the CPU idle.
+- Planted runs counted apart from the results, as heal_again's (plants as extra work, on copies, counted only as planted and seen), so a planted run is also a reference run and needs no `PLANTED RUN` banner. Cheap where the plant goes into an in-memory copy before a pure judgement, or acts on results after meshing (the copy judged beside the real one): brep_corpus, area_model, brep_geometry, pcurve_corpus, geom2d_corpus, geom_curves, classify_corpus, unit_scale, oracle_corpus, kerne_corpus, manifold_corpus, coverage_corpus. Not cheap where the plant changes what a backend meshes or writes, so a second pass doubles the backend's work: native_route, step_route, step_roundtrip, roundtrip_corpus, bake_occt. heal_effect's plant fails every part's healing, a different run by nature.
+
+## Dependencies
+
+- `npm audit`'s moderate advisories on glob and minimatch, reached through kerne-gui's `vite-plugin-pwa` (via `workbox-build`): the fix is `vite-plugin-pwa` 1.1.0, a breaking change for the viewer's build, to be tried with the viewer's browser check.
 
 ## Documentation
 

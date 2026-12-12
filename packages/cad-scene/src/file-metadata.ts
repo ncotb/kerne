@@ -6,6 +6,13 @@
 import type { Properties } from './scene.ts';
 
 /**
+ * Our exporters' generator, written with or without our extras (glTF's `asset.generator`, three.js's
+ * `metadata.generator`): an importer that finds it knows the file's layout is ours (sceneFromTree's `ourLayout`).
+ * Compared whole, so it never changes.
+ */
+export const GENERATORS = { gltf: 'kerne gltf-export', threejs: 'kerne threejs-export' } as const;
+
+/**
  * Names writers put where an author goes when there's none (seen across the corpus's STEP files), compared trimmed and
  * lowercased; anything starting with `---` (converters' stamps) too.
  */

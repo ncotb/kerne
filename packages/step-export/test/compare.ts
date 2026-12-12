@@ -76,17 +76,20 @@ export function walk(d: BrepData): unknown[] {
   return JSON.parse(JSON.stringify(out));
 }
 
-/** Direction components (unit vectors, normalized again by a reader): their last bits are absolute, not relative. */
-const DIRECTION = /\.(direction|axis|xDir|refDirection|axisDirection|fixedReference)\[\d+\]$/;
+/**
+ * The keys of directions (unit vectors, normalized again by a reader): their components' last bits are absolute, not
+ * relative.
+ */
+const DIRECTION = new Set(['direction', 'axis', 'xDir', 'refDirection', 'axisDirection', 'fixedReference']);
 /** Last bits: within this many units in the last place. */
 export const LAST_BITS = 4;
 /**
- * Points (vertices', curves' and placements' coordinates): also equal within NEAR of the model's size (`size` to
- * differences), since a coordinate computed from others (a joined vertex between two curves' ends, computed again
- * when read: a curve-bounded face is written without vertices) carries their rounding, not its own; the unit
- * oracle's bound for the same values (step-import's unit-oracle.ts).
+ * The keys of points (vertices', curves' and placements' coordinates): also equal within NEAR of the model's size
+ * (`size` to differences), since a coordinate computed from others (a joined vertex between two curves' ends,
+ * computed again when read: a curve-bounded face is written without vertices) carries their rounding, not its own;
+ * the unit oracle's bound for the same values (step-import's unit-oracle.ts).
  */
-const POINT = /\.(point|origin|location)\[\d+\]$/;
+const POINT = new Set(['point', 'origin', 'location']);
 export const NEAR = 1e-12;
 
 /** A model's size for differences: its largest vertex coordinate's magnitude (0 without vertices). */
@@ -97,7 +100,12 @@ export function modelSize(d: BrepData): number {
 }
 
 export interface Difference {
+  /** Where, for people: `steps` written as `.key` and `[index]` (`.length` added for `length`). */
   path: string;
+  /** Where: each object key and array index from the root. */
+  steps: (string | number)[];
+  /** The array at `steps` of another length. */
+  length?: true;
   /** Only in the last bits (a unit conversion, a normalization), or more. */
   bits: boolean;
   /** Equal only within NEAR of the model's size: a point's coordinate computed from others (`bits` true too). */
@@ -111,22 +119,35 @@ export interface Difference {
  * coordinate within NEAR of it counts as last bits too (`nearZero`).
  */
 export function differences(a: unknown, b: unknown, path = '', out: Difference[] = [], size = 0): Difference[] {
+  return diff(a, b, path, [], out, size);
+}
+
+/** A coordinate of a vector of one of `kinds`: an index under one of those keys. */
+const coordinateOf = (steps: (string | number)[], kinds: Set<string>) => typeof steps.at(-1) === 'number'
+  && kinds.has(steps.at(-2) as string);
+
+function diff(a: unknown, b: unknown, path: string, steps: (string | number)[], out: Difference[], size: number):
+  Difference[] {
   if (Array.isArray(a)) {
-    if (!Array.isArray(b) || b.length !== a.length) out.push({ path: `${path}.length`, bits: false });
-    else a.forEach((x, i) => differences(x, b[i], `${path}[${i}]`, out, size));
+    if (!Array.isArray(b) || b.length !== a.length) {
+      out.push({ path: `${path}.length`, steps, length: true, bits: false });
+    } else a.forEach((x, i) => diff(x, b[i], `${path}[${i}]`, [...steps, i], out, size));
   } else if (a && typeof a === 'object') {
-    if (!b || typeof b !== 'object' || Array.isArray(b)) { out.push({ path, bits: false }); return out; }
+    if (!b || typeof b !== 'object' || Array.isArray(b)) { out.push({ path, steps, bits: false }); return out; }
     const keys = new Set([...Object.keys(a), ...Object.keys(b).filter((k) => k !== 'id' || 'id' in a)]);
     const ra = a as Record<string, unknown>, rb = b as Record<string, unknown>;
-    for (const k of keys) differences(ra[k], rb[k], `${path}.${k}`, out, size);
+    for (const k of keys) diff(ra[k], rb[k], `${path}.${k}`, [...steps, k], out, size);
   } else if (typeof a === 'number' && typeof b === 'number') {
     if (a === b) return out;
-    const scale = DIRECTION.test(path) ? 1 : Math.max(Math.abs(a), Math.abs(b));
+    const scale = coordinateOf(steps, DIRECTION) ? 1 : Math.max(Math.abs(a), Math.abs(b));
     const rel = Math.abs(a - b) / scale;
-    if (rel <= LAST_BITS * Number.EPSILON) out.push({ path, bits: true, rel });
-    else if (POINT.test(path) && Math.abs(a - b) <= NEAR * size) {
-      out.push({ path, bits: true, nearZero: true, rel });
-    } else out.push({ path, bits: false, rel });
-  } else if (a !== b) out.push({ path, bits: false });
+    if (rel <= LAST_BITS * Number.EPSILON) out.push({ path, steps, bits: true, rel });
+    else if (coordinateOf(steps, POINT) && Math.abs(a - b) <= NEAR * size) {
+      out.push({ path, steps, bits: true, nearZero: true, rel });
+    } else out.push({ path, steps, bits: false, rel });
+  } else if (a !== b) out.push({ path, steps, bits: false });
   return out;
 }
+
+/** A difference in an id (renumbered), not in what it identifies. */
+export const isIdDifference = (d: Difference): boolean => !d.length && d.steps.at(-1) === 'id';

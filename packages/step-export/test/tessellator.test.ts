@@ -3,12 +3,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
-import { openEdgesMessage, oracleMeasures, type TessellationRequest, type TessellationResult, type Tessellator } from
-  '@ncotb/cad-scene';
+import { coded, openEdgesError, oracleMeasures, type TessellationRequest, type TessellationResult,
+  type Tessellator } from '@ncotb/cad-scene';
 import { parseStep } from '@ncotb/step-parser';
 import { cube, spheres, withoutIds } from '../../cad-brep/test/models.ts';
 import { quads } from '../../cad-scene/test/meshes.ts';
 import { STEP_ADAPTER, STEP_WRITER_VERSION, StepTessellator, stepPartBytes } from '../src/index.ts';
+
+/** The fake backend's note (a neutral code). */
+const MESHED = coded('info', 'occt.printed', { text: 'meshed', charsLeftOut: 0 });
 
 /** A STEP backend that keeps what it was sent, and answers with `answer` (default: nothing meshed). */
 function backend(answer?: (req: TessellationRequest) => Partial<TessellationResult>) {
@@ -24,7 +27,7 @@ function backend(answer?: (req: TessellationRequest) => Partial<TessellationResu
     tessellate: async (req): Promise<TessellationResult> => {
       seen.push(req);
       return { origin: req.origin ?? [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
-        diagnostics: [{ severity: 'info', message: 'meshed' }], ...answer?.(req) };
+        diagnostics: [MESHED], ...answer?.(req) };
     },
   };
   return t;
@@ -41,8 +44,9 @@ test('a model request: written as STEP (the same bytes as stepPartBytes), its ro
   const w = stepPartBytes(d);
   assert.deepEqual(sent, { ...base, format: 'step', data: w.data, rootId: w.rootId });
   assert.ok(parseStep(sent.data).index.position(w.rootId) >= 0);
-  assert.deepEqual(r.diagnostics.map((x) => x.message), ['writing STEP: 12 x edge parameter ranges (not written: STEP '
-    + 'has none) (#9, #10, #11, #12, #13, ...)', 'meshed']);
+  assert.deepEqual(r.diagnostics.map((x) => [x.code, x.data]), [['export.stepWrite', { problem: 'edgeRange',
+    count: 12, ids: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], writing: true }], [MESHED.code, MESHED.data]]);
+  assert.deepEqual(r.diagnostics[1], MESHED);
   // A view of a buffer at an offset works as the buffer itself.
   const inside = new Uint8Array(d.buffer.byteLength + 8);
   inside.set(new Uint8Array(d.buffer), 8);
@@ -54,9 +58,9 @@ test('the writer\'s diagnostics come first, said to be the writer\'s', async () 
   const inner = backend();
   const r = await new StepTessellator(inner).tessellate({ format: 'cad-brep',
     data: new Uint8Array(spheres().finish().buffer), linearDeflection: 0.1, angularDeflection: 0.5 });
-  assert.deepEqual(r.diagnostics, [
-    { severity: 'warning', message: 'writing STEP: a face without loops (written with none: STEP needs at least one)' },
-    { severity: 'info', message: 'meshed' }]);
+  assert.deepEqual(r.diagnostics.map((x) => [x.severity, x.code, x.data]), [
+    ['warning', 'export.stepWrite', { problem: 'faceNoLoops', count: 1, ids: [], writing: true }],
+    ['info', MESHED.code, MESHED.data]]);
 });
 
 test('other formats pass through; its info names the writer and takes models (unless the backend does); the rest '
@@ -140,7 +144,7 @@ test('the mesh judged for open edges by the model: edges asked of the backend al
       angularDeflection: 0.5, edges });
     assert.equal(inner.seen.at(-1)!.edges, true);
     assert.deepEqual(r.diagnostics.filter((x) => x.severity === 'error'),
-      [{ severity: 'error', message: openEdgesMessage(2) }]);
+      [openEdgesError([9, 12])]);
     assert.equal(r.edges !== undefined && r.edgePositions !== undefined, edges);
   }
   // Closed: no error. With measures, the area oracle's areas (none without).

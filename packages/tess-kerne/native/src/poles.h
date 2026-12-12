@@ -11,13 +11,26 @@
 #include <cad_geom/model.h>
 #include <cad_geom/surface.h>
 
+#include <cmath>
 #include <limits>
 #include <utility>
 #include <vector>
 
 namespace tesskerne {
 
-/** One of a face's surface's poles (a pole or apex row of its singularities()) and its ring. */
+/**
+ * The copy of a pole's row (its fixed coordinate `at`) nearest x, where the fixed coordinate is periodic (period > 0:
+ * a horn or spindle torus's apex row, v fixed, which a face's loop running a period of v meets at both ends); `at`
+ * itself where it isn't. facePoles and makeFans both place a row by it, so a ring's `at` and a run's agree to the bit.
+ */
+inline double rowCopy(double at, double x, double period) {
+  return period > 0 ? at + period * std::round((x - at) / period) : at;
+}
+
+/**
+ * One of a face's surface's poles (a pole or apex row of its singularities()) and its ring: one per copy of the row
+ * the face's boundary reaches where the fixed coordinate is periodic (rowCopy; `at` that copy), else one.
+ */
 struct PoleRing {
   enum class Case {
     outside,  // the face's region doesn't reach the pole's row: no ring
@@ -82,8 +95,14 @@ std::vector<PoleRing> facePoles(const cadgeom::Model& m, int f, const cadgeom::S
   const EdgeMesh& em, const SurfaceCriteria& criteria, double tol, double deflection, double angle, double maxEdge);
 
 /**
- * One reach per pole across the part's faces (poles within `tol` of one another are one): the least any face asks,
- * each face's radius again for it.
+ * The part's poles (rings not outside) as groups of (face, index), in face then ring order: each ring joins the first
+ * group made whose first pole is within `tol` of its own, else makes one. Found through a grid, not ring by group.
+ */
+std::vector<std::vector<std::pair<int, int>>> poleGroups(const std::vector<std::vector<PoleRing>>& rings, double tol);
+
+/**
+ * One reach per pole across the part's faces (poleGroups' groups): the least any face asks, each face's radius again
+ * for it.
  */
 void shareRings(const std::vector<const cadgeom::Surface*>& surfaces, std::vector<std::vector<PoleRing>>& rings,
   double tol);

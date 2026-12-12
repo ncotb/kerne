@@ -5,7 +5,7 @@
 // (growth.ts says how far each grew, as a warning or an error).
 
 import type { Geometry } from '@ncotb/cad-geom';
-import { SAMPLES } from '../measure.ts';
+import { SAMPLES, spaced } from '../measure.ts';
 
 /** The grown tolerance's margin over what's measured (sampled measures can miss the largest between samples). */
 export const GROWTH = 1.1;
@@ -40,11 +40,8 @@ export function curveOffSurface(g: Geometry, curve: number, range: [number, numb
     if ([si.u[0], si.u[1], si.v[0], si.v[1]].every(Number.isFinite)) {
       const points = (nu: number, nv: number) => {
         const uv: number[] = [];
-        for (let i = 0; i < nu; i++) {
-          for (let j = 0; j < nv; j++) {
-            uv.push(si.u[0] + (si.u[1] - si.u[0]) * i / (nu - 1), si.v[0] + (si.v[1] - si.v[0]) * j / (nv - 1));
-          }
-        }
+        const us = spaced(si.u[0], si.u[1], nu), vs = spaced(si.v[0], si.v[1], nv);
+        for (const u of us) for (const v of vs) uv.push(u, v);
         const q = g.evalSurface(surface, uv, 0);
         return q.status === 'ok' && !q.statuses.some((x) => x !== 0) ? q.values : null;
       };
@@ -74,7 +71,7 @@ export function curveOffSurface(g: Geometry, curve: number, range: [number, numb
     if (bound <= tol) return bound;
   }
   if (fallback) return fallback();
-  const ts = Array.from({ length: SAMPLES }, (_, i) => range[0] + (range[1] - range[0]) * i / (SAMPLES - 1));
+  const ts = spaced(range[0], range[1], SAMPLES);
   const C = g.evalCurve(curve, ts, 0);
   if (C.status !== 'ok' || C.statuses.some((s) => s !== 0)) return NaN;
   const inv = g.invertSurface(surface, C.values, [si.u[0], si.u[1], si.v[0], si.v[1]], tol);
@@ -116,7 +113,7 @@ function gridBound(g: Geometry, curve: number, range: [number, number], sg: Surf
   const whole = g.curveDerivBound(curve, [lo, hi], 1);
   if (whole.status !== 'ok' || whole.statuses[0] !== 0) return Infinity;
   const n = Math.min(MAX_SPANS, Math.max(SAMPLES - 1, Math.ceil(whole.bounds[0]! * (hi - lo) / (tol / 2))));
-  const ts = Array.from({ length: n + 1 }, (_, i) => lo + (hi - lo) * i / n), spans: number[] = [];
+  const ts = spaced(lo, hi, n + 1), spans: number[] = [];
   for (let i = 0; i < n; i++) spans.push(ts[i]!, ts[i + 1]!);
   const C = g.evalCurve(curve, ts, 0), speed = g.curveDerivBound(curve, spans, 1);
   if (C.status !== 'ok' || C.statuses.some((x) => x !== 0) || speed.status !== 'ok'

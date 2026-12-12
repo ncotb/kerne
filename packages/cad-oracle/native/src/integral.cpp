@@ -69,7 +69,7 @@ std::vector<Estimate> Oracle::Impl::integral(int f, const Integrand& g) {
   if (kind == CBR_SURFACE_PLANE || kind == CBR_SURFACE_CYLINDER || kind == CBR_SURFACE_CONE ||
     kind == CBR_SURFACE_SPHERE || kind == CBR_SURFACE_TORUS) {
     const ClosedFace face = closedFace(*this, f);
-    if (*face.why) return unsupported(k);
+    if (face.why != Why::none) return unsupported(k);
     const Elementary& E = face.E;
     Inner in;
     in.K = K;
@@ -150,7 +150,8 @@ std::vector<Estimate> Oracle::Impl::integral(int f, const Integrand& g) {
 
   if (kind == CBR_SURFACE_EXTRUSION || kind == CBR_SURFACE_REVOLUTION) {
     const SweptFace F = sweptFace(*this, f);
-    if (*F.why || (F.flags & flagWinds)) return unsupported(k);  // (the seam's term is the area's alone: swept.h)
+    // (The seam's term is the area's alone: swept.h.)
+    if (F.why != Why::none || (F.flags & flagWinds)) return unsupported(k);
     Status st;
     std::unique_ptr<cadgeom::Surface> S = cadgeom::makeSurface(model, s, st);
     if (!S) return unsupported(k);
@@ -250,7 +251,7 @@ FreeTotals freeWith(Oracle::Impl& I, int f, const Integrand& g) {
 
 std::vector<Estimate> freeEstimates(const FreeTotals& T, int k) {
   if (T.flags & flagWinds) return unsupported(k);  // (as the area: freeForm)
-  if (*T.why && T.status != Status::noConvergence && T.status != Status::singular) {
+  if (T.why != Why::none && T.status != Status::noConvergence && T.status != Status::singular) {
     return std::vector<Estimate>(k, Estimate{NAN, INFINITY, T.status});
   }
   std::vector<Estimate> out(k);

@@ -151,10 +151,13 @@ export function isFresh(a: Artifact, hash: string, dir = root): boolean {
   return fs.existsSync(record) && fs.readFileSync(record, 'utf8').trim() === hash;
 }
 
-/** The checked artifacts present in the checkout at dir whose recorded inputs differ from its working tree's. */
-export function stale(dir = root): { rebuild: string; why: string }[] {
+/**
+ * The checked artifacts present in the checkout at dir, of those given (default all), whose recorded inputs differ
+ * from its working tree's.
+ */
+export function stale(dir = root, artifacts = ARTIFACTS): { rebuild: string; why: string }[] {
   const out: { rebuild: string; why: string }[] = [];
-  for (const a of ARTIFACTS.filter(x => x.checked)) {
+  for (const a of artifacts.filter(x => x.checked)) {
     const outputs = a.outputs(dir);
     if (!outputs.length || !outputs.some(f => fs.existsSync(path.join(dir, f)))) continue;
     const record = path.join(dir, a.record);
@@ -167,6 +170,20 @@ export function stale(dir = root): { rebuild: string; why: string }[] {
     }
   }
   return out;
+}
+
+/**
+ * For scripts that load the modules (the corpus checks, their rounds): exits 2, naming what to rebuild, if a module
+ * present in the checkout at dir is stale, so no run reports on old code; SKIP_DIST_CHECK=1 skips it. A module not
+ * built is no refusal here: what loads it fails, saying so.
+ */
+export function refuseStaleModules(dir = root): void {
+  if (process.env.SKIP_DIST_CHECK === '1') return;
+  const s = stale(dir, MODULES);
+  if (!s.length) return;
+  for (const x of s) console.error(`check-dist: ${x.why}: rebuild ${x.rebuild}`);
+  console.error('check-dist: a run would use old code (SKIP_DIST_CHECK=1 to run it anyway)');
+  process.exit(2);
 }
 
 if (import.meta.main) {

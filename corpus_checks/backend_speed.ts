@@ -9,7 +9,7 @@
 //   (progress on standard error)
 import fs from 'node:fs';
 import os from 'node:os';
-import { failedPart, meshDeflections } from '../packages/cad-scene/src/index.ts';
+import { failedPart, meshDeflections, poolErrorIs } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { corpusFiles, shortName } from './corpus.ts';
@@ -44,7 +44,7 @@ for (const [n, f] of files.entries()) {
   const brep = scene.parts.flatMap((p, i) => (p.brep ? [{ p, i, b: new Uint8Array(p.brep.model.buffer) }] : []));
   if (!brep.length) continue;
   const rows = brep.map(({ i }) => ({ file, part: i, runs: {} as Partial<Record<Backend, Run>> }));
-  parts.push(...rows);
+  for (const x of rows) parts.push(x);
   for (const backend of BACKENDS) {
     const t0 = performance.now();
     let next = 0;
@@ -61,7 +61,7 @@ for (const [n, f] of files.entries()) {
           if (failedPart(r)) status = 'error';
           else if (!triangles) status = 'empty';
         } catch (e) {
-          status = /timed out/.test(String(e)) ? 'timeout' : 'throw';
+          status = poolErrorIs(e, 'timeout', 'cpuTimeout') ? 'timeout' : 'throw';
         }
         rows[k]!.runs[backend] = { ms: performance.now() - t, status, triangles };
       }

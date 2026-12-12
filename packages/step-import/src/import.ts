@@ -11,15 +11,16 @@
 import {
   closure, danglingRefs, extractSemantics, math, openModel, productRepresentations, readStep, Reader,
   type Diagnostic as StepDiagnostic, type Mat4, type OpenOptions, type Semantics, type StepFile, type StepModel,
-  type StepSource, type Style,
+  type StepSource, type Style, type TextEncoding,
 } from '@ncotb/step-parser';
-import { authorOf, boundScene, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements, type Brep,
-  type Component, type Diagnostic, type Layer, type Lod, type Material, type Part, type Properties, type Scene,
+import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
+  type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
+  type Layer, type Lod, type Material, type Part, type Properties, type Scene,
   type Vec3 } from '@ncotb/cad-scene';
-import { stepBrep } from './brep.ts';
-import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
+import { largestIdOf, stepBrep } from './brep.ts';
 import type { GeomModule } from '@ncotb/cad-geom';
-import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions } from '@ncotb/cad-heal';
+import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions, type HealSceneProgress, healSceneProgressWords }
+  from '@ncotb/cad-heal';
 import { moveMesh, readTessellated, tessellatedItems } from './tessellated.ts';
 
 export interface ImportOptions extends OpenOptions {
@@ -28,6 +29,12 @@ export interface ImportOptions extends OpenOptions {
    * an info diagnostic per part. Default true; false keeps every triangle the file gives.
    */
   dropDegenerate?: boolean;
+  /**
+   * Where an ORIENTED_EDGE's edge_element is another ORIENTED_EDGE (Part 42 forbids it) and its loop doesn't chain
+   * there, read the one EDGE_CURVE no oriented edge uses that joins the gap instead, with a warning each. Default true;
+   * false reads the file as it is.
+   */
+  repairNestedEdges?: boolean;
   /**
    * Healing the parts' B-rep models (cad-heal's healScene) at the end of importStep, so every consumer, exports
    * included, gets the healed scene: on by `heal.heal`, else HEAL_BY_DEFAULT; under it each fix on or off by name
@@ -43,20 +50,28 @@ export interface ImportOptions extends OpenOptions {
    * `parts` the shape representations looked at so far, of all of them.
    */
   onProgress?: (p: ImportProgress) => void;
+  /**
+   * The text encoding raw non-ASCII bytes in the file's strings are read in (Part 21 asks for ASCII with escapes, but
+   * writers put names in their system's encoding): `auto` (the default) guesses it per file (step-parser's
+   * detectTextEncoding), said in a step.textEncoding warning. Only where the input is bytes, not a parsed StepFile.
+   */
+  encoding?: TextEncoding | 'auto';
 }
 
 /**
  * A phase of the import: `reading` the file (the lexical scan and index), `structure` (binding to the schema and
  * the products, representations and styles), `parts` (each representation made a part, with its model; most of a
  * large file's time), `assembly` (components, occurrences, overrides, layers), `healing` (the parts' models healed:
- * `done` of `total` parts with models, where healing is on; `detail` where healing is within a part, as healScene's
- * `progress` says it: "part i of n: <step>", told at least every second or so through a slow part).
+ * `done` of `total` parts with models, where healing is on; `healing` where healing is within a part, healScene's
+ * `progress` (what a consumer reads), told at least every second or so through a slow part, and `detail` its words
+ * ("part i of n: <step>", cad-heal's healSceneProgressWords)).
  */
 export interface ImportProgress {
   phase: 'reading' | 'structure' | 'parts' | 'assembly' | 'healing';
   done?: number;
   total?: number;
   detail?: string;
+  healing?: HealSceneProgress;
 }
 
 export interface ImportResult {
@@ -70,7 +85,8 @@ export interface ImportResult {
 /** Read, bind, extract and import a STEP file, then heal its models (`heal`). */
 export async function importStep(input: StepSource | StepFile, opts: ImportOptions = {}): Promise<ImportResult> {
   if (!('index' in input)) opts.onProgress?.({ phase: 'reading' });
-  const file = 'index' in input ? input : await readStep(input as StepSource);
+  const file = 'index' in input ? input
+    : await readStep(input as StepSource, opts.encoding ? { encoding: opts.encoding } : {});
   opts.onProgress?.({ phase: 'structure' });
   const model = await openModel(file, opts);
   const result = sceneFromStep(model, extractSemantics(model), opts);
@@ -78,7 +94,11 @@ export async function importStep(input: StepSource | StepFile, opts: ImportOptio
   return result;
 }
 
-/** The import's healing (ImportOptions.heal), its progress as the import's `healing` phase. */
+/**
+ * The import's healing (ImportOptions.heal), its progress as the import's `healing` phase; `heal.onReady` and
+ * `heal.signal` as healScene's, to mesh each part as it's healed (cad-scene's partFeed, ended when this returns). With
+ * healing off nothing is told ready: the feed's end gives every part.
+ */
 export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal' | 'geomModule' | 'onProgress'>):
   Promise<void> {
   const heal = opts.heal ?? {};
@@ -91,14 +111,12 @@ export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal
     healed = done;
     opts.onProgress?.({ phase: 'healing', done, total: all });
     heal.onPart?.(done, all);
-  }, progress: (detail) => {
-    opts.onProgress?.({ phase: 'healing', done: healed, total, detail });
-    heal.progress?.(detail);
+  }, progress: (p) => {
+    opts.onProgress?.({ phase: 'healing', done: healed, total, detail: healSceneProgressWords(p), healing: p });
+    heal.progress?.(p);
   } }, opts.geomModule);
 }
 
-/** Dangling references named in a part's warning; the rest are counted. */
-const MAX_DANGLING = 10;
 const PLACEMENT_ONLY = ['AXIS2_PLACEMENT_3D', 'AXIS2_PLACEMENT_2D', 'MAPPED_ITEM', 'CARTESIAN_TRANSFORMATION_OPERATOR'];
 /** Presentation (text, callouts, annotation occurrences): not shape, so a representation of only these isn't a part. */
 const ANNOTATION = ['TEXT_LITERAL', 'COMPOSITE_TEXT', 'DRAUGHTING_CALLOUT', 'ANNOTATION_OCCURRENCE'];
@@ -111,8 +129,10 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   const r = new Reader(model);
   const s = sem.structure;
   const diagnostics: Diagnostic[] = [];
-  const warn = (message: string, id?: number, severity: Diagnostic['severity'] = 'warning') =>
-    diagnostics.push(id === undefined ? { severity, message } : { severity, message, source: { format: 'step', id } });
+  /** A coded diagnostic (cad-scene's codes.ts) of instance `id`. */
+  const say = <C extends DiagnosticCode>(severity: Diagnostic['severity'], code: C, data: DiagnosticData[C],
+    id?: number) => diagnostics.push(id === undefined ? coded(severity, code, data)
+    : { ...coded(severity, code, data), source: { format: 'step', id } });
   const src = (id: number) => ({ format: 'step', id });
 
   // Millimetres per unit of a representation; files without a length unit are read as millimetres.
@@ -210,7 +230,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     if (!items.some((q) => q >= 0 && ![...PLACEMENT_ONLY, ...ANNOTATION].some(
       (e) => model.isInstanceOf(q, e)))) continue;
     if (rep.types.includes(DRAWING)) {
-      warn('a two-dimensional drawing; not imported', rep.id, 'info');
+      say('info', 'import.drawing', {}, rep.id);
       continue;
     }
     const root = model.resolve(rep.id);
@@ -220,19 +240,18 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       model.isInstanceOf(q, e)));
     const tessellated = tessellatedItems(r, geometry);
     if (tessellated && !tessellated.readable) {
-      const curved = tessellated.type.includes('CUBIC_BEZIER_TRIANGULATED_FACE') ? ' (curved triangles)' : '';
-      warn(`tessellated geometry with ${tessellated.type}${curved}, which isn't read; left out`, rep.id);
+      say('warning', 'import.tessellationUnread', { type: tessellated.type,
+        curved: tessellated.type.includes('CUBIC_BEZIER_TRIANGULATED_FACE') }, rep.id);
     }
     const mm = mmOf(rep.id);
-    const read = tessellated?.readable ? readTessellated(r, geometry, (m, p) => warn(m, r.id(p)), undefined, mm)
+    const read = tessellated?.readable
+      ? readTessellated(r, geometry, (x, p) => say('warning', 'import.tessellated', x, r.id(p)), undefined, mm)
       : undefined;
     const exclude = new Set(items.filter((q) => q >= 0 && model.isInstanceOf(q, 'MAPPED_ITEM')));
     const positions = closure(file, [root], exclude);
     const dangling = danglingRefs(file, positions);
     if (dangling.length) {
-      const shown = dangling.slice(0, MAX_DANGLING).map((id) => `#${id}`).join(', ');
-      warn(`${dangling.length === 1 ? '1 reference to an instance' : `${dangling.length} references to instances`} the `
-        + `file doesn't define: ${shown}${dangling.length > MAX_DANGLING ? ', ...' : ''}`, rep.id);
+      say('warning', 'import.danglingRefs', { ids: [...dangling] }, rep.id);
     }
     const index = parts.length;
     partRep.push(rep.id);
@@ -306,24 +325,24 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     if (!read) {
       const own = new Reader(model);
       brepModel = stepBrep(own, geometry, { length: mm, angle: context?.planeAngleUnit?.factor ?? 1,
+        ...(opts.repairNestedEdges === false ? { repairNestedEdges: false } : {}),
         ...(context?.uncertainty !== undefined ? { uncertainty: context.uncertainty * 1000 } : {}) },
-      (message, severity) => warn(message, rep.id, severity)).brep;
-      for (const x of own.diagnostics) warn(`B-rep model: ${x.message}`, x.id ?? rep.id, x.severity);
+      (_message, severity, data) => say(severity, 'import.brep', data, rep.id)).brep;
+      for (const x of own.diagnostics) say(x.severity, 'import.brep', { text: x.message,
+        from: { code: x.code, data: x.data } }, x.id ?? rep.id);
     }
     const part: Part = {
       ...(read ? {} : { brep: {
-        model: brepModel!, format: 'step',
+        model: brepModel!,
         // Where it is before it's meshed (no bound: the model's first sphere, sceneBounds).
         ...(lo[0] === Infinity ? {} : { vertexBox: { min: [...lo] as Vec3, max: [...hi] as Vec3 } }),
-        // Faces' outlines from the model, for faces that fail to mesh (cad-brep's outlines.ts).
-        outline: outlineOf(brepModel!, origin),
       } }),
       lods: read ? [{ mesh: read.mesh, from: 'source', ...accuracy(rep.id, root) }] : [],
       name: rep.name, sources: [src(rep.id)], properties: { representation: rep.types.join('+') },
       origin, ...(closed === undefined ? {} : { closed }),
     };
-    if (s.representations.get(rep.id)?.context?.lengthUnit === undefined) warn(
-      'representation without a length unit; read as millimetres', rep.id);
+    if (s.representations.get(rep.id)?.context?.lengthUnit === undefined) say('warning', 'import.noLengthUnit', {},
+      rep.id);
 
     // Face materials: each face's style resolved up through its shell, solid and the representation, within the part.
     const resolved = new Map<number, Style | null>();
@@ -371,11 +390,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     parts.push(part);
   }
   if (annotations) {
-    const shown = annotated.slice(0, MAX_DANGLING).map((id) => `#${id}`).join(', ')
-      + (annotated.length > MAX_DANGLING ? ', ...' : '');
-    warn(`${annotations} annotation ${annotations === 1 ? 'item' : 'items'} (graphical PMI: text, callouts, annotation `
-      + `occurrences) in ${annotated.length} ${annotated.length === 1 ? 'representation' : 'representations'} not `
-      + `imported: ${shown}`, undefined, 'info');
+    say('info', 'import.annotations', { count: annotations, representations: annotated });
   }
 
   progress?.({ phase: 'assembly' });
@@ -406,8 +421,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         const b = links.size === 1 ? breps.find((x) => partOf.get(x.representation) === [...links][0])
           : links.size === 0 && breps.length === 1 ? breps[0] : undefined;
         if (!b) {
-          if (breps.length) warn(`a tessellation beside ${breps.length} B-rep parts, none of which it links to; kept `
-            + 'as a part of its own', t.representation);
+          if (breps.length) say('warning', 'import.tessellationBeside', { breps: breps.length }, t.representation);
           continue;
         }
         const bp = partOf.get(b.representation)!;
@@ -419,8 +433,9 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       }
     });
     const merged = [...target].filter(([, b]) => b !== null) as [number, number][];
-    for (const [tp] of target) if (target.get(tp) === null) warn('a tessellation claimed by B-rep parts of two '
-      + 'products; kept as a part of its own', partRep[tp]);
+    for (const [tp] of target) {
+      if (target.get(tp) === null) say('warning', 'import.tessellationClaimed', {}, partRep[tp]);
+    }
     if (!merged.length) return;
     for (const [tp, bp] of merged) {
       const t = parts[tp]!, b = parts[bp]!;
@@ -441,7 +456,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         }
       }
       b.lods.push({ ...lod, mesh });
-      b.sources.push(...t.sources);
+      for (const x of t.sources) b.sources.push(x);
       for (const [q, p] of partOfPosition) if (p === tp) partOfPosition.set(q, bp);
       partOf.delete(partRep[tp]!);
     }
@@ -452,7 +467,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     parts.forEach((_, i) => { if (!gone.has(i)) renumber.set(i, n++); });
     const kept = parts.filter((_, i) => !gone.has(i));
     parts.length = 0;
-    parts.push(...kept);
+    for (const x of kept) parts.push(x);
     for (const [k, p] of partOf) partOf.set(k, renumber.get(p)!);
     for (const [k, p] of partOfPosition) partOfPosition.set(k, renumber.get(p)!);
   }
@@ -521,12 +536,12 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     if (!st.context) continue;
     const occs = st.context.map((id) => occurrenceByRelationship.get(id));
     if (!occs.length || occs.some((o) => o === undefined)) {
-      warn('context-dependent style whose context is not a chain of occurrence placements', st.id); continue; }
+      say('warning', 'import.styleContext', {}, st.id); continue; }
     const first = s.occurrences[occs[0]!]!;
     const rootIndex = roots.findIndex((x) => x.component === first.parent);
     const chainOk = occs.every((o, k) => k === 0 || s.occurrences[o!]!.parent === s.occurrences[occs[k - 1]!]!.child);
     if (rootIndex < 0 || !chainOk) {
-      warn('context-dependent style whose context does not start at a root or is not a chain', st.id); continue; }
+      say('warning', 'import.styleByContext', { kind: 'notChain' }, st.id); continue; }
     const path = [rootIndex, ...occs.map((o) => childIndex.get(o!)!)];
     const target = model.resolve(st.item);
     const material = materialOf(st.style, st.id);
@@ -572,7 +587,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       const occs = [...new Set(st.presentationContext.flatMap((id) => {
         const o = occurrenceByRep.get(id); return o === undefined ? [] : [o]; }))];
       if (occs.length !== 1) {
-        warn('presentation style by context whose context is not one occurrence\'s placement shape', st.id); continue; }
+        say('warning', 'import.styleByContext', { kind: 'notOccurrence' }, st.id); continue; }
       const o = occs[0]!;
       const target = model.resolve(st.item);
       const material = materialOf(st.style, st.id);
@@ -586,7 +601,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         }
         overrides.push(ov);
       }
-      warn('presentation style by context read as its occurrence\'s style, as OCCT writes them', st.id, 'info');
+      say('info', 'import.styleByContext', { kind: 'asOcct' }, st.id);
     }
   }
 
@@ -604,9 +619,10 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     return layer;
   });
 
-  const convert = (d: StepDiagnostic): Diagnostic => (
-    d.id === undefined ? { severity: d.severity, message: d.message } : { severity: d.severity, message: d.message,
-    source: src(d.id) });
+  // (A parser's coded diagnostic carried as import.step, its code and data kept.)
+  const convert = (d: StepDiagnostic): Diagnostic => ({
+    ...coded(d.severity, 'import.step', { text: d.message, code: d.code, data: d.data }),
+    ...(d.id === undefined ? {} : { source: src(d.id) }) });
   // The header as written (FILE_DESCRIPTION, FILE_NAME), lists as arrays of their strings; `author` the names that
   // aren't placeholders (authorOf).
   const header = (type: string, i: number) => { const v = file.headerEntity(type)?.attrs[i];
@@ -630,6 +646,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   // representation's, else its first part's.
   const top = s.roots[0] !== undefined ? s.products[s.roots[0]]?.shapes[0] : undefined;
   scene.sourceUnit = mmOf(top !== undefined && s.representations.get(top)?.context?.lengthUnit ? top : partRep[0]);
+  // Rows made after import (healing's) take ids above the file's, as the builder's copies do.
+  scene.firstFreshId = largestIdOf(r) + 1;
   // (A product with one shape and nothing else a part reference where it's placed: cad-scene's leafParts.)
   leafParts(scene);
   // Placements a rotation and a translation, their stretches baked into copies (cad-scene's rigid.ts).
@@ -638,15 +656,6 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
   boundScene(scene);
   return { scene, model, semantics: sem, partOf };
-}
-
-/**
- * A part's `outline`, made here rather than in sceneFromStep: a closure there shares that scope's context with its
- * other closures, which reach the file, its index and the semantics, so every part's outline would keep them alive
- * (LMP1: 2.5 GB of heap after the import, against 21 MB).
- */
-function outlineOf(model: BrepData, origin: Vec3): NonNullable<Brep['outline']> {
-  return ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
 }
 
 /** A product's name, else (blank) its part number. */

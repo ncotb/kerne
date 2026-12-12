@@ -4,8 +4,8 @@
 // only bundle modules imported statically.
 
 import { openBrep } from '@ncotb/cad-brep';
-import { edgeAngle, faceRecords, type RecordInputs, setAreaOracle, sha256, TessellationError, type TessellationRequest,
-  type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
+import { coded, edgeAngle, faceRecords, type RecordInputs, setAreaOracle, sha256, TessellationError,
+  type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle } from '@ncotb/cad-oracle';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import type { WorkerPort } from './protocol.ts';
@@ -19,7 +19,7 @@ let oracle: Promise<string | undefined> | undefined;
 const oracleLoaded = () => oracle ??= initOracle().then((m) => {
   setAreaOracle(areaOracle(m));
   return undefined;
-}, (e: unknown) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${message(e)}`);
+}, (e: unknown) => message(e));
 
 /** A pool without a backend's info: it only runs jobs. */
 export const NO_BACKEND: TessellatorInfo = { name: 'none', version: '', license: '', formats: [],
@@ -54,7 +54,8 @@ function buffers(r: TessellationResult): ArrayBuffer[] {
 interface RecordHelper {
   partSize(data: Uint8Array): number;
   expectedCounts(req: Pick<TessellationRequest, 'data' | 'linearDeflection' | 'angularDeflection'
-    | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'analysis'>): Map<number, number>;
+    | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize'
+    | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>): Map<number, number>;
 }
 const isHelper = (t: unknown): t is RecordHelper => typeof (t as RecordHelper | undefined)?.expectedCounts
   === 'function' && typeof (t as RecordHelper).partSize === 'function';
@@ -62,7 +63,7 @@ const isHelper = (t: unknown): t is RecordHelper => typeof (t as RecordHelper | 
 /**
  * tess-kerne with its defaults, for the records of another backend's results: its module instantiated on the first
  * request asking for records (only then: it's a few MB of WebAssembly; importing the package loads none), unless
- * the backend is tess-kerne, whose own instance gives the part's size (its (h) is what it reports). Imported
+ * the backend is tess-kerne, whose own instance gives the part's size (its crit-triangles is what it reports). Imported
  * statically: the viewer's worker bundles tess-kerne anyway, and a dynamic import there is a build warning.
  */
 let helper: Promise<RecordHelper> | undefined;
@@ -75,14 +76,17 @@ const recordHelper = (tess: Tessellator) => isHelper(tess) ? Promise.resolve(tes
 
 /**
  * The last parts' record inputs by a hash of their payload, analysis and the request's deflections and meshing limits
- * (minAngle, maxEdge, elementaryStretchCap: the expected counts depend on them): a
- * part meshed by a primary and then a fallback (two pools, each its own workers, so per worker only when one worker
- * meshes it twice) or asked again counted once.
+ * (minAngle, maxEdge, elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, the budgets: the expected counts
+ * depend on them): a part meshed by a primary and then a fallback (two pools, each its own workers, so per worker only
+ * when one worker meshes it twice) or asked again counted once.
  */
 const inputsCache = new Map<string, RecordInputs>();
 const INPUTS_KEPT = 8;
 
-/** The result's triage records (cad-scene's records.ts) for its request, (g) and (h) by tess-kerne. */
+/**
+ * The result's triage records (cad-scene's records.ts) for its request, crit-longest-edge and crit-triangles by
+ * tess-kerne.
+ */
 async function withRecords(tess: Tessellator, req: TessellationRequest, r: TessellationResult): Promise<void> {
   if (req.format !== 'cad-brep') return;
   const data = new Uint8Array(req.data);
@@ -91,19 +95,19 @@ async function withRecords(tess: Tessellator, req: TessellationRequest, r: Tesse
     .padStart(2, '0')).join('');
   const key = `${isHelper(tess) ? 'own' : 'helper'}:${req.recordExpected ? 1 : 0}:${req.linearDeflection},`
     + `${req.angularDeflection},${edgeAngle(req)},${req.minAngle ?? ''},${req.maxEdge ?? ''},`
-    + `${req.elementaryStretchCap ?? ''}:`
+    + `${req.elementaryStretchCap ?? ''},${req.elementaryWidthSize ?? ''},${req.freeFormStretchCap ?? ''},`
+    + `${req.elementaryStretchBudget ?? ''},${req.freeFormStretchBudget ?? ''}:`
     + `${await hex(data)}:${req.analysis ? await hex(req.analysis) : ''}`;
   let inputs = inputsCache.get(key);
   if (!inputs) {
     try {
-      // (tess-kerne's own results: (h) the counts it capped by, which it reports; another backend's only where the
-      // request pays for tess-kerne's first meshing, recordExpected, else unmeasured here.)
+      // (tess-kerne's own results: crit-triangles the counts it capped by, which it reports; another backend's only
+      // where the request pays for tess-kerne's first meshing, recordExpected, else unmeasured here.)
       const h = await recordHelper(tess);
       inputs = isHelper(tess) || !req.recordExpected ? { partSize: h.partSize(req.data) }
         : { partSize: h.partSize(req.data), expected: h.expectedCounts(req) };
     } catch (e) {
-      r.diagnostics.push({ severity: 'warning', message: `triage records without part size and expected counts: `
-        + message(e) });
+      r.diagnostics.push(coded('warning', 'pool.recordInputsFailed', { error: message(e) }));
       inputs = {};
     }
     inputsCache.set(key, inputs);
@@ -128,7 +132,7 @@ export function outputBuffers(output: unknown): ArrayBuffer[] {
   return [...out];
 }
 
-type JobFunction = (input: unknown, progress: (message: string) => void) => unknown;
+type JobFunction = (input: unknown, progress: (message: string, data?: unknown) => void) => unknown;
 
 /** Answers the pool's requests on `port`. `modules`: backend modules already imported, by specifier. */
 export function serve(port: WorkerPort, modules: Record<string, Record<string, unknown>> = {}): void {
@@ -161,11 +165,11 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         const f = (await load(msg.job))[msg.job.export] as JobFunction | undefined;
         if (typeof f !== 'function') throw new Error(`${msg.job.module} has no function '${msg.job.export}'`);
         const t0 = threadCpu?.();
-        const output = await f(msg.input, (message) => port.post({ type: 'jobProgress', id, message,
-          ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
+        const output = await f(msg.input, (message, data) => port.post({ type: 'jobProgress', id, message,
+          ...(data === undefined ? {} : { data }), ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
         port.post({ type: 'output', id, output }, outputBuffers(output));
       } catch (e) {
-        port.post({ type: 'error', id, message: message(e), part: false }, []);
+        port.post({ type: 'error', id, message: message(e), code: 'jobFailed' }, []);
       }
       return;
     }
@@ -177,15 +181,16 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
       const failed = msg.req.measures ? await oracleLoaded() : undefined;
       const result = await tess.tessellate(msg.req, (progress) => port.post({ type: 'progress', id, progress,
         ...cpu() }, []));
-      if (failed) result.diagnostics.push({ severity: 'warning', message: failed });
+      if (failed) result.diagnostics.push(coded('warning', 'pool.oracleFailed', { error: failed }));
       if (msg.req.records) await withRecords(tess, msg.req, result);
       const memory = tess.memoryBytes?.();
       port.post({ type: 'result', id: msg.id, result, ...(memory === undefined ? {} : { memory }), ...cpu() },
         buffers(result));
     } catch (e) {
-      const part = e instanceof TessellationError || e instanceof WebAssembly.RuntimeError;
+      const code = e instanceof TessellationError ? e.code : e instanceof WebAssembly.RuntimeError ? 'trap'
+        : 'jobFailed';
       const timeoutMs = e instanceof TessellationError ? e.timeoutMs : undefined;
-      port.post({ type: 'error', id: msg.id, message: message(e), part,
+      port.post({ type: 'error', id: msg.id, message: message(e), code,
         ...(timeoutMs === undefined ? {} : { timeoutMs }) }, []);
     }
   });

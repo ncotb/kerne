@@ -12,8 +12,8 @@
 import { VIEW_BACKGROUNDS, type Theme } from './theme.ts';
 import * as THREE from 'three';
 import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
-import { around, chooseLod, describeStretched, meshDeflections, type Diagnostic, type Mesh, type Properties,
-  type Vec3 } from '@ncotb/cad-scene';
+import { around, chooseLod, describeStretched, hasCode, meshDeflections, type Diagnostic, type Mesh,
+  type Properties, type Vec3 } from '@ncotb/cad-scene';
 import { AXIS_VIEWS, clipTo, cornerView, cubeLook, fitCamera, fitSphere, interpolateCamera, legCamera, lookLegs,
   setAspect, smoothstep, turnOf, viewCamera, VIEWS, type Leg, type Look, type LookMotion, type ViewName }
   from './camera.ts';
@@ -48,13 +48,15 @@ import { partModelBuffers, type PartModel } from './part-model.ts';
 import type { Exported } from './export-model.ts';
 import type { ExportRequest } from './export-formats.ts';
 
-import type { ImportProgress } from '@ncotb/step-import';
+import type { ImportProgress, TextEncoding } from '@ncotb/step-import';
 import { capCeilingOf, clearCache, defaultSettings, deflectionsOf, wantedOf, workerCount, type TessellationSettings }
   from './tessellation.ts';
 import { touchUi } from './input-modes.ts';
 import { classifyDevice, DEVICE_PROFILES, deviceSignals, type DeviceClass } from './device.ts';
-import { axisView, Gnomon, sameTurn, type GnomonTarget } from './gnomon.ts';
+import { axisView, Gnomon, type GnomonTarget } from './gnomon.ts';
 import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
+import { pushAll } from './arrays.ts';
+import { OpenError } from './outcomes.ts';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -94,6 +96,12 @@ export interface ModelInfo {
   meshing?: Meshing;
   /** The meshing settings it was meshed with (the controls' may have changed since, until Mesh again). */
   meshedWith?: MeshedWith;
+  /**
+   * The text encoding asked for when it was read (Viewer.encoding then: Mesh again reads the file again where that's
+   * changed), and, for a STEP file with raw non-ASCII text, the one it was read in (its step.textEncoding diagnostic).
+   */
+  encoding: TextEncoding | 'auto';
+  textEncoding?: { encoding: TextEncoding; guessed: boolean };
   /** Its load's (or last Mesh again's) summary, once it's done (ui.ts: load-summary.ts). */
   summary?: string;
 }
@@ -158,6 +166,23 @@ export interface Stats { objects: number; meshes: number; triangles: number; seg
 
 const drawable = (o: THREE.Object3D): o is THREE.Mesh | THREE.Line | THREE.Points =>
   (o as THREE.Mesh).isMesh === true || (o as THREE.Line).isLine === true || (o as THREE.Points).isPoints === true;
+
+/**
+ * What a load or Mesh again is doing, as data (what the status line says in words): importing (STEP's `step`, its
+ * parts' count while making parts), healing (parts healed and meshed at once), meshing, finding edges, showing the
+ * parts, read, or meshing again; `done` and `total` its count, `failed` its parts that failed, `healed` and `healTotal`
+ * healing's, `edges` the edge finding beside meshing.
+ */
+export interface LoadProgress {
+  phase: 'idle' | 'importing' | 'healing' | 'meshing' | 'edges' | 'showing' | 'read' | 'meshingAgain';
+  step?: ImportProgress['phase'];
+  done?: number;
+  total?: number;
+  failed?: number;
+  healed?: number;
+  healTotal?: number;
+  edges?: { done: number; total: number };
+}
 
 /** The world box of what's drawn: visible objects whose ancestors are visible too. */
 /**
@@ -266,6 +291,8 @@ export class Viewer {
   private pendingVersion = 0;
   /** The scene's parts healing is still to heal (the tree's healing spinners: NodeModel.loadingPhase), by index. */
   private readonly unhealed = new Set<number>();
+  /** How many parts the healing under way heals (the status line's healed count: this less those still to heal). */
+  private healTotal = 0;
   /** A load's settings heal: its parts' rows healing's from the scene, before healing names them. */
   private healExpected = false;
   private phase: 'loading' | 'healing' | 'meshing' = 'loading';
@@ -275,6 +302,37 @@ export class Viewer {
    */
   get loadPhase(): 'loading' | 'healing' | 'meshing' {
     return this.phase;
+  }
+
+  /**
+   * The status line's count while parts are healed and meshed at once: `healed 119/121, meshed 37/121 parts` (`, 2
+   * failed`); undefined once healing has ended (or none began).
+   */
+  /** The healing phase's counts as data, as healingCount says them; undefined as it is. */
+  private healingProgress(meshed: { done: number; total: number; failed: number }): LoadProgress | undefined {
+    if (this.phase !== 'healing' || !this.healTotal) return undefined;
+    return { phase: 'healing', healed: this.healTotal - this.unhealed.size, healTotal: this.healTotal,
+      done: meshed.done, total: meshed.total, failed: meshed.failed };
+  }
+
+  /** What the load is doing: the status line's words and the same as data (`progress()`, `onProgress`). */
+  private tell(words: string, p: LoadProgress): void {
+    this.progressNow = p;
+    this.onProgress?.(p);
+    this.onStatus?.(words);
+  }
+  private progressNow: LoadProgress = { phase: 'idle' };
+  /** Told each change of what a load or Mesh again is doing, as data (beside onStatus's words). */
+  onProgress?: (p: LoadProgress) => void;
+  /** What the load or Mesh again under way is doing, else what the last one did last. */
+  progress(): LoadProgress {
+    return { ...this.progressNow };
+  }
+
+  private healingCount(meshed: { done: number; total: number; failed: number }): string | undefined {
+    if (this.phase !== 'healing' || !this.healTotal) return undefined;
+    return `healed ${this.healTotal - this.unhealed.size}/${this.healTotal}, meshed ${meshed.done}/${meshed.total} `
+      + `parts${meshed.failed ? `, ${meshed.failed} failed` : ''}`;
   }
   /** The load whose scene is shown whole (every part added): what Mesh again meshes in place. */
   private shown = 0;
@@ -334,6 +392,8 @@ export class Viewer {
   private gnomonDrawn?: { x: number; y: number; width: number; height: number };
   /** A click on the gnomon asks for a view (the View menu's own button, so recordings have it); else setView. */
   onGnomonView?: (view: ViewName, shift: boolean) => void;
+  /** A click on the gnomon's origin box: a roll, in degrees (Viewer.roll's sense); else roll. */
+  onGnomonRoll?: (degrees: number) => void;
   /** A click on a corner or an edge of the view cube asks for a view along it (camera.ts's cubeLook); else setView. */
   onCubeLook?: (look: { dir: readonly [number, number, number]; up: readonly [number, number, number] },
     shift: boolean) => void;
@@ -372,6 +432,11 @@ export class Viewer {
   readonly detectedDevice: DeviceClass = classifyDevice(deviceSignals());
   /** The class used: detected, or Settings' Device (ui.ts); it caps the workers (from the next load). */
   device: DeviceClass = this.detectedDevice;
+  /**
+   * The text encoding a STEP file's raw non-ASCII text is read in (step-import's `encoding`): auto guesses it per file.
+   * Taken at a load; Mesh again reads the file again where it's changed since.
+   */
+  encoding: TextEncoding | 'auto' = 'auto';
   /** The meshing settings: the device's profile at first. */
   settings: TessellationSettings = defaultSettings(DEVICE_PROFILES[this.device]);
   /**
@@ -551,8 +616,14 @@ export class Viewer {
       if (e.button > 0 || performance.now() - d.t > 600) return;
       // A tap that registered, marked where it was (tap-mark.ts: a finger hides what it touches).
       if (finger) this.tapMark(e.clientX, e.clientY);
-      // On the gnomon: its view (or nothing, if the view is that already), not a pick.
+      // On the gnomon: its view (or nothing, if the view is that already), not a pick; the origin's box (an axis's
+      // symbol in it or not), the view rolled 90 degrees clockwise about the line of sight.
       const target = this.gnomonTarget(e.clientX, e.clientY, finger);
+      if (target === 'origin') {
+        if (this.onGnomonRoll) this.onGnomonRoll(-90);
+        else this.roll(-90);
+        return;
+      }
       if (target) {
         const view = this.gnomonView(target);
         if (view) {
@@ -952,7 +1023,7 @@ export class Viewer {
   }
 
   /**
-   * What of the gnomon is at a point (client pixels) as last drawn: a label, or the origin's box (iso); `touch`, a
+   * What of the gnomon is at a point (client pixels) as last drawn: a label, or the origin's box; `touch`, a
    * finger's tap, which reaches further.
    */
   gnomonTarget(clientX: number, clientY: number, touch = false): GnomonTarget | undefined {
@@ -981,18 +1052,13 @@ export class Viewer {
 
   /**
    * The view a click on the gnomon asks for: along the axis clicked, that axis pointing at the viewer (away if it
-   * already does), or from the origin's box Iso (top, front, right); undefined if the view is that already (iso) or
-   * there's none.
+   * already does), a face of the view cube's; undefined for the origin's box (a roll) or a corner or edge of the cube
+   * (none of the named views).
    */
   gnomonView(target: GnomonTarget): ViewName | undefined {
     if (typeof target === 'object') return this.gnomon.cubeView(target.cube);
-    if (target !== 'iso') return axisView('xyz'.indexOf(target), this.gnomon.axesInWorld, this.back());
-    const iso: ViewName = 'isoFrontRight';
-    const to = viewCamera(this.cameraState(), iso, this.gnomon.axesInWorld);
-    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(
-      new THREE.Vector3().fromArray(to.position), new THREE.Vector3().fromArray(to.target),
-      new THREE.Vector3().fromArray(to.up)));
-    return sameTurn(turn, this.camera.quaternion) ? undefined : iso;
+    if (target === 'origin') return undefined;
+    return axisView('xyz'.indexOf(target), this.gnomon.axesInWorld, this.back());
   }
 
   /**
@@ -1253,7 +1319,7 @@ export class Viewer {
    */
   async load(src: Source, opts: { keep?: boolean } = {}): Promise<void> {
     const format = formatOf(src.name);
-    if (!format) throw new Error(`unknown format: ${src.name}`);
+    if (!format) throw new OpenError('unknownFormat', `unknown format: ${src.name}`);
     const gen = ++this.generation;
     if (this.meshing) {
       // Stop the last load's meshing (wherever it runs), and end its events.
@@ -1533,9 +1599,10 @@ export class Viewer {
 
   /**
    * Edges detected again from the triangles of these parts (scene indices; every part with triangles if none given),
-   * those of them `on` says (edges.ts's DetectOn: by default every one), as `d` says, in the edge worker, part by part: each part's in place of any detected before, beside its B-rep
-   * edges (the tree's detected mesh edges). `onProgress` after each part. Stops (`stopped`) once another run starts
-   * or another model is shown; a part meshed again meanwhile is skipped (its new mesh's edges are as it came).
+   * those of them `on` says (edges.ts's DetectOn: by default every one), as `d` says, in the edge worker, part by part:
+   * each part's in place of any detected before, beside its B-rep edges (the tree's detected mesh edges). `onProgress`
+   * after each part. Stops (`stopped`) once another run starts or another model is shown; a part meshed again meanwhile
+   * is skipped (its new mesh's edges are as it came).
    */
   async detectEdges(parts: readonly number[] | undefined, d: EdgeDetection,
     onProgress?: (done: number, total: number) => void, on: DetectOn = 'all'): Promise<{ parts: number;
@@ -1603,7 +1670,7 @@ export class Viewer {
     this.healExpected = !!this.settings.heal;
     this.setUnhealed([]);
     this.setPhase('loading');
-    this.onStatus?.(`${importing}...`);
+    this.tell(`${importing}...`, { phase: 'importing' });
     // Let the page show that first.
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     if (gen !== this.generation) return;
@@ -1616,6 +1683,7 @@ export class Viewer {
     if (gen !== this.generation) return;
     // What it's meshed with: the settings now, which the model worker is given.
     const meshedWith = meshedWithOf(this.settings);
+    const encoding = this.encoding;
     let graph: SceneGraph | undefined;
     let model: ModelInfo | undefined;
     const edgesAdded = (part: number) => {
@@ -1629,33 +1697,37 @@ export class Viewer {
     const edges = { total: 0, done: 0 };
     const progress = () => {
       const p = model!.parts!;
+      const both = this.healingCount(p);
+      if (both) return void this.tell(`${src.name}: ${both}`, this.healingProgress(p)!);
       const meshing = p.total && p.done < p.total ? `meshed ${p.done} of ${p.total} parts${p.failed ? `, ${p.failed} ` +
         'failed' : ''}` : '';
       const finding = edges.done < edges.total ? `found edges for ${edges.done} of ${edges.total} parts` : '';
-      this.onStatus?.(`${src.name}: ${[meshing, finding].filter(Boolean).join('; ') || (p.total ? `meshed ${p.done} ` +
-        `of ${p.total} parts${p.failed ? `, ${p.failed} failed` : ''}` : 'read')}`);
+      const counts = { done: p.done, total: p.total, failed: p.failed };
+      const data: LoadProgress = meshing ? { phase: 'meshing', ...counts, ...(finding ? { edges: { ...edges } } : {}) }
+        : finding ? { phase: 'edges', done: edges.done, total: edges.total }
+          : p.total ? { phase: 'meshing', ...counts } : { phase: 'read' };
+      this.tell(`${src.name}: ${[meshing, finding].filter(Boolean).join('; ') || (p.total ? `meshed ${p.done} ` +
+        `of ${p.total} parts${p.failed ? `, ${p.failed} failed` : ''}` : 'read')}`, data);
     };
     let ended: Extract<ModelEvent, { type: 'done' }> | undefined;
     this.meshing = true;
     try {
       const msg: ToModelWorker = { type: 'load', load: gen, input, settings: { ...this.settings,
         capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
-        edges: { ...this.edgeDetection } };
+        edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}) };
       for await (const ev of this.events(gen, msg, [input.bytes.buffer as ArrayBuffer,
         ...Object.values(input.resources ?? {}).map((r) => r.buffer as ArrayBuffer)])) {
         if (gen !== this.generation) return;
         if (ev.type === 'healing' || ev.type === 'healed') {
+          // (Healing comes after the scene, its parts meshed as they're healed.)
           this.healed(ev);
-          // (Said as healing begins: its progress comes only as parts are healed.)
-          if (ev.type === 'healing' && ev.parts.length) {
-            this.onStatus?.(`${src.name}: ${importPhase({ phase: 'healing', done: 0, total: ev.parts.length })}...`);
-          }
+          if (model) progress();
           continue;
         }
         if (ev.type === 'importing') {
-          // STEP's phases (a large file said only "importing" for seconds), and healing's after the scene.
-          this.onStatus?.(ev.progress.phase === 'healing' && model ? `${src.name}: ${importPhase(ev.progress)}...`
-            : `${importing}: ${importPhase(ev.progress)}...`);
+          // STEP's phases (a large file said only "importing" for seconds).
+          this.tell(`${importing}: ${importPhase(ev.progress)}...`, { phase: 'importing', step: ev.progress.phase,
+            ...(ev.progress.total ? { done: ev.progress.done ?? 0, total: ev.progress.total } : {}) });
           continue;
         }
         if (ev.type === 'scene') {
@@ -1663,10 +1735,13 @@ export class Viewer {
           graph = new SceneGraph(scene, src.name, this.render.shininess, this.render.specular);
           this.modelsFor(gen, graph);
           const brep = scene.parts.flatMap((p, i) => p.brep && graph!.placements.has(i) ? [i] : []);
+          const read = scene.diagnostics.find((d) => hasCode(d, 'import.step') && d.data.code === 'step.textEncoding')
+            ?.data as { data?: { encoding: TextEncoding; guessed: boolean } } | undefined;
           model = { name: src.name, format, properties: scene.properties,
             stretched: describeStretched(scene), ...(published ? { published } : {}),
             parts: { total: brep.length, done: 0, failed: 0 },
-            diagnostics: [...scene.diagnostics], meshedWith };
+            diagnostics: [...scene.diagnostics], meshedWith, encoding,
+            ...(read?.data ? { textEncoding: { ...read.data } } : {}) };
           // (Not told: the tree is new, drawn after, and nothing meshed has changed.)
           this.setPending(brep, false);
           if (this.healExpected) this.setUnhealed(brep, false);
@@ -1693,7 +1768,8 @@ export class Viewer {
               added(i, lod.mesh);
             }
             if (performance.now() - slice > this.sliceMs && k + 1 < parts.length) {
-              this.onStatus?.(`${src.name}: showing ${k + 1} of ${parts.length} parts`);
+              this.tell(`${src.name}: showing ${k + 1} of ${parts.length} parts`, { phase: 'showing', done: k + 1,
+                total: parts.length });
               this.redraw();
               await new Promise((r) => setTimeout(r, 0));
               if (gen !== this.generation) return;
@@ -1726,7 +1802,7 @@ export class Viewer {
           progress();
         } else {
           ended = ev;
-          model?.diagnostics!.push(...ev.diagnostics);
+          if (model) pushAll(model.diagnostics!, ev.diagnostics);
           if (model && ev.meshing) model.meshing = ev.meshing;
           // Made again from the meshes alone: it may shrink, for the next zoom all (loading's zooms only go out).
         }
@@ -1767,7 +1843,10 @@ export class Viewer {
    */
   async meshAgain(): Promise<boolean> {
     const graph = this.graph, model = this.model;
-    if (!graph || !model || !this.worker || this.shown !== this.generation) return false;
+    // (Another text encoding asked for: the file read again.)
+    if (!graph || !model || !this.worker || this.shown !== this.generation || model.encoding !== this.encoding) {
+      return false;
+    }
     const gen = ++this.generation;
     this.shown = gen;
     if (this.meshing) {
@@ -1790,8 +1869,10 @@ export class Viewer {
     model.diagnostics = [...graph.scene.diagnostics];
     delete model.meshing;
     this.moved = true;
-    const status = () => this.onStatus?.(`${model.name}: meshing again: meshed ${parts.done} of ${parts.total} parts`
-      + (parts.failed ? `, ${parts.failed} failed` : ''));
+    const status = () => this.tell(`${model.name}: meshing again: ${this.healingCount(parts) ?? `meshed `
+      + `${parts.done} of ${parts.total} parts${parts.failed ? `, ${parts.failed} failed` : ''}`}`,
+    { ...this.healingProgress(parts) ?? { done: parts.done, total: parts.total, failed: parts.failed },
+      phase: 'meshingAgain' });
     status();
     let ended: Extract<ModelEvent, { type: 'done' }> | undefined;
     this.meshing = true;
@@ -1805,14 +1886,9 @@ export class Viewer {
       for await (const ev of this.events(gen, msg, models.flatMap(([, b]) => partModelBuffers(b)))) {
         if (gen !== this.generation) return true;
         if (ev.type === 'healing' || ev.type === 'healed') {
+          // (Healing again, with other settings: its parts meshed as they're healed.)
           this.healed(ev);
-          if (ev.type === 'healing' && ev.parts.length) {
-            this.onStatus?.(`${model.name}: meshing again: ${importPhase({ phase: 'healing', done: 0,
-              total: ev.parts.length })}...`);
-          }
-        } else if (ev.type === 'importing') {
-          // Healing again, with other settings.
-          this.onStatus?.(`${model.name}: meshing again: ${importPhase(ev.progress)}...`);
+          status();
         } else if (ev.type === 'mesh') {
           parts.done++;
           const mesh = ev.mesh, part = graph.scene.parts[ev.part]!;
@@ -1842,7 +1918,7 @@ export class Viewer {
           status();
         } else if (ev.type === 'done') {
           ended = ev;
-          model.diagnostics.push(...ev.diagnostics);
+          pushAll(model.diagnostics, ev.diagnostics);
           if (ev.meshing) model.meshing = ev.meshing;
         }
         this.redraw();
@@ -1887,11 +1963,12 @@ export class Viewer {
   }
 
   /**
-   * Healing's news (model-load.ts): the parts still to heal as it begins (healing), none as it ends (meshing next); a
-   * part healed.
+   * Healing's news (model-load.ts): the parts still to heal as it begins (healing; parts meshed meanwhile, each once
+   * it's healed), none as it ends (meshing what's left); a part healed.
    */
   private healed(ev: Extract<ModelEvent, { type: 'healing' | 'healed' }>): void {
     if (ev.type === 'healing') {
+      if (ev.parts.length) this.healTotal = ev.parts.length;
       this.setUnhealed(ev.parts);
       this.setPhase(ev.parts.length ? 'healing' : 'meshing');
     } else if (this.unhealed.delete(ev.part)) {
@@ -2162,6 +2239,19 @@ export class Viewer {
     const c = Object.assign(document.createElement('canvas'), { width: px.width, height: px.height });
     c.getContext('2d')!.putImageData(new ImageData(matte(black.data, white.data), px.width, px.height), 0, 0);
     return scaledCanvas(c, { left: 0, top: 0, width: px.width, height: px.height }, width);
+  }
+
+  /**
+   * Turns the view `degrees` about the line of sight through the orbit centre, counterclockwise as seen (the model
+   * turning so on the screen; negative, clockwise), flying there; from where a flight was going, so presses during one
+   * add up.
+   */
+  roll(degrees: number): void {
+    const s = this.flight?.to ?? this.cameraState();
+    const back = new THREE.Vector3().fromArray(s.position).sub(new THREE.Vector3().fromArray(s.target)).normalize();
+    // (The camera turns the other way from the picture.)
+    const up = new THREE.Vector3().fromArray(s.up).applyAxisAngle(back, -degrees * Math.PI / 180);
+    this.fly({ ...s, up: up.toArray() });
   }
 
   /**

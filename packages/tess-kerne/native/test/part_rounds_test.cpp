@@ -83,7 +83,13 @@ TEST_CASE("a face left past its deflection, max(d, tol), measured to keepDeviati
         CHECK(ps.face(c.face).status == cadgeom::Status::noConvergence);
         CHECK(ps.face(c.face).triangles.empty());
         CHECK(ps.face(c.face).cause.find("past its deflection: at least ") != std::string::npos);
+        CHECK(ps.face(c.face).code == FaceCause::pastDeflection);
         CHECK(ps.face(c.face).worstDeviation > base);
+        // (The multiple its cause states, as a number: its worst deviation over d.)
+        CHECK(std::fabs(ps.face(c.face).figures.deviation * strict.d.linear / ps.face(c.face).worstDeviation - 1) <
+          1e-12);
+        // (Without keepDefects, past max(d, tol) itself.)
+        CHECK(ps.face(c.face).figures.within >= strict.d.linear && ps.face(c.face).figures.deviationLimit == 1);
       }
       // Its progress: the check's phase after every meshing report, for this face a report as it starts and one
       // more every 64 triangles measured.
@@ -163,6 +169,7 @@ TEST_CASE("keepDefects (the default): a face past its deflection kept within kee
     PartMesher failed(m, o);
     CHECK(failed.face(1).status == cadgeom::Status::noConvergence);
     CHECK(failed.face(1).cause.find("past its deflection") != std::string::npos);
+    CHECK(failed.face(1).code == FaceCause::pastDeflection);
     CHECK_EQ(failed.face(1).defectDeviation, 0);
     // A capped face (20 points), its mesh far past d: kept, past the limits; kept within them where they're wide.
     PartOptions c = options(1e-3, 0.26);
@@ -201,6 +208,7 @@ TEST_CASE("keepDefects (the default): a face past its deflection kept within kee
     PartMesher d(m, o);
     CHECK(d.face(0).status == cadgeom::Status::noConvergence);
     CHECK(d.face(0).cause.find("turned against its surface") != std::string::npos);
+    CHECK(d.face(0).code == FaceCause::turnedTriangles);
   }
 }
 
@@ -310,9 +318,10 @@ TEST_CASE("a face meshed with a triangle turned against its surface fails, said 
   const FaceMesh& f = failing.face(0);
   CHECK(f.status == cadgeom::Status::noConvergence);
   CHECK(f.triangles.empty());
-  int said = -1;
-  if (std::sscanf(f.cause.c_str(), "meshed with %d triangles turned against its surface", &said) != 1)
-    std::printf("  cause: %s\n", f.cause.c_str());
+  CHECK(f.code == FaceCause::turnedTriangles);
+  // (The count its cause states, FaceMesh::figures.)
+  const int said = f.figures.turned;
+  if (!(said > 0)) std::printf("  cause: %s\n", f.cause.c_str());
   CHECK(said > 0);
   o.failTurnedOver = false;
   PartMesher keeping(m, o);
@@ -474,6 +483,40 @@ TEST_CASE("keepSteiner (the default): a face meshed again from its fourth meshin
   CHECK(wa.rounds() <= wb.rounds());
 }
 
+TEST_CASE("keepSteiner seeds from a face's fourth meshing exactly: a face meshed three times or fewer the same "
+  "bytes as with keepSteiner off, one meshed a fourth time not") {
+  int fewer = 0, more = 0;
+  for (const char* name : {"pcurveOnlyWest", "bumpPatch"})
+    for (double d : {0.05, 0.005}) {
+      cadgeom::Model m = load(name);
+      REQUIRE(m.ok());
+      // (A face's meshings: the rounds it's meshed in, by PartOptions::progress, one meshing a round on these.)
+      std::vector<std::set<int>> roundsOf(m.faces());
+      PartOptions on = options(d, 0.26);
+      on.progress = [&](const PartProgress& p) {
+        if (p.phase == PartProgress::meshing && p.row >= 0) roundsOf[p.row].insert(p.round);
+      };
+      PartOptions off = on;
+      off.keepSteiner = false;
+      off.progress = nullptr;
+      PartMesher a(m, on), b(m, off);
+      for (int f = 0; f < m.faces(); f++) {
+        const FaceMesh &x = a.face(f), &y = b.face(f);
+        bool same = x.triangles == y.triangles && x.points.size() == y.points.size();
+        for (size_t i = 0; same && i < x.points.size(); i++)
+          same = std::memcmp(&x.points[i], &y.points[i], sizeof(Vec3)) == 0;
+        if (roundsOf[f].size() <= 3) {
+          CHECK(same);
+          fewer++;
+        } else if (roundsOf[f].size() == 4) {
+          CHECK(!same);
+          more++;
+        }
+      }
+    }
+  CHECK(fewer > 0 && more > 0);
+}
+
 TEST_CASE("the rounds end once no split changes an edge: clampedCornerTight's face still asks a split "
           "EdgeMesh::split drops, the rounds short of the cap") {
   // (Its loop reversing in (u, v), the crossing segments' spans asked split within the floor; the spike's sample 0.02
@@ -486,6 +529,103 @@ TEST_CASE("the rounds end once no split changes an edge: clampedCornerTight's fa
   for (int f = 0; f < m.faces(); f++) wanting += pm.face(f).splitsWanted > 0;
   CHECK(wanting > 0);
   CHECK(pm.rounds() < o.maxSplitRounds);
+}
+
+TEST_CASE("memoryBudget: past it, faces' caps lowered face by face, each stopping at its own, the part's triangles "
+  "within the budget as counted; a budget never reached the same bytes as none") {
+  cadgeom::Model m = load("sphereGrid");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.01, 0.26);
+  o.verdictBudget = size_t{1} << 20;
+  auto run = [&](double budget) {
+    PartOptions p = o;
+    p.memoryBudget = budget;
+    std::vector<FaceMesh> out;
+    PartMesher pm(m, p);
+    for (int f = 0; f < m.faces(); f++) out.push_back(pm.face(f));
+    return out;
+  };
+  auto triangles = [](const std::vector<FaceMesh>& fs) {
+    size_t n = 0;
+    for (const FaceMesh& f : fs) n += f.triangles.size() / 3;
+    return n;
+  };
+  const std::vector<FaceMesh> none = run(0), ample = run(1e15);
+  const size_t all = triangles(none);
+  REQUIRE(m.faces() > 2);
+  REQUIRE(all > 3000);
+  for (int f = 0; f < m.faces(); f++) {
+    CHECK_EQ(ample[f].capBeforeMemory, 0.0);
+    CHECK(ample[f].triangles == none[f].triangles);
+    CHECK(ample[f].points.size() == none[f].points.size() && std::memcmp(ample[f].points.data(),
+      none[f].points.data(), none[f].points.size() * sizeof(Vec3)) == 0);
+  }
+  // (Budgets in the part's own terms, the account's bytes a triangle: past the kept verdicts, room to keep 80%, then
+  // half, of its triangles at 128 bytes each, the later faces' caps lowered as the earlier fill it.)
+  size_t before = all;
+  int capped = 0;
+  for (double share : {0.8, 0.5}) {
+    const double budget = static_cast<double>(o.verdictBudget) + 128 * (all * share);
+    const std::vector<FaceMesh> got = run(budget);
+    int lowered = 0;
+    for (int f = 0; f < m.faces(); f++) {
+      const FaceMesh& g = got[f];
+      CHECK(g.status == cadgeom::Status::ok);
+      if (g.capBeforeMemory > 0) {
+        lowered++;
+        CHECK(g.cap < g.capBeforeMemory);
+        // (Stopped at its cap, fewer triangles than with no budget; else the same bytes.)
+        if (g.capped) CHECK(g.triangles.size() < none[f].triangles.size());
+        else CHECK(g.triangles == none[f].triangles && g.points.size() == none[f].points.size() &&
+          std::memcmp(g.points.data(), none[f].points.data(), g.points.size() * sizeof(Vec3)) == 0);
+      }
+    }
+    CHECK(lowered >= 2);
+    capped += std::count_if(got.begin(), got.end(), [](const FaceMesh& g) { return g.capped; });
+    const size_t n = triangles(got);
+    // (What the part keeps, as counted: within the budget, as each meshing's cap left room for its triangles, but for
+    // those past a face's cap: its boundary's, meshed whatever the cap.)
+    double past = 0;
+    for (const FaceMesh& g : got) past += std::max(0.0, static_cast<double>(g.triangles.size() / 3) - g.cap);
+    CHECK(static_cast<double>(o.verdictBudget) + 128.0 * (static_cast<double>(n) - past) <= budget);
+    CHECK(n < before);
+    before = n;
+  }
+  CHECK(capped > 10);
+  // (Failed rather than kept, a capped face's cause names the budget.)
+  o.keepDefects = false, o.failCapped = true;
+  const std::vector<FaceMesh> failed = run(static_cast<double>(o.verdictBudget) + 128 * (all * 0.5));
+  int named = 0;
+  for (const FaceMesh& g : failed)
+    if (g.status == cadgeom::Status::noConvergence && g.capBeforeMemory > 0)
+      named += g.cause.find("lowered from 200000 to fit the part's memory budget") != std::string::npos;
+  CHECK(named > 10);
+}
+
+TEST_CASE("memoryBudget's account: the cube's first face, nothing held, capped at the room past the kept verdicts at "
+  "320 bytes a triangle, rounded down; the next at what's left after the first's triangles at 128 bytes each") {
+  cadgeom::Model m = load("cube");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.05, 0.26);
+  o.verdictBudget = size_t{1} << 20;
+  o.d.maxEdge = 0.05;
+  PartMesher plain(m, o);
+  REQUIRE(plain.rounds() == 0);
+  // (Room for 1000.5 triangles of the first face's cap.)
+  const double budget = static_cast<double>(o.verdictBudget) + 320 * 1000.5;
+  o.memoryBudget = budget;
+  int order[2] = {-1, -1}, k = 0;
+  o.progress = [&](const PartProgress& p) {
+    if (p.phase == PartProgress::meshing && k < 2 && (k == 0 || order[0] != p.row)) order[k++] = p.row;
+  };
+  PartMesher pm(m, o);
+  REQUIRE(k == 2);
+  const FaceMesh &first = pm.face(order[0]), &second = pm.face(order[1]);
+  CHECK_EQ(first.cap, 1000.0);
+  CHECK_EQ(first.capBeforeMemory, plain.face(order[0]).cap);
+  const double held = static_cast<double>(first.triangles.size() / 3);
+  CHECK(held > 100);
+  CHECK_EQ(second.cap, std::floor((budget - static_cast<double>(o.verdictBudget) - 128 * held) / 320));
 }
 
 TEST_CASE("each face's point cap: max(capFloor, capMultiple x its expected triangles), at most capCeiling; a face "
@@ -559,6 +699,8 @@ TEST_CASE("freezeCapped (the default): a face capped at two meshings in a row, r
   CHECK(strict.face(0).frozen);
   CHECK(strict.face(0).status == cadgeom::Status::noConvergence);
   CHECK(strict.face(0).cause.rfind("refinement stopped at its point cap, ", 0) == 0);
+  CHECK(strict.face(0).code == FaceCause::capped);
+  CHECK(strict.face(0).figures.cappedTriangles > 0 && strict.face(0).cap > 0);
 }
 
 TEST_CASE("freezeCapped: a face frozen at its cap while its neighbour still splits their shared edge is meshed in no "
@@ -828,6 +970,68 @@ TEST_CASE("thinTiltLimit (0.02 by default): a face over its patch meshed again h
   }
 }
 
+TEST_CASE("collapseTurned's sweeps taking fewer turned: lmp1FewerTurned's #1082378, its turned triangles at the "
+  "boundary each collapse of which leaves one turned, mended; every face meshed") {
+  cadgeom::Model m = load("lmp1FewerTurned");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  REQUIRE(o.collapseTurned);
+  // (The output's origin as the importer sets it, the centre of the vertices' box: they turn as shipped.)
+  Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+  for (int i = 0; i < m.vertices(); i++) {
+    const Vec3 p = m.vertexPoint(i);
+    lo = {std::fmin(lo.x, p.x), std::fmin(lo.y, p.y), std::fmin(lo.z, p.z)};
+    hi = {std::fmax(hi.x, p.x), std::fmax(hi.y, p.y), std::fmax(hi.z, p.z)};
+  }
+  o.outputOrigin[0] = 0.5 * (lo.x + hi.x), o.outputOrigin[1] = 0.5 * (lo.y + hi.y);
+  o.outputOrigin[2] = 0.5 * (lo.z + hi.z);
+  PartMesher on(m, o);
+  o.collapseTurned = false;
+  PartMesher off(m, o);
+  const uint32_t* id = m.u32(CBR_FACE_ID);
+  int seen = 0;
+  for (int f = 0; f < m.faces(); f++) {
+    REQUIRE(on.face(f).status == cadgeom::Status::ok);
+    CHECK_EQ(on.face(f).defectTurned, 0);
+    if (id[f] != 1082378) continue;
+    seen++;
+    // (Turned without the collapse, at the boundary: each corner the collapse may move in a fan round an edge's.)
+    CHECK(off.face(f).defectTurned >= 2);
+    CHECK(on.face(f).collapsed >= 2);
+  }
+  CHECK_EQ(seen, 1);
+}
+
+TEST_CASE("collapseTurned's sweeps taking fewer turned take only collapses that lessen them: lmp1FewerLeft's "
+  "#1039663, left with fewer than the first sweep leaves") {
+  cadgeom::Model m = load("lmp1FewerLeft");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+  for (int i = 0; i < m.vertices(); i++) {
+    const Vec3 p = m.vertexPoint(i);
+    lo = {std::fmin(lo.x, p.x), std::fmin(lo.y, p.y), std::fmin(lo.z, p.z)};
+    hi = {std::fmax(hi.x, p.x), std::fmax(hi.y, p.y), std::fmax(hi.z, p.z)};
+  }
+  o.outputOrigin[0] = 0.5 * (lo.x + hi.x), o.outputOrigin[1] = 0.5 * (lo.y + hi.y);
+  o.outputOrigin[2] = 0.5 * (lo.z + hi.z);
+  PartMesher pm(m, o);
+  const uint32_t* id = m.u32(CBR_FACE_ID);
+  int seen = 0;
+  for (int f = 0; f < m.faces(); f++) {
+    if (id[f] != 1039663) continue;
+    seen++;
+    REQUIRE(pm.face(f).status == cadgeom::Status::ok);
+    CHECK(pm.face(f).loosened);
+    // (5 after the first sweep; a collapse leaving as many turned taken too ends with 5 again, its points gone.)
+    CHECK(pm.face(f).defectTurned > 0);
+    CHECK(pm.face(f).defectTurned <= 3);
+  }
+  CHECK_EQ(seen, 1);
+}
+
 TEST_CASE("collapseNeedles (on by default): no face left more turned than off; run after collapseTurned, which it "
   "would take a mend from before it (lmp1NeedleOrder's #1040745)") {
   cadgeom::Model m = load("lmp1NeedleOrder");
@@ -859,4 +1063,40 @@ TEST_CASE("collapseNeedles (on by default): no face left more turned than off; r
     }
   }
   CHECK_EQ(seen, 1);
+}
+TEST_CASE("retryStretch: a lantern at its point cap (still ok when the retry decides, failCapped failing it after) "
+  "retried as a lantern, mended by the capped stretch's fewer points: lanternBand5 capped at 1600 points, failing "
+  "without the retry, ok with it") {
+  cadgeom::Model m = load("lanternBand5");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 0.26);
+  o.maxPointsPerFace = 1600;
+  o.failCapped = true;
+  o.keepDefects = false;
+  o.retryStretch = 0;
+  PartMesher plain(m, o);
+  CHECK(plain.face(0).status == cadgeom::Status::noConvergence);
+  CHECK(plain.face(0).code == FaceCause::capped);
+  o.retryStretch = 16;
+  PartMesher retried(m, o);
+  if (retried.face(0).status != cadgeom::Status::ok) std::printf("  retried: %s\n", retried.face(0).cause.c_str());
+  CHECK(retried.face(0).status == cadgeom::Status::ok);
+  CHECK(retried.face(0).code == FaceCause::none);
+  CHECK(retried.face(0).retried);
+}
+TEST_CASE("retryStretch: a failed face (its boundary crossing itself in (u, v)) not retried, the split rounds "
+  "mending it: retryBoundaryCut (bug24383_224013 #11's #10152) at the medium profile, meshed; were failed faces "
+  "retried, it would end failed so") {
+  cadgeom::Model m = load("retryBoundaryCut");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartMesher pm(m, o);
+  const FaceMesh& fm = pm.face(0);
+  if (fm.status != cadgeom::Status::ok) std::printf("  retryBoundaryCut: %s\n", fm.cause.c_str());
+  CHECK(fm.status == cadgeom::Status::ok);
+  CHECK(fm.code == FaceCause::none);
+  CHECK(!fm.retried);
+  CHECK(fm.triangles.size() > 300);
+  CHECK(pm.rounds() > 1);
 }

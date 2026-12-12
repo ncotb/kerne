@@ -183,7 +183,8 @@ test('closed forms on a cone: an edge off it taken to its nearest points, not to
   }
 });
 
-test('closed forms on a sphere: an edge cut at the axis into runs takes the largest distance of any of them', async () => {
+test('closed forms on a sphere: an edge cut at the axis into runs takes the largest distance of any of them',
+  async () => {
   // A circle through both poles of the sphere of radius 2, of radius 2 + d about (d, 0, 0), starting at the top: its
   // distance from the sphere about d (1 + sin t), 2d at t = pi / 2 (the first run's, to the axis near t = pi), about d
   // in the last runs; the bound about 2d times its length.
@@ -211,7 +212,7 @@ test('trusted(): the boundary\'s error unknown (NaN) refuses the face, whatever 
   + 'and winds (a computed area: its seam\'s term taken) don\'t; other flags do', () => {
   const m = (boundary: number, flags: string[] = []) => ({ area: { value: 1, error: 1e-12, status: 'ok' as const },
     perimeter: { value: 4, error: 0, status: 'ok' as const }, method: 'freeForm' as const, flags: flags as never,
-    offSurface: NaN, boundary, why: '' });
+    offSurface: NaN, boundary });
   assert.equal(trusted(m(0)), true);
   assert.equal(trusted(m(NaN)), false);
   assert.equal(trusted(m(0, ['projectedBoundary'])), true);

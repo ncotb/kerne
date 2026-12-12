@@ -22,6 +22,14 @@ export const RIGHT: Record<'bottom' | 'seamUp' | 'top' | 'seamDown', Use> = {
   seamDown: { pcurve: line2([0, 0], [0, 1]), range: [0, 5] },
 };
 
+/** RIGHT's p-curves a period up in u (the face on its copy from 2 pi to 4 pi), as a source may give them. */
+export const UP: typeof RIGHT = {
+  bottom: { pcurve: line2([2 * Math.PI, 0], [1, 0]), range: [0, 2 * Math.PI] },
+  seamUp: { pcurve: line2([4 * Math.PI, 0], [0, 1]), range: [0, 5] },
+  top: { pcurve: line2([2 * Math.PI, 5], [1, 0]) },
+  seamDown: { pcurve: line2([2 * Math.PI, 0], [0, 1]), range: [0, 5] },
+};
+
 /**
  * The cylinder's side with RIGHT's p-curves but where `uses` says otherwise. Coedges in order: bottom (forward), the
  * seam up at u = 2 pi (forward), top (reversed), the seam down at u = 0 (reversed). `uncertainty` the part's;
@@ -151,12 +159,14 @@ export function sphereOverPole(meridian?: Curve, range?: [number, number]): Brep
  * poles; closed in fact, so the face API finds period 1, which the surface's row doesn't have), v = z, degree 1. One
  * face round its side like cylinderSide's; the circles' p-curves left out, the seam's up use's `seamUp` with its use's
  * `range`, the down use's u = 0, v = t. `bottomRadius` the bottom circle's (off the surface by its difference from 2);
- * `bottomUse` gives the bottom circle's use a p-curve (and range).
+ * `bottomUse` gives the bottom circle's use a p-curve (and range); `seamGap` moves the last pole row along y (so u = 1
+ * lies that far from u = 0), `faceTolerance` is the face's.
  */
 export function bsplineCylinder(seamUp: Curve, range?: [number, number], bottomRadius = 2,
-  bottomUse?: { pcurve: Curve; range?: [number, number] }): BrepBuilder {
+  bottomUse?: { pcurve: Curve; range?: [number, number] },
+  { seamGap = 0, faceTolerance = undefined as number | undefined } = {}): BrepBuilder {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
-  const h = Math.SQRT1_2, ring = [[2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2], [2, 0]];
+  const h = Math.SQRT1_2, ring = [[2, 0], [2, 2], [0, 2], [-2, 2], [-2, 0], [-2, -2], [0, -2], [2, -2], [2, seamGap]];
   const w = [1, h, 1, h, 1, h, 1, h, 1];
   const surface = b.addSurface({ kind: 'bspline', uDegree: 2, vDegree: 1, uKnots: [0, 0.25, 0.5, 0.75, 1],
     vKnots: [0, 5], uMultiplicities: [3, 2, 2, 2, 3], vMultiplicities: [2, 2],
@@ -177,7 +187,7 @@ export function bsplineCylinder(seamUp: Curve, range?: [number, number], bottomR
     { edge: eSeam, orientation: 'forward', pcurve: pUp, range, id: 22 },
     { edge: eTop, orientation: 'reversed', id: 23 },
     { edge: eSeam, orientation: 'reversed', pcurve: pDown, id: 24 },
-  ] }], id: 9 });
+  ] }], id: 9, ...faceTolerance !== undefined && { tolerance: faceTolerance } });
   const shell = b.addShell({ kind: 'open', faces: [{ face, sense: true }] });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   return b;
@@ -242,6 +252,10 @@ export interface BallOpts {
    * v = asin 0.6 by u): its loop's coedge rows then move when it's reversed.
    */
   halves?: boolean;
+  /** The flat (a plane disk) also used by a sheet's open shell, so not loose. */
+  flatInShell?: boolean;
+  /** The sphere's face no item (its row kept, used by nothing): the flat the only loose face. */
+  noBallItem?: boolean;
 }
 
 /**
@@ -251,8 +265,8 @@ export interface BallOpts {
  * sphere's right side is the ball less its cap (area 8 pi x 1.6 = 40.2), the side away from the flat; the cap is
  * 3.2 pi = 10.05.
  */
-export function ballWithFlat({ cap = false, flat = 'plane', flatBackwards = false, lift = 0, halves = false }:
-  BallOpts = {}): BrepBuilder {
+export function ballWithFlat({ cap = false, flat = 'plane', flatBackwards = false, lift = 0, halves = false,
+  flatInShell = false, noBallItem = false }: BallOpts = {}): BrepBuilder {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const h = 1.2, r = 1.6, up = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
   const sphere = b.addSurface({ kind: 'sphere', position: up, radius: 2 });
@@ -274,7 +288,7 @@ export function ballWithFlat({ cap = false, flat = 'plane', flatBackwards = fals
   } else uses = [{ edge: ring(h), orientation: o }];
   const ball = b.addFace({ surface: sphere, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer',
     coedges: uses }] });
-  b.addItem({ kind: 'face', ref: ball, id: 1 });
+  if (!noBallItem) b.addItem({ kind: 'face', ref: ball, id: 1 });
   if (flat === 'none') return b;
   const z = h + lift;
   if (flat === 'split') {
@@ -319,6 +333,10 @@ export function ballWithFlat({ cap = false, flat = 'plane', flatBackwards = fals
   const disk = b.addFace({ surface, sameSense: true, id: 2, loops: [{ kind: 'edge', bound: 'outer',
     coedges: [{ edge: ring(z), orientation: flatBackwards ? 'reversed' : 'forward' }] }] });
   b.addItem({ kind: 'face', ref: disk, id: 2 });
+  if (flatInShell) {
+    const shell = b.addShell({ kind: 'open', faces: [{ face: disk, sense: true }] });
+    b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+  }
   return b;
 }
 
@@ -363,5 +381,43 @@ export function looseTorusPatch(ccw = true, inShell = false, spline = false): Br
     const shell = b.addShell({ kind: 'open', faces: [{ face, sense: true }] });
     b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   }
+  return b;
+}
+
+/**
+ * Two unit squares on the plane z = 0 (u = x, v = y), [0, 1] x [0, 1] and [1, 2] x [0, 1], in one open shell, sharing
+ * the edge x = 1 (a line by length, from (1, 0) to (1, 1)). Every use's p-curve is right but the shared edge's two:
+ * each a degree 1 B-spline through its ends, over `left`'s and `right`'s knots, which pcurveReparam puts in the
+ * edge's parameter (a STEP file's two PCURVEs of one edge, each in its own parameter, as trj2_f1-db-214 #785 has);
+ * `twoPlanes` the right square on a second plane row, the same plane.
+ */
+export function planeHalves(left: [number, number] = [0, 10], right: [number, number] = [3, 5], twoPlanes = false):
+  BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const addPlane = () => b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1],
+    xDir: [1, 0, 0] } });
+  const plane = addPlane(), rightPlane = twoPlanes ? addPlane() : plane;
+  const at = [[0, 0], [1, 0], [2, 0], [2, 1], [1, 1], [0, 1]];
+  const v = at.map(([x, y]) => b.addVertex({ point: [x!, y!, 0] }));
+  /** An edge on the line from corner i to corner j by length, and its right p-curve. */
+  const side = (i: number, j: number, id: number) => {
+    const [p, q] = [at[i]!, at[j]!], dir = [q[0]! - p[0]!, q[1]! - p[1]!];
+    return { edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: [p[0]!, p[1]!, 0], direction: [...dir, 0],
+      magnitude: 1 }), start: v[i]!, end: v[j]!, sameSense: true, range: [0, 1], id }),
+    pcurve: b.addCurve(line2(p, dir)) };
+  };
+  const spline = (knots: [number, number]) => b.addCurve({ kind: 'bspline', degree: 1, knots, multiplicities: [2, 2],
+    poles: [[1, 0], [1, 1]], closed: false, selfIntersect: false, form: 'unspecified' });
+  const shared = side(1, 4, 30);
+  const loop = (sides: { edge: number; pcurve: number; orientation?: 'reversed' }[], id: number,
+    surface = plane) => b.addFace({ surface, sameSense: true, id, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+      coedges: sides.map((s) => ({ edge: s.edge, orientation: s.orientation ?? 'forward', pcurve: s.pcurve })) }] });
+  const leftFace = loop([side(0, 1, 31), { edge: shared.edge, pcurve: spline(left) }, side(4, 5, 32),
+    side(5, 0, 33)], 41);
+  const rightFace = loop([side(1, 2, 34), side(2, 3, 35), side(3, 4, 36),
+    { edge: shared.edge, pcurve: spline(right), orientation: 'reversed' }], 42, rightPlane);
+  const shell = b.addShell({ kind: 'open', faces: [{ face: leftFace, sense: true },
+    { face: rightFace, sense: true }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   return b;
 }

@@ -81,3 +81,27 @@ export function withPolygon(r: TessellationResult, face: number, pts: number[][]
   });
   return { ...r, positions, indices: Uint32Array.from(indices), faces };
 }
+
+/**
+ * `r` with face `face` meshed as `tris` (corners indices into `pts`, new vertices), and where `polylines` names an
+ * edge (by id) its polyline those points.
+ */
+export function withMesh(r: TessellationResult, face: number, pts: number[][], tris: number[],
+  polylines: Map<number, number[][]> = new Map()): TessellationResult {
+  const base = r.positions.length / 3;
+  const indices: number[] = [];
+  const faces = r.faces.map((x) => {
+    const start = indices.length;
+    if (x.entityId === face) indices.push(...tris.map((i) => base + i));
+    else indices.push(...r.indices.subarray(x.start, x.start + x.count));
+    return { ...x, start, count: indices.length - start };
+  });
+  const ep: number[] = [];
+  const edges = r.edges!.map((e) => {
+    const q = polylines.get(e.entityId!), start = ep.length / 3;
+    ep.push(...(q ? q.flat() : r.edgePositions!.subarray(3 * e.start, 3 * (e.start + e.count))));
+    return { ...e, start, count: ep.length / 3 - start };
+  });
+  return { ...r, positions: Float32Array.from([...r.positions, ...pts.flat()]), indices: Uint32Array.from(indices),
+    faces, edges, edgePositions: Float32Array.from(ep) };
+}

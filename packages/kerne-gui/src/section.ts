@@ -16,6 +16,7 @@
 
 import * as THREE from 'three';
 import { closesUp } from './closure.ts';
+import { pushAll } from './arrays.ts';
 
 export type Axis = 'x' | 'y' | 'z';
 export const AXES: readonly Axis[] = ['x', 'y', 'z'];
@@ -315,7 +316,7 @@ export class Sections {
       const t = ray.distanceToPlane(plane);
       if (t === null) continue;
       const point = ray.at(t, new THREE.Vector3());
-      const size = Math.max(1, ...this.capped.map((c) => c.box.max.distanceTo(c.box.min)));
+      const size = this.capped.reduce((m, c) => Math.max(m, c.box.max.distanceTo(c.box.min)), 1);
       const eps = 1e-7 * size;
       if (this.planes.some((p) => !(p.normal.equals(plane.normal) && p.constant === plane.constant) &&
         p.distanceToPoint(point) < -eps)) continue;

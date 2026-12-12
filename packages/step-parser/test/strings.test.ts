@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeString, stringEnd } from '../src/index.ts';
+import {
+  decodeString, detectTextEncoding, parseStep, type StepFile, stepHasCode, stringEnd, type TextEncoding,
+} from '../src/index.ts';
 
 const enc = new TextEncoder();
 const bytesOf = (s: string) => enc.encode(s);
@@ -66,4 +68,70 @@ test('string end detection', () => {
   // No lone quote is followed by a delimiter: the strict rule applies.
   assert.equal(stringEnd(bytesOf("'x'y;"), 0), 3);
   assert.equal(stringEnd(bytesOf("'never closed"), 0), -1);
+});
+
+// Raw text in a file's encoding. The byte sequences are each encoding's, from its tables: GBK D7F3 D3D2 = \u5de6 \u53f3
+// (left, right); Shift_JIS 835C = \u30bd (katakana so: its second byte a backslash), 834C = \u30ad, 955C = \u8868;
+// Windows-1251 C4 E5 F2 = \u0414\u0435\u0442; ISO 8859-1 FC = \u00fc; UTF-8 C3 A9 = \u00e9; EUC-KR C7D1 = \ud55c.
+
+/** A file whose products are named by these byte strings (each name's bytes between quotes, nothing escaped). */
+function fileNamed(...names: number[][]): Uint8Array {
+  const parts: number[] = [...bytesOf('ISO-10303-21;\nHEADER;\nFILE_SCHEMA((\'CONFIG_CONTROL_DESIGN\'));\nENDSEC;\n'
+    + 'DATA;\n')];
+  names.forEach((n, i) => {
+    parts.push(...bytesOf(`#${i + 1}=PRODUCT('`));
+    for (const b of n) parts.push(b);
+    parts.push(...bytesOf("','',$,());\n"));
+  });
+  parts.push(...bytesOf('ENDSEC;\nEND-ISO-10303-21;\n'));
+  return new Uint8Array(parts);
+}
+const nameOf = (f: StepFile, id: number) => {
+  const i = f.instance(id);
+  const v = i && 'attrs' in i ? i.attrs[0] : undefined;
+  return v?.k === 'str' ? v.v : undefined;
+};
+const a = (s: string) => [...bytesOf(s)];
+
+test('raw text: each encoding guessed from a file of it, and its names read in it', () => {
+  const cases: [Uint8Array, TextEncoding, string[]][] = [
+    [fileNamed([...a('T-'), 0xd7, 0xf3, ...a('T')], [0xd3, 0xd2, ...a('B')]), 'gbk', ['T-\u5de6T', '\u53f3B']],
+    [fileNamed([0x83, 0x4c, 0x83, 0x5c], [0x95, 0x5c, ...a('x')]), 'shift_jis', ['\u30ad\u30bd', '\u8868x']],
+    [fileNamed([0xc4, 0xe5, 0xf2, ...a('1')], [0xc4, 0xe5, 0xf2]), 'windows-1251', ['\u0414\u0435\u04421',
+      '\u0414\u0435\u0442']],
+    [fileNamed([...a('R'), 0xfc, ...a('ck')], [...a('Stellfu'), 0xdf]), 'iso-8859-1', ['R\u00fcck',
+      'Stellfu\u00df']],
+    [fileNamed([...a('caf'), 0xc3, 0xa9]), 'utf-8', ['caf\u00e9']],
+  ];
+  for (const [bytes, encoding, names] of cases) {
+    assert.equal(detectTextEncoding(bytes), encoding, encoding);
+    const f = parseStep(bytes);
+    assert.deepEqual(f.textEncoding, { encoding, guessed: true }, encoding);
+    assert.deepEqual(names.map((_, i) => nameOf(f, i + 1)), names, encoding);
+    // Said, except where the guess is UTF-8 (read as edition 3 allows).
+    const said = f.diagnostics.filter((d) => stepHasCode(d, 'step.textEncoding'));
+    assert.deepEqual(said.map((d) => d.data), encoding === 'utf-8' ? [] : [{ encoding, guessed: true }], encoding);
+  }
+  assert.equal(detectTextEncoding(fileNamed(a('plain'))), undefined);
+  assert.equal(parseStep(fileNamed(a('plain'))).textEncoding, undefined);
+});
+
+test('raw text: a Shift_JIS character whose second byte is a backslash is not an escape', () => {
+  // \u30bd's 5C then S would read as the escape \S\ if it started one; after them an escaped backslash and the
+  // escape \X\E9.
+  const f = parseStep(fileNamed([0x83, 0x4c, 0x83, 0x5c, ...a('S\\\\\\X\\E9')]));
+  assert.equal(nameOf(f, 1), '\u30ad\u30bdS\\\u00e9');
+});
+
+test('raw text: an encoding given is used, and said as given, whatever the guess', () => {
+  const bytes = fileNamed([0xc7, 0xd1]);
+  assert.equal(detectTextEncoding(bytes), 'gbk');
+  const f = parseStep(bytes, { encoding: 'euc-kr' });
+  assert.equal(nameOf(f, 1), '\ud55c');
+  assert.deepEqual(f.textEncoding, { encoding: 'euc-kr', guessed: false });
+  assert.deepEqual(f.diagnostics.filter((d) => stepHasCode(d, 'step.textEncoding')).map((d) => d.data),
+    [{ encoding: 'euc-kr', guessed: false }]);
+  // UTF-8 given: malformed bytes as U+FFFD, not ISO 8859-1.
+  assert.equal(nameOf(parseStep(fileNamed([0xfc]), { encoding: 'utf-8' }), 1), '\ufffd');
+  assert.equal(nameOf(parseStep(fileNamed([0xfc]), { encoding: 'auto' }), 1), '\u00fc');
 });

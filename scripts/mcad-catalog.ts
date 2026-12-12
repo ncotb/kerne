@@ -23,6 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { partInstances } from '../packages/cad-scene/src/index.ts';
+import type { StepconvSummary } from '../packages/kerne-cli/src/index.ts';
 import { main } from '../packages/kerne-gui/bin/viewer.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { DATASET, notReady, outputNames, parseTable, ROOT, type Row } from './mcad-step.ts';
@@ -55,7 +56,7 @@ export interface FileStats {
   triangles: Record<(typeof PROFILES)[number], number>;
   errors: number;
   warnings: number;
-  /** stepconv's tessellation at medium, seconds (on the catalog's host). */
+  /** stepconv's tessellation at medium, seconds (on the catalog's host; healing's time in it, the two overlapping). */
   meshSeconds: number;
 }
 
@@ -79,15 +80,6 @@ export interface Catalog {
   version: number;
   host: string;
   models: Entry[];
-}
-
-/** stepconv's summary of a run, from its output: triangles placed, errors and warnings, tessellation seconds. */
-export function stepconvSummary(text: string): { triangles: number; errors: number; warnings: number;
-  seconds: number } {
-  const t = /; (\d+) triangles;/.exec(text), d = /^(\d+) errors?, (\d+) warnings?/m.exec(text);
-  const s = /tessellation ([\d.]+) s/.exec(text);
-  if (!t || !d || !s) throw new Error(`stepconv's summary not found in: ${text.slice(0, 400)}`);
-  return { triangles: Number(t[1]), errors: Number(d[1]), warnings: Number(d[2]), seconds: Number(s[1]) };
 }
 
 /** The importer's view of a file: schema, unit, parts, placements, faces, bounding sphere. */
@@ -116,15 +108,19 @@ async function fileStats(dataset: string, rel: string, tmp: string): Promise<Fil
   const triangles = {} as FileStats['triangles'];
   let errors = 0, warnings = 0, meshSeconds = 0;
   for (const p of PROFILES) {
-    // (Its summary on standard error.)
+    // (Its summary as data: --summary-json.)
+    const json = path.join(tmp, 'summary.json');
+    fs.rmSync(json, { force: true });
     const run = spawnSync(process.execPath, ['--max-old-space-size=12000',
       path.join(ROOT, 'packages/kerne-cli/bin/stepconv.ts'), `--${p}`, '--target', 'rendering', file, '-o',
-      path.join(tmp, 'm.glb')], { encoding: 'utf8', maxBuffer: 256 << 20 });
-    if (run.status !== 0 && run.status !== 4) throw new Error(`stepconv ${rel} --${p}: exit ${run.status}: ` +
-      `${run.stderr.slice(-400)}`);
-    const r = stepconvSummary(run.stdout + run.stderr);
+      path.join(tmp, 'm.glb'), '-q', '--summary-json', json], { encoding: 'utf8', maxBuffer: 256 << 20 });
+    if ((run.status !== 0 && run.status !== 4) || !fs.existsSync(json)) throw new Error(`stepconv ${rel} --${p}: `
+      + `exit ${run.status}: ${run.stderr.slice(-400)}`);
+    const r = JSON.parse(fs.readFileSync(json, 'utf8')) as StepconvSummary;
     triangles[p] = r.triangles;
-    if (p === 'medium') [errors, warnings, meshSeconds] = [r.errors, r.warnings, r.seconds];
+    if (p === 'medium') {
+      [errors, warnings, meshSeconds] = [r.diagnostics.errors, r.diagnostics.warnings, r.times.tessellate! / 1000];
+    }
   }
   return { path: rel, size: gz.length, stepSize: step.length, sha256: sha256(gz), ...s, triangles, errors, warnings,
     meshSeconds };

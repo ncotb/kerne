@@ -32,7 +32,7 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
   ['colorgroup', 'Colours as colorgroup (else basematerials)', 'threemf'],
   ['assembly', 'The assembly as components (else an item per placed part)', 'threemf'],
   ['surfaces', 'Open meshes as surfaces (else left out)', 'threemf'],
-  ['stepMeshes', "B-rep parts' meshes beside them (for readers that can't mesh them)", 'stepMeshes'],
+  ['stepMeshes', "B-rep parts' meshes beside them", 'stepMeshes'],
   ['keepHidden', 'Keep hidden instances (written hidden)', 'meshes'],
   ['keepEmpty', 'Keep empty nodes', 'lines'],
   ['extras', "Our extras (kerne's metadata)", 'meshes'],
@@ -66,8 +66,8 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   const comp = document.createElement('label');
   comp.textContent = 'Compression';
   const compression = document.createElement('select');
-  for (const [v, t] of [['draco', 'Draco (KHR_draco_mesh_compression)'], ['meshopt', 'meshopt (EXT_meshopt_compression)'],
-    ['none', 'None']]) compression.add(new Option(t, v));
+  for (const [v, t] of [['draco', 'Draco (KHR_draco_mesh_compression)'],
+    ['meshopt', 'meshopt (EXT_meshopt_compression)'], ['none', 'None']]) compression.add(new Option(t, v));
   compression.value = c.compression;
   compression.dataset.key = 'compression';
   comp.append(compression);
@@ -140,7 +140,7 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
     bits.value = String(c.dracoBits);
   });
   show();
-  const r = await showDialog({ title: 'Export', body: [], content: box,
+  const r = await showDialog({ key: 'export', title: 'Export', body: [], content: box,
     buttons: [{ label: 'Export...', value: 'export', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   if (r.button !== 'export') return undefined;
   last = { ...c };

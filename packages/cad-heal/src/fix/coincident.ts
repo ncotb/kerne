@@ -9,22 +9,26 @@
 // tolerance moves its sides by up to the tolerance over its length, which broke faces that meshed). Both edges split
 // there at one new vertex (midway between the two split points; the far vertex itself where one edge lies within the
 // tolerance whole), the two stretches made one edge on the first one's curve, used by the faces that used either, its
-// tolerance grown to its measured distance from their surfaces, and the loop's spike removed (a loop running there and
-// back along the merged edge loses both uses, its vertex with them where nothing else uses it). A loop left with no
-// coedges is removed, and its face where that was the face's only loop (a sliver within PART x the tolerance end to
-// end), and so is a face the merge leaves a lens of two edges within PART x the tolerance of each other. Only in a loop
-// whose boundary is in trouble (the face API sees it cross or overlap itself, or one of its pairs crosses in the face's
-// (u, v) away from its vertex: a crossing within AT_VERTEX x the tolerance of it is the two meeting there, to
+// tolerance grown to 1.1 x its measured distance from their surfaces, and the loop's spike removed (a loop running
+// there and back along the merged edge loses both uses, its vertex with them where nothing else uses it). A loop left
+// with no coedges is removed, and its face where that was the face's only loop (a sliver within PART x the tolerance
+// end to end), and so is a face the merge leaves a lens of two edges within PART x the tolerance of each other. Only in
+// a loop whose boundary is in trouble (the face API sees it cross or overlap itself, or one of its pairs crosses in the
+// face's (u, v) away from its vertex: a crossing within AT_VERTEX x the tolerance of it is the two meeting there, to
 // rounding): elsewhere a merge gains nothing and can break the face or a neighbour. A merge that makes another face
-// using either edge cross itself in (u, v) more than before is left (crossesMore). Only pairs that leave their vertex
-// at under MAX_ANGLE and stay within the tolerance for over LENGTH times it (at any corner two edges are within the
-// tolerance of each other for about the tolerance over the angle's sine, which is no coincidence) and over MIN_LENGTH.
+// using either edge cross itself in (u, v) more than before is left (crossesMore), and so is one whose neighbours, a
+// face using one edge and a face using the other, lie on each other along the stretch facing opposite ways but not
+// whole (folds: the cusp is then the solid's own, two faces tangent along it, and merged they would each cover the
+// other there; faces on each other whole are a slit, which the merge closes for flatPieceDrop). Only pairs that leave
+// their vertex at under MAX_ANGLE and stay within the tolerance for over LENGTH times it (at any corner two edges are
+// within the tolerance of each other for about the tolerance over the angle's sine, which is no coincidence) and over
+// MIN_LENGTH.
 // Where the curves aren't within the tolerance, a pair whose uses' images on the face retrace each other from the
 // vertex (within RETRACE x the tolerance, rounding, for over MIN_LENGTH: Albatros #832's #799, 0.25 mm off its face,
 // and #1006 leave their vertex at 5.9 degrees in space, while on the face both run along the domain's side u = 1 for
 // 0.017 mm) is merged the same way, up to where the images are PART x the tolerance apart, and that overlap puts its
-// loop in trouble. Not within the part's uncertainty: images leaving a corner at an angle stay within any distance
-// for about it over the angle, so at a part's 0.008 mm every corner under about 90 degrees would pass MIN_LENGTH.
+// loop in trouble. Not within the part's uncertainty: images leaving a corner at an angle stay within any distance for
+// about it over the angle, so at a part's 0.008 mm every corner under about 90 degrees would pass MIN_LENGTH.
 //
 // A fix that changes topology (as vertexSplit, vertexOnEdge and poleClose do): rows are added, removed and
 // renumbered, so the analysis keeps the source model's buffer whole where this fix changed the model (its `source`
@@ -35,7 +39,9 @@
 import { BODY_KIND, BOUND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, rowCount, writeBrep
   } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
-import { tolerances } from '../measure.ts';
+import { spaced, tolerances } from '../measure.ts';
+import { onOpposites } from './flat.ts';
+import { GROWTH } from './tolerance.ts';
 
 /** The largest angle (radians) between two edges leaving their vertex that this fix considers. */
 export const MAX_ANGLE = 0.1;
@@ -126,10 +132,19 @@ export class Topo {
   deadEdges = new Set<number>();
   /** The given model's vertices some edge or vertex loop used. */
   usedBefore = new Set<number>();
+  /** The copy table's rows: the given model's, then a split's (fresh id, the source id it copies, its path). */
+  copies: { id: number; source: number; path: number[] }[] = [];
+  /** The given model's copies by id. */
+  private copyOf = new Map<number, { source: number; path: number[] }>();
+  /**
+   * The next fresh id: one above every id in the given model, its copies' included, and at least `firstFreshId` (the
+   * source file's, so none is another entity's there: HealOptions.firstFreshId).
+   */
+  private nextId = 1;
 
   readonly d: BrepData;
 
-  constructor(d: BrepData) {
+  constructor(d: BrepData, firstFreshId = 1) {
     this.d = d;
     const p = d.vertex.point;
     for (let i = 0; i < rowCount(d, 'vertex'); i++) {
@@ -162,6 +177,29 @@ export class Topo {
     for (const e of this.e) this.usedBefore.add(e.start), this.usedBefore.add(e.end);
     this.usedBefore.delete(-1);
     for (const l of this.l) if (l.kind !== LOOP_KIND.edge) this.usedBefore.add(l.vertex);
+    for (let k = 0; k < rowCount(d, 'copy'); k++) {
+      const first = d.copy.first[k]!;
+      this.copies.push({ id: d.copy.id[k]!, source: d.copy.source[k]!,
+        path: Array.from(d.pool.copyPath.subarray(first, first + d.copy.count[k]!)) });
+      this.copyOf.set(this.copies[k]!.id, this.copies[k]!);
+    }
+    let top = 0;
+    const tables = ['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face', 'shell', 'body', 'item'] as const;
+    for (const t of tables) for (const x of d[t].id) if (x > top) top = x;
+    for (const x of this.copies) top = Math.max(top, x.id, x.source);
+    this.nextId = Math.max(top + 1, firstFreshId);
+  }
+
+  /**
+   * A fresh id for a copy of the row of id `id` (0, none, stays none), in the copy table: its source the source's
+   * (a copy of a copy names the row it came from first) and its path, so consumers reach the source's id.
+   */
+  freshCopy(id: number): number {
+    if (!id) return 0;
+    const of = this.copyOf.get(id), fresh = this.nextId++, x = { source: of?.source ?? id, path: of?.path ?? [] };
+    this.copies.push({ id: fresh, ...x });
+    this.copyOf.set(fresh, x);
+    return fresh;
   }
 
   /** A coedge's start and end vertices as it runs. */
@@ -183,9 +221,9 @@ export class Topo {
       () => undefined,
     rangeOf: (c: number) => [number, number] | undefined = () => undefined): { hi: number; dropped: number } {
     const E0 = this.e[e]!, hi = this.e.length, s0 = E0.start;
-    // (Both pieces keep the edge's source id: consumers that place a mesh's edges by id (open-edges.ts, picking) see
-    // the source's edge in both, as its uses' coedges keep theirs.)
-    this.e.push({ ...E0, start: x, range: [t, t1], from: E0.from });
+    // (The second piece, and each use's second, a copy with a fresh id (cad-brep's rule 12): ids stay unique, and
+    // consumers reach the source's through the copy table.)
+    this.e.push({ ...E0, start: x, range: [t, t1], from: E0.from, id: this.freshCopy(E0.id) });
     E0.end = x, E0.range = [t0, t];
     let dropped = 0;
     for (let li = 0; li < this.l.length; li++) {
@@ -211,7 +249,8 @@ export class Topo {
         if (C0.pcurve >= 0 && at === undefined) dropped++;
         const pc = at === undefined ? -1 : C0.pcurve, none: [number, number] = [NaN, NaN];
         // (e's piece runs from the edge's start to x, the new one from x to its end, whichever way the use runs.)
-        this.c.push({ ...C0, edge: hi, pcurve: pc, range: at === undefined ? none : [at, r1] });
+        this.c.push({ ...C0, edge: hi, pcurve: pc, range: at === undefined ? none : [at, r1],
+          id: this.freshCopy(C0.id) });
         C0.pcurve = pc, C0.range = at === undefined ? none : [r0, at];
         // Forward: e's piece then the new one; reversed: the new one (run back) then e's.
         loop.coedges.splice(k, 1, ...(rev ? [c2, c] : [c, c2]));
@@ -307,7 +346,8 @@ export class Topo {
     const faceUse: number[] = [], shellFirst: number[] = [], shellCount: number[] = [];
     for (const faces of this.shellFaces) {
       const live = faces.filter((f) => fTo[f]! >= 0).map((f) => fTo[f]!);
-      shellFirst.push(faceUse.length), shellCount.push(live.length), faceUse.push(...live);
+      shellFirst.push(faceUse.length), shellCount.push(live.length);
+      for (const f of live) faceUse.push(f);
     }
     const member = Int32Array.from(d.member.ref);
     for (let b = 0; b < rowCount(d, 'body'); b++) {
@@ -337,6 +377,22 @@ export class Topo {
       'shell.first': shellFirst, 'shell.count': shellCount, 'faceUse.face': faceUse, 'member.ref': member,
       'item.ref': itemRef,
     };
+    // The copy table: the given model's rows as they were, then the splits' whose rows are kept.
+    // (A split's fresh ids are above every given id.)
+    const given = rowCount(d, 'copy'), lowest = given < this.copies.length ? this.copies[given]!.id : Infinity;
+    const kept = new Set<number>();
+    for (const x of es) if (x.id >= lowest) kept.add(x.id);
+    for (const x of cs) if (x.id >= lowest) kept.add(x.id);
+    const copies = this.copies.filter((x, k) => k < given || kept.has(x.id));
+    if (copies.length > given) {
+      const path: number[] = [], first: number[] = [];
+      for (const x of copies) {
+        first.push(path.length);
+        for (const y of x.path) path.push(y);
+      }
+      Object.assign(columns, { 'copy.id': copies.map((x) => x.id), 'copy.source': copies.map((x) => x.source),
+        'copy.first': first, 'copy.count': copies.map((x) => x.path.length), 'pool.copyPath': path });
+    }
     const model = writeBrep((c) => columns[`${c.table}.${c.column}`]
       ?? (d as unknown as Record<string, Record<string, ArrayLike<number>>>)[c.table]![c.column]!);
     return { model, vertexFrom: Int32Array.from(vs, (x) => x.from), edgeFrom: Int32Array.from(es, (x) => x.from),
@@ -386,10 +442,19 @@ export function fromVertex(params: Params, d: BrepData, e: number, v: number): [
   return !r ? undefined : d.edge.start[e] === v ? r : [r[1], r[0]];
 }
 
-/** Measures one pair (rows of d): on the curves, else on the uses' images; undefined where it isn't one to merge. */
-function measure(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf: (e: number) => number):
+/**
+ * Measures one pair (rows of d): on the curves, else on the uses' images; undefined where it isn't one to merge.
+ * Each way, the pair as the loop has it and swapped: the stretch is measured along the second edge, so a mirror copy
+ * (its loop's order reversed) would measure along the other one and could pass where this one doesn't (LMP1
+ * #172719's #550137 and #550156: 1.387 mm one way, 1.321 the other, against 10 x the tolerance 1.371). Both must
+ * pass; the stretch merged is the pair's as the loop has it, crossed where either way's crossed.
+ */
+export function measure(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf: (e: number) => number):
   Stretch | undefined {
-  return measureCurves(g, params, d, p, tolOf) ?? measureImages(g, params, d, p, tolOf);
+  const one = (q: Pair) => measureCurves(g, params, d, q, tolOf) ?? measureImages(g, params, d, q, tolOf);
+  const s = one(p), r = s && one({ ...p, a: p.b, b: p.a });
+  // (Crossed either way: each way samples its own stretch, so the mirror copy's crossing is the other way's.)
+  return s && r ? { ...s, crossed: s.crossed || r.crossed, crossedAway: s.crossedAway || r.crossedAway } : undefined;
 }
 
 /** measure on the curves: the pair leaving v together and within the tolerance for LENGTH x it. */
@@ -420,13 +485,13 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   // Where curve `row` from t0 toward t1 first gets farther than `limit` from the other: its parameter, or t1.
   const parting = (row: number, [t0, t1]: [number, number], other: number, range: [number, number],
     limit = tol) => {
-    const ts = Array.from({ length: SAMPLES + 1 }, (_, i) => t0 + (t1 - t0) * i / SAMPLES);
+    const ts = spaced(t0, t1, SAMPLES + 1);
     const o = off(row, ts, other, range);
     if (!o) return undefined;
     const k = o.d.findIndex((x) => x > limit);
     if (k === 0) return undefined;
-    if (k < 0) return { t: t1, whole: true, max: Math.max(...o.d) };
-    let lo = ts[k - 1]!, hi = ts[k]!, max = Math.max(...o.d.slice(0, k));
+    if (k < 0) return { t: t1, whole: true, max: o.d.reduce((m, x) => Math.max(m, x), -Infinity) };
+    let lo = ts[k - 1]!, hi = ts[k]!, max = o.d.slice(0, k).reduce((m, x) => Math.max(m, x), -Infinity);
     for (let i = 0; i < BISECTIONS; i++) {
       const m = (lo + hi) / 2, x = off(row, [m], other, range);
       if (!x) return undefined;
@@ -492,10 +557,10 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   if (!wholeA && !inside(tA, A)) return undefined;
   if (!wholeB && !inside(tB, B)) return undefined;
   // The stretches' distance as merged, sampled both ways.
-  const ss = (t0: number, t1: number) => Array.from({ length: SAMPLES + 1 }, (_, i) => t0 + (t1 - t0) * i / SAMPLES);
+  const ss = (t0: number, t1: number) => spaced(t0, t1, SAMPLES + 1);
   const db2 = off(cb, ss(B[0], tB), ca, A), da2 = off(ca, ss(A[0], tA), cb, B);
   if (!db2 || !da2) return undefined;
-  const distance = Math.max(...db2.d, ...da2.d);
+  const distance = da2.d.reduce((m, x) => Math.max(m, x), db2.d.reduce((m, x) => Math.max(m, x), -Infinity));
   if (!(distance <= tol)) return undefined;
   const crossedAway = crossing !== undefined && lenOf(crossing) > AT_VERTEX * tol;
   return { tA, tB, wholeA, wholeB, length, distance, tol, crossed: crossing !== undefined, crossedAway,
@@ -778,9 +843,9 @@ function pairs(d: BrepData): Pair[] {
 }
 
 /** One merge applied to d (rows of d): the edited topology, or undefined where it can't be (said nowhere: left). */
-function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, part: number):
+function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, part: number, fresh: number):
   { t: Topo; merged: Merged; dropped: number; near: Vec[] } | undefined {
-  const t = new Topo(d), ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
+  const t = new Topo(d, fresh), ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
   const A = fromVertex(params, d, ea, p.v)!, B = fromVertex(params, d, eb, p.v)!;
   const farA = d.edge.start[ea] === p.v ? d.edge.end[ea]! : d.edge.start[ea]!;
   const farB = d.edge.start[eb] === p.v ? d.edge.end[eb]! : d.edge.start[eb]!;
@@ -821,7 +886,9 @@ function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
   // The merged edge on whichever stretch's curve lies nearer the surfaces of the other's faces (an edge can lie off its
   // own face by up to the tolerance, and the other's curve then lies that far off it: LMP1 #172522's #531308, 0.13
   // off #1049747, which OCCT failed on #530798's curve, 0.145 off it); its tolerance grown to that distance where
-  // that's past its own (the other's tolerance plus the stretches' distance where it can't be measured).
+  // that's past its own (the other's tolerance plus the stretches' distance where it can't be measured), to GROWTH
+  // times it as the curves' fixes grow theirs: the face API's projection measures the distance by other samples, and
+  // past the tolerance by its rounding it's a coedge the next heal traces and grows.
   const needA = offFaces(g, d, d.edge.curve[ea]!, [A[0], s.tA], eb, B, p.b, s);
   const needB = offFaces(g, d, d.edge.curve[eb]!, [B[0], s.tB], ea, A, p.a, s);
   // (The first's, unless it would need its tolerance grown and the other's lies nearer.)
@@ -829,7 +896,7 @@ function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
   const [sa, sb, need] = needA > ownOf(pa) && needB < needA ? [pb, pa, needB] : [pa, pb, needA];
   const SA = t.e[sa]!, own = ownOf(sa);
   let grown = NaN;
-  if (need > own) SA.tol = grown = need;
+  if (need > own) SA.tol = grown = GROWTH * need;
   // Both stretches must join the same two vertices.
   const vsA = [SA.start, SA.end].sort(), vsB = [t.e[sb]!.start, t.e[sb]!.end].sort();
   if (vsA[0] !== vsB[0] || vsA[1] !== vsB[1]) return undefined;
@@ -899,10 +966,10 @@ export function nearestOn(g: Geometry, topo: Topo, row: number, t: number, tol: 
       if (S.status !== 'ok' || S.statuses.some((v) => v !== 0)) return undefined;
       return ss.map((_, i) => sub(S.values, 3 * i, P.values, 0));
     };
-    const ss = Array.from({ length: NEAR_SAMPLES + 1 }, (_, i) => r0 + (r1 - r0) * i / NEAR_SAMPLES);
+    const ss = spaced(r0, r1, NEAR_SAMPLES + 1);
     const d0 = dist(ss);
     if (!d0) return undefined;
-    const k = d0.indexOf(Math.min(...d0));
+    const k = d0.indexOf(d0.reduce((m, x) => Math.min(m, x), Infinity));
     let lo = ss[Math.max(k - 1, 0)]!, hi = ss[Math.min(k + 1, NEAR_SAMPLES)]!;
     const phi = (Math.sqrt(5) - 1) / 2;
     for (let i = 0; i < 60; i++) {
@@ -933,11 +1000,12 @@ function within(g: Geometry, params: Params, d: BrepData, t: Topo, x: number, y:
   const rx = range(x), ry = range(y);
   if (!rx || !ry) return false;
   const far = (a: E, [a0, a1]: [number, number], b: E, [b0, b1]: [number, number]) => {
-    const ts = Array.from({ length: WITHIN_SAMPLES }, (_, i) => a0 + (a1 - a0) * i / (WITHIN_SAMPLES - 1));
+    const ts = spaced(a0, a1, WITHIN_SAMPLES);
     const q = g.evalCurve(a.curve, ts, 0);
     if (q.status !== 'ok' || q.statuses.some((v) => v !== 0)) return Infinity;
     const f = g.invertCurve(b.curve, q.values, Math.min(b0, b1), Math.max(b0, b1), tol / 100);
-    return f.status !== 'ok' ? Infinity : Math.max(...Array.from(f.distance, (v) => Number.isFinite(v) ? v : Infinity));
+    return f.status !== 'ok' ? Infinity
+      : f.distance.reduce((m, v) => Math.max(m, Number.isFinite(v) ? v : Infinity), -Infinity);
   };
   return far(X, rx, Y, ry) <= tol && far(Y, ry, X, rx) <= tol;
 }
@@ -954,7 +1022,7 @@ function offFaces(g: Geometry, d: BrepData, ca: number, [a0, a1]: [number, numbe
   B: [number, number], skip: number, s: Stretch): number {
   const cb = d.edge.curve[eb]!;
   const fallback = Math.max(Number.isFinite(d.edge.tolerance[eb]!) ? d.edge.tolerance[eb]! : 0, s.tol) + s.distance;
-  const ts = Array.from({ length: OFF_SAMPLES }, (_, i) => a0 + (a1 - a0) * i / (OFF_SAMPLES - 1));
+  const ts = spaced(a0, a1, OFF_SAMPLES);
   const q = g.evalCurve(ca, ts, 0);
   if (q.status !== 'ok' || q.statuses.some((x) => x !== 0)) return fallback;
   const feet = g.invertCurve(cb, q.values, Math.min(...B), Math.max(...B), s.tol / 100);
@@ -978,6 +1046,52 @@ function offFaces(g: Geometry, d: BrepData, ca: number, [a0, a1]: [number, numbe
     }
   }
   return need;
+}
+
+/**
+ * Neighbours within this angle (radians) of back to back at every sample along a pair's stretch are tangent there:
+ * merging the pair would fold them onto each other, unless they lie on each other whole (folds). As MAX_ANGLE.
+ */
+export const FOLD_ANGLE = 0.1;
+/** Samples along a pair's stretch, for whether its neighbours fold. */
+const FOLD_SAMPLES = 9;
+
+/**
+ * Whether merging pair p over its stretch s would fold its neighbours onto each other: a face using one edge (not p's
+ * face) and a face using the other face opposite ways within FOLD_ANGLE at every one of FOLD_SAMPLES points along the
+ * stretch (each face's normal with its sense, the two edges' points matched by their fraction along their stretches),
+ * and don't lie on each other whole within the part's tolerance (`part`). Two such faces are tangent along the stretch
+ * only (a hole's wall grazing a side face, the cusp at their tangency the solid's own): merged, the stretch would be
+ * bounded by both from one side, and each would cover the strip between it and their other shared edges over the other
+ * (bm2_ec_lever-A #0's cylinder #559 and plane #784, meshed non-manifold by every backend). Faces lying on each other
+ * whole are a slit narrower than the tolerance, which the merge closes and flatPieceDrop then removes whole, as it
+ * judges them (onOpposites; bug27453_165-174_piattello's 17): merged. A normal that can't be had isn't judged.
+ */
+function folds(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, part: number): boolean {
+  const ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
+  const A = fromVertex(params, d, ea, p.v), B = fromVertex(params, d, eb, p.v);
+  if (!A || !B) return false;
+  // Each face using the edge outside p's face, with its unit normals along the edge's stretch.
+  const normals = (e: number, t0: number, t1: number): { f: number; n: Float64Array }[] => {
+    const out: { f: number; n: Float64Array }[] = [], ts = spaced(t0, t1, FOLD_SAMPLES);
+    for (let c = 0; c < rowCount(d, 'coedge'); c++) {
+      if (d.coedge.edge[c] !== e) continue;
+      const f = faceOfCoedge(d, c);
+      if (f < 0 || f === p.f) continue;
+      const uv = g.evalCoedge(c, ts, 0);
+      if (uv.status !== 'ok' || uv.statuses.some((x) => x !== 0)) continue;
+      const at: number[] = [];
+      for (let i = 0; i < FOLD_SAMPLES; i++) at.push(uv.values[3 * i]!, uv.values[3 * i + 1]!);
+      const n = g.surfaceNormal(d.face.surface[f]!, at);
+      if (n.status !== 'ok' || n.statuses.some((x) => x !== 0)) continue;
+      out.push({ f, n: d.face.sameSense[f] ? n.values : n.values.map((x) => -x) });
+    }
+    return out;
+  };
+  const na = normals(ea, A[0], s.tA), nb = normals(eb, B[0], s.tB), back = -Math.cos(FOLD_ANGLE);
+  const opposite = (x: Float64Array, y: Float64Array) => Array.from({ length: FOLD_SAMPLES }, (_, i) => i).every((i) =>
+    x[3 * i]! * y[3 * i]! + x[3 * i + 1]! * y[3 * i + 1]! + x[3 * i + 2]! * y[3 * i + 2]! <= back);
+  return na.some((x) => nb.some((y) => x.f !== y.f && opposite(x.n, y.n) && !onOpposites(g, d, [x.f, y.f], part)));
 }
 
 /** The face whose loops hold coedge c (-1: none). */
@@ -1049,10 +1163,11 @@ function crossesMore(module: GeomModule, g: Geometry, d: BrepData, w: ReturnType
  * undefined where there's none. `ranges` the given model's edges' parameters at start and end where known (the curves
  * step's, which the face API takes a while to derive for an edge whose range the source leaves out; NaN: not known).
  * `shared`: a geometry on `model`, used for the first round where `model`'s bytes are `given`'s (its projections of
- * bare uses, which a free-form part can take seconds to make, reused); the caller's to dispose.
+ * bare uses, which a free-form part can take seconds to make, reused); the caller's to dispose. `firstFreshId` the
+ * least fresh id a split's copies take (Topo's).
  */
 export function mergeCoincident(module: GeomModule, given: BrepData, ranges?: Float64Array,
-  shared?: { geometry: Geometry; model: BrepData }): CoincidentResult | undefined {
+  shared?: { geometry: Geometry; model: BrepData }, firstFreshId = 1): CoincidentResult | undefined {
   const reuse = shared && sameBytes(shared.model, given) ? shared.geometry : undefined;
   let d = given;
   const merged: Merged[] = [], removed: number[] = [];
@@ -1117,7 +1232,8 @@ export function mergeCoincident(module: GeomModule, given: BrepData, ranges?: Fl
         // (Not in trouble: left for now, not tried, as a later merge in its loop can put it there.)
         if (!inTrouble(p)) continue;
         const ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
-        const x = apply(g, params, d, p, st, tol.part);
+        // (Left where its neighbours lie on each other along the stretch: the merge would fold them.)
+        const x = folds(g, params, d, p, st, tol.part) ? undefined : apply(g, params, d, p, st, tol.part, firstFreshId);
         if (x) {
           const wx = x.t.write();
           // (Left where it makes another face using either edge cross itself in (u, v) more than before: the merged
@@ -1143,7 +1259,8 @@ export function mergeCoincident(module: GeomModule, given: BrepData, ranges?: Fl
       before ? now.map((r) => r < 0 ? -1 : before[r]!) : now;
     maps = { vertexFrom: compose(w.vertexFrom, maps?.vertexFrom), edgeFrom: compose(w.edgeFrom, maps?.edgeFrom),
       coedgeFrom: compose(w.coedgeFrom, maps?.coedgeFrom), faceFrom: compose(w.faceFrom, maps?.faceFrom) };
-    d = w.model, merged.push(done.merged), removed.push(...removedIds), dropped += done.dropped;
+    d = w.model, merged.push(done.merged), dropped += done.dropped;
+    for (const x of removedIds) removed.push(x);
   }
   if (!merged.length) return undefined;
   return { model: d, merged, removed, pcurvesDropped: dropped, ...maps! };

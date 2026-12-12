@@ -6,8 +6,8 @@
 
 import { canonical } from './canonical.ts';
 import { clampCurve, clampSurface } from './clamp.ts';
-import { curveEvaluator, surfaceEvaluator } from './geometry.ts';
-import { writeColumns } from './columns.ts';
+import { acrossJunction, curveEvaluator, surfaceEvaluator } from './geometry.ts';
+import { NotAddedError, writeColumns } from './columns.ts';
 import { Copier, type Draw } from './copy.ts';
 import { COLUMNS, type BrepData, MODEL_LAYOUT, openBrep, rowCount } from './data.ts';
 import * as dec from './decode.ts';
@@ -19,6 +19,7 @@ import { compose, IDENTITY, type Similarity, similarity } from './transform.ts';
 import type { Body, Copy, Curve, Edge, Face, Item, Logical, PartInfo, Placement, Point, Shell, Surface, Vertex } from
   './types.ts';
 import type { BrepDiagnostic } from './validate.ts';
+import { brepDiagnostic } from './validate-codes.ts';
 
 type Typed = Uint8Array | Int32Array | Uint32Array | Float64Array;
 const CTORS: Record<ColumnType, new (n: number) => Typed> = { u8: Uint8Array, i32: Int32Array, u32: Uint32Array,
@@ -127,7 +128,7 @@ export class BrepBuilder {
     for (const c of COLUMNS) {
       if (c.table !== table) continue;
       const v = values[c.column];
-      if (v === undefined) throw new Error(`${table}.${c.column} not given`);
+      if (v === undefined) throw new TypeError(`${table}.${c.column} not given`);
       if (typeof v === 'number') this.col(table, c.column).push(v);
       else this.col(table, c.column).pushAll(v);
     }
@@ -143,7 +144,8 @@ export class BrepBuilder {
   private check(table: TableName, i: number | undefined, what: string) {
     if (i === undefined) return;
     if (!Number.isInteger(i) || i < 0 || i >= this.added(table)) {
-      throw new RangeError(`${what}: ${table} ${i} not added yet (${this.added(table)} so far)`);
+      throw new NotAddedError(`${what}: ${table} ${i} not added yet (${this.added(table)} so far)`, table, i,
+        this.added(table));
     }
   }
 
@@ -396,7 +398,8 @@ export class BrepBuilder {
       if (it.point.length !== 3) throw new RangeError(`${what}: a point of ${it.point.length} numbers, not 3`);
     } else if (it.kind === 'instance') {
       if (!Number.isInteger(it.ref) || it.ref < 0 || it.ref >= this.items.length) {
-        throw new RangeError(`${what}: item ${it.ref} not added yet (${this.items.length} so far)`);
+        throw new NotAddedError(`${what}: item ${it.ref} not added yet (${this.items.length} so far)`, 'item', it.ref,
+          this.items.length);
       }
     } else {
       this.check(it.kind, it.ref, what);
@@ -452,7 +455,7 @@ export class BrepBuilder {
       if (!id) return undefined;
       if (next > 0xffffffff) {
         if (!exhausted) {
-          this.diagnostics.push({ severity: 'warning', message: 'copies past id 2^32 - 1 left without ids' });
+          this.diagnostics.push(brepDiagnostic('warning', 'brep.copiesWithoutIds', {}));
         }
         exhausted = true;
         return undefined;
@@ -500,8 +503,16 @@ export class BrepBuilder {
       }, fresh, curve: (k) => this.curveRows[k]!, surface: (k) => this.surfaceRows[k]!,
       curveRange: (k) => curveEvaluator(geometry(), k)?.range, ends,
       addVertex: (point, tolerance) => this.addVertex({ point, ...(tolerance === undefined ? {} : { tolerance }) }),
+      junction: (e) => {
+        const c = e.curve === undefined ? undefined : curveEvaluator(geometry(), e.curve);
+        if (!c || e.start === undefined || e.end === undefined) return undefined;
+        const tol = this.col('vertex', 'tolerance');
+        return acrossJunction(c, e.range, Array.from(points.a.subarray(3 * e.start, 3 * e.start + 3)),
+          Array.from(points.a.subarray(3 * e.end, 3 * e.end + 3)), e.sameSense,
+          [this.part.uncertainty ?? NaN, tol.a[e.start]!, tol.a[e.end]!], e.start === e.end);
+      },
       joinTolerance: Number.isFinite(this.part.uncertainty) ? this.part.uncertainty! : DEFAULT_JOIN,
-      note: (message) => this.diagnostics.push({ severity: 'warning', message }) });
+      note: (d) => this.diagnostics.push(d) });
     for (const e of c.edges) {
       this.row('edge', { curve: ref(e.curve), start: ref(e.start), end: ref(e.end), sameSense: bool(e.sameSense),
         range: e.range ?? [NaN, NaN], tolerance: opt(e.tolerance), id: sourceId(e.id) });
@@ -559,13 +570,12 @@ export class BrepBuilder {
         resolved.push({ kind: it.kind, ...target(it), T: IDENTITY, path: [], ...(it.id ? { id: it.id } : {}) });
         continue;
       }
-      const it = info.pending, what = `item${it.id ? ` #${it.id}` : ''} (${it.kind})`;
+      const it = info.pending, what = { id: it.id ?? 0, kind: it.kind };
       let T: Similarity = IDENTITY;
       if (it.transform) {
         const s = similarity(it.transform);
         if (!s) {
-          notes.push({ severity: 'error', message: `${what}: a transform that isn't a similarity (a non-uniform `
-            + 'scale or a shear, which a B-rep can\'t hold exactly), left out' });
+          notes.push(brepDiagnostic('error', 'brep.itemNotSimilarity', what));
           resolved.push(null);
           continue;
         }
@@ -575,7 +585,7 @@ export class BrepBuilder {
       if (it.kind === 'instance') {
         const r = resolved[it.ref];
         if (!r) {
-          notes.push({ severity: 'error', message: `${what}: an instance of an item left out, left out` });
+          notes.push(brepDiagnostic('error', 'brep.instanceOfLeftOut', what));
           resolved.push(null);
           continue;
         }
@@ -596,7 +606,7 @@ export class BrepBuilder {
     for (const c of dry.values()) for (const k of c.reached) uses.set(k, (uses.get(k) ?? 0) + 1);
     // The uncertainty is a length, so it scales with the items; items at different scales share one part row, which
     // takes the largest scale (never too tight for any item, looser than the smaller copies need).
-    const info = dec.part(base), scale = Math.max(0, ...resolved.map((r) => r?.T.s ?? 0));
+    const info = dec.part(base), scale = resolved.reduce((m, r) => Math.max(m, r?.T.s ?? 0), 0);
     const out = new BrepBuilder(info.uncertainty !== undefined && scale > 0
       ? { uncertainty: info.uncertainty * scale } : info);
     // (Copies the model already had, its rows' fresh ids among those copied again.)
@@ -615,7 +625,7 @@ export class BrepBuilder {
           let f = fresh.get(key);
           if (f === undefined) {
             if (next > 0xffffffff) {
-              if (!exhausted) notes.push({ severity: 'warning', message: 'copies past id 2^32 - 1 left without ids' });
+              if (!exhausted) notes.push(brepDiagnostic('warning', 'brep.copiesWithoutIds', {}));
               exhausted = true;
               f = 0;
             } else {

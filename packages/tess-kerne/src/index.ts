@@ -5,43 +5,29 @@
 // their natural extent. Faces sharing an edge share its points exactly, so the result is closed wherever the model
 // is. The module's C API is native/src/tess_kerne_api.cpp.
 
-import type { EdgeKind, TessellationProgress, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo }
-  from '@ncotb/cad-scene';
-import { edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
-import { CAUSES_HEAD, KEPT_HEAD } from './causes.ts';
+import type { EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest, TessellationResult,
+  Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
+import { BrepFormatError } from '@ncotb/cad-brep';
+import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 23;
+const API_VERSION = 30;
 
 /**
- * With countInsertions, an info diagnostic of this head then `<kind> <n>` for each of INSERTED_KINDS inserted, joined
- * by ", ": the meshed faces' Steiner points by what queued the triangle each broke (part.h's FaceMesh::inserted).
+ * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
+ * each broke (part.h's FaceMesh::inserted), by these kinds.
  */
-export const INSERTED_HEAD = 'points inserted, by what queued their triangle: ';
 export const INSERTED_KINDS = ['size', 'thinness', 'refused (no kind)', 'deviation in closed form', 'deviation sampled',
   'deviation bounded', 'deviation near a pole', 'a normal against the facet', 'normals apart', 'refused (other kind)',
   'kept from the last mesh'];
-/**
- * With countRounds, an info diagnostic of this head then the part's rounds of splitting edges and meshing their faces
- * again (part.h's PartMesher::rounds; PartOptions::maxSplitRounds the most).
- */
-export const ROUNDS_HEAD = 'split rounds: ';
-/**
- * With listPoles, an info diagnostic of this head then a JSON array of every face's poles and apexes as tess-kerne's
- * closed surface has them (the ones its turned-over check exempts corners at), 5 numbers each: face id, cad-geom's
- * Singularity kind, x, y, z (the part's coordinates, not minus the origin).
- */
-export const POLES_HEAD = 'poles (face id, kind, x, y, z): ';
-/**
- * With countExpected, an info diagnostic of this head then a JSON array of each face's triangles as its own size
- * metric expects them (part.h's FaceMesh::expectedTriangles: the integral of sqrt(det M) of the criteria's graded
- * grid over its mesh in (u, v), over sqrt(3) / 4) beside its mesh's, 3 numbers each: face id, expected, meshed (its
- * mesher's and its pole fans' triangles; 0 for a face failed after meshing, at its point cap or turned). Every face
- * its mesher meshed is there, failed after or not.
- */
-export const EXPECTED_HEAD = 'expected triangles (face id, expected, meshed): ';
 /** The workspace's version (package.json's; a test checks they agree). */
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
+/** PartOptions::elementaryStretchBudget's and freeFormStretchBudget's default, expected triangles. */
+export const STRETCH_BUDGET = 200_000;
+
+/** criteria.h's Refusal by name, from deviationClosedForm (its 1; none, 0, left out). */
+const REFUSALS = ['deviationClosedForm', 'deviationSampled', 'deviationBounded', 'deviationNearPole', 'normalFacet',
+  'normalSpread'];
 /** result.h's Status, by code. */
 const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'];
 /** tess_kerne_api.cpp's edge kinds, by code. */
@@ -65,18 +51,23 @@ export function progressReporter(onProgress: (p: TessellationProgress) => void, 
     const face = `${faceId === null ? 'a face with no id' : `face #${faceId}`} (row ${row})`;
     const pass = round ? `split round ${round}` : 'first pass';
     const faces = { faceId, row, round, facesDone: done, facesTotal: total };
-    switch (PHASES[phase]) {
-      case 'surfaces': return onProgress({ message: `making surfaces: ${face}, ${done} of ${total} done`, ...faces });
+    const named = PHASES[phase] ?? 'meshing';
+    switch (named) {
+      case 'surfaces': return onProgress({ message: `making surfaces: ${face}, ${done} of ${total} done`,
+        phase: named, ...faces });
       case 'edges': {
         const on = row >= 0 ? `a use on ${face}` : 'an edge';
-        return onProgress({ message: `sampling edges: ${on}, ${done} of ${total} edges and uses done`,
-          ...(row >= 0 ? { faceId, row } : {}), round });
+        return onProgress({ message: `sampling edges: ${on}, ${done} of ${total} edges and uses done`, phase: named,
+          ...(row >= 0 ? { faceId, row } : {}), round, edgesDone: done, edgesTotal: total });
       }
-      case 'criteria': return onProgress({ message: `criteria: ${face}, ${done} of ${total} done`, ...faces });
-      case 'splitting': return onProgress({ message: `${pass}: splitting ${total} edge spans`, round });
+      case 'criteria': return onProgress({ message: `criteria: ${face}, ${done} of ${total} done`, phase: named,
+        ...faces });
+      case 'splitting': return onProgress({ message: `${pass}: splitting ${total} edge spans`, phase: named, round,
+        spans: total });
       case 'deviation': return onProgress({ message: `checking meshes' deviation: ${face}, ${done} of ${total} faces `
-        + 'done', ...faces });
-      default: return onProgress({ message: `${face}, ${pass}, ${done} of ${total} faces done`, ...faces });
+        + 'done', phase: named, ...faces });
+      default: return onProgress({ message: `${face}, ${pass}, ${done} of ${total} faces done`, phase: named,
+        ...faces });
     }
   };
 }
@@ -109,6 +100,7 @@ interface KerneExports {
   _tc_set_area_balance: Fn;
   _tc_set_thin_tilt_limit: Fn;
   _tc_set_collapse_needles: Fn;
+  _tc_set_step_over_tangles: Fn;
   _tc_set_fan_under_tolerance: Fn;
   _tc_set_mesh_curls: Fn;
   _tc_set_fail_turned_over: Fn;
@@ -121,6 +113,10 @@ interface KerneExports {
   _tc_set_min_angle: Fn;
   _tc_set_max_edge: Fn;
   _tc_set_elementary_stretch_cap: Fn;
+  _tc_set_elementary_width_size: Fn;
+  _tc_set_free_form_stretch_cap: Fn;
+  _tc_set_stretch_budgets: Fn;
+  _tc_set_memory_budget: Fn;
   _tc_set_flip_shape: Fn;
   _tc_set_edge_angle: Fn;
   _tc_part_size: Fn;
@@ -162,6 +158,29 @@ export type KerneFactory = (moduleArg: {
   printErr: (text: string) => void;
 }) => Promise<unknown>;
 
+/**
+ * Init options that leave meshes as they are: the module's source and name, the counts said in info diagnostics, and
+ * the memory budget, which has its own field (TessellatorInfo.memoryBudget). Every other option given is in
+ * TessellatorInfo.meshOptions, a new one too: one wrongly there costs a cache only entries, one missing wrong meshes.
+ */
+const NOT_MESH_OPTIONS = new Set(['glue', 'wasm', 'version', 'countInsertions', 'countAngles', 'countRounds',
+  'listPoles', 'countExpected', 'memoryBudget']);
+
+/** The init options given that change meshes, by name in order (TessellatorInfo.meshOptions). */
+function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number | string> {
+  const out: Record<string, boolean | number | string> = {};
+  for (const k of Object.keys(opts).sort()) {
+    const v = (opts as Record<string, unknown>)[k];
+    if (NOT_MESH_OPTIONS.has(k) || v === undefined) continue;
+    if (typeof v !== 'boolean' && typeof v !== 'number' && typeof v !== 'string') {
+      throw new BackendError(`tess-kerne: init option ${k} isn't a boolean, number or string`, 'badOption',
+        { option: k });
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
 export interface KerneInitOptions {
   /** The Emscripten glue: its factory (the .mjs's default export), or its URL. Default dist/tess_kerne.mjs. */
   glue?: KerneFactory | URL | string;
@@ -182,7 +201,7 @@ export interface KerneInitOptions {
    */
   checkDeviation?: boolean;
   /**
-   * Count the mesher's insertions by what queued them, said in an info diagnostic (INSERTED_HEAD; part.h's
+   * Count the mesher's insertions by what queued them, in the result's `kerne.inserted` (INSERTED_KINDS; part.h's
    * PartOptions::countInsertions): the same mesh, up to 2 x the time; default false.
    */
   countInsertions?: boolean;
@@ -192,11 +211,24 @@ export interface KerneInitOptions {
    * (tc_diag's "thin"); the same mesh; default false.
    */
   countAngles?: boolean;
-  /** Say the part's split rounds in an info diagnostic (ROUNDS_HEAD); the same mesh; default false. */
+  /**
+   * Give the part's rounds of splitting edges and meshing their faces again (part.h's PartMesher::rounds;
+   * PartOptions::maxSplitRounds the most) in the result's `kerne.rounds`; the same mesh; default false.
+   */
   countRounds?: boolean;
-  /** List every face's poles in an info diagnostic (POLES_HEAD); the same mesh; default false. */
+  /**
+   * List every face's poles and apexes as tess-kerne's closed surface has them (the ones its turned-over check exempts
+   * corners at) in the result's `kerne.poles`, 5 numbers each: face id, cad-geom's Singularity kind, x, y, z (the
+   * part's coordinates, not minus the origin); the same mesh; default false.
+   */
   listPoles?: boolean;
-  /** Give each meshed face's expected triangles in an info diagnostic (EXPECTED_HEAD); the same mesh; default false. */
+  /**
+   * Give each face's triangles as its own size metric expects them (part.h's FaceMesh::expectedTriangles: the integral
+   * of sqrt(det M) of the criteria's graded grid over its mesh in (u, v), over sqrt(3) / 4) beside its mesh's in the
+   * result's `kerne.expected`, 3 numbers each: face id, expected, meshed (its mesher's and its pole fans' triangles; 0
+   * for a face failed after meshing, at its point cap or turned). Every face its mesher meshed is there, failed after
+   * or not; the same mesh; default false.
+   */
   countExpected?: boolean;
   /**
    * Fail a face whose refinement reached its point cap (part.h's PartOptions::failCapped), and one with a triangle
@@ -228,9 +260,17 @@ export interface KerneInitOptions {
    */
   collapseNeedles?: boolean;
   /**
+   * Step over each edge whose curve crosses itself beyond its tolerance (part.h's PartOptions::stepOverTangles: its
+   * samples between the crossing's two parameters dropped, every face using it the same, said in a warning naming
+   * the edge, its faces, the parameters and how far the mesh strays from the curve there); default true.
+   */
+  stepOverTangles?: boolean;
+  /**
    * Fan a face smaller than the part's tolerance (one loop, its samples within it of each other) from its boundary's
-   * own samples rather than mesh it, so the part stays watertight (part.h's PartOptions::fanUnderTolerance), said in a
-   * warning; default true. False meshes it as any face.
+   * own samples rather than mesh it, so the part stays watertight (part.h's PartOptions::fanUnderTolerance), and zip a
+   * face narrower than it (every point within it of both of two sides of its loop) that still fails after the rounds
+   * between those sides, each said in a warning (a strip's naming its width); default true. False meshes them as any
+   * face.
    */
   fanUnderTolerance?: boolean;
   /**
@@ -286,10 +326,35 @@ export interface KerneInitOptions {
    */
   elementaryStretchCap?: number;
   /**
+   * Elementary faces' size held to this times their width (part.h's PartOptions::elementaryWidthSize); 0 or absent:
+   * none. A request's elementaryWidthSize takes its place for that request.
+   */
+  elementaryWidthSize?: number;
+  /**
+   * Free-form faces' size metric's stretch capped at this from their first meshing, their point cap then 8 x their
+   * expected triangles (part.h's PartOptions::freeFormStretchCap); 0 or absent: none. A request's freeFormStretchCap
+   * takes its place for that request.
+   */
+  freeFormStretchCap?: number;
+  /**
+   * Expected triangles past which an elementary face's stretch cap is raised (to at most 1.5) and a free-form face
+   * keeps its own stretch, with a warning naming it (part.h's PartOptions::elementaryStretchBudget,
+   * freeFormStretchBudget); absent: 200,000 each; 0: none. A request's take their place for that request.
+   */
+  elementaryStretchBudget?: number;
+  freeFormStretchBudget?: number;
+  /**
    * Each face's interior sides flipped where that lowers its facets' tilt off the surface, then raises their least
    * angle (part.h's PartOptions::flipShape); default false. A request's flipShape takes its place for that request.
    */
   flipShape?: boolean;
+  /**
+   * The part's memory budget in bytes, against which each face's point cap is lowered to fit what the part holds
+   * and its meshing takes, with a warning naming the faces (part.h's PartOptions::memoryBudget); 0: none; absent: the
+   * module's, WebAssembly's 4 GB less half a GB. Lower on phones. A request's memoryBudget takes its place for that
+   * request.
+   */
+  memoryBudget?: number;
 }
 
 async function fetchBytes(url: URL): Promise<Uint8Array> {
@@ -299,13 +364,6 @@ async function fetchBytes(url: URL): Promise<Uint8Array> {
 
 const toBytes = (b: BufferSource): Uint8Array => b instanceof Uint8Array ? b
   : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);
-
-/** The faces that failed, as every backend says it (cad-scene's failedMessage: the ids, at most 10). */
-function failedMessage(ids: readonly number[], rows: number): string {
-  const named = ids.filter((i) => i !== 0);
-  return `${rows} faces failed to mesh${named.length ? ': ' : ''}${named.slice(0, 10).map((i) => `#${i}`).join(', ')}`
-    + (named.length > 10 ? ', ...' : '');
-}
 
 export class KerneTessellator implements Tessellator {
   private project = true;
@@ -320,6 +378,7 @@ export class KerneTessellator implements Tessellator {
   private areaBalance = -1;
   private thinTiltLimit = -1;
   private collapseNeedles = true;
+  private stepOverTangles = true;
   private fanUnderTolerance = true;
   private meshCurls = true;
   private failTurnedOver = true;
@@ -331,7 +390,14 @@ export class KerneTessellator implements Tessellator {
   private minAngle = -1;
   private maxEdge = 0;
   private elementaryStretchCap = 0;
+  private elementaryWidthSize = 0;
+  private freeFormStretchCap = 0;
+  private elementaryStretchBudget = STRETCH_BUDGET;
+  private freeFormStretchBudget = STRETCH_BUDGET;
+  /** The last configure's free-form budget, for its warnings. */
+  private lastFreeFormBudget = STRETCH_BUDGET;
   private flipShape = false;
+  private memoryBudget: number | undefined;
   readonly info: TessellatorInfo = {
     name: 'tess-kerne', version: VERSION, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true,
     supportsEdges: true, supportsCurves: true, readsAnalysis: true,
@@ -352,6 +418,7 @@ export class KerneTessellator implements Tessellator {
     this.areaBalance = opts.areaBalance ?? -1;
     this.thinTiltLimit = opts.thinTiltLimit ?? -1;
     this.collapseNeedles = opts.collapseNeedles ?? true;
+    this.stepOverTangles = opts.stepOverTangles ?? true;
     this.fanUnderTolerance = opts.fanUnderTolerance ?? true;
     this.meshCurls = opts.meshCurls ?? true;
     this.failTurnedOver = opts.failTurnedOver ?? true;
@@ -363,9 +430,21 @@ export class KerneTessellator implements Tessellator {
     this.minAngle = opts.minAngle ?? -1;
     this.maxEdge = opts.maxEdge ?? 0;
     this.elementaryStretchCap = opts.elementaryStretchCap ?? 0;
+    this.elementaryWidthSize = opts.elementaryWidthSize ?? 0;
+    this.freeFormStretchCap = opts.freeFormStretchCap ?? 0;
+    this.elementaryStretchBudget = opts.elementaryStretchBudget ?? STRETCH_BUDGET;
+    this.freeFormStretchBudget = opts.freeFormStretchBudget ?? STRETCH_BUDGET;
     this.flipShape = opts.flipShape ?? false;
-    if (wasm instanceof WebAssembly.Module && version === undefined) throw new TypeError(
-      'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash');
+    this.memoryBudget = opts.memoryBudget;
+    // (In its info, for a cache's key: a mesh made under one budget isn't another's, nor under other options.)
+    if (opts.memoryBudget !== undefined) this.info.memoryBudget = opts.memoryBudget;
+    else delete this.info.memoryBudget;
+    const meshOptions = meshOptionsOf(opts);
+    if (Object.keys(meshOptions).length) this.info.meshOptions = meshOptions;
+    else delete this.info.meshOptions;
+    if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
+      'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
+      'needsVersion');
     const glueUrl = glue === undefined ? new URL('../dist/tess_kerne.mjs', import.meta.url).href : String(glue);
     const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as KerneFactory;
     let bytes: Uint8Array | undefined, module: WebAssembly.Module;
@@ -400,8 +479,11 @@ export class KerneTessellator implements Tessellator {
   async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void):
     Promise<TessellationResult> {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
-    if (req.format !== 'cad-brep') throw new Error(`KerneTessellator: format '${req.format}' isn't taken`);
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
+    if (req.format !== 'cad-brep') {
+      throw new BackendError(`KerneTessellator: format '${req.format}' isn't taken`, 'formatRefused',
+        { format: req.format });
+    }
     const origin = req.origin ?? [0, 0, 0];
     // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB.)
     const ptr = m._malloc(req.data.length) >>> 0;
@@ -423,8 +505,12 @@ export class KerneTessellator implements Tessellator {
     const diagnostics: TessellationResult['diagnostics'] = [];
     if (rc !== 0) {
       m._tc_free();
-      diagnostics.push({ severity: 'error', message: `tess-kerne: ${String(diag.error)}` });
-      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
+      const failedPart = { kind: String(diag.errorKind), reason: String(diag.error) };
+      diagnostics.push(coded('error', 'mesh.partFailed', { backend: 'tess-kerne', ...failedPart }));
+      const kerne: KerneStats = { failedPart, failedFaces: [], unsplit: [], capped: [], unsettled: [], sampled: [],
+        splitsDropped: [], refused: { faces: [], triangles: 0, poleSlivers: 0, by: {} },
+        projections: { within: 0, past: 0, byInversion: 0 }, loosened: [], fanned: [], stripped: [] };
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics, kerne };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice((p >>> 0) >>> 2, ((p >>> 0) >>> 2) + n);
     const u32 = (p: number, n: number) => m.HEAPU32.slice((p >>> 0) >>> 2, ((p >>> 0) >>> 2) + n);
@@ -482,82 +568,99 @@ export class KerneTessellator implements Tessellator {
     }
     m._tc_free();
     const list = (k: string) => (Array.isArray(diag[k]) ? diag[k] as number[] : []);
-    const failedIds = list('failed');
-    if (failedIds.length) {
-      diagnostics.push({ severity: 'error', message: failedMessage(failedIds, failedIds.length) });
-      // Why, per face: result.h's Status and the backend's cause (FaceMesh::cause).
-      const by = new Map<string, number[]>(), st = list('failedStatus');
-      const causes = Array.isArray(diag.failedCause) ? diag.failedCause as string[] : [];
-      failedIds.forEach((id, i) => {
-        const k = `${STATUS[st[i] ?? -1] ?? 'unknown'}: ${causes[i] ?? 'cause not given'}`;
-        by.set(k, [...(by.get(k) ?? []), id]);
-      });
-      diagnostics.push({ severity: 'info', message: CAUSES_HEAD + [...by].map(([k, ids]) =>
-        `${k} ${ids.length} (${ids.map((i) => `#${i}`).join(', ')})`)
-        .join('; ') });
-    }
-    const note = (k: string, what: string) => {
-      const ids = list(k);
-      if (ids.length) diagnostics.push({ severity: 'warning', message: `${ids.length} faces ${what}` });
+    const strings = (k: string) => (Array.isArray(diag[k]) ? diag[k] as string[] : []);
+    // The run as data (result.kerne), what the diagnostics say in words: each failed face's status (result.h's
+    // Status), cause and its kind (edges.h's FaceCause by name).
+    const failedIds = list('failed'), st = list('failedStatus'), causes = strings('failedCause');
+    const kinds = strings('failedCode');
+    const figures = Array.isArray(diag.failedFigures) ? diag.failedFigures as KerneCauseFigures[] : [];
+    const pc = list('projections'), by = list('refusedBy'), dropped = list('splitsDropped');
+    const droppedCount = list('splitsDroppedCount'), inserted = list('inserted');
+    const stats: KerneStats = {
+      failedFaces: failedIds.map((entityId, i) => ({ entityId, status: STATUS[st[i] ?? -1] ?? 'unknown',
+        kind: kinds[i] ?? 'none', cause: causes[i] ?? 'cause not given', ...figures[i] })),
+      unsplit: list('unsplit'), capped: list('capped'), unsettled: list('unsettled'), sampled: list('sampled'),
+      splitsDropped: dropped.map((entityId, i) => ({ entityId, count: droppedCount[i] ?? 0 })),
+      refused: { faces: list('refused'), triangles: Number(diag.refusedTriangles ?? 0),
+        poleSlivers: Number(diag.poleSlivers ?? 0),
+        by: Object.fromEntries(REFUSALS.map((k, i) => [k, by[i + 1] ?? 0] as const).filter(([, n]) => n)) },
+      projections: { within: pc[0] ?? 0, past: pc[1] ?? 0, byInversion: pc[2] ?? 0 },
+      loosened: list('loosened'), fanned: list('fanned'),
+      stripped: list('stripped').map((entityId, k) => ({ entityId, width: list('strippedWidth')[k] ?? 0 })),
     };
-    const refused = list('refused');
-    if (refused.length) {
-      // (By why, criteria.h's Refusal in order: [0] unused.)
-      const by = list('refusedBy');
-      const why = ['', 'deviation in closed form', 'deviation sampled', 'deviation bounded', 'deviation near a pole',
-        'a normal against the facet', 'normals apart'];
-      const reasons = why.map((w, k) => (k && by[k] ? `${w} ${by[k]}` : '')).filter(Boolean).join(', ');
-      diagnostics.push({ severity: 'warning', message: `${refused.length} faces meshed with triangles their criteria `
-        + `still refuse: ${Number(diag.refusedTriangles)} triangles, ${Number(diag.poleSlivers)} of them slivers in a `
-        + `pole's fan${reasons ? `; by why: ${reasons}` : ''}` });
+    if (this.countInsertions && inserted.length === INSERTED_KINDS.length)
+      stats.inserted = Object.fromEntries(INSERTED_KINDS.map((k, i) => [k, inserted[i]!]));
+    if (this.countRounds && typeof diag.rounds === 'number') stats.rounds = diag.rounds;
+    if (this.listPoles && Array.isArray(diag.poles)) stats.poles = diag.poles as number[];
+    if (this.countExpected && Array.isArray(diag.expected)) stats.expected = diag.expected as number[];
+    result.kerne = stats;
+    if (failedIds.length) {
+      // (Faces without an id, 0, counted but not named.)
+      diagnostics.push(coded('error', 'mesh.facesFailed', { count: failedIds.length,
+        faces: failedIds.filter((i) => i !== 0) }));
+      diagnostics.push(coded('info', 'mesh.causes', { causes: stats.failedFaces.map((x, i) => ({ face: x.entityId,
+        status: x.status, ...(causes[i] != null ? { cause: causes[i] } : {}), kind: x.kind })) }));
     }
-    const inserted = list('inserted');
-    if (this.countInsertions && inserted.length === INSERTED_KINDS.length) {
-      diagnostics.push({ severity: 'info', message: INSERTED_HEAD + INSERTED_KINDS.map((k, i) => `${k} ${inserted[i]}`)
-        .join(', ') });
+    const note = (k: 'unsplit' | 'unsettled' | 'capped') => {
+      const faces = list(k);
+      if (faces.length) diagnostics.push(coded('warning', `kerne.${k}`, { faces }));
+    };
+    if (stats.refused.faces.length) {
+      diagnostics.push(coded('warning', 'kerne.refused', { ...stats.refused, by: { ...stats.refused.by } }));
     }
     // (Per face, 13 numbers: id, count, 6 bins by angle, boundary, frozen, floor, beside, exempt.)
     const thin = list('thin'), thinArea = list('thinArea');
+    if (this.countAngles) {
+      stats.angles = Array.from({ length: thin.length / 13 }, (_, i) => {
+        const row = thin.slice(13 * i, 13 * i + 13);
+        return { entityId: row[0]!, triangles: row[1]!, byDegrees: row.slice(2, 8), boundary: row[8]!, frozen: row[9]!,
+          floor: row[10]!, beside: row[11]!, exempt: row[12]!, area: thinArea[i] ?? 0 };
+      });
+    }
     if (this.countAngles && thin.length) {
       const sum = (k: number) => thin.filter((_, i) => i % 13 === k).reduce((a, x) => a + x, 0);
-      const bins = ['under 1', '1-2', '2-5', '5-8', '8-10', '10 and up'].map((b, k) => `${b} ${sum(2 + k)}`).join(', ');
-      diagnostics.push({ severity: 'info', message: `${thin.length / 13} faces with triangles under the minimum angle: `
-        + `${sum(1)} triangles (by degrees: ${bins}), ${+thinArea.reduce((a, x) => a + x, 0).toPrecision(4)} mm^2; `
-        + `every corner on the boundary ${sum(8)}, an edge frozen ${sum(9)}, within the floor ${sum(10)}, refused `
-        + `beside a segment within the size ${sum(11)}; exempt (the boundary's own angle, between two of its `
-        + `segments) ${sum(12)}` });
+      diagnostics.push(coded('info', 'kerne.thinTriangles', { faces: thin.filter((_, i) => i % 13 === 0),
+        triangles: sum(1), byDegrees: [2, 3, 4, 5, 6, 7].map(sum), area: thinArea.reduce((a, x) => a + x, 0),
+        boundary: sum(8), frozen: sum(9), floor: sum(10), beside: sum(11), exempt: sum(12) }));
     }
     const leftOut = list('curvesLeftOut'), unconverged = list('curvesUnconverged');
-    if (leftOut.length) {
-      diagnostics.push({ severity: 'warning', message: `${leftOut.length} wireframe curves left out, or a `
-        + `composite's segments (unbounded, or not made): ${leftOut.map((i) => (i ? `#${i}` : 'no id')).join(', ')}` });
-    }
-    if (unconverged.length) {
-      diagnostics.push({ severity: 'warning', message: `${unconverged.length} wireframe curves sampled past the `
-        + `deflection where refinement ran out: ${unconverged.map((i) => (i ? `#${i}` : 'no id')).join(', ')}` });
-    }
-    note('unsplit', 'still wanting their edges split when the rounds ran out');
-    if (this.countRounds && typeof diag.rounds === 'number') {
-      diagnostics.push({ severity: 'info', message: `${ROUNDS_HEAD}${diag.rounds}` });
-    }
-    if (this.listPoles && Array.isArray(diag.poles)) {
-      diagnostics.push({ severity: 'info', message: `${POLES_HEAD}${JSON.stringify(diag.poles)}` });
-    }
-    if (this.countExpected && Array.isArray(diag.expected)) {
-      diagnostics.push({ severity: 'info', message: `${EXPECTED_HEAD}${JSON.stringify(diag.expected)}` });
-    }
+    stats.curvesLeftOut = leftOut, stats.curvesUnconverged = unconverged;
+    if (leftOut.length) diagnostics.push(coded('warning', 'kerne.curvesLeftOut', { curves: leftOut }));
+    if (unconverged.length) diagnostics.push(coded('warning', 'kerne.curvesUnconverged', { curves: unconverged }));
+    note('unsplit');
     // (Faces whose refinement asked for a pole ring's segment to be split, which a ring's never is: their triangles
     // there refused for good. With the rounds it asked in.)
     const blocked = list('ringBlocked'), blockedRounds = list('ringBlockedRounds');
+    stats.ringBlocked = blocked.map((entityId, i) => ({ entityId, rounds: blockedRounds[i] ?? 0 }));
     if (blocked.length) {
-      diagnostics.push({ severity: 'warning', message: `${blocked.length} faces with refinement blocked by a fixed `
-        + `ring segment: ${blocked.map((id, i) => `#${id} (${blockedRounds[i]} rounds)`).join(', ')}` });
+      diagnostics.push(coded('warning', 'kerne.ringBlocked', { faces: blocked.map((face, i) => ({ face,
+        rounds: blockedRounds[i] ?? 0 })) }));
     }
     // (Faces whose refinement asked for a split no edge, crease or ring segment takes: a bug, said.)
-    const dropped = list('splitsDropped'), droppedCount = list('splitsDroppedCount');
+    // (PartOptions::freeFormStretchBudget: each face its own warning, for the user, who must choose.)
+    const overBudget = list('overBudget'), overBudgetExpected = list('overBudgetExpected');
+    stats.overBudget = overBudget.map((entityId, i) => ({ entityId, expected: overBudgetExpected[i]!,
+      budget: this.lastFreeFormBudget }));
+    overBudget.forEach((face, i) => diagnostics.push(coded('warning', 'kerne.overBudget', { face,
+      expected: overBudgetExpected[i]!, budget: this.lastFreeFormBudget })));
+    // (PartOptions::memoryBudget: one warning naming every face it held back.)
+    const memoryCapped = list('memoryCapped');
+    const cappedFrom = list('memoryCappedFrom'), cappedTo = list('memoryCappedTo');
+    stats.memoryCapped = memoryCapped.map((entityId, i) => ({ entityId, from: cappedFrom[i]!, to: cappedTo[i]! }));
+    if (memoryCapped.length) stats.memoryBudget = Number(diag['memoryBudget']);
+    if (memoryCapped.length) {
+      diagnostics.push(coded('warning', 'kerne.memoryCapped', { faces: memoryCapped.map((face, i) => ({ face,
+        from: cappedFrom[i]!, to: cappedTo[i]! })), budget: Number(diag['memoryBudget']) }));
+    }
+    const graded = list('graded'), gradedStretch = list('gradedStretch');
+    stats.graded = graded.map((entityId, i) => ({ entityId, stretch: gradedStretch[i]! }));
+    if (graded.length) {
+      diagnostics.push(coded('info', 'kerne.graded', { faces: graded.map((face, i) => ({ face,
+        stretch: gradedStretch[i]! })) }));
+    }
     if (dropped.length) {
-      diagnostics.push({ severity: 'warning', message: `${dropped.length} faces with split requests dropped (no `
-        + `edge's, crease's or ring's segment): ${dropped.map((id, i) => `#${id} (${droppedCount[i]})`).join(', ')}` });
+      diagnostics.push(coded('warning', 'kerne.splitsDropped', { faces: dropped.map((face, i) => ({ face,
+        count: droppedCount[i] ?? 0 })) }));
     }
     // (Faces kept with a defect rather than failed: [id, turned, deviation over max(d, tol), capped, past the
     // limits, its edges off its surface (1 an edge, 2 a vertex, 0 none), that one's id, its distance in mm] each; in
@@ -570,76 +673,71 @@ export class KerneTessellator implements Tessellator {
           + 'of d and tol' : '', offKind ? `${offKind === 1 ? 'edge' : 'vertex'} #${offId} ${off} mm off its surface`
           : '', capped ? 'at its point cap' : '', past ? 'past the limits' : '',
       ].filter(Boolean).join(', ');
-      result.defects = kept.map((k) => ({ entityId: k[0], pastLimits: k[4] === 1, what: what(k) }));
-      diagnostics.push({ severity: 'warning', message: `${KEPT_HEAD}${kept.length} (`
-        + `${kept.map((k) => `#${k[0]} (${what(k)})`).join(', ')})` });
+      result.defects = kept.map((k) => ({ entityId: k[0], pastLimits: k[4] === 1, what: what(k), turned: k[1],
+        deviation: k[2], capped: k[3] === 1,
+        ...(k[5] ? { offSurface: { kind: k[5] === 1 ? 'edge' as const : 'vertex' as const, id: k[6], distance: k[7] } }
+          : {}) }));
+      diagnostics.push(coded('warning', 'mesh.keptDefects', { defects: result.defects }));
     }
     const sampled = list('sampled');
-    if (sampled.length) {
-      diagnostics.push({ severity: 'info', message: `${sampled.length} faces meshed with their deviation from the `
-        + 'surface sampled, not bounded (their surfaces\' derivative bounds not yet tight)' });
-    }
-    note('unsettled', 'with a seam whose side in (u, v) their neighbours didn\'t settle');
+    if (sampled.length) diagnostics.push(coded('info', 'kerne.sampled', { faces: sampled }));
+    note('unsettled');
     const fanned = list('fanned');
-    if (fanned.length) {
-      diagnostics.push({ severity: 'warning', message: `${fanned.length} faces smaller than the part's tolerance `
-        + `fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): `
-        + fanned.map((i) => `#${i}`).join(', ') });
+    if (fanned.length) diagnostics.push(coded('warning', 'kerne.fanned', { faces: fanned }));
+    const stripped = list('stripped'), strippedWidth = list('strippedWidth');
+    if (stripped.length) {
+      diagnostics.push(coded('warning', 'kerne.stripped', { faces: stripped.map((face, k) => ({ face,
+        width: Number(strippedWidth[k]) })) }));
     }
     const curled = list('curled');
-    if (curled.length) {
-      diagnostics.push({ severity: 'warning', message: `${curled.length} faces overlapping themselves, a loop crossing `
-        + `itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): `
-        + curled.map((i) => `#${i}`).join(', ') });
-    }
-    note('capped', 'failed with refinement stopped at their point cap');
-    // The uses without p-curves, by how they were sampled: [within 0.05 x the deflection, at the edge's tolerance,
-    // by inversion]; said where any fell back from the first.
-    const pc = list('projections');
+    stats.curled = curled;
+    if (curled.length) diagnostics.push(coded('warning', 'kerne.curled', { faces: curled }));
+    note('capped');
+    // The uses without p-curves, by how they were sampled: [within 0.05 x the deflection, within more than that,
+    // by inversion]; said where any isn't the first.
     if (pc.length === 3 && pc[1]! + pc[2]! > 0) {
-      diagnostics.push({ severity: 'info', message: `${pc[0]! + pc[1]! + pc[2]!} uses without p-curves: ${pc[0]} `
-        + `projected within 0.05 x the deflection, ${pc[1]} at the edge's tolerance (the curve farther off its `
-        + `surface), ${pc[2]} by inversion (no projection ok)` });
+      diagnostics.push(coded('info', 'kerne.projections', { within: pc[0]!, past: pc[1]!, byInversion: pc[2]! }));
     }
+    const loosened = list('loosened');
+    if (loosened.length) diagnostics.push(coded('info', 'kerne.loosened', { faces: loosened }));
     // The local steps of uses traced sample by sample that fell back on the global search (edges.h's TraceFallback):
     // said with the first few, [edge id, t, distance, why].
     const fallbacks = Array.isArray(diag['traceFallbacks']) ? diag['traceFallbacks'] as [number, number, number,
-      string][] : [];
+      string, string][] : [];
+    stats.traceFallbacks = fallbacks.map(([edge, t, distance, why, kind]) => ({ edge, t, distance, kind, why }));
+    stats.traced = { local: list('traces')[0] ?? 0, global: list('traces')[1] ?? 0 };
     if (fallbacks.length) {
-      const tr = list('traces');
-      const shown = fallbacks.slice(0, 5).map(([e, t, d, why]) => `edge ${e} at ${t} (${d} off): ${why}`).join('; ');
-      diagnostics.push({ severity: 'info', message: `${fallbacks.length} samples of uses traced sample by sample fell `
-        + `back on the global search (${tr[0] ?? 0} traced locally): ${shown}${fallbacks.length > 5 ? '; ...' : ''}` });
+      diagnostics.push(coded('info', 'kerne.traceFallbacks', { samples: stats.traceFallbacks.map((x) => ({ ...x })),
+        local: stats.traced.local }));
+    }
+    // The tangles stepped over (edges.h's Tangle): [edge id, lo, hi, reach, face ids...], each said.
+    const tangles = Array.isArray(diag['tangles']) ? diag['tangles'] as number[][] : [];
+    stats.tangles = tangles.map(([edge, lo, hi, reach, ...faces]) => ({ edge: edge!, lo: lo!, hi: hi!, reach: reach!,
+      faces }));
+    if (tangles.length) {
+      diagnostics.push(coded('warning', 'kerne.tangles', { tangles: stats.tangles.map((x) => ({ ...x,
+        faces: [...x.faces] })) }));
     }
     const folded = list('folded');
-    if (folded.length) {
-      const folds = typeof diag['folds'] === 'number' ? diag['folds'] : 0;
-      diagnostics.push({ severity: 'info', message: `${folds} boundary folds repaired in ${folded.length} faces`
-        + ' (a point convex in (u, v) turning the other way in 3D, its (u, v) moved onto its '
-        + 'neighbours\' chord within the face\'s tolerance)' });
-    }
+    stats.folded = folded, stats.folds = typeof diag['folds'] === 'number' ? diag['folds'] : 0;
+    if (folded.length) diagnostics.push(coded('info', 'kerne.folded', { folds: stats.folds, faces: folded }));
     const holes = list('holesOnly');
-    if (holes.length) {
-      diagnostics.push({ severity: 'info', message: `${holes.length} faces bounded by holes only, meshed as their `
-        + `surface's natural extent less them: faces ${holes.slice(0, 10).join(', ')}`
-        + `${holes.length > 10 ? ', ...' : ''}` });
-    }
+    stats.holesOnly = holes;
+    if (holes.length) diagnostics.push(coded('info', 'kerne.holesOnly', { faces: holes }));
     const against = list('againstSense');
-    if (against.length) {
-      diagnostics.push({ severity: 'warning', message: `${against.length} faces with a loop against the face's sense `
-        + '(a seam use\'s side by the face\'s sense contradicts its loop), meshed as the face\'s sense has it: faces '
-        + `${against.slice(0, 10).join(', ')}${against.length > 10 ? ', ...' : ''}` });
-    }
+    stats.againstSense = against;
+    if (against.length) diagnostics.push(coded('warning', 'kerne.againstSense', { faces: against }));
     return result;
   }
 
   /**
    * The module set to mesh as `req` asks (this tessellator's options, the request's minAngle, maxEdge,
-   * elementaryStretchCap and analysis), for tc_tessellate and tc_expected_counts alike: the analysis's copy in the
-   * module's memory (0: none), to free.
+   * elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, the budgets and analysis), for tc_tessellate and
+   * tc_expected_counts alike: the analysis's copy in the module's memory (0: none), to free.
    */
   private configure(req: Pick<TessellationRequest, 'angularDeflection' | 'edgeAngularDeflection' | 'minAngle'
-    | 'maxEdge' | 'elementaryStretchCap' | 'flipShape' | 'analysis' | 'measures'>):
+    | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize' | 'freeFormStretchCap' | 'elementaryStretchBudget'
+    | 'freeFormStretchBudget' | 'flipShape' | 'memoryBudget' | 'analysis' | 'measures'>):
     number {
     const m = this.m!;
     // (The part's analysis where healing gave one: its healed p-curves placed as projected, edges and vertices grown
@@ -660,6 +758,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_area_balance(this.areaBalance);
     m._tc_set_thin_tilt_limit(this.thinTiltLimit);
     m._tc_set_collapse_needles(this.collapseNeedles ? 1 : 0);
+    m._tc_set_step_over_tangles(this.stepOverTangles ? 1 : 0);
     m._tc_set_fan_under_tolerance(this.fanUnderTolerance ? 1 : 0);
     m._tc_set_mesh_curls(this.meshCurls ? 1 : 0);
     m._tc_set_fail_turned_over(this.failTurnedOver ? 1 : 0);
@@ -672,7 +771,12 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_min_angle(req.minAngle ?? this.minAngle);
     m._tc_set_max_edge(req.maxEdge ?? this.maxEdge);
     m._tc_set_elementary_stretch_cap(req.elementaryStretchCap ?? this.elementaryStretchCap);
+    m._tc_set_elementary_width_size(req.elementaryWidthSize ?? this.elementaryWidthSize);
+    m._tc_set_free_form_stretch_cap(req.freeFormStretchCap ?? this.freeFormStretchCap);
+    this.lastFreeFormBudget = req.freeFormStretchBudget ?? this.freeFormStretchBudget;
+    m._tc_set_stretch_budgets(req.elementaryStretchBudget ?? this.elementaryStretchBudget, this.lastFreeFormBudget);
     m._tc_set_flip_shape((req.flipShape ?? this.flipShape) ? 1 : 0);
+    m._tc_set_memory_budget(req.memoryBudget ?? this.memoryBudget ?? -1);
     m._tc_set_edge_angle(edgeAngle(req));
     return an;
   }
@@ -683,15 +787,16 @@ export class KerneTessellator implements Tessellator {
    * Faces that fail before the count (their boundary) are left out: no count, not 0.
    */
   expectedCounts(req: Pick<TessellationRequest, 'data' | 'linearDeflection' | 'angularDeflection'
-    | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'analysis'>): Map<number, number> {
+    | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize'
+    | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>): Map<number, number> {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
     const ptr = m._malloc(req.data.length) >>> 0;
     m.HEAPU8.set(req.data, ptr);
     const an = this.configure(req);
     try {
       const n = m._tc_expected_counts(ptr, req.data.length, req.linearDeflection, req.angularDeflection);
-      if (n < 0) throw new Error('KerneTessellator.expectedCounts: not a cad-brep model');
+      if (n < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.expectedCounts' });
       const at = (m._tc_expected_out() >>> 0) >>> 3, x = m.HEAPF64.slice(at, at + 2 * n);
       const out = new Map<number, number>();
       for (let i = 0; i < n; i++) if (x[2 * i]! && x[2 * i + 1]! > 0) out.set(x[2 * i]!, x[2 * i + 1]!);
@@ -709,12 +814,12 @@ export class KerneTessellator implements Tessellator {
    */
   partSize(data: Uint8Array): number {
     const m = this.m;
-    if (!m) throw new Error('KerneTessellator: call init() first');
+    if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
     const ptr = m._malloc(data.length) >>> 0;
     m.HEAPU8.set(data, ptr);
     try {
       const size = m._tc_part_size(ptr, data.length);
-      if (size < 0) throw new Error('KerneTessellator.partSize: not a cad-brep model');
+      if (size < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.partSize' });
       return size;
     } finally {
       m._free(ptr);

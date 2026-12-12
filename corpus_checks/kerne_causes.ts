@@ -1,9 +1,39 @@
-// Reading tess-kerne's "faces failed to mesh, by cause" diagnostic, for the checks that classify the faces ours fails
-// (kerne_corpus.ts, coverage_corpus.ts): tess-kerne's own reader (its causes.ts), which the viewer shares; and which
-// causes say the input is beyond repair (the user's rule, packages/tess-kerne/docs/dev-notes.md), not our failure.
-export { CAUSES_HEAD, failedCauses, KEPT_HEAD, keptDefects } from '../packages/tess-kerne/src/causes.ts';
+// Reading tess-kerne's failed faces and kept defects as data, for the checks that classify the faces ours fails
+// (kerne_corpus.ts, coverage_corpus.ts, kerne_models.ts, kerne_cases.ts): tess-kerne's own readers (its causes.ts),
+// which the viewer shares; which causes say the input is beyond repair (the user's rule,
+// packages/tess-kerne/docs/dev-notes.md), not our failure; and a thrown error's class by the pool's code.
+import { type Diagnostic, type FaceDefect, hasCode, poolErrorIs } from '../packages/cad-scene/src/index.ts';
 
-/** Causes ("status: cause", as failedCauses gives them) beyond repair as they read. */
-export const BEYOND_REPAIR = new Set(["invalidModel: a use of an edge whose curve is far off its face's surface"]);
-/** Whether a face's cause says its input is beyond repair. */
-export const beyondRepair = (cause: string) => BEYOND_REPAIR.has(cause);
+export { failedCauses, failedKinds, keptDefects } from '../packages/tess-kerne/src/causes.ts';
+
+/**
+ * Each failed face's id to what its cause tallies by: its status and kind from mesh.causes' data ("status: kind",
+ * "(no kind)" where none is given), never the cause's words.
+ */
+export function failedCauseKeys(r: { readonly diagnostics: readonly Diagnostic[] }): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const x of r.diagnostics) {
+    if (!hasCode(x, 'mesh.causes')) continue;
+    for (const c of x.data.causes) out.set(c.face, `${c.status}: ${c.kind ?? '(no kind)'}`);
+  }
+  return out;
+}
+
+/** The faces kept with defects, as data: the result's `defects`, else its mesh.keptDefects diagnostics'. */
+export const defectsOf = (r: { readonly diagnostics: readonly Diagnostic[]; readonly defects?: readonly FaceDefect[] }):
+  readonly FaceDefect[] => r.defects
+  ?? r.diagnostics.flatMap((x) => (hasCode(x, 'mesh.keptDefects') ? x.data.defects : []));
+
+/** Cause kinds (tess-kerne's FaceCause by name, as failedKinds gives them) beyond repair. */
+export const BEYOND_REPAIR: ReadonlySet<string> = new Set(['edgeOffSurface']);
+/** Whether a face's cause kind says its input is beyond repair. */
+export const beyondRepair = (kind: string | undefined) => kind !== undefined && BEYOND_REPAIR.has(kind);
+
+/**
+ * A thrown error's class, by its code (tess-workers' PoolError, cad-scene's TessellationError): a limit on CPU time,
+ * on wall time, a worker lost or a backend's trap, or anything else (a backend's or job's error, the pool disposed, an
+ * error without a code).
+ */
+export type Thrown = 'cpuTimeout' | 'timeout' | 'crash' | 'error';
+export const thrownClass = (e: unknown): Thrown => poolErrorIs(e, 'cpuTimeout') ? 'cpuTimeout'
+  : poolErrorIs(e, 'timeout') ? 'timeout' : poolErrorIs(e, 'workerLost', 'trap') ? 'crash' : 'error';

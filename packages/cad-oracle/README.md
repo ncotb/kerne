@@ -12,6 +12,17 @@ npm install @ncotb/cad-oracle
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the buffer format its C++ reads (cad-brep's C headers, at build time); at run time the analysis buffer a judgement reads back, the model's hash that ties the two together, and `BrepFormatError`.
+
+Compiled into its WebAssembly module:
+
+- [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md)'s library: the interrogation it integrates over: evaluation, inversion, projection and the face API.
+- [Eigen](https://gitlab.com/libeigen/eigen) (MPL-2.0, header-only): through cad-geom.
+
+Its tests also use [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md).
+
 ## WebAssembly
 
 Its WebAssembly module (`dist/cad_oracle.{mjs,wasm}`) is built from the C++ in kerne's `packages/cad-oracle` with Eigen's headers (MPL-2.0).
@@ -49,7 +60,7 @@ The package exports `.` (`src/index.ts`, with `src/judge.ts`'s and `src/shells.t
 ### Loading
 
 - **`init(opts?: { glue?, wasm? }): Promise<OracleModule>`** loads the module. With no options, the package's `dist/cad_oracle.{mjs,wasm}`, loaded once and shared (a failed load is retried on the next call); with `glue` (the Emscripten factory, or its URL) and/or `wasm` (bytes, a URL, or a compiled `WebAssembly.Module`), a host's (a bundler's URLs), loaded each call. The glue and the module must come from the same build. Rejects where the module doesn't load or its C API version (`co_api_version`) isn't the one the layer speaks (8): rebuild with `packages/cad-oracle/build.sh module`.
-- **`new Oracle(module, buffer, opts?)`** copies the model's bytes into the module (an `ArrayBuffer` or a view) and opens it; throws `Error('cad-oracle: not a B-rep model buffer')` where it isn't one. `Oracle.of(buffer, opts?)` does the same on the default module. `dispose()` (or `using`) frees it; a call after that throws. One module serves any number of oracles.
+- **`new Oracle(module, buffer, opts?)`** copies the model's bytes into the module (an `ArrayBuffer` or a view) and opens it; throws cad-brep's `BrepFormatError` (code `'refused'`) where it isn't one. `Oracle.of(buffer, opts?)` does the same on the default module. `dispose()` (or `using`) frees it; a call after that throws an `OracleError` (code `'disposed'`). `init` rejects a module this layer doesn't speak to, stale or its glue from another build, with an `OracleError` (code `'module'`: the function it lacks, or its API version and the wanted one). One module serves any number of oracles.
 - **`OracleOptions`** (all optional):
 
 | Option | Default | What |
@@ -57,9 +68,9 @@ The package exports `.` (`src/index.ts`, with `src/judge.ts`'s and `src/shells.t
 | `relTol` | `1e-10` | the quadrature's relative tolerance on each edge's and loop's integral |
 | `checkSecondRay` | `false` | `classify` and `shellSide` need a second usable ray to agree, else unknown ("rays disagree"): for checks |
 | `analysis` | none | the model's analysis buffer (cad-brep's): the deviations of p-curves healing made, which `boundary` takes instead of measuring them; the caller pairs it with its model |
-| `projectMissing` | `true` | the face API projects coedges without p-curves (their faces then flagged `projectedBoundary`); `false`: such a face's area isn't computed (status not ok, why "a coedge without a p-curve"), the projections' cost spared |
+| `projectMissing` | `true` | the face API projects coedges without p-curves (their faces then flagged `projectedBoundary`); `false`: such a face's area isn't computed (status not ok, why `noPcurve`), the projections' cost spared |
 | `projections` | none | projections of coedges without p-curves made elsewhere (tess-kerne's, as cad-geom's `writePcurve` records: a coedge's row, the count of numbers that follow, those), taken in place of the face API's own whatever `projectMissing` says |
-| `refuseRelative` | `0` (off) | above 0, a free-form face whose boundary bound alone is past this fraction of an upper estimate of its area isn't integrated: area `NaN`, error `Infinity`, status ok, why "the boundary's error past the limit" (`trusted` at that fraction would refuse it anyway) |
+| `refuseRelative` | `0` (off) | above 0, a free-form face whose boundary bound alone is past this fraction of an upper estimate of its area isn't integrated: area `NaN`, error `Infinity`, status ok, why `boundaryError` (`trusted` at that fraction would refuse it anyway) |
 
 ### Measures
 
@@ -76,7 +87,7 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 | `flags` | names from `FLAGS`, below |
 | `offSurface` | the largest distance of a loop's point from the surface over the loops' size (closed forms; free-form faces: a coedge's ends on the surface from its edge's vertices); else `NaN` |
 | `boundary` | how far the area can be off for its loops not being where its edges' curves are (mm^2): over the edge loops' uses, each p-curve's deviation from its edge's curve plus the edge's vertex gap, times the edge's length; `NaN` where a deviation couldn't be had (then `trusted` refuses the face) |
-| `why` | a short phrase where the area isn't computed or not ok; else `''` |
+| `why` | where the area isn't computed or not ok, why: an `OracleWhy` kind (`noPcurve`, `winds`, `surfaceKind`, ...: `WHYS` the module's, in the C API's numbering, and this layer's `notMeasured`, `noClassification`, `noFaceWithLoops`), its words `ORACLE_WHY_WORDS[why]`, for people only: decisions test the kind; absent otherwise. A `PointClass`'s and a `FaceSide`'s `why` the same |
 
 - **The flags** (`FLAGS`, bit values; `flagsOf(bits)` names them):
 
@@ -84,7 +95,7 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 |---|---|---|
 | `orientation` | 1 | the loops' signed integral came out negative (loops against the face's sense): the absolute value is reported |
 | `sphereSide` | 2 | past half a sphere, or of a revolution closed by two poles: the area is known modulo the whole surface's, so loops the other way round give the complement; the smaller side is the likelier face |
-| `loose` | 4 | a face in no shell (a face item): nothing fixes which side of the surface its loops bound |
+| `loose` | 4 | a face in no shell (a face item) on a surface closed both ways (by periods, or by pole lines or apexes at both ends: a sphere, a torus), where its loops bound two regions and nothing fixes which is the face, unless healing's looseSide settled it (the analysis's face `turned` bit 4 or 8, read where `OracleOptions.analysis` is given); a loose face on any other surface bounds one region and is measured and trusted as a shelled one |
 | `winds` | 8 | a loop winds a period (round a torus's minor circle, a revolution's closed profile, a band round a tube). Where the surface is closed in the direction wound and the windings cancel, the area takes the seam's term and is a value, known modulo the whole surface's (a face against its sense then gives its complement, unflagged); elsewhere, and for moments and fluxes, unsupported with the reason |
 | `noLoops` | 16 | no edge loops: 0 on an open surface; a whole sphere, torus or closed revolution gets its whole area |
 | `offSurface` | 32 | a loop's point farther from the surface than 1e-2 of the loops' size (an edge not on its face) |
@@ -93,7 +104,7 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 | `edgesPlaced` | 256 | a projected p-curve isn't within its edge's tolerance (its curve off the surface within cad-geom's `offSurfaceLimit`): the face API placed it on its feet, as the mesher does; said, not refused, the deviation in `boundary` |
 
 - **`trusted(m, relative = 1e-6): boolean`** whether to rely on an area: status ok, no flags but `projectedBoundary`, `edgesPlaced` and `winds`, `boundary` finite, and `area.error` (the boundary's included) within `relative` of the value. False says only that: an untrusted measure is still a value or not. What users are shown is the value and its error, with the flags no estimate covers (`sphereSide`, `loose`, `orientation`, `noLoops`) beside it.
-- **`faceMoments(face, { center = [0, 0, 0], degree = 1 }): Moment[]`** for every monomial (p - c)^(a, b, c) of degree at most `degree` (by degree, then a, then b, descending), its integral times each component of the area vector n (the face's sense applied): `{ exponent: [a, b, c], n: [Estimate, Estimate, Estimate] }`. Over a closed shell's faces the divergence theorem gives the volume as (x n_x + y n_y + z n_z) / 3 summed over the degree-1 monomials, first moments as x^2 n_x / 2 and so on. `degree` is 0 to `MAX_MOMENT_DEGREE` (4); another throws. Unsupported where the area is, and on faces flagged `winds`.
+- **`faceMoments(face, { center = [0, 0, 0], degree = 1 }): Moment[]`** for every monomial (p - c)^(a, b, c) of degree at most `degree` (by degree, then a, then b, descending), its integral times each component of the area vector n (the face's sense applied): `{ exponent: [a, b, c], n: [Estimate, Estimate, Estimate] }`. Over a closed shell's faces the divergence theorem gives the volume as (x n_x + y n_y + z n_z) / 3 summed over the degree-1 monomials, first moments as x^2 n_x / 2 and so on. `degree` is a whole number from 0 to `MAX_MOMENT_DEGREE` (4); another throws an `OracleError` (code `'degree'`, `data.degree`). Unsupported where the area is, and on faces flagged `winds`.
 - **`faceFlux(face, center = [0, 0, 0]): [Estimate, Estimate, Estimate]`** the integrals of (p - c)_j n_j for j = x, y, z, the three of `faceMoments`' degree 1 a volume needs (a closed shell's signed volume is their sum over its faces / 3), integrated alone, so cheaper.
 - **`faceAndFlux(face, center = [0, 0, 0]): { measure, flux? }`** `face(face)` with `faceFlux(face, center)` from the same pass where the face is free-form (about half the cost of the two; the flux the same bits as `faceFlux`'s); elsewhere the measure alone, `flux` absent.
 
@@ -114,7 +125,7 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 
 ### Shell volumes (`src/shells.ts`)
 
-- **`shellVolumes(module, model, { sides?, eps?, relTol?, faces?, flux? }): ShellVolume[]`** for every shell of the model's solids (`solidShells`): its signed volume by the divergence theorem (`faceFlux` about the shell's vertex box centre) and error, `known` where the shell is closed, every face's area trusted within 1e-3 and |V| > 4 x the error (else `why`); and `side`, the answer of `sides` (a `ShellSide`; none: `'unknown'`) for its first face with loops at `eps` (default 10 x that face's tolerance, else 1e-2). Positive: the shell faces out of what it encloses. The error is the fluxes' plus, per face, `boundary` x the box's half-diagonal / 3. `relTol` defaults to `JUDGE_REL_TOL`; `faces` and `flux` let a caller reuse measures already taken at that `relTol`.
+- **`shellVolumes(module, model, { sides?, eps?, relTol?, faces?, flux? }): ShellVolume[]`** for every shell of the model's solids (`solidShells`): its signed volume by the divergence theorem (`faceFlux` about the shell's vertex box centre) and error, `known` where the shell is closed, every face's area trusted within 1e-3 and |V| > 4 x the error (else `why`, a `ShellVolumeWhy`: `notClosed`, `areaUntrusted` or `momentsFailed` with the face row, `signUnsure` with the margin; `shellVolumeWhyWords` its words); and `side`, the answer of `sides` (a `ShellSide`; none: `'unknown'`) for its first face with loops at `eps` (`sideWhy` where unknown) (default 10 x that face's tolerance, else 1e-2). Positive: the shell faces out of what it encloses. The error is the fluxes' plus, per face, `boundary` x the box's half-diagonal / 3. `relTol` defaults to `JUDGE_REL_TOL`; `faces` and `flux` let a caller reuse measures already taken at that `relTol`.
 - **`solidShells(model)`** the shells of the model's solids, each once; **`shellBox(model, shell)`** a shell's faces, its first face with loops, its vertices' box centre `c` and half-diagonal `reach`.
 - Types: `ShellModel` (the tables these read), `ShellVolume`.
 
@@ -165,16 +176,17 @@ For embedders of the WebAssembly module (or of `libcadoracle.a` with cad-geom's 
 
 | Function | What |
 |---|---|
-| `int32_t co_api_version()` | 8 |
+| `int32_t co_api_version()` | 9 |
+| `const char* co_why_name(int32_t k)` | why `k`'s name as in `oracle.h`'s `Why` (`""` past the last), for the wrapper's test of `WHYS` |
 | `int32_t co_model_new(uint8_t* buffer, uint32_t size, double relTol, const uint8_t* analysis, uint32_t analysisSize, int32_t flags, const double* projections, uint32_t projectionsSize, double refuseRelative)` | an oracle on the model at `buffer` (from `malloc`; owned from then on, freed by `co_model_free`, or here if it isn't a model); `relTol` 0 for the default; `analysis` and `projections` read here, the caller's to free (none: null, 0); `flags` bit 1 no projections (`projectMissing` false), bit 2 `checkSecondRay`; `refuseRelative` 0 off. Its handle, or -1 |
 | `void co_model_free(int32_t h)` | frees the oracle and its buffer |
 | `int32_t co_edge_length(int32_t h, int32_t edge, double* out)` | `out[0..2]`: the length's estimate |
-| `int32_t co_face(int32_t h, int32_t face, double* out, const char** why)` | `out[0..9]`: area (3), perimeter (3), method, flags, offSurface, boundary; `*why` a static string |
+| `int32_t co_face(int32_t h, int32_t face, double* out, int32_t* why)` | `out[0..9]`: area (3), perimeter (3), method, flags, offSurface, boundary; `*why` the `Why` (0 none) |
 | `int32_t co_face_moments(int32_t h, int32_t face, double cx, double cy, double cz, int32_t degree, double* out)` | per exponent of degree at most `degree` (ordered as `faceMoments`) and j = x, y, z, an estimate at `out[3 (3 m + j)]`; -2 for a degree outside 0 to 4 |
 | `int32_t co_face_flux(int32_t h, int32_t face, double cx, double cy, double cz, double* out)` | `out[0..8]`: the three flux components' estimates |
-| `int32_t co_face_and_flux(int32_t h, int32_t face, double cx, double cy, double cz, double* out, const char** why)` | `co_face`'s `out[0..9]`, the flux at `out[10..18]` and `out[19]` 1 where it came with the area's pass, else `out[19]` 0 |
-| `int32_t co_classify(int32_t h, int32_t shell, double px, double py, double pz, double* out, const char** why)` | `out[0..12]`: side, direction (3), length, crossings, tried, rejected (5: boundary, tangency, overlap, budget, near), checked |
-| `int32_t co_shell_side(int32_t h, int32_t shell, int32_t face, double eps, double* out, const char** why)` | `out[0..20]`: side, from (3), point (3), eps, then the classification as `co_classify`'s |
+| `int32_t co_face_and_flux(int32_t h, int32_t face, double cx, double cy, double cz, double* out, int32_t* why)` | `co_face`'s `out[0..9]`, the flux at `out[10..18]` and `out[19]` 1 where it came with the area's pass, else `out[19]` 0 |
+| `int32_t co_classify(int32_t h, int32_t shell, double px, double py, double pz, double* out, int32_t* why)` | `out[0..12]`: side, direction (3), length, crossings, tried, rejected (5: boundary, tangency, overlap, budget, near), checked |
+| `int32_t co_shell_side(int32_t h, int32_t shell, int32_t face, double eps, double* out, int32_t* why)` | `out[0..20]`: side, from (3), point (3), eps, then the classification as `co_classify`'s; `why[0]` the side's `Why`, `why[1]` the classification's |
 | `int32_t co_nesting(int32_t h, int32_t body, int32_t* out, int32_t max)` | up to `max` parents into `out`; returns the count (more than `max`: call again with room) |
 
 In C++, `cadoracle::Oracle` (`oracle.h`) is the same over a buffer it views without copying, with `faceIntegral(face, Integrand)` for any integrand of the point and the area vector and `rayFace(face, o, d, range)` for a line against a trimmed face.

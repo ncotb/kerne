@@ -1,9 +1,25 @@
 // Modal dialogs (docs/dev-notes.md): the native <dialog> shown with showModal(), so the page behind is inert, one at a
-// time, removed when closed: by a button or its x, never Escape (desktop browsers leave fullscreen on Escape, so a habit
-// of pressing it to close dialogs would throw users out of fullscreen: `closedby="none"`, and the cancel event
-// refused where that isn't known). A message with buttons, and a URL to type or paste, and About
-// (about.ts), or controls of the caller's own. Dragged by the title (to see what's under it), kept with its title in
-// the window. Styled in index.html (.cv-dialog).
+// time, removed when closed: by a button or its x, never Escape (desktop browsers leave fullscreen on Escape, so a
+// habit of pressing it to close dialogs would throw users out of fullscreen: `closedby="none"`, and the cancel event
+// refused where that isn't known). A message with buttons, and a URL to type or paste, and About (about.ts), or
+// controls of the caller's own. Dragged by the title (to see what's under it), kept with its title in the window.
+// Styled in index.html (.cv-dialog).
+
+import { coarse } from './input-modes.ts';
+
+/**
+ * The modals open, the latest last, each with what the browser's Back does to it (back.ts): the x, else a Cancel,
+ * Close or OK button pressed, asking first where what was typed would be lost; a busy one kept.
+ */
+const openModals: { dialog: HTMLDialogElement; back: () => Promise<void> }[] = [];
+
+/** Back on the latest modal, if one is open (back.ts); false if none is. */
+export async function backOnModal(): Promise<boolean> {
+  const top = openModals.at(-1);
+  if (!top) return false;
+  await top.back();
+  return true;
+}
 
 export interface DialogButton {
   label: string;
@@ -18,12 +34,14 @@ export interface DialogButton {
 
 export interface DialogOptions {
   title: string;
+  /** Which dialog it is, as a key (`data-key`): what tests and automation find it by, whatever its title says. */
+  key: string;
   /**
    * Paragraphs: text, rows ([label, value], or more cells) shown as a table (file names, sizes, hashes: monospace; a
    * value's lines kept), or text with links (`{ text, href }` pieces, opened in a new tab; `{ text, action }` done on a
    * click, the dialog left open), or elements of the caller's own.
    */
-  body: (string | HTMLElement | string[][] | { text: string; href?: string; action?: () => void }[])[];
+  body: (string | HTMLElement | string[][] | { text: string; href?: string; action?: () => void; key?: string }[])[];
   /** None: no row of buttons (then give it `closeButton`: Escape doesn't close it). */
   buttons: DialogButton[];
   /** An x at the title's right that closes it (resolving with the button `close`). */
@@ -55,6 +73,7 @@ export interface DialogResult {
 export function showDialog(o: DialogOptions): Promise<DialogResult> {
   const dialog = document.createElement('dialog');
   dialog.className = `cv-dialog${o.error ? ' error' : ''}`;
+  dialog.dataset.key = o.key;
   dialog.setAttribute('closedby', 'none');
   dialog.addEventListener('cancel', (e) => e.preventDefault());
   const form = document.createElement('form');
@@ -87,13 +106,15 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
     }
     if (part.length && !Array.isArray(part[0])) {
       const p = document.createElement('p');
-      for (const piece of part as { text: string; href?: string; action?: () => void }[]) {
+      for (const piece of part as { text: string; href?: string; action?: () => void; key?: string }[]) {
         if (!piece.href && !piece.action) {
           p.append(piece.text);
           continue;
         }
         const a = document.createElement('a');
         a.textContent = piece.text;
+        // (A link's key, what tests and automation find it by: `data-action`.)
+        if (piece.key) a.dataset.action = piece.key;
         if (piece.action) {
           const action = piece.action;
           a.href = '#';
@@ -168,19 +189,43 @@ export function showDialog(o: DialogOptions): Promise<DialogResult> {
   if (o.buttons.length) form.append(buttons);
   dialog.append(form);
   document.body.append(dialog);
+  // Typed into (not filled by the page: a demo chosen): Back asks before losing it.
+  let typed = false;
+  field?.addEventListener('input', () => { typed = true; });
+  const entry = { dialog, back: async () => {
+    const dismiss = form.querySelector<HTMLButtonElement>('h2 button.close') ?? [...buttons.children]
+      .find((b): b is HTMLButtonElement => ['cancel', 'close', 'ok'].includes((b as HTMLButtonElement).value) &&
+        !(b as HTMLButtonElement).disabled);
+    if (!dismiss) return;
+    if (typed && field?.value.trim() && (await showDialog({ title: 'Discard what you typed?', key: 'discardTyped',
+      body: ['Going back closes the dialog, and what you typed goes with it.'],
+      buttons: [{ label: 'Discard', value: 'discard', primary: true }, { label: 'Keep', value: 'cancel' }] }))
+      .button !== 'discard') return;
+    if (dialog.open) dismiss.click();
+  } };
+  openModals.push(entry);
   return new Promise((resolve) => {
     dialog.addEventListener('close', () => {
+      openModals.splice(openModals.indexOf(entry), 1);
       dialog.remove();
       resolve({ ...(dialog.returnValue ? { button: dialog.returnValue } : {}),
         ...(field ? { input: field.value.trim() } : {}) });
     });
-    const first = (o.input?.noFocus ? undefined : field) ?? o.content?.querySelector<HTMLElement>('select, input') ??
-      buttons.querySelector<HTMLButtonElement>('button.primary');
+    // The content's first control isn't focused where it's a <select> (iOS opens its picker whenever it's focused, and
+    // an iPad with a keyboard isn't coarse: Settings' first pulldown popped its list open), nor on a touch screen at
+    // all: the dialog itself takes the focus.
+    const control = o.content?.querySelector<HTMLElement>('select, input');
+    const own = control && (coarse() || control.tagName === 'SELECT') && !(o.input && !o.input.noFocus);
+    // (With the field's noFocus, no field of the content's either, such as the demo picker's filter: the main button,
+    // so a phone's keyboard comes up only when one is tapped.)
+    const primary = buttons.querySelector<HTMLButtonElement>('button.primary');
+    const first: HTMLElement | null = own ? dialog : o.input?.noFocus ? primary : field ?? control ?? primary;
+    if (own) dialog.tabIndex = -1;
     // (Marked autofocus, so showModal focuses it rather than the first field: focusing that first would bring up a
-    // phone's keyboard even if focus moved on at once.)
+    // phone's keyboard or picker even if focus moved on at once.)
     if (first) first.autofocus = true;
     dialog.showModal();
-    first?.focus();
+    first?.focus({ preventScroll: true });
   });
 }
 
@@ -225,9 +270,10 @@ export function draggable(dialog: HTMLElement, handle: HTMLElement): void {
  * A modal that blocks the page until it's closed by the caller: a title and a line, as while
  * exporting (the page's meshes lent to the model worker meanwhile: viewer.ts). Returns its close.
  */
-export function showBusy(title: string, text: string): () => void {
+export function showBusy(key: string, title: string, text: string): () => void {
   const dialog = document.createElement('dialog');
   dialog.className = 'cv-dialog';
+  dialog.dataset.key = key;
   dialog.setAttribute('closedby', 'none');
   const h = document.createElement('h2');
   h.textContent = title;
@@ -236,6 +282,10 @@ export function showBusy(title: string, text: string): () => void {
   dialog.append(h, p);
   dialog.addEventListener('cancel', (e) => e.preventDefault());
   document.body.append(dialog);
+  // (Back leaves it: it ends with its work.)
+  const entry = { dialog, back: async () => {} };
+  openModals.push(entry);
+  dialog.addEventListener('close', () => openModals.splice(openModals.indexOf(entry), 1));
   dialog.showModal();
   return () => {
     dialog.close();
@@ -247,7 +297,7 @@ export function showBusy(title: string, text: string): () => void {
 export async function askUrl(o: { title?: string; body?: DialogOptions['body']; value?: string;
   /** Below the field: demo.ts's picker, which fills it. */
   content?: HTMLElement } = {}): Promise<string | undefined> {
-  const r = await showDialog({ title: o.title ?? 'Load Demo or URL', body: o.body ?? [],
+  const r = await showDialog({ key: 'url', title: o.title ?? 'Load Demo or URL', body: o.body ?? [],
     ...(o.content ? { content: o.content } : {}),
     // (At the top, unfocused: on a phone it stays above the keyboard, which comes up only when it's tapped, as most
     // will choose a demo model instead.)

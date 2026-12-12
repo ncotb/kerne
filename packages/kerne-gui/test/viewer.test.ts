@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { main, parseArgs } from '../bin/viewer.ts';
 import { contentFile, contentMiddleware, contentUrl } from '../server/content.ts';
-import { DEFAULTS, envFromOptions, optionsFromEnv } from '../server/options.ts';
+import { DEFAULTS, envFromOptions, OptionError, optionsFromEnv } from '../server/options.ts';
 import type { CameraState } from '../src/view-state.ts';
 import { clipTo, fitCamera, fitSphere, MARGIN, smoothstep, viewCamera, VIEWS, type ViewName } from '../src/camera.ts';
 import { formatOf } from '../src/formats.ts';
@@ -257,8 +257,10 @@ test('options: from the environment and back; defaults; bad values refused', () 
   assert.equal(optionsFromEnv({ VIEWER_LAN: '1' }).https, 'self');
   assert.equal(optionsFromEnv({ VIEWER_LAN: '1', VIEWER_HTTPS: 'mkcert' }).https, 'mkcert');
   assert.equal(optionsFromEnv({ VIEWER_LAN: '0' }).https, 'none');
-  assert.throws(() => optionsFromEnv({ VIEWER_PORT: '70000' }), /VIEWER_PORT/);
-  assert.throws(() => optionsFromEnv({ VIEWER_HTTPS: 'yes' }), /VIEWER_HTTPS/);
+  assert.throws(() => optionsFromEnv({ VIEWER_PORT: '70000' }),
+    (e) => e instanceof OptionError && e.variable === 'VIEWER_PORT' && e.value === '70000');
+  assert.throws(() => optionsFromEnv({ VIEWER_HTTPS: 'yes' }),
+    (e) => e instanceof OptionError && e.variable === 'VIEWER_HTTPS' && e.value === 'yes');
 });
 
 test('content root: files below it, nothing above or beside it, symbolic links resolved', () => {

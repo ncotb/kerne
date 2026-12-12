@@ -1,193 +1,794 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 6.5; speed 5669 on 1 thread, 67432 on 18
-517 files (0 over the size limit), 3258 B-rep parts, 86142 faces; the run 3221.6 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.4; speed 6093 on 1 thread, 74204 on 18
+517 files (0 over the size limit), 3258 B-rep parts, 86142 faces; the run 3201.2 s
 
-Cost: healing 909.2 s of CPU (the importing process's, its healing pool included), 608.9 s of wall time summed over files; importing (without healing) 30.3 s of CPU; 0 diagnostics of healing cut short
+Healing with cad-heal's default fixes.
+Cost: healing 1518.0 s of CPU (the importing process's, its healing pool included), 962.9 s of wall time summed over files; importing (without healing) 28.1 s of CPU
+  parts whose healing failed (kept as imported): 0
   the slowest files to heal (wall):
-     192.9 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-      67.0 s  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
-      33.5 s  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
-      33.1 s  gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP
-      32.2 s  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
-      16.5 s  gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step
-      14.3 s  gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp
-      14.0 s  gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp
-      13.1 s  gkv311-opencascade-dataset/step/bug31711.stp
-      11.5 s  gkv311-opencascade-dataset/step/OCC5157.stp
+     157.9 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+      78.1 s  gkv311-opencascade-dataset/step/OCC5157.stp
+      67.9 s  gkv311-opencascade-dataset/step/bug31711.stp
+      32.6 s  gkv311-opencascade-dataset/step/bug32239.STEP
+      31.2 s  gkv311-opencascade-dataset/step/bug30790.step
+      23.9 s  gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp
+      23.1 s  gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp
+      22.9 s  gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP
+      22.7 s  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
+      20.8 s  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
 
-occt: as imported / healed: parts failed 141 / 141 (of 3258), faces meshed 83735 / 83735, triangles 31831680 / 31821495, valid measures 83782 / 83779, meshing 489.8 s / 487.3 s (each request's wall time, summed)
-  faces gained 0, lost 0; parts gained 0, lost 0
+occt: as imported / healed: parts failed 3 / 3 (of 3258; without faces, so not meshed: 142 / 142), faces meshed 83721 / 83509, triangles 27895928 / 27892742, valid measures 83784 / 83569, meshing 832.2 s / 723.0 s (each request's wall time, summed)
+  faces gained 8, lost 220; parts gained 0, lost 0
+    part failed as imported: gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+    part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh
+    part failed as imported: gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
+    part failed healed:      gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+    part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh
+    part failed healed:      gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1311
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1312
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1317
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1318
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1323
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1324
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1329
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1330
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11657: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17677: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #14580: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #16961: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #12435: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11627: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #1703: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #5038: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #7284: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #310: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #314: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #4371: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #5122: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #6476: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #10302: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #15139: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #15778: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #16915: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #20170: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #419: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #471: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #472: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #473: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #474: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #476: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #477: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #478: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #479: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #481: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #482: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #483: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #484: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #486: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #487: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #488: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #489: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #517: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #518: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #519: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #520: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #521: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #537: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #600: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #601: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #602: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #603: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #604: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #607: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #608: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #609: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #610: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #611: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #614: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #615: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #616: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #617: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #618: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #621: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #622: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #623: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #624: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #625: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #628: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #629: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #630: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #631: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #632: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #635: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #636: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #637: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #638: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #639: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #642: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #643: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #644: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #645: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #646: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #653: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #654: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #655: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #656: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #657: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #660: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #661: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #662: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #663: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #664: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #674: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #675: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #676: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #677: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #678: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #681: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #682: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #683: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #684: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #685: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #688: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #689: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #690: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #691: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #692: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #11650: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #5432: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #17655: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #14566: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #16939: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #12421: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #11620: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1297: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1298: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #21374: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #23876: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #23887: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #25665: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #25772: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #25814: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9884: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9885: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9886: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9950: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9963: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9965: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #218: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #258: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3093: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3125: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3157: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3189: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3221: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3253: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3270: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3287: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3304: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3321: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3345: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3362: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3386: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3403: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6657: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6681: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6705: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6729: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6753: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8473: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8730: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8754: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8778: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8802: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8826: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8850: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8874: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8898: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8922: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8939: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #9493: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #9517: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #9541: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #9669: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10141: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10165: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10263: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10287: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10311: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10446: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10470: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10487: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10872: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10896: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10920: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10944: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10968: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11022: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11791: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11815: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11839: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11967: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13029: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13053: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13077: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13101: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13125: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13149: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13173: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13197: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13221: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13245: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13680: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13704: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13728: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13752: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #14564: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #14588: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #14612: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15372: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15396: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15427: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15451: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15475: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15499: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15523: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15547: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15564: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15588: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15612: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15636: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15660: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15677: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #17088: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #17203: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #9393: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #10644: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #19527: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #8091: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #9226: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18929: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #6561: not in the healed model (healing removed it or merged it into another)
+  the faces lost, by the mesher's cause healed (where it gives one):
+       220  not in the healed model (healing removed it or merged it into another)  (gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11657: not in the healed model (healing removed it or merged it into another))
+  shells meshed facing into the material (the mesh rule, joined): as imported 0, healed 0 (against the corrected model); the rule's time 8.3 s
   the files losing the most faces (lost, gained, triangles as imported -> healed):
+        87     0  119094 -> 118694  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
+        83     0  21181 -> 16125  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
+         8     0  27712 -> 27434  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+         8     0  29646 -> 29518  gkv311-opencascade-dataset/step/OCC5099.stp
+         8     0  27771 -> 27493  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+         7     0  18406 -> 17327  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
+         6     0  101586 -> 101571  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
+         6     0  114793 -> 114753  gkv311-opencascade-dataset/step/bug24383_224013.stp
+         3     0  22989 -> 23146  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
+         2     0  49606 -> 49610  gkv311-opencascade-dataset/step/bug24593_285330.stp
+         2     8  44799 -> 45377  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
   the files changing most in triangles:
-    38833 -> 28793  gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
-    8615 -> 8199  gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp
-    8598 -> 8768  gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp
-    8598 -> 8768  gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp
-    666901 -> 666882  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-    35542 -> 35530  gkv311-opencascade-dataset/step/r0901_ec.stp
-    20134 -> 20122  gkv311-opencascade-dataset/step/nist/nist_ctc_05_asme1_ap242-1.stp
-    20134 -> 20122  gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp
+    21181 -> 16125  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
+    712945 -> 714188  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
+    18406 -> 17327  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
+    44799 -> 45377  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
+    119094 -> 118694  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
+    8615 -> 9011  gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp
+    13193466 -> 13193826  gkv311-opencascade-dataset/step/bug30790.step
+    234438 -> 234742  gkv311-opencascade-dataset/step/bug31711.stp
 
-smlib: as imported / healed: parts failed 145 / 145 (of 3258), faces meshed 85999 / 86002, triangles 7566196 / 7562595, valid measures 86046 / 86046, meshing 758.7 s / 750.7 s (each request's wall time, summed)
-  faces gained 3, lost 0; parts gained 0, lost 0
+smlib: as imported / healed: parts failed 7 / 7 (of 3258; without faces, so not meshed: 142 / 142), faces meshed 85999 / 85797, triangles 12871001 / 12837379, valid measures 86046 / 85828, meshing 1184.6 s / 1070.2 s (each request's wall time, summed)
+  faces gained 22, lost 224; parts gained 0, lost 0
+    part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735: 1 faces failed to mesh: #20353
+    part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505: 1 faces failed to mesh: #19461
+    part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925: 1 faces failed to mesh: #19229
+    part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040: 1 faces failed to mesh: #18475
+    part failed as imported: gkv311-opencascade-dataset/step/as1_motor.step #7316: RuntimeError: memory access out of bounds
+    part failed as imported: gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: out of memory
+    part failed as imported: gkv311-opencascade-dataset/step/as1_motor.step #1070: RuntimeError: memory access out of bounds
+    part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735: 1 faces failed to mesh: #20353
+    part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505: 1 faces failed to mesh: #19461
+    part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925: 1 faces failed to mesh: #19229
+    part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040: 1 faces failed to mesh: #18475
+    part failed healed:      gkv311-opencascade-dataset/step/as1_motor.step #7316: RuntimeError: memory access out of bounds
+    part failed healed:      gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: out of memory
+    part failed healed:      gkv311-opencascade-dataset/step/as1_motor.step #1070: RuntimeError: memory access out of bounds
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1311
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1312
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1317
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1318
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1323
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1324
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1329
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1330
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1342
+    gained: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1362
+    gained: gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #11034
     gained: gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11703
     gained: gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #12333
-    gained: gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #12431
+    gained: gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #558
+    gained: gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #640
+    gained: gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #727
+    gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
+    gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132
+    gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197
+    gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262
+    gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413
+    gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11627: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11657: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #12435: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #14580: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #16961: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17677: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #5079: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #7284: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #309: no cause given
+    lost:   gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #310: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #314: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #318: no cause given
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #4371: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #5122: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #6476: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #10302: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #15139: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #15778: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #16915: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #20170: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #419: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #471: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #472: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #473: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #474: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #476: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #477: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #478: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #479: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #481: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #482: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #483: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #484: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #486: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #487: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #488: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #489: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #517: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #518: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #519: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #520: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #521: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #537: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #600: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #601: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #602: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #603: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #604: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #607: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #608: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #609: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #610: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #611: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #614: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #615: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #616: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #617: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #618: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #621: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #622: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #623: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #624: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #625: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #628: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #629: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #630: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #631: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #632: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #635: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #636: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #637: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #638: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #639: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #642: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #643: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #644: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #645: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #646: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #653: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #654: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #655: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #656: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #657: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #660: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #661: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #662: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #663: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #664: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #674: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #675: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #676: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #677: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #678: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #681: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #682: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #683: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #684: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #685: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #688: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #689: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #690: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #691: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #692: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #5432: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #11620: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #11650: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #12421: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #14566: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #16939: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #17655: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1298: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #21363: no cause given
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #21374: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #23876: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #23887: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #25665: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #25772: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #25814: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9884: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9885: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9886: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9950: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9963: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9965: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #218: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #258: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3093: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3125: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3157: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3189: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3221: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3253: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3270: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3287: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3304: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3321: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3345: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3362: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3386: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #3403: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6657: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6681: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6705: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6729: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #6753: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8473: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8730: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8754: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8778: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8802: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8826: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8850: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8874: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8898: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8922: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #8939: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #9493: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #9517: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #9541: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #9669: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10141: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10165: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10263: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10287: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10311: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10446: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10470: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10487: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10872: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10896: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10920: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10944: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #10968: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11022: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11791: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11815: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11839: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #11967: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13029: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13053: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13077: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13101: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13125: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13149: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13173: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13197: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13221: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13245: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13680: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13704: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13728: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #13752: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #14564: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #14588: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #14612: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15372: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15396: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15427: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15451: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15475: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15499: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15523: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15547: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15564: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15588: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15612: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15636: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15660: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #15677: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #17088: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #17203: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #23931: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #24665: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #6387: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #6561: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #8091: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #9226: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #9393: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #10644: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18929: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #19527: not in the healed model (healing removed it or merged it into another)
+  the faces lost, by the mesher's cause healed (where it gives one):
+       221  not in the healed model (healing removed it or merged it into another)  (gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439: not in the healed model (healing removed it or merged it into another))
+         3  no cause given  (gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #309: no cause given; gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #318: no cause given)
+  shells meshed facing into the material (the mesh rule, joined): as imported 52, healed 5 (against the corrected model); the rule's time 5.6 s
+    healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #56 (row 11, mesh volume -9306.67)
+    healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #58 (row 13, mesh volume -9306.67)
+    healed: gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #1519 shell #1521 (row 0, mesh volume -172113)
+    healed: gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #913 shell #915 (row 0, mesh volume -172113)
+    healed: gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #835 shell #837 (row 0, mesh volume -172113)
   the files losing the most faces (lost, gained, triangles as imported -> healed):
+        87     0  131743 -> 131542  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
+        83     0  24436 -> 17736  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
+         8     0  40377 -> 40082  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+         8     0  55013 -> 54705  gkv311-opencascade-dataset/step/OCC5099.stp
+         8     0  40628 -> 40333  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+         8     0  30707 -> 33811  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
+         7     0  92694 -> 92636  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
+         6     2  146603 -> 141613  gkv311-opencascade-dataset/step/bug24383_224013.stp
+         4     0  21810 -> 21802  gkv311-opencascade-dataset/step/bug24593_285330.stp
+         2     0  34810 -> 34813  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
+         2     0  899890 -> 900360  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
+         1    10  23546 -> 24347  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
   the files changing most in triangles:
-    68760 -> 65159  gkv311-opencascade-dataset/step/bug24383_224013.stp
-    2200 -> 2200  gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp
-    4398 -> 4398  gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp
-    12 -> 12  gkv311-opencascade-dataset/step/trj12_is1-oc-214.stp
-    4260 -> 4260  gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp
-    2152 -> 2152  gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp
-    22761 -> 22761  gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp
-    2096 -> 2096  gkv311-opencascade-dataset/step/trj2_as1-id-203.stp
+    488744 -> 473183  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
+    24436 -> 17736  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
+    39200 -> 32614  gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
+    146603 -> 141613  gkv311-opencascade-dataset/step/bug24383_224013.stp
+    21370 -> 17160  gkv311-opencascade-dataset/step/ec_turbine-A.stp
+    30707 -> 33811  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
+    23546 -> 24347  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
+    21147 -> 21879  gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp
 
-cad-oracle: faces trusted (1e-6) as imported / healed: 65449 / 65837
+orientShells: 61 shells turned; faces: 18 senses flipped to their loops', 8 turned whole to agree with their shells
+    gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 shell #22 (row 0, volume -8916.34)
+    gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 shell #13 (row 0, volume NaN)
+    gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 shell #1946 (row 0, volume -8916.34)
+    gkv311-opencascade-dataset/step/brep_wv1.stp #949 shell #931 (row 1, volume 3000.00)
+    gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3283 (turned whole)
+    gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3364 (turned whole)
+    gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3418 (turned whole)
+    gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3472 (turned whole)
 
-Healing's diagnostics: 1163 warnings, 7 errors
-     316  warning: tolerances grown: N edges (edgeTolerance N edges), each to N times what's measured; the largest N x its starting tolerance (edge #N: N mm to N mm); the largest growth N mm (edge #N)
-            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":3812}
-            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1933}
-            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1189}
-            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":758}
-     199  warning: tolerances grown: N edge (edgeTolerance N edge), each to N times what's measured; the largest N x its starting tolerance (edge #N: N mm to N mm); the largest growth N mm (edge #N)
-            gkv311-opencascade-dataset/step/trj6_k1-id-203.stp {"format":"step","id":127}
-            gkv311-opencascade-dataset/step/trj4_k1_top-id-214.stp {"format":"step","id":44}
-            gkv311-opencascade-dataset/step/trj5_k1-id-214.stp {"format":"step","id":44}
-            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":41105}
-     177  warning: edgeTolerance: N coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, N of them with their edges' tolerances grown to cover it (up to
-            gkv311-opencascade-dataset/step/trj6_k1-id-203.stp {"format":"step","id":127}
-            gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp {"format":"step","id":1489}
-            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}
-            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}
-      90  warning: edgeTolerance: N of its p-curves put on their surfaces' domains (poles past a side by up to N in (u, v), moving them up to N mm, which their edges' tolerances cover)
-            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}
-            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}
-            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":61091}
-            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":65953}
-      80  warning: pcurveReplace: N p-curves off their edges' curves kept (the projection not nearer)
-            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":3812}
-            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1933}
-            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1189}
-            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":758}
-      67  warning: pcurveReparam: N p-curves given their edges' curves' parameter (theirs an affine function of it)
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392938}
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392624}
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392310}
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":391996}
-      44  warning: pcurveReplace: N p-curves replaced by their edges' curves projected, N on planes dropped (the projection nearer: the given ones up to N mm off, the projections up to N mm)
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2743}
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}
-            gkv311-opencascade-dataset/step/trj2_io1-ec-214.stp {"format":"step","id":9}
-      40  warning: pcurveReparam: N p-curves' edges' ranges put on their domains (past them by rounding)
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392624}
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392310}
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":391996}
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":391682}
-      34  warning: tolerances grown: N edges and N vertex (edgeTolerance N edges, vertexTolerance N edge and N vertex), each to N times what's measured; the largest N x its starting tolerance (edge #N: N mm to N mm); th
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":15920}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":15625}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":15135}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":15030}
-      24  warning: tolerances grown: N edges and N vertices (edgeTolerance N edges, vertexTolerance N edges and N vertices), each to N times what's measured; the largest N x its starting tolerance (edge #N: N mm to N mm
-            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":61091}
-            gkv311-opencascade-dataset/step/trj8_k1-ac-203.stp {"format":"step","id":2712}
-            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP {"format":"step","id":787}
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":206858}
-      16  warning: pcurveReparam: N p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be
-            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":12543}
-            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":11613}
-            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":11087}
-            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":9256}
-      13  warning: tolerances grown: N edge and N vertex (vertexTolerance N edge and N vertex), each to N times what's measured; the largest N x its starting tolerance (vertex #N: N mm to N mm); the largest growth N mm 
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":15510}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14695}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14245}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":13545}
-       8  warning: tolerances grown: N edge and N vertex (edgeTolerance N edge, vertexTolerance N edge and N vertex), each to N times what's measured; the largest N x its starting tolerance (edge #N: N mm to N mm); the 
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":17145}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16880}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16575}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16355}
-       7  warning: tolerances grown: N edges and N vertex (vertexTolerance N edges and N vertex), each to N times what's measured; the largest N x its starting tolerance (vertex #N: N mm to N mm); the largest growth N m
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":17295}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16585}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16560}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16185}
-       6  warning: tolerances grown: N edges and N vertices (edgeTolerance N edge, vertexTolerance N edges and N vertices), each to N times what's measured; the largest N x its starting tolerance (vertex #N: N mm to N m
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":15660}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":15000}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14980}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14285}
-       5  warning: tolerances grown: N edges and N vertices (edgeTolerance N edges, vertexTolerance N edges and N vertices), each to N times what's measured; the largest N x its starting tolerance (vertex #N: N mm to N 
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}
-            gkv311-opencascade-dataset/step/bug27934_TEST_Machine_Part-brep-pmi.stp {"format":"step","id":4963}
-            gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp {"format":"step","id":2775}
-            gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp {"format":"step","id":2763}
-       5  warning: tolerances grown: N edges and N vertices (edgeTolerance N edge, vertexTolerance N edges and N vertices), each to N times what's measured; the largest N x its starting tolerance (edge #N: N mm to N mm)
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16180}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16165}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16135}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":12325}
-       5  warning: tolerances grown: N edges and N vertex (edgeTolerance N edges, vertexTolerance N edge and N vertex), each to N times what's measured; the largest N x its starting tolerance (vertex #N: N mm to N mm); 
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":12810}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":12235}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":12005}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":9230}
-       4  warning: pcurveReparam: N of its p-curves put on their surfaces' domains (poles past a side by up to N in (u, v), moving them up to N mm, which their edges' tolerances cover)
-            gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp {"format":"step","id":5316}
-            gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp {"format":"step","id":5316}
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}
-       4  warning: tolerances grown: N edges and N vertex (edgeTolerance N edge, vertexTolerance N edges and N vertex), each to N times what's measured; the largest N x its starting tolerance (edge #N: N mm to N mm); th
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14280}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14240}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":11015}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":11010}
-       4  warning: tolerances grown: N edge and N vertex (edgeTolerance N edge, vertexTolerance N edge and N vertex), each to N times what's measured; the largest N x its starting tolerance (vertex #N: N mm to N mm); th
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14210}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":11385}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":10325}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":10055}
-       3  warning: pcurveEnds: N of its p-curves put on their surfaces' domains (poles past a side by up to N in (u, v), moving them up to N mm, which their edges' tolerances cover)
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}
-            gkv311-opencascade-dataset/step/ec_soapbox-A.stp {"format":"step","id":11}
-            gkv311-opencascade-dataset/step/bug25166_piston.stp {"format":"step","id":30604}
-       3  warning: edgeTolerance: N coedges' curves traced onto their surfaces left without a p-curve (several pieces)
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":174483}
-            gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step {"format":"step","id":2134}
-       2  warning: tolerances grown: N edges and N vertices (edgeTolerance N edges, vertexTolerance N edges and N vertices, pcurveEnds N edges and N vertices), each to N times what's measured; the largest N x its starti
-            gkv311-opencascade-dataset/step/r0901_ec.stp {"format":"step","id":11}
-            gkv311-opencascade-dataset/step/trj8_k1-db-214.stp {"format":"step","id":5}
-       2  warning: pcurveReplace: N of its p-curves put on their surfaces' domains (poles past a side by up to N in (u, v), moving them up to N mm, which their edges' tolerances cover)
-            gkv311-opencascade-dataset/step/r0901_ec.stp {"format":"step","id":11}
-            gkv311-opencascade-dataset/step/trj8_c2-db-214.stp {"format":"step","id":5}
-       2  error: tolerances grown: N edges and N vertex (edgeTolerance N edges, vertexTolerance N edge and N vertex), each to N times what's measured; N error (past N x its starting tolerance and N x the part's size o
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16440}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14805}
-       2  warning: tolerances grown: N edges and N vertices (vertexTolerance N edges and N vertices), each to N times what's measured; the largest N x its starting tolerance (vertex #N: N mm to N mm); the largest growth
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":12310}
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}
-       2  error: tolerances grown: N edges (edgeTolerance N edges), each to N times what's measured; N error (past N x its starting tolerance and N x the part's size of N mm), the worst N x its starting tolerance (edg
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":11080}
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":10785}
-       1  error: tolerances grown: N edges (edgeTolerance N edges), each to N times what's measured; N errors (past N x its starting tolerance and N x the part's size of N mm), the worst N x its starting tolerance (ed
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":174483}
-       1  error: tolerances grown: N edges and N vertices (edgeTolerance N edges, vertexTolerance N edges and N vertices), each to N times what's measured; N errors (past N x its starting tolerance and N x the part's 
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp {"format":"step","id":418}
-       1  warning: tolerances grown: N edges and N vertex (edgeTolerance N edges, vertexTolerance N edges and N vertex), each to N times what's measured; the largest N x its starting tolerance (edge #N: N mm to N mm); t
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":11470}
-       1  warning: tolerances grown: N edges and N vertices (edgeTolerance N edges, vertexTolerance N edges and N vertices, pcurveEnds N edge and N vertex), each to N times what's measured; the largest N x its starting 
-            gkv311-opencascade-dataset/step/OCC8228.stp {"format":"step","id":10}
-       1  error: tolerances grown: N edges and N vertex (vertexTolerance N edges and N vertex), each to N times what's measured; N errors (past N x its starting tolerance and N x the part's size of N mm), the worst N 
-            gkv311-opencascade-dataset/step/bug25013_25013face.stp {"format":"step","id":2003}
-       1  warning: strayPole: N poles of N curves moved onto their neighbours' common point (each over N x the part's size of N mm outside it, acting on under N of its curve's knot range; up to N mm out)
-            gkv311-opencascade-dataset/step/bug24383_224013.stp {"format":"step","id":11}
+cad-oracle: faces trusted (1e-6) as imported / healed: 60536 / 60756
+
+Healing's diagnostics: 1276 warnings, 885 infos, 6 errors
+     498  info heal.tolerancesGrownSmall
+            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":3812}: tolerances grown within 0.00100 mm: 12 edges (edgeTolerance 12 edges), each to 1.1 times what's measured; the largest 2.84e-5 mm (edge #4176, from 1.00e-5 mm)
+            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1933}: tolerances grown within 0.00100 mm: 8 edges (edgeTolerance 8 edges), each to 1.1 times what's measured; the largest 2.84e-5 mm (edge #2611, from 5.00e-6 mm)
+            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1189}: tolerances grown within 0.00100 mm: 4 edges (edgeTolerance 4 edges), each to 1.1 times what's measured; the largest 3.06e-5 mm (edge #1196, from 1.00e-5 mm)
+            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":758}: tolerances grown within 0.00100 mm: 2 edges (edgeTolerance 2 edges), each to 1.1 times what's measured; the largest 2.84e-5 mm (edge #765, from 1.00e-5 mm)
+     283  warning heal.tolerancesGrown
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: tolerances grown: 13 edges (edgeTolerance 13 edges), each to 1.1 times what's measured; the largest 25.1 x its starting tolerance (edge #2338: 0.00100 mm to 0.0251 mm); the largest growth 0.0241 mm (edge #2338)
+            gkv311-opencascade-dataset/step/trj6_k1-id-203.stp {"format":"step","id":127}: tolerances grown: 1 edge (edgeTolerance 1 edge), each to 1.1 times what's measured; the largest 1.62 x its starting tolerance (edge #2049: 0.0100 mm to 0.0162 mm); the largest growth 0.00623 mm (edge #2049)
+            gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp {"format":"step","id":4119}: tolerances grown: 3 edges (edgeTolerance 3 edges), each to 1.1 times what's measured; the largest 80.0 x its starting tolerance (edge #3493: 2.54e-5 mm to 0.00203 mm); the largest growth 0.00201 mm (edge #3493)
+            gkv311-opencascade-dataset/step/trj3_s1-ac-214.stp {"format":"step","id":3895}: tolerances grown: 3 edges (edgeTolerance 3 edges), each to 1.1 times what's measured; the largest 80.0 x its starting tolerance (edge #3251: 3.05e-4 mm to 0.0244 mm); the largest growth 0.0241 mm (edge #3251)
+     245  info heal.faceLeft fix=sliverCollapse why.kind=edgeMovedFar
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #14433 left (an edge at it (#20465, 0.26 mm) would have its end moved 0.54 mm)
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #16420 left (an edge at it (#19718, 0.26 mm) would have its end moved 0.54 mm)
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #3198 left (an edge at it (#6108, 0.090 mm) would have its end moved 0.54 mm)
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #4717 left (an edge at it (#7694, 0.090 mm) would have its end moved 0.54 mm)
+     186  warning heal.sliverRemoved
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #14580 removed (3.00 mm long, 0.21 mm wide at most, its tolerance 1.0 mm): edge #4066 made #14584, #14593, #14599 collapsed; edges' ends moved up to 0.21 mm
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #12435 removed (3.00 mm long, 0.21 mm wide at most, its tolerance 1.0 mm): edge #2553 made #12439, #12448, #12454 collapsed; edges' ends moved up to 0.21 mm
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #17677 removed (2.31 mm long, 0.10 mm wide at most, its tolerance 1.0 mm): edge #17563 made #17682, #14554, #15876 collapsed; edges' ends moved up to 0.10 mm
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #16961 removed (2.31 mm long, 0.10 mm wide at most, its tolerance 1.0 mm): edge #16935 made #16874, #13987, #12400 collapsed; edges' ends moved up to 0.10 mm
+     178  warning heal.tracesKept
+            gkv311-opencascade-dataset/step/trj6_k1-id-203.stp {"format":"step","id":127}: edgeTolerance: 1 coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, 1 of them with their edges' tolerances grown to cover it (up to 0.0148 mm): coedge #2256 (edge #2049)
+            gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp {"format":"step","id":1489}: edgeTolerance: 4 coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, 4 of them with their edges' tolerances grown to cover it (up to 0.000213 mm): coedge #507 (edge #366), coedge #508 (edge #367), coedge #648 (edge #370), coedge #654 (edge #376)
+            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: edgeTolerance: 73 coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, 73 of them with their edges' tolerances grown to cover it (up to 0.00386 mm): coedge #143 (edge #141), coedge #144 (edge #142), coedge #467 (edge #455), coedge #466 (edge #454), coedge #465 (edge #453), 68 more
+            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: edgeTolerance: 73 coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, 73 of them with their edges' tolerances grown to cover it (up to 0.00386 mm): coedge #193 (edge #191), coedge #194 (edge #192), coedge #517 (edge #505), coedge #516 (edge #504), coedge #515 (edge #503), 68 more
+     131  warning heal.pcurvesOnDomain fix=edgeTolerance
+            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: edgeTolerance: 5 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000534 in (u, v), moving them up to 6.43e-7 mm, which their edges' tolerances cover): coedge #779 (edge #775), coedge #1686 (edge #1682), coedge #2406 (edge #2402), coedge #2408 (edge #2404), coedge #2813 (edge #2809)
+            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: edgeTolerance: 5 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000534 in (u, v), moving them up to 6.43e-7 mm, which their edges' tolerances cover): coedge #829 (edge #825), coedge #1736 (edge #1732), coedge #2456 (edge #2452), coedge #2458 (edge #2454), coedge #2863 (edge #2859)
+            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":61091}: edgeTolerance: 2 of its p-curves put on their surfaces' domains (poles past a side by up to 0.000933 in (u, v), moving them up to 0.00000540 mm, which their edges' tolerances cover): coedge #68506 (edge #10688), coedge #37391 (edge #126044)
+            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":65953}: edgeTolerance: 9 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000894 in (u, v), moving them up to 1.79e-7 mm, which their edges' tolerances cover): coedge #114482 (edge #55063), coedge #32327 (edge #27139), coedge #65861 (edge #72861), coedge #114331 (edge #126017), coedge #10227 (edge #99397), 4 more
+     109  warning heal.coincidentEdges
+            gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp {"format":"step","id":1926}: coincidentEdges: 2 stretches of consecutive edges within their tolerance of each other merged, up to 0.0141 mm long (face #1619's #1576 and #1495 (0.0141 mm, within 0.00010 of 0.0010); face #1619's #1602 and #1608 (0.0141 mm, within 0.00010 of 0.0010))
+            gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp {"format":"step","id":13456}: coincidentEdges: 4 stretches of consecutive edges within their tolerance of each other merged, up to 0.0433 mm long (face #6042's #6023 and #717 (0.0433 mm, within 0.00050 of 0.0050); face #6042's #15136 and #6031 (0.0433 mm, within 0.00050 of 0.0050); face #6112's #6093 and #682 (0.0433 mm, within 0.00050 of 0.0050); face #6112's #15148 and #6101 (0.0433 mm, within 0.00050 of 0.0050))
+            gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp {"format":"step","id":2173}: coincidentEdges: 4 stretches of consecutive edges within their tolerance of each other merged, up to 0.0524 mm long (face #2147's #1439 and #1455 (0.0524 mm, within 0.0014 of 0.014); face #2147's #1455 and #2141 (0.0524 mm, within 0.0014 of 0.014); face #2147's #2096 and #1508 (0.0524 mm, within 0.0014 of 0.014); face #2147's #1508 and #1292 (0.0524 mm, within 0.0014 of 0.014))
+            gkv311-opencascade-dataset/step/sp7_04-dx-242.stp {"format":"step","id":13456}: coincidentEdges: 4 stretches of consecutive edges within their tolerance of each other merged, up to 0.0433 mm long (face #6042's #6023 and #717 (0.0433 mm, within 0.00050 of 0.0050); face #6042's #15136 and #6031 (0.0433 mm, within 0.00050 of 0.0050); face #6112's #6093 and #682 (0.0433 mm, within 0.00050 of 0.0050); face #6112's #15148 and #6101 (0.0433 mm, within 0.00050 of 0.0050))
+      78  info heal.pcurvesKeptSmall why=notNearer
+            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":3812}: pcurveReplace: 12 p-curves off their edges' curves by at most 0.00100 mm kept (the projection not nearer): coedge #5614 (edge #3938), coedge #5662 (edge #4058), coedge #5714 (edge #4176), coedge #5762 (edge #4296), coedge #5814 (edge #4414), 7 more
+            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1933}: pcurveReplace: 8 p-curves off their edges' curves by at most 0.00100 mm kept (the projection not nearer): coedge #3361 (edge #2059), coedge #3409 (edge #2179), coedge #3488 (edge #2373), coedge #3536 (edge #2493), coedge #3588 (edge #2611), 3 more
+            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1189}: pcurveReplace: 4 p-curves off their edges' curves by at most 0.00100 mm kept (the projection not nearer): coedge #1677 (edge #1196), coedge #1753 (edge #1321), coedge #1782 (edge #1439), coedge #1858 (edge #1559)
+            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":758}: pcurveReplace: 2 p-curves off their edges' curves by at most 0.00100 mm kept (the projection not nearer): coedge #1008 (edge #765), coedge #1084 (edge #890)
+      68  warning heal.pcurvesReparam
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392938}: pcurveReparam: 2 p-curves given their edges' curves' parameter (theirs an affine function of it): coedge #392972 (edge #392973), coedge #392998 (edge #392999)
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392624}: pcurveReparam: 4 p-curves given their edges' curves' parameter (theirs an affine function of it): coedge #392658 (edge #392659), coedge #392684 (edge #392685), coedge #392761 (edge #392659), coedge #392889 (edge #392890)
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392310}: pcurveReparam: 2 p-curves given their edges' curves' parameter (theirs an affine function of it): coedge #392524 (edge #392525), coedge #392602 (edge #392525)
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":391996}: pcurveReparam: 5 p-curves given their edges' curves' parameter (theirs an affine function of it): coedge #392030 (edge #392031), coedge #392056 (edge #392057), coedge #392133 (edge #392031), coedge #392210 (edge #392211), coedge #392288 (edge #392211)
+      44  warning heal.pcurvesReplaced
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: pcurveReplace: 0 p-curves replaced by their edges' curves projected, 12 on planes dropped (the projection nearer: the given ones up to 67.1 mm off, the projections up to 5.68e-11 mm): coedge #3144 (edge #3145), coedge #3179 (edge #3180), coedge #3212 (edge #3213), coedge #3245 (edge #3246), coedge #3278 (edge #3079)
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2743}: pcurveReplace: 0 p-curves replaced by their edges' curves projected, 2 on planes dropped (the projection nearer: the given ones up to 1.03e-11 mm off, the projections up to 1.17e-13 mm): coedge #2749 (edge #2750), coedge #3036 (edge #3003)
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}: pcurveReplace: 0 p-curves replaced by their edges' curves projected, 2 on planes dropped (the projection nearer: the given ones up to 1.03e-11 mm off, the projections up to 0.00 mm): coedge #2726 (edge #2638), coedge #2730 (edge #2692)
+            gkv311-opencascade-dataset/step/trj2_io1-ec-214.stp {"format":"step","id":9}: pcurveReplace: 0 p-curves replaced by their edges' curves projected, 22 on planes dropped (the projection nearer: the given ones up to 25.5 mm off, the projections up to 0.00 mm): coedge #15 (edge #16), coedge #54 (edge #55), coedge #252 (edge #253), coedge #286 (edge #287), coedge #320 (edge #321)
+      40  warning heal.pcurvesToRange
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392624}: pcurveReparam: 4 p-curves' edges' ranges put on their domains (past them by rounding): coedge #392786 (edge #392787), coedge #392838 (edge #392839), coedge #392864 (edge #392787), coedge #392916 (edge #392839)
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392310}: pcurveReparam: 8 p-curves' edges' ranges put on their domains (past them by rounding): coedge #392344 (edge #392345), coedge #392370 (edge #392371), coedge #392447 (edge #392345), coedge #392472 (edge #392473), coedge #392550 (edge #392473), 3 more
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":391996}: pcurveReparam: 4 p-curves' edges' ranges put on their domains (past them by rounding): coedge #392158 (edge #392159), coedge #392236 (edge #392159), coedge #392261 (edge #392262), coedge #392296 (edge #392262)
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":391682}: pcurveReparam: 4 p-curves' edges' ranges put on their domains (past them by rounding): coedge #391844 (edge #391845), coedge #391896 (edge #391897), coedge #391922 (edge #391845), coedge #391974 (edge #391897)
+      36  warning heal.looseSide how=againstSense
+            gkv311-opencascade-dataset/step/trj9_c2-pe-203.stp {"format":"step","id":113}: looseSide: 1 loose face on surfaces not closed both ways whose loops ran against its sense (the region they bound the only bounded one there) given that region, its loops reversed: #67
+            gkv311-opencascade-dataset/step/trj9_c2-pe-214.stp {"format":"step","id":113}: looseSide: 1 loose face on surfaces not closed both ways whose loops ran against its sense (the region they bound the only bounded one there) given that region, its loops reversed: #67
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}: looseSide: 32 loose faces on surfaces not closed both ways whose loops ran against their sense (the region they bound the only bounded one there) given that region, their loops reversed: #2404, #3246, #3565, #3802, #3909, #4006, #4111, #4310, #4415, #4520, ...
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}: looseSide: 32 loose faces on surfaces not closed both ways whose loops ran against their sense (the region they bound the only bounded one there) given that region, their loops reversed: #2408, #3250, #3569, #3806, #3913, #4010, #4115, #4314, #4419, #4524, ...
+      28  info heal.tightLeft
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2448}: pcurveTight: 1 face whose bare uses' projections collapse their loop in (u, v) even fitted within 1e-7 mm left as they are: #2977
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2445}: pcurveTight: 1 face whose bare uses' projections collapse their loop in (u, v) even fitted within 1e-7 mm left as they are: #5133
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2436}: pcurveTight: 1 face whose bare uses' projections collapse their loop in (u, v) even fitted within 1e-7 mm left as they are: #3977
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2424}: pcurveTight: 2 faces whose bare uses' projections collapse their loop in (u, v) even fitted within 1e-7 mm left as they are: #4745, #4581
+      25  warning heal.shellOrientedBy by=side why.kind=areaUntrusted
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: shell #13 oriented by point classification alone (its exact volume unsure: face row 0's area isn't trusted)
+            gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step {"format":"step","id":93397}: orientShells: shell #90115 oriented by point classification alone (its exact volume unsure: face row 2556's area isn't trusted)
+            gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step {"format":"step","id":93397}: orientShells: shell #90225 oriented by point classification alone (its exact volume unsure: face row 2560's area isn't trusted)
+            gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step {"format":"step","id":93397}: orientShells: shell #90335 oriented by point classification alone (its exact volume unsure: face row 2564's area isn't trusted)
+      20  warning heal.tightCaught
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2481}: pcurveTight: 2 faces whose bare uses' projections at the face API's tolerance bound almost nothing in (u, v) where their exact feet bound a region given p-curves fitted within 0.0025 mm, down to 0.00025 mm where that collapses them too: #6451, #6053
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2475}: pcurveTight: 2 faces whose bare uses' projections at the face API's tolerance bound almost nothing in (u, v) where their exact feet bound a region given p-curves fitted within 0.0025 mm, down to 0.000025 mm where that collapses them too: #6027, #6287
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2472}: pcurveTight: 2 faces whose bare uses' projections at the face API's tolerance bound almost nothing in (u, v) where their exact feet bound a region given p-curves fitted within 0.0025 mm, down to 0.00025 mm where that collapses them too: #6723, #5469
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2469}: pcurveTight: 1 face whose bare uses' projections at the face API's tolerance bound almost nothing in (u, v) where their exact feet bound a region given p-curves fitted within 0.0025 mm: #6541
+      20  warning heal.pcurvesMade fix=pcurveTight
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2481}: pcurveTight: 4 p-curves made by projecting their edges' curves (off by up to 0.0000842 mm): coedge #186485 (edge #190212), coedge #186486 (edge #188941), coedge #185388 (edge #190483), coedge #185389 (edge #192346)
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2475}: pcurveTight: 4 p-curves made by projecting their edges' curves (off by up to 0.000341 mm): coedge #185286 (edge #188525), coedge #185287 (edge #192000), coedge #186023 (edge #191416), coedge #186024 (edge #189007)
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2472}: pcurveTight: 4 p-curves made by projecting their edges' curves (off by up to 0.0000842 mm): coedge #187177 (edge #188920), coedge #187178 (edge #191342), coedge #183835 (edge #191880), coedge #183836 (edge #191881)
+            gkv311-opencascade-dataset/step/bug30790.step {"format":"step","id":2469}: pcurveTight: 2 p-curves made by projecting their edges' curves (off by up to 0.000341 mm): coedge #186708 (edge #191561), coedge #186709 (edge #190343)
+      19  warning heal.segmentJoin
+            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp {"format":"step","id":877}: segmentJoin: face #68's boundary segments joined in the order and senses they meet in (1 loop, 1 use turned, 0 moved; the widest join 1.5e-10 mm, within 0.34)
+            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp {"format":"step","id":877}: segmentJoin: face #132's boundary segments joined in the order and senses they meet in (1 loop, 0 uses turned, 2 moved; the widest join 0.0 mm, within 0.34)
+            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp {"format":"step","id":877}: segmentJoin: face #197's boundary segments joined in the order and senses they meet in (1 loop, 1 use turned, 0 moved; the widest join 1.5e-10 mm, within 0.34)
+            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp {"format":"step","id":877}: segmentJoin: face #262's boundary segments joined in the order and senses they meet in (1 loop, 1 use turned, 0 moved; the widest join 5.9e-11 mm, within 0.34)
+      17  warning heal.shellsTurned
+            gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp {"format":"step","id":1926}: orientShells: 1 shell of solids facing the wrong way turned (#22: by its exact volume and point classification, volume -8916.34)
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 1 shell of solids facing the wrong way turned (#13: by point classification)
+            gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp {"format":"step","id":1947}: orientShells: 1 shell of solids facing the wrong way turned (#1946: by its exact volume and point classification, volume -8916.34)
+            gkv311-opencascade-dataset/step/brep_wv1.stp {"format":"step","id":949}: orientShells: 2 shells of solids facing the wrong way turned (#931: by its exact volume and point classification, volume 3000.00; #932: by its exact volume and point classification, volume 16000.0)
+      17  warning heal.flatPieceDropped
+            gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp {"format":"step","id":11}: flatPieceDrop: a detached piece of a shell whose faces lie on each other, facing opposite ways, within the tolerance (0.051 mm), enclosing no volume (0.14 mm^3 over 392 mm^2), dropped: 2 faces (#473, #474)
+            gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp {"format":"step","id":11}: flatPieceDrop: a detached piece of a shell whose faces lie on each other, facing opposite ways, within the tolerance (0.051 mm), enclosing no volume (0.14 mm^3 over 392 mm^2), dropped: 2 faces (#478, #479)
+            gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp {"format":"step","id":11}: flatPieceDrop: a detached piece of a shell whose faces lie on each other, facing opposite ways, within the tolerance (0.051 mm), enclosing no volume (0.14 mm^3 over 392 mm^2), dropped: 2 faces (#483, #484)
+            gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp {"format":"step","id":11}: flatPieceDrop: a detached piece of a shell whose faces lie on each other, facing opposite ways, within the tolerance (0.051 mm), enclosing no volume (0.14 mm^3 over 392 mm^2), dropped: 2 faces (#488, #489)
+      16  warning heal.pcurvesReparamKind
+            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":12543}: pcurveReparam: 28 p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: coedge #11907 (edge #11906), coedge #11905 (edge #11904), coedge #11903 (edge #11902), coedge #11901 (edge #11900), coedge #11942 (edge #11941), 23 more
+            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":11613}: pcurveReparam: 12 p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: coedge #11314 (edge #11313), coedge #11312 (edge #11311), coedge #11310 (edge #11309), coedge #11359 (edge #11311), coedge #11358 (edge #11357), 7 more
+            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":11087}: pcurveReparam: 9 p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: coedge #10141 (edge #10140), coedge #10137 (edge #9913), coedge #10128 (edge #9860), coedge #10258 (edge #9858), coedge #10252 (edge #10251), 4 more
+            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":9256}: pcurveReparam: 8 p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: coedge #8366 (edge #8261), coedge #8365 (edge #8364), coedge #8361 (edge #8360), coedge #8357 (edge #8356), coedge #8529 (edge #8304), 3 more
+      14  info heal.tolerancesGrownSmall afterTopology=true
+            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: after the topology fixes: tolerances grown within 0.00100 mm: 4 vertices (vertexTolerance 4 vertices, pcurveEnds 4 vertices), each to 1.1 times what's measured; the largest 2.65e-4 mm (vertex without an id, from 7.65e-5 mm)
+            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: after the topology fixes: tolerances grown within 0.00100 mm: 4 vertices (vertexTolerance 4 vertices, pcurveEnds 4 vertices), each to 1.1 times what's measured; the largest 2.65e-4 mm (vertex without an id, from 7.65e-5 mm)
+            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":11367}: after the topology fixes: tolerances grown within 0.00100 mm: 1 edge (vertexTolerance 1 edge), each to 1.1 times what's measured; the largest 3.95e-5 mm (edge #135007, from 1.00e-5 mm)
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":324164}: after the topology fixes: tolerances grown within 0.00100 mm: 8 edges (vertexTolerance 8 edges), each to 1.1 times what's measured; the largest 2.92e-5 mm (edge #536948, from 1.00e-5 mm)
+      14  warning heal.looseSide how=byNeighbours
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}: looseSide: 5 loose faces on spheres or tori whose one loop ran the other way from the side their neighbours say (Part 42 puts a face to its loop's left) given that side, their loops reversed: #2055, #2116, #3615, #4646, #4741
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}: looseSide: 5 loose faces on spheres or tori whose one loop ran the other way from the side their neighbours say (Part 42 puts a face to its loop's left) given that side, their loops reversed: #2059, #2120, #3619, #4650, #4745
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp {"format":"step","id":2080}: looseSide: 2 loose faces on spheres or tori whose one loop ran the other way from the side their neighbours say (Part 42 puts a face to its loop's left) given that side, their loops reversed: #1751, #1873
+            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp {"format":"step","id":877}: looseSide: 1 loose face on spheres or tori whose one loop ran the other way from the side their neighbours say (Part 42 puts a face to its loop's left) given that side, its loop reversed: #314
+      10  warning heal.trimOvershoot
+            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP {"format":"step","id":787}: trimOvershoot: 1 pair of consecutive edges crossing near their vertex trimmed at the crossing, the vertex moved there, up to 0.0000394 mm (face #846's #811 and #892 at #5786 (moved 0.0000394 mm, tails 0.000039 and 0.0000029, tolerance 0.0000437 -> 0.0000443))
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}: trimOvershoot: 1 pair of consecutive edges crossing near their vertex trimmed at the crossing, the vertex moved there, up to 0.00367 mm (face #50880's #5670 and #399475 at #66479 (moved 0.00367 mm, tails 0.0000022 and 0.000039, tolerance 0.00403 -> 0.00807))
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":206858}: trimOvershoot: 12 pairs of consecutive edges crossing near their vertex trimmed at the crossing, the vertex moved there, up to 0.00463 mm (face #330400's #58406 and #200619 at #10725 (moved 0.000312 mm, tails 0.0000011 and 0.000014, tolerance 0.000691 -> 0.00103); face #208477's #401485 and #243736 at #472786 (moved 0.0000268 mm, tails 2.9e-7 and 0.000027, tolerance 0.00674 -> 0.00674); face #384842's #164066 and #65999 at #237046 (moved 0.0000268 mm, tails 2.9e-7 and 0.000027, tolerance 0.00674 -> 0.00674); face #492930's #480483 and #456825 at #47096 (moved 0.0000268 mm, tails 2.9e-7 and 0.000027, tolerance 0.00674 -> 0.00674); face #244956's #412982 and #422796 at #100736 (moved 0.0000268 mm, tails 2.9e-7 and 0.000027, tolerance 0.00674 -> 0.00674); 7 more)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16185}: trimOvershoot: 1 pair of consecutive edges crossing near their vertex trimmed at the crossing, the vertex moved there, up to 0.00000734 mm (face #20533's #77630 and #77631 at #94415 (moved 0.00000734 mm, tails 0.0000049 and 1.7e-9, tolerance 0.00000808 -> 5.63e-13))
+       6  warning heal.sensesFlipped
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}: orientShells: 1 face's sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 1 in closed shells, 0 in sheets): #2727
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 3 faces' sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 3 in closed shells, 0 in sheets): #264, #2106, #2241
+            gkv311-opencascade-dataset/step/PRO7071.stp {"format":"step","id":403}: orientShells: 2 faces' sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 2 in closed shells, 0 in sheets): #370, #382
+            gkv311-opencascade-dataset/step/bug25013_25013faces.stp {"format":"step","id":821282}: orientShells: 1 face's sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 0 in closed shells, 1 in sheets): #799366
+       6  warning heal.tolerancesGrown afterTopology=true
+            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP {"format":"step","id":787}: after the topology fixes: tolerances grown: 2 edges and 2 vertices (vertexTolerance 2 edges and 2 vertices, pcurveEnds 2 edges and 2 vertices), each to 1.1 times what's measured; the largest 8.36 x its starting tolerance (edge #1006: 0.00188 mm to 0.0157 mm); the largest growth 0.0138 mm (edge #1006)
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}: after the topology fixes: tolerances grown: 2 edges (vertexTolerance 2 edges, pcurveEnds 2 edges), each to 1.1 times what's measured; the largest 1.99 x its starting tolerance (edge #56379: 0.00406 mm to 0.00807 mm); the largest growth 0.00401 mm (edge #56379)
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":206858}: after the topology fixes: tolerances grown: 5 edges (vertexTolerance 5 edges, pcurveEnds 5 edges), each to 1.1 times what's measured; the largest 2.00 x its starting tolerance (edge #7269: 0.00510 mm to 0.0102 mm); the largest growth 0.00510 mm (edge #7269)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":15360}: after the topology fixes: tolerances grown: 1 edge and 1 vertex (vertexTolerance 1 edge and 1 vertex, pcurveEnds 1 edge and 1 vertex), each to 1.1 times what's measured; the largest 6.67 x its starting tolerance (vertex without an id: 0.00107 mm to 0.00710 mm); the largest growth 0.00604 mm (vertex without an id)
+       6  error heal.tolerancesGrown
+            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp {"format":"step","id":418}: tolerances grown: 6 edges and 12 vertices (edgeTolerance 6 edges, vertexTolerance 6 edges and 12 vertices), each to 1.1 times what's measured; 15 errors (past 5 x its starting tolerance and 0.01 x the part's size of 8.73 mm), the worst 3.32e+5 x its starting tolerance (vertex #74: 1.00e-5 mm to 3.32 mm); the largest growth 3.32 mm (vertex #74)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16440}: tolerances grown: 5 edges and 3 vertices (edgeTolerance 5 edges, vertexTolerance 1 edge and 1 vertex, pcurveEnds 5 edges and 3 vertices), each to 1.1 times what's measured; 1 error (past 5 x its starting tolerance and 0.01 x the part's size of 1.90 mm), the worst 3.18e+4 x its starting tolerance (edge #77870: 1.00e-6 mm to 0.0318 mm); the largest growth 0.0318 mm (edge #77870)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14805}: tolerances grown: 5 edges and 3 vertices (edgeTolerance 5 edges, vertexTolerance 1 edge and 1 vertex, pcurveEnds 5 edges and 3 vertices), each to 1.1 times what's measured; 1 error (past 5 x its starting tolerance and 0.01 x the part's size of 1.90 mm), the worst 3.18e+4 x its starting tolerance (edge #76241: 1.00e-6 mm to 0.0318 mm); the largest growth 0.0318 mm (edge #76241)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":11080}: tolerances grown: 2 edges (edgeTolerance 2 edges), each to 1.1 times what's measured; 1 error (past 5 x its starting tolerance and 0.01 x the part's size of 0.525 mm), the worst 9.90e+3 x its starting tolerance (edge #71998: 1.00e-6 mm to 0.00990 mm); the largest growth 0.00989 mm (edge #71998)
+       5  info heal.looseSide how=undecided
+            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp {"format":"step","id":542}: looseSide: 3 loose faces on spheres or tori with one loop left on the side their loops say (no neighbour with a region of its own decides): #1405, #1512, #1868
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}: looseSide: 2 loose faces on spheres or tori with one loop left on the side their loops say (no neighbour with a region of its own decides): #3666, #4694
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}: looseSide: 2 loose faces on spheres or tori with one loop left on the side their loops say (no neighbour with a region of its own decides): #3670, #4698
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp {"format":"step","id":2080}: looseSide: 3 loose faces on spheres or tori with one loop left on the side their loops say (no neighbour with a region of its own decides): #302, #582, #803
+       4  warning heal.pcurvesKept why=notNearer
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: pcurveReplace: 10 p-curves off their edges' curves kept (the projection not nearer): coedge #101 (edge #102), coedge #2131 (edge #102), coedge #2246 (edge #2247), coedge #2310 (edge #2247), coedge #2337 (edge #2338), 5 more
+            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp {"format":"step","id":9}: pcurveReplace: 8 p-curves off their edges' curves kept (the projection not nearer): coedge #2347 (edge #2348), coedge #2621 (edge #2622), coedge #3084 (edge #3085), coedge #3358 (edge #3359), coedge #3628 (edge #2950), 3 more
+            gkv311-opencascade-dataset/step/OCC8228.stp {"format":"step","id":10}: pcurveReplace: 12 p-curves off their edges' curves kept (the projection not nearer): coedge #14306 (edge #14307), coedge #36348 (edge #22757), coedge #36349 (edge #22731), coedge #43710 (edge #43412), coedge #45952 (edge #45953), 7 more
+            gkv311-opencascade-dataset/step/trj8_k1-db-214.stp {"format":"step","id":5}: pcurveReplace: 14 p-curves off their edges' curves kept (the projection not nearer): coedge #2662 (edge #2256), coedge #2668 (edge #2409), coedge #2870 (edge #2660), coedge #3982 (edge #3975), coedge #4418 (edge #3871), 9 more
+       4  info heal.faceLeft fix=sliverCollapse why.kind=crossesInUv
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #5150 left (face #5109 would cross itself in (u, v))
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #3585 left (face #3538 would cross itself in (u, v))
+            gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #5143 left (face #5102 would cross itself in (u, v))
+            gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #3579 left (face #3532 would cross itself in (u, v))
+       4  warning heal.pcurvesOnDomain fix=pcurveReparam
+            gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp {"format":"step","id":5316}: pcurveReparam: 2 of its p-curves put on their surfaces' domains (poles past a side by up to 0.0000669 in (u, v), moving them up to 0.00163 mm, which their edges' tolerances cover): coedge #3087 (edge #3086), coedge #3085 (edge #3084)
+            gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp {"format":"step","id":5316}: pcurveReparam: 2 of its p-curves put on their surfaces' domains (poles past a side by up to 0.0000669 in (u, v), moving them up to 0.00163 mm, which their edges' tolerances cover): coedge #3087 (edge #3086), coedge #3085 (edge #3084)
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}: pcurveReparam: 2 of its p-curves put on their surfaces' domains (poles past a side by up to 0.0000669 in (u, v), moving them up to 0.00163 mm, which their edges' tolerances cover): coedge without an id (edge #4156), coedge without an id (edge #4158)
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}: pcurveReparam: 2 of its p-curves put on their surfaces' domains (poles past a side by up to 0.0000669 in (u, v), moving them up to 0.00163 mm, which their edges' tolerances cover): coedge without an id (edge #4160), coedge without an id (edge #4162)
+       4  info heal.edgeTwiceLeft why=sharedFace
+            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":463}: orientShells: shell #263 uses an edge twice the same way, left as built: a face to turn is another shell's too
+            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":463}: orientShells: shell #377 uses an edge twice the same way, left as built: a face to turn is another shell's too
+            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":462}: orientShells: shell #263 uses an edge twice the same way, left as built: a face to turn is another shell's too
+            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":462}: orientShells: shell #377 uses an edge twice the same way, left as built: a face to turn is another shell's too
+       3  warning heal.facesTurned
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: orientShells: 4 faces of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #3051
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}: orientShells: 1 face of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #2633
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 3 faces of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #13
+       3  info heal.sensesLeft why=unconfirmed
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: orientShells: 2 faces whose loops' signed sum runs against their sense left as built (their winding in 3D can't confirm it): #3141, #3504
+            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP {"format":"step","id":5594}: orientShells: 2 faces whose loops' signed sum runs against their sense left as built (their winding in 3D can't confirm it): #8428, #8454
+            gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp {"format":"step","id":10}: orientShells: 1 face whose loops' signed sum runs against their sense left as built (their winding in 3D can't confirm it): #18689
+       3  warning heal.pcurvesOnDomain fix=pcurveEnds
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: pcurveEnds: 8 of its p-curves put on their surfaces' domains (poles past a side by up to 0.0000820 in (u, v), moving them up to 0.00193 mm, which their edges' tolerances cover): coedge #387 (edge #388), coedge #740 (edge #741), coedge #1089 (edge #1090), coedge #1295 (edge #1296), coedge #1551 (edge #1552), 3 more
+            gkv311-opencascade-dataset/step/ec_soapbox-A.stp {"format":"step","id":11}: pcurveEnds: 1 of its p-curves put on their surfaces' domains (poles past a side by up to 0.000433 in (u, v), moving them up to 0.00 mm, which their edges' tolerances cover): coedge #13694 (edge #10171)
+            gkv311-opencascade-dataset/step/bug25166_piston.stp {"format":"step","id":30604}: pcurveEnds: 5 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000454 in (u, v), moving them up to 0.0000345 mm, which their edges' tolerances cover): coedge #6587 (edge #6586), coedge #19890 (edge #19889), coedge #20045 (edge #20044), coedge #21882 (edge #21881), coedge #22991 (edge #22990)
+       3  warning heal.pcurvesOnDomain fix=pcurveReplace
+            gkv311-opencascade-dataset/step/r0901_ec.stp {"format":"step","id":11}: pcurveReplace: 1 of its p-curves put on their surfaces' domains (poles past a side by up to 5.73e-7 in (u, v), moving them up to 0.00 mm, which their edges' tolerances cover): coedge #21631 (edge #21632)
+            gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp {"format":"step","id":10298}: pcurveReplace: 2 of its p-curves put on their surfaces' domains (poles past a side by up to 0.000456 in (u, v), moving them up to 0.0000544 mm, which their edges' tolerances cover): coedge without an id (edge #8826), coedge without an id (edge #9188)
+            gkv311-opencascade-dataset/step/trj8_c2-db-214.stp {"format":"step","id":5}: pcurveReplace: 1 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000395 in (u, v), moving them up to 0.0000238 mm, which their edges' tolerances cover): coedge #300 (edge #299)
+       3  warning heal.vertexOnEdge
+            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp {"format":"step","id":542}: vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex there: 2 pairs of vertices of two loops of a face at one point merged (face #1923's one without an id into one without an id (0.0 mm); face #1923's one without an id into one without an id (1.4e-14 mm))
+            gkv311-opencascade-dataset/step/OCC8228.stp {"format":"step","id":10}: vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex there: 1 pair of vertices of two loops of a face at one point merged (face #75991's #76273 into #75996 (0.0 mm))
+            gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex there: 1 edge split at a vertex of another loop of the face lying on it (face #384's #391 at #19 (6.4e-16 mm))
+       3  warning heal.loopsSettled
+            gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: loopSense: 6 faces whose loops ran against their sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by their neighbours; loops reversed, the sense kept (the neighbours agreeing with it): #9574, #10732, #10986, #11661, #12111, #12307
+            gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: loopSense: 1 face whose loops ran against its sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by its neighbours; loops reversed, the sense kept (the neighbours agreeing with it): #11034
+            gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp {"format":"step","id":10}: loopSense: 1 face whose loops ran against its sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by its neighbours; turned, the loops agreeing with the neighbours': #18689
+       2  warning heal.tracesBare why=severalPieces
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}: edgeTolerance: 5 coedges' curves traced onto their surfaces left without a p-curve (several pieces): coedge #469531 (edge #3263), coedge #309195 (edge #185014), coedge #292097 (edge #53085), coedge #245847 (edge #78672), coedge #309699 (edge #380910)
+            gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step {"format":"step","id":2134}: edgeTolerance: 4 coedges' curves traced onto their surfaces left without a p-curve (several pieces): coedge #9360 (edge #9917), coedge #10470 (edge #10351), coedge #13269 (edge #6534), coedge #1588 (edge #12600)
+       2  warning heal.loopWound
+            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP {"format":"step","id":5594}: loopSense: face #8480's loops wound 1.00 times round its surface's period, bounding no region: edge #13616 taken the other way round its curve
+            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP {"format":"step","id":5594}: loopSense: face #8400's loops wound 1.00 times round its surface's period, bounding no region: edge #13568 taken the other way round its curve
+       2  info heal.sensesLeft why=disputed
+            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":463}: orientShells: 2 faces whose loops run against their sense left as built (a neighbour uses a shared edge the same way): #190, #304
+            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":462}: orientShells: 2 faces whose loops run against their sense left as built (a neighbour uses a shared edge the same way): #190, #304
+       2  info heal.faceLeft fix=loopSense why.kind=noEdgeAlone
+            gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: loopSense: face #11034 left (no edge of it alone on a closed curve makes it bound a region taken the other way)
+            gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp {"format":"step","id":10}: loopSense: face #18689 left (no edge of it alone on a closed curve makes it bound a region taken the other way)
+       1  warning heal.vertexSplit
+            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}: vertexSplit: 4 vertices whose uses meet at points apart, each given a vertex of its own: #574 (a vertex 1.00 mm from it at a tolerance of 1.00, for #768, #769, #801); #575 (a vertex 1.00 mm from it at a tolerance of 1.00, for #770, #771, #778, #784); #614 (a vertex 1.00 mm from it at a tolerance of 1.00, for #826, #827, #859); #615 (a vertex 1.00 mm from it at a tolerance of 1.00, for #828, #829, #836, #842)
+       1  warning heal.poleClose
+            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}: poleClose: 8 faces whose one loop was left open at a pole closed through it by two lines: face #1311 (edge #708, its ends 0.81 and 0.82 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); face #1312 (edge #713, its ends 0.82 and 0.81 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); face #1317 (edge #718, its ends 0.81 and 0.82 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); face #1318 (edge #723, its ends 0.82 and 0.81 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); face #1323 (edge #728, its ends 0.81 and 0.82 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); 3 more
+       1  warning heal.shellOrientedBy by=volume why=noClearOffset
+            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}: orientShells: shell #54 oriented by its exact volume alone (point classification unsure: no offset clear of the shell's other faces)
+       1  info heal.sensesLeft why=alone
+            gkv311-opencascade-dataset/step/bug28414_bug_toroidal_surface.stp {"format":"step","id":163}: orientShells: 1 face whose loops run against their sense left as built (no neighbour to tell which is right): #329
+       1  warning heal.strayPoles
+            gkv311-opencascade-dataset/step/bug24383_224013.stp {"format":"step","id":11}: strayPole: 15 poles of 15 curves moved onto their neighbours' common point (each over 1000 x the part's size of 123 mm outside it, acting on under 0.0001 of its curve's knot range; up to 5.25e+7 mm out): curve #3106 pole 1 (5.25e+7 mm out), curve #3202 pole 1 (5.25e+7 mm out), curve #3298 pole 1 (5.25e+7 mm out), curve #3394 pole 1 (5.25e+7 mm out), curve #3490 pole 1 (5.25e+7 mm out), 10 more
+       1  info heal.faceLeft fix=loopSense why.kind=edgesEach
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":71291}: loopSense: face #63458 left (3 edges each make it bound a region taken the other way)
   errors, for example:
-    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":174483}: tolerances grown: 494 edges (edgeTolerance 494 edges), each to 1.1 times what's measured; 5 errors (past 5 x its starting tolerance and 0.01 x the part's size o
     gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp {"format":"step","id":418}: tolerances grown: 6 edges and 12 vertices (edgeTolerance 6 edges, vertexTolerance 6 edges and 12 vertices), each to 1.1 times what's measured; 15 errors (past 5
-    gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16440}: tolerances grown: 5 edges and 1 vertex (edgeTolerance 5 edges, vertexTolerance 1 edge and 1 vertex), each to 1.1 times what's measured; 1 error (past 5 x its st
-    gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14805}: tolerances grown: 5 edges and 1 vertex (edgeTolerance 5 edges, vertexTolerance 1 edge and 1 vertex), each to 1.1 times what's measured; 1 error (past 5 x its st
+    gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16440}: tolerances grown: 5 edges and 3 vertices (edgeTolerance 5 edges, vertexTolerance 1 edge and 1 vertex, pcurveEnds 5 edges and 3 vertices), each to 1.1 times what
+    gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14805}: tolerances grown: 5 edges and 3 vertices (edgeTolerance 5 edges, vertexTolerance 1 edge and 1 vertex, pcurveEnds 5 edges and 3 vertices), each to 1.1 times what
+    gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":11080}: tolerances grown: 2 edges (edgeTolerance 2 edges), each to 1.1 times what's measured; 1 error (past 5 x its starting tolerance and 0.01 x the part's size of 0.5

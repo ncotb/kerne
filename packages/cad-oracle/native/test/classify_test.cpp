@@ -320,7 +320,7 @@ TEST_CASE("shellSide: the reference solids' faces outside, moved into the materi
           faces++;
           if (side.side != ShellSide::outside && bad++ < 20)
             std::printf("  %s %s: shell %zu face %d %s (%s)\n", ref.name, variant, s, f,
-              side.side == ShellSide::inside ? "inside" : "unknown", side.why);
+              side.side == ShellSide::inside ? "inside" : "unknown", whyName(side.why));
         }
       // Moved the other way, into the material: inside, every face.
       for (size_t sh = 0; sh < shells.size(); sh++)
@@ -328,7 +328,7 @@ TEST_CASE("shellSide: the reference solids' faces outside, moved into the materi
           const ShellSide in = oracle.shellSide(static_cast<int>(sh), f, -eps);
           if (in.side != ShellSide::inside && bad++ < 20)
             std::printf("  %s %s: shell %zu face %d into the material says %d (%s)\n", ref.name, variant, sh, f,
-              int(in.side), in.why);
+              int(in.side), whyName(in.why));
         }
     }
   }

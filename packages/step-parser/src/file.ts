@@ -1,9 +1,9 @@
 // The parsed file: the pass-1 index plus lazy, on-demand decoding of instances and the header.
 
 import { decodeInstance, decodeList, decodeRecord } from './decode.ts';
-import { ParseError, type Diagnostic, type EntityRecord, type Instance, type Value } from './model.ts';
+import { ParseError, stepCoded, type Diagnostic, type EntityRecord, type Instance, type Value } from './model.ts';
 import { scan, type InstanceIndex, type Section } from './scan.ts';
-import { latin1 } from './strings.ts';
+import { detectTextEncoding, latin1, type RawText, rawText, type TextEncoding } from './strings.ts';
 
 export interface DataSection {
   /** Edition 3 `DATA('name', ('SCHEMA'));` parameters, when present. */
@@ -24,19 +24,34 @@ export class StepFile {
   readonly header: readonly EntityRecord[];
   readonly dataSections: readonly DataSection[];
 
-  constructor(bytes: Uint8Array) {
+  /**
+   * The text encoding raw non-ASCII bytes in strings are read in (Part 21 asks for ASCII with escapes), and whether it
+   * was guessed (detectTextEncoding) rather than given; undefined where the file has none.
+   */
+  readonly textEncoding?: { encoding: TextEncoding; guessed: boolean };
+  private readonly raw?: RawText;
+
+  constructor(bytes: Uint8Array, opts: ParseOptions = {}) {
     const r = scan(bytes);
     this.bytes = bytes;
+    const given = opts.encoding !== undefined && opts.encoding !== 'auto' ? opts.encoding : undefined;
+    const encoding = given ?? detectTextEncoding(bytes);
+    if (encoding) {
+      this.textEncoding = { encoding, guessed: !given };
+      // (UTF-8 guessed: valid everywhere, read as it was before encodings were chosen, said nowhere.)
+      if (given || encoding !== 'utf-8') this.raw = rawText(encoding);
+    }
     this.index = r.index;
     this.sections = r.sections;
     this.diagnostics = r.diagnostics;
     const header: EntityRecord[] = [];
     for (const h of r.header) {
       try {
-        header.push(decodeRecord(bytes, h.start, h.end, this.diagnostics));
+        header.push(decodeRecord(bytes, h.start, h.end, this.diagnostics, this.raw));
       } catch (e) {
         if (!(e instanceof ParseError)) throw e;
-        this.diagnostics.push({ severity: 'error', message: `header entity: ${e.message}`, offset: e.offset });
+        this.diagnostics.push({ ...stepCoded('error', 'step.headerEntity', { error: e.message, parse: e.code }),
+          offset: e.offset });
       }
     }
     this.header = header;
@@ -46,24 +61,26 @@ export class StepFile {
       const d: DataSection = { first: s.first!, last: s.last! };
       if (s.params) {
         try {
-          const [name, schemas] = decodeList(bytes, s.params.start, s.params.end);
+          const [name, schemas] = decodeList(bytes, s.params.start, s.params.end, this.raw);
           if (name?.k === 'str') d.name = name.v;
           if (schemas?.k === 'list') d.schemas = schemas.v.flatMap((v) => (v.k === 'str' ? [v.v] : []));
         } catch (e) {
           if (!(e instanceof ParseError)) throw e;
           this.diagnostics.push(
-            { severity: 'warning', message: `DATA section parameters: ${e.message}`, offset: e.offset });
+            { ...stepCoded('warning', 'step.dataParameters', { error: e.message, parse: e.code }), offset: e.offset });
         }
       }
       data.push(d);
     }
     this.dataSections = data;
-    if (data.length > 1) this.diagnostics.push(
-      { severity: 'info', message: `${data.length} DATA sections (edition 3)` });
+    if (data.length > 1) this.diagnostics.push(stepCoded('info', 'step.dataSections', { count: data.length }));
+    // Text not in ASCII, as Part 21 asks: said with the encoding it was read in (a guess may be wrong: `encoding`).
+    if (this.textEncoding && (given || encoding !== 'utf-8')) {
+      this.diagnostics.push(stepCoded('warning', 'step.textEncoding', { ...this.textEncoding }));
+    }
     for (const s of r.sections) {
       if (s.kind === 'anchor' || s.kind === 'reference' || s.kind === 'signature') {
-        this.diagnostics.push(
-          { severity: 'warning', message: `${s.kind.toUpperCase()} section ignored`, offset: s.start });
+        this.diagnostics.push({ ...stepCoded('warning', 'step.sectionIgnored', { section: s.kind }), offset: s.start });
       }
     }
   }
@@ -94,7 +111,7 @@ export class StepFile {
 
   /** Decode the instance at index position p. Throws ParseError if it is malformed. */
   instanceAt(p: number, warnings?: Diagnostic[]): Instance {
-    return decodeInstance(this.bytes, this.index.starts[p]!, this.index.ends[p]!, warnings);
+    return decodeInstance(this.bytes, this.index.starts[p]!, this.index.ends[p]!, warnings, this.raw);
   }
 
   /** The source text of the instance at position p, as written. */
@@ -127,6 +144,15 @@ export class StepFile {
 }
 
 /** Parse a Part 21 file from bytes. Only pass 1 runs here; instances decode on demand. */
-export function parseStep(bytes: Uint8Array): StepFile {
-  return new StepFile(bytes);
+/** How a file is parsed. */
+export interface ParseOptions {
+  /**
+   * The text encoding raw non-ASCII bytes in strings are read in; `auto` (the default) guesses it per file
+   * (strings.ts's detectTextEncoding), saying so in a warning.
+   */
+  encoding?: TextEncoding | 'auto';
+}
+
+export function parseStep(bytes: Uint8Array, opts: ParseOptions = {}): StepFile {
+  return new StepFile(bytes, opts);
 }

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "cad_analysis.h"
 #include "geom_api.h"
@@ -33,7 +34,8 @@ Oracle::Impl::Impl(const uint8_t* buf, size_t size, Options o) : model(buf, size
   made_.assign(model.curves(), 0);
   lengths_.assign(model.edges(), Estimate{NAN, INFINITY, Status::unsupported});
   lengths_done_.assign(model.edges(), 0);
-  // Loose faces: face items, unless a shell uses them.
+  // Loose faces: face items, unless a shell uses them; their side in question only on a closed surface, unless
+  // looseSide settled it (below).
   loose.assign(model.faces(), false);
   const int items = model.rows(CBR_ITEM_KIND), uses = model.rows(CBR_FACE_USE_FACE);
   for (int i = 0; i < items; i++) {
@@ -44,11 +46,16 @@ Oracle::Impl::Impl(const uint8_t* buf, size_t size, Options o) : model(buf, size
     const int f = model.i32(CBR_FACE_USE_FACE)[i];
     if (f >= 0 && f < model.faces()) loose[f] = false;
   }
-  // The analysis's deviations of the p-curves healing made (an analysis of other rows ignored).
+  // The analysis's deviations of the p-curves healing made, and the loose faces looseSide settled (bit 4 its loop
+  // reversed, 8 kept as it ran); an analysis of other rows ignored.
   healedDeviation.assign(model.coedges(), NAN);
   closedOff.assign(model.coedges(), NAN);
-  if (cba_view v[CBA_COLUMN_COUNT]; o.analysis && cba_open(o.analysis, o.analysisSize, v) == 0
-      && static_cast<int>(v[CBA_COEDGE_PCURVE_FROM].count) == model.coedges()
+  cba_view v[CBA_COLUMN_COUNT];
+  const bool analysed = o.analysis && cba_open(o.analysis, o.analysisSize, v) == 0;
+  const bool settled = analysed && static_cast<int>(v[CBA_FACE_TURNED].count) == model.faces();
+  for (int f = 0; f < model.faces(); f++)
+    if (loose[f]) loose[f] = !(settled && (CBA_U8(v[CBA_FACE_TURNED])[f] & 12)) && closedBothWays(f);
+  if (analysed && static_cast<int>(v[CBA_COEDGE_PCURVE_FROM].count) == model.coedges()
       && static_cast<int>(v[CBA_COEDGE_DEVIATION].count) == model.coedges()) {
     for (int c = 0; c < model.coedges(); c++) {
       if (CBA_U8(v[CBA_COEDGE_PCURVE_FROM])[c] == CBA_PROVENANCE_HEALED) {
@@ -56,6 +63,24 @@ Oracle::Impl::Impl(const uint8_t* buf, size_t size, Options o) : model(buf, size
       }
     }
   }
+}
+
+bool Oracle::Impl::closedBothWays(int f) {
+  // (Closed as the face API takes the surface, in fact at the face's tolerance: periods, then pole lines and apexes as
+  // (isoU, at) pairs in the scratch; a direction without a period closed where two such lines fix it, at its ends.
+  // Not told: taken as closed, the face flagged.)
+  double info[2];
+  const int n = h < 0 ? -1 : cg_face_closure(h, f, info);
+  if (n < 0) return true;
+  const double* p = cg_scratch();
+  auto closed = [&](int isoU, double period) {
+    if (period > 0) return true;
+    double lo = INFINITY, hi = -INFINITY;
+    for (int k = 0; k < n; k++)
+      if (static_cast<int>(p[2 * k]) == isoU) lo = std::min(lo, p[2 * k + 1]), hi = std::max(hi, p[2 * k + 1]);
+    return hi > lo;
+  };
+  return closed(1, info[0]) && closed(0, info[1]);
 }
 
 Oracle::Impl::~Impl() {
@@ -284,15 +309,29 @@ double Oracle::Impl::boundary(int f, bool closedForm) {
   return sum;
 }
 
-const char* faceStatusWhy(int32_t code) {
+const char* whyName(Why why) {
+  static constexpr const char* kNames[] = {
+    "none", "coneZeroAngle", "degenerateTorus", "loopKind", "edgeNo3dCurve", "edgeCurveKind", "edgeParams",
+    "edgeAgainstSense", "winds", "rowUnclassified", "rowUnpaired", "surfaceUnsound", "noSuchFace", "boundaryError",
+    "surfaceKind", "pcurveNotEvaluated", "profileKind", "noPcurve", "pcurveRange", "pcurveOffDomain",
+    "projectionFailed", "apiUnsupported", "invalidModel", "apiFailed", "noFiniteBox", "withinTolerance",
+    "raysDisagree", "noUsableRay", "noSecondRay", "noInteriorPoint", "noClearOffset", "movedOffUnknown",
+    "bothSidesSame", "noSuchShell", "noSuchShellOrFace", "loopsAgainstSense"
+  };
+  static_assert(std::size(kNames) == static_cast<size_t>(Why::count), "a name for every Why");
+  const auto k = static_cast<size_t>(why);
+  return k < std::size(kNames) ? kNames[k] : "";
+}
+
+Why faceStatusWhy(int32_t code) {
   switch (code) {
-    case 100: return "a coedge without a p-curve";
-    case 101: return "a coedge's p-curve range not found";
-    case 102: return "a p-curve's range off its domain";
-    case 103: return "a projection failed";
-    case static_cast<int32_t>(Status::unsupported): return "a curve or surface kind not supported";
-    case static_cast<int32_t>(Status::invalidModel): return "an invalid model";
-    default: return "the face API failed";
+    case 100: return Why::noPcurve;
+    case 101: return Why::pcurveRange;
+    case 102: return Why::pcurveOffDomain;
+    case 103: return Why::projectionFailed;
+    case static_cast<int32_t>(Status::unsupported): return Why::apiUnsupported;
+    case static_cast<int32_t>(Status::invalidModel): return Why::invalidModel;
+    default: return Why::apiFailed;
   }
 }
 
@@ -314,7 +353,7 @@ FaceMeasure Oracle::face(int f, const Integrand* g, std::vector<Estimate>* gOut)
   FaceMeasure m;
   if (!ok() || f < 0 || f >= I.model.faces()) {
     m.area = m.perimeter = {NAN, INFINITY, Status::invalidModel};
-    m.why = "no such face";
+    m.why = Why::noSuchFace;
     return m;
   }
   const int s = I.model.faceSurface(f);
@@ -342,7 +381,7 @@ FaceMeasure Oracle::face(int f, const Integrand* g, std::vector<Estimate>* gOut)
         if (std::isfinite(U)) b = I.boundary(f), have = true;
         if (std::isfinite(b) && b > I.options.refuseRelative * U) {
           m.method = Method::freeForm, m.area = {NAN, INFINITY, Status::ok}, m.boundary = b;
-          m.why = "the boundary's error past the limit";
+          m.why = Why::boundaryError;
           m.perimeter = I.perimeter(f);
           if (I.loose[f]) m.flags |= flagLoose;
           return m;
@@ -353,7 +392,7 @@ FaceMeasure Oracle::face(int f, const Integrand* g, std::vector<Estimate>* gOut)
     }
     default:
       m.area = {NAN, INFINITY, Status::unsupported};
-      m.why = "a surface kind not supported";
+      m.why = Why::surfaceKind;
   }
   m.perimeter = I.perimeter(f);
   if (I.loose[f]) m.flags |= flagLoose;

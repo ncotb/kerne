@@ -12,6 +12,7 @@
 //     OCCT adds seam edges to the face, and counts them).
 // Faces under d^2 (0.01 mm^2) are left out, as faceFailures leaves them. Also prints the oracle's coverage: faces
 // trusted, untrusted (flags, error) and unsupported, by reason.
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=8192 corpus_checks/area_occt.ts [file-list.txt] [max MB, default 2]
 //   (progress on standard error; the log used 1000)
 //   PLANT=measure  scale OCCT's measured area of about one compared face in 50 (corpus.ts's plantedPart) by 1.05: each
@@ -20,16 +21,15 @@
 //                  area to match, so faceFailures with OCCT's measures sees nothing: each must be listed as undetected
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
-import { meshDeflections, BOUNDARY_SLACK, faceFailures, MISSING_FRACTION, tessellateScene, type FaceFailure, type Mesh,
-  type Scene } from '../packages/cad-scene/src/index.ts';
+import { meshDeflections, BOUNDARY_SLACK, faceFailures, hasCode, MISSING_FRACTION, tessellateScene, type FaceFailure,
+  type Mesh, type Scene } from '../packages/cad-scene/src/index.ts';
 import { parseStep, type Instance, type Semantics, type StepModel } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { AreaOracle, trusted, type OracleResult } from './area_oracle.ts';
-import { corpusFiles, partSubset, plantedPart, shortName } from './corpus.ts';
+import { AreaOracle, trusted, type OracleResult, unsupportedKey } from './area_oracle.ts';
+import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 // Medium, the default, as users get it.
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -121,7 +121,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const name = shortName(path);
     let scene: Scene, model: StepModel, semantics: Semantics;
     try {
-      ({ scene, model, semantics } = await importStep(bytes));
+      ({ scene, model, semantics } = await importStep(bytes, { heal: { heal: true } }));
     } catch (e) {
       T.failed.push(`${name}: import failed: ${(e as Error).message}`);
       return T;
@@ -131,11 +131,14 @@ export const check: FileCheck<undefined, Tallies> = {
     const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const d of diagnostics) {
-      if (d.severity === 'error' && d.message.startsWith('tessellation failed')) T.meshFailed.push(
-        `${name}${d.source ? ` #${d.source.id}` : ''}: ${d.message}`);
+      // (A part failed whole: thrown, or said by the backend in its result, as OCCT's abort is.)
+      if (d.severity === 'error' && (hasCode(d, 'tessellation.failed') || hasCode(d, 'mesh.partFailed'))) {
+        T.meshFailed.push(
+          `${name}${d.source ? ` #${d.source.id}` : ''}: ${d.message}`);
+      }
     }
     for (const [i, part] of scene.parts.entries()) {
-      if (!part.brep || part.brep.format !== 'step' || !meshes.has(i)) continue;
+      if (!part.brep || !meshes.has(i)) continue;
       T.parts++;
       const sub = parseStep(partSubset(model, part.sources[0]!.id));
       const u = (semantics.structure.representations.get(part.sources[0]!.id)?.context?.lengthUnit?.factor ?? 1e-3)
@@ -148,8 +151,9 @@ export const check: FileCheck<undefined, Tallies> = {
         const r0 = oracle.faceArea(inst.id);
         const r = r0.ok ? { ...r0, area: r0.area * u * u, error: r0.error * u * u, perimeter: r0.perimeter * u } : r0;
         results.set(inst.id, r);
-        inc(coverage, !r.ok ? `unsupported: ${r.reason.replace(/#\d+/g, '#')}`
-          : trusted(r, TRUST) ? `trusted: ${r.surface}` : r.flags.length ? `untrusted: ${r.surface}, ${r.flags.join(', ')}`
+        inc(coverage, !r.ok ? `unsupported: ${unsupportedKey(r)}`
+          : trusted(r, TRUST) ? `trusted: ${r.surface}`
+          : r.flags.length ? `untrusted: ${r.surface}, ${r.flags.join(', ')}`
           : `untrusted: ${r.surface}, error estimate over ${TRUST}`);
       }
       const d = LINEAR_MM;
@@ -182,15 +186,20 @@ export const check: FileCheck<undefined, Tallies> = {
           }
         }
       }
-      if (plant === 'measure') for (const id of plantedHere) measures.set(id, { ...measures.get(id)!, area: measures.get(id)!.area * 1.05 });
+      if (plant === 'measure') {
+        for (const id of plantedHere) measures.set(id, { ...measures.get(id)!, area: measures.get(id)!.area * 1.05 });
+      }
       T.planted += plantedHere.size;
-      const base: Mesh = mesh ?? { origin: part.origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [] };
-      const byOcct = faceFailures(base, { expected: ids, measured: { measures: { by: 'occt', faces: measures }, deflection: d } });
+      const base: Mesh = mesh
+        ?? { origin: part.origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [] };
+      const byOcct = faceFailures(base,
+        { expected: ids, measured: { measures: { by: 'occt', faces: measures }, deflection: d } });
       const oracleMeasures = new Map(ids.map((id) => { const r = results.get(id) as Extract<OracleResult, { ok: true }>;
         // (A face several shells use is meshed once in each: its uses as OCCT's measures have them.)
         const uses = measures.get(id)?.uses;
         return [id, { area: r.area, perimeter: r.perimeter, valid: true, ...(uses ? { uses } : {}) }]; }));
-      const byOracle = faceFailures(base, { expected: ids, measured: { measures: { by: 'oracle', faces: oracleMeasures }, deflection: d } });
+      const byOracle = faceFailures(base,
+        { expected: ids, measured: { measures: { by: 'oracle', faces: oracleMeasures }, deflection: d } });
       const fm = faceMesh(mesh);
       const seenHere = new Set<number>(), verdicts = new Map<number, string>();
       for (const id of ids) {
@@ -204,7 +213,10 @@ export const check: FileCheck<undefined, Tallies> = {
         const meshArea = fm.get(id)?.area ?? 0;
         const detail = `oracle ${r.area.toPrecision(8)}, OCCT measured ${m.area.toPrecision(8)}${
           m.valid ? '' : ' (invalid)'}, mesh ${meshArea.toPrecision(8)} mm^2`;
-        if (ra > OFF) { offRows.push(`  ${where}: ${detail}`); if (plantedHere.has(id) && plant === 'measure') { T.plantedSeen++; seenHere.add(id); } }
+        if (ra > OFF) {
+          offRows.push(`  ${where}: ${detail}`);
+          if (plantedHere.has(id) && plant === 'measure') { T.plantedSeen++; seenHere.add(id); }
+        }
         const o: FaceFailure | 'ok' = byOcct.get(id) ?? 'ok', q: FaceFailure | 'ok' = byOracle.get(id) ?? 'ok';
         inc(judged, `OCCT's measures: ${o.padEnd(10)} oracle: ${q}`);
         verdicts.set(id, `OCCT's measures ${o}, oracle ${q}`);
@@ -226,7 +238,7 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
     process.argv.slice(2), (f, out) => {
@@ -238,20 +250,32 @@ if (import.meta.main) {
   // (Printed as each file failed, before.)
   for (const l of all.failed) console.log(l);
   const pct = (n: number, t: number) => `${(100 * n / Math.max(t, 1)).toFixed(1)} %`;
-  console.log(`${files} files (${skipped} over the size limit), ${parts} parts; ${compared} faces compared (trusted by the oracle, at least ${(LINEAR_MM ** 2).toPrecision(2)} mm^2, measured by OCCT)${unmeasured ? `; ${unmeasured} trusted faces OCCT didn't measure` : ''}`);
+  console.log(`${files} files (${skipped} over the size limit), ${parts} parts; ${compared} faces compared (trusted by `
+    + `the oracle, at least ${(LINEAR_MM ** 2).toPrecision(2)} mm^2, measured by OCCT)`
+    + `${unmeasured ? `; ${unmeasured} trusted faces OCCT didn't measure` : ''}`);
   if (all.meshFailed.length) console.log(`${all.meshFailed.length} parts failed to mesh, their faces unmeasured:\n`
     + all.meshFailed.map((l) => `  ${l}`).join('\n'));
-  if (plant) console.log(`PLANT=${plant}: ${planted} faces planted, ${plantedSeen} listed (${plantedSeen === planted ? 'all caught' : 'NOT ALL CAUGHT'})${plantedSlack ? `; ${plantedSlack} more planted within faceFailures' slack (not counted)` : ''}`);
+  if (plant) {
+    console.log(`PLANT=${plant}: ${planted} faces planted, ${plantedSeen} listed `
+      + `(${plantedSeen === planted ? 'all caught' : 'NOT ALL CAUGHT'})`
+      + `${plantedSlack ? `; ${plantedSlack} more planted within faceFailures' slack (not counted)` : ''}`);
+    plantVerdict(planted, plantedSeen);
+  }
   if (plant && all.missed.length) console.log(`  not listed: ${all.missed.slice(0, 10).join('; ')}`);
   console.log('\nThe oracle\'s coverage (every face of every part):');
-  for (const [k, n] of [...coverage].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) console.log(`${String(n).padStart(8)}  ${k}`);
-  const hist = (h: number[]) => bins.map((b, k) => `<= ${b === Infinity ? 'inf' : b.toExponential(0)}: ${h[k]}`).join(', ');
+  for (const [k, n] of [...coverage].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+    console.log(`${String(n).padStart(8)}  ${k}`);
+  }
+  const hist = (h: number[]) => bins.map((b, k) => `<= ${b === Infinity ? 'inf' : b.toExponential(0)}: ${h[k]}`)
+    .join(', ');
   const n = areaHist.reduce((a, b) => a + b, 0);
   console.log(`\nOCCT's measured area against the oracle's, relative difference: ${hist(areaHist)}`);
   console.log(`  within 1e-4: ${pct(areaHist.slice(0, 3).reduce((a, b) => a + b, 0), n)}`);
   console.log(`OCCT's perimeter against the oracle's, planes only: ${hist(perimHist)}`);
   console.log('\nfaceFailures with OCCT\'s measures (as the library judges) and with the oracle\'s:');
-  for (const [k, c] of [...judged].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) console.log(`${String(c).padStart(8)}  ${k}`);
+  for (const [k, c] of [...judged].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+    console.log(`${String(c).padStart(8)}  ${k}`);
+  }
   console.log(`\nOCCT's measured area more than ${100 * OFF} % off the oracle's (${offRows.length}):`);
   for (const l of offRows) console.log(l);
   console.log(`\nFailures only the oracle finds: the library can't see them (${undetectedRows.length}):`);

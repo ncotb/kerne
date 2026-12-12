@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Notes for working on kerne: how work is done here, the decisions every part depends on, and where the rest is. [`README.md`](README.md) is the user and developer documentation (building, the tools, the architecture, the packages, the roadmap); testing and the corpus are in [`docs/testing.md`](docs/testing.md), the backlog beyond each package's in [`docs/backlog.md`](docs/backlog.md); this file doesn't repeat it.
+Notes for working on kerne: how work is done here, the decisions every part depends on, and where the rest is. [`README.md`](README.md) is the user and developer documentation (building, the tools, the architecture, the packages); testing and the corpus are in [`docs/testing.md`](docs/testing.md), the backlog beyond each package's in [`docs/backlog.md`](docs/backlog.md); this file doesn't repeat it.
 
 **Topic notes**, read the one for the work at hand:
 
@@ -30,8 +30,8 @@ Notes for working on kerne: how work is done here, the decisions every part depe
 
 | Path | What |
 |---|---|
-| `docs/` | the topic notes above, `testing.md` (the corpus, the tests, the corpus checks), and `step_tutorial.md` (STEP AP203/214/242 in practice, for users too); new notes go here |
-| `packages/*` | the 25 workspace packages (`packages/vite`: `@ncotb/vite`, the Vite preset) (each package's README for those that have their own documentation (the `step-*` packages, `cad-brep`, `cad-scene`, `kerne-occt`, `kerne-smlib`, `tess-workers`, `tess-cache`, the format packages, `kerne-cli`, the viewer `kerne-gui`), else the README's "Package APIs"); tests in each `test/` |
+| `docs/` | the topic notes above, `testing.md` (the corpus, the tests, the corpus checks), `step_tutorial.md` (STEP AP203/214/242 in practice, for users too), and `plans/` (work plans, audits and evaluations, dated in their names, shared between machines and lanes through git); new notes go here |
+| `packages/*` | the 25 workspace packages (`packages/vite`: `@ncotb/vite`, the Vite preset) (each with its README, most with `docs/dev-notes.md`; the README's "Packages" lists them all with their dependencies); tests in each `test/` |
 | `packages/cad-brep/` | `icons/` the viewer's geometry icons for its README, made from `kerne-gui`'s `tree-panel.ts` by `scripts/doc-icons.ts` (the pre-commit hook runs it when that file is staged); `src/layout.ts` (the B-rep buffer's format) and `src/analysis-layout.ts` (the analysis buffer's, its companion), `include/cad_brep.h` and `include/cad_analysis.h` (generated from them by `gen/header.ts`, its building blocks in `gen/common.ts`: run it after changing a layout; a test checks they're current); `src/columns.ts` the column format both share |
 | `packages/cad-geom/` | the interrogation core in C++ (its `docs/dev-notes.md`): `native/include/cad_geom/` the contracts, `native/src/` their implementations, `native/test/` C++ tests on our own harness (`check.h`; `fixtures.ts` embeds test models and reference shapes); `build.sh` (`libcadgeom.a` for WebAssembly or `T=native`; `test` runs the tests natively under ASan and UBSan and as WebAssembly; `module` links `dist/cad_geom.{mjs,wasm}` from the C API in `native/src/cad_geom_api.cpp`, which `src/index.ts` wraps; a guard refuses Eigen headers outside its allow-list) |
 | `packages/cad-oracle/` | exact measures (its `docs/dev-notes.md`): `native/include/cad_oracle/oracle.h` the contract, `native/src/` lengths, the engines for elementary faces (`closed.h`), extrusions and revolutions (`swept.h`) and free-form faces (`free.h`, its area there too), the numeric inner integral they share (`inner.h`), their areas (`area_closed.cpp`, `area_swept.cpp`) and other integrands (`integral.cpp`), on cad-geom's core and its face API's C functions (`geom_api.h`, declared there); `build.sh` as tess-kerne's (`module`: `dist/cad_oracle.{mjs,wasm}`; `test`: `native/test/` on cad-geom's harness and fixtures, natively under ASan and UBSan and as WebAssembly) |
@@ -41,10 +41,10 @@ Notes for working on kerne: how work is done here, the decisions every part depe
 | `corpus_checks/` | the corpus checks with committed logs (its README lists them) |
 | `test_corpus/` | `third_party.txt` (517 files), `third_party/pull.sh` (fetches them), `demos/pull.sh` (fetches the demo models, hosted as the mcad-step dataset: `scripts/mcad-step.ts` prepares it), `demos.txt` (their list for the corpus checks), `local/` (models kept only locally, by file type, for manual checks: no test or check may use them) |
 | `third_party/` | `pull.sh`: OCCT, stepcode, usd-brep (SMLib), Eigen (cad-geom), the 3MF specifications, the MBx-IF practices, the JT specifications (all ignored) |
-| `workdir/` | ignored: dated deep dives and measurement records; findings worth keeping go in this file, the notes or the README |
+| `workdir/` | ignored: dated deep dives and measurement records (work plans go in `docs/plans/`); findings worth keeping go in this file, the notes or the README |
 | `test/` | repository-wide tests (`ascii.test.ts`) |
 | `env.sh` | `source env.sh`: checks and sets up the toolchain, and turns on the git hooks in `.githooks/` |
-| `scripts/` | `deploy-viewer.sh` (to GitHub Pages, from a clean, pushed commit), `npm-stage.ts`, `npm-check.ts` and `publish-npm.ts` (npm: the packages staged in `.npm/`, tried as a dependent would, published), `mcad-step.ts`, `mcad-catalog.ts` and `mcad-upload.ts` (the hosted demo models' dataset, ncotb/mcad-step on Hugging Face: each model's provenance in its header, the license texts and attribution; its catalog of statistics and transparent previews; prepared, catalogued and what changed uploaded in one run), `md2pdf.sh` (Markdown to PDF with Typst), `check-dist.ts` and `fresh.sh` (what's built, against its inputs: build scripts skip fresh artifacts, `npm test` refuses stale ones), `build-tests.sh` (`npm test`'s C++ test binaries), `doc-icons.ts` (cad-brep's geometry icons from the viewer's), `diagrams.ts` and `diagram.typ` (the Markdown's diagrams as SVG, with Typst and merman), `fetch-emsdk.sh` (the pinned Emscripten into `third_party/emsdk/`, which `emsdk-env.sh` puts on PATH for `env.sh` and the build scripts) |
+| `scripts/` | `deploy-viewer.sh` (to GitHub Pages, from a clean, pushed commit), `content-listing.ts` (a content root's `content-listing.json`, the files the viewer lists below the demo models: `npm run content-listing`), `npm-stage.ts`, `npm-check.ts` and `publish-npm.ts` (npm: the packages staged in `.npm/`, tried as a dependent would, published), `mcad-step.ts`, `mcad-catalog.ts` and `mcad-upload.ts` (the hosted demo models' dataset, ncotb/mcad-step on Hugging Face: each model's provenance in its header, the license texts and attribution; its catalog of statistics and transparent previews; prepared, catalogued and what changed uploaded in one run), `md2pdf.sh` (Markdown to PDF with Typst), `check-dist.ts` and `fresh.sh` (what's built, against its inputs: build scripts skip fresh artifacts, `npm test` refuses stale ones), `build-tests.sh` (`npm test`'s C++ test binaries), `doc-icons.ts` (cad-brep's geometry icons from the viewer's), `diagrams.ts` and `diagram.typ` (the Markdown's diagrams as SVG, with Typst and merman), `fetch-emsdk.sh` (the pinned Emscripten into `third_party/emsdk/`, which `emsdk-env.sh` puts on PATH for `env.sh` and the build scripts) |
 
 ### Commands
 
@@ -56,16 +56,51 @@ Notes for working on kerne: how work is done here, the decisions every part depe
 
 ### Code conventions
 
-- **Lines and indentation:** code lines at most 120 characters in every language, comments word-wrapped to fit; a long line folds at commas and brackets (or before `&&`, `||`, `?`, `+`, `.`) with a 2-space continuation, a long string splits into literals joined by `+`. Markdown is the opposite: each paragraph and list item one long line. 2-space indentation, never tabs. Data in template literals (test fixtures) as it is.
-- **ASCII:** every tracked text file, enforced by `test/ascii.test.ts`; exceptions this file, the corpus checks' `.log` files and binaries. Non-ASCII test data as escapes (not inside `String.raw`). Markdown uses `->`, `x`, `-`, `...`, `+/-`, `^2`.
-- TypeScript run directly by Node 24's type stripping: erasable syntax only (no enums, namespaces, parameter properties), `.ts` import extensions, `node:` built-ins. No build step.
-- No runtime dependencies in the core packages; exact versions pinned where there are dependencies.
+The rules every package's code, tests, corpus checks and scripts follow. Each rule says what to do and, briefly, what goes wrong without it; where a test enforces a rule, it's named. A package's own rules are in its `docs/dev-notes.md`.
+
+#### Layout and text
+
+- **Lines and indentation:** code lines at most 120 characters in every language, enforced by `test/lines.test.ts` (TypeScript and JavaScript, C++, shell, Python, Typst; not Markdown or JSON, and lines inside template literals not counted), comments word-wrapped to fit; a long line folds at commas and brackets (or before `&&`, `||`, `?`, `+`, `.`) with a 2-space continuation, a long string splits into literals joined by `+`. Markdown is the opposite: each paragraph and list item one long line. 2-space indentation, never tabs. Data in template literals (test fixtures) as it is.
+- **ASCII:** every tracked text file, enforced by `test/ascii.test.ts`; exceptions `CLAUDE.md`, the corpus checks' `.log` files and binaries. Non-ASCII test data as escapes (not inside `String.raw`). Markdown uses `->`, `x`, `-`, `...`, `+/-`, `^2`.
 - **Comments:** say what someone working on the code needs to know, above all what they'd get wrong without it (an invariant, a quirk, why the obvious way fails, what depends on this); file-level comments say what a module is. Short. No provenance (who asked, when, which decision or phase) and no history ("was", "now", "no longer"), except where the code still handles the old way. Pointers name a file, never a section; no counts or measurements that drift unless they're why a constant has its value. When changing code, fix the comments it makes untrue, in other files too.
-- Problems in input are diagnostics (`{severity, message, source}`), never throws; throws are for caller bugs.
-- Large data: typed arrays, output in chunks (generators) with backpressure; nothing may need one string near V8's limit (2^29 − 24 characters; real models reach it).
-- Deterministic output: the same input gives the same bytes (uuids, zip dates, ordering).
-- **Markdown documents:** `#` the title, `##` top-level sections; diagrams Mermaid `flowchart TD`, written as `scripts/diagrams.ts` says (the source in `diagrams/<name>.mmd` beside the document, the Markdown showing its SVG image, `diagrams/<name>.svg`; never the source in the Markdown, GitHub showing it: `test/diagrams.test.ts`), rendered by `npm run diagrams` (`-- --watch` while editing; the pre-commit hook too); math LaTeX. They must render on GitHub and in browsers as they are: PDF-only content in `<!--raw-typst ...-->`, Markdown-only between `<!--typst-begin-exclude-->` and `<!--typst-end-exclude-->` (`scripts/md2pdf.typ`). Identifiers of 30+ characters in table cells broken by hand into code spans of at most 24 characters after underscores, joined by `<br>`.
+- **Markdown documents:** `#` the title, `##` top-level sections; diagrams Mermaid `flowchart TD`, written as `scripts/diagrams.ts` says (the source in `diagrams/<name>.mmd` beside the document, the Markdown showing its SVG image, `diagrams/<name>.svg`; never the source in the Markdown, GitHub showing it: `test/diagrams.test.ts`), rendered by `npm run diagrams` (`-- --watch` while editing; the pre-commit hook too); math LaTeX. Images are files in this repository, never another site's (Typst reads no URLs, and a remote image can change or vanish): relative paths, except package READMEs, which use this repository's GitHub URLs so npm shows them (`md2pdf.typ` reads those from the working tree). They must render on GitHub and in browsers as they are: PDF-only content in `<!--raw-typst ...-->`, Markdown-only between `<!--typst-begin-exclude-->` and `<!--typst-end-exclude-->` (`scripts/md2pdf.typ`). Identifiers of 30+ characters in table cells broken by hand into code spans of at most 24 characters after underscores, joined by `<br>`.
+
+#### Language and dependencies
+
+- TypeScript run directly by Node's type stripping: erasable syntax only (no enums, namespaces, parameter properties), `.ts` import extensions, `node:` built-ins. No build step.
+- No runtime dependencies in the core packages; exact versions pinned where there are dependencies (development ones included).
 - The scene: millimetres; matrices column-major `Float64Array`; mesh positions `Float32Array` minus the part's origin.
+- **Worker flags:** passing `execArgv` makes Node reject process-wide flags (`--max-old-space-size`); let workers inherit, except under `--input-type` (`node -e`), which breaks a worker's file entry.
+- **Buffers from files:** a `Buffer` from `readFileSync` may view a pooled `ArrayBuffer`: pass a copy to libraries that read `.buffer`.
+
+#### Messages are for people; decisions read data
+
+- **No logic on message text.** Nothing (code, tests, corpus checks, scripts) decides anything by matching or parsing the wording of a diagnostic, an error, a status or log line, or a composed name; not even as a stopgap. A rewording or a translation must never change behaviour.
+- **Diagnostics carry a code and data.** Problems in input are diagnostics (`{severity, message, source, code, data}`), never throws. Each code has one message builder (cad-scene's `codes.ts`; step-parser's and cad-brep's the same), shared by every producer; the message is made from the data and never read back. Consumers test `code` (`hasCode` narrows `data`) and read `data`. Lists in data are whole, not capped as messages cap them. A consumer that needs a fact the data lacks gets it added at the producer.
+- **Errors callers tell apart carry a class and a code.** Throws are for caller bugs; where a caller must distinguish kinds (a timeout, a cancel, a lost worker, a refused buffer), the error has its own class and `code` (`PoolError`, `TessellationError`, `BrepFormatError`, ...). Native modules report kinds and ids in their diag JSON, never only prose; a native decision tests an enum, never `find` on a cause's text.
+- **Tests assert codes and data,** not wording; a rejects or throws names the class or code it expects. Only a builder's own test pins its words. A negative check (that something wasn't said) looks for the code, so it can't pass because the wording changed.
+
+#### Scale
+
+Real models reach tens of millions of triangles in one part. Code must keep working, and keep its time near linear, at that size.
+
+- **Sub-quadratic wherever it's within reach:** a grid, a sort, a sweep, a tree or an index, not a search over all pairs or a scan of the whole part per item. A test of growth counts the work done (items visited, slots probed), never wall time, which can't tell linear from quadratic on a loaded host.
+- **No spread of an input-sized array into call arguments** (`push(...a)`, `Math.max(...a)`, `String.fromCharCode(...a)`, `f(...a)`): past some tens of thousands of arguments it overflows the stack. Use a loop, `set()` into a typed array, or a reduce. Enforced by `test/spreads.test.ts`, whose allow-list names each spread whose length is fixed, with why.
+- **No `Map` or `Set` that can reach 2^24 entries** (V8's limit, about 16.8 million): one keyed per triangle, mesh edge or vertex of a large part throws. One face is no bound: an imported mesh (glTF, 3MF, AP242 tessellated) can be one face. Use cad-scene's `KeyIndex` (keys of one to six 32-bit words numbered in the order they first came, so iteration matches a Map's; `pointKey` for a point's coordinates; `IdMap` a Map on it), `Coincident` or `facesByVertex`, or a sort of typed keys; not a new hash per file.
+- **No `number[]` that can reach 2^27 elements** (V8's limit for an array's length, 134,217,728, small integers and doubles alike: measured on Node 26): one with nine numbers per triangle fails past 14.9 million triangles, three per triangle past 44.7 million. Use a typed array.
+- **Large data:** typed arrays, output in chunks (generators) with backpressure; nothing may need one string near V8's limit (2^29 - 24 characters; real models reach it).
+- **Work that grows with a part runs in the pool's workers,** under their time and CPU limits, never on the calling thread after the workers finish: a cleanup that fails or times out there fails the part (cad-scene's README, "Where results are tidied").
+
+#### Tests
+
+- **Expectations written independently** of the code under test, never taken from it (a check that does is blind to its bugs), and each check proven with planted bugs.
+- **Matching with a tolerance pairs nearest first** over all candidates, not first come.
+
+#### Determinism
+
+- The same input gives the same bytes (uuids, zip dates, ordering).
+- Iteration over containers keyed by pointers (unordered_map, or map and set ordered by address) follows the heap's layout, which depends on what ran before in the same module: never let that order reach a sum, a choice or the output (kerne-smlib's faces were once summed so, and differed in their last bits run alone and after other parts).
+- Options that measure time (timings in results) are off by default, so results stay deterministic.
 
 ### How the user wants work done
 
@@ -80,6 +115,7 @@ Notes for working on kerne: how work is done here, the decisions every part depe
 - **Fixes for imperfect input go into the in-memory scene and meshes** (the importer, `tessellateScene`) so every consumer gets them, never into an exporter; each with a diagnostic and an opt-out. The library is for loading CAD data into memory with names, orientations, hierarchy and transforms recovered as well as possible, not only for converting files.
 - **Ask before deleting** anything you didn't just create; prefer moving to the scratchpad. **Don't search the whole disk.**
 - **Benchmarks in the host's standard power state**, the CPU otherwise idle: `node scripts/host.ts` prints the host's class, power state, load and speed (the line every log with timings starts with; record it with any other timings). macOS: low power mode off (`lowpowermode 0`; with High Power Mode, `powermode` 0 automatic, 1 low, 2 high), checked by the mode in effect, not the power source; low power mode about halves the speed. Linux desktop: intel_pstate's `powersave` governor (dynamic, the default) with turbo on; not `performance`. Compare A and B only back to back, on one host. After mutation runs with hanging fake backends, look for stray `node --test` processes.
+- **One memory-heavy corpus runner at a time on a host:** each runner's memory budget assumes the machine is its own, so two at once (or one beside parallel exports or a gate) oversubscribe memory; on 2026-12-11 that hung the host until the kernel's watchdog panicked it, and the reboot cleared `/private/tmp` (scratchpads, scratch worktrees, uncommitted work in them). Push work before a long run; keep worktrees with uncommitted work out of `/private/tmp`.
 - Long corpus runs print progress on standard error and run in the background; don't edit a script while it runs (run a copy). Edit scripts that assert several replacements write nothing if one fails: check the result.
 - The shell is zsh on macOS (an unquoted `$VAR` of several words isn't split, `echo ====` is an error, an unmatched glob is an error), bash on Linux.
 
@@ -95,6 +131,7 @@ Notes for working on kerne: how work is done here, the decisions every part depe
 | after 4 | the viewer, the mesh and AP242 tessellated importers, face measures, leaf products as placed parts, exports in the input's frame, AGPL and a CLA | `V0.2.0` (2026-11-01) |
 | after 0.2.0 | the B-rep model (its phases 1-14: the buffer, OCCT's native route and SMLib reading it, the STEP writer, millimetres, rigid placements, the canonical model), the SMLib backend, the fallback, the exact join, the sliver fill, the area oracle, reproducible modules, Linux | `V0.3.0` (2026-11-14) |
 | after 0.3.0 | cad-io-js renamed kerne (ncotb), packages under `@ncotb/`; the default switch to tess-kerne with SMLib its fallback, the targets, the WebKit dispose fix, the mesh cache's order and limit | `V0.4.0` (2026-12-02) |
+| after 0.4.0 | diagnostics and errors as codes with typed data in every package, code and data required, nothing deciding on words; npm under `@ncotb` (0.4.1); the analysis target's budgets and a part's memory budget; healing's slivers, segment joins, flat pieces, coincident edges' folds refused, p-curves on their loop's period, fresh ids above the file's, healed models canonical (HEAL_VERSION 30); trimmed p-curves read as their basis where the trim is the edge's range, loose faces written with shared points; the stale-module guard; the corpus checks split into reading and comparing, every log regenerated; the oracle's quadrature left honest, with the sphere guard | `V0.5.0` (2026-12-11) |
 
 ## Decisions
 
@@ -117,17 +154,12 @@ The ones every part depends on; the rest are in the topic notes, and the alterna
 ### Testing
 
 - Mutation survivors are mostly weak fixtures (the first group also the largest, one component, no oriented shells, no seams, errors that cancel): read a survivor as a missing case.
-- A check that takes its expectations from the code under test is blind to its bugs: write the expectation independently, and prove each check with planted bugs.
 - A check that searches for a case where the code already works, then tests only that, proves nothing. Check against an independent oracle over many points, classify the oracle's own limits rather than loosening the tolerance, and vary conditions (units, scales), not only content.
-- Matching with a tolerance must pair nearest first over all candidates, not first come.
 - Unit tests in Node don't transfer buffers between threads: what depends on transfer needs the browser check.
 - An expectation that encodes a difference without finding its cause can hide the other side's bug.
 - Cross-checks against OCCT need classification, not counts: its healing, version, colour fallbacks and errors all show up as differences.
 - Planted bugs in native code: after the last mutant, run the build scripts again (they rebuild what the restored sources change, by content, whatever the files' times), or later runs use the mutant's builds; `npm test` rebuilds the test binaries itself and refuses stale modules.
-- Iteration over containers keyed by pointers (unordered_map, or map and set ordered by address) follows the heap's layout, which depends on what ran before in the same module: never let that order reach a sum, a choice or the output (kerne-smlib's faces were summed so, and differed in their last bits run alone and after other parts).
 
 ### JavaScript and Node
 
-- Worker flags: passing `execArgv` makes Node reject process-wide flags (`--max-old-space-size`); let workers inherit, except under `--input-type` (`node -e`), which breaks a worker's file entry.
-- A `Buffer` from `readFileSync` may view a pooled `ArrayBuffer`: pass a copy to libraries that read `.buffer`.
 - What keeps a large object (a file) alive: closures made in one scope share its context, so a small closure kept in the result keeps whatever the scope's other closures use; and a suspended async function keeps its locals in its saved registers, even dead ones, until it ends. Touch the object only in a function that returns before the long work, and check with a heap snapshot (`v8.writeHeapSnapshot`: retainer paths) or a `WeakRef` test, not by reading the code.

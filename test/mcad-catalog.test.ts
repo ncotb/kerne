@@ -6,21 +6,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { healTestScene, stepOf } from '../packages/cad-heal/test/scene.ts';
-import { catalogText, entryOf, type FileStats, stepconvSummary, structure, updateCatalog, VERSION }
+import { catalogText, entryOf, type FileStats, structure, updateCatalog, VERSION }
   from '../scripts/mcad-catalog.ts';
-
-const SUMMARY = `12 parts (12 of 12 brep parts tessellated), 31 placed; 142154 triangles; 0.2 MB written
-import 0.1 s, healing 0.7 s, tessellation 0.8 s (medium: 0.1 mm, 15 deg, edges 7.5 deg)
-1 error, 2 warnings, 2 notes
-  warning: face #10851: folded
-`;
-
-test("stepconv's summary: triangles, errors, warnings, the tessellation's seconds; none an error", () => {
-  assert.deepEqual(stepconvSummary(SUMMARY), { triangles: 142154, errors: 1, warnings: 2, seconds: 0.8 });
-  assert.deepEqual(stepconvSummary(SUMMARY.replace('1 error,', '0 errors,').replace('2 warnings', '1 warning')),
-    { triangles: 142154, errors: 0, warnings: 1, seconds: 0.8 });
-  assert.throws(() => stepconvSummary('stepconv: can\'t read x'), /summary not found/);
-});
 
 test('a file\'s structure: its B-rep parts, placements and faces, as the file has them', async () => {
   const step = stepOf(healTestScene());
@@ -114,7 +101,8 @@ test('a run that fails keeps what it computed before', async () => {
     const line = (n: string) => [n, `x/${n}.step`, 'T', 'A', 'https://s', 'L', 'L.txt', '2026-12-05T00:00Z', 'yes'];
     const table = path.join(dir, 't.tsv');
     fs.writeFileSync(table, [cols, line('a'), line('b')].map((l) => l.join('\t')).join('\n') + '\n');
-    await assert.rejects(updateCatalog(table, dir, { previews: false }));
+    await assert.rejects(updateCatalog(table, dir, { previews: false }),
+      (e) => (e as NodeJS.ErrnoException).code === 'Z_DATA_ERROR');
     const c = JSON.parse(fs.readFileSync(path.join(dir, 'catalog.json'), 'utf8'));
     assert.deepEqual(c.models.map((m: { name: string }) => m.name), ['a']);
     assert.equal(c.models[0].files[0].parts, 4);

@@ -4,20 +4,20 @@ import path from 'node:path';
 import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import type { Mesh, Scene, TessellationRequest, TessellationResult, Tessellator } from '@ncotb/cad-scene';
-import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, levelBuffers, loadModelIn, meshable,
-  meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable, takeBack, type ModelEvent,
-  type ModelInput }
-  from '../src/model-load.ts';
+import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, TessellationResult, Tessellator }
+  from '@ncotb/cad-scene';
+import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, LentError,
+  levelBuffers, loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable,
+  takeBack, type ModelEvent, type ModelInput } from '../src/model-load.ts';
 import type { PartModel } from '../src/part-model.ts';
-import { exportView, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
+import { exportView, healFix, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { threejsJson } from '@ncotb/threejs-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
 import { defaultSettings } from '../src/tessellation.ts';
-import { analysisFor, BrepBuilder, openBrep, rowCount } from '@ncotb/cad-brep';
+import { analysisFor, BrepBuilder, faceOutlines, openBrep, rowCount } from '@ncotb/cad-brep';
 
 const DEFAULT_SETTINGS = defaultSettings('coarse');
 
@@ -36,36 +36,43 @@ const firstFace = (data: Uint8Array) => {
   return rowCount(d, 'face') ? d.face.id[0]! : null;
 };
 
+/** A FallbackTessellator's backends, and its results' meshedBy: the fallback's whole, or some faces of it. */
+const TWO = { primary: 'tess-kerne', fallback: 'smlib' };
+const whole = (faces: number[]): FacesMeshedBy => ({ ...TWO, faces, whole: true });
+const some = (faces: number[]): FacesMeshedBy => ({ ...TWO, faces });
+
 /**
  * A stand-in tessellator: a triangle per request, its face the model's first, after `delay` ms; its pool's jobs (the
  * healing) run here, counted.
  */
-function fake(delay = 0, name = 'fake', backends: (string | undefined)[] = []) {
+function fake(delay = 0, name = 'fake', meshedBy: (FacesMeshedBy | undefined)[] = [],
+  backends?: { primary: string; fallback: string }) {
   const requests: TessellationRequest[] = [];
   const runs: string[] = [];
   // (Each healed model's size, in the order the jobs went out.)
   const healed: number[] = [];
-  const pool = { run: async <T>(job: { export: string }, input: unknown, o: { onProgress?: (m: string) => void } = {}):
-    Promise<T> => {
+  // (Its jobs from the module each names: cad-heal's healing, cad-scene's tidying.)
+  const pool = { run: async <T>(job: { module: string; export: string }, input: unknown,
+    o: { onProgress?: (m: string) => void } = {}): Promise<T> => {
     runs.push(job.export);
     const model = (input as { model?: { buffer: ArrayBuffer } }).model;
-    if (model) healed.push(model.buffer.byteLength);
-    const heal = await import('@ncotb/cad-heal');
-    return (heal as unknown as Record<string, (i: unknown, p: (m: string) => void) => Promise<T>>)[job.export]!(
+    if (model && job.export === 'healJob') healed.push(model.buffer.byteLength);
+    const mod = await import(job.module);
+    return (mod as Record<string, (i: unknown, p: (m: string) => void) => Promise<T>>)[job.export]!(
       input, o.onProgress ?? (() => {}));
   } };
   const tess: Tessellator = {
-    info: { name, version: '1', license: 'MIT', formats: ['cad-brep'], supportsFaceIds: true,
-      supportsEdges: true, supportsCurves: false },
+    info: { name, ...(backends ? { backends } : {}), version: '1', license: 'MIT', formats: ['cad-brep'],
+      supportsFaceIds: true, supportsEdges: true, supportsCurves: false },
     init: async () => {},
     dispose: () => {},
     tessellate: async (req): Promise<TessellationResult> => {
-      const backend = backends[requests.length];
+      const by = meshedBy[requests.length];
       requests.push(req);
       await new Promise((r) => setTimeout(r, delay));
       return { origin: req.origin ?? [0, 0, 0], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
         indices: Uint32Array.of(0, 1, 2), faces: [{ entityId: firstFace(req.data), start: 0, count: 3 }],
-        diagnostics: [], ...(backend ? { backend } : {}) };
+        diagnostics: [], ...(by ? { meshedBy: by } : {}) };
     },
   };
   return { requests, runs, healed, tessellation: { get: async () => ({ tess, workers: 2, pool }),
@@ -74,12 +81,12 @@ function fake(delay = 0, name = 'fake', backends: (string | undefined)[] = []) {
 
 test('postable: the B-rep\'s model and functions gone, the rest as it was; a structured clone takes it', () => {
   const model = new BrepBuilder().finish();
-  const part = { name: 'p', lods: [], brep: { format: 'step', model, outline: () => ({}) } };
+  const part = { name: 'p', lods: [], brep: { model, outline: () => ({}) } };
   const mesh = { name: 'm', lods: [] };
   const scene = { parts: [part, mesh], components: [], roots: [] } as unknown as Scene;
   const p = postable(scene);
-  assert.deepEqual(Object.keys(p.parts[0]!.brep!).filter((k) => p.parts[0]!.brep![k as 'model'] !== undefined),
-    ['format']);
+  // (A brep part stays one: the page tells them by the brep's presence.)
+  assert.deepEqual(Object.keys(p.parts[0]!.brep!).filter((k) => p.parts[0]!.brep![k as 'model'] !== undefined), []);
   assert.equal(p.parts[1], mesh);
   assert.equal(scene.parts[0]!.brep!.model, model);
   assert.doesNotThrow(() => structuredClone(p));
@@ -221,16 +228,20 @@ test('loadModelIn: the scene (postable), a mesh per placed brep part, then the e
       }
     }, () => false);
     // The import's phases first, in order, before the scene (each told as it begins, and again only after
-    // PROGRESS_MS within it: how often depends on the machine's speed), then healing's (on by default).
-    assert.deepEqual([...new Set(told)], ['reading', 'structure', 'parts', 'assembly', 'healing']);
+    // PROGRESS_MS within it: how often depends on the machine's speed); healing's told by its own events.
+    assert.deepEqual([...new Set(told)], ['reading', 'structure', 'parts', 'assembly']);
     assert.deepEqual(events.map((e) => e.type), ['scene', ...requests.map(() => 'mesh'), 'done']);
     assert.equal(requests.length, 5);
     const scene = (events[0] as { scene: Scene }).scene;
-    // Healing's parts, every part with a model, as it begins; each healed (once); none left as it ends; before any
-    // mesh.
+    // Healing's parts, every part with a model, as it begins; each healed (once), and meshed after it's healed; none
+    // left as it ends.
     const brep = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
-    assert.deepEqual(order, ['scene', 'healing', ...brep.map(() => 'healed'), 'healing', ...requests.map(() => 'mesh'),
-      'done']);
+    assert.deepEqual(order.slice(0, 2), ['scene', 'healing']);
+    assert.equal(order.at(-1), 'done');
+    assert.deepEqual([...order.slice(2, -1)].sort(), [...brep.map(() => 'healed'), 'healing',
+      ...requests.map(() => 'mesh')].sort());
+    const healedAt = (part: number) => healing.findIndex((h) => h.type === 'healed' && h.part === part);
+    assert.ok(brep.every((i) => healedAt(i) > 0));
     assert.deepEqual(healing[0], { type: 'healing', parts: brep });
     assert.deepEqual(healing.slice(1, -1).map((e) => (e as { part: number }).part).sort((a, b) => a - b), brep);
     assert.deepEqual(healing.at(-1), { type: 'healing', parts: [] });
@@ -272,17 +283,15 @@ test('loadModelIn: the scene (postable), a mesh per placed brep part, then the e
     assert.ok(healMs! >= 0 && meshMs! > 0, `${healMs} ${meshMs}`);
     assert.deepEqual(rest, { backend: 'fake 1', pools: 1, workers: 2, meshedBy: { primary: 'fake',
       parts: { primary: 5, fallback: 0, mixed: 0 } }, faces: 5, fallbackFaces: 0 });
-    // A primary and a fallback: each part's by its mesh's backend (the primary's with faces the fallback's: either
-    // way FallbackTessellator names it).
+    // A primary and a fallback: each part's by its level's meshedBy (the fallback's whole, some faces, none).
     const both: ModelEvent[] = [];
-    await loadModelIn({ input: stepInput() }, DEFAULT_SETTINGS, 3, fake(0, 'tess-kerne+smlib', ['smlib 9',
-      'tess-kerne 1, with 2 faces by smlib 9', 'tess-kerne with faces from smlib', undefined, 'smlib 9']).tessellation,
-    (e) => { both.push(e); }, () => false);
+    await loadModelIn({ input: stepInput() }, DEFAULT_SETTINGS, 3, fake(0, 'tess-kerne+smlib', [whole([1]),
+      some([1, 2]), some([3]), undefined, whole([4])], TWO).tessellation, (e) => { both.push(e); }, () => false);
     const bothDone = (both.at(-1) as Extract<ModelEvent, { type: 'done' }>).meshing;
     assert.deepEqual(bothDone?.meshedBy, { primary: 'tess-kerne', fallback: 'smlib',
       parts: { primary: 1, fallback: 2, mixed: 2 } });
-    // (The fallback's faces: each whole part's one, and the 2 its name gives; `with faces from` says no count.)
-    assert.deepEqual([bothDone?.faces, bothDone?.fallbackFaces], [5, 4]);
+    // (The fallback's faces: meshedBy's, 1 + 2 + 1 + 0 + 1.)
+    assert.deepEqual([bothDone?.faces, bothDone?.fallbackFaces], [5, 5]);
     // The model's sphere: estimated in the scene event, made again from the meshes in the end's.
     assert.equal(scene.bounds?.from, 'estimated');
     assert.equal(done.bounds?.from, 'meshes');
@@ -471,7 +480,7 @@ test('meshModelIn: the scene kept by a load meshed again (Mesh again): a mesh pe
   takeBack(kept!, handed(loaded));
   assert.ok(meshable(kept!).every((i) => !isLent(kept!, i)));
   // (This time each part's the fallback's: told by this meshing's level, not the first's.)
-  const { requests, tessellation } = fake(0, 'tess-kerne+smlib', Array(5).fill('smlib 9'));
+  const { requests, tessellation } = fake(0, 'tess-kerne+smlib', Array.from({ length: 5 }, () => whole([1])), TWO);
   const events: ModelEvent[] = [];
   const settings = { ...DEFAULT_SETTINGS, profile: 'custom' as const, angularDeflection: 10 };
   await meshModelIn(kept!, settings, 3, tessellation, (e) => events.push(e), () => false);
@@ -501,50 +510,53 @@ test('meshModelIn: the scene kept by a load meshed again (Mesh again): a mesh pe
   assert.ok(meshable(kept!).every((i) => !isLent(kept!, i)));
 });
 
-test('handOver and takeBack: one copy, moved; the stand-in throws on any use; outlines made from the model taken '
-  + 'back; parts sharing a buffer given their own', { skip }, async () => {
+test('handOver and takeBack: one copy, moved; the stand-in throws on any use; the model taken back readable; parts '
+  + 'sharing a buffer given their own', { skip }, async () => {
   const scene = await importModel(stepInput(), {}, { heal: { heal: false } });
   const part = meshable(scene)[0]!, brep = scene.parts[part]!.brep!;
   const before = [...new Uint8Array(brep.model.buffer)].join();
-  const outlined = (s: Scene) => s.parts[part]!.brep!.outline!({ linearDeflection: 0.5, angularDeflection: 0.5 });
+  const o = { linearDeflection: 0.5, angularDeflection: 0.5 };
+  const outlined = (s: Scene, i = part) => faceOutlines(s.parts[i]!.brep!.model, s.parts[i]!.origin, o);
   const want = outlined(scene).outlines.length;
   assert.ok(want > 0);
   const held = handOver(scene, part);
   // (As imported, not healed: no analysis.)
   assert.deepEqual(Object.keys(held), ['model']);
   assert.ok(isLent(scene, part));
-  assert.throws(() => brep.model.face, /part \d+'s B-rep model is with the page \(reading face\)/);
-  assert.throws(() => handOver(scene, part), /with the page already/);
-  assert.throws(() => needModels(scene, meshable(scene)), /B-rep models are with the page/);
+  assert.throws(() => brep.model.face, (e) => e instanceof LentError && e.code === 'lent' && e.parts[0] === part
+    && e.key === 'face');
+  assert.throws(() => handOver(scene, part), (e) => e instanceof LentError && e.code === 'alreadyLent'
+    && e.parts[0] === part);
+  assert.throws(() => needModels(scene, meshable(scene)), (e) => e instanceof LentError && e.code === 'modelsLent'
+    && e.parts.join() === `${part}`);
   assert.doesNotThrow(() => needModels(scene, meshable(scene).filter((i) => i !== part)));
-  // Back: the same bytes, the outlines from them (the import's closure held the old views).
+  // Back: the same bytes, readable (outlined) again.
   // (An analysis it didn't lend refused, nothing taken back.)
   assert.throws(() => takeBack(scene, [[part, { ...held, analysis: new ArrayBuffer(8) }]]),
-    /analysis wasn't lent/);
+    (e) => e instanceof LentError && e.code === 'analysisNotLent' && e.parts[0] === part);
   assert.ok(isLent(scene, part));
   takeBack(scene, [[part, held]]);
   assert.ok(!isLent(scene, part));
   assert.equal([...new Uint8Array(scene.parts[part]!.brep!.model.buffer)].join(), before);
   assert.equal(outlined(scene).outlines.length, want);
-  assert.throws(() => takeBack(scene, [[part, held]]), /B-rep model wasn't lent/);
-  // Two parts on one buffer: the second given a copy (a transfer would detach both), its outlines from the copy.
+  assert.throws(() => takeBack(scene, [[part, held]]), (e) => e instanceof LentError && e.code === 'notLent');
+  // Two parts on one buffer: the second given a copy (a transfer would detach both), readable.
   const other = scene.parts.findIndex((p, i) => i !== part && p.brep);
   scene.parts[other]!.brep!.model = scene.parts[part]!.brep!.model;
   ownBuffers(scene);
   const [a, b] = [part, other].map((i) => scene.parts[i]!.brep!.model.buffer);
   assert.notEqual(a, b);
   assert.equal([...new Uint8Array(b!)].join(), before);
-  assert.ok(scene.parts[other]!.brep!.outline!({ linearDeflection: 0.5, angularDeflection: 0.5 }).outlines.length > 0);
+  assert.ok(outlined(scene, other).outlines.length > 0);
 });
 
 const healInput = async (): Promise<ModelInput> => {
   const { healTestScene, stepOf } = await import('../../cad-heal/test/scene.ts');
   return { format: 'step', bytes: stepOf(healTestScene()) };
 };
-const healingSaid = (d: { message: string }[]) => d.flatMap((x) => {
-  const m = /^(strayPole|pcurve\w+|edgeTolerance|vertexTolerance|tolerances grown):/.exec(x.message);
-  return m ? [m[1]!] : [];
-});
+// (Healing's diagnostics: the fix each is said by, else its code.)
+const healingSaid = (d: { code?: string; data?: unknown }[]) =>
+  d.flatMap((x) => x.code?.startsWith('heal.') ? [healFix(x) ?? x.code] : []);
 
 test('loadModelIn with heal on: the scene first, then healing in the pool (its phase told), the healed models meshed '
   + 'and kept, healing\'s diagnostics with the end', async () => {
@@ -558,12 +570,18 @@ test('loadModelIn with heal on: the scene first, then healing in the pool (its p
       events.push(e);
       if (e.type === 'mesh') transfers.push(t ?? []);
     }, () => false, {}, (s) => { kept = s; });
+  // (Each part meshed once it's healed, while others may still heal.)
   const types = events.map((e) => e.type === 'importing' ? e.progress.phase : e.type);
-  const scene = types.indexOf('scene'), healing = types.lastIndexOf('healing'), mesh = types.indexOf('mesh');
-  assert.ok(scene >= 0 && scene < types.indexOf('healing') && healing < mesh, types.join());
-  const last = events.filter((e) => e.type === 'importing').at(-1) as { progress: { done: number; total: number } };
-  assert.deepEqual([last.progress.done, last.progress.total], [4, 4]);
-  assert.deepEqual(runs, ['healJob', 'healJob', 'healJob', 'healJob']);
+  const scene = types.indexOf('scene');
+  assert.ok(scene >= 0 && scene < types.indexOf('healing') && types.indexOf('healing') < types.indexOf('mesh'),
+    types.join());
+  for (const e of events) {
+    if (e.type !== 'mesh') continue;
+    const at = events.indexOf(e);
+    assert.ok(events.findIndex((h) => h.type === 'healed' && h.part === e.part) < at, `part ${e.part} healed first`);
+  }
+  assert.equal(events.filter((e) => e.type === 'healed').length, 4);
+  assert.deepEqual(runs.filter((r) => r === 'healJob'), ['healJob', 'healJob', 'healJob', 'healJob']);
   // The scene event's diagnostics have none of healing's; the end's do.
   assert.deepEqual(healingSaid((events[types.indexOf('scene')] as { scene: Scene }).scene.diagnostics), []);
   const done = events.at(-1) as Extract<ModelEvent, { type: 'done' }>;
@@ -577,11 +595,13 @@ test('loadModelIn with heal on: the scene first, then healing in the pool (its p
   assert.ok(meshes.every((e, k) => e.analysis && transfers[k]!.includes(e.analysis)
     && transfers[k]!.includes(e.model)));
   const analyses = meshes.map((e) => [...new Uint8Array(e.analysis!)].join());
-  for (const p of kept!.parts) assert.throws(() => p.brep!.analysis!.edge, /B-rep analysis is with the page/);
+  for (const p of kept!.parts) {
+    assert.throws(() => p.brep!.analysis!.edge, (e) => e instanceof LentError && e.code === 'lent' && e.key === 'edge');
+  }
   // An analysis that doesn't come back with its model refused, nothing taken back.
   const back = handed(events);
   assert.throws(() => takeBack(kept!, [...back.slice(0, -1), [back.at(-1)![0], { model: back.at(-1)![1].model }]]),
-    /analysis didn't come back/);
+    (e) => e instanceof LentError && e.code === 'analysisMissing');
   assert.ok(meshable(kept!).every((i) => isLent(kept!, i)));
   takeBack(kept!, back);
   for (const p of kept!.parts) assert.ok(data.has(new Uint8Array(p.brep!.model.buffer).length));
@@ -615,7 +635,8 @@ test('meshModelIn (Mesh again) with other healing: as imported, healed as asked;
       : e.type === 'healed' ? ['healed'] : []);
     takeBack(scene, handed(events));
     const done = events.find((e) => e.type === 'done') as Extract<ModelEvent, { type: 'done' }> | undefined;
-    return { runs: f.runs.length, said: done ? healingSaid(done.diagnostics) : undefined };
+    return { runs: f.runs.filter((r) => r === 'healJob').length, said: done ? healingSaid(done.diagnostics)
+      : undefined };
   };
   const on = { ...off, heal: true };
   const bytes = (m: { buffer: ArrayBuffer }) => [...new Uint8Array(m.buffer)].join();
@@ -681,22 +702,19 @@ test('the default settings heal as cad-heal\'s HEAL_BY_DEFAULT says, its fixes a
   for (const f of HEAL_FIXES) assert.equal(DEFAULT_SETTINGS.healFixes[f], !FIXES_OFF_BY_DEFAULT.includes(f));
 });
 
-test('facesOf: a result\'s faces each once (withheld ones too, null ranges not); the fallback\'s by meshedBy, else by '
-  + 'the per-face fallback\'s name, else all where the fallback meshed the part whole', () => {
+test('facesOf: a result\'s faces each once (withheld ones too, null ranges not); the fallback\'s by meshedBy, its '
+  + 'backend\'s name not read', () => {
   const faces = [{ entityId: 3, start: 0, count: 3 }, { entityId: 3, start: 3, count: 3 },
     { entityId: 7, start: 6, count: 0 }, { entityId: null, start: 6, count: 3 }, { entityId: 9, start: 9, count: 3 }];
   assert.deepEqual(facesOf({ faces }), { faces: 3, fallback: 0 });
-  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [7, 9] } }, 'b'),
+  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [7, 9] } }),
     { faces: 3, fallback: 2 });
-  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [] }, backend: 'b 2' }, 'b'),
+  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [] } }), { faces: 3, fallback: 0 });
+  assert.deepEqual(facesOf({ faces, meshedBy: { primary: 'a', fallback: 'b', faces: [3, 9], whole: true } }),
+    { faces: 3, fallback: 2 });
+  // (A name that says the fallback's: not read.)
+  assert.deepEqual(facesOf({ faces, backend: 'a 1, with 1 face by b 2' } as Parameters<typeof facesOf>[0]),
     { faces: 3, fallback: 0 });
-  assert.deepEqual(facesOf({ faces, backend: 'a 1, with 1 face by b 2' }, 'b'), { faces: 3, fallback: 1 });
-  assert.deepEqual(facesOf({ faces, backend: 'a 1, with 12 faces by b 2' }, 'b'), { faces: 3, fallback: 12 });
-  assert.deepEqual(facesOf({ faces, backend: 'b 2' }, 'b'), { faces: 3, fallback: 3 });
-  assert.deepEqual(facesOf({ faces, backend: 'b' }, 'b'), { faces: 3, fallback: 3 });
-  // (Another backend's name that starts as the fallback's; or no fallback at all.)
-  assert.deepEqual(facesOf({ faces, backend: 'bb 2' }, 'b'), { faces: 3, fallback: 0 });
-  assert.deepEqual(facesOf({ faces, backend: 'b 2' }), { faces: 3, fallback: 0 });
 });
 
 test('countingFaces: the results passed on as they are and summed; the rest of the tessellator its own, this kept',
@@ -712,13 +730,14 @@ test('countingFaces: the results passed on as they are and summed; the rest of t
       this.#calls++;
       return { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), diagnostics: [],
         faces: [{ entityId: 1, start: 0, count: 0 }, { entityId: 2, start: 0, count: 0 }],
-        backend: this.#calls === 1 ? 'b 1' : 'a 1, with 1 face by b 1' };
+        meshedBy: this.#calls === 1 ? { primary: 'a', fallback: 'b', faces: [1, 2], whole: true }
+          : { primary: 'a', fallback: 'b', faces: [2] } };
     }
   }
   const t = new T(), { tess, tally } = countingFaces(t as unknown as Tessellator);
   const r = await tess.tessellate({} as TessellationRequest);
   await tess.tessellate({} as TessellationRequest);
-  assert.equal(r.backend, 'b 1');
+  assert.deepEqual(r.meshedBy, { primary: 'a', fallback: 'b', faces: [1, 2], whole: true });
   assert.deepEqual(tally, { faces: 4, fallback: 3 });
   assert.equal(tess.info.name, 'a+b');
   assert.equal((tess as unknown as T).calls(), 2);
@@ -729,8 +748,9 @@ test('meshModelIn: healing\'s time and meshing\'s apart (healing made slow: mesh
   const { tessellation } = fake();
   const slow = { ...tessellation, get: async () => {
     const g = await tessellation.get();
-    return { ...g, pool: { run: async <T>(job: { export: string }, input: unknown, o?: object): Promise<T> => {
-      await new Promise((r) => setTimeout(r, 1000));
+    return { ...g, pool: { run: async <T>(job: { module: string; export: string }, input: unknown, o?: object):
+      Promise<T> => {
+      if (job.export === 'healJob') await new Promise((r) => setTimeout(r, 1000));
       return g.pool.run<T>(job, input, o);
     } } };
   } };

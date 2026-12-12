@@ -1,0 +1,67 @@
+# Plan: generated API documentation for every library package
+
+Written 2026-12-10 on viewer-refinement (after 079dbbab). **Deferred until after the 0.5.0 release** (the user): TSDoc added across the sources now would conflict with the merge from own-tessellator. Nothing written or changed yet.
+
+## The problem
+
+The READMEs' API sections (cad-scene's "The API"; the `## API` sections of cad-geom, cad-heal, cad-oracle and tess-kerne; the name lists in several `## Usage` sections) list exported names with no parameters, no description per name, and no links to the code or to a full description. They aren't usable as reference documentation.
+
+## What exists (measured 2026-12-10)
+
+- **Doc comments on exports:** about 70% of the names exported from the packages' `src/` (896 of 1262; kerne-gui left out, an app) already have a `/** ... */` comment: cad-scene 82%, cad-heal 85%, cad-oracle 79%, tess-kerne 80%, cad-brep 55%, step-parser 54%, cad-geom 52%, 3mf-import 48%, step-schemas 42%, threejs-import 33%. They're prose, not tagged TSDoc (`@param`, `@returns`); generators render them as they are.
+- **The gaps** are mostly per parameter and per field: TypeDoc's `notDocumented` validation flags about 1,400 items in cad-scene alone, counting every parameter and interface member.
+- **A trial (not kept):** TypeDoc 0.28.20 with TypeScript 5.9.3 and typedoc-plugin-markdown 4.14.1, installed in an isolated folder outside the repository, generated cad-scene's whole reference from `src/index.ts` in 1.3 s with no errors and 12 warnings (internal types referenced but not exported: `MissingWires`, `EdgeRange`, `FaceRange`). A page per function, class, interface, type alias and constant: the signature, parameter and return types linked to their pages, the comment, and a link to the source line on GitHub (to be pointed at `main` rather than a commit, with `sourceLinkTemplate`).
+
+## The toolchain question: TypeScript 7
+
+The repository uses TypeScript 7 (the native Go port; `npm run typecheck`). Its 7.0 release (July 2026) ships no JavaScript compiler API, which every TypeScript documentation generator has been built on, so TypeDoc 0.28 (peer range `5.0.x` to `6.0.x`) can't run on it. TypeDoc isn't outdated: it's the ecosystem's standard generator, and the gap is TypeScript 7.0's. The state as of 2026-12-10, from secondary sources (to check against the official release notes when the work starts):
+
+- TypeScript 7.1 restores a programmatic API (a new one, not the 5.x API). 7.1 RC on 2026-12-04; stable expected around mid-December 2026.
+- TypeDoc's TypeScript 7 support is in progress for 7.1 (TypeStrong/typedoc#3098); a 0.29 that accepts `~7.1.0` is reported by one project (unverified).
+- Common practice meanwhile: TypeDoc on a TypeScript 6 installed beside 7 for it alone (`@typescript/typescript6`, or an isolated install as in the trial).
+
+The options, in the order to try them:
+
+1. **TypeDoc on TypeScript 7.1**, if a TypeDoc release supports it by then: one TypeScript for typechecking and documentation. The proper long-term route.
+2. **TypeDoc on a TypeScript 6 of its own** (an isolated, pinned install, as `scripts/fetch-typst.sh` and `fetch-emsdk.sh` keep their tools; or a package alias): works today. Risk: TypeScript 6 may read some of our sources differently from 7 (none seen in the trial).
+3. **API Extractor with API Documenter** (Microsoft's): bundles its own TypeScript; also writes an API report per package (`.api.md`, the public surface as text), useful later for API stability reviews. Works from declaration files (`lib/`, from the npm staging), so it documents what's published. More machinery than TypeDoc.
+4. **`deno doc`:** parses TypeScript with its own Rust parser (no TypeScript compiler at all) and writes HTML; it reads `.ts` imports as ours are written. Resolving our `@ncotb/*` imports needs its Node compatibility (`package.json`, `node_modules`). Untried.
+
+## C and C++ surfaces (measured 2026-12-10)
+
+Three tiers, by who calls them:
+
+1. **A public C API for others' code:** cad-brep's `include/cad_brep.h` and `include/cad_analysis.h` (`cbr_open`, the `cbr_` enums and pool layouts): how a native reader (a backend, another kernel) maps the B-rep and analysis buffers. Generated from `src/layout.ts` and `src/analysis-layout.ts` by `gen/header.ts`, with a test that they're current and compile as C and C++. Our own users: kerne-occt, kerne-smlib, tess-kerne, cad-geom and cad-oracle. Two gaps:
+   - their comments are brief, one per enum value or field (the README and `layout.ts` hold the full documentation);
+   - **they aren't published:** `scripts/npm-stage.ts` keeps `src`, `bin`, `server`, `dict`, `public` and the README, not `include/`, so an npm user of `@ncotb/cad-brep` doesn't get the headers the README advertises. To fix with the rest (a one-line change to `KEEP`, or a `files` entry), and to decide whether they're documented through the generator (their comments carrying `layout.ts`'s per column) or by pointing at the README.
+2. **C++ contracts our own kernels share** (inside the repository, compiled into each module, never published):
+   - cad-geom's `native/include/cad_geom/` (15 headers: curves, surfaces, projection, predicates, tolerances, intervals, folds, creases, ...), included by cad-geom, cad-oracle and tess-kerne;
+   - cad-oracle's `native/include/cad_oracle/oracle.h`.
+
+   cad-geom is the interrogation core future kernel operations build on, so these are a contributor-facing API. Their comments are already `/** ... */` (cad-geom's headers: 182 such blocks, 63 `//` lines; cad-oracle's 51 and 17), which Doxygen reads as they are: no comment churn needed to start.
+3. **Internal to one package:** tess-kerne's `native/include/tess_kerne/` (`part.h`, `edges.h`, `mesh2d.h`, ...; 227 `/** */` blocks), and every module's C API to WebAssembly (`cad_geom_api.cpp`, cad-oracle's, `tess_kerne_api.cpp`, kerne-occt's `occt_tess.cpp`, kerne-smlib's `smlib_tess.cpp`): the bridge each package's TypeScript wraps. The TypeScript wrapper is the public API and is documented as such (above); these need no reference of their own beyond their comments and the dev notes.
+
+**The generator for tiers 1 and 2:** Doxygen, the standard (pinned and fetched as `scripts/fetch-typst.sh` and `fetch-emsdk.sh` keep their tools; HTML, or XML turned into Markdown if the TypeScript reference is Markdown). clang-doc (LLVM's, from the toolchain emsdk already pins) is the alternative: fewer options, less mature output.
+
+## Decisions to make (each to the user, one at a time)
+
+1. **The generator:** per the options above (try 1, else 2).
+2. **The output:** hosted HTML (for example `https://ncotb.github.io/kerne/api/`, deployed with the viewer: searchable, nicer to browse; not on GitHub's file view or npm), or Markdown committed in each package (for example `packages/<p>/docs/api/`: readable on GitHub and npm and through `scripts/md2pdf.sh`; hundreds of generated files, each regenerated with its source, a staleness test as cad-scene's codes table has).
+3. **The READMEs' API sections:** replaced by a short overview of each package's main entry points (a few names, each a link into the reference) plus the link to the whole reference; or removed in favour of the link alone.
+4. **C and C++:** which tiers get a reference (1, and 2 as a contributor reference, is the suggestion), with which generator, and where it lives beside the TypeScript one.
+5. **Comment style:** keep prose, or add TSDoc tags (`@param`, `@returns`, `@throws`, `@example`) where a parameter needs a description of its own. Tags give the generator per-parameter text; prose keeps the comments as they read now.
+
+## Steps
+
+1. **After the 0.5.0 merge,** check the toolchain's state (TypeScript 7.1, TypeDoc's support) and take decision 1.
+2. **The generator script** (`scripts/api-docs.ts` or a `npm run api-docs`): every library package's entry points (`package.json`'s `exports`), not kerne-gui; the tool pinned exactly (CLAUDE.md: exact versions; an isolated install if it needs its own TypeScript); deterministic output (same sources, same bytes).
+3. **The output and its hosting** (decision 2): the deploy script (`scripts/deploy-viewer.sh`) builds and publishes it, or the generator writes into each package with a staleness test.
+4. **The READMEs** (decision 3), package by package: cad-scene's "The API" first. The API sections of cad-heal's and tess-kerne's READMEs (and own-tessellator.md, healing.md, triage.md) are the Lead's: their changes go through the Lead.
+5. **C and C++** (decision 4): cad-brep's headers published (`npm-stage.ts`); the generator over the tiers chosen, its output beside the TypeScript reference; cad-geom's and cad-oracle's headers' gaps filled with the Lead (the lanes' code).
+6. **Filling the gaps,** package by package, most-used first (cad-scene, cad-brep, step-parser, step-import, the format packages, tess-workers, tess-cache), coordinated with the Lead for the packages the lanes work in (cad-heal, cad-geom, cad-oracle, tess-kerne, cad-scene's tessellation): a doc comment on every exported name, and what each parameter and field is.
+7. **A coverage test:** every name exported from a package's entry points has a doc comment (the generator's validation, or our own check), so coverage can't slip back; its allow-list, if any, saying why per name.
+8. **Docs:** CLAUDE.md's repository table and Code conventions (the doc comment rule, how to regenerate), each package's README pointing at its reference.
+
+## Checks
+
+Typecheck and `npm test`; the generator run twice giving the same bytes; every link in the output resolving (to its pages and to the source on GitHub); the coverage test proved with planted bugs (a comment removed, a new export without one).

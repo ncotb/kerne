@@ -9,7 +9,8 @@
 // Labels: each centred on its placement point, (1 + LABEL_GAP) along its axis, projected, in a square box of LABEL_BOX
 // pixels (one for every letter, not fitted to it); boxes that overlap are nudged sideways apart (layoutLabels), never
 // the fourth, unlabelled box at the origin, which the others clear. The labels and the origin box are click targets
-// (Viewer: an axis looks along it, the origin box the iso view), a finger's reaching further (TOUCH_REACH).
+// (Viewer: an axis looks along it, the origin box a roll of 90 degrees clockwise about the line of sight), a finger's
+// reaching further (TOUCH_REACH).
 // An axis along the line of sight shows as a symbol in the origin's box (axisSymbol): a ringed dot pointing at the
 // viewer, a ringed cross pointing away, its ring filled with the view's background, fading in over SYMBOL_FADE. The
 // #gnomon box holds every layout the labels can take (GNOMON_EXTENT, checked over sampled turns by the unit test), so
@@ -32,11 +33,10 @@
 // before the origin's box) hits a corner or an edge within CUBE_REACH pixels of where it's drawn, either side (outside
 // the cube too), a seen one (a face of it toward the viewer), else the face it's on (cubeFeatureAt); each as the signs
 // of that place from the cube's centre in the file's axes. A finger's tap hits faces only (corners and edges are too
-// small to tell apart under one), and with the cube shown not the labels or the origin's box (their reaches would
-// cover much of it). The axes and the cube are shown independently (showAxes, showCube): either alone, in the same
-// places. What a click at the mouse (`pointer`) would hit is highlighted, found again at each
-// draw (the cube turns under a still mouse): a face tinted, an edge or a corner's three stubs (cubeMark) drawn over in
-// the highlight colour.
+// small to tell apart under one), the labels' and the origin box's wider reaches before it where they overlap. The
+// axes and the cube are shown independently (showAxes, showCube): either alone, in the same places. What a click at
+// the mouse (`pointer`) would hit is highlighted, found again at each draw (the cube turns under a still mouse): a face
+// tinted, an edge or a corner's three stubs (cubeMark) drawn over in the highlight colour.
 //
 // Labels move smoothly: each rides its placement point (which turns with the view, as its tip does), its nudge changing
 // at most NUDGE_SPEED as the view turns freely, and during a flight (Viewer's eased moves to a view) blended from what
@@ -80,7 +80,7 @@ const RADIUS = Math.sqrt(6) / 3;
  * What a click on the gnomon hits: an axis's label, the box at its origin, or a part of the view cube (`cube`: its
  * place from the cube's centre in the file's axes, each -1, 0 or 1; one not 0 a face, two an edge, three a corner).
  */
-export type GnomonTarget = 'x' | 'y' | 'z' | 'iso' | { cube: [number, number, number] };
+export type GnomonTarget = 'x' | 'y' | 'z' | 'origin' | { cube: [number, number, number] };
 
 /** The view cube's side, in axis lengths. */
 export const CUBE_SIZE = 0.6;
@@ -647,12 +647,13 @@ export class Gnomon {
   /**
    * What's at a point (CSS pixels from the viewport's lower left) in the last drawn layout: a label's box or the
    * origin's, reaching its drawn box's half from its centre across and up (`touch`, a finger's: TOUCH_REACH), the
-   * nearest centre where reaches overlap; else the view cube's part (a finger's, its face). With the axes hidden, or
-   * for a finger with the cube shown (the labels' wide reaches would cover much of the cube), the cube's alone.
+   * nearest centre where reaches overlap; else the view cube's part (a finger's, its face). With the axes hidden, the
+   * cube's alone; with both shown, a finger's labels' reaches before the cube where they cover it (tap marks show
+   * where a tap landed).
    */
   hit(x: number, y: number, touch = false): GnomonTarget | undefined {
     const reach = touch ? TOUCH_REACH : LABEL_BOX / 2;
-    const labels = this.showAxes && !(touch && this.showCube);
+    const labels = this.showAxes;
     let best: number | undefined, nearest = Infinity;
     for (const [k, b] of labels ? this.boxes.entries() : []) {
       if (this.hiddenLabels[k] || Math.abs(x - b.x) > reach || Math.abs(y - b.y) > reach) continue;
@@ -664,7 +665,7 @@ export class Gnomon {
       const cube = this.cubeAt(x, y, touch);
       if (cube) return { cube };
     }
-    return best === undefined ? undefined : (['x', 'y', 'z', 'iso'] as const)[best];
+    return best === undefined ? undefined : (['x', 'y', 'z', 'origin'] as const)[best];
   }
 
   /**
@@ -749,7 +750,9 @@ export class Gnomon {
     set(c.mark.color, this.highlight.getHex());
   }
 
-  /** Highlights what a click at `pointer` takes of the view cube (`lit`): a face's fill, an edge's or corner's lines. */
+  /**
+   * Highlights what a click at `pointer` takes of the view cube (`lit`): a face's fill, an edge's or corner's lines.
+   */
   private markLit(): void {
     const t = this.pointer && this.hit(this.pointer.x, this.pointer.y);
     const lit = typeof t === 'object' ? t.cube : undefined;
@@ -963,7 +966,7 @@ export class Gnomon {
   }
 }
 
-/** How near a view must be to a direction (or the iso view's turn) to count as along it, degrees. */
+/** How near a view must be to a direction to count as along it, degrees. */
 export const ALIGNED_DEGREES = 1;
 const ALIGNED = Math.cos(ALIGNED_DEGREES * Math.PI / 180);
 
@@ -979,11 +982,6 @@ export function axisView(k: number, axes: THREE.Matrix4, back: THREE.Vector3): V
   // (A view's `dir` is where the camera sits from what it looks at: the axis pointing at it.)
   return (Object.keys(VIEWS) as ViewName[]).find((v) => !v.startsWith('iso') &&
     new THREE.Vector3(...VIEWS[v].dir).normalize().dot(d) >= ALIGNED);
-}
-
-/** Whether two cameras' turns are within ALIGNED_DEGREES of each other. */
-export function sameTurn(a: THREE.Quaternion, b: THREE.Quaternion): boolean {
-  return 2 * Math.acos(Math.min(1, Math.abs(a.dot(b)))) <= ALIGNED_DEGREES * Math.PI / 180;
 }
 
 /**

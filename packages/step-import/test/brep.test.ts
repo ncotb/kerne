@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type BrepData, decode, rowCount, validateBrep } from '@ncotb/cad-brep';
+import { type BrepProblem, type Diagnostic, type DiagnosticData, hasCode, messageOf } from '@ncotb/cad-scene';
 import { openModel, parseStep, Reader } from '@ncotb/step-parser';
 import { foldKnots, implicitKnots, stepBrep, type StepBrepResult } from '../src/brep.ts';
 import { importStep } from '../src/index.ts';
@@ -11,14 +12,21 @@ const file = (data: string) => enc.encode(`ISO-10303-21;HEADER;FILE_NAME('t.stp'
   + `FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));ENDSEC;DATA;\n${data}\nENDSEC;END-ISO-10303-21;`);
 const DEG = Math.PI / 180;
 
-/** stepBrep over the given item ids of a DATA section, with its diagnostics. */
-async function convert(data: string, ids: number[], angle = 1) {
+/** stepBrep over the given item ids of a DATA section, with its diagnostics' data (import.brep's). */
+async function convert(data: string, ids: number[], angle = 1, opts: { repairNestedEdges?: boolean } = {}) {
   const model = await openModel(parseStep(file(data)));
   const r = new Reader(model);
-  const warnings: string[] = [];
-  const out = stepBrep(r, ids.map((id) => model.resolve(id)), { length: 1, angle }, (m) => warnings.push(m));
+  const warnings: DiagnosticData['import.brep'][] = [];
+  const out = stepBrep(r, ids.map((id) => model.resolve(id)), { length: 1, angle, ...opts }, (m, _, x) => {
+    assert.equal(m, messageOf('import.brep', x));
+    warnings.push(x);
+  });
   return { ...out, warnings };
 }
+/** Whether `warnings` say `problem` (at `id` where given). */
+const says = (warnings: DiagnosticData['import.brep'][], problem: BrepProblem, id?: number) => warnings.some(
+  (w) => 'problem' in w && JSON.stringify(w.problem) === JSON.stringify(problem) && (id === undefined
+    || w.ids.includes(id)));
 const close = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]!) < 1e-12);
 
 // Geometry, in a file whose plane angle unit is the degree: trims on a circle, a cone's semi-angle, a rectangular
@@ -98,7 +106,7 @@ test('geometry: angles to radians, implicit and folded knots, rows shared, ids k
   assert.deepEqual([rt.basis, rt.uSense, rt.vSense], [0, true, false]);
   const torus = s(4);
   assert.ok(torus.kind === 'torus' && torus.minorRadius === 1 && torus.majorRadius === 5);
-  assert.ok(warnings.some((w) => /a negative radius \(read as its absolute value\) \(#16\)/.test(w)), `${warnings}`);
+  assert.ok(says(warnings, { kind: 'negativeRadius' }, 16), JSON.stringify(warnings));
   const qs = s(5);
   assert.ok(qs.kind === 'bspline');
   assert.deepEqual([qs.uKnots, qs.uMultiplicities, qs.vKnots, qs.vMultiplicities], [[0, 1], [2, 2], [0, 1], [3, 3]]);
@@ -128,7 +136,8 @@ test('geometry in radians is left as written', async () => {
   assert.deepEqual([t.trim1.parameter, t.trim2.parameter, cone.semiAngle], [90, 180, 30]);
 });
 
-test('trims on wrapped circles and ellipses in degrees are radians; on a line, a B-spline or a composite kept', async () => {
+test('trims on wrapped circles and ellipses in degrees are radians; on a line, a B-spline or a composite kept',
+  async () => {
   // Trims (90 to 180 degrees) on: a trim of a circle, an offset of an ellipse, a surface curve on a circle, a trim of
   // an offset of a trim of a circle; then on a trim of a line, an offset of a B-spline and a composite of the line.
   const data = `
@@ -350,6 +359,7 @@ const TOPOLOGY = `
 #198=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#197);
 #199=BOUNDARY_CURVE('',(#198),.F.);
 #200=CURVE_BOUNDED_SURFACE('',#141,(#199),.T.);
+#5000=CARTESIAN_POINT('',(0.,0.,0.));
 `;
 
 test('topology: shared edges, p-curves per face, orientations, voids, loops, ids', async () => {
@@ -365,6 +375,8 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   const a = byId(75), b = faces[sheet.faces[1]!.face]!;
   const copies = Array.from({ length: rowCount(d, 'copy') }, (_, k) => decode.copy(d, k));
   assert.ok(copies.some((c) => c.id === b.id && c.source === 82 && !c.path.length), `${b.id}`);
+  // Fresh ids above the file's largest (#5000, outside the part), so none is a real entity's.
+  assert.ok(copies.length && copies.every((c) => c.id > 5000), `${copies.map((c) => c.id)}`);
   const la = a.loops[0]!, lb = b.loops[0]!;
   assert.ok(la.kind === 'edge' && lb.kind === 'edge');
   const [ca, cb] = [la.coedges, lb.coedges];
@@ -405,7 +417,7 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   };
   assert.ok(close([u(cs[1]!), u(cs[3]!)], [2 * Math.PI, 0]), `${u(cs[1]!)} ${u(cs[3]!)}`);
   assert.equal(seams, 0);
-  assert.ok(!warnings.some((w) => /seam/.test(w)), `${warnings}`);
+  assert.ok(!warnings.some((w) => 'problem' in w && w.problem.kind === 'seams'), JSON.stringify(warnings));
 
   // The void: two shells, the second used reversed (its face turned over by the builder: facing into the void);
   // natural-bound spheres, each a closed shell.
@@ -420,7 +432,7 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   // said.
   assert.deepEqual(byId(154).loops.map((l) => [l.kind, l.bound]),
     [['vertex', 'outer'], ['vertex', 'outer'], ['vertex', 'inner']]);
-  assert.ok(warnings.some((w) => /more than one outer bound .*\(#154\)/.test(w)), `${warnings}`);
+  assert.ok(says(warnings, { kind: 'faceOuters' }, 154), JSON.stringify(warnings));
   // The faceted faces' corners vertices, shared: by the faces whose loops share a point, and with the VERTEX_POINT on
   // a point (#31 to #33 on #1, #21, #22), the first in the file of several (#165 and #166 on #161, used by nothing).
   // (Poly loops as edge loops of line edges, the builder's canonical form: a side shared where the corners are.)
@@ -436,8 +448,8 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   assert.equal(other.coedges[0]!.edge, poly.coedges[1]!.edge);
   assert.deepEqual([other.coedges[0]!.orientation, poly.coedges[1]!.orientation].sort(), ['forward', 'reversed']);
   assert.equal(faces.some((f) => f.id === 158), false);
-  assert.ok(warnings.some((w) => /a surface missing from the file/.test(w)), `${warnings}`);
-  assert.ok(warnings.some((w) => /a face whose surface can't be read \(left out\) \(#158\)/.test(w)), `${warnings}`);
+  assert.ok(says(warnings, { kind: 'missing', what: 'surface' }), JSON.stringify(warnings));
+  assert.ok(says(warnings, { kind: 'faceNoSurface' }, 158), JSON.stringify(warnings));
   // #159's three faces in two pieces (shells by topology): #154 alone (vertex loops on a plane: no edges, an
   // unbounded face, so open whatever the source says), the two faceted faces sharing a side (open).
   assert.deepEqual(solids.find((x) => x.id === 160)!.members.map((m) => decode.shell(d, m.ref)).map((sh) =>
@@ -476,8 +488,8 @@ test('topology: shared edges, p-curves per face, orientations, voids, loops, ids
   const circle = decode.curve(d, ls2.coedges[0]!.pcurve!);
   assert.ok(circle.kind === 'circle');
   assert.ok(close([...circle.position.origin, circle.radius], [20 * DEG, 30 * DEG, 10 * DEG]));
-  assert.ok(warnings.some((w) => /a p-curve among a representation's items .*\(#47\)/.test(w)), `${warnings}`);
-  assert.ok(warnings.some((w) => /a point that isn't 3D \(#42\)/.test(w)), `${warnings}`);
+  assert.ok(says(warnings, { kind: 'pcurveItem' }, 47), JSON.stringify(warnings));
+  assert.ok(says(warnings, { kind: 'pointNot3d' }, 42), JSON.stringify(warnings));
 });
 
 test('importStep builds models with the representation\'s units, and says what it can\'t read', async () => {
@@ -534,9 +546,32 @@ ${GEOMETRY.replace(/#(\d+)/g, (_, n) => `#${Number(n) + 1000}`)}
   assert.ok(near((curves.find((c) => c.kind === 'circle') as { radius: number }).radius, 20));
   const offsetCurve = curves.find((c) => c.kind === 'offset')!;
   assert.ok(offsetCurve.kind === 'offset' && near(offsetCurve.distance, 2.5));
-  assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && /^B-rep model: .*negative radius/.test(x.message)));
-  assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && /^B-rep model: an item not in the B-rep model/
-    .test(x.message)), JSON.stringify(scene.diagnostics));
+  assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && problem(x)?.kind === 'negativeRadius'));
+  assert.ok(scene.diagnostics.some((x) => x.source?.id === 24 && problem(x)?.kind === 'itemNotInModel'),
+    JSON.stringify(scene.diagnostics));
+  // (Each import.brep's words made from its data.)
+  const brep = scene.diagnostics.filter((x) => hasCode(x, 'import.brep'));
+  assert.ok(brep.length >= 2 && brep.every((x) => hasCode(x, 'import.brep') && x.message === messageOf(x.code, x.data)),
+    JSON.stringify(brep));
+});
+
+/** An import.brep diagnostic's problem, where it says one. */
+const problem = (d: Diagnostic): BrepProblem | undefined => (hasCode(d, 'import.brep') && 'problem' in d.data
+  ? d.data.problem : undefined);
+
+test('problems said once each by their data: a count, the first five ids; unsupported and missing apart', async () => {
+  // Seven directions and a vector among the items, not in the model: one problem per type; the directions' first
+  // five ids named. A face whose surface is the first instance of the file, a direction; another's, none.
+  const dirs = [1, 2, 3, 4, 5, 6, 7].map((i) => `#${i}=DIRECTION('',(0.,0.,1.));`).join('\n');
+  const { warnings } = await convert(`${dirs}\n#8=VECTOR('',#1,1.);\n#9=FACE_SURFACE('',(),#1,.T.);\n`
+    + '#10=FACE_SURFACE(\'\',(),#99,.T.);', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(warnings, [
+    { problem: { kind: 'itemNotInModel', types: ['DIRECTION'] }, count: 7, ids: [1, 2, 3, 4, 5] },
+    { problem: { kind: 'itemNotInModel', types: ['VECTOR'] }, count: 1, ids: [8] },
+    { problem: { kind: 'unsupported', what: 'surface', types: ['DIRECTION'] }, count: 1, ids: [1] },
+    { problem: { kind: 'faceNoSurface' }, count: 2, ids: [9, 10] },
+    { problem: { kind: 'missing', what: 'surface' }, count: 1, ids: [] },
+  ]);
 });
 
 test('the result counts what it made', async () => {
@@ -670,10 +705,8 @@ test('a torus with a negative major radius: its absolute value, its faces turned
   assert.deepEqual(decode.surface(brep, brep.face.surface[0]!), { kind: 'torus', position: { origin: [0, 0, 0],
     axis: [0, 0, 1], xDir: [1, 0, 0] }, majorRadius: 5, minorRadius: 1, id: 5 });
   assert.equal(brep.coedge.pcurve[0], -1);
-  assert.deepEqual(warnings, [
-    'B-rep model: a torus with a negative major radius (read with its absolute value, its faces turned over) (#5)',
-    'B-rep model: a p-curve on a torus with a negative major radius (not read) (#20)',
-  ]);
+  assert.deepEqual(warnings, [{ problem: { kind: 'torusNegativeMajor' }, count: 1, ids: [5] },
+    { problem: { kind: 'pcurveOnTurnedTorus' }, count: 1, ids: [20] }]);
 });
 
 test('an instance #0 in the model gets no id (its ids are 1 to 2^32 - 1, 0 for none), an error; one it doesn\'t use '
@@ -687,9 +720,9 @@ test('an instance #0 in the model gets no id (its ids are 1 to 2^32 - 1, 0 for n
 #4294967295=CIRCLE('',#4,3.);`;
   const run = async (ids: number[]) => {
     const model = await openModel(parseStep(file(data)));
-    const said: [string, string | undefined][] = [];
+    const said: [DiagnosticData['import.brep'], string | undefined][] = [];
     const out = stepBrep(new Reader(model), ids.map((id) => model.resolve(id)), { length: 1, angle: 1 },
-      (m, severity) => said.push([m, severity]));
+      (_m, severity, x) => said.push([x, severity]));
     return { d: out.brep, said };
   };
   const { d, said } = await run([0, 4294967295]);
@@ -698,8 +731,8 @@ test('an instance #0 in the model gets no id (its ids are 1 to 2^32 - 1, 0 for n
   assert.equal(decode.curve(d, 1).id, 4294967295);
   // (Two rows from it: the curve, and the item placing it.)
   assert.deepEqual(Array.from(d.item.id), [0, 4294967295]);
-  assert.deepEqual(said.filter(([m]) => /#0/.test(m)), [['B-rep model: 2 x an instance #0 in the model (its row '
-    + 'without a source id: the model\'s ids start at 1) (#0, #0)', 'error']]);
+  assert.deepEqual(said.filter(([x]) => 'problem' in x && x.problem.kind === 'idZero'),
+    [[{ problem: { kind: 'idZero' }, count: 2, ids: [0, 0] }, 'error']]);
   // (#0 in the file, not reached by the model: nothing said.)
   const other = await run([4294967295]);
   assert.deepEqual([Array.from(other.d.curve.id), other.said], [[4294967295], []]);
@@ -857,10 +890,11 @@ test('in a file of another unit, every length is millimetres and nothing else ch
     rowCount(a, 'item')], [31, 12, 5, 3, 24]);
   // (The three curve-bounded faces carry every kind of p-curve as segments that don't make a closed boundary: left
   // as segments, said.)
-  assert.deepEqual(mm.diagnostics.filter((d) => d.severity !== 'info').map((d) => d.message).filter((m) =>
-    !/negative major radius/.test(m)), [...[350, 351].map((id) => 'B-rep model: a curve-bounded face with a segment '
-    + `of no ends of its own (an unbounded curve, untrimmed: left as segments) (#${id})`), 'B-rep model: a '
-    + 'curve-bounded face whose boundary\'s segments don\'t meet within the uncertainty (left as segments) (#352)']);
+  const said = mm.diagnostics.filter((d) => d.severity !== 'info' && problem(d)?.kind !== 'torusNegativeMajor');
+  const from = (d: (typeof said)[number]) => hasCode(d, 'import.brep') && 'from' in d.data ? d.data.from : undefined;
+  assert.deepEqual(said.map((d) => from(d) ?? d.code), [
+    { code: 'brep.faceSegmentNoEnds', data: { id: 350 } }, { code: 'brep.faceSegmentNoEnds', data: { id: 351 } },
+    { code: 'brep.faceSegmentsApart', data: { id: 352 } }]);
   for (const [k, text] of [[10, ALL_KINDS.replace('.MILLI.', '.CENTI.')], [25.4, inch]] as const) {
     const scene = (await importStep(file(text), { heal: { heal: false } })).scene;
     const problems: string[] = [];
@@ -872,4 +906,224 @@ test('in a file of another unit, every length is millimetres and nothing else ch
     scene.parts[0]!.origin.forEach((x, j) => assert.ok(Math.abs(x - mm.parts[0]!.origin[j]! * k) < 1e-12 * 100 * k));
     assert.equal(scene.sourceUnit, k);
   }
+});
+
+// Two unit squares on z = 0 sharing the edge #43 (#2 to #3), whose loops each take, in #43's place, an oriented edge
+// of an oriented edge borrowed from the other loop (#61 of #73, #74 of #64), as bug29979_firetherm_12.step does; #43
+// is used by no oriented edge. NESTED_EXTRA appends to it.
+const NESTED = `
+#1=CARTESIAN_POINT('',(0.,0.,0.));
+#2=CARTESIAN_POINT('',(1.,0.,0.));
+#3=CARTESIAN_POINT('',(1.,1.,0.));
+#4=CARTESIAN_POINT('',(0.,1.,0.));
+#5=CARTESIAN_POINT('',(2.,0.,0.));
+#6=CARTESIAN_POINT('',(2.,1.,0.));
+#11=VERTEX_POINT('',#1);
+#12=VERTEX_POINT('',#2);
+#13=VERTEX_POINT('',#3);
+#14=VERTEX_POINT('',#4);
+#15=VERTEX_POINT('',#5);
+#16=VERTEX_POINT('',#6);
+#20=DIRECTION('',(1.,0.,0.));
+#21=DIRECTION('',(0.,1.,0.));
+#22=DIRECTION('',(-1.,0.,0.));
+#23=DIRECTION('',(0.,-1.,0.));
+#24=DIRECTION('',(0.,0.,1.));
+#25=VECTOR('',#20,1.);
+#26=VECTOR('',#21,1.);
+#27=VECTOR('',#22,1.);
+#28=VECTOR('',#23,1.);
+#31=LINE('',#1,#25);
+#32=LINE('',#2,#26);
+#33=LINE('',#3,#27);
+#34=LINE('',#4,#28);
+#35=LINE('',#2,#25);
+#36=LINE('',#5,#26);
+#37=LINE('',#6,#27);
+#42=EDGE_CURVE('',#11,#12,#31,.T.);
+#43=EDGE_CURVE('',#12,#13,#32,.T.);
+#44=EDGE_CURVE('',#13,#14,#33,.T.);
+#45=EDGE_CURVE('',#14,#11,#34,.T.);
+#46=EDGE_CURVE('',#12,#15,#35,.T.);
+#47=EDGE_CURVE('',#15,#16,#36,.T.);
+#48=EDGE_CURVE('',#16,#13,#37,.T.);
+#50=AXIS2_PLACEMENT_3D('',#1,#24,#20);
+#51=PLANE('',#50);
+#60=ORIENTED_EDGE('',*,*,#42,.T.);
+#61=ORIENTED_EDGE('',*,*,#73,.T.);
+#62=ORIENTED_EDGE('',*,*,#44,.T.);
+#63=ORIENTED_EDGE('',*,*,#45,.T.);
+#64=EDGE_LOOP('',(#60,#61,#62,#63));
+#65=FACE_OUTER_BOUND('',#64,.T.);
+#66=ADVANCED_FACE('',(#65),#51,.T.);
+#72=ORIENTED_EDGE('',*,*,#46,.T.);
+#73=ORIENTED_EDGE('',*,*,#47,.T.);
+#74=ORIENTED_EDGE('',*,*,#48,.T.);
+#75=ORIENTED_EDGE('',*,*,#63,.F.);
+#76=EDGE_LOOP('',(#72,#73,#74,#75));
+#77=FACE_OUTER_BOUND('',#76,.T.);
+#78=ADVANCED_FACE('',(#77),#51,.T.);
+`;
+/** Each face's loop as [edge id, orientation] per coedge, by face id. */
+function loopsOf(d: BrepData) {
+  const out = new Map<number, [number | undefined, string][]>();
+  for (let k = 0; k < rowCount(d, 'face'); k++) {
+    const f = decode.face(d, k), l = f.loops[0]!;
+    assert.ok(l.kind === 'edge');
+    out.set(f.id!, l.coedges.map((c) => [decode.edge(d, c.edge).id, c.orientation]));
+  }
+  return out;
+}
+
+test('an oriented edge of an oriented edge where its loop doesn\'t chain: the one unused edge curve across the gap',
+  async () => {
+    const { brep: d, warnings } = await convert(NESTED, [66, 78]);
+    const loops = loopsOf(d);
+    assert.deepEqual(loops.get(66), [[42, 'forward'], [43, 'forward'], [44, 'forward'], [45, 'forward']]);
+    assert.deepEqual(loops.get(78), [[46, 'forward'], [47, 'forward'], [48, 'forward'], [43, 'reversed']]);
+    assert.deepEqual(warnings, [{ nestedRepaired: { edge: 61, element: 73, curve: 43, vertices: [12, 13] } },
+      { nestedRepaired: { edge: 75, element: 63, curve: 43, vertices: [13, 12] } }]);
+    assert.deepEqual(validateBrep(d).filter((x) => x.severity === 'error'), []);
+  });
+
+test('nested oriented edges read as the file gives them: opted out, no single unused candidate, or chaining',
+  async () => {
+    const asRead = [[42, 'forward'], [47, 'forward'], [44, 'forward'], [45, 'forward']];
+    // Opted out.
+    let r = await convert(NESTED, [66, 78], 1, { repairNestedEdges: false });
+    assert.deepEqual(loopsOf(r.brep).get(66), asRead);
+    assert.deepEqual(r.warnings, []);
+    // Two unused edge curves across the gap, or the only one used by an oriented edge elsewhere: kept, said once.
+    for (const extra of ['#49=EDGE_CURVE(\'\',#13,#12,#32,.F.);', '#79=ORIENTED_EDGE(\'\',*,*,#43,.T.);']) {
+      r = await convert(NESTED + extra, [66, 78]);
+      assert.deepEqual(loopsOf(r.brep).get(66), asRead, extra);
+      assert.deepEqual(r.warnings, [{ problem: { kind: 'nestedUnjoined' }, count: 2, ids: [61, 75] }]);
+    }
+    // A gap from a vertex to itself (#84 between #60, ending at #12, and #85, starting there): an unused closed edge
+    // curve there (#83) isn't taken, its direction unknown.
+    r = await convert(NESTED + '#82=EDGE_CURVE(\'\',#12,#11,#31,.F.);\n#83=EDGE_CURVE(\'\',#12,#12,#32,.T.);\n'
+      + '#84=ORIENTED_EDGE(\'\',*,*,#73,.T.);\n#85=ORIENTED_EDGE(\'\',*,*,#82,.T.);\n'
+      + '#86=EDGE_LOOP(\'\',(#60,#84,#85));\n'
+      + '#87=FACE_OUTER_BOUND(\'\',#86,.T.);\n#88=ADVANCED_FACE(\'\',(#87),#51,.T.);', [88]);
+    assert.deepEqual(loopsOf(r.brep).get(88), [[42, 'forward'], [47, 'forward'], [82, 'forward']]);
+    assert.deepEqual(r.warnings.filter((w) => 'nestedRepaired' in w
+      || ('problem' in w && w.problem.kind === 'nestedUnjoined')), []);
+    // A nested oriented edge whose loop chains there: read as it is, nothing said.
+    r = await convert(NESTED.replace('#61=ORIENTED_EDGE(\'\',*,*,#73,.T.);', '#61=ORIENTED_EDGE(\'\',*,*,#79,.T.);\n'
+      + '#79=ORIENTED_EDGE(\'\',*,*,#43,.T.);').replace('#75=ORIENTED_EDGE(\'\',*,*,#63,.F.);',
+      '#75=ORIENTED_EDGE(\'\',*,*,#79,.F.);'), [66, 78]);
+    assert.deepEqual(loopsOf(r.brep).get(66), [[42, 'forward'], [43, 'forward'], [44, 'forward'], [45, 'forward']]);
+    assert.deepEqual(loopsOf(r.brep).get(78), [[46, 'forward'], [47, 'forward'], [48, 'forward'], [43, 'reversed']]);
+    assert.deepEqual(r.warnings, []);
+  });
+
+test('importStep passes repairNestedEdges on', async () => {
+  const shell = '#90=OPEN_SHELL(\'\',(#66,#78));\n#91=SHELL_BASED_SURFACE_MODEL(\'\',(#90));\n'
+    + '#92=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#93))REPRESENTATION_CONTEXT(\'\',\'\'));\n'
+    + '#93=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n'
+    + '#94=MANIFOLD_SURFACE_SHAPE_REPRESENTATION(\'\',(#91),#92);\n#100=APPLICATION_CONTEXT(\'\');\n'
+    + '#101=PRODUCT_CONTEXT(\'\',#100,\'mechanical\');\n#102=PRODUCT_DEFINITION_CONTEXT(\'\',#100,\'design\');\n'
+    + '#103=PRODUCT(\'P\',\'P\',\'\',(#101));\n#104=PRODUCT_DEFINITION_FORMATION(\'\',\'\',#103);\n'
+    + '#105=PRODUCT_DEFINITION(\'\',\'\',#104,#102);\n#106=PRODUCT_DEFINITION_SHAPE(\'\',\'\',#105);\n'
+    + '#107=SHAPE_DEFINITION_REPRESENTATION(#106,#94);\n';
+  const edgesOf = async (opts: { repairNestedEdges?: boolean }) => {
+    const { scene } = await importStep(file(NESTED + shell), { heal: { heal: false }, ...opts });
+    const d = scene.parts[0]!.brep!.model;
+    return [loopsOf(d).get(66)!.map((c) => c[0]), scene.diagnostics.filter((x) => hasCode(x, 'import.brep')
+      && 'nestedRepaired' in x.data).length];
+  };
+  assert.deepEqual(await edgesOf({}), [[42, 43, 44, 45], 2]);
+  assert.deepEqual(await edgesOf({ repairNestedEdges: false }), [[42, 47, 44, 45], 0]);
+});
+
+// A loose face on the plane z = 0: the triangle (0, 0), (4, 0), (0, 3) of three lines trimmed by their corners'
+// points as well as parameters, the second's parameters off its corners by 0.5 (its line from (4, 0) by length, trimmed
+// from 0.5 to 5.5: its ends (3.6, 0.3) and (-0.4, 3.3)). `p1b` the second segment's first trim's point, `hole` a
+// second boundary: the triangle (0, 0), (1, 0.5), (0.5, 1) sharing the first corner's point, its segments run against
+// their lines (from (0, 0) to (0.5, 1) to (1, 0.5)).
+const looseTriangle = (p1b = '#51', hole = false) => `
+#1=CARTESIAN_POINT('',(0.,0.,0.));
+#2=DIRECTION('',(0.,0.,1.));
+#3=DIRECTION('',(1.,0.,0.));
+#4=AXIS2_PLACEMENT_3D('',#1,#2,#3);
+#5=PLANE('',#4);
+#50=CARTESIAN_POINT('',(0.,0.,0.));
+#51=CARTESIAN_POINT('',(4.,0.,0.));
+#52=CARTESIAN_POINT('',(0.,3.,0.));
+#53=CARTESIAN_POINT('',(4.,0.,0.));
+#54=CARTESIAN_POINT('',(1.,0.5,0.));
+#55=CARTESIAN_POINT('',(0.5,1.,0.));
+#60=DIRECTION('',(1.,0.,0.));
+#61=VECTOR('',#60,1.);
+#62=LINE('',#50,#61);
+#63=DIRECTION('',(-0.8,0.6,0.));
+#64=VECTOR('',#63,1.);
+#65=LINE('',#51,#64);
+#66=DIRECTION('',(0.,-1.,0.));
+#67=VECTOR('',#66,1.);
+#68=LINE('',#52,#67);
+#70=TRIMMED_CURVE('',#62,(#50,PARAMETER_VALUE(0.)),(#51,PARAMETER_VALUE(4.)),.T.,.PARAMETER.);
+#71=TRIMMED_CURVE('',#65,(${p1b},PARAMETER_VALUE(0.5)),(#52,PARAMETER_VALUE(5.5)),.T.,.PARAMETER.);
+#72=TRIMMED_CURVE('',#68,(#52,PARAMETER_VALUE(0.)),(#50,PARAMETER_VALUE(3.)),.T.,.PARAMETER.);
+#80=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#70);
+#81=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#71);
+#82=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#72);
+#90=OUTER_BOUNDARY_CURVE('',(#80,#81,#82),.U.);
+#96=DIRECTION('',(2.,1.,0.));
+#97=VECTOR('',#96,1.);
+#98=DIRECTION('',(-1.,1.,0.));
+#99=VECTOR('',#98,1.);
+#93=DIRECTION('',(-1.,-2.,0.));
+#94=VECTOR('',#93,1.);
+#100=LINE('',#50,#97);
+#101=TRIMMED_CURVE('',#100,(#50,PARAMETER_VALUE(0.)),(#54,PARAMETER_VALUE(1.118034)),.T.,.PARAMETER.);
+#102=LINE('',#54,#99);
+#103=TRIMMED_CURVE('',#102,(#54,PARAMETER_VALUE(0.)),(#55,PARAMETER_VALUE(0.707107)),.T.,.PARAMETER.);
+#104=LINE('',#55,#94);
+#105=TRIMMED_CURVE('',#104,(#55,PARAMETER_VALUE(0.)),(#50,PARAMETER_VALUE(1.118034)),.T.,.PARAMETER.);
+#106=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#101);
+#107=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#103);
+#108=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#105);
+#109=BOUNDARY_CURVE('',(#108,#107,#106),.U.);
+#110=CURVE_BOUNDED_SURFACE('',#5,(#90${hole ? ',#109' : ''}),.F.);
+`;
+
+/** Each use's ends' points, in its loop's order, by loop. */
+const usePoints = (d: BrepData) => decode.face(d, 0).loops.map((l) => l.kind !== 'edge' ? [] : l.coedges.map((c) => {
+  const e = decode.edge(d, c.edge);
+  if (e.start === undefined || e.end === undefined) return undefined;
+  const ends = [decode.vertex(d, e.start).point, decode.vertex(d, e.end).point];
+  return c.orientation === 'reversed' ? ends.reverse() : ends;
+}));
+
+test('a loose face whose trims cite their corners\' points: a vertex per point, there, whatever the gap', async () => {
+  const { brep, warnings } = await convert(looseTriangle(), [110]);
+  assert.equal(rowCount(brep, 'vertex'), 3);
+  assert.deepEqual(usePoints(brep), [[[[0, 0, 0], [4, 0, 0]], [[4, 0, 0], [0, 3, 0]], [[0, 3, 0], [0, 0, 0]]]]);
+  assert.deepEqual(warnings, []);
+  // Each edge on its line, as the builder puts an edge with vertices on a trimmed curve's basis.
+  for (let e = 0; e < 3; e++) assert.equal(decode.curve(brep, decode.edge(brep, e).curve!).kind, 'line');
+});
+
+test('a loose face whose trims meet at another point instance (at the same place): no vertices from the points',
+  async () => {
+  // The second segment starts at #53, the first ends at #51: the builder's rule 10 decides, and the second segment's
+  // ends are 0.5 from its neighbours'.
+  const { brep } = await convert(looseTriangle('#53'), [110]);
+  assert.deepEqual(usePoints(brep), [[undefined, undefined, undefined]]);
+});
+
+test('a loose face\'s two boundaries citing one point share its vertex', async () => {
+  const { brep } = await convert(looseTriangle('#51', true), [110]);
+  assert.equal(rowCount(brep, 'vertex'), 5);
+  const f = decode.face(brep, 0), at = (l: number, k: number) => {
+    const loop = f.loops[l]!;
+    assert.ok(loop.kind === 'edge');
+    const c = loop.coedges[k]!, e = decode.edge(brep, c.edge);
+    return c.orientation === 'reversed' ? e.end : e.start;
+  };
+  // The outer's first use and the hole's first (its third segment reversed, from (0, 0)) start at one vertex row.
+  assert.equal(at(0, 0), at(1, 0));
+  assert.deepEqual(usePoints(brep)[1], [[[0, 0, 0], [0.5, 1, 0]], [[0.5, 1, 0], [1, 0.5, 0]],
+    [[1, 0.5, 0], [0, 0, 0]]]);
 });

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BrepBuilder } from '@ncotb/cad-brep';
+import fs from 'node:fs';
+import path from 'node:path';
+import { BrepBuilder, decode, openBrep, rowCount } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { areaMessage } from '../src/tessellate.ts';
 import { FallbackTessellator, ORACLE_DISAGREE, ORACLE_REPLACE, oracleAreas, oracleMeasures, tessellateScene, type Scene,
   type TessellateOptions, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { unworded } from './diagnostics.ts';
 
 const model = cube().finish();
 const FACES = [21, 22, 23, 24, 25, 26];
@@ -14,7 +17,7 @@ const FACES = [21, 22, 23, 24, 25, 26];
 function scene(measures?: Scene['parts'][number]['measures']): Scene {
   return { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { format: 'step', model }, ...(measures ? { measures } : {}) }] };
+      origin: [0, 0, 0], lods: [], brep: { model }, ...(measures ? { measures } : {}) }] };
 }
 
 /** A backend answering with `r`, the cube's mesh (each face 1), its measures `areas` (by face; 1 if not given). */
@@ -56,8 +59,8 @@ test('measures: the oracle\'s where the backend\'s are off by more than ORACLE_D
   for (const id of [22, 23, 24]) assert.deepEqual(m.faces.get(id)!.oracle, { area: 1, error: 0 });
   assert.deepEqual([m.faces.get(24)!.area, m.faces.get(24)!.valid], [1, true]);
   assert.equal(m.by, 'fake 1, the area oracle\'s for 2 faces');
-  assert.deepEqual(diagnostics, [{ severity: 'warning', message: '2 faces\' measured area replaced by the area '
-    + 'oracle\'s (the backend\'s more than 1% off, or unsound)', source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(diagnostics.map(unworded), [{ severity: 'warning', code: 'mesh.measuresReplaced',
+    data: { count: 2, beyond: ORACLE_DISAGREE }, source: { format: 'step', id: 7 } }]);
   // Just past the threshold: replaced.
   const past = await run(fake({ 23: 1 + ORACLE_DISAGREE * 1.01 }));
   assert.equal(past.part.measures!.faces.get(23)!.area, 1);
@@ -65,7 +68,7 @@ test('measures: the oracle\'s where the backend\'s are off by more than ORACLE_D
   const kept = await run(fake({ 22: 3 }), scene(), { oracle: false });
   assert.equal(kept.part.measures!.faces.get(22)!.area, 3);
   assert.equal(kept.part.measures!.by, 'fake 1');
-  assert.deepEqual(kept.diagnostics.map((d) => d.message), [areaMessage([22])]);
+  assert.deepEqual(kept.diagnostics.map((d) => [d.code, d.data]), [['mesh.areaOff', { faces: [22] }]]);
 });
 
 test('measures: a sound backend measure gives way only to an oracle area whose error is within ORACLE_REPLACE of it',
@@ -116,16 +119,16 @@ test('faces meshed short of or over their area are errors, by the measures, the 
   assert.equal(part.measures!.faces.get(24)!.area, 1);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   // (The corner pulled out in face 24's mesh alone opens the mesh there too.)
-  assert.deepEqual(errors, [{ severity: 'error', message: 'not a closed, oriented manifold over its closed shells: '
-    + '4 mesh edges (4 used once); faces #24, #21, #25', source: { format: 'step', id: 7 } }, { severity: 'error',
-    message: '1 face meshed short of or over its measured area: #24', source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(errors.map(unworded), [{ severity: 'error', code: 'mesh.notManifold', data: { open: 4,
+    misoriented: 0, nonManifold: 0, vertices: 0, faces: [24, 21, 25], edges: [] }, source: { format: 'step', id: 7 } },
+  { severity: 'error', code: 'mesh.areaOff', data: { faces: [24] }, source: { format: 'step', id: 7 } }]);
   // Measures from the source (an export's) judge the mesh too; this run measures nothing.
   const t = fake();
   const given = scene({ by: 'source', faces: new Map(FACES.map((id) => [id, { area: id === 21 ? 0.5 : 1,
     perimeter: 4, valid: true }])) });
   const g = await run(t, given);
   assert.deepEqual(t.asked, [false]);
-  assert.deepEqual(g.diagnostics.map((d) => d.message), [areaMessage([21])]);
+  assert.deepEqual(g.diagnostics.map((d) => [d.code, d.data]), [['mesh.areaOff', { faces: [21] }]]);
 });
 
 test('the area error names at most 10 faces, in order', () => {
@@ -300,4 +303,24 @@ test('the oracle on a sphere: a face over a hemisphere flagged (its loops bound 
     JSON.stringify(byArea[0]));
   assert.ok(byArea[1]!.ok && Math.abs(byArea[1]!.area - big) < 1e-6 && byArea[1]!.flags.includes('sphere-side'),
     JSON.stringify(byArea[1]));
+});
+
+test('trj6_k1-md-214 #10\'s cylinder #581, an edge across its closed B-spline\'s junction: measured once the '
+  + 'builder splits it there, as OCCT has it (3603.0)', () => {
+  const given = openBrep(new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, 'data', 'trj6-junction.cbr'))));
+  assert.deepEqual(oracleMeasures(given).filter((m) => m.entityId === 581), []);
+  // (The model given to a builder again, row by row: the canonical model's rules applied.)
+  const b = new BrepBuilder(decode.part(given));
+  for (let k = 0; k < rowCount(given, 'curve'); k++) b.addCurve(decode.curve(given, k));
+  for (let k = 0; k < rowCount(given, 'surface'); k++) b.addSurface(decode.surface(given, k));
+  for (let k = 0; k < rowCount(given, 'vertex'); k++) b.addVertex(decode.vertex(given, k));
+  for (let k = 0; k < rowCount(given, 'edge'); k++) b.addEdge(decode.edge(given, k));
+  for (let k = 0; k < rowCount(given, 'face'); k++) b.addFace(decode.face(given, k));
+  for (let k = 0; k < rowCount(given, 'shell'); k++) b.addShell(decode.shell(given, k));
+  for (let k = 0; k < rowCount(given, 'body'); k++) b.addBody(decode.body(given, k));
+  for (let k = 0; k < rowCount(given, 'item'); k++) b.addItem(decode.item(given, k));
+  const split = b.finish();
+  assert.equal(rowCount(split, 'edge'), rowCount(given, 'edge') + 1);
+  const [m] = oracleMeasures(split).filter((x) => x.entityId === 581);
+  assert.ok(m && Math.abs(m.area - 3603.0) < 0.5, `${m?.area}`);
 });

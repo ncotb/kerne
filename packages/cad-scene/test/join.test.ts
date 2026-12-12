@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
-import { quads, withPoint, withPolygon } from './meshes.ts';
-import { FallbackTessellator, JOIN_CORNER, JOIN_SNAP, joinedMessage, joinEdges, openEdges, openEdgesMessage,
-  tessellateScene, type Scene, type TessellationRequest, type TessellationResult, type Tessellator }
-  from '../src/index.ts';
+import { quads, withMesh, withPoint, withPolygon } from './meshes.ts';
+import { coded, FallbackTessellator, hasCode, JOIN_CORNER, JOIN_SNAP, joinEdges, openEdges, openEdgesError,
+  openEdgesMessage, type Scene, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
+  tidyJob, type TidyRequest } from '../src/index.ts';
 
 const d = cube().finish();
 const D = 0.1;
+/** The note for model edges `edges` joined. */
+const joinedNote = (edges: number[]) => coded('info', 'mesh.joined', { edges });
 
 /** The edge ids of a face (by id), as its loop uses them. */
 function edgesOf(m: BrepData, face: number): number[] {
@@ -62,6 +64,31 @@ test('join: a T-junction (one face with a point of its own along a side) split i
   assert.deepEqual(joinEdges(d, r, D).result, j.result);
 });
 
+test('join: a face split along two of its edges in one call (its triangles found again after the first split)',
+  () => {
+  // Every face n and two of its sides, each other face along them with a point of its own on it: n split twice (in
+  // either of its triangles first).
+  const sideOf = (f: number, e: number) => edgesOf(d, f).indexOf(e);
+  let cases = 0;
+  for (const n of d.face.id) for (const [x, y] of [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]] as const) {
+    const ex = edgesOf(d, n)[x]!, ey = edgesOf(d, n)[y]!;
+    const fx = [...d.face.id].find((f) => f !== n && edgesOf(d, f).includes(ex))!;
+    const fy = [...d.face.id].find((f) => f !== n && edgesOf(d, f).includes(ey))!;
+    const r = withPoint(withPoint(quads(d), fx, sideOf(fx, ex)), fy, sideOf(fy, ey));
+    const both = [ex, ey].sort((a, b) => a - b);
+    assert.deepEqual(openEdges(d, r).open, both);
+    const j = joinEdges(d, r, D);
+    assert.deepEqual([j.joined.sort((a, b) => a - b), j.open], [both, []], `face ${n}, sides ${x} ${y}`);
+    // n's two triangles four; every face's area kept, none turned over.
+    assert.equal(j.result.faces.find((f) => f.entityId === n)!.count, 12);
+    const before = areas(r), after = areas(j.result);
+    assert.equal(after.turned, 0);
+    for (const [f, a] of before.out) assert.ok(Math.abs(after.out.get(f)! - a) < 1e-6, `face ${f}`);
+    cases++;
+  }
+  assert.equal(cases, 36);
+});
+
 test('join: a point off the side within the deflection is a point of both; beyond it the edge stays open', () => {
   const [side] = edgesOf(d, 21);
   // Face 21's own point 0.05 off its side, in its plane (inward): within the deflection.
@@ -78,7 +105,7 @@ test('join: a point off the side within the deflection is a point of both; beyon
   // 0.2 off (beyond it): the face's boundary leaves the edge, not joined.
   const far = withPoint(base, 21, 0, 0.5, dir.map((x) => 0.2 * x) as [number, number, number]);
   const k = joinEdges(d, far, D);
-  assert.deepEqual([k.joined, k.open, k.skipped.get(side!)], [[], [side], 'a face\'s boundary leaves the edge']);
+  assert.deepEqual([k.joined, k.open, k.skipped.get(side!)], [[], [side], 'boundaryLeaves']);
   assert.equal(k.result, far);
 });
 
@@ -101,12 +128,56 @@ test('join: a corner within the snap distance or JOIN_CORNER moved onto the edge
   const big = quads(d, { face: 21, corner: 0, by: [0, 0, 1.1 * JOIN_CORNER * D] });
   const k = joinEdges(d, big, D);
   assert.deepEqual(k.joined, []);
-  assert.equal(k.skipped.get(ids[0]!), 'the faces\' corners apart by more than the corner distance');
+  assert.equal(k.skipped.get(ids[0]!), 'cornersApart');
   // Beyond the deflection: the corner off the edge's end.
   const off = joinEdges(d, quads(d, { face: 21, corner: 0, by: [0, 0, 2 * D] }), D);
-  assert.equal(off.skipped.get(ids[0]!), 'a face\'s corner off the edge\'s end');
+  assert.equal(off.skipped.get(ids[0]!), 'cornerOffEnd');
   // (The face whose corner it is named for each edge it leaves open.)
   assert.equal(off.culprits.get(ids[0]!), 21);
+});
+
+test('join: a point one edge\'s join moved, moved again by the next\'s, with every other point there', () => {
+  // Face 21's first corner off the model's by under JOIN_CORNER, and one of the two edges at it drawn to there: the
+  // other's join moves the face's corner onto the model's, then this one's every point there onto its own end.
+  const ids = edgesOf(d, 21), by = 0.9 * JOIN_CORNER * D;
+  for (const ex of [0, 3]) {
+    const r = quads(d, { face: 21, corner: 0, by: [0, 0, by] });
+    const e = r.edges!.find((x) => x.entityId === ids[ex])!;
+    for (let k = e.start; k < e.start + e.count; k++) {
+      const p = r.edgePositions!.subarray(3 * k, 3 * k + 3);
+      if (p[0] === 0 && p[1] === 0 && p[2] === 0) p[2] = by;
+    }
+    assert.deepEqual(openEdges(d, r).open, [ids[0]!, ids[3]!].sort((a, b) => a - b));
+    const j = joinEdges(d, r, D);
+    assert.deepEqual(j.open, []);
+    // (Every point near the corner at one position: the end of the edge joined last.)
+    const at = new Set<string>();
+    for (let i = 0; i < j.result.positions.length / 3; i++) {
+      const p = Array.from(j.result.positions.subarray(3 * i, 3 * i + 3));
+      if (Math.hypot(...p) < 2 * D) at.add(p.join());
+    }
+    assert.deepEqual([...at], [ex === 3 ? `0,0,${Math.fround(by)}` : '0,0,0'], `edge ${ids[ex]}`);
+    assert.deepEqual(openEdges(d, j.result).open, []);
+  }
+});
+
+test('join: an edge with as many points as analysis density gives (past the stack\'s limit on spread arguments) '
+  + 'rebuilt whole', () => {
+  const [side] = edgesOf(d, 21);
+  const r = withPoint(quads(d), 21, 0);
+  // Another edge of face 21's polyline replaced by N points along it, in a polyline of its own.
+  const other = edgesOf(d, 21)[2]!, e = r.edges!.findIndex((x) => x.entityId === other);
+  const p = r.edgePositions!, s = 3 * r.edges![e]!.start, N = 300_000;
+  const a = Array.from(p.subarray(s, s + 3)), b = Array.from(p.subarray(s + 3, s + 6));
+  const dense = new Float32Array(3 * N);
+  for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) dense[3 * i + k] = a[k]! + (b[k]! - a[k]!) * i / (N - 1);
+  const ep = new Float32Array(p.length + dense.length);
+  ep.set(p), ep.set(dense, p.length);
+  const edges = r.edges!.map((x, k) => k === e ? { ...x, start: p.length / 3, count: N } : x);
+  const j = joinEdges(d, { ...r, edges, edgePositions: ep }, D);
+  assert.deepEqual([j.joined, j.open], [[side], []]);
+  assert.deepEqual(polyline(j.result, other), Array.from(dense));
+  assert.equal(polyline(j.result, side!).length, 9);
 });
 
 test('join: an edge\'s polyline in pieces (either way round) made one; nothing open, the result itself', () => {
@@ -133,7 +204,7 @@ test('join: an edge\'s polyline in pieces (either way round) made one; nothing o
   assert.equal(joinEdges(d, plain, D).result, plain);
   const bare = { ...r, edges: undefined, edgePositions: undefined };
   assert.deepEqual(joinEdges(d, bare, D),
-    { result: bare, joined: [], open: [], skipped: new Map(), culprits: new Map() });
+    { result: bare, joined: [], open: [], skipped: new Map(), flips: new Map(), culprits: new Map(), visited: 0 });
 });
 
 test('join: normals for the new points; a face in two ranges made one; faces without an id kept as they are', () => {
@@ -234,21 +305,108 @@ test('join: where moving a point onto the edge would turn a triangle over, the p
   const jk = joinEdges(d, k.r, 0.5);
   assert.ok(jk.joined.includes(k.side));
   assert.deepEqual([jk.open, jk.skipped], [[], new Map()]);
+  // (Every move checked, the corner's and the point's: still none turned.)
+  assert.equal(areas(jk.result).turned, 0);
+});
+
+test('join: every moved point\'s triangles checked for turning over, not only the first\'s', () => {
+  // Face 21 (u along its first side, v inward): its corner 0.1 off the edge's end (moved onto it, first), a point N
+  // on the side, and M 0.3 outside it with Q inside the bulge, so moving M onto the side would turn N M Q and M C1 Q
+  // over, neither of them at the corner.
+  const [side] = edgesOf(d, 21);
+  const base = quads(d), f21 = base.faces.find((f) => f.entityId === 21)!;
+  const c = (k: number) => Array.from(base.positions.subarray(3 * base.indices[f21.start + k]!,
+    3 * base.indices[f21.start + k]! + 3));
+  const [c0, c1, , c3] = [0, 1, 2, 5].map(c);
+  const u = c1!.map((x, i) => x - c0![i]!), v = c3!.map((x, i) => x - c0![i]!);
+  const uv = (a: number, b: number) => c0!.map((x, i) => x + a * u[i]! + b * v[i]!);
+  const pts = [uv(-0.1, 0), uv(0.3, 0), uv(0.6, -0.3), uv(1, 0), uv(1, 1), uv(0, 1), uv(0.6, -0.1)];
+  const n = base.positions.length / 3, [C0, N, M, C1, C2, C3, Q] = pts.map((_, k) => n + k);
+  const tris = [C0, N, C3, N, M, Q, M, C1, Q, N, Q, C3, Q, C1, C2, Q, C2, C3].map((i) => i!);
+  const indices: number[] = [];
+  const faces = base.faces.map((f) => {
+    const start = indices.length;
+    if (f.entityId === 21) indices.push(...tris);
+    else indices.push(...base.indices.subarray(f.start, f.start + f.count));
+    return { ...f, start, count: indices.length - start };
+  });
+  const r = { ...base, positions: Float32Array.from([...base.positions, ...pts.flat()]), indices: Uint32Array.from(
+    indices), faces };
+  assert.equal(areas(r).turned, 0);
+  const j = joinEdges(d, r, 0.5);
+  assert.ok(j.joined.includes(side!));
+  // M kept where it is (the neighbour split at it), none turned.
+  assert.deepEqual(polyline(j.result, side!).slice(6, 9), Array.from(Float32Array.from(pts[2]!)));
+  assert.equal(areas(j.result).turned, 0);
 });
 
 test('join: where moving the point would turn a triangle over and inserting it would too, the edge is left', () => {
   const { side, r } = bulge(0.3);
   assert.deepEqual(openEdges(d, r).open, [side]);
   const j = joinEdges(d, r, 0.5);
-  assert.equal(j.skipped.get(side), 'a split would turn a triangle over');
+  assert.equal(j.skipped.get(side), 'splitFlips');
+  assert.deepEqual(j.flips.get(side), { moved: 'moveTurns', kept: 'fanTurns' });
   assert.ok(!j.joined.includes(side));
+});
+
+// (Face 21 is the cube's z = 0 face, (0, 0) to (1, 1), its triangles facing -z; edge 9 its side at x = 0, which it
+// shares with the x = 0 face. At deflection D the snap distance is JOIN_SNAP x D = 0.001: points closer to the edge's
+// polyline than that aren't moved onto it.)
+const [A, B, C, DD] = [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]];
+/** The x = 0 face meshed as a fan from `n`, a point of its own along edge 9 (its corners the cube's). */
+function nbrAt(r: TessellationResult, n: number[]): TessellationResult {
+  const nbr = [...d.face.id].find((f) => f !== 21 && edgesOf(d, f).includes(9))!;
+  return withMesh(r, nbr, [n, [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]], [0, 2, 1, 0, 3, 2, 0, 4, 3]);
+}
+
+test('join: splitFlips\' why, fanTurns: a sliver along the edge, the neighbour\'s point beyond its third corner',
+  () => {
+  // Face 21's side along edge 9 one triangle with its third corner c 0.0005 inside; the neighbour's point p 0.0008
+  // inside (within the snap distance, so kept where it is either way), between A and c along the edge: the fan's
+  // [A, p, c] faces +z.
+  const c = [0.0005, 0.5, 0];
+  const r = nbrAt(withMesh(quads(d), 21, [A, B, C, DD, c], [0, 1, 4, 4, 1, 2, 4, 2, 3, 4, 3, 0]), [0.0008, 0.3, 0]);
+  assert.deepEqual(openEdges(d, r).open, [9]);
+  const j = joinEdges(d, r, D);
+  assert.equal(j.skipped.get(9), 'splitFlips');
+  assert.deepEqual(j.flips.get(9), { moved: 'fanTurns', kept: 'fanTurns' });
+});
+
+test('join: splitFlips\' why, twoSplits: one triangle with two sides along the edge, each split', () => {
+  // Face 21's side along edge 9 A, M, B, M 0.0005 outside (kept), all three one triangle; the neighbour's points q1
+  // and q2 0.0004 outside at y = 0.25 and 0.75, so each of the triangle's two sides along the edge is split (each fan
+  // facing -z as the triangle does).
+  const M = [-0.0005, 0.5, 0];
+  const nbr = [...d.face.id].find((f) => f !== 21 && edgesOf(d, f).includes(9))!;
+  // (Edge 9's polyline through M, so its open sides are seen: openEdges judges mesh edges between its points.)
+  let r = withMesh(quads(d), 21, [A, M, B, C, DD], [0, 1, 2, 0, 2, 3, 0, 3, 4], new Map([[9, [A, M, B]]]));
+  r = withMesh(r, nbr, [[-0.0004, 0.25, 0], [-0.0004, 0.75, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]],
+    [0, 1, 3, 1, 2, 3, 0, 3, 4, 0, 4, 5]);
+  assert.deepEqual(openEdges(d, r).open, [9]);
+  const j = joinEdges(d, r, D);
+  assert.equal(j.skipped.get(9), 'splitFlips');
+  assert.deepEqual(j.flips.get(9), { moved: 'twoSplits', kept: 'twoSplits' });
+});
+
+test('join: splitFlips\' why, moveTurns: a point moved onto the neighbour\'s turns its thin triangles over', () => {
+  // Face 21 a fan from c (0.0002 outside at y = 0.75) with M on its side along edge 9, 0.0005 outside and 0.0005 past
+  // the neighbour's point N at y = 0.5: M and N one point, N's (the first along the edge), and moving M there turns
+  // [M, B, c] and [A, M, c] to face +z; no segment is split.
+  const M = [-0.0005, 0.5005, 0], c = [-0.0002, 0.75, 0];
+  // (Edge 9's polyline through N.)
+  const r = nbrAt(withMesh(quads(d), 21, [A, M, B, C, DD, c], [0, 1, 5, 1, 2, 5, 2, 3, 5, 3, 4, 5, 4, 0, 5],
+    new Map([[9, [A, [0, 0.5, 0], B]]])), [0, 0.5, 0]);
+  assert.deepEqual(openEdges(d, r).open, [9]);
+  const j = joinEdges(d, r, D);
+  assert.equal(j.skipped.get(9), 'splitFlips');
+  assert.deepEqual(j.flips.get(9), { moved: 'moveTurns', kept: 'moveTurns' });
 });
 
 
 /** A one-part scene of the cube. */
 const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
   properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-    origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
+    origin: [0, 0, 0], lods: [], brep: { model: d } }] });
 
 /** A backend answering with `r` and the open-edge error its open edges make (as every backend gives it). */
 function backend(r: TessellationResult) {
@@ -260,11 +418,48 @@ function backend(r: TessellationResult) {
     tessellate: async (req) => {
       asked.push(req);
       const n = openEdges(d, r).open.length;
-      return { ...r, diagnostics: n ? [{ severity: 'error', message: openEdgesMessage(n) }] : [] };
+      return { ...r, diagnostics: n ? [openEdgesError(n)] : [] };
     },
     dispose: () => {} };
   return t;
 }
+
+test('tessellateScene with a tidier: each part joined, filled and oriented by it, as here; one that fails or times out '
+  + 'fails the part, an error naming its tidying, nothing tidied here instead', async () => {
+  const tj = withPoint(quads(d), 21, 0);
+  const s0 = scene(), here = await tessellateScene(s0, backend(tj), { linearDeflection: D });
+  assert.ok(here.diagnostics.some((x) => hasCode(x, 'mesh.joined') && x.data.edges.length === 1));
+  const asked: TidyRequest[] = [];
+  const tidier = async (q: TidyRequest) => { asked.push(q); return structuredClone(tidyJob(structuredClone(q))); };
+  const s1 = scene(), there = await tessellateScene(s1, backend(tj), { linearDeflection: D, tidier });
+  assert.deepEqual(there.diagnostics, here.diagnostics);
+  assert.deepEqual(s1.parts[0]!.lods, s0.parts[0]!.lods);
+  assert.deepEqual(asked.map((q) => [q.options.join, q.options.fill, q.options.orient, q.options.zip, q.compose]),
+    [[true, true, true, false, undefined]]);
+  assert.ok(asked[0]!.model.buffer === d.buffer && asked[0]!.options.deflection === D);
+  // (Off, each step off in the tidier's request; all off, no tidier asked.)
+  asked.length = 0;
+  await tessellateScene(scene(), backend(tj), { linearDeflection: D, tidier, join: false });
+  await tessellateScene(scene(), backend(tj), { linearDeflection: D, tidier, join: false, fill: false,
+    orient: false });
+  assert.deepEqual(asked.map((q) => [q.options.join, q.options.fill, q.options.orient]), [[false, true, true]]);
+  // One that times out in its worker: the part fails (no mesh, and failed as a backend's failure is), the error
+  // naming the tidying; nothing joins it here instead.
+  const timedOut = 'tidying (join, fill, orient) timed out after 200 ms of CPU time';
+  const s2 = scene();
+  const failed = await tessellateScene(s2, backend(tj), { linearDeflection: D,
+    tidier: async () => { throw new Error(timedOut); } });
+  assert.deepEqual(failed.diagnostics, [{ ...coded('error', 'tessellation.failed', { error: timedOut }),
+    source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(s2.parts[0]!.lods, []);
+  assert.equal(failed.meshes.size, 0);
+  // (As a backend that times out leaves it.)
+  const s3 = scene(), timing = backend(tj);
+  const lost = await tessellateScene(s3, { ...timing, info: timing.info, tessellate: async () => {
+    throw new Error(timedOut); } }, { linearDeflection: D });
+  assert.deepEqual({ ...s3, parts: s3.parts.map((x) => ({ ...x, work: undefined })), diagnostics: lost.diagnostics },
+    { ...s2, parts: s2.parts.map((x) => ({ ...x, work: undefined })), diagnostics: failed.diagnostics });
+});
 
 test('tessellateScene joins each part (edges asked for, kept only if asked), the open-edge error made the edges left',
   async () => {
@@ -272,7 +467,7 @@ test('tessellateScene joins each part (edges asked for, kept only if asked), the
   const t = backend(tj), s = scene();
   const { diagnostics } = await tessellateScene(s, t, { measures: false, linearDeflection: D });
   assert.equal(t.asked[0]!.edges, true);
-  assert.deepEqual(diagnostics, [{ severity: 'info', message: joinedMessage(1), source: { format: 'step', id: 7 } }]);
+  assert.deepEqual(diagnostics, [{ ...joinedNote(joinEdges(d, tj, D).joined), source: { format: 'step', id: 7 } }]);
   const mesh = s.parts[0]!.lods[0]!.mesh;
   assert.equal(mesh.edges, undefined);
   // Asked for edges: the joined polylines kept.
@@ -283,15 +478,15 @@ test('tessellateScene joins each part (edges asked for, kept only if asked), the
   const both = withPoint(quads(d, { face: 22, corner: 0, by: [0, 0, 3 * D] }), 21, 0);
   const s3 = scene();
   const r3 = await tessellateScene(s3, backend(both), { measures: false, linearDeflection: D });
-  const left = openEdges(d, joinEdges(d, both, D).result).open.length;
-  assert.ok(left > 0);
-  assert.deepEqual(r3.diagnostics.map((x) => [x.severity, x.message]),
-    [['info', joinedMessage(1)], ['error', openEdgesMessage(left)]]);
+  const left = openEdges(d, joinEdges(d, both, D).result).open;
+  assert.ok(left.length > 0);
+  assert.deepEqual(r3.diagnostics, [{ ...joinedNote(joinEdges(d, both, D).joined), source: { format: 'step', id: 7 } },
+    { ...openEdgesError(left), source: { format: 'step', id: 7 } }]);
   // Opted out (and the fill): as the backend gave it, edges not asked for.
   const off = backend(tj), s4 = scene();
   const r4 = await tessellateScene(s4, off, { measures: false, linearDeflection: D, join: false, fill: false });
   assert.equal(off.asked[0]!.edges, undefined);
-  assert.deepEqual(r4.diagnostics.map((x) => x.message), [openEdgesMessage(1)]);
+  assert.deepEqual(r4.diagnostics.map((x) => [x.code, x.data]), [['mesh.openEdges', { count: 1 }]]);
 });
 
 test('the fallback judges joined results: a primary open only where a join closes it isn\'t sent to the fallback',
@@ -303,7 +498,7 @@ test('the fallback judges joined results: a primary open only where a join close
     linearDeflection: D, angularDeflection: 0.5 };
   const r = await t.tessellate(req);
   assert.equal(b.asked.length, 0);
-  assert.deepEqual(r.diagnostics, [{ severity: 'info', message: joinedMessage(1) }]);
+  assert.deepEqual(r.diagnostics, [joinedNote(joinEdges(d, withPoint(quads(d), 21, 0), D).joined)]);
   assert.equal(r.edges, undefined);
   // Without the join, the primary is open and the fallback (closed) kept.
   const off = new FallbackTessellator(backend(withPoint(quads(d), 21, 0)), b, { join: false });
@@ -482,4 +677,117 @@ test('join: a closed edge joined whichever way round its boundary the walk meets
     const j = joinEdges(m, { ...r, faces, indices: Uint32Array.from(list.flat()) }, 0.5);
     assert.deepEqual([j.joined, j.open], [[1], []], `reversed ${reversed}`);
   }
+});
+
+/** `r` (quads) with each face's quad a grid of g x g cells, each two triangles wound as the quad's, each edge's
+ * polyline g segments. */
+function grids(r: TessellationResult, g: number): TessellationResult {
+  const positions: number[] = [], indices: number[] = [];
+  const faces = r.faces.map((f) => {
+    const c = [0, 1, 2, 3].map((k) => Array.from(r.positions.subarray(3 * (r.indices[f.start]! + k),
+      3 * (r.indices[f.start]! + k) + 3)));
+    const base = positions.length / 3, start = indices.length;
+    for (let j = 0; j <= g; j++) for (let i = 0; i <= g; i++) {
+      const u = i / g, v = j / g;
+      positions.push(...[0, 1, 2].map((x) => (1 - u) * (1 - v) * c[0]![x]! + u * (1 - v) * c[1]![x]!
+        + u * v * c[2]![x]! + (1 - u) * v * c[3]![x]!));
+    }
+    const at = (i: number, j: number) => base + j * (g + 1) + i;
+    for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) {
+      indices.push(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1));
+    }
+    return { ...f, start, count: indices.length - start };
+  });
+  const edgePositions: number[] = [];
+  const edges = r.edges!.map((e) => {
+    const p = Array.from(r.edgePositions!.subarray(3 * e.start, 3 * e.start + 6)), start = edgePositions.length / 3;
+    for (let i = 0; i <= g; i++) edgePositions.push(...[0, 1, 2].map((x) => p[x]! + (i / g) * (p[x + 3]! - p[x]!)));
+    return { ...e, start, count: g + 1 };
+  });
+  return { ...r, positions: Float32Array.from(positions), indices: Uint32Array.from(indices), faces,
+    edgePositions: Float32Array.from(edgePositions), edges };
+}
+
+/** n unit boxes, each face an 8 x 8 grid; each box's first face's first corner moved 0.02 along both its sides
+ * (inside JOIN_CORNER): its two edges there open, joined with the corner moved back onto their end (so every edge's
+ * flip check runs). */
+function boxes(n: number) {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  for (let k = 0; k < n; k++) {
+    const shell = box(b, [1, 1, 1], [2 * k, 0, 0], 100 * k);
+    b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
+  }
+  const m = b.finish();
+  const r = grids(quads(m), 8);
+  for (const f of r.faces) {
+    if (f.entityId! % 100 !== 21) continue;
+    const i = r.indices[f.start]!;
+    r.positions[3 * i]! += 0.02;
+    r.positions[3 * i + 1]! += 0.02;
+  }
+  return { m, r };
+}
+
+test('join: its work grows with the part\'s size, not its size times its open edges (each edge\'s flip check takes '
+  + 'only the triangles at the points it moves)', () => {
+  const work = (n: number) => {
+    const { m, r } = boxes(n);
+    const j = joinEdges(m, r, D);
+    assert.equal(openEdges(m, r).open.length, 2 * n);
+    assert.deepEqual([j.joined.length, j.open], [2 * n, []]);
+    // (Every box's moved corner back on its edges' end.)
+    for (const f of j.result.faces) if (f.entityId! % 100 === 21) {
+      const i = j.result.indices[f.start]!, k = Math.floor(f.entityId! / 100);
+      assert.deepEqual(Array.from(j.result.positions.subarray(3 * i, 3 * i + 3)), [2 * k, 0, 0]);
+    }
+    return j.visited;
+  };
+  // (Counted, not timed: on a loaded host the times of the linear and the quadratic are too close to tell apart.)
+  const w1 = work(40), w4 = work(160);
+  assert.ok(w4 <= 4.2 * w1, `40 boxes ${w1}, 160 boxes ${w4}`);
+});
+
+test('join: not an open edge whose polylines don\'t chain, or shorter than the snap distance', () => {
+  const [side] = edgesOf(d, 21);
+  const r = withPoint(quads(d), 21, 0);
+  const skip = (x: TessellationResult) => joinEdges(d, x, D).skipped.get(side!);
+  // The control: joined.
+  assert.deepEqual(joinEdges(d, r, D).joined, [side]);
+  // A second piece a unit off its ends (past the deflection): not chained.
+  const mine = r.edges!.findIndex((e) => e.entityId === side), e = r.edges![mine]!;
+  const pts = Array.from(polyline(r, side!));
+  const ep = Float32Array.from([...r.edgePositions!, ...pts.map((x, k) => (k % 3 === 2 ? x + 1 : x))]);
+  assert.equal(skip({ ...r, edgePositions: ep, edges: [...r.edges!, { ...e, start: r.edgePositions!.length / 3 }] }),
+    'polylinesUnchained');
+  // Face 21's point 5e-4 along the side from its first corner, the side's polyline only that far: open there, and
+  // shorter than the snap distance (1e-3 at D); 2e-3 long, past it, it isn't that.
+  assert.equal(JOIN_SNAP * D, 1e-3);
+  const short = (at: number) => {
+    const x = withPoint(quads(d), 21, 0, at), q = Float32Array.from(x.edgePositions!);
+    for (let j = 0; j < 3; j++) q[3 * (e.start + 1) + j] = q[3 * e.start + j]! + at * (q[3 * (e.start + 1) + j]!
+      - q[3 * e.start + j]!);
+    return { ...x, edgePositions: q };
+  };
+  assert.deepEqual(openEdges(d, short(5e-4)).open, [side]);
+  assert.equal(skip(short(5e-4)), 'tooShort');
+  assert.notEqual(skip(short(2e-3)), 'tooShort');
+});
+
+test('join: not an edge whose faces\' points can\'t be put in one order along it within the snap distance', () => {
+  // A T-point on face 24 1e-3 from its corner at (1, 1, 0) (the snap distance at D), and face 26's copy of that
+  // corner moved 7e-4 along x: the edge face 21 shares with 26 has points within the snap of each other that the
+  // faces meet in different orders.
+  const t = withPoint(quads(d), 24, 3, 0.001);
+  const f26 = t.faces.find((f) => f.entityId === 26)!, corner = t.indices[f26.start + 1]!;
+  assert.deepEqual(Array.from(t.positions.subarray(3 * corner, 3 * corner + 3)), [1, 1, 0]);
+  const moved = (by: number) => {
+    const p = Float32Array.from(t.positions);
+    p[3 * corner] = p[3 * corner]! + by;
+    return { ...t, positions: p };
+  };
+  const edge = edgesOf(d, 21).find((e) => edgesOf(d, 26).includes(e))!;
+  const j = joinEdges(d, moved(7e-4), D);
+  assert.deepEqual([j.skipped.get(edge), j.joined.includes(edge)], ['cornersApartSnap', false]);
+  // Not moved: nothing open there.
+  assert.ok(!openEdges(d, moved(0)).open.includes(edge));
 });

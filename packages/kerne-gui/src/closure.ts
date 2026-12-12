@@ -44,16 +44,16 @@ export function closesUp(positions: Float32Array, triangles: Uint32Array): boole
     if (j - i === 1) {
       const lo = Math.floor(edge / nv), hi = edge % nv;
       const [a, b] = sorted[i]! % 2 ? [hi, lo] : [lo, hi];
+      // (Comparing every pair below: gaps have few edges (planet_pulley 14); so many is no near-solid. Stopped here,
+      // before the map holds them: an open mesh's would pass a Map's 2^24 entries.)
+      if (++boundary > MAX_BOUNDARY) return false;
       const list = out.get(a);
       if (list) list.push(b);
       else out.set(a, [b]);
-      boundary++;
     }
     i = j;
   }
   if (!boundary) return true;
-  // Comparing every pair: gaps have few edges (planet_pulley 14); so many is no near-solid.
-  if (boundary > MAX_BOUNDARY) return false;
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < p.length; i += 3) {
     for (let k = 0; k < 3; k++) {

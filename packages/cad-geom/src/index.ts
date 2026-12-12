@@ -5,6 +5,8 @@
 // result says so in `status` (makeCurve's), with nothing else in it. Per-item statuses and certainties are codes, the
 // indices of STATUS and CERTAINTY.
 
+import { BrepFormatError } from '@ncotb/cad-brep';
+
 /** result.h's Status, by code. */
 export const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'] as const;
 export type Status = (typeof STATUS)[number];
@@ -22,6 +24,44 @@ export type StopWhy = (typeof STOP_WHY)[number];
 export const END_CHECK = ['unchecked', 'same', 'periods', 'seamOther', 'different', 'vertexOff'] as const;
 export type EndCheck = (typeof END_CHECK)[number];
 export type PcurveMethod = (typeof PCURVE_METHOD)[number];
+
+/** What a Geometry refuses, a caller's bug, by GeometryError's code: its data. */
+export interface GeometryErrorData {
+  /** Used after dispose(). */
+  disposed: Record<string, never>;
+  /** setDeflection's deflection, not a number at least 0. */
+  deflection: { deflection: number };
+  /** paramAtLength's lengths, not one per parameter. */
+  lengths: { params: number; lengths: number };
+  /**
+   * The module isn't the one this layer speaks to (stale, or its glue from another build): a function it lacks
+   * (cg_api_version where it has none), or its API version and this layer's.
+   */
+  module: { missing?: string; version?: { have: number; want: number } };
+}
+export type GeometryErrorCode = keyof GeometryErrorData;
+
+const GEOMETRY_ERROR_MESSAGES: { readonly [C in GeometryErrorCode]: (d: GeometryErrorData[C]) => string } = {
+  disposed: () => 'cad-geom: Geometry used after dispose()',
+  deflection: (d) => `cad-geom: deflection ${d.deflection} refused`,
+  lengths: (d) => `cad-geom: paramAtLength has ${d.lengths} lengths for ${d.params} parameters`,
+  module: (d) => `cad-geom: the module ${d.missing !== undefined ? `lacks ${d.missing}`
+    : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-geom/build.sh `
+    + 'module), with its glue from the same build',
+};
+
+/** A Geometry's refusal: `code` its kind, `data` its facts, the message made from them. */
+export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> extends Error {
+  readonly code: C;
+  readonly data: GeometryErrorData[C];
+
+  constructor(code: C, data: GeometryErrorData[C]) {
+    super((GEOMETRY_ERROR_MESSAGES[code] as (x: GeometryErrorData[C]) => string)(data));
+    this.name = 'GeometryError';
+    this.code = code;
+    this.data = data;
+  }
+}
 
 /** The module's C API version this layer speaks (cg_api_version). */
 const API_VERSION = 3;
@@ -95,10 +135,9 @@ async function load(opts: GeomInitOptions): Promise<GeomModule> {
     printErr: () => {},
   }), failed])) as GeomExports;
   const version = exports._cg_api_version;
-  if (typeof version !== 'function' || version() !== API_VERSION) {
-    throw new Error(`cad-geom: the module's API isn't version ${API_VERSION}: rebuild it (packages/cad-geom/build.sh `
-      + 'module), with its glue from the same build');
-  }
+  if (typeof version !== 'function') throw new GeometryError('module', { missing: 'cg_api_version' });
+  const have = version();
+  if (have !== API_VERSION) throw new GeometryError('module', { version: { have, want: API_VERSION } });
   return { exports };
 }
 
@@ -385,7 +424,7 @@ export class Geometry {
     this.x.HEAPU8.set(bytes, p);
     // The model owns the copy from here, freeing it if it isn't a model.
     this.handle = this.fn('model_new')(p, bytes.length);
-    if (this.handle < 0) throw new TypeError('cad-geom: not a B-rep buffer (cad-brep\'s format)');
+    if (this.handle < 0) throw new BrepFormatError('refused', { reader: 'cad-geom' });
     this.curves = this.fn('model_curves')(this.handle);
     this.surfaces = this.fn('model_surfaces')(this.handle);
   }
@@ -531,7 +570,7 @@ export class Geometry {
   /** paramAtLength from t0[i] forward by length[i] at relTol. */
   paramAtLength(row: number, t0: ArrayLike<number>, length: ArrayLike<number>, relTol: number): Estimates {
     const n = t0.length;
-    if (length.length !== n) throw new RangeError('cad-geom: paramAtLength needs as many lengths as parameters');
+    if (length.length !== n) throw new GeometryError('lengths', { params: n, lengths: length.length });
     const [s, value, error, statuses] = this.call('curve_param_at_length', row, { f64: t0 }, { f64: length }, n,
       relTol, { out: 'f64', n }, { out: 'f64', n }, { out: 'u8', n });
     return { status: STATUS[s]!, value: value as Float64Array, error: error as Float64Array,
@@ -685,7 +724,9 @@ export class Geometry {
    * this where more). Before any face is asked of.
    */
   setDeflection(deflection: number): void {
-    if (this.fn('model_deflection')(this.live(), deflection) !== 0) throw new RangeError(`deflection ${deflection}`);
+    if (this.fn('model_deflection')(this.live(), deflection) !== 0) {
+      throw new GeometryError('deflection', { deflection });
+    }
   }
 
   // -- Faces: 2D geometry on a face's loops (geom2d.h; cad_geom_api.cpp says how the loops, periods, pole lines and
@@ -737,6 +778,20 @@ export class Geometry {
       tolerance: tolerance as Float64Array };
   }
 
+  /**
+   * Whether each of the face's loops runs against its sense, by the rule the mesher's chain() shares (sense.h's
+   * loopSense) on the face API's own reading of the loop (cg_face_sense): per loop -1 undecided (the rule's scope: a
+   * loop winding a period, a joint near a pole but not on its line, seam uses whose side means nothing, or verdicts
+   * that disagree), 0 agrees or nothing to say, else bits: 1 a seam use's side says against, 2 a jump along a pole
+   * line between two uses of one edge does. `periodic` false where the surface isn't periodic (every loop 0).
+   */
+  faceSense(face: number, loops: number): { status: FaceStatus; periodic: boolean; against: Int32Array } {
+    const [s, out] = this.call('face_sense', face, { out: 'i32', n: loops + 1 });
+    const o = out as Int32Array;
+    return s !== 0 ? { status: faceStatus(s), periodic: false, against: new Int32Array(loops) }
+      : { status: 'ok', periodic: o[0] === 1, against: o.slice(1) };
+  }
+
   /** nest2 on the face's loops: each loop's parent among the face's loops (-1 outermost, and vertex loops). */
   nestFace(face: number, loops: number, tol3d = NaN):
     { status: FaceStatus; nest: Status; parents: Int32Array } {
@@ -764,12 +819,12 @@ export class Geometry {
   /** The module's cg_<name> (cad_geom_api.cpp; build.sh exports each). */
   private fn(name: string): Fn {
     const f = this.x[`_cg_${name}`];
-    if (!f) throw new Error(`cad-geom: the module lacks cg_${name}: rebuild it (packages/cad-geom/build.sh module)`);
+    if (!f) throw new GeometryError('module', { missing: `cg_${name}` });
     return f;
   }
 
   private live(): number {
-    if (this.handle < 0) throw new Error('cad-geom: Geometry used after dispose()');
+    if (this.handle < 0) throw new GeometryError('disposed', {});
     return this.handle;
   }
 

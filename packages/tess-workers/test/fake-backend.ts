@@ -3,10 +3,10 @@
 // 6 throw an ordinary error, 7 throw a TessellationError with a time limit of 50 ms, 8 report data[1] progresses
 // (face ids 1, 2, ...) then hang, 9 spin until its thread has used data[1] x 10 ms of CPU, reporting progress every
 // 5 ms, 10 wait data[1] x 10 ms with little CPU, reporting progress every 20 ms.
-// Every result names its backend instance, so the tests can tell when a worker was replaced. Init fails with the
-// option `fail`, or after the time `failAfter`.
+// Every result names its backend instance (as its backend, and in words), so the tests can tell when a worker was
+// replaced. Init fails with the option `fail`, or after the time `failAfter`.
 
-import { TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
+import { coded, TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
   type Tessellator } from '@ncotb/cad-scene';
 
 export class FakeTessellator implements Tessellator {
@@ -49,13 +49,14 @@ export class FakeTessellator implements Tessellator {
     if (mode === 4) await new Promise((r) => setTimeout(r, arg * 10));
     if (mode === 5) process.exit(3);
     if (mode === 6) throw new Error('ordinary');
-    if (mode === 7) throw new TessellationError('own limit', 50);
+    if (mode === 7) throw new TessellationError('own limit', 'timeout', { timeoutMs: 50 });
     return {
       origin: req.origin ?? [0, 0, 0],
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
       indices: new Uint32Array([0, 1, 2]),
       faces: [{ entityId: req.rootId ?? null, start: 0, count: 3 }],
-      diagnostics: [{ severity: 'info', message: this.instance }],
+      diagnostics: [coded('info', 'occt.printed', { text: this.instance, charsLeftOut: 0 })],
+      backend: this.instance,
     };
   }
 
@@ -74,9 +75,9 @@ export class FakeTessellator implements Tessellator {
  */
 const jobInstance = Math.random().toString(36).slice(2);
 export async function fakeJob(input: { mode: string; n?: number; progress?: number; ms?: number },
-  progress: (message: string) => void): Promise<unknown> {
+  progress: (message: string, data?: unknown) => void): Promise<unknown> {
   if (input.mode === 'throw') throw new Error('job refused');
-  for (let k = 1; k <= (input.progress ?? 0); k++) progress(`step ${k}`);
+  for (let k = 1; k <= (input.progress ?? 0); k++) progress(`step ${k}`, { step: k });
   if (input.mode === 'hang') for (;;);
   if (input.mode === 'wait') await new Promise((r) => setTimeout(r, input.ms));
   if (input.mode === 'spin') {

@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <cstdio>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -71,8 +73,20 @@ double minAngle = PartOptions{}.minAngle;
 double maxEdgeFraction = 0;
 // PartOptions::elementaryStretchCap for the next calls (0: none).
 double elementaryStretchCap = 0;
+// PartOptions::elementaryWidthSize for the next calls (0: none).
+double elementaryWidthSize = 0;
+// PartOptions::freeFormStretchCap for the next calls (0: none).
+double freeFormStretchCap = 0;
+// PartOptions::elementaryStretchBudget and freeFormStretchBudget for the next calls (0: none).
+double elementaryStretchBudget = PartOptions{}.elementaryStretchBudget;
+double freeFormStretchBudget = PartOptions{}.freeFormStretchBudget;
 // PartOptions::flipShape for the next calls.
 bool flipShape = PartOptions{}.flipShape;
+// PartOptions::memoryBudget's default here: WebAssembly's 4 GB less half a GB for what the account doesn't count (the
+// model, the edges' meshes, the allocator's slack, the caller's copies).
+constexpr double kDefaultMemoryBudget = 3.5 * 1073741824.0;
+// PartOptions::memoryBudget for the next calls (0: none).
+double memoryBudget = kDefaultMemoryBudget;
 // PartOptions::edgeAngle for the next calls (radians; negative: the faces' angle).
 double edgeAngle = -1;
 // x in JSON, round-tripping.
@@ -102,6 +116,8 @@ double areaBalance = PartOptions{}.areaBalance;
 double thinTiltLimit = PartOptions{}.thinTiltLimit;
 // PartOptions::collapseNeedles for the next calls.
 bool collapseNeedles = PartOptions{}.collapseNeedles;
+// PartOptions::stepOverTangles for the next calls.
+bool stepOverTangles = PartOptions{}.stepOverTangles;
 // PartOptions::fanUnderTolerance for the next calls.
 bool fanUnderTolerance = PartOptions{}.fanUnderTolerance;
 // PartOptions::meshCurls for the next calls.
@@ -176,7 +192,12 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.capFloor = capFloor, opts.capMultiple = capMultiple, opts.capCeiling = capCeiling;
   opts.minAngle = minAngle;
   opts.elementaryStretchCap = elementaryStretchCap;
+  opts.elementaryWidthSize = elementaryWidthSize;
+  opts.freeFormStretchCap = freeFormStretchCap;
+  opts.elementaryStretchBudget = elementaryStretchBudget;
+  opts.freeFormStretchBudget = freeFormStretchBudget;
   opts.flipShape = flipShape;
+  opts.memoryBudget = memoryBudget;
   opts.edgeAngle = edgeAngle;
   opts.countInsertions = countInsertions;
   opts.countAngles = countAngles;
@@ -188,6 +209,7 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.areaBalance = areaBalance;
   opts.thinTiltLimit = thinTiltLimit;
   opts.collapseNeedles = collapseNeedles;
+  opts.stepOverTangles = stepOverTangles;
   opts.fanUnderTolerance = fanUnderTolerance;
   opts.meshCurls = meshCurls;
   opts.failFoldedFans = failFoldedFans;
@@ -207,7 +229,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 23; }
+int tc_api_version() { return 30; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -246,6 +268,35 @@ void tc_set_max_edge(double fraction) { maxEdgeFraction = std::isfinite(fraction
  * meshing; 0 (or under 1, or not finite): none.
  */
 void tc_set_elementary_stretch_cap(double cap) { elementaryStretchCap = std::isfinite(cap) && cap >= 1 ? cap : 0; }
+
+/**
+ * The next calls' PartOptions::elementaryWidthSize: elementary faces' size held to this times their width; 0 (or not
+ * positive, or not finite): none.
+ */
+void tc_set_elementary_width_size(double k) { elementaryWidthSize = std::isfinite(k) && k > 0 ? k : 0; }
+
+/**
+ * The next calls' PartOptions::freeFormStretchCap: free-form faces' stretch capped at this from their first meshing,
+ * their point cap's multiple then PartOptions::freeFormCapMultiple; 0 (or under 1, or not finite): none.
+ */
+void tc_set_free_form_stretch_cap(double cap) { freeFormStretchCap = std::isfinite(cap) && cap >= 1 ? cap : 0; }
+
+/**
+ * The next calls' PartOptions::elementaryStretchBudget and freeFormStretchBudget (expected triangles; 0, negative or
+ * not finite: none).
+ */
+void tc_set_stretch_budgets(double elementary, double freeForm) {
+  elementaryStretchBudget = std::isfinite(elementary) && elementary > 0 ? elementary : 0;
+  freeFormStretchBudget = std::isfinite(freeForm) && freeForm > 0 ? freeForm : 0;
+}
+
+/**
+ * The next calls' PartOptions::memoryBudget, bytes: 0 none; negative or not finite the default, WebAssembly's 4 GB less
+ * half a GB (kDefaultMemoryBudget).
+ */
+void tc_set_memory_budget(double bytes) {
+  memoryBudget = !std::isfinite(bytes) || bytes < 0 ? kDefaultMemoryBudget : bytes;
+}
 
 /** The next calls' PartOptions::flipShape: each face's interior sides flipped for its facets' shape (off: 0). */
 void tc_set_flip_shape(int on) { flipShape = on != 0; }
@@ -299,6 +350,8 @@ void tc_set_area_balance(double limit) { areaBalance = limit >= 0 ? limit : Part
 void tc_set_thin_tilt_limit(double limit) { thinTiltLimit = limit >= 0 ? limit : PartOptions{}.thinTiltLimit; }
 /** Whether the next calls collapse their faces' needles (PartOptions::collapseNeedles); default 1. */
 void tc_set_collapse_needles(int on) { collapseNeedles = on != 0; }
+/** Whether the next calls step over edges whose curves cross themselves (PartOptions::stepOverTangles); default 1. */
+void tc_set_step_over_tangles(int on) { stepOverTangles = on != 0; }
 /** Whether the next calls fan faces smaller than the part's tolerance (PartOptions::fanUnderTolerance); default 1. */
 void tc_set_fan_under_tolerance(int on) { fanUnderTolerance = on != 0; }
 /**
@@ -325,19 +378,34 @@ void tc_set_analysis(const uint8_t* data, int size) {
   analysisSize = size > 0 ? static_cast<size_t>(size) : 0;
 }
 
-/**
- * Meshes the part in `data` (cad-brep's buffer, `size` bytes) at the deflections, positions minus (ox, oy, oz); with
- * `wantEdges`, its model edges as polylines too. 0, or -1 where the bytes aren't a model.
- */
-int tc_tessellate(const uint8_t* data, int size, double linear, double angular, double ox, double oy, double oz,
-  int wantEdges) {
+/** tc_tessellate's meshing, which may throw (std::bad_alloc). */
+namespace tesskerne {
+
+/** `x` as a JSON string: quoted, its quotes and backslashes escaped, control characters as \\u escapes. */
+std::string jsonString(const std::string& x) {
+  std::string q = "\"";
+  for (unsigned char c : x) {
+    if (c == '"' || c == '\\') q += '\\', q += static_cast<char>(c);
+    else if (c < 0x20) {
+      char u[8];
+      std::snprintf(u, sizeof u, "\\u%04x", c);
+      q += u;
+    } else q += static_cast<char>(c);
+  }
+  return q + "\"";
+}
+
+}  // namespace tesskerne
+
+static int tessellatePart(const uint8_t* data, int size, double linear, double angular, double ox, double oy,
+  double oz, int wantEdges) {
   result = {};
   // (The model's views need 8-byte alignment: a copy that has it.)
   std::vector<uint64_t> buf((static_cast<size_t>(size) + 7) / 8);
   std::memcpy(buf.data(), data, static_cast<size_t>(size));
   Model m(reinterpret_cast<const uint8_t*>(buf.data()), static_cast<size_t>(size));
   if (!m.ok()) {
-    result.diag = "{\"error\":\"not a cad-brep model\"}";
+    result.diag = "{\"error\":\"not a cad-brep model\",\"errorKind\":\"notModel\"}";
     return -1;
   }
   const SurfaceFaces surfaceFaces(m);
@@ -352,16 +420,22 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
   PartMesher pm(m, opts);
   std::vector<uint32_t> failed, failedRows, failedStatus, refused, unsplit, unsettled, fanned, curled, sampled,
     againstSense, holesOnly;
-  std::vector<uint32_t> ringBlocked, ringBlockedRounds, capped, dropped, droppedCount;
+  std::vector<uint32_t> ringBlocked, ringBlockedRounds, capped, dropped, droppedCount, graded, overBudget, memoryCapped;
+  std::vector<uint32_t> stripped;
+  std::string strippedWidth = "[";
+  std::string gradedStretch = "[", overBudgetExpected = "[", memoryCappedFrom = "[", memoryCappedTo = "[";
   // (Each face kept with a defect, PartOptions::keepDefects: [id, turned, deviation over max(d, tol), capped 0/1, past
   // the limits 0/1, its edges off its surface past max(d, tol): 1 an edge, 2 a vertex, else 0, its id, the distance
   // in mm].)
   std::string kept = "[";
-  std::vector<uint32_t> folded;
+  std::vector<uint32_t> folded, loosened;
   std::vector<uint32_t> refusedBy(kRefusalKinds, 0), inserted(kInsertionKinds, 0), thin;
   std::string thinArea = "[";
   uint32_t folds = 0;
   std::vector<std::string> failedCause;
+  std::vector<FaceCause> failedCode;
+  // (Each failed face's FaceMesh::figures, the numbers its cause states, as a JSON object of those it states.)
+  std::string figures = "[";
   // Refused triangles, and those of them in a pole's fan (a corner at a surface singularity's point).
   size_t refusedTriangles = 0, poleSlivers = 0;
   const Tolerances tols(m);
@@ -393,9 +467,29 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
       expected += b;
     }
   expected += "]";
+  // (The output's buffers at their sizes at once: grown by doubling they'd briefly need half again what they hold,
+  // beside every face's mesh.)
+  {
+    size_t points = 0, indices = 0;
+    for (int f = 0; f < m.faces(); f++) {
+      const FaceMesh& fm = pm.face(f);
+      if (fm.status == Status::ok && !fm.triangles.empty()) points += fm.points.size(), indices += fm.triangles.size();
+    }
+    result.positions.reserve(3 * points), result.normals.reserve(3 * points), result.indices.reserve(indices);
+  }
   const double tol = tols.part();
   for (int f = 0; f < m.faces(); f++) {
     const FaceMesh& fm = pm.face(f);
+    if (fm.gradedStretch > 0)
+      gradedStretch += (graded.empty() ? "" : ",") + num(fm.gradedStretch), graded.push_back(faceId[f]);
+    if (fm.overBudget > 0)
+      overBudgetExpected += (overBudget.empty() ? "" : ",") + num(std::round(fm.overBudget)),
+        overBudget.push_back(faceId[f]);
+    if (fm.capBeforeMemory > 0 && fm.capped) {
+      const char* sep = memoryCapped.empty() ? "" : ",";
+      memoryCappedFrom += sep + num(fm.capBeforeMemory), memoryCappedTo += sep + num(fm.cap);
+      memoryCapped.push_back(faceId[f]);
+    }
     uint32_t base = static_cast<uint32_t>(result.positions.size() / 3), start = static_cast<uint32_t>(
       result.indices.size());
     if (fm.status == Status::ok && !fm.triangles.empty()) {
@@ -433,10 +527,10 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
           poleSlivers += pole;
         }
       }
-      // (Its triage values: (c) passed where nothing it kept was refused for deviation, else its measured worst, a
-      // lower bound where past the check's limit, failed unmeasured where not measured; and where its edges lie off
-      // its surface past max(d, tol), at least that far (the mesh's points on them are); (d) passed where nothing
-      // was refused for its normals, else failed unmeasured: the mesher doesn't keep the angle.)
+      // (Its triage values: crit-distance passed where nothing it kept was refused for deviation, else its measured
+      // worst, a lower bound where past the check's limit, failed unmeasured where not measured; and where its edges
+      // lie off its surface past max(d, tol), at least that far (the mesh's points on them are); crit-angle passed
+      // where nothing was refused for its normals, else failed unmeasured: the mesher doesn't keep the angle.)
       {
         const int byDeviation = fm.refusedBy[static_cast<int>(Refusal::deviationClosedForm)]
           + fm.refusedBy[static_cast<int>(Refusal::deviationSampled)]
@@ -469,10 +563,13 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
       }
       if (fm.sampled) sampled.push_back(faceId[f]);
       if (fm.seamUnsettled) unsettled.push_back(faceId[f]);
-      if (fm.fannedUnderTolerance) fanned.push_back(faceId[f]);
+      if (fm.fannedUnderTolerance && std::isnan(fm.stripWidth)) fanned.push_back(faceId[f]);
+      if (fm.fannedUnderTolerance && !std::isnan(fm.stripWidth))
+        strippedWidth += (stripped.empty() ? "" : ",") + num(fm.stripWidth), stripped.push_back(faceId[f]);
       if (fm.curled) curled.push_back(faceId[f]);
       if (fm.againstSense) againstSense.push_back(faceId[f]);
       if (fm.holesOnly) holesOnly.push_back(faceId[f]);
+      if (fm.loosened) loosened.push_back(faceId[f]);
       if (fm.foldsRepaired) folded.push_back(faceId[f]), folds += static_cast<uint32_t>(fm.foldsRepaired);
     } else {
       if (fm.capped) capped.push_back(faceId[f]);
@@ -481,6 +578,32 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
       failedStatus.push_back(static_cast<uint32_t>(fm.status == Status::ok ? Status::invalidModel : fm.status));
       failedCause.push_back(fm.status == Status::ok ? "meshed to no triangles" : fm.cause.empty() ? "cause not given"
         : fm.cause);
+      failedCode.push_back(fm.status == Status::ok ? FaceCause::noTriangles : fm.code);
+      const FaceMesh::CauseFigures& x = fm.figures;
+      std::string o;
+      auto add = [&](const char* k, const std::string& v) {
+        o += (o.empty() ? "\"" : ",\"") + std::string(k) + "\":" + v;
+      };
+      if (x.turned >= 0) add("turned", num(x.turned));
+      if (!std::isnan(x.deviation))
+        add("deviation", "{\"timesD\":" + num(x.deviation) + ",\"limit\":" + num(x.deviationLimit) + ",\"within\":" +
+          num(x.within) + "}");
+      if (fm.code == FaceCause::offSurfacePastLimit) {
+        const bool edge = fm.offSurfaceEdge >= 0;
+        const uint32_t id = edge ? m.u32(CBR_EDGE_ID)[fm.offSurfaceEdge]
+          : fm.offSurfaceVertex >= 0 ? m.u32(CBR_VERTEX_ID)[fm.offSurfaceVertex] : 0;
+        add("offSurface", std::string("{\"kind\":\"") + (edge ? "edge" : "vertex") + "\",\"id\":" + num(id) +
+          ",\"distance\":" + num(fm.offSurface) + ",\"ratio\":" + num(fm.offSurface / fm.offSurfaceWithin) + "}");
+      }
+      if (x.foldedEdges >= 0) add("foldedEdges", num(x.foldedEdges));
+      if (x.windingFaults >= 0) add("windingFaults", num(x.windingFaults));
+      const std::string cap = ",\"cap\":" + num(fm.cap) + ",\"expected\":" + num(fm.capExpected) +
+        (fm.capBeforeMemory > 0 ? ",\"capBefore\":" + num(fm.capBeforeMemory) : std::string());
+      if (x.cappedTriangles >= 0) add("capped", "{\"triangles\":" + num(x.cappedTriangles) + cap + "}");
+      if (fm.code == FaceCause::outOfMemory || fm.code == FaceCause::exception)
+        add("thrown", "{" + cap.substr(1) + (x.memoryGiB >= 0 ? ",\"memoryGiB\":" + num(x.memoryGiB) : std::string()) +
+          "}");
+      figures += (figures.size() > 1 ? ",{" : "{") + o + "}";
     }
     result.faces.insert(result.faces.end(), {faceId[f], start, static_cast<uint32_t>(result.indices.size()) - start});
   }
@@ -597,33 +720,55 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
       }
     }
   }
-  // (Causes are this code's own ASCII phrases: no quotes or backslashes to escape.)
-  std::string causes = "[";
-  for (size_t i = 0; i < failedCause.size(); i++) causes += (i ? ",\"" : "\"") + failedCause[i] + "\"";
-  causes += "]";
+  // (A cause can hold an exception's own message: escaped.)
+  std::string causes = "[", codes = "[";
+  for (size_t i = 0; i < failedCause.size(); i++)
+    causes += (i ? "," : "") + jsonString(failedCause[i]),
+      codes += (i ? ",\"" : "\"") + std::string(causeName(failedCode[i])) + "\"";
+  causes += "]", codes += "]", figures += "]";
   const ProjectionCounts& pc = pm.edges().projections();
   const TraceCounts& tc = pm.edges().traces();
-  // Each local step that fell back on the global search: [edge id, edge parameter, distance, why].
+  // Each local step that fell back on the global search: [edge id, edge parameter, distance, why, its kind's name].
   std::string fallbacks = "[";
   for (const TraceFallback& x : pm.edges().traceFallbacks()) {
     char row[96];
     std::snprintf(row, sizeof row, "[%u,%.17g,%.17g,\"", m.u32(CBR_EDGE_ID)[m.coedgeEdge(x.coedge)], x.t,
       x.distance);
-    fallbacks += (fallbacks.size() > 1 ? "," : "") + std::string(row) + x.why + "\"]";
+    fallbacks += (fallbacks.size() > 1 ? "," : "") + std::string(row) + x.why + "\",\"" + fallbackName(x.kind) +
+      "\"]";
   }
   fallbacks += "]";
+  // Each tangle stepped over: [edge id, lo, hi, reach, face ids...].
+  std::string tangles = "[";
+  for (const Tangle& g : pm.edges().tangles()) {
+    char row[96];
+    std::snprintf(row, sizeof row, "[%u,%.17g,%.17g,%.17g", m.u32(CBR_EDGE_ID)[g.edge], g.lo, g.hi, g.reach);
+    tangles += (tangles.size() > 1 ? "," : "") + std::string(row);
+    for (int32_t f : g.faces) tangles += "," + std::to_string(m.u32(CBR_FACE_ID)[f]);
+    tangles += "]";
+  }
+  tangles += "]";
   result.diag = "{\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
-    ids(failedStatus) + ",\"failedCause\":" + causes + ",\"refused\":" + ids(refused) +
+    ids(failedStatus) + ",\"failedCause\":" + causes + ",\"failedCode\":" + codes + ",\"failedFigures\":" + figures +
+    ",\"refused\":" + ids(refused) +
     ",\"unsplit\":" + ids(unsplit) + ",\"unsettled\":" + ids(unsettled) + ",\"fanned\":" + ids(fanned) +
+    ",\"stripped\":" + ids(stripped) + ",\"strippedWidth\":" + strippedWidth + "]" +
     ",\"curled\":" + ids(curled) + ",\"sampled\":" + ids(sampled) +
     ",\"againstSense\":" + ids(againstSense) + ",\"holesOnly\":" + ids(holesOnly) + ",\"folded\":" + ids(folded) +
     ",\"ringBlocked\":" + ids(ringBlocked) + ",\"ringBlockedRounds\":" + ids(ringBlockedRounds) +
     ",\"splitsDropped\":" + ids(dropped) + ",\"splitsDroppedCount\":" + ids(droppedCount) + ",\"capped\":" +
-    ids(capped) + ",\"kept\":" + kept + "]" +
+    ids(capped) + ",\"graded\":" + ids(graded) + ",\"gradedStretch\":" + gradedStretch + "]" +
+    ",\"overBudget\":" + ids(overBudget) + ",\"overBudgetExpected\":" + overBudgetExpected + "]" +
+    ",\"memoryCapped\":" + ids(memoryCapped) + ",\"memoryCappedFrom\":" + memoryCappedFrom + "]" +
+    ",\"memoryCappedTo\":" + memoryCappedTo + "]" + ",\"memoryBudget\":" + num(opts.memoryBudget) +
+    ",\"tangles\":" + tangles +
+    ",\"kept\":" + kept +
+    "]" +
     ",\"refusedBy\":" + ids(refusedBy) + ",\"inserted\":" + ids(inserted) + ",\"thin\":" + ids(thin) +
     ",\"thinArea\":" + thinArea + "]" + ",\"folds\":" +
     std::to_string(folds) + ",\"projections\":[" + std::to_string(pc.withinMesh) + "," +
-    std::to_string(pc.atEdgeTolerance) + "," + std::to_string(pc.byInversion) + "],\"traces\":[" +
+    std::to_string(pc.pastTight) + "," + std::to_string(pc.byInversion) + "],\"loosened\":" + ids(loosened) +
+    ",\"traces\":[" +
     std::to_string(tc.local) + "," + std::to_string(tc.global) + "],\"traceFallbacks\":" + fallbacks + ",\"rounds\":" +
     std::to_string(pm.rounds()) + ",\"refusedTriangles\":" + std::to_string(refusedTriangles) +
     ",\"poleSlivers\":" + std::to_string(poleSlivers) + ",\"curvesLeftOut\":" + ids(curvesLeftOut) +
@@ -631,6 +776,41 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
     (countExpected ? ",\"expected\":" + expected : std::string()) +
     (opts.d.maxEdge > 0 ? ",\"maxEdge\":[" + num(opts.d.maxEdge) + "," + num(partLength) + "]" : std::string()) + "}";
   return 0;
+}
+
+/**
+ * Meshes the part in `data` (cad-brep's buffer, `size` bytes) at the deflections, positions minus (ox, oy, oz); with
+ * `wantEdges`, its model edges as polylines too. 0; or -1 with the diagnostics' "error": where the bytes aren't a
+ * model, or where the meshing threw past its faces' own catch (part.cpp's meshFace: out of memory in the rounds, the
+ * checks after them or this output's assembly), the part failed whole rather than the module left unusable.
+ */
+int tc_tessellate(const uint8_t* data, int size, double linear, double angular, double ox, double oy, double oz,
+  int wantEdges) {
+  try {
+    return tessellatePart(data, size, linear, angular, ox, oy, oz, wantEdges);
+  } catch (const std::exception& e) {
+    result = {};
+    char why[300];
+    const bool oom = dynamic_cast<const std::bad_alloc*>(&e) != nullptr;
+    if (oom) {
+#ifdef __EMSCRIPTEN__
+      const double gib = static_cast<double>(__builtin_wasm_memory_size(0)) * 65536 / (1 << 30);
+      std::snprintf(why, sizeof why, "out of memory meshing the part (%.2f GiB of WebAssembly's 4 in use): mesh it "
+        "at a lower stretch cap, or defeature it", gib);
+#else
+      std::snprintf(why, sizeof why, "out of memory meshing the part: mesh it at a lower stretch cap, or defeature it");
+#endif
+    } else {
+      std::string what = e.what();
+      for (char& c : what)
+        if (c == '"' || c == '\\' || static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7e)
+          c = ' ';
+      std::snprintf(why, sizeof why, "the part's meshing stopped by an exception (%.200s)", what.c_str());
+    }
+    result.diag = std::string("{\"error\":\"") + why + "\",\"errorKind\":\"" + (oom ? "outOfMemory" : "exception")
+      + "\"}";
+    return -1;
+  }
 }
 
 /**
@@ -697,8 +877,14 @@ const float* tc_points() { return result.points.data(); }
 const uint32_t* tc_point_ids() { return result.pointIds.data(); }
 /**
  * The last call's diagnostics: {"failed": [face ids], "failedRows", "failedStatus" (each one's result.h Status: an
- * empty triangulation counts as invalidModel), "failedCause" (each one's FaceMesh::cause), "refused", "unsplit",
- * "unsettled", "fanned" (faces fanned from their boundary: FaceMesh::fannedUnderTolerance), "curled" (faces whose
+ * empty triangulation counts as invalidModel), "failedCause" (each one's FaceMesh::cause), "failedCode" (each one's
+ * FaceMesh::code by edges.h's causeName: "noTriangles" for an empty triangulation), "failedFigures" (each one's
+ * figures its cause states, FaceMesh::figures, as an object of those it states: turned, deviation {timesD, limit,
+ * within}, offSurface {kind, id, distance, ratio}, foldedEdges, windingFaults, capped {triangles, cap, expected,
+ * capBefore?}, thrown {cap, expected, capBefore?, memoryGiB?}), "refused", "unsplit",
+ * "unsettled", "fanned" (faces fanned from their boundary: FaceMesh::fannedUnderTolerance), "stripped" and
+ * "strippedWidth" (faces zipped between two sides of their boundary and each one's width, mm: FaceMesh::stripWidth),
+ * "curled" (faces whose
  * loop crosses itself in 3D, meshed as its two loops, overlapping: FaceMesh::curled), "sampled" (faces
  * whose deviation accept() sampled rather than bounded: SurfaceCriteria::bounded),
  * "refusedBy" (the refused triangles by why: criteria.h's Refusal as indices, [0] unused), "inserted" (with
@@ -710,15 +896,25 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * "againstSense" (faces with a loop against their sense, meshed: FaceBoundary::againstSense), "holesOnly" (faces whose
  * edge loops are all holes, meshed as their surface's natural extent less them: FaceBoundary::holesOnly), "folded"
  * and "folds" (the faces with boundary folds repaired, and how many: FaceBoundary::foldsRepaired), "projections" (the
- * uses without p-curves, by how they were sampled: EdgeMesh::projections, [withinMesh, atEdgeTolerance,
- * byInversion]), "traces" (the samples of uses traced sample by sample, [local, global]: EdgeMesh::traces) and
- * "traceFallbacks" (each local step that fell back on the global search, [edge id, t, distance, why]), "rounds",
+ * uses without p-curves, by how they were sampled: EdgeMesh::projections, [withinMesh, pastTight, byInversion]),
+ * "loosened" (the faces whose uses were fitted again at their edges' tolerance: FaceMesh::loosened), "traces" (the
+ * samples of uses traced sample by sample, [local, global]: EdgeMesh::traces) and
+ * "traceFallbacks" (each local step that fell back on the global search, [edge id, t, distance, why,
+ * its kind's name: edges.h's fallbackName]), "rounds",
  * "refusedTriangles", "poleSlivers" (refused triangles with a corner at a pole or apex), "ringBlocked" and
  * "ringBlockedRounds" (the faces whose refinement asked for a pole ring's segment to be split, which a ring's never
  * is, and in how many rounds: FaceMesh::ringBlocked), "splitsDropped" and "splitsDroppedCount" (the faces whose
  * refinement asked for a split of a segment that is no edge's, crease's or ring's, and how many requests:
  * FaceMesh::splitsDropped; none expected), "capped" (the faces failed for refinement stopped at the
- * point cap: FaceMesh::capped), "kept" (the faces kept with a defect, PartOptions::keepDefects: [face id, triangles
+ * point cap: FaceMesh::capped), "graded" and "gradedStretch" (the faces whose stretch cap
+ * PartOptions::elementaryStretchBudget raised, and the cap each took: FaceMesh::gradedStretch), "overBudget" and
+ * "overBudgetExpected" (the free-form faces PartOptions::freeFormStretchBudget left their own stretch, and the
+ * triangles their capped metric expected: FaceMesh::overBudget), "memoryCapped", "memoryCappedFrom" and
+ * "memoryCappedTo" (the faces stopped at a point cap PartOptions::memoryBudget lowered, from what to what:
+ * FaceMesh::capBeforeMemory and capped; a face whose lowered cap its mesh didn't reach meshes as without it),
+ * "memoryBudget" (the budget in bytes, 0 none), "tangles" (each tangle stepped over, [edge id, lo, hi, reach, face
+ * ids...]: EdgeMesh::tangles), "kept" (the faces kept with a defect,
+ * PartOptions::keepDefects: [face id, triangles
  * turned, measured deviation over max(d, tol) where past the limit else 0, 1 if at its point cap, 1 if past the
  * keep limits, 1 if an edge or 2 if a vertex lies off its surface past max(d, tol) else 0, that edge's or vertex's
  * id, its distance in mm: FaceMesh::offSurface] each), "poles"

@@ -1,7 +1,8 @@
 // The keyboard shortcuts (docs/dev-notes.md): single keys, no modifiers, each pressing the control it stands for
-// (ui.ts), so it does what a click does and is recorded as that control (c, which has none, as the camera). Not while typing (a text field, a dialog) or
-// with a modifier held (the browser's and the tree's own keys: headless-tree-view.ts uses the arrows, Enter and
-// modified keys), but shift with a view's digit: a shift-click on its button (the other way round from Fit).
+// (ui.ts), so it does what a click does and is recorded as that control (c, which has none, as the camera). Not while
+// typing (a text field, a dialog) or with a modifier held (the browser's and the tree's own keys: headless-tree-view.ts
+// uses the arrows, Enter and modified keys), but shift with a view's digit: a shift-click on its button (the other way
+// round from Fit).
 
 import { AXIS_VIEWS, type ViewName } from './camera.ts';
 import type { TriangleEdgesMode } from './triangle-edges.ts';
@@ -18,6 +19,8 @@ export type Shortcut =
   | { type: 'tree' }
   /** Triangle edges, the next of its values (nextTriangleEdges). */
   | { type: 'triangleEdges' }
+  /** Roll +45 or -45 degrees ([ and ]: counterclockwise or clockwise as seen). */
+  | { type: 'roll'; degrees: 45 | -45 }
   /** Select none (Space). */
   | { type: 'selectNone' }
   /** The orbit centre onto what's under the mouse (c; Viewer.centreUnderMouse): no control, recorded as the camera. */
@@ -70,6 +73,8 @@ export function shortcutOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | '
   if (k === 'r') return { type: 'reveal' };
   if (k === 'c') return { type: 'centre' };
   if (k === ' ') return { type: 'selectNone' };
+  if (k === '[') return { type: 'roll', degrees: 45 };
+  if (k === ']') return { type: 'roll', degrees: -45 };
   const view = /^[0-9]$/.test(k) ? byKey(k) : undefined;
   return view ? { type: 'view', view, shift: false } : undefined;
 }

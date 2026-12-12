@@ -89,7 +89,7 @@ test('formatValue: every kind, and values Part 21 cannot hold', () => {
   ];
   for (const v of bad) assert.throws(() => formatValue(v), WriteError, JSON.stringify(v));
   assert.throws(() => formatInstance({ id: 9, type: 'P', attrs: [{ k: 'real', v: Infinity }] }),
-    /^WriteError: #9: real/);
+    { name: 'WriteError', id: 9 });
   assert.throws(() => formatInstance({ id: 9, parts: [] }), WriteError);
 });
 
@@ -134,7 +134,7 @@ test('chunked output, verbatim instances, malformed instances', () => {
   assert.deepEqual(instances(parseStep(writeStep(fileDocument(broken, (p) => errors.push(p))))).map(
     (i) => i.id), [1, 3]);
   assert.deepEqual(errors, [1]);
-  assert.throws(() => writeStep(fileDocument(broken)), /expected/);
+  assert.throws(() => writeStep(fileDocument(broken)), { name: 'ParseError', code: 'expectedCommaOrParen' });
 });
 
 test('edition 3 DATA sections, an empty document, makeHeader', () => {

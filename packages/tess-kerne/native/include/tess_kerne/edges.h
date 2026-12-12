@@ -16,7 +16,11 @@
 // doesn't wind (a hole) spans it, and then at the middle of the widest gap between all the loops' samples' values in
 // that direction (taken modulo the period, points at a pole left out); either only where every winding loop crosses
 // it once away from a pole (a vertex off its curve can take a loop back across; a loop through a pole crosses the
-// whole pole line there), else the next widest gap's. Each loop gets a sample where the cut crosses it.
+// whole pole line there), else the next widest gap's. Where no iso-line will do between two winding loops (a thread's
+// land between its flanks' helices), the cut leans: a line of constant slope in (u, v), slopes over a few periods
+// across the band tried first, then each long use's own. Each loop gets a sample where the cut crosses it. A change to
+// the edges that loses a crossing (a pole's ring emptying the span it lay in, for another face's fan) makes the cut
+// again, never through a span inside a ring.
 // Pseudo-edges are numbered after the model's edges.
 #pragma once
 
@@ -40,6 +44,56 @@ struct Pcurve;
 namespace tesskerne {
 
 using cadgeom::Status;
+
+/**
+ * Why a face has no mesh, beside its prose cause (FaceBoundary::code, part.h's FaceMesh::code): what the mesher's own
+ * decisions test (the stretch retry, the loosen pass) and what the API names (causeName). none where the face has a
+ * mesh or no cause is given. The API gives names, not values (consumers match those); noTriangles stays last
+ * (causeName's check).
+ */
+enum class FaceCause : uint8_t {
+  none,
+  surfaceNotMade,        // its surface not made (a kind or form cad-geom lacks)
+  noCriteria,            // no criteria for it (its (u, v) box not finite)
+  noBoundaryPoints,      // its boundary gives no points in (u, v)
+  expectedOnly,          // PartOptions::expectedOnly
+  holesWithoutExtent,    // its edge loops all holes, its surface with no natural extent to bound them
+  seamSideUnsettled,     // a seam's side in (u, v) not settled by its neighbours
+  windsBothPeriods,      // its loops wind round both periods
+  windingLoopsUnpaired,  // two loops winding round a period, not once each and opposite
+  windingWithoutPole,    // a loop winding round a period with no pole on the face's side to cut to
+  windingLoopsMany,      // more than two loops winding round a period
+  windsMoreThanOnce,     // a loop winding round a period more than once
+  noCut,                 // no cut crossing each winding loop once away from a pole
+  cutCrossingNotFound,   // a winding loop's crossing of the cut not found once along its edges
+  cutCrossingNotSampled, // a winding loop's crossing of the cut not among its samples
+  edgeNotSampled,        // an edge not sampled (its curve not made or not bounded), a loop with such an edge
+  edgeSamplingCapped,    // an edge's sampling stopped at its depth or sample cap
+  edgeOffSurface,        // a use of an edge whose curve is far off its face's surface
+  useNotSampled,         // a use of an edge with no samples on its face
+  useNotPlaced,          // a use of an edge not placed on its face (its p-curve or inversion)
+  useAtDegeneracy,       // a use of an edge through a point its surface's (u, v) degenerates at (inversion singular)
+  loopNotJoined,         // a loop's coedges not joined in (u, v)
+  loopsAtPole,           // its edge loops all within the tolerance of a pole
+  noLoopsNoExtent,       // no edge loops, its surface's natural extent not closing (a whole plane)
+  loopAtPole,            // its edge loop wholly at a pole, not fanned
+  boundaryCoincident,    // two of its boundary's points at one (u, v)
+  boundaryThroughPoint,  // its boundary in (u, v) through its own point
+  boundaryCrossing,      // its boundary in (u, v) crossing itself
+  boundaryNotDomain,     // its boundary not a domain in (u, v) (a loop under 3 points, a segment not closed)
+  capped,                // refinement stopped at its point cap
+  pastDeflection,        // meshed past its deflection, past keepDeviation's limit
+  offSurfacePastLimit,   // an edge or vertex off its surface past keepDeviation's limit
+  poleFanFolded,         // a pole's fan folding over itself
+  turnedTriangles,       // triangles turned against its surface, not mended
+  windingFault,          // kept with a defect, but an edge used twice the same way or more than twice
+  outOfMemory,           // its meshing ran out of memory
+  exception,             // its meshing stopped by another exception
+  noTriangles,           // meshed to no triangles (the API's: status ok, nothing meshed)
+};
+
+/** FaceCause's name as the API gives it ("boundaryCrossing"); "none" for none and values out of range. */
+const char* causeName(FaceCause c);
 using cadgeom::Vec2;
 using cadgeom::Vec3;
 
@@ -94,6 +148,14 @@ struct EdgeOptions {
    * vertices'). Off by default: it mends some healed faces and turns others (the bicycle's #2763, bug25287 #2134).
    */
   bool placeHealedPcurves = false;
+  /**
+   * An edge whose curve crosses itself beyond its tolerance (a crossing of a use's given p-curve in its face's (u, v),
+   * so of the curve in 3D; projected ones aren't looked at) has the tangle stepped over: its samples between the
+   * outermost crossing's two parameters dropped, the crossing kept as a sample, the span between kept empty as a pole's
+   * ring is (EdgeSamples::rings), so every face using the edge gets the same samples. EdgeMesh::tangles says each. Off:
+   * the tangle sampled as any curve, and a face it bounds on a one-to-one surface fails, its boundary crossing itself.
+   */
+  bool stepOverTangles = true;
 };
 
 /**
@@ -150,11 +212,12 @@ struct CoedgeSamples {
 
 /**
  * The uses without p-curves whose edges have 3D curves, by how they were sampled: through a projection within 0.05
- * x the deflection of their feet, through one at the edge's tolerance (the curve farther off its surface than
- * that), or by inversion (no projection ok).
+ * x the deflection of their feet (the tight tolerance), through one made within more than that (fitted near the
+ * feet past it, the curve farther off its surface, or at the edge's tolerance), or by inversion (no projection ok).
+ * Each use once, as it was last projected (EdgeMesh::loosen's again).
  */
 struct ProjectionCounts {
-  int withinMesh = 0, atEdgeTolerance = 0, byInversion = 0;
+  int withinMesh = 0, pastTight = 0, byInversion = 0;
   /** Of those placed, how many lay far off their surface (past offSurfaceLimit), on their feet's p-curve. */
   int farOff = 0;
 };
@@ -174,10 +237,23 @@ struct GivenPcurveCounts {
   int used = 0, offTolerance = 0;
 };
 
-/** A sample whose local foot failed, found by the global search instead: its use, edge parameter, distance, why. */
+/**
+ * Why a sample's local foot failed (TraceFallback::kind): notConverged, the local step didn't converge; footStuck, the
+ * foot didn't move while its point did; footFarther, the foot farther from the surface than the sample before;
+ * footJumped, the foot jumped along the surface. Consumers read the kind, never the words.
+ */
+enum class FallbackKind : uint8_t { notConverged, footStuck, footFarther, footJumped };
+/** A kind's name ("notConverged", ...), as the API gives it. */
+const char* fallbackName(FallbackKind k);
+
+/**
+ * A sample whose local foot failed, found by the global search instead: its use, edge parameter, distance, why (its
+ * kind, and in words).
+ */
 struct TraceFallback {
   int32_t coedge;
   double t, distance;
+  FallbackKind kind;
   const char* why;
 };
 
@@ -216,6 +292,8 @@ struct FaceBoundary {
   Status status = Status::unsupported;
   /** Why, where the status isn't ok: a short cause for diagnostics (the first found), else empty. */
   std::string cause;
+  /** The cause's kind (none where cause is empty). */
+  FaceCause code = FaceCause::none;
   /**
    * A loop runs against the face's sense: a projected seam use's side, by its direction and the face's sense, has
    * the loop's other points on its other side (a face turned while its loop isn't). Meshed as the face's sense has
@@ -297,6 +375,28 @@ struct RingCut {
 };
 
 /**
+ * Where EdgeMesh::split puts an edge's new samples, as (span, parameter) in the order of t (its samples' parameters,
+ * at least 2, increasing or decreasing; span i from t[i] to t[i + 1], a parameter at a sample in the span after it,
+ * the last span's end in the last span). `add`, the parameters asked for: one within a tenth of its span of the
+ * last kept in the same span dropped. `exact`: each kept, but one at another's parameter; with any, an added one is
+ * also dropped within a tenth of its span of an exact one in the same span. Exposed for its tests.
+ */
+std::vector<std::pair<size_t, double>> splitPlaces(const std::vector<double>& t, std::vector<double> add,
+  std::vector<double> exact);
+
+/**
+ * A tangle stepped over (EdgeOptions::stepOverTangles): model edge `edge`'s parameters from `lo` to `hi` (the
+ * outermost of its crossings that overlap, merged over its uses), and `reach`, how far the curve strays there from the
+ * chord the mesh takes across it (from the curve's point at lo to its point at hi): what stepping over deviates by.
+ * `faces`: the faces (rows) whose uses' p-curves cross.
+ */
+struct Tangle {
+  int32_t edge = -1;
+  double lo = 0, hi = 0, reach = 0;
+  std::vector<int32_t> faces;
+};
+
+/**
  * A model's edges sampled (all at construction), and its faces' boundaries from them. The model must outlive it.
  * Problems are statuses per edge, coedge and face, never throws: an edge with no curve (p-curves only) is sampled
  * through its first use's p-curve on that face's surface, the bound then that of the composition; an edge with no
@@ -331,8 +431,20 @@ public:
   GivenPcurveCounts givenPcurves() const;
   /** The uses traced sample by sample (TraceCounts), each sample counted once however often it's redone. */
   const TraceCounts& traces() const;
+  /**
+   * The faces whose cut crossings were checked: each call that may drop samples checks those using the edges it
+   * changed, and any whose cut, made again, still missed one.
+   */
+  uint64_t cutChecks() const;
+  /**
+   * The cusps on a side repairTouches tried (sideCusps), each a junction of two uses turning back on a side of the
+   * domain: one look each (moveRun both ways), never one per pair of their segments.
+   */
+  uint64_t sideCuspLooks() const;
   /** Those samples whose local foot failed, in the order found. */
   const std::vector<TraceFallback>& traceFallbacks() const;
+  /** The tangles stepped over at construction, by edge then parameter. */
+  const std::vector<Tangle>& tangles() const;
   /** Face f's boundary from the current samples (made each call: after split(), the new samples). */
   FaceBoundary face(int f) const;
   /**

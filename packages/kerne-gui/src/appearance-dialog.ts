@@ -1,12 +1,12 @@
 // Override Appearance... (the tree's context menu, tree-panel.ts): one node's appearance override, in a panel that
 // floats over the page without blocking it (the 3D view and the tree still work), dragged by its title, closed by its x
-// (not Escape: dialog.ts). Visibility (Inherit, Hide, Show), Opacity (Inherit, Transparent, Default: the file's own) with a slider
-// and a box for the alpha, Triangle edges (Inherit, On, Off; View's Triangle edges deciding where nothing sets
-// them), and Reveal (Inherit, Reveal, None: model.ts's Reveal). The alpha takes input only while Opacity is
+// (not Escape: dialog.ts). Visibility (Inherit, Hide, Show), Opacity (Inherit, Transparent, Default: the file's own)
+// with a slider and a box for the alpha, Triangle edges (Inherit, On, Off; View's Triangle edges deciding where nothing
+// sets them), and Reveal (Inherit, Reveal, None: model.ts's Reveal). The alpha takes input only while Opacity is
 // Transparent; otherwise it shows the alpha the node draws with (inherited, or the file's), and switching to
-// Transparent starts from that. Every change takes effect at once (the
-// slider as it moves), recorded once it's made (the slider let go): no OK or Cancel. One at a time: asked for another
-// node while it's open, or a node selected alone, it shows that one instead.
+// Transparent starts from that. Every change takes effect at once (the slider as it moves), recorded once it's made
+// (the slider let go): no OK or Cancel. One at a time: asked for another node while it's open, or a node selected
+// alone, it shows that one instead.
 
 import { coarse } from './input-modes.ts';
 import { draggable } from './dialog.ts';
@@ -75,6 +75,7 @@ export function appearanceOpen(): boolean {
 function makePanel(): NonNullable<typeof panel> {
   const dialog = document.createElement('dialog');
   dialog.className = 'cv-dialog floating';
+  dialog.dataset.key = 'appearance';
   // (Focusable itself: touch screens focus the panel rather than a pulldown.)
   dialog.tabIndex = -1;
   const title = document.createElement('h2');
@@ -189,9 +190,9 @@ function makePanel(): NonNullable<typeof panel> {
       binding = b;
       read();
       if (!focus) return;
-      // On a touch screen the panel itself takes the focus (the keyboard's, where there is one): iOS opens a <select>'s picker whenever it's
-      // focused, so focusing Visibility popped its list open. Elsewhere Visibility does, so the keyboard can change it
-      // at once.
+      // On a touch screen the panel itself takes the focus (the keyboard's, where there is one): iOS opens a <select>'s
+      // picker whenever it's focused, so focusing Visibility popped its list open. Elsewhere Visibility does, so the
+      // keyboard can change it at once.
       if (coarse()) dialog.focus({ preventScroll: true });
       else visibility.focus();
     },

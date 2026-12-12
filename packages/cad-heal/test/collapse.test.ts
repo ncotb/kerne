@@ -4,6 +4,8 @@ import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { collapseShortEdges } from '../src/fix/collapse.ts';
+import { healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -165,16 +167,15 @@ test('shortEdgeCollapse: edges past the tolerance left; a chain merged only with
 test('shortEdgeCollapse in healPart: off by default, its diagnostic on, healing again, and off again', async () => {
   const d = cornered();
   const plain = await healPart(d, {}, module);
-  assert.equal(plain.diagnostics.find((x) => x.message.startsWith('shortEdgeCollapse')), undefined);
+  assert.equal(plain.diagnostics.find((x) => healFix(x) === 'shortEdgeCollapse'), undefined);
   assert.deepEqual(Array.from(plain.model.face.id), [1, 2]);
   const on = { fixes: { shortEdgeCollapse: true } };
   const r = await healPart(d, on, module);
-  const said = r.diagnostics.filter((x) => x.message.startsWith('shortEdgeCollapse'));
+  const said = r.diagnostics.filter((x) => healFix(x) === 'shortEdgeCollapse');
   assert.equal(said.length, 1);
   assert.equal(said[0]!.severity, 'warning');
-  assert.equal(said[0]!.message, 'shortEdgeCollapse: 3 edges shorter than the tolerance collapsed, 2 vertices '
-    + 'merged, the longest 0.042 mm: #16 (0.030 mm), #17 (0.030 mm), #15 (0.042 mm); 1 face left with no area removed: '
-    + '#2');
+  assert.deepEqual(rounded(dataOf(said[0], 'heal.shortEdgeCollapse'), 2), { collapsed: [{ edge: 16, length: 0.03 },
+    { edge: 17, length: 0.03 }, { edge: 15, length: 0.042 }], vertices: 2, removed: [2] });
   assert.deepEqual(Array.from(r.model.face.id), [1]);
   assert.deepEqual(errors(r.model), []);
   const again = await healPart(r.model, on, module, undefined, r.analysis);

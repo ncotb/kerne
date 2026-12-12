@@ -4,8 +4,8 @@
 //   - each backend's status per part: ok, partial (some faces without triangles), no triangles, error (thrown),
 //     timeout, crash;
 //   - every face of every model accounted for once: meshed by ours, or failed by ours with its cause (our part's
-//     status, else our "faces failed to mesh, by cause" diagnostic, else "not in our diagnostics") and its surface
-//     kind; crossed with whether OCCT and SMLib give it triangles (the matrix);
+//     status, else the status and kind our mesh.causes diagnostic gives it, else "not in our diagnostics") and its
+//     surface kind; crossed with whether OCCT and SMLib give it triangles (the matrix);
 //   - each face without our triangles in a class: beyond repair (input the user has decided has no mesh, by its
 //     cause: kerne_causes.ts's beyondRepair), counted apart from our failures and out of their percentage, else a
 //     failure;
@@ -23,7 +23,7 @@
 //                only meshed face), part (our result replaced by a crash: every face ours failed, "part crash"; parts
 //                without faces not planted), occt and smlib (that reference's first meshed face emptied: must be
 //                counted as failed by it), cause (our first meshed face emptied and named in a by-cause diagnostic of
-//                two entries: must be ours failed with the planted cause), beyond (our first meshed face emptied and
+//                three entries: must be ours failed with the planted status), beyond (our first meshed face emptied and
 //                named with a cause beyond repair: must be counted beyond repair, not failed), alone (our result
 //                replaced by a timeout at CPU_MS under load: set aside, run again alone, and tallied by that result,
 //                which mustn't be over the limit; parts without faces not planted)
@@ -73,15 +73,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { MESH_PROFILES, type Part } from '../packages/cad-scene/src/index.ts';
+import { coded, MESH_PROFILES, type Part, PoolError, TessellationError } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { type RequestTimes, WorkerTessellator } from '../packages/tess-workers/src/node.ts';
-import { BEYOND_REPAIR, beyondRepair, CAUSES_HEAD, failedCauses, keptDefects } from './kerne_causes.ts';
-import { INSERTED_HEAD, INSERTED_KINDS, ROUNDS_HEAD } from '../packages/tess-kerne/src/index.ts';
-import { corpusFiles, plantedPart, repoDir, shortName } from './corpus.ts';
+import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauseKeys, failedCauses, failedKinds, thrownClass }
+  from './kerne_causes.ts';
+import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
+  from './corpus.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 import { Geometry } from '../packages/cad-geom/src/index.ts';
 import {
   AREA_BOUNDS, ASPECT_PER_DECADE, DEVIATION_BOUNDS, EXCESS_BOUNDS, RATIO_BINS, addShapes, angleEdge, areaBin,
@@ -134,10 +135,7 @@ if (DENSITY && !SURVEY) throw new Error('DENSITY needs SURVEY=1');
 if (PLANT === 'insertions' && !INSERTIONS) throw new Error('PLANT=insertions needs INSERTIONS=1');
 if (PLANT === 'alone' && !ALONE) throw new Error('PLANT=alone needs ALONE (not 0)');
 const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
-/**
- * Our causes for faces whose input is beyond repair (packages/tess-kerne/docs/dev-notes.md): counted apart from our
- * failures. As failedCauses gives them, "status: cause".
- */
+/** Faces whose input is beyond repair (by their cause's kind: beyondRepair), counted apart from our failures. */
 const BEYOND = 'beyond repair', FAILURE = 'failure';
 
 const BACKENDS = ['kerne', 'occt', 'smlib'] as const;
@@ -153,12 +151,12 @@ let maxBytes = 1000e6;
 // (Set by the check's setup: in each child, and in the main process for the alone reruns.)
 let pools!: Record<Backend, WorkerTessellator>;
 
-/** A thrown error's status: ours's CPU limit, the pool's wall-time limit, a worker that died, or anything else. */
-const thrown = (m: string): PartStatus => /timed out after \d+ ms of CPU time/.test(m) ? OVER
-  : /timed out/.test(m) ? 'timeout'
-  : /exit|crash|terminated|memory|unreachable|RuntimeError/.test(m) ? 'crash' : 'error';
+/** A thrown error's status, by its code: ours's CPU limit, the pool's wall-time limit, a crash, or anything else. */
+const thrown = (e: Error): PartStatus => {
+  const c = thrownClass(e);
+  return c === 'cpuTimeout' ? OVER : c;
+};
 /** A message with its numbers and ids made generic, for tallies. */
-const generic = (m: string) => m.replace(/#\d+/g, '#N').replace(/\d+(\.\d+)?/g, 'N').slice(0, 160);
 
 /** The face ids a result gives triangles. */
 function meshedIds(r: TessellationResult): Set<number> {
@@ -167,22 +165,39 @@ function meshedIds(r: TessellationResult): Set<number> {
   return s;
 }
 
-/** A backend's outcome for one part: its status, the faces it meshed, and why a whole part failed. */
-interface Outcome { status: PartStatus; meshed: Set<number>; why: string; result?: TessellationResult }
+/**
+ * A backend's outcome for one part: its status, the faces it meshed, and why a whole part failed; where it was stopped
+ * at a limit, the round its last progress named.
+ */
+interface Outcome {
+  status: PartStatus;
+  meshed: Set<number>;
+  /** Why a whole part failed, in words; `key` the same as data (the error's class and code, the diagnostics' keys). */
+  why: string;
+  key: string;
+  result?: TessellationResult;
+  round?: number;
+}
 
 function outcome(r: TessellationResult | Error, faceIds: readonly number[]): Outcome {
   // (A part with no faces that throws is still a failure, in the statuses; it has no face to account for.)
-  if (!faceIds.length && !(r instanceof Error)) return { status: 'no faces', meshed: new Set(), why: '', result: r };
+  if (!faceIds.length && !(r instanceof Error)) {
+    return { status: 'no faces', meshed: new Set(), why: '', key: '', result: r };
+  }
   if (r instanceof Error) {
-    return { status: thrown(r.message), meshed: new Set(), why: r.message.split('\n')[0]!.slice(0, 200) };
+    const round = r instanceof TessellationError || r instanceof PoolError ? r.lastProgress?.round : undefined;
+    return { status: thrown(r), meshed: new Set(), why: r.message.split('\n')[0]!.slice(0, 200), key: errorKey(r),
+      ...(round !== undefined ? { round } : {}) };
   }
   const meshed = meshedIds(r);
   if (!r.indices.length || meshed.size === 0) {
-    const errs = r.diagnostics.filter((d) => d.severity === 'error').map((d) => d.message);
-    return { status: 'no triangles', meshed, why: (errs.join('; ') || 'no error said').slice(0, 300), result: r };
+    const errs = r.diagnostics.filter((d) => d.severity === 'error');
+    const why = (errs.map((d) => d.message).join('; ') || 'no error said').slice(0, 300);
+    return { status: 'no triangles', meshed, why,
+      key: errs.map(diagnosticKey).join('; ') || 'no error said', result: r };
   }
   const all = faceIds.every((id) => meshed.has(id));
-  return { status: all ? 'ok' : 'partial', meshed, why: '', result: r };
+  return { status: all ? 'ok' : 'partial', meshed, why: '', key: '', result: r };
 }
 
 /** Whether OCCT and SMLib give a face triangles: the matrix's columns. */
@@ -220,25 +235,25 @@ function plant(o: Record<Backend, TessellationResult | Error>, faces: number):
     return id === undefined ? undefined : { expect: `${LABEL[PLANT]} fails`, face: id };
   }
   if (PLANT === 'part') {
-    o.kerne = new Error('planted: worker exited with code 1');
+    o.kerne = new PoolError('planted: worker exited with code 1', 'workerLost');
     return { expect: 'part crash' };
   }
   if (PLANT === 'cause') {
     const id = emptyFirst('kerne');
     if (id === undefined) return undefined;
     const r = o.kerne as TessellationResult;
-    // (Two entries, the planted one second, as tess-kerne joins them, with a cause holding a colon and digits.)
-    o.kerne = { ...r, diagnostics: [...r.diagnostics, { severity: 'info', message: `${CAUSES_HEAD}unknown: other 2 `
-      + `(#999999999, #999999998); planted: cause 3 1 (#${id})` }] };
-    return { expect: 'planted: cause 3', face: id };
+    // (Three entries, the planted one last, its status its own and its cause holding digits.)
+    o.kerne = { ...r, diagnostics: [...r.diagnostics, coded('info', 'mesh.causes', { causes: [
+      { face: 999999999, status: 'unknown', cause: 'other' }, { face: 999999998, status: 'unknown', cause: 'other' },
+      { face: id, status: 'planted', cause: 'cause 3' }] })] };
+    return { expect: 'planted: (no kind)', face: id };
   }
   if (PLANT === 'beyond') {
     const id = emptyFirst('kerne');
     if (id === undefined) return undefined;
     const r = o.kerne as TessellationResult;
-    const [status, cause] = [...BEYOND_REPAIR][0]!.split(': ');
-    o.kerne = { ...r, diagnostics: [...r.diagnostics, { severity: 'info', message: `${CAUSES_HEAD}${status}: `
-      + `${cause} 1 (#${id})` }] };
+    o.kerne = { ...r, diagnostics: [...r.diagnostics, coded('info', 'mesh.causes', { causes: [
+      { face: id, status: 'planted', cause: 'planted', kind: [...BEYOND_REPAIR][0]! }] })] };
     return { expect: BEYOND, face: id };
   }
   if (PLANT === 'survey') return plantSurvey(o);
@@ -246,15 +261,10 @@ function plant(o: Record<Backend, TessellationResult | Error>, faces: number):
     // Ours's insertions said with a million more by size, the last kind's count moved to the front.
     const r = o.kerne;
     if (r instanceof Error) return undefined;
-    const k = r.diagnostics.findIndex((x) => x.message.startsWith(INSERTED_HEAD));
-    if (k < 0) return undefined;
-    const n = r.diagnostics[k]!.message.slice(INSERTED_HEAD.length).split(', ')
-      .map((x) => Number(x.slice(x.lastIndexOf(' ') + 1)));
-    n[0]! += 1e6;
-    const diagnostics = [...r.diagnostics];
-    diagnostics[k] = { ...diagnostics[k]!, message: INSERTED_HEAD + INSERTED_KINDS.map((x, i) => `${x} ${n[i]}`)
-      .join(', ') };
-    o.kerne = { ...r, diagnostics };
+    if (!r.kerne?.inserted) return undefined;
+    const first = INSERTED_KINDS[0]!;
+    o.kerne = { ...r, kerne: { ...r.kerne, inserted: { ...r.kerne.inserted,
+      [first]: r.kerne.inserted[first]! + 1e6 } } };
     return { expect: 'insertions: a million more by size' };
   }
   return undefined;
@@ -327,6 +337,8 @@ const fresh = () => ({
   // Ours meshes where both references fail: what this tessellator exists for.
   oursAlone: 0,
   warnings: new Map<string, number>(),
+  /** Each warning key's words, once per file. */
+  warningWords: new Map<string, string[]>(),
   tally: new Map<string, { n: number; ex: string[] }>(),
   planted: { cases: 0, seen: 0, missed: [] as string[] },
   unmeshedParts: [] as string[],
@@ -509,7 +521,8 @@ export const check: FileCheck<string, Tallies> = {
       const where = `${name} #${p.sources[0]!.id}`;
       let plantedAlone = false;
       if (PLANT === 'alone' && plantedPart(where) && p.brep!.model.face.surface.length) {
-        r.kerne = new Error(`tessellation timed out after ${CPU_MS} ms of CPU time (planted)`);
+        r.kerne = new TessellationError(`tessellation timed out after ${CPU_MS} ms of CPU time (planted)`,
+          'cpuTimeout', { timeoutMs: CPU_MS });
         T.planted.cases++;
         plantedAlone = true;
       }
@@ -546,20 +559,24 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
     const o = Object.fromEntries(BACKENDS.map((b) => [b, outcome(r[b], ids)])) as Record<Backend, Outcome>;
     for (const b of BACKENDS) {
       T.status[b][o[b].status] = (T.status[b][o[b].status] ?? 0) + 1;
-      if (!fine(o[b].status) && o[b].status !== 'partial') note(T, `${LABEL[b]} ${o[b].status}: ${generic(o[b].why)}`,
-        where);
+      if (!fine(o[b].status) && o[b].status !== 'partial') {
+        note(T, `${LABEL[b]} ${o[b].status}: ${o[b].key}`, `${where}: ${o[b].why}`);
+      }
     }
     const ours = o.kerne;
     let insertionPlantSeen = false;
     if (ours.result) {
       for (const x of ours.result.diagnostics) {
-        if (x.severity === 'warning') bump(T.warnings, generic(x.message));
+        if (x.severity !== 'warning') continue;
+        const k = diagnosticKey(x);
+        bump(T.warnings, k);
+        if (!T.warningWords.has(k)) T.warningWords.set(k, [x.message]);
       }
       if (INSERTIONS) {
-        const said = ours.result.diagnostics.find((x) => x.message.startsWith(INSERTED_HEAD));
+        const said = ours.result.kerne?.inserted;
         if (!said) T.insertedUnsaid++;
-        else said.message.slice(INSERTED_HEAD.length).split(', ').forEach((x, k) => {
-          const n = Number(x.slice(x.lastIndexOf(' ') + 1));
+        else INSERTED_KINDS.forEach((x, k) => {
+          const n = said[x] ?? 0;
           T.inserted[k]! += n;
           if (planted && PLANT === 'insertions' && k === 0 && n >= 1e6) insertionPlantSeen = true;
         });
@@ -577,21 +594,22 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
     if (partFailed) T.unmeshedParts.push(`${where} (${rows} faces): ${ours.status}: ${ours.why}`);
     if (ours.status === OVER) T.capped.push(`${f}\t${p.sources[0]!.id}\t${where}\t${ours.why}`);
     const causes = ours.result ? failedCauses(ours.result) : new Map<number, string>();
-    for (const [id, what] of ours.result ? keptDefects(ours.result) : new Map<number, string>()) {
-      if (!ours.meshed.has(id)) continue;
+    const causeKeys = ours.result ? failedCauseKeys(ours.result) : new Map<number, string>();
+    const kinds = ours.result ? failedKinds(ours.result) : new Map<number, string>();
+    for (const x of ours.result ? defectsOf(ours.result) : []) {
+      if (!ours.meshed.has(x.entityId)) continue;
       T.kept++;
-      for (const [k, re] of [['turned', /turned/], ['past d', /larger of d/], ['capped', /point cap/]] as const)
-        if (re.test(what)) T.keptBy.set(k, (T.keptBy.get(k) ?? 0) + 1);
+      for (const [k, has] of [['turned', (x.turned ?? 0) > 0], ['past d', (x.deviation ?? 0) > 0],
+        ['capped', x.capped === true]] as const) if (has) T.keptBy.set(k, (T.keptBy.get(k) ?? 0) + 1);
     }
     if (ROUNDS && rows) {
       // Its rounds as said, or (over CPU_MS) at least the last its progress named; its faces still wanting splits.
-      const said = ours.result?.diagnostics.find((x) => x.message.startsWith(ROUNDS_HEAD));
-      const seen = ours.status === OVER ? Number(/split round (\d+)/.exec(ours.why)?.[1] ?? 0) : undefined;
-      const n = said ? Number(said.message.slice(ROUNDS_HEAD.length)) : seen;
+      const said = ours.result?.kerne?.rounds;
+      const seen = ours.status === OVER ? ours.round ?? 0 : undefined;
+      const n = said ?? seen;
       if (n === undefined) T.roundsUnsaid++;
       else T.rounds[seen !== undefined ? 3 : n >= ROUND_CAP ? 0 : n >= MANY_ROUNDS ? 1 : 2]!++;
-      const unsplit = Number(/^(\d+) faces still wanting their edges split/.exec(ours.result?.diagnostics.find((x) =>
-        /still wanting their edges split/.test(x.message))?.message ?? '')?.[1] ?? 0);
+      const unsplit = ours.result?.kerne?.unsplit.length ?? 0;
       const failed = rows - ours.meshed.size, cpuMs = times?.cpuMs;
       const triangles = ours.result ? ours.result.indices.length / 3 : 0;
       const rounds = n === undefined ? '' : seen !== undefined ? `>=${n}` : String(n);
@@ -632,9 +650,9 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       }
       failedHere++;
       // (A part with no triangles may still name each face's cause: those first, the part's status for the rest.)
-      const why = causes.get(id) ?? (partFailed ? `part ${ours.status}` : 'not in our diagnostics');
+      const why = causeKeys.get(id) ?? (partFailed ? `part ${ours.status}` : 'not in our diagnostics');
       const kind = (decode.surface(d, d.face.surface[row]!) as { kind: string }).kind;
-      const cls = beyondRepair(why) ? BEYOND : FAILURE;
+      const cls = beyondRepair(kinds.get(id)) ? BEYOND : FAILURE;
       bump(T.matrix, `${why}\t${col}`);
       bump(T.classes, cls);
       if (cls === BEYOND) {
@@ -646,7 +664,8 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       }
       if (why === 'not in our diagnostics') note(T, 'face without our triangles not in our diagnostics',
         `${where} face #${id} (${kind})`);
-      T.unmeshed.push(`${where} face #${id} (${kind}): ${why}; ${col}; ${cls}`);
+      T.unmeshed.push(`${where} face #${id} (${kind}): ${why}${causes.has(id) ? ` (${causes.get(id)})` : ''}; ${col}; `
+        + cls);
       if (planted?.expect === BEYOND && planted.face === id && cls === BEYOND) plantSeen = true;
       // (Emptying a part's only meshed face leaves it no triangles, so the part's status names the face.)
       const seenAs = (x: string) => x === why || (x === 'not in our diagnostics' && why === 'part no triangles'
@@ -771,8 +790,8 @@ function report(label: string, T: Tallies): void {
   console.log(`  our CPU time on the parts it meshes: ${T.times.map((n, k) => `${bound(k)} ${n}`).join(', ')}, `
     + `untimed ${T.untimed}; ${T.slow.length} slower than ${SLOW_MS / 1000} s, listed below, not failures`);
   console.log(`  our wall time on them: ${T.wallTimes.map((n, k) => `${bound(k)} ${n}`).join(', ')}`);
-  console.log(`  our warnings: ${[...T.warnings].sort((x, y) => y[1] - x[1]).map(([k, n]) => `${n} x "${k}"`)
-    .join('; ') || 'none'}`);
+  console.log(`  our warnings: ${[...T.warnings].sort((x, y) => y[1] - x[1])
+    .map(([k, n]) => `${n} x ${k} ("${T.warningWords.get(k)?.[0]}")`).join('; ') || 'none'}`);
   if (SURVEY) surveyReport(T);
   if (INSERTIONS) {
     const all = T.inserted.reduce((a, x) => a + x, 0);
@@ -822,7 +841,7 @@ function report(label: string, T: Tallies): void {
 if (import.meta.main) {
   // (runFiles reads it, in this process.)
   process.env.IDLE_MS ??= '0';
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const ls = lists(process.argv[2]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));
@@ -912,6 +931,11 @@ if (import.meta.main) {
     const all = fresh();
     for (const T of per.values()) merge(all, T);
     report('all lists', all);
+  }
+  if (PLANT) {
+    const total = fresh();
+    for (const T of per.values()) merge(total, T);
+    plantVerdict(total.planted.cases, total.planted.seen);
   }
   for (const e of errors) console.log(e);
   if (aloneLines.length) {

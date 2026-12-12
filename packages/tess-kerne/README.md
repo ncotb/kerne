@@ -12,6 +12,18 @@ npm install @ncotb/tess-kerne
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the `Tessellator` interface it implements, the result and diagnostic types, and the oracle's measures where asked for.
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the buffer format its C++ reads (cad-brep's C headers, at build time); at run time `BrepFormatError`.
+
+Compiled into its WebAssembly module:
+
+- [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md)'s library: the interrogation it meshes by: derivative bounds, projection and inversion, classification in (u, v), folds and creases.
+- [Eigen](https://gitlab.com/libeigen/eigen) (MPL-2.0, header-only): through cad-geom.
+
+Its tests also use [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md).
+
 ## WebAssembly
 
 Its WebAssembly module (`dist/tess_kerne.{mjs,wasm}`) is built from the C++ in kerne's `packages/tess-kerne` and `packages/cad-geom` with Eigen's headers (MPL-2.0). In the repository, `./build.sh module` builds it, `./build.sh test` runs the C++ tests natively (under AddressSanitizer and UBSan) and as WebAssembly, `./build.sh test-build` builds them without running them (as `npm test` does first), and `./build.sh` alone builds the static library (`T=native` for the host's compiler); each does nothing when what it builds is fresh (kerne's `scripts/check-dist.ts`; `FORCE=1` rebuilds).
@@ -61,8 +73,8 @@ cad-scene's `Tessellator` interface.
 
 - **`info`**: `{ name: 'tess-kerne', version, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true, supportsCurves: true, readsAnalysis: true }`. After `init`, `version` is `VERSION` and the module's name, `"0.4.1, wasm <12 hex digits>"` (the first 6 bytes of the module's SHA-256) or `init`'s `version`; caches key on it, so a rebuilt module misses the cache.
 - **`init(options?)`**: loads the module and keeps the options (below) for every later request. Throws a `TypeError` where `wasm` is a compiled `WebAssembly.Module` and no `version` is given (it has no bytes to hash), and an `Error` where the module's C API isn't the version this layer speaks (`tc_api_version`, 23: rebuild the module and its glue together); fetch and compile errors propagate. Calling it again loads a fresh module.
-- **`tessellate(request, onProgress?)`**: meshes one part (below) and resolves to a `TessellationResult`. Throws where `init` wasn't called, or the request's `format` isn't `'cad-brep'`. A buffer that isn't a model gives no throw but a result with no triangles and the error diagnostic `tess-kerne: not a cad-brep model`. `onProgress` gets `TessellationProgress` reports (through `progressReporter`, at most one every 100 ms).
-- **`expectedCounts(request)`**: each face's expected triangle count by id, as tess-kerne would cap its first meshing of the part with this tessellator's options and the request's deflections, limits and analysis (the cap's count, `PartOptions::expectedOnly`; triage's (h) for any backend's mesh). Faces that fail before the count are left out (no count, not 0). Throws where `init` wasn't called or the buffer isn't a model. Costs about the edge phase of a meshing.
+- **`tessellate(request, onProgress?)`**: meshes one part (below) and resolves to a `TessellationResult`. Throws where `init` wasn't called, or the request's `format` isn't `'cad-brep'`. A buffer that isn't a model gives no throw but a result with no triangles and the error diagnostic `tess-kerne: not a cad-brep model`; a part whose meshing runs out of memory past its faces (the rounds, the checks, the output) gives the same with `tess-kerne: out of memory meshing the part (...)`, the module usable for the next request (a face that runs out of memory fails alone: below). `onProgress` gets `TessellationProgress` reports (through `progressReporter`, at most one every 100 ms).
+- **`expectedCounts(request)`**: each face's expected triangle count by id, as tess-kerne would cap its first meshing of the part with this tessellator's options and the request's deflections, limits and analysis (the cap's count, `PartOptions::expectedOnly`; triage's crit-triangles for any backend's mesh). Faces that fail before the count are left out (no count, not 0). Throws where `init` wasn't called or the buffer isn't a model. Costs about the edge phase of a meshing.
 - **`partSize(data)`**: the part's size as tess-kerne estimates it (`part_size.h`'s `partSize`: about its bounding box's diagonal, faces' surfaces included), the length `maxEdge` is a fraction of. Throws where `init` wasn't called or the buffer isn't a model.
 - **`memoryBytes()`**: the module's memory in bytes (0 before `init`), for a pool to replace a worker that has grown.
 - **`dispose()`**: drops the module; `init` again before further use.
@@ -78,7 +90,11 @@ Every option is set once for the tessellator and passed to the module before eac
 | `version` | the module's hash | names the build in `info.version` |
 | `minAngle` | 10 degrees (pi / 18) | the smallest angle refinement aims for in each face's triangles, in radians, in the metric; at most 30 degrees (more is clamped); 0 none. A request's `minAngle` overrides it |
 | `maxEdge` | none | the longest a triangle's edge may be, as a fraction of each part's size (`partSize`); 0 none. A request's `maxEdge` overrides it |
-| `elementaryStretchCap` | none | planes', cylinders', cones', spheres' and tori's size metric's stretch (long size over short) capped at this from their first meshing; under 1 none. A request's overrides it |
+| `elementaryStretchCap` | none | planes', cylinders', cones', spheres' and tori's size metric's stretch (long size over short) capped at this from their first meshing; under 1 none. Where it's under 1.5, a face whose metric expects more than 200,000 triangles is meshed at 1.5 instead, said in an info. A request's overrides it |
+| `elementaryWidthSize` | none | the same faces' size (a triangle's target edge length in 3D) at most this times the face's width (the median distance across it, along the surface), so a narrow face's triangles lie across it; 0 none. A request's overrides it |
+| `freeFormStretchCap` | none | every other kind's (B-splines, offsets, extrusions, revolutions) size metric's stretch capped at this from their first meshing, their point cap then 8 x their expected triangles, not 64 x; under 1 none. A request's overrides it |
+| `elementaryStretchBudget`, `freeFormStretchBudget` | 200,000 each | expected triangles past which, under the caps above, an elementary face's cap is raised to at most 1.5 (an info) and a free-form face keeps its own stretch (a warning naming it, for the user: defeature it, or raise the budget); 0 none. A request's override them |
+| `memoryBudget` | 3.5 GiB | the part's memory, in bytes: before each face's meshing, what the part holds and the meshing may take, counted from triangles, and past it the face's point cap lowered to fit, the face stopping there (a warning naming the faces, for the user: defeature them, mesh at a lower stretch cap, or raise the budget); 0 none. Lower on phones. A request's overrides it; `tessellateScene`'s `memoryBudget` passes one to every part |
 | `flipShape` | false | each face's interior sides flipped where that lowers its facets' tilt off the surface, then raises their least angle. A request's overrides it |
 | `capFloor`, `capMultiple`, `capCeiling` | 200,000, 64, 10M | each face's point cap: max(floor, multiple x the triangles its size metric expects), at most the ceiling (kerne-gui passes 2M on phones and tablets); 0 or less each its default |
 | `maxPointsPerFace` | none | Steiner points per face at most, in place of the cap above (for tests and tuning) |
@@ -91,15 +107,16 @@ Every option is set once for the tessellator and passed to the module before eac
 | `areaBalance` | 0.02 | the most a face's mesh area may gain or lose from its boundary's chords, a fraction of its area; 0 no limit |
 | `thinTiltLimit` | 0.02 | how far over its patch a face's mesh may be (less 1) before it is meshed again with its thin triangles held to the angle; 0 never |
 | `collapseNeedles` | true | collapse needles thinner than the refinement floor whose facet faces against all three corners' normals |
-| `fanUnderTolerance` | true | fan a face smaller than the part's tolerance from its boundary's own samples, said in a warning; false meshes it as any face |
+| `stepOverTangles` | true | step over each edge whose curve crosses itself beyond its tolerance (its samples between the crossings dropped, every face using it the same), with a warning naming the edge, its faces, the parameters and how far the mesh strays there |
+| `fanUnderTolerance` | true | fan a face smaller than the part's tolerance from its boundary's own samples, and zip a face narrower than it that still fails between two sides of its loop, each said in a warning; false meshes them as any face |
 | `meshCurls` | true | mesh a face whose loop curls round inside itself (crossing itself in 3D past the tolerance) as its two loops, the curl covered twice, said in a warning; false fails it |
 | `develop` | true | each face's first triangulation in its developed plane; false meshes in (u, v) |
 | `projectMissingPcurves` | true | uses without p-curves projected from their edge's curve; false places each sample by inversion |
-| `countInsertions` | false | count the mesher's insertions by what queued them, said in an info diagnostic (`INSERTED_HEAD`); the same mesh, up to 2 x the time |
+| `countInsertions` | false | count the mesher's insertions by what queued them, in `result.kerne.inserted` (by `INSERTED_KINDS`); the same mesh, up to 2 x the time |
 | `countAngles` | false | count each face's triangles under `minAngle` in the metric, said in an info diagnostic; the same mesh |
-| `countRounds` | false | say the part's split rounds (`ROUNDS_HEAD`); the same mesh |
-| `listPoles` | false | list every face's poles (`POLES_HEAD`); the same mesh |
-| `countExpected` | false | each meshed face's expected and meshed triangles (`EXPECTED_HEAD`); the same mesh |
+| `countRounds` | false | the part's split rounds, in `result.kerne.rounds`; the same mesh |
+| `listPoles` | false | every face's poles, in `result.kerne.poles` (5 numbers each: face id, cad-geom's singularity kind, x, y, z absolute); the same mesh |
+| `countExpected` | false | each meshed face's expected and meshed triangles, in `result.kerne.expected` (3 numbers each); the same mesh |
 
 `KEEP_FAILING` (from `./options`) is `{ failCapped: false, failTurnedOver: false, checkDeviation: false }`: init options that keep the faces tess-kerne would fail as meshed, for debugging (no fallback then meshes them). Meshes made so aren't to be cached beside normal ones: a cache keys on the request, not on init options.
 
@@ -115,54 +132,56 @@ Every option is set once for the tessellator and passed to the module before eac
 - **`edges`** and **`edgePositions`** (with `edges`): a polyline per model edge, `{ entityId, start, count, kind, dihedral? }`, `kind` `'shared'`, `'seam'` or `'free'`, `dihedral` the angle between the faces' normals across it in radians where it has two faces. The edges are always meshed (the open-edges check needs them); `edges` only says whether they're returned.
 - **`curves`** and **`curvePositions`**: the model's curve items and wire bodies' edges as polylines (`{ entityId, start, count }`), sampled within the deflections; a composite curve's segments each a polyline; unbounded curves left out, said in a warning. **`points`** and **`pointIds`**: the model's point items.
 - **`defects`**: each face kept with a defect, `{ entityId, pastLimits, what }`, `what` in words (`"3 triangles turned, at its point cap"`, `"edge #2622 3.775 mm off its surface, past the limits"`).
-- **`reported`**: each meshed face's own checks for its triage record, `{ entityId, deviationCheck, deviation, normalCheck, normalAngle, expected }` (cad-scene's `records.ts`: (c) and (d) passed, failed with a value, or failed unmeasured; `expected` the count its point cap meshed it to).
+- **`reported`**: each meshed face's own checks for its triage record, `{ entityId, deviationCheck, deviation, normalCheck, normalAngle, expected }` (cad-scene's `records.ts`: crit-distance and crit-angle passed, failed with a value, or failed unmeasured; `expected` the count its point cap meshed it to).
 - **`oracle`** (with `measures`): the area oracle's area, perimeter and error per face, measured through the projections this mesh made of uses without p-curves (`tc_projections`), so the oracle needn't project them again.
 - **`diagnostics`**, below.
 
 ### Diagnostics
 
-Each `{ severity, message }`; none throws. In the order they're added:
+Each `{ severity, message, code, data }`, the code and its data cad-scene's (`codes.ts`; tess-kerne's own, `kerne.*`, in `kerne-codes.ts`, each message built from its data): what code reads, the message being for people. None throws. The run is in `result.kerne` too, as data (cad-scene's `KerneStats`: the failed faces with status, cause and its kind, and the figures the cause states as numbers (`KerneCauseFigures`: triangles turned, the deviation as a multiple of d, the edge or vertex off its surface, the cap), the faces unsplit, capped, unsettled, sampled, refused and loosened, those fanned or zipped under the tolerance (`fanned`, `stripped` with each one's width), and every other warning's and info's facts (the wireframe curves left out or unconverged, ring-blocked faces, the free-form and memory budgets' faces, graded faces, the angle counts, the global search's fallbacks by kind, tangles, folds, holes-only, against-sense and curled faces), the splits dropped, the projections, and the debug options' counts). In the order they're added:
 
 | Severity | Message | When |
 |---|---|---|
-| error | `tess-kerne: <why>` | the call failed (`not a cad-brep model`); nothing else follows |
-| error | `<n> faces failed to mesh: #id, ...` | faces left without triangles (the first 10 ids) |
-| info | `faces failed to mesh, by cause: <status>: <cause> <n> (#id, ...); ...` (`CAUSES_HEAD`) | each failed face's status (`ok`, `unsupported`, `outOfDomain`, `singular`, `noConvergence`, `invalidModel`) and cause; `failedCauses` reads it back |
-| warning | `<n> faces meshed with triangles their criteria still refuse: ...` | triangles left refused, by why (deviation in closed form, sampled, bounded or near a pole; a normal against the facet; normals apart), with those in a pole's fan |
-| info | `points inserted, by what queued their triangle: ...` (`INSERTED_HEAD`, `INSERTED_KINDS`) | with `countInsertions` |
-| info | `<n> faces with triangles under the minimum angle: ...` | with `countAngles` |
-| warning | `<n> wireframe curves left out, ...` / `... sampled past the deflection ...` | loose curves unbounded, not made, or whose sampling ran out |
-| warning | `<n> faces still wanting their edges split when the rounds ran out` | |
-| info | `split rounds: <n>` (`ROUNDS_HEAD`) | with `countRounds` |
-| info | `poles (face id, kind, x, y, z): [...]` (`POLES_HEAD`) | with `listPoles`: cad-geom's singularity kind, absolute coordinates |
-| info | `expected triangles (face id, expected, meshed): [...]` (`EXPECTED_HEAD`) | with `countExpected` |
-| warning | `<n> faces with refinement blocked by a fixed ring segment: ...` | a face asked a pole ring's segment split (rings never are) |
-| warning | `<n> faces with split requests dropped ...` | a request no edge, crease or ring segment takes: a bug, said |
-| warning | `faces kept with defects: <n> (#id (defects), ...)` (`KEPT_HEAD`) | `keepDefects`; `keptDefects` reads it back |
-| info | `<n> faces meshed with their deviation from the surface sampled, not bounded ...` | faces whose surface's derivative bounds weren't used |
-| warning | `<n> faces with a seam whose side in (u, v) their neighbours didn't settle` | |
-| warning | `<n> faces smaller than the part's tolerance fanned ... (fanUnderTolerance): #id, ...` | |
-| warning | `<n> faces overlapping themselves ... (meshCurls): #id, ...` | |
-| warning | `<n> faces failed with refinement stopped at their point cap` | |
-| info | `<n> uses without p-curves: ...` | where any use was projected at the edge's tolerance or inverted rather than projected within 0.05 x the deflection |
-| info | `<n> samples of uses traced sample by sample fell back on the global search ...` | |
-| info | `<n> boundary folds repaired in <m> faces ...` | a boundary point convex in (u, v) but turning the other way in 3D, moved onto its neighbours' chord within the tolerance |
-| info | `<n> faces bounded by holes only, meshed as their surface's natural extent less them ...` | |
-| warning | `<n> faces with a loop against the face's sense ...` | meshed as the face's sense has it |
+| error | `tess-kerne: <why>` (`mesh.partFailed`, its kind `notModel`, `outOfMemory` or `exception`, as `result.kerne.failedPart` too) | the call failed (`not a cad-brep model`, `out of memory meshing the part (...)`, `the part's meshing stopped by an exception (...)`); nothing else follows |
+| error | `<n> faces failed to mesh: #id, ...` (`mesh.facesFailed`) | faces left without triangles (the first 10 ids; every one in its data) |
+| info | `faces failed to mesh, by cause: <status>: <cause> <n> (#id, ...); ...` (`mesh.causes`) | each failed face's status (`ok`, `unsupported`, `outOfDomain`, `singular`, `noConvergence`, `invalidModel`), cause and its kind (`edges.h`'s `FaceCause` by name: `boundaryCrossing`, `edgeOffSurface`, `outOfMemory`, ...; `noTriangles` where it meshed to none); `failedCauses` and `failedKinds` read its data |
+| warning | `<n> faces meshed with triangles their criteria still refuse: ...` (`kerne.refused`) | triangles left refused, by why (deviation in closed form, sampled, bounded or near a pole; a normal against the facet; normals apart), with those in a pole's fan |
+| info | `<n> faces with triangles under the minimum angle: ...` (`kerne.thinTriangles`) | with `countAngles` |
+| warning | `<n> wireframe curves left out, ...` (`kerne.curvesLeftOut`) / `... sampled past the deflection ...` (`kerne.curvesUnconverged`) | loose curves unbounded, not made, or whose sampling ran out |
+| warning | `<n> faces still wanting their edges split when the rounds ran out` (`kerne.unsplit`) | |
+| warning | `<n> faces with refinement blocked by a fixed ring segment: ...` (`kerne.ringBlocked`) | a face asked a pole ring's segment split (rings never are) |
+| warning | `<n> faces with split requests dropped ...` (`kerne.splitsDropped`) | a request no edge, crease or ring segment takes: a bug, said |
+| warning | `face #id: meshed with long, thin triangles, as an even mesh of it would take about <n> triangles, past the free-form budget ...` (`kerne.overBudget`) | a free-form face `freeFormStretchBudget` left its own stretch, one warning each |
+| warning | `<n> faces whose point cap was lowered to fit the part's memory budget ...` (`kerne.memoryCapped`) | faces `memoryBudget` held back, each one's cap from and to |
+| info | `<n> elementary faces whose size metric expected more triangles than the budget meshed at a larger stretch cap ...` (`kerne.graded`) | `elementaryStretchBudget`, each face's stretch |
+| warning | `faces kept with defects: <n> (#id (defects), ...)` (`mesh.keptDefects`) | `keepDefects`; its data the result's `defects` (in words and numbers: triangles turned, deviation, capped, the edge or vertex off its surface); `keptDefects` reads them |
+| info | `<n> faces meshed with their deviation from the surface sampled, not bounded ...` (`kerne.sampled`) | faces whose surface's derivative bounds weren't used |
+| warning | `<n> faces with a seam whose side in (u, v) their neighbours didn't settle` (`kerne.unsettled`) | |
+| warning | `<n> faces smaller than the part's tolerance fanned ... (fanUnderTolerance): #id, ...` (`kerne.fanned`) | |
+| warning | `<n> faces narrower than the part's tolerance zipped between two sides of their boundary ... (fanUnderTolerance): #id (<w> mm wide), ...` (`kerne.stripped`) | |
+| warning | `<n> faces overlapping themselves ... (meshCurls): #id, ...` (`kerne.curled`) | |
+| warning | `<n> faces failed with refinement stopped at their point cap` (`kerne.capped`) | |
+| info | `<n> uses without p-curves: ...` (`kerne.projections`) | where any use was projected within more than 0.05 x the deflection (fitted near its feet past it, or at the edge's tolerance) or inverted |
+| info | `<n> faces whose boundary crossed itself in (u, v) ...: faces id, ...` (`kerne.loosened`) | the faces whose uses were fitted again at their edges' tolerance (`EdgeMesh::loosen`) |
+| info | `<n> samples of uses traced sample by sample fell back on the global search ...` (`kerne.traceFallbacks`) | |
+| warning | `<n> tangles of edges whose curve crosses itself beyond its tolerance stepped over ...` (`kerne.tangles`) | `stepOverTangles` (the default) |
+| info | `<n> boundary folds repaired in <m> faces ...` (`kerne.folded`) | a boundary point convex in (u, v) but turning the other way in 3D, moved onto its neighbours' chord within the tolerance |
+| info | `<n> faces bounded by holes only, meshed as their surface's natural extent less them ...` (`kerne.holesOnly`) | |
+| warning | `<n> faces with a loop against the face's sense ...` (`kerne.againstSense`) | meshed as the face's sense has it |
 | error | cad-scene's open-edges message | faces' meshes that don't meet along an edge they share |
 
 ### Other exports
 
-- From `@ncotb/tess-kerne`: `VERSION` (`'0.4.1'`, the package's version); `progressReporter(onProgress, everyMs = 100, now?)`, which turns the module's progress (its phase: surfaces, edges, criteria, meshing, splitting, deviation; the face's id and row, the round, faces done of how many) into `TessellationProgress` messages at most every `everyMs`, so a timeout names the face it stopped in; the diagnostic heads `INSERTED_HEAD`, `INSERTED_KINDS`, `ROUNDS_HEAD`, `POLES_HEAD`, `EXPECTED_HEAD`; the types `KerneInitOptions` and `KerneFactory` (Emscripten's module factory).
+- From `@ncotb/tess-kerne`: `VERSION` (`'0.5.0'`, the package's version); `progressReporter(onProgress, everyMs = 100, now?)`, which turns the module's progress (its phase: surfaces, edges, criteria, meshing, splitting, deviation; the face's id and row, the round, faces done of how many) into `TessellationProgress` messages at most every `everyMs`, so a timeout names the face it stopped in; `INSERTED_KINDS` (`kerne.inserted`'s kinds); the types `KerneInitOptions` and `KerneFactory` (Emscripten's module factory).
 - From `@ncotb/tess-kerne/options`: `DEFAULT_MIN_ANGLE_DEGREES` (10), `MAX_MIN_ANGLE_DEGREES` (30), `KEEP_FAILING`.
-- From `@ncotb/tess-kerne/causes`: `CAUSES_HEAD` and `failedCauses(result)` (each failed face's id to its `"<status>: <cause>"`), `KEPT_HEAD` and `keptDefects(result)` (each kept face's id to its defects in words). Both read any object with `diagnostics`, so they work on cached results and other threads' results.
+- From `@ncotb/tess-kerne/causes`: `failedCauses(result)` (each failed face's id to its `"<status>: <cause>"`), `failedKinds(result)` (to its cause's kind) and `keptDefects(result)` (each kept face's id to its defects in words), reading data only (`mesh.causes`' data; the result's `defects`, else `mesh.keptDefects`' data), never a message's words, so they work on cached results, other threads' results and a scene's diagnostics; `CAUSES_HEAD` and `KEPT_HEAD` (cad-scene's) for their current users.
 
 ### The C API
 
 The module (`native/src/tess_kerne_api.cpp`, its functions exported with a leading underscore) holds one result at a time, valid until the next `tc_tessellate` or `tc_free`; buffers are copied in (a model needs 8-byte alignment, so the module copies it again). Settings persist across calls until set again.
 
 - **`int tc_api_version()`**: 23.
-- **Settings for the next calls** (each maps to `PartOptions`): `tc_set_project(on)`, `tc_set_check_deviation(on)`, `tc_set_max_points(points)` (under 1: the cap below), `tc_set_cap(floor, multiple, ceiling)` (each not positive: its default), `tc_set_min_angle(radians)` (negative or not finite: the default), `tc_set_max_edge(fraction)` (of the part's size; 0, negative or not finite: none), `tc_set_elementary_stretch_cap(cap)` (under 1 or not finite: none), `tc_set_flip_shape(on)`, `tc_set_edge_angle(radians)` (0 none; negative or not finite: the faces' angle), `tc_set_count_insertions(on)`, `tc_set_count_angles(on)`, `tc_set_list_poles(on)`, `tc_set_give_projections(on)` (keep the projections made, for the oracle), `tc_set_count_expected(on)`, `tc_set_fail_capped(on)`, `tc_set_fail_turned_over(on)`, `tc_set_develop(on)`, `tc_set_area_balance(limit)` and `tc_set_thin_tilt_limit(limit)` (negative: the default), `tc_set_collapse_needles(on)`, `tc_set_fan_under_tolerance(on)`, `tc_set_mesh_curls(on)`, `tc_set_keep_defects(on)`, `tc_set_fail_folded_fans(on)`, `tc_set_fan_rules(consistent, corners)`, `tc_set_analysis(data, size)` (the analysis buffer, 8-byte aligned, held by the caller until set again; size 0 none).
+- **Settings for the next calls** (each maps to `PartOptions`): `tc_set_project(on)`, `tc_set_check_deviation(on)`, `tc_set_max_points(points)` (under 1: the cap below), `tc_set_cap(floor, multiple, ceiling)` (each not positive: its default), `tc_set_min_angle(radians)` (negative or not finite: the default), `tc_set_max_edge(fraction)` (of the part's size; 0, negative or not finite: none), `tc_set_elementary_stretch_cap(cap)` (under 1 or not finite: none), `tc_set_elementary_width_size(k)`, `tc_set_free_form_stretch_cap(cap)`, `tc_set_stretch_budgets(elementary, freeForm)` (not positive or not finite: none), `tc_set_flip_shape(on)`, `tc_set_edge_angle(radians)` (0 none; negative or not finite: the faces' angle), `tc_set_count_insertions(on)`, `tc_set_count_angles(on)`, `tc_set_list_poles(on)`, `tc_set_give_projections(on)` (keep the projections made, for the oracle), `tc_set_count_expected(on)`, `tc_set_fail_capped(on)`, `tc_set_fail_turned_over(on)`, `tc_set_develop(on)`, `tc_set_area_balance(limit)` and `tc_set_thin_tilt_limit(limit)` (negative: the default), `tc_set_collapse_needles(on)`, `tc_set_fan_under_tolerance(on)`, `tc_set_mesh_curls(on)`, `tc_set_keep_defects(on)`, `tc_set_fail_folded_fans(on)`, `tc_set_fan_rules(consistent, corners)`, `tc_set_analysis(data, size)` (the analysis buffer, 8-byte aligned, held by the caller until set again; size 0 none).
 - **`int tc_tessellate(data, size, linear, angular, ox, oy, oz, wantEdges)`**: meshes the part, positions minus (ox, oy, oz). 0, or -1 where the bytes aren't a model (`tc_diag` then `{"error": ...}`).
 - **The result**: `tc_num_vertices`, `tc_positions` and `tc_normals` (float, 3 a vertex); `tc_num_indices`, `tc_indices`; `tc_num_faces`, `tc_faces` (3 uint32 a face row: id, first index, index count); `tc_num_edges`, `tc_edges` (4 a edge: id, first point, point count, kind 0 shared, 1 seam, 2 free), `tc_edge_angles` (a float an edge, -1 none), `tc_num_edge_points`, `tc_edge_positions`; `tc_num_curves`, `tc_curves` (3 a curve), `tc_num_curve_points`, `tc_curve_positions`; `tc_num_points`, `tc_points`, `tc_point_ids`; `tc_num_reported`, `tc_reported` (6 doubles a face, as `reported`); `tc_num_projections`, `tc_projections` (with `tc_set_give_projections`); `tc_diag()` (a JSON object: the failed faces, their statuses and causes, and every list the diagnostics above are made from; its keys are listed above the function); `tc_free()` drops the result.
 - **`double tc_part_size(data, size)`**: `partSize`, -1 if not a model.
@@ -171,10 +190,10 @@ The module (`native/src/tess_kerne_api.cpp`, its functions exported with a leadi
 
 ## Its part in triage
 
-How meshes are judged and chosen by target (rendering, manufacturing, analysis), whoever made them, is cad-scene's: [its README](https://github.com/ncotb/kerne/tree/main/packages/cad-scene#targets-judging-meshes-and-the-fallback-triage). tess-kerne is the default primary backend there, and gives triage more than the others: it aims at the true limits each request carries (the deflections, the smallest angle, the longest edge, elementary faces' stretch cap and shape flips), reports its own distance and angle (c, d), which other backends leave unchecked, and records the count its cap meshed each face to, so it can't fail the triangle count (h). It delivers its best manifold mesh of every face it can, with its record, and leaves the choice to triage.
+How meshes are judged and chosen by target (rendering, manufacturing, analysis), whoever made them, is cad-scene's: [its README](https://github.com/ncotb/kerne/tree/main/packages/cad-scene#targets-judging-meshes-and-the-fallback-triage). tess-kerne is the default primary backend there, and gives triage more than the others: it aims at the true limits each request carries (the deflections, the smallest angle, the longest edge, elementary faces' stretch cap and shape flips), reports its own distance and angle (crit-distance, crit-angle), which other backends leave unchecked, and records the count its cap meshed each face to, so it can't fail the triangle count (crit-triangles). It delivers its best manifold mesh of every face it can, with its record, and leaves the choice to triage.
 ## Documentation
 
-The [kerne README](https://github.com/ncotb/kerne#readme) documents the packages (its "Package APIs" section), the tools and the architecture. This package's design rules, with their alternatives, and the design of triage are in [`docs/dev-notes.md`](docs/dev-notes.md).
+The [kerne README](https://github.com/ncotb/kerne#readme) documents the packages (its "Packages" section), the tools and the architecture. This package's design rules, with their alternatives, and the design of triage are in [`docs/dev-notes.md`](docs/dev-notes.md).
 
 ## License
 

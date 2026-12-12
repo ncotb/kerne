@@ -22,7 +22,7 @@ test('judging\'s level (JUDGE_RELATIVE, 1e-2) apart from the oracle\'s verdicts\
   d.body.kind[0] = 1;
   d.shell.kind[0] = 1;
   const [shell] = shellVolumes(module, d);
-  assert.deepEqual([shell!.known, shell!.why], [false, 'face row 0\'s area isn\'t trusted']);
+  assert.deepEqual([shell!.known, shell!.why], [false, { kind: 'areaUntrusted', face: 0 }]);
 });
 
 test('areaOracle: the faces trusted at JUDGE_RELATIVE by id, with their errors; faces sharing an id left out', () => {
@@ -77,7 +77,8 @@ test('areaOracle: a face whose coedges have no p-curves judged through projectio
   assert.equal(only.areas(d, undefined, join(moved(record(bare[0]!), seam), record(bare[1]!))).size, 0);
   assert.equal(only.areas(d, undefined, join(moved(record(bare[1]!), bare[0]!), record(bare[1]!))).size, 0);
   // Two records for one coedge: the first taken.
-  assert.deepEqual(only.areas(d, undefined, join(record(bare[0]!), moved(record(bare[1]!), bare[0]!), record(bare[1]!))),
+  assert.deepEqual(
+    only.areas(d, undefined, join(record(bare[0]!), moved(record(bare[1]!), bare[0]!), record(bare[1]!))),
     areaOracle(module, { project: true }).areas(d));
   // Cut short: none taken.
   assert.equal(only.areas(d, undefined, given.slice(0, given.length - 1)).size, 0);
@@ -139,7 +140,15 @@ test('shellVolumes: unknown where the shell isn\'t closed or a face\'s area isn\
   const d = cube().finish();
   d.shell.kind[0] = 2;
   const [open] = shellVolumes(module, d);
-  assert.deepEqual([open!.known, open!.why, open!.volume], [false, 'the shell isn\'t closed', NaN]);
+  assert.deepEqual([open!.known, open!.why, open!.volume], [false, { kind: 'notClosed' }, NaN]);
+  // No ShellSide given: its side unknown, said so.
+  assert.deepEqual([open!.side, open!.sideWhy], ['unknown', 'noClassification']);
+  // A face past the first not trusted (its measure given: error as large as its area): its row said.
+  const loose = (f: number) => (f === 3 ? { area: { value: 1, error: 1, status: 'ok' as const }, perimeter: { value: 4,
+    error: 0, status: 'ok' as const }, method: 'closedForm' as const, flags: [], offSurface: 0, boundary: 0 }
+    : undefined);
+  const [three] = shellVolumes(module, cube().finish(), { faces: loose });
+  assert.deepEqual([three!.known, three!.why], [false, { kind: 'areaUntrusted', face: 3 }]);
   // A face whose area isn't trusted within 1e-3 (the B-spline cylinder's circles projected at a tolerance of 0.5, so
   // its boundary's bound is past it), in a shell taken as a closed solid's: not summed.
   const c = bsplineCylinder(line2([1, 0], [0, 1])).finish();
@@ -147,11 +156,11 @@ test('shellVolumes: unknown where the shell isn\'t closed or a face\'s area isn\
   c.body.kind[0] = 1;
   c.shell.kind[0] = 1;
   const [cyl] = shellVolumes(module, c);
-  assert.deepEqual([cyl!.known, cyl!.why, cyl!.volume], [false, 'face row 0\'s area isn\'t trusted', NaN]);
+  assert.deepEqual([cyl!.known, cyl!.why, cyl!.volume], [false, { kind: 'areaUntrusted', face: 0 }, NaN]);
   // A ShellSide's answer, for the shell's first face with loops, at eps.
   const asked: [number, number, number][] = [];
   const [s] = shellVolumes(module, cube().finish(), { eps: 0.5, sides: { side: (_m, shell, face, eps) => (asked.push(
-    [shell, face, eps]), { side: 'outside', why: 'ray +x: 1 hit' }) } });
+    [shell, face, eps]), { side: 'outside', why: 'raysDisagree' }) } });
   assert.deepEqual(asked, [[0, 0, 0.5]]);
-  assert.deepEqual([s!.side, s!.sideWhy], ['outside', 'ray +x: 1 hit']);
+  assert.deepEqual([s!.side, s!.sideWhy], ['outside', 'raysDisagree']);
 });

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { AXIS_PIXELS, axisSymbol, axisView, backingColour, bandSpan, besideSide, CORNER_MARK, CUBE_GAP, CUBE_REACH,
   CUBE_SIZE, cubeFaces, cubeFeatureAt, cubeMark, Gnomon, GNOMON_EXTENT, gnomonShown, hull, LABEL_BOX, LABEL_GAP,
-  labelsLayout, layoutLabels, MAX_CUBE_NUDGE, NUDGE_SPEED, nudgesOf, project, sameTurn, stepNudges, SYMBOL, TOUCH_REACH }
+  labelsLayout, layoutLabels, MAX_CUBE_NUDGE, NUDGE_SPEED, nudgesOf, project, stepNudges, SYMBOL,
+  TOUCH_REACH }
   from '../src/gnomon.ts';
 
 const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);
@@ -282,7 +283,7 @@ test('the labels: nudged again until nothing overlaps (a pair pushed onto the or
   assert.ok(o.x < x!.x && x!.x < y!.x, 'their order as their points lie');
 });
 
-test('a label\'s view: its axis at the viewer, or away if it already is; the same turn', () => {
+test('a label\'s view: its axis at the viewer, or away if it already is', () => {
   const world = new THREE.Matrix4();
   const back = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize();
   assert.equal(axisView(0, world, back(0, -1, 0)), 'right');
@@ -299,11 +300,6 @@ test('a label\'s view: its axis at the viewer, or away if it already is; the sam
   const yUp = new THREE.Matrix4().fromArray([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1]);
   assert.equal(axisView(1, yUp, back(0, -1, 0)), 'top');
   assert.equal(axisView(2, yUp, back(1, 0, 0)), 'front');
-  const q = new THREE.Quaternion().setFromAxisAngle(back(1, 2, 3), 0.7);
-  assert.ok(sameTurn(q, q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(back(0, 1, 0), 0.015))));
-  assert.ok(!sameTurn(q, q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(back(0, 1, 0), 0.03))));
-  // (q and -q are one turn.)
-  assert.ok(sameTurn(q, new THREE.Quaternion(-q.x, -q.y, -q.z, -q.w)));
 });
 
 test('a label\'s backing: a shade lighter than a dark background, darker than a light one', () => {
@@ -487,25 +483,26 @@ test('hits: a drawn box for a mouse, TOUCH_REACH for a finger, the nearest centr
   assert.equal(g.hit(z!.x, z!.y + 8, true), 'z');
   assert.equal(g.hit(z!.x, z!.y + TOUCH_REACH + 1, true), undefined);
   // The origin's box in a view along an axis too.
-  assert.equal(g.hit(o!.x, o!.y), 'iso');
+  assert.equal(g.hit(o!.x, o!.y), 'origin');
   // Between the origin's box and y's beside it (both in a finger's reach): the nearer.
   assert.ok(Math.abs(Math.abs(y!.x - o!.x) - LABEL_BOX) < 1e-9 && Math.abs(y!.y - o!.y) < 1e-9,
     `y beside the origin's box: ${JSON.stringify([y, o])}`);
   const mid = (o!.x + y!.x) / 2, toward = Math.sign(o!.x - y!.x);
-  assert.equal(g.hit(mid + toward, o!.y, true), 'iso');
+  assert.equal(g.hit(mid + toward, o!.y, true), 'origin');
   assert.equal(g.hit(mid - toward, o!.y, true), 'y');
 });
 
-test('hits with the view cube shown: no label nor the origin for a finger; with the axes hidden, for nothing', () => {
+test('hits with the view cube shown: the labels and the origin for a finger too; with the axes hidden, for nothing',
+  () => {
   const g = new Gnomon();
   g.set(undefined, new THREE.Matrix4());
   g.advance(FRONT, { now: 0 });
   const [, , z, o] = g.layout as { x: number; y: number }[];
   // (No cube drawn here, so nothing at all where a label is.)
   assert.equal(g.hit(z!.x, z!.y), 'z');
-  assert.equal(g.hit(o!.x, o!.y), 'iso');
-  assert.equal(g.hit(z!.x, z!.y, true), undefined);
-  assert.equal(g.hit(o!.x, o!.y, true), undefined);
+  assert.equal(g.hit(o!.x, o!.y), 'origin');
+  assert.equal(g.hit(z!.x, z!.y, true), 'z');
+  assert.equal(g.hit(o!.x, o!.y, true), 'origin');
   g.showCube = false;
   assert.equal(g.hit(z!.x, z!.y, true), 'z');
   g.showAxes = false;

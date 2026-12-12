@@ -12,6 +12,16 @@ npm install @ncotb/gltf-export
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene and its export view, the Y-up frame, and the extras it writes.
+- [`@gltf-transform/core`](https://www.npmjs.com/package/@gltf-transform/core): building the glTF document and writing it as glTF or GLB.
+- [`@gltf-transform/extensions`](https://www.npmjs.com/package/@gltf-transform/extensions): the extensions it writes: Draco and meshopt compression, GPU instancing, quantized meshes, unlit materials, node visibility.
+- [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf): the Draco encoder, loaded only when Draco compression is asked for.
+- [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer): the meshopt encoder, loaded only when meshopt compression is asked for.
+
+Its tests also use [`gltf-validator`](https://www.npmjs.com/package/gltf-validator).
+
 ## Usage
 
 Takes a scene (cad-scene) and its export view (`exportView`), and writes glTF 2.0 (GLB, or `.gltf` JSON with its buffer), through glTF-Transform, in chunks so a large model never has to be one string. The output is deterministic: the same scene gives the same bytes. Hidden instances are left out by default; edges, curves and points only where the view has them.
@@ -45,7 +55,7 @@ const { document } = await gltfDocument(scene, view, { compression: 'none', extr
 console.log(document.getRoot().listMeshes().length, 'glTF meshes');   // 10 (5 of faces, 5 of edges)
 ```
 
-Options (`glb`, `gltfJson`, `gltfDocument`): (`glb`, `gltfJson`, `gltfDocument`): the same, with `extras` for glTF's `extras`, plus `hidden` (`'omit'`, the default, or `'extension'` for `KHR_node_visibility`), `unlitLines` (`KHR_materials_unlit` on edges, curves and points), `exclude` (leave edges, curves or points out even when the view has them), `compression` (`'draco'`, the default, `'meshopt'` or `'none'`), `dracoPositionBits` (default 14), `instancing` (`EXT_mesh_gpu_instancing`; default false), `keepEmpty` and `unit` (as three.js's: default metres, glTF's convention). A primitive with more faces than `MAX_DRACO_FACES` (65,535) with Draco and extras throws a `GltfError`. The encoders (WebAssembly) are imported when first used. `gltfJson(scene, view, 'model.bin', opts)` gives the JSON and the buffer it names; with `undefined` for the name, the buffer is embedded as base64.
+Options (`glb`, `gltfJson`, `gltfDocument`): (`glb`, `gltfJson`, `gltfDocument`): the same, with `extras` for glTF's `extras`, plus `hidden` (`'omit'`, the default, or `'extension'` for `KHR_node_visibility`), `unlitLines` (`KHR_materials_unlit` on edges, curves and points), `exclude` (leave edges, curves or points out even when the view has them), `compression` (`'draco'`, the default, `'meshopt'` or `'none'`), `dracoPositionBits` (default 14), `instancing` (`EXT_mesh_gpu_instancing`; default false), `keepEmpty` and `unit` (as three.js's: default metres, glTF's convention). A primitive with more faces than `MAX_DRACO_FACES` (65,535) with Draco and extras throws a `GltfError`, code `tooManyFaces` (its data the part, the faces and the limit); an unknown `compression` or a `dracoPositionBits` out of range likewise, codes `unknownCompression` and `dracoPositionBits`. The encoders (WebAssembly) are imported when first used. `gltfJson(scene, view, 'model.bin', opts)` gives the JSON and the buffer it names; with `undefined` for the name, the buffer is embedded as base64.
 
 ## What it writes
 

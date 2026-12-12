@@ -1,12 +1,21 @@
-// The canonical model's topology (README.md, "The canonical model", rules 1-5 and 7-11): what
+// The canonical model's topology (README.md, "The canonical model", rules 1-5 and 7-12): what
 // BrepBuilder.finish writes in place of the forms a source may use. Loops run as listed (a loop's sense and a face's
 // reversed uses baked in, a face used both ways copied), poly loops as edge loops of shared line edges, degenerate
-// edges out of loops, the outer loop first, shells by topology, a sheet of one closed shell a solid. Exact: no
-// tolerances, no evaluation. Works on the builder's row objects (types.ts); face, edge and body rows keep their
-// indices (new edges and face copies after them), shells are made anew.
+// edges out of loops, the outer loop first, shells by topology, a sheet of one closed shell a solid, an edge across a
+// closed curve's junction split there. Exact but for rules 10 and 12, which evaluate through the builder's callbacks.
+// Works on the builder's row objects (types.ts); face, edge and body rows keep their indices (new edges and face
+// copies after them), shells are made anew.
 
 import type { Body, BodyKind, Bound, Coedge, Curve, Edge, Face, Loop, Orientation, Point, Shell, ShellKind, Surface }
   from './types.ts';
+import type { BrepDiagnostic } from './validate.ts';
+import { brepDiagnostic } from './validate-codes.ts';
+
+/**
+ * How near (relative, to 1 + the larger magnitude) a use's trimmed p-curve's parameters must be to its edge's range for
+ * rule 4 to take its basis: rounding alone, as a file written from the same doubles gives.
+ */
+const PARAM_MATCH = 1e-12;
 
 export interface CanonicalCoedge extends Omit<Coedge, 'orientation'> {
   orientation: Orientation;
@@ -67,8 +76,37 @@ export interface CanonicalInput {
   addVertex: (point: Point, tolerance: number | undefined) => number;
   /** How far apart a curve-bounded face's segments' ends may be and be joined: the part's uncertainty. */
   joinTolerance: number;
+  /**
+   * An edge with vertices on a curve that closes without a period (geometry.ts's acrossJunction): its range
+   * written the way it runs, and where it runs across the curve's junction, the parameters there and the point.
+   */
+  junction: (e: Edge) => { range: [number, number]; split?: { at: [number, number]; point: Point; gap: number } }
+    | undefined;
   /** A problem with the source, said (with the face's id). */
-  note: (message: string) => void;
+  note: (d: BrepDiagnostic) => void;
+}
+
+/**
+ * Rule 4 for one use of an edge with vertices: where its p-curve is trimmed and the trims' parameters, in the edge's
+ * start-to-end order, are the edge's range (within PARAM_MATCH), the basis it's trimmed from (through any trims of
+ * trims) and those parameters on it; else undefined (no range, other parameters, not trimmed). `trimOf` a curve row's
+ * basis and sense where it's trimmed, `trims` a trimmed row's parameters as its evaluator has them (increasing). The
+ * builder applies it to every use; a model edited in place applies it again where it gives an edge a range, or a
+ * rebuild of the model (from JSON) changes it.
+ */
+export function trimAsBasis(pcurve: number, edgeRange: readonly [number, number] | undefined, sameSense: boolean,
+  trimOf: (k: number) => { basis: number; sense: boolean } | undefined,
+  trims: (k: number) => [number, number] | undefined): { pcurve: number; range: [number, number] } | undefined {
+  const trimmed = trimOf(pcurve) ? trims(pcurve) : undefined;
+  if (!trimmed || !trimmed.every(Number.isFinite) || !edgeRange) return undefined;
+  let withBasis = sameSense, pc = pcurve;
+  for (let k = trimOf(pc); k; k = trimOf(pc)) {
+    if (!k.sense) withBasis = !withBasis;
+    pc = k.basis;
+  }
+  const range: [number, number] = withBasis ? trimmed : [trimmed[1], trimmed[0]];
+  const same = (a: number, b: number) => Math.abs(a - b) <= PARAM_MATCH * (1 + Math.max(Math.abs(a), Math.abs(b)));
+  return same(range[0], edgeRange[0]) && same(range[1], edgeRange[1]) ? { pcurve: pc, range } : undefined;
 }
 
 const turn = (o: Orientation): Orientation => o === 'forward' ? 'reversed' : o === 'reversed' ? 'forward' : o;
@@ -87,24 +125,24 @@ export function canonical(x: CanonicalInput): Canonical {
       continue;
     }
     if (f.loops.every((l) => l.bound === 'inner')) continue;
-    // (Each loop: 'ends' where a segment's ends don't evaluate, 'apart' where a join is wider than the tolerance.)
-    const why = f.loops.map((l) => {
-      if (l.kind !== 'edge') return 'ends';
+    // (Each loop's code: segments without ends where one's ends don't evaluate, apart where a join is wider than the
+    // tolerance; undefined where it joins.)
+    const why = f.loops.map((l): 'brep.faceSegmentNoEnds' | 'brep.faceSegmentsApart' | undefined => {
+      if (l.kind !== 'edge') return 'brep.faceSegmentNoEnds';
       const seg = l.coedges.map((c): [Point, Point] | undefined => {
         const ends = x.ends(joined[c.edge]!, c.pcurve, f.surface)?.points;
         return ends && (c.orientation === 'reversed' ? [ends[1], ends[0]] : ends);
       });
-      if (seg.some((q) => !q) || new Set(l.coedges.map((c) => c.edge)).size < l.coedges.length) return 'ends';
+      if (seg.some((q) => !q) || new Set(l.coedges.map((c) => c.edge)).size < l.coedges.length) {
+        return 'brep.faceSegmentNoEnds';
+      }
       const n = seg.length;
       const gaps = seg.map((q, i) => Math.hypot(...q![1].map((v, j) => v - seg[(i + 1) % n]![0][j]!)));
-      return gaps.every((g) => g <= x.joinTolerance) ? '' : 'apart';
+      return gaps.every((g) => g <= x.joinTolerance) ? undefined : 'brep.faceSegmentsApart';
     });
     if (why.some(Boolean)) {
-      const id = f.id ? ` (#${f.id})` : '';
-      x.note(why.includes('apart')
-        ? `a curve-bounded face whose boundary's segments don't meet within the uncertainty (left as segments)${id}`
-        : `a curve-bounded face with a segment of no ends of its own (an unbounded curve, untrimmed: left as `
-          + `segments)${id}`);
+      x.note(brepDiagnostic('warning', why.includes('brep.faceSegmentsApart') ? 'brep.faceSegmentsApart'
+        : 'brep.faceSegmentNoEnds', { id: f.id ?? 0 }));
       continue;
     }
     for (const l of f.loops) {
@@ -148,6 +186,61 @@ export function canonical(x: CanonicalInput): Canonical {
       ? (sameSense ? trimmed : [trimmed[1], trimmed[0]] as [number, number]) : undefined);
     return { ...e, curve, sameSense, ...(range ? { range } : {}) };
   });
+  // Rule 4 for p-curves: a use of an edge with both vertices whose trimmed p-curve runs over its edge's range (the
+  // trim's parameters, from the edge's start to its end, the edge's: the p-curve parameterized as the edge is) has
+  // its basis instead, whatever the trim's sense, and the trim's parameters as its range where it has none. (The trim
+  // says where on its basis the use is, which the vertices needn't: a line along a periodic direction holds every
+  // copy.) Any other trim is kept: a p-curve parameterized otherwise (a line over [0, 1] on a circle's arc) is read
+  // at the edge's parameters by consumers that take Part 42's rule, and its trim is where it ends for them; its
+  // basis would run on past it. The p-curve runs as its edge's curve as given (its trim's sense included), from the
+  // edge's start where `sameSense`.
+  // (Each edge's range before rule 12 splits any: what its uses' trims are measured against.)
+  const edgeRanges = edges.map((e) => e.range);
+  const trimOf = (k: number) => {
+    const q = x.curve(k);
+    return q.kind === 'trimmed' ? q : undefined;
+  };
+  const pcurveOf = (c: Coedge): { pcurve?: number; range?: [number, number] } => {
+    const e = edges[c.edge]!, pc = c.pcurve;
+    if (pc === undefined || e.start === undefined || e.end === undefined) return pc === undefined ? {} : { pcurve: pc };
+    const b = trimAsBasis(pc, edgeRanges[c.edge], joined[c.edge]!.sameSense, trimOf, x.curveRange);
+    return b ? { pcurve: b.pcurve, range: c.range ?? b.range } : { pcurve: pc };
+  };
+  // Rule 12: an edge across the junction of a curve that closes without a period (a closed B-spline: its parameter
+  // runs from its start to its end, and the edge from near its end round past the junction to near its start) is two
+  // edges, split there at a new vertex, the second after the model's edges with a fresh id; its uses each two, their
+  // p-curves dropped (no parameter on them is known at the junction). Every consumer then has edges whose ranges run
+  // as `sameSense` says. An edge's given range with an end at the junction is written as the end that runs it so. An
+  // edge with one vertex, on the curve but off its junction, runs a whole turn from it, so across the junction: split
+  // the same, the vertex both halves' other end.
+  const split = new Map<number, number>();
+  const nEdges = edges.length;
+  for (let k = 0; k < nEdges; k++) {
+    const e = edges[k]!;
+    if (e.curve === undefined || e.start === undefined || e.end === undefined) continue;
+    const j = x.junction(e);
+    if (!j) continue;
+    if (!j.split) {
+      if (e.range && (e.range[0] !== j.range[0] || e.range[1] !== j.range[1])) edges[k] = { ...e, range: j.range };
+      continue;
+    }
+    const v = x.addVertex(j.split.point, j.split.gap > 0 ? j.split.gap : undefined);
+    const { id: _, ...rest } = e, id = x.fresh(e.id);
+    edges[k] = { ...e, end: v, range: [j.range[0], j.split.at[0]] };
+    split.set(k, edges.length);
+    edges.push({ ...rest, start: v, range: [j.split.at[1], j.range[1]], ...(id === undefined ? {} : { id }) });
+    x.note(brepDiagnostic('warning', 'brep.edgeSplitAtJunction', { id: e.id ?? 0 }));
+  }
+  // (A split use: the first half keeps its id, the second a fresh one copied from the source's.)
+  const halves = (c: CanonicalCoedge, source: number | undefined): CanonicalCoedge[] => {
+    const second = split.get(c.edge);
+    if (second === undefined) return [c];
+    const { pcurve: _, range: __, id: cid, ...rest } = c, id2 = x.fresh(source);
+    const a = { ...rest, ...(cid === undefined ? {} : { id: cid }) };
+    const b = { ...rest, edge: second, ...(id2 === undefined ? {} : { id: id2 }) };
+    return c.orientation === 'reversed' ? [b, a] : [a, b];
+  };
+
   // Rule 3: a poly loop's sides as line edges, one per pair of corner rows, shared by every loop that has it.
   const sides = new Map<string, number>();
   const side = (a: number, b: number): CanonicalCoedge => {
@@ -183,10 +276,11 @@ export function canonical(x: CanonicalInput): Canonical {
       if (l.kind === 'vertex') return { kind: 'vertex', vertex: l.vertex, ...base };
       let coedges: CanonicalCoedge[] = l.kind === 'poly'
         ? l.vertices.map((v, i) => side(v, l.vertices[(i + 1) % l.vertices.length]!))
-        : l.coedges.map((c) => {
-          const cid = id(c.id), range = joinedRange.get(c);
+        : l.coedges.flatMap((c) => {
+          const cid = id(c.id), { pcurve, range: trimRange } = pcurveOf(c), range = joinedRange.get(c) ?? trimRange;
           const { id: _, ...rest } = c;
-          return { ...rest, ...(range ? { range } : {}), ...(cid === undefined ? {} : { id: cid }) };
+          return halves({ ...rest, ...(pcurve === undefined ? {} : { pcurve }), ...(range ? { range } : {}),
+            ...(cid === undefined ? {} : { id: cid }) }, c.id);
         });
       // Rule 7: an edge of no length out of its loop; a loop of nothing else a vertex loop at its point.
       const degenerate = coedges.filter((c) => edges[c.edge]!.degenerate);
@@ -287,7 +381,8 @@ export function canonical(x: CanonicalInput): Canonical {
   const bodies: CanonicalBody[] = x.bodies.map((b) => {
     const base = b.id === undefined ? {} : { id: b.id };
     if (b.kind === 'wire') {
-      return { kind: 'wire', declared: b.declared ?? 'wire', members: b.members.map((m) => m.ref), ...base };
+      return { kind: 'wire', declared: b.declared ?? 'wire',
+        members: b.members.flatMap((m) => split.has(m.ref) ? [m.ref, split.get(m.ref)!] : [m.ref]), ...base };
     }
     const uses = (m: Body['members'][number]) => {
       const s = x.shells[m.ref]!;
@@ -301,7 +396,7 @@ export function canonical(x: CanonicalInput): Canonical {
     for (const m of b.members) {
       const s = x.shells[m.ref]!;
       if ((s.declared ?? s.kind) === 'closed') pieces(uses(m)).forEach((g, i) => members.push(shellOf(g, i === 0)));
-      else rest.push(...uses(m));
+      else for (const u of uses(m)) rest.push(u);
     }
     const seen = new Set<number | undefined>();
     for (const g of pieces(rest)) {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tagged, tagOf } from './models.ts';
-import { dropDegenerate, faceFailures, INSIDE_OUT, manifoldProblems, orientShells, scaleMesh, scalePart,
-  tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
+import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, manifoldWords, orientShells, scaleMesh,
+  scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
 
 // A box's corners and faces, each counter-clockwise seen from outside.
@@ -35,8 +35,9 @@ function boxes(...specs: Box[]): Mesh {
   return { origin: [0, 0, 0], positions: Float32Array.from(positions), normals: Float32Array.from(normals),
     indices: Uint32Array.from(indices), faces };
 }
+const INSIDE_OUT: ManifoldProblem = { kind: 'insideOut' };
 /** The welded mesh's problems, as 3MF's check sees them. */
-function problems(m: Mesh): string[] {
+function problems(m: Mesh): ManifoldProblem[] {
   const w = weld(m.positions);
   return manifoldProblems(w.positions, Uint32Array.from(m.indices, (v) => w.remap[v]!));
 }
@@ -103,6 +104,9 @@ test('orientShells: voids stay inward; only shells no other encloses are turned'
   // An inward box inside an outer shell that is open: maybe a void of a solid meshed with a gap, so left.
   const gap = boxes({ size: 10, open: true }, { lo: [2, 2, 2], size: 2, turned: true, normals: 'winding' });
   assert.equal(orientShells(gap).turned, 0);
+  // Inward, its first corner inside a closed outward box though it reaches out of it: enclosed, left.
+  const across = boxes({ size: 10 }, { lo: [8, 4, 4], size: 4, turned: true, normals: 'winding' });
+  assert.equal(orientShells(across).turned, 0);
   // Beside an open shell that doesn't contain it: turned.
   const beside = boxes({ size: 10, open: true }, { lo: [20, 2, 2], size: 2, turned: true, normals: 'winding' });
   assert.equal(orientShells(beside).turned, 1);
@@ -170,7 +174,7 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     parts: ['key', 'cube'].map(
       (name, i) => ({ name, sources: [{ format: 'step', id: 10 + i }], properties: {}, unit: 1,
       origin: [0, 0, 0] as [number, number, number], lods: [],
-      brep: { format: 'step' as const, model: tagged(i) } })),
+      brep: { model: tagged(i) } })),
   };
   const key = boxes({ turned: true, normals: 'winding' }, { lo: [3, 0, 0], turned: true, normals: 'winding' });
   // The cube with a degenerate triangle in its last face.
@@ -194,9 +198,9 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     { linearDeflection: 0.1, angularDeflection: 0.5, onPart: (_p, m) => seen.push(m!) });
   assert.deepEqual(r.diagnostics, [
     { severity: 'warning', message: '2 closed shells turned over (inside out, and inside no other shell)',
-      source: { format: 'step', id: 10 } },
+      code: 'mesh.shellsTurned', data: { count: 2 }, source: { format: 'step', id: 10 } },
     { severity: 'info', message: '1 degenerate triangle dropped (two corners at one position)',
-      source: { format: 'step', id: 11 } },
+      code: 'mesh.degenerate', data: { count: 1 }, source: { format: 'step', id: 11 } },
   ]);
   assert.deepEqual(Array.from(r.meshes.get(1)!.indices), Array.from(box.indices));
   assert.deepEqual(problems(r.meshes.get(0)!), []);
@@ -219,13 +223,26 @@ test("manifoldProblems", () => {
     return a[t] !== a[t + 1] && a[t + 1] !== a[t + 2] && a[t + 2] !== a[t];
   });
   assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(tris)), []);
-  assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(tris.slice(3))), ['3 boundary edges']);
+  assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(tris.slice(3))),
+    [{ kind: 'boundary', edges: 3 }]);
   // A fin: a third triangle on one edge.
   const fin = Float32Array.from([...w.positions, 5, 5, 5]);
   assert.deepEqual(manifoldProblems(fin, Uint32Array.from([...tris, tris[0]!, tris[1]!, w.positions.length / 3])),
-    ['2 boundary edges', '1 non-manifold edge']);
+    [{ kind: 'boundary', edges: 2 }, { kind: 'nonManifold', edges: 1 }]);
   assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(tris.slice(0, 9))),
-    ['7 boundary edges', '3 triangles (a solid needs 4)']);
+    [{ kind: 'boundary', edges: 7 }, { kind: 'fewTriangles', triangles: 3 }]);
+  // Two triangles on one edge the same way.
+  const twin = [...tris];
+  [twin[0], twin[1]] = [twin[1]!, twin[0]!];
+  assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(twin)), [{ kind: 'misoriented', edges: 3 }]);
+});
+
+test('manifoldWords: each problem in words', () => {
+  assert.deepEqual([{ kind: 'boundary', edges: 1 }, { kind: 'nonManifold', edges: 2 },
+    { kind: 'misoriented', edges: 3 }, { kind: 'fewTriangles', triangles: 3 }, { kind: 'insideOut' }]
+    .map((p) => manifoldWords(p as ManifoldProblem)),
+  ['1 boundary edge', '2 non-manifold edges', '3 misoriented edges', '3 triangles (a solid needs 4)',
+    'inside out (negative volume)']);
 });
 
 
@@ -354,4 +371,42 @@ test('scaleMesh: positions of every kind, origin and box times k, normals and th
   assert.deepEqual(part.lods[0]!.mesh.origin, [10, -20, 30]);
   assert.equal(part.lods[0]!.linearDeflection, 0.1);
   assert.deepEqual(part.measures!.faces.get(4), { area: 200, perimeter: 30, valid: true, uses: 2 });
+});
+
+test('weld: as few probes on round coordinates as on others (a grid of eighths, each point twice, against it times '
+  + 'pi)', () => {
+  const n = 300;
+  const grid = (s: number) => {
+    const p = new Float32Array(6 * n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      for (const c of [0, 3]) p.set([s * i / 8, s * j / 8, 2 * s], 6 * (j * n + i) + c);
+    }
+    return p;
+  };
+  const probes = (p: Float32Array) => {
+    const w = weld(p);
+    assert.equal(w.positions.length, 3 * n * n);
+    assert.deepEqual([w.remap[0], w.remap[1], w.remap[2 * n * n - 1]], [0, 0, n * n - 1]);
+    return w.probes;
+  };
+  // (Counted, not timed: a loaded host's times don't tell them apart. Hashed by their bits' low ends alone, round
+  // coordinates' (all zero) crowd into a few slots: thousands of probes per vertex.)
+  const others = probes(grid(Math.PI)), round = probes(grid(1));
+  // (At most one probe past the first per vertex on average, round or not.)
+  assert.ok(others < 2 * n * n && round < 2 * n * n, `round ${round}, others ${others}`);
+});
+
+test('orientShells: its enclosure test grows with the pieces, not with their pairs (a tree of their boxes)', () => {
+  // A row of separate inside-out boxes: each turned, none enclosing another. Four times as many: about four times the
+  // boxes and triangles looked at, where every piece against every other is sixteen.
+  const work = (n: number) => {
+    const w = { visited: 0 };
+    // (Placed out of order along the row, so the tree must sort them.)
+    const r = orientShells(boxes(...Array.from({ length: n }, (_, i) => ({ lo: [3 * ((37 * i) % n), 0, 0],
+      turned: true, normals: 'winding' as const }))), w);
+    assert.equal(r.turned, n);
+    return w.visited;
+  };
+  const w1 = work(64), w4 = work(256);
+  assert.ok(w4 < 6 * w1, `${w1} ${w4}`);
 });

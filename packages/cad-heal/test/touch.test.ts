@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, type BrepData, LOOP_KIND, validateBrep } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData, brepSourceOf, LOOP_KIND, validateBrep } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { mendTouches, rowsFrom, TOUCH } from '../src/fix/touch.ts';
+import { healFix } from '@ncotb/cad-scene';
+import { dataOf, rounded } from './util.ts';
 
 const module = await init();
 
@@ -93,17 +95,26 @@ function touching({ at = 'edge', gap = 0, x = 5, pcurve = 'none', neighbour = fa
 
 const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
 const rows = (xs: ArrayLike<number>, id: number) => Array.from(xs).flatMap((x, i) => x === id ? [i] : []);
+/** The edge rows whose id is `id` or a copy of it (a split's pieces: cad-brep's copy table); every edge id once. */
+const edgesOf = (m: BrepData, id: number) => {
+  const ids = m.edge.id.filter((x) => x);
+  assert.equal(new Set(ids).size, ids.length, 'edge ids once each');
+  return rows(Array.from(m.edge.id, brepSourceOf(m)), id);
+};
 const near = (a: number, b: number, eps: number, what: string) => assert.ok(Math.abs(a - b) <= eps, `${what}: ${a}`);
 
-/** Face f's loops (rows of d) as lists of their coedges' [edge id, start vertex id, end vertex id] as they run. */
+/**
+ * Each loop of the face of id `id`: per use, its edge's source id (a split's piece by its edge's), its start's and
+ * end's vertex ids as it runs.
+ */
 function loops(d: BrepData, id: number): [number, number, number][][] {
-  const f = rows(d.face.id, id)[0]!, out: [number, number, number][][] = [];
+  const f = rows(d.face.id, id)[0]!, out: [number, number, number][][] = [], src = brepSourceOf(d);
   for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
     const cs: [number, number, number][] = [];
     for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) {
       const e = d.coedge.edge[c]!, rev = d.coedge.orientation[c] !== 0;
       const s = d.vertex.id[d.edge.start[e]!]!, t = d.vertex.id[d.edge.end[e]!]!;
-      cs.push([d.edge.id[e]!, rev ? t : s, rev ? s : t]);
+      cs.push([src(d.edge.id[e]!), rev ? t : s, rev ? s : t]);
     }
     out.push(cs);
   }
@@ -134,7 +145,7 @@ test('vertexOnEdge: a hole\'s vertex on the outer loop\'s edge, mid-span: the ed
     assert.deepEqual(errors(m), []);
     assert.ok(chained(m), 'chained');
     // Edge 11 two rows, the first from P1 to H, the second from H to P2, at x = 5.
-    const e = rows(m.edge.id, 11);
+    const e = edgesOf(m, 11);
     assert.equal(e.length, 2);
     assert.deepEqual(e.map((x) => [m.edge.range[2 * x], m.edge.range[2 * x + 1]]), [[0, 5], [5, 10]]);
     const h = rows(m.vertex.id, 21)[0]!;
@@ -156,7 +167,7 @@ test('vertexOnEdge: the split use\'s p-curve cut at its edge\'s parameter, or at
     const r = mendTouches(module, d)!;
     assert.equal(r?.touched.length, 1, pcurve);
     assert.equal(r.pcurvesDropped, 0, pcurve);
-    const m = r.model, e = rows(m.edge.id, 11), g = new Geometry(module, new Uint8Array(m.buffer));
+    const m = r.model, e = edgesOf(m, 11), g = new Geometry(module, new Uint8Array(m.buffer));
     try {
       const cs = e.map((x) => rows(m.coedge.edge, x)[0]!);
       const want = pcurve === 'edge' ? [[0, 5], [5, 10]] : [[0, 0.5], [0.5, 1]];
@@ -172,6 +183,18 @@ test('vertexOnEdge: the split use\'s p-curve cut at its edge\'s parameter, or at
       g.dispose();
     }
   }
+});
+
+test('vertexOnEdge: the split\'s fresh ids from the least one given where above the model\'s, in healPart from '
+  + 'HealOptions.firstFreshId', async () => {
+  const d = touching({ neighbour: true }), own = mendTouches(module, d)!.model.copy.id;
+  assert.ok(own.length > 0 && own[0]! < 5000, `${[...own]}`);
+  const above = mendTouches(module, d, undefined, 5000)!.model.copy.id;
+  assert.deepEqual([...above], [...own].map((_, k) => 5000 + k));
+  const only = { fixes: { coincidentEdges: false } };
+  const healed = (await healPart(d, { ...only, firstFreshId: 5000 }, module)).model.copy.id;
+  assert.ok(healed.length > 0, 'healPart split it');
+  assert.deepEqual([...healed], [...healed].map((_, k) => 5000 + k));
 });
 
 test('vertexOnEdge: two vertex rows of two loops at one point merged into the first loop\'s', () => {
@@ -222,21 +245,21 @@ test('vertexOnEdge: left where the loops are apart by more than TOUCH x the tole
 test('vertexOnEdge in healPart: its diagnostic, its switch, the source model kept for healing again', async () => {
   const d = touching({ neighbour: true });
   const r = await healPart(d, {}, module);
-  const said = r.diagnostics.find((x) => x.message.startsWith('vertexOnEdge'))?.message;
-  assert.equal(said, 'vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex there: '
-    + '1 edge split at a vertex of another loop of the face lying on it (face #1\'s #11 at #21 (0.0 mm))');
+  const said = dataOf(r.diagnostics.find((x) => healFix(x) === 'vertexOnEdge'), 'heal.vertexOnEdge');
+  assert.deepEqual(rounded(said, 2), { touched: [{ kind: 'split', face: 1, other: 11, vertex: 21, gap: 0 }],
+    pcurvesDropped: 0 });
   assert.ok(r.changed);
-  assert.equal(rows(r.model.edge.id, 11).length, 2);
+  assert.equal(edgesOf(r.model, 11).length, 2);
   const off = await healPart(d, { fixes: { vertexOnEdge: false } }, module);
-  assert.equal(off.diagnostics.find((x) => x.message.startsWith('vertexOnEdge')), undefined);
-  assert.equal(rows(off.model.edge.id, 11).length, 1);
+  assert.equal(off.diagnostics.find((x) => healFix(x) === 'vertexOnEdge'), undefined);
+  assert.equal(edgesOf(off.model, 11).length, 1);
   // Healed again (the model and its analysis): the same model, from the source the analysis keeps.
   const again = await healPart(r.model, {}, module, undefined, r.analysis);
   assert.equal(again.changed, false);
   assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array(r.model.buffer));
   // And again with the fix off: back to the source's topology.
   const back = await healPart(r.model, { fixes: { vertexOnEdge: false } }, module, undefined, r.analysis);
-  assert.equal(rows(back.model.edge.id, 11).length, 1);
+  assert.equal(edgesOf(back.model, 11).length, 1);
 });
 
 test('vertexOnEdge: a vertex loop at the merged vertex follows it', () => {
@@ -254,7 +277,7 @@ test('vertexOnEdge: two touches in one part, a merge then a split, each row mapp
   const m = r.model;
   assert.deepEqual(errors(m), []);
   assert.ok(chained(m), 'chained');
-  assert.equal(rows(m.edge.id, 13).length, 2);
+  assert.equal(edgesOf(m, 13).length, 2);
   // Every row's given row: the same id, and for vertices the same point; edges the same curve.
   for (let v = 0; v < m.vertex.id.length; v++) {
     const k = r.vertexFrom[v]!;
@@ -278,4 +301,51 @@ test('rowsFrom: a second fix\'s rows mapped through the first\'s to the given ro
   assert.deepEqual([...r.edgeFrom], [0, 0, 1]);
   assert.deepEqual([...r.coedgeFrom], [0, 0]);
   assert.equal(rowsFrom(undefined, then), then), assert.equal(rowsFrom(first, undefined), first);
+});
+
+/**
+ * The square (0, 0), (10, 0), (10, 10), (0, 10) on z = 0, its edges 11 (bottom) to 14 (left) counter-clockwise,
+ * tolerances 1e-3 (the gate TOUCH x that, 1e-9), and a hole touching it: 'left' a triangle whose vertex 21 is 5e-10
+ * inside the left edge at y 5, 'right' the same at the right edge, 'circle' a circle of one vertex (21) on the bottom
+ * edge at x 5.
+ */
+function holed(hole: 'left' | 'right' | 'circle'): BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const vx = (p: number[], id = 0) => b.addVertex({ point: [p[0]!, p[1]!, 0], tolerance: 1e-3, ...(id ? { id } : {}) });
+  const edge = (from: number, to: number, p: number[], q: number[], id = 0) => {
+    const l = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!);
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: [p[0]!, p[1]!, 0], direction: [(q[0]! - p[0]!) / l,
+      (q[1]! - p[1]!) / l, 0], magnitude: 1 }), range: [0, l], start: from, end: to, sameSense: true, tolerance: 1e-3,
+    ...(id ? { id } : {}) });
+  };
+  const P = [[0, 0], [10, 0], [10, 10], [0, 10]], V = P.map((p) => vx(p));
+  const outer = P.map((p, i) => edge(V[i]!, V[(i + 1) % 4]!, p, P[(i + 1) % 4]!, 11 + i));
+  let inner: number[];
+  if (hole === 'circle') {
+    const H = vx([5, 0], 21);
+    inner = [b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [5, 1.5, 0], axis: [0, 0, -1],
+      xDir: [0, -1, 0] }, radius: 1.5 }), range: [0, 2 * Math.PI], start: H, end: H, sameSense: true,
+    tolerance: 1e-3 })];
+  } else {
+    const x = hole === 'left' ? 5e-10 : 10 - 5e-10, s = hole === 'left' ? 1 : -1;
+    const T = [[x, 5], [x + 3 * s, 4], [x + 3 * s, 6]], W = [vx(T[0]!, 21), vx(T[1]!), vx(T[2]!)];
+    inner = T.map((p, i) => edge(W[i]!, W[(i + 1) % 3]!, p, T[(i + 1) % 3]!));
+  }
+  const use = (edge: number) => ({ edge, orientation: 'forward' as const });
+  const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer',
+    coedges: outer.map(use) }, { kind: 'edge', bound: 'inner', coedges: inner.map(use) }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [{ face, sense: true }] }), sense: true }] }) });
+  return b.finish();
+}
+
+test('vertexOnEdge: a vertex within the gate past the edge\'s box either way in x, or a hole of one vertex: split',
+  () => {
+  for (const [hole, edge] of [['left', 14], ['right', 12], ['circle', 11]] as const) {
+    const r = mendTouches(module, holed(hole));
+    assert.ok(r, hole);
+    assert.deepEqual(r.touched.map((t) => [t.kind, t.face, t.vertex, t.other]), [['split', 1, 21, edge]], hole);
+    assert.ok(r.touched[0]!.gap < TOUCH * 1e-3, `${hole}: ${r.touched[0]!.gap}`);
+  }
 });

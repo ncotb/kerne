@@ -10,6 +10,7 @@
 
 import { TRACE_STOP } from '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
+import type { ProjectionWhy } from '@ncotb/cad-scene';
 import type { Curve2 } from './edit.ts';
 import { projected } from './fix/replace.ts';
 
@@ -26,7 +27,8 @@ export interface Trace {
    * range) with its error, |S(p(t)) - C(t)| bounded; or why there's none. `within`: its fit met the tolerance traced
    * at, or missed it only by the curve's own distance from the surface (the edge's tolerance grows to cover that).
    */
-  fit: { curve: Curve2; error: number; range: [number, number]; within: boolean } | { why: string };
+  fit: { curve: Curve2; error: number; range: [number, number]; within: boolean }
+    | { why: ProjectionWhy | { projection: string } };
 }
 
 export interface Tracer {
@@ -46,7 +48,7 @@ export function stubTracer(g: Geometry): Tracer {
       const p = g.projectCoedge(coedge, tol);
       if (!('pieces' in p) || !['ok', 'invalidModel', 'noConvergence'].includes(p.status)) {
         return { status: 'notMade', offSurface: NaN, stopAt: NaN, stopWhy: TRACE_STOP.none,
-          fit: { why: `projection ${p.status}` } };
+          fit: { why: { projection: p.status } } };
       }
       const f = projected(g, coedge, p);
       return { status: 'ok', offSurface: p.offSurface, stopAt: NaN, stopWhy: TRACE_STOP.none,

@@ -21,8 +21,9 @@
 // Placements are rigid in STEP, as in the scene (a scene whose placements aren't is refused: a throw).
 // Deterministic: the same scene gives the same bytes (no time stamp unless given).
 
-import { assertRigid, instances as componentInstances, type Component, type Diagnostic, type InstanceOverride, type Lod,
-  type Mat4, type Occurrence, type Part, type PartRef, type Scene } from '@ncotb/cad-scene';
+import { assertRigid, coded, instances as componentInstances, type Component, type Diagnostic,
+  type DiagnosticCode, type DiagnosticData, type InstanceOverride, type Lod, type Mat4, type Occurrence, type Part,
+  type PartRef, type Scene } from '@ncotb/cad-scene';
 import { decode, rowCount } from '@ncotb/cad-brep';
 import { type EntityRecord, type Instance, makeHeader, makeList, type StepDocument, type Value,
   writeChunks } from '@ncotb/step-parser';
@@ -115,8 +116,9 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
   return { chunks: writeChunks(doc), diagnostics };
 
   function* instances(): Generator<Instance> {
-    const warn = (message: string, id?: number, severity: Diagnostic['severity'] = 'warning') => diagnostics.push(
-      id === undefined ? { severity, message } : { severity, message, source: { format: 'step', id } });
+    const warn = <C extends DiagnosticCode>(code: C, data: DiagnosticData[C], id?: number,
+      severity: Diagnostic['severity'] = 'warning') => diagnostics.push(id === undefined ? coded(severity, code, data)
+      : { ...coded(severity, code, data), source: { format: 'step', id } });
     const out: Instance[] = [];
     const flush = function* () { yield* out; out.length = 0; };
 
@@ -131,7 +133,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
     };
     const roots = scene.roots.filter((o) => {
       if (scene.components[o.component]) return true;
-      warn(`a root placing component ${o.component}, which the scene doesn't have; left out`);
+      warn('export.rootMissing', { component: o.component });
       return false;
     });
     for (const o of roots) visit(o.component);
@@ -142,11 +144,13 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       return part !== undefined && (part.brep !== undefined || (schemaName === 'ap242'
         && meshLevel(part) !== undefined));
     };
-    for (const i of [...placedParts].sort((a, b) => a - b)) if (!written(i)) warn(`part ${i} `
-      + `(${scene.parts[i]!.name}) has no B-rep${schemaName === 'ap214' && meshLevel(scene.parts[i]!)
-        ? ', and AP214 has no tessellated geometry for its mesh' : ' or mesh'}; not written`);
-    if (opts.meshes && schemaName === 'ap214') warn('B-rep parts\' meshes not written: AP214 has no tessellated '
-      + 'geometry');
+    for (const i of [...placedParts].sort((a, b) => a - b)) {
+      if (!written(i)) {
+        warn('export.partNotWritten', { part: i, name: scene.parts[i]!.name,
+          ap214Mesh: schemaName === 'ap214' && meshLevel(scene.parts[i]!) !== undefined });
+      }
+    }
+    if (opts.meshes && schemaName === 'ap214') warn('export.meshesAp214', {});
     const rootParts = (scene.rootParts ?? []).filter((r) => written(r.part));
 
     // -- What's styled per placement. A part's own style is what all its placements show (a reference's material,
@@ -278,7 +282,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       if (!written(i)) continue;
       if (!part.brep) {
         const m = stepMesh(part, meshLevel(part)!, { ids, id: stepSource(part.sources), unit });
-        out.push(...m.instances);
+        for (const x of m.instances) out.push(x);
         partRep.set(i, { rep: m.rootId, origin: m.items.at(-1)!, items: m.items.slice(0, -1),
           faces: m.faceIds, context: m.contextId, styled: m.items.slice(0, -1), faceRows: [...m.faceIds.values()],
           solid: part.closed === true });
@@ -288,8 +292,9 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       const g = stepGeometry(part.brep.model, { ids, name: part.name, id: stepSource(part.sources), origin: true,
         derivedDimensions: schemaName === 'ap214', unit });
       yield* g.instances;
-      for (const d of g.diagnostics) warn(`part ${i} (${part.name}): ${d.message}`, stepSource(part.sources),
-        d.severity);
+      for (const d of g.diagnostics) {
+        warn('export.stepWrite', { ...d.data, part: i, partName: part.name }, stepSource(part.sources), d.severity);
+      }
       const faces = new Map([...g.surfaceIds, ...g.faceIds]);
       const items = g.items.slice(0, -1);
       const model = part.brep.model;
@@ -304,11 +309,12 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       const lod = opts.meshes && schemaName === 'ap242' ? meshLevel(part, true) : undefined;
       if (lod) {
         const m = stepMesh(part, lod, { ids, links: faces, unit });
-        out.push(...m.instances);
+        for (const x of m.instances) out.push(x);
         emit(fresh(), 'SHAPE_REPRESENTATION_RELATIONSHIP', [str(), str(), ref(m.rootId), ref(g.rootId)]);
         yield* flush();
-      } else if (opts.meshes && schemaName === 'ap242') warn(`part ${i} (${part.name}) has no mesh to write beside `
-        + 'its B-rep (not meshed)', stepSource(part.sources), 'info');
+      } else if (opts.meshes && schemaName === 'ap242') {
+        warn('export.partNoMesh', { part: i, name: part.name }, stepSource(part.sources), 'info');
+      }
     }
 
     // -- Products.
@@ -441,8 +447,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       for (const o of roots) { define(o.component); yield* flush(); }
       for (const r of rootParts) { leafOf(r); yield* flush(); }
     } else {
-      warn(`the top of the tree is ${moved ? 'moved' : 'styled per placement'}, which STEP can't say without a `
-        + 'parent: written inside one assembly', undefined, 'info');
+      warn('export.topWrapped', { moved }, undefined, 'info');
       const name = opts.name ?? text(p.name) ?? 'model';
       const kids = roots.map((o) => define(o.component));
       const leafs = rootParts.map((r) => leafOf(r)!);
@@ -507,8 +512,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       }
       for (const f of part.faceMaterials ?? []) {
         const face = rep.faces.get(f.face);
-        if (face === undefined) { warn(`part ${i}: a face material for face #${f.face}, which it doesn't have`);
-          continue; }
+        if (face === undefined) { warn('export.faceMaterialMissing', { part: i, face: f.face }); continue; }
         for (const x of withCopy(rep, face)) baseStyle.set(x, styled(rep.context, styledItem(f.material, x)));
       }
       // A surface model's or a shell's style isn't its faces' to every reader (OCCT passes a solid's down, not
@@ -554,8 +558,8 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
         }
       } else if (ok && comp !== undefined) item = defined.get(comp)?.origin;
       if (!ok || !chain.length || item === undefined) {
-        warn(`an override at ${o.path.join('/') || 'the top'}${o.ref !== undefined ? ` (part reference ${o.ref})`
-          : ''} that STEP can't place; left out`, stepSource(o.sources));
+        warn('export.overrideUnplaced', o.ref !== undefined ? { path: [...o.path], ref: o.ref } : { path: [...o.path] },
+          stepSource(o.sources));
         continue;
       }
       const context = assemblyContext();
@@ -575,8 +579,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       }
       for (const f of o.faceMaterials ?? []) {
         const face = partRep.get(f.part)?.faces.get(f.face);
-        if (face === undefined) { warn(`an override's face #${f.face} of part ${f.part}, which isn't written`);
-          continue; }
+        if (face === undefined) { warn('export.overrideFaceMissing', { part: f.part, face: f.face }); continue; }
         partIndex = f.part;
         for (const x of withCopy(partRep.get(f.part)!, face)) cdorsi(f.material, x);
       }

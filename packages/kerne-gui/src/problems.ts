@@ -5,8 +5,8 @@
 // (meshes kept that miss one of its limits: cad-scene's judgeByTarget and FallbackTessellator) are listed apart and not
 // counted: nearly every mesh has some. Never in the console.
 
-import { TARGET_NAMES, type Diagnostic } from '@ncotb/cad-scene';
-import { CAUSES_HEAD, failedCauses } from '@ncotb/tess-kerne/causes';
+import { type Diagnostic, type DiagnosticCode, hasCode, idsNamed } from '@ncotb/cad-scene';
+import { failedCauses } from '@ncotb/tess-kerne/causes';
 import { showDialog } from './dialog.ts';
 import type { CacheRun, MeshedBy, Meshing } from './model-load.ts';
 import type { NodeModel } from './model.ts';
@@ -46,10 +46,13 @@ export function cacheRunText(run: readonly CacheRun[]): string {
 /** What the dialog lists, each kind in a list of its own: `target` the target's warnings, the other warnings apart. */
 export type Problem = 'error' | 'warning' | 'target';
 
-const UNDER_TARGET = new RegExp(`\\bunder the (${TARGET_NAMES.join('|')}) target\\b`);
+/** The target's warnings' codes: a face's verdict, a part's summary of them, faces the fallback meshed under it. */
+const TARGET_CODES: ReadonlySet<DiagnosticCode> = new Set<DiagnosticCode>(['face.verdict', 'target.summary',
+  'fallback.faces']);
 
-/** A warning of a target's judge: its message says it's under the target. */
-export const targetWarning = (d: Diagnostic) => d.severity === 'warning' && UNDER_TARGET.test(d.message);
+/** A warning of a target's judge (its code one of TARGET_CODES). */
+export const targetWarning = (d: Diagnostic) => d.severity === 'warning' && d.code !== undefined
+  && TARGET_CODES.has(d.code);
 
 /** The diagnostics of one kind: errors, warnings (the target's not), or the target's warnings. */
 export const ofKind = (diagnostics: readonly Diagnostic[], kind: Problem) => diagnostics.filter((d) => kind === 'error'
@@ -89,8 +92,8 @@ function holds(sorted: Uint32Array, v: number): boolean {
  * face's cause): an assembly's own (its occurrence's and component's STEP ids) and those of everything below it; a
  * part's own (its placement's, product's and shape representation's) and those of everything in its B-rep model (its
  * faces', edges', vertices', curves', ... ids: `idsOf`, by part index, sorted: step-ids.ts's modelIds, where the page
- * holds the model) or its mesh's faces; a face's, edge's, curve's, vertex's or point's own, and its part's that name
- * it (`#id`: failed faces); the faces, edges and vertices groups none. A top node's include the file's own too: those
+ * holds the model) or its mesh's faces; a face's, edge's, curve's, vertex's or point's own, and its part's that name it
+ * (in their data: idsNamed); the faces, edges and vertices groups none. A top node's include the file's own too: those
  * no node covers (no STEP source, or one outside every part and assembly: a unit, a style, a reference beyond the
  * file).
  */
@@ -103,10 +106,10 @@ export function itemDiagnostics(model: NodeModel, id: number, diagnostics: reado
     if (item === null) return [];
     const face = item, own = new Set(nodeStepIds(model, model.partOf(id)));
     if (!nodeStepIds(model, id).length) return [];
-    const named = new RegExp(`#${face}(?!\\d)`);
+    // (Its part's that name it in their data: cad-scene's idsNamed. Ids are the file's, one per entity of any kind.)
     return diagnostics.filter((d) => {
       const s = step(d);
-      return s === face || s !== undefined && own.has(s) && named.test(d.message);
+      return s === face || s !== undefined && own.has(s) && idsNamed(d).some((x) => x.id === face);
     });
   }
   if (n.kind !== 'assembly' && n.kind !== 'part') return [];
@@ -144,29 +147,31 @@ export function itemDiagnostics(model: NodeModel, id: number, diagnostics: reado
 }
 
 /**
- * Each failed face's cause, by its STEP id: as its backend said it (tess-kerne's), else as the target's judge did (its
- * error naming the face, `face #ID: <why> (...)`, the why and after).
+ * Each failed face's cause, by its STEP id: as its backend said it (tess-kerne's mesh.causes), else the target's error
+ * on the face (face.verdict or face.noTriangles, as an error), its message.
  */
 export function faceCausesOf(diagnostics: readonly Diagnostic[]): Map<number, string> {
   const out = failedCauses({ diagnostics });
   for (const d of diagnostics) {
-    const m = d.severity === 'error' && d.source ? /^face #(\d+): ([^]*)$/.exec(d.message) : null;
-    if (m && Number(m[1]) === d.source!.id && !out.has(d.source!.id)) out.set(d.source!.id, m[2]!);
+    if (d.severity !== 'error' || !(hasCode(d, 'face.verdict') || hasCode(d, 'face.noTriangles'))) continue;
+    if (!out.has(d.data.face)) out.set(d.data.face, d.message);
   }
   return out;
 }
 
 /**
- * A failed-faces error's causes, as "<status>: <cause> (#id, ...)" joined by "; ": its part's by-cause diagnostic
- * (the same source), which names every face the error does (the error at most 10); '' for another error or where
- * none was said.
+ * A failed-faces error's (mesh.facesFailed) causes, as "<status>: <cause> (#id, ...)" joined by "; ": its part's
+ * mesh.causes (the same source), which names every face the error does; '' for another error or where none was said.
  */
 function causesText(diagnostics: readonly Diagnostic[], error: Diagnostic): string {
-  if (!error.source || !/faces failed to mesh/.test(error.message)) return '';
+  const part = error.source?.id;
+  if (part === undefined || !hasCode(error, 'mesh.facesFailed')) return '';
   const by = new Map<string, number[]>();
-  for (const d of diagnostics) {
-    if (d.source?.id !== error.source.id || !d.message.startsWith(CAUSES_HEAD)) continue;
-    for (const [id, cause] of failedCauses({ diagnostics: [d] })) by.set(cause, [...(by.get(cause) ?? []), id]);
+  const own = diagnostics.filter((d) => d.source?.id === part);
+  for (const [id, cause] of failedCauses({ diagnostics: own })) {
+    const ids = by.get(cause);
+    if (ids) ids.push(id);
+    else by.set(cause, [id]);
   }
   return [...by].map(([cause, ids]) => `${cause} (${ids.map((i) => `#${i}`).join(', ')})`).join('; ');
 }
@@ -235,7 +240,8 @@ export async function showProblems(name: string, diagnostics: readonly Diagnosti
   };
   const errors = ofKind(diagnostics, 'error').length;
   // (A node's: titled by what it covers, `nut_1 and everything in it`.)
-  await showDialog({ title: `${item ?? name}: ${problemCounts(diagnostics) || 'no errors or warnings'}`,
+  await showDialog({ key: 'problems',
+    title: `${item ?? name}: ${problemCounts(diagnostics) || 'no errors or warnings'}`,
     error: errors > 0,
     body: [...(summary ? [summary] : []), ...(meshed ? [meshed] : []),
     section('error', 'Errors'), section('warning', 'Warnings'), section('target', 'Target warnings')],

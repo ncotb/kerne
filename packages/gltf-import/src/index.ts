@@ -16,9 +16,9 @@
 import { WebIO, type Accessor, type Document, type Material as GltfMaterial, type Node,
   type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { boundScene, closeTransforms, dropEmptyAssemblies, dropSourceDegenerate, identity, multiply, rigidPlacements,
-  sceneFromTree, transformKinds, Y_UP_METRES, type Diagnostic, type Mat4, type Properties, type Scene, type TreeExtras,
-  type TreeMaterial, type TreeMesh, type TreeNode, type Vec3 } from '@ncotb/cad-scene';
+import { boundScene, closeTransforms, coded, dropEmptyAssemblies, dropSourceDegenerate, GENERATORS, identity, multiply,
+  rigidPlacements, sceneFromTree, transformKinds, Y_UP_METRES, type Diagnostic, type Mat4, type Properties, type Scene,
+  type TreeExtras, type TreeMaterial, type TreeMesh, type TreeNode, type Vec3 } from '@ncotb/cad-scene';
 
 export interface GltfImport {
   scene: Scene;
@@ -48,8 +48,8 @@ let meshopt: Promise<unknown> | undefined;
  * logger prints them).
  */
 async function io(used: readonly string[], diagnostics: Diagnostic[], opts: GltfImportOptions): Promise<WebIO> {
-  const say = (severity: Diagnostic['severity']) => (message: string) => diagnostics.push({ severity,
-    message: `glTF reader: ${message}` });
+  const say = (severity: Diagnostic['severity']) => (text: string) => diagnostics.push(coded(severity,
+    'import.gltfLog', { text }));
   const io = new WebIO().setLogger({ debug: () => {}, info: () => {}, warn: say('info'), error: say('warning') })
     .registerExtensions(ALL_EXTENSIONS);
   const deps: Record<string, unknown> = {};
@@ -153,11 +153,10 @@ export interface GltfImportOptions {
 export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfImportOptions = {}):
   Promise<GltfImport> {
   const diagnostics: Diagnostic[] = [];
-  const warn = (message: string) => diagnostics.push({ severity: 'warning', message });
   // (Said in the scene too, as the scene's diagnostics are what readers keep.)
   const empty = () => {
     const { scene } = sceneFromTree({ name: '', matrix: identity(), visible: true, meshes: [], children: [] });
-    scene.diagnostics.push(...diagnostics);
+    for (const d of diagnostics) scene.diagnostics.push(d);
     return { scene, diagnostics: scene.diagnostics };
   };
   let doc: Document;
@@ -193,14 +192,14 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
       // (glTF-Transform reads a buffer it isn't given as empty, saying nothing.)
       const missing = (json.buffers ?? []).flatMap((b) => (b.uri && !resources[b.uri] ? [b.uri] : []));
       if (missing.length) {
-        diagnostics.push({ severity: 'error', message: `files not given: ${missing.join(', ')}` });
+        diagnostics.push(coded('error', 'import.filesMissing', { files: missing }));
         return empty();
       }
       doc = await (await io(json.extensionsUsed ?? [], diagnostics, opts)).readJSON({ json: json as never,
         resources: resources as never });
     }
   } catch (e) {
-    diagnostics.push({ severity: 'error', message: `not glTF, or not readable: ${(e as Error).message}` });
+    diagnostics.push(coded('error', 'import.notGltf', { error: (e as Error).message }));
     return empty();
   }
   // A node's matrix must be a translation, rotation and scale; the reader decomposes it into them, so a shear is lost.
@@ -208,16 +207,16 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
     nodes.forEach((n: { matrix?: unknown; name?: unknown }, i) => {
       const m = n?.matrix;
       if (!Array.isArray(m) || m.length !== 16 || !m.every((x) => typeof x === 'number')) return;
-      if (transformKinds(Float64Array.from(m as number[])).includes('shear')) warn(`node ${typeof n.name ===
-        'string' && n.name ? `'${n.name}'` : i}: its matrix has a shear, which glTF doesn't allow (a node's matrix `
-        + 'must be a translation, rotation and scale): read without it');
+      if (transformKinds(Float64Array.from(m as number[])).includes('shear')) {
+        diagnostics.push(coded('warning', 'import.shearDropped', { node: i,
+          ...(typeof n.name === 'string' && n.name ? { name: n.name } : {}) }));
+      }
     });
   }
   const root = doc.getRoot();
-  if (root.listTextures().length) warn('textures are not supported: ignored');
+  if (root.listTextures().length) diagnostics.push(coded('warning', 'import.texturesIgnored', {}));
   const srgb = srgbFactorsFrom(generator);
-  if (srgb) diagnostics.push({ severity: 'info', message:
-    `colours read as sRGB: ${generator} writes them so (glTF's are linear)` });
+  if (srgb) diagnostics.push(coded('info', 'import.srgbColours', { generator: String(generator) }));
 
   const ids = new Map<object, number>();
   const id = (o: object) => { let i = ids.get(o); if (i === undefined) ids.set(o, (i = ids.size)); return i; };
@@ -301,13 +300,19 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
   };
   const top: TreeNode = oursOld ? tree(tops[0]!) : { name: scene?.getName() ?? '', matrix: identity(), visible: true,
     ...(ours ? { extras: sceneExtras } : {}), meshes: [], children: tops.map(tree) };
-  if (ours) restoreInstances(oursOld ? tops[0]!.listChildren() : tops, top, instanced, warn,
+  if (ours) restoreInstances(oursOld ? tops[0]!.listChildren() : tops, top, instanced,
+    () => diagnostics.push(coded('warning', 'import.instancesNotRestored', {})),
     oursOld ? identity() : Y_UP_METRES);
   // (The glTF scene holds the roots, not an assembly of its own; our old files' root node is ours.)
   const own = { format: input instanceof Uint8Array ? 'glb' : 'gltf',
     ...(asset && typeof asset === 'object' && !Array.isArray(asset) ? { asset: asset as Properties } : {}) };
-  const built = sceneFromTree(top, { container: !oursOld, properties: own });
-  built.scene.diagnostics.unshift(...diagnostics);
+  // (Our exporter's file without our extras: its generator says so, and its parts' lines are read by their nodes'
+  // names.)
+  const built = sceneFromTree(top, { container: !oursOld, properties: own, ourLayout: generator === GENERATORS.gltf });
+  // (In place, without spread arguments: a scene's diagnostics can be many.)
+  const after = built.scene.diagnostics.splice(0);
+  for (const d of diagnostics) built.scene.diagnostics.push(d);
+  for (const d of after) built.scene.diagnostics.push(d);
   // Placements a rotation and a translation, their stretches baked into copies (cad-scene's rigid.ts).
   rigidPlacements(built.scene, { keepMeasures: true });
   dropEmptyAssemblies(built.scene);
@@ -323,7 +328,7 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
  * under the root (its extras' `instance`).
  */
 function restoreInstances(nodes: Node[], root: TreeNode, instanced: (n: Node) => { getAttribute(s: string):
-  Accessor | null } | null, warn: (m: string) => void, frame: Mat4): void {
+  Accessor | null } | null, notRestored: () => void, frame: Mat4): void {
   const isLines = (n: TreeNode) => obj(n.extras?.instance) !== undefined;
   const pathKey = (p: unknown) => (Array.isArray(p) ? p.join('/') : '');
   // The tree nodes by path, and their world transforms below the root.
@@ -394,7 +399,7 @@ function restoreInstances(nodes: Node[], root: TreeNode, instanced: (n: Node) =>
         children: own(tn.extras!.part, path, world)?.children ?? [] });
     });
   });
-  if (nodes.length !== root.children.length) warn('the root\'s nodes and the tree disagree: instances not restored');
+  if (nodes.length !== root.children.length) notRestored();
   root.children = kept;
   // Each node's placed parts in their placements' order (the restored ones were added last), before its children.
   const placementIndex = (n: TreeNode) => {

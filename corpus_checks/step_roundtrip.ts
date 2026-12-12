@@ -21,27 +21,33 @@
 //       sweeps). A face or edge whose geometry's placement has no ref_direction in the original is told apart: OCCT
 //       takes its own x axis there, the writer Part 42's (packages/kerne-occt/docs/dev-notes.md), so the same geometry
 //       starts its parameters elsewhere;
-//   (3) the area oracle (area_oracle.ts, step-parser alone) on both files, face by face where both trust it, each
-//       file's areas in millimetres by its representation's unit.
+//   (3) the area oracle (area_oracle.ts, step-parser alone) on the original and on a file written from the model as
+//       read (not healed: healing changes geometry, which the oracle would see as the writer's), face by face where
+//       both trust it, each file's areas in millimetres by its representation's unit.
 // Expected differences are counted apart, not failed: parts without a B-rep in AP214 (no tessellated geometry), what
 // the model doesn't keep (faces the importer drops, which their face colours then name), ids renumbered.
 // PLANT=move moves a placement 1 mm, PLANT=colour changes a part's colour, PLANT=angle converts cones' semi-angles
 // twice, each in about one file in 10 (corpus.ts's plantedPart): each must be seen (by (1) and (2); (1), (2) and (3)
 // for angle where there are trusted cones), and the files planted but not seen are listed.
+// The original healed (heal: true, cad-heal's default fixes), as importers give a model, and the written file read
+// back as it is (heal: false): the round trip tests the writer and the reader, and healing again what was healed is
+// heal_again.ts's. What the writer can't put in STEP and only healing makes (edges' and vertices' tolerances, edges'
+// parameter ranges: export.stepWrite's edgeTolerance, vertexTolerance, edgeRange) is counted apart as expected.
 // Usage: node --max-old-space-size=12000 corpus_checks/step_roundtrip.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { CURVE_KIND, decode, openBrep, rowCount, SURFACE_KIND, type BrepData } from '../packages/cad-brep/src/index.ts';
-import { LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene } from '../packages/cad-scene/src/index.ts';
+import { hasCode, LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene }
+  from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
-import { differences, modelSize, walk } from '../packages/step-export/test/compare.ts';
-import { AreaOracle, trusted } from './area_oracle.ts';
-import { corpusDir, corpusFiles, partSubset, plantedPart, shortName } from './corpus.ts';
-import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
+import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
+import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
+import { checkHeader, corpusDir, corpusFiles, diagnosticKey, partSubset, plantedPart, plantVerdict, shortName }
+  from './corpus.ts';
+import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
 
 const EXAMPLES = 3;
 const plant = process.env.PLANT;
@@ -70,7 +76,6 @@ const concat = (cs: Iterable<Uint8Array>) => {
   for (const c of all) { out.set(c, at); at += c.length; }
   return out;
 };
-const norm = (m: string) => m.replace(/#\d+/g, '#').replace(/\d+(\.\d+)?(e-?\d+)?/g, 'N');
 
 /** Each placed part: path, names, world transform, and how it's drawn (visibility, each face's colour in order). */
 function placements(s: Scene) {
@@ -147,6 +152,21 @@ function angled(m: BrepData): BrepData {
     if (c.surface.kind[s] === SURFACE_KIND.cone) c.pool.surfaceReal[c.surface.real[s]! + 10]! *= Math.PI / 180;
   }
   return c;
+}
+
+/** export.stepWrite's problems only a healed model has, which STEP has no place for. */
+const HEALED_ONLY = new Set(['edgeTolerance', 'vertexTolerance', 'edgeRange']);
+
+/**
+ * The file written from the model as read (not healed), the same bug planted where the healed one's was, for the area
+ * oracle; with each part's model by its source id, and the written file's unit.
+ */
+async function writtenAsRead(bytes: Uint8Array, ctx: FileContext, planted: boolean) {
+  const { scene } = await importStep(bytes, { ...importProgress(ctx), heal: { heal: false } });
+  if (planted) planting(scene);
+  const x = exportStep(scene, { schema, ...(unit !== undefined ? { unit } : {}) });
+  const models = new Map(scene.parts.flatMap((p) => p.brep ? [[p.sources[0]?.id, p.brep.model] as const] : []));
+  return { written: concat(x.chunks), models, unit: scene.sourceUnit };
 }
 
 /** The planted bug in the scene to be written, in place; whether there was something to plant it in. */
@@ -299,7 +319,8 @@ export const check: FileCheck<undefined, Result> = {
     if (bytes.length > maxMB * 1e6) { R.skipped++; return R; }
     R.files++;
     const name = shortName(file);
-    const { scene: a, model: modelA, semantics: semA } = await importStep(bytes, importProgress(ctx));
+    const { scene: a, model: modelA, semantics: semA } = await importStep(bytes,
+      { ...importProgress(ctx), heal: { heal: true } });
     const before = placements(a), ours = colours(a);
     // Parts whose model has a body beside loose curves or points, and parts a face of which an instance colours.
     const solidBeside = a.parts.some((p) => {
@@ -319,14 +340,21 @@ export const check: FileCheck<undefined, Result> = {
     const written = concat(x.chunks);
     R.exportMs += performance.now() - t0;
     R.bytes += written.length;
-    for (const d of x.diagnostics) note(`export ${d.severity}: ${norm(d.message)}`, name);
-    const bound = await openModel(parseStep(written));
-    for (const d of bound.diagnostics) note(`bind: ${norm(d.message)}`, name);
-    for (let p = 0; p < bound.file.count; p++) for (const d of bound.bind(p, { check: true }).diagnostics) {
-      note(`bind ${d.severity}: ${norm(d.message)}`, `${name} #${bound.file.index.ids[p]}`);
+    for (const d of x.diagnostics) {
+      const healedOnly = hasCode(d, 'export.stepWrite') && HEALED_ONLY.has(d.data.problem);
+      note(`export ${healedOnly ? '(expected: healing\'s, not in STEP) ' : ''}${diagnosticKey(d)}`,
+        `${name}: ${d.message}`);
     }
-    const { scene: b, model: modelB } = await importStep(written, importProgress(ctx));
-    for (const d of b.diagnostics) if (d.severity !== 'info') note(`read back ${d.severity}: ${norm(d.message)}`, name);
+    const bound = await openModel(parseStep(written));
+    for (const d of bound.diagnostics) note(`bind: ${diagnosticKey(d)}`, `${name}: ${d.message}`);
+    for (let p = 0; p < bound.file.count; p++) for (const d of bound.bind(p, { check: true }).diagnostics) {
+      note(`bind ${diagnosticKey(d)}`, `${name} #${bound.file.index.ids[p]}: ${d.message}`);
+    }
+    const { scene: b, model: modelB } = await importStep(written,
+      { ...importProgress(ctx), heal: { heal: false } });
+    for (const d of b.diagnostics) {
+      if (d.severity !== 'info') note(`read back ${diagnosticKey(d)}`, `${name}: ${d.message}`);
+    }
 
     // (1) The scenes.
     const after = placements(b);
@@ -356,11 +384,11 @@ export const check: FileCheck<undefined, Result> = {
       if (diffs.some((y) => y.nearZero)) note('(1) points within 1e-12 of the model\'s size only (computed again on '
         + 'reading: joined vertices)', `${name} #${id}`);
       const d = diffs.filter((y) => !y.bits);
-      const ids = d.filter((y) => /\.id$/.test(y.path));
+      const ids = d.filter(isIdDifference);
       if (d.length === ids.length) R.modelsSame++;
       if (ids.length && ids.length === d.length) note('(1) model the same but for ids renumbered (shared with another '
         + 'part)', `${name} #${id}`);
-      else if (d.length) fail1('models differ', `${name} #${id}: ${d.find((y) => !/\.id$/.test(y.path))!.path}`);
+      else if (d.length) fail1('models differ', `${name} #${id}: ${d.find((y) => !isIdDifference(y))!.path}`);
     }
 
     // (2) OCCT: the written file as our scene has it (vertices placed, colours); its two readings compared.
@@ -384,8 +412,8 @@ export const check: FileCheck<undefined, Result> = {
           return [...lo, ...hi];
         };
         const boxes = ob.meshes.map(box).filter((x) => x[0]! <= x[3]!);
-        const size = boxes.length ? Math.max(...[0, 1, 2].map((k) => Math.max(...boxes.map((x) => x[k + 3]!))
-          - Math.min(...boxes.map((x) => x[k]!)))) : 1;
+        const size = boxes.length ? Math.max(...[0, 1, 2].map((k) => boxes.reduce((m, x) => Math.max(m, x[k + 3]!),
+          -Infinity) - boxes.reduce((m, x) => Math.min(m, x[k]!), Infinity))) : 1;
         // (2a) Our placed parts' B-rep vertices, in world millimetres by our transforms, among OCCT's mesh vertices
         // of the written file (they include the B-rep vertices), on a grid of a few times the tolerance.
         // A vertex missing there but found in OCCT's reading of the original is the writer's; missing from both,
@@ -594,24 +622,28 @@ export const check: FileCheck<undefined, Result> = {
       }
     }
 
-    // (3) The area oracle on both files.
-    const oracleA = new AreaOracle(parseStep(bytes)), oracleB = new AreaOracle(parseStep(written));
+    // (3) The area oracle on the original and on a file written from the model as read, planted alike.
+    const asRead = await writtenAsRead(bytes, ctx, planted);
+    const oracleA = new AreaOracle(parseStep(bytes)), oracleB = new AreaOracle(parseStep(asRead.written));
     // Millimetres per unit of a part's representation in the original (in the written file, every one is the
     // export's unit).
     const mmIn = (rep: number | undefined) => (rep === undefined ? undefined
       : semA.structure.representations.get(rep)?.context?.lengthUnit?.factor) ?? 1e-3;
-    for (const [rep, m] of models) for (let f = 0; f < rowCount(m, 'face'); f++) {
+    // (An angle plant must show in (3) too where a cone's face is trusted on the original.)
+    let trustedCone = false;
+    for (const [rep, m] of asRead.models) for (let f = 0; f < rowCount(m, 'face'); f++) {
       const id = m.face.id[f]!;
       if (!id) continue;
-      const [ka, kb] = [mmIn(rep) * 1000, unit ?? b.sourceUnit ?? 1];
+      const [ka, kb] = [mmIn(rep) * 1000, unit ?? asRead.unit ?? 1];
       const p0 = oracleA.faceArea(id), q0 = oracleB.faceArea(id);
       const mm2 = (r: typeof p0, k: number) => r.ok ? { ...r, area: r.area * k * k, error: r.error * k * k } : r;
       const p = mm2(p0, ka), q = mm2(q0, kb);
       if (!trusted(p)) continue;
+      if (m.surface.kind[m.face.surface[f]!] === SURFACE_KIND.cone) trustedCone = true;
       if (!trusted(q)) {
         if (planted) seen[2] = true;
-        else note(`(3) trusted on the original only: ${q.ok ? q.flags.join(', ') || 'error' : norm(q.reason)}`,
-          `${name} #${id}`);
+        else note(`(3) trusted on the original only: ${q.ok ? q.flags.join(', ') || 'error' : unsupportedKey(q)}`,
+          `${name} #${id}${q.ok ? '' : `: ${q.reason}`}`);
         continue;
       }
       R.oracleBoth++;
@@ -622,15 +654,16 @@ export const check: FileCheck<undefined, Result> = {
 
     if (planted) {
       seen.forEach((s, k) => { if (s) R.plantedSeen[k]!++; });
-      if (!seen[0] || !seen[1]) R.plantedMissed.push(`${name} (${['(1)', '(2)', '(3)'].filter((_, k) => !seen[k])
-        .join(' ')} not seeing it)`);
+      if (!seen[0] || !seen[1] || (plant === 'angle' && trustedCone && !seen[2])) {
+        R.plantedMissed.push(`${name} (${['(1)', '(2)', '(3)'].filter((_, k) => !seen[k]).join(' ')} not seeing it)`);
+      }
     }
     return R;
   },
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
   const t = performance.now();
@@ -659,6 +692,7 @@ if (import.meta.main) {
     console.log(`PLANT=${plant}: ${all.planted} files planted, seen by (1) in ${all.plantedSeen[0]}, (2) in `
       + `${all.plantedSeen[1]}, (3) in ${all.plantedSeen[2]}`);
     for (const m of all.plantedMissed) console.log(`  missed: ${m}`);
+    plantVerdict(all.planted, all.planted - all.plantedMissed.length);
   }
   for (const [k, v] of [...all.tally].sort((x, y) => y[1].n - x[1].n || (x[0] < y[0] ? -1 : 1))) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));

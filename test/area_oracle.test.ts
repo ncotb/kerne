@@ -12,7 +12,9 @@ class Builder {
   next = 1;
   add(text: string): number { const id = this.next++; this.lines.push(`#${id}=${text};`); return id; }
   r(x: number) { return Number.isInteger(x) ? `${x}.` : String(x); }
-  pt(x: number, y: number, z: number) { return this.add(`CARTESIAN_POINT('',(${this.r(x)},${this.r(y)},${this.r(z)}))`); }
+  pt(x: number, y: number, z: number) {
+    return this.add(`CARTESIAN_POINT('',(${this.r(x)},${this.r(y)},${this.r(z)}))`);
+  }
   dir(x: number, y: number, z: number) { return this.add(`DIRECTION('',(${this.r(x)},${this.r(y)},${this.r(z)}))`); }
   ax(o: [number, number, number], z?: [number, number, number], x?: [number, number, number]) {
     const p = this.pt(...o), zz = z ? `#${this.dir(...z)}` : '$', xx = x ? `#${this.dir(...x)}` : '$';
@@ -21,7 +23,8 @@ class Builder {
   vtx(x: number, y: number, z: number) { return this.add(`VERTEX_POINT('',#${this.pt(x, y, z)})`); }
   line(a: [number, number, number], b: [number, number, number]) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d);
-    return this.add(`LINE('',#${this.pt(...a)},#${this.add(`VECTOR('',#${this.dir(d[0]! / l, d[1]! / l, d[2]! / l)},1.)`)})`);
+    const p = this.pt(...a), v = this.add(`VECTOR('',#${this.dir(d[0]! / l, d[1]! / l, d[2]! / l)},1.)`);
+    return this.add(`LINE('',#${p},#${v})`);
   }
   circle(ax: number, r: number) { return this.add(`CIRCLE('',#${ax},${this.r(r)})`); }
   ellipse(ax: number, a: number, b: number) { return this.add(`ELLIPSE('',#${ax},${this.r(a)},${this.r(b)})`); }
@@ -111,7 +114,8 @@ test('a plane with a circular hole, in either sense of the hole\'s edge and boun
 
 test('a face against its plane\'s normal (same_sense false) with its loops reversed accordingly', async () => {
   const b = new Builder();
-  const f = b.face([b.polygon([[0, 0, 0], [0, 3, 0], [2, 3, 0], [2, 0, 0]])], b.add(`PLANE('',#${b.ax([0, 0, 0])})`), false);
+  const f = b.face([b.polygon([[0, 0, 0], [0, 3, 0], [2, 3, 0], [2, 0, 0]])], b.add(`PLANE('',#${b.ax([0, 0, 0])})`),
+    false);
   close(await area(b, f), 6);
 });
 
@@ -193,7 +197,8 @@ test('a cone frustum, with its semi-angle in degrees from the geometric context'
   const bottom = b.bound([b.closedCircle(b.ax([0, 0, 0]), 1, [1, 0, 0], true)]);
   const top = b.bound([b.closedCircle(b.ax([0, 0, 1]), 2, [2, 0, 1], false)]);
   const f = b.face([bottom, top], b.add(`CONICAL_SURFACE('',#${b.ax([0, 0, 0])},1.,45.)`));
-  const deg = b.add(`PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(0.0174532925199433),#${b.add('(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))')})`);
+  const deg = b.add('PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(0.0174532925199433),'
+    + `#${b.add('(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))')})`);
   const unit = b.add(`(CONVERSION_BASED_UNIT('DEGREE',#${deg})NAMED_UNIT(*)PLANE_ANGLE_UNIT())`);
   b.add(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#${unit}))REPRESENTATION_CONTEXT('',''))`);
   const file = parseStep(b.text());
@@ -204,7 +209,9 @@ test('a cone frustum, with its semi-angle in degrees from the geometric context'
 test('the angle unit is the geometric context\'s, not a degree unit elsewhere in the file', async () => {
   const b = new Builder();
   const rad = b.add('(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))');
-  b.add(`(CONVERSION_BASED_UNIT('DEGREE',#${b.add(`PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(0.0174532925199433),#${rad})`)})NAMED_UNIT(*)PLANE_ANGLE_UNIT())`);
+  b.add(`(CONVERSION_BASED_UNIT('DEGREE',#${
+    b.add(`PLANE_ANGLE_MEASURE_WITH_UNIT(PLANE_ANGLE_MEASURE(0.0174532925199433),#${rad})`)
+  })NAMED_UNIT(*)PLANE_ANGLE_UNIT())`);
   const deg = b.next - 1;
   b.add(`(GLOBAL_UNIT_ASSIGNED_CONTEXT((#${deg}))REPRESENTATION_CONTEXT('',''))`);
   b.add(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#${rad}))REPRESENTATION_CONTEXT('',''))`);
@@ -217,7 +224,8 @@ test('a cone through its apex: a seam ruling twice and a circle', async () => {
   const a = 0.5, h = 2, rho = h * Math.tan(a);
   const apex = b.vtx(0, 0, 0), p = b.vtx(rho, 0, h);
   const ruling = b.edge(apex, p, b.line([0, 0, 0], [rho, 0, h]));
-  const f = b.face([b.bound([b.oe(ruling), b.oe(b.edge(p, p, b.circle(b.ax([0, 0, h]), rho)), false), b.oe(ruling, false)])],
+  const f = b.face(
+    [b.bound([b.oe(ruling), b.oe(b.edge(p, p, b.circle(b.ax([0, 0, h]), rho)), false), b.oe(ruling, false)])],
     b.add(`CONICAL_SURFACE('',#${b.ax([0, 0, 0])},0.,${a})`));
   close(await area(b, f), Math.PI * rho * (h / Math.cos(a)), 1e-8);
 });
@@ -324,21 +332,23 @@ test('tori: the outer half between two major circles, and a ring segment flagged
 
 test('FACE_SURFACE as ADVANCED_FACE; unsupported surfaces, curves and tori say why', async () => {
   const b = new Builder();
-  const fs = b.face([b.polygon([[0, 0, 0], [2, 0, 0], [2, 3, 0], [0, 3, 0]])], b.add(`PLANE('',#${b.ax([0, 0, 0])})`), true,
-    'FACE_SURFACE');
+  const fs = b.face([b.polygon([[0, 0, 0], [2, 0, 0], [2, 3, 0], [0, 3, 0]])], b.add(`PLANE('',#${b.ax([0, 0, 0])})`),
+    true, 'FACE_SURFACE');
   close(await area(b, fs), 6);
   const ext = b.face([b.polygon([[0, 0, 0], [1, 0, 0], [1, 1, 0]])],
-    b.add(`SURFACE_OF_LINEAR_EXTRUSION('',#${b.line([0, 0, 0], [1, 0, 0])},#${b.add(`VECTOR('',#${b.dir(0, 0, 1)},1.)`)})`));
+    b.add(`SURFACE_OF_LINEAR_EXTRUSION('',#${b.line([0, 0, 0], [1, 0, 0])},#${
+      b.add(`VECTOR('',#${b.dir(0, 0, 1)},1.)`)})`));
   const horn = b.face([b.bound([b.closedCircle(b.ax([0, 0, 0]), 2, [2, 0, 0])])],
     b.add(`TOROIDAL_SURFACE('',#${b.ax([0, 0, 0])},1.,2.)`));
   const v = b.vtx(1, 0, 0);
   const hyp = b.face([b.bound([b.oe(b.edge(v, v, b.add(`HYPERBOLA('',#${b.ax([0, 0, 0])},1.,1.)`)))])],
     b.add(`PLANE('',#${b.ax([0, 0, 0])})`));
   const o = new AreaOracle(parseStep(b.text()));
-  assert.deepEqual(o.faceArea(ext), { ok: false, reason: 'SURFACE_OF_LINEAR_EXTRUSION' });
-  assert.deepEqual(o.faceArea(horn), { ok: false, reason: 'degenerate torus' });
-  assert.deepEqual(o.faceArea(hyp), { ok: false, reason: 'HYPERBOLA' });
-  assert.deepEqual(o.faceArea(9999), { ok: false, reason: 'missing #9999' });
+  assert.deepEqual(o.faceArea(ext), { ok: false, reason: 'SURFACE_OF_LINEAR_EXTRUSION', kind: 'surface',
+    type: 'SURFACE_OF_LINEAR_EXTRUSION' });
+  assert.deepEqual(o.faceArea(horn), { ok: false, reason: 'degenerate torus', kind: 'degenerateTorus' });
+  assert.deepEqual(o.faceArea(hyp), { ok: false, reason: 'HYPERBOLA', kind: 'curve', type: 'HYPERBOLA' });
+  assert.deepEqual(o.faceArea(9999), { ok: false, reason: 'missing #9999', kind: 'missing' });
 });
 
 test('loops off their surface are flagged (each kind), slightly off are not', async () => {
@@ -393,16 +403,18 @@ test('trusted: no flags and a small error estimate', async () => {
   assert.equal(trusted({ ...base, error: 1e-6, flags: [] }), true);
   assert.equal(trusted({ ...base, error: 1e-4, flags: [] }), false);
   assert.equal(trusted({ ...base, error: 0, flags: ['no-loops'] }), false);
-  assert.equal(trusted({ ok: false, reason: 'x' }), false);
+  assert.equal(trusted({ ok: false, reason: 'x', kind: 'missing' }), false);
 });
 
 test('a B-spline edge whose vertices run against its sense: unsupported by both oracles', async () => {
   const b = new Builder();
   const [p, q] = [b.pt(0, 0, 0), b.pt(2, 0, 0)];
-  const spline = b.add(`B_SPLINE_CURVE_WITH_KNOTS('',1,(#${p},#${q}),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,1.),.UNSPECIFIED.)`);
+  const spline = b.add(
+    `B_SPLINE_CURVE_WITH_KNOTS('',1,(#${p},#${q}),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,1.),.UNSPECIFIED.)`);
   const [va, vb, vc] = [b.vtx(0, 0, 0), b.vtx(2, 0, 0), b.vtx(1, 1, 0)];
   const loop = b.bound([b.oe(b.edge(va, vb, spline, false)), b.oe(b.edge(vb, vc, b.line([2, 0, 0], [1, 1, 0]))),
     b.oe(b.edge(vc, va, b.line([1, 1, 0], [0, 0, 0])))]);
   const f = b.face([loop], b.add(`PLANE('',#${b.ax([0, 0, 0])})`));
-  assert.deepEqual(await area(b, f), { ok: false, reason: 'vertices against the curve\'s sense' });
+  assert.deepEqual(await area(b, f), { ok: false, reason: 'vertices against the curve\'s sense',
+    kind: 'againstSense' });
 });

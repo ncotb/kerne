@@ -3,13 +3,26 @@
 // backend reading STEP takes through step-export's StepTessellator (the model written as STEP).
 
 import type { Diagnostic, EdgeKind, Vec3 } from './scene.ts';
+import type { FaceDefect } from './codes.ts';
 import type { Criterion, Target } from './targets.ts';
 
 /** `cad-brep`: a B-rep model's buffer (cad-brep's BrepData.buffer) as bytes. */
 export type PayloadFormat = 'cad-brep' | 'step' | 'iges' | 'brep';
 
+/** Whose triangles a result's faces have (TessellationResult's and Lod's `meshedBy`). */
+export interface MeshedBy {
+  primary: string;
+  fallback: string;
+  /** The faces whose mesh is the fallback's, by id, ascending. */
+  faces: number[];
+  /** The fallback's whole result taken (its faces with triangles all listed). */
+  whole?: true;
+}
+
 export interface TessellatorInfo {
   name: string;
+  /** A FallbackTessellator's two backends, by name (its `name` joins them for people). */
+  backends?: { primary: string; fallback: string };
   version: string;
   license: string;
   formats: PayloadFormat[];
@@ -22,6 +35,18 @@ export interface TessellatorInfo {
    * false: it ignores it.
    */
   readsAnalysis?: boolean;
+  /**
+   * The memory budget (bytes) the backend meshes a request without one under, where its init set one
+   * (TessellationRequest's memoryBudget): its meshes depend on it, so a cache keys on it. Absent: the backend's own
+   * default, or none.
+   */
+  memoryBudget?: number;
+  /**
+   * The options the backend's init was given that change its meshes, by name (a FallbackTessellator's fallback's
+   * under `fallback.` before the name), where it was given any: a cache keys on them. Absent: none given, the
+   * backend's defaults, which its version keys.
+   */
+  meshOptions?: Record<string, boolean | number | string>;
 }
 
 export interface TessellationRequest {
@@ -50,7 +75,7 @@ export interface TessellationRequest {
    */
   minAngle?: number;
   /**
-   * The longest a triangle's edge may be, as a fraction of the part's size (tess-kerne's partSize; criterion g in
+   * The longest a triangle's edge may be, as a fraction of the part's size (tess-kerne's partSize; crit-longest-edge in
    * the package's README.md), for a backend that can aim at it (tess-kerne); others ignore it. Absent: none.
    */
   maxEdge?: number;
@@ -60,10 +85,34 @@ export interface TessellationRequest {
    */
   elementaryStretchCap?: number;
   /**
+   * Elementary faces' size held to this times their width (the median distance across the face, along it), for a
+   * backend with a size metric (tess-kerne); others ignore it. Absent: none.
+   */
+  elementaryWidthSize?: number;
+  /**
+   * Free-form faces' (every other kind's) size metric's stretch capped at this from their first meshing, for a backend
+   * with a size metric (tess-kerne); others ignore it. Absent: none.
+   */
+  freeFormStretchCap?: number;
+  /**
+   * Expected triangles past which an elementary face's stretch cap is raised a little (elementaryStretchBudget) and a
+   * free-form face keeps its own stretch, with a warning naming it (freeFormStretchBudget), for a backend with a size
+   * metric (tess-kerne); 0: none; absent: the backend's default. A user who would rather wait for an even mesh of a
+   * screw thread than defeature it raises them.
+   */
+  elementaryStretchBudget?: number;
+  freeFormStretchBudget?: number;
+  /**
    * Each face's interior sides flipped for its facets' shape after meshing (their tilt off the surface, then their
    * least angle), for a backend that can (tess-kerne's flipShape); others ignore it. Absent: the backend's default.
    */
   flipShape?: boolean;
+  /**
+   * The part's memory budget in bytes, for a backend that counts it (tess-kerne's memoryBudget: each face's point cap
+   * lowered to fit what the part holds and its meshing takes, with a warning); 0: none; absent: the backend's default
+   * (tess-kerne's WebAssembly's 4 GB less half a GB). Lower on phones.
+   */
+  memoryBudget?: number;
   /**
    * The target (targets.ts) a tessellator choosing among backends chooses each face's mesh by (FallbackTessellator,
    * which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing limits, the fields
@@ -87,15 +136,27 @@ export interface TessellationRequest {
   measures?: boolean;
   /**
    * Also return each face's triage record (`records`, records.ts), measured where the request runs (tess-workers'
-   * worker); with `measures` so (b) has the area oracle's areas. Default false.
+   * worker); with `measures` so crit-area has the area oracle's areas. Default false.
    */
   records?: boolean;
   /**
-   * With `records`, a foreign backend's faces' (h) counted by tess-kerne's first meshing (`KerneTessellator.
-   * expectedCounts`), at about one tess-kerne edge phase a part (packages/tess-kerne/docs/dev-notes.md); without, (h)
-   * is a tess-kerne meshing's of the same part where FallbackTessellator has one, else unmeasured. Default false.
+   * With `records`, a foreign backend's faces' crit-triangles counted by tess-kerne's first meshing (`KerneTessellator.
+   * expectedCounts`), at about one tess-kerne edge phase a part (packages/tess-kerne/docs/dev-notes.md); without,
+   * crit-triangles is a tess-kerne meshing's of the same part where FallbackTessellator has one, else unmeasured.
+   * Default false.
    */
   recordExpected?: boolean;
+  /**
+   * Told each job run for the request in a worker, from a worker taking it to its end (tess-workers' pool strips it
+   * before sending, and tells it; a tessellator passing the request on passes it with it): tessellateScene's measure
+   * of a part's meshing time. Not in the cache's key.
+   */
+  meter?: WorkMeter;
+}
+
+/** Where a request's or job's times in workers are told: each from its start to its end, on performance.now(). */
+export interface WorkMeter {
+  add(startMs: number, endMs: number): void;
 }
 
 /**
@@ -104,62 +165,205 @@ export interface TessellationRequest {
  */
 export interface FaceRecords {
   entityId: Float64Array;
-  /** (g)'s reference: the part's size (tess-kerne's partSize), NaN where unknown. */
+  /** crit-longest-edge's reference: the part's size (tess-kerne's partSize), NaN where unknown. */
   partSize: number;
-  /** (k) and (h): its triangles, degenerate ones included. */
+  /** crit-complete and crit-triangles: its triangles, degenerate ones included. */
   triangles: Uint32Array;
-  /** (l): triangles with two corners at one position. */
+  /** crit-degenerate: triangles with two corners at one position. */
   degenerate: Uint32Array;
   /**
-   * (a.1), its mesh edges welded by position, degenerate triangles left out: edges used three times or more, or twice
-   * the same way; edges used once (its boundary, or holes); of those, the ones on no B-rep edge's polyline (a hole;
-   * -1 where the result has no edges).
+   * crit-manifold (within the face), its mesh edges welded by position, degenerate triangles left out: edges used three
+   * times or more, or twice the same way; edges used once (its boundary, or holes); of those, the ones on no B-rep
+   * edge's polyline (a hole; -1 where the result has no edges).
    */
   nonManifoldEdges: Uint32Array;
   openEdges: Uint32Array;
   holeEdges: Int32Array;
-  /** (b): its mesh's area, the area oracle's (times its shells' uses; NaN where it trusts none), records.ts's AREA. */
+  /**
+   * crit-area: its mesh's area, the area oracle's (times its shells' uses; NaN where it trusts none), records.ts's
+   * AREA.
+   */
   area: Float64Array;
   oracleArea: Float64Array;
   areaClass: Uint8Array;
   /**
-   * (c)'s face tolerance: tess-kerne's Tolerances::face, the part's (its uncertainty, else 1e-5, at least 1e-9 x
-   * its vertices' box) widened by the face's own; NaN without the model.
+   * crit-distance's face tolerance: tess-kerne's Tolerances::face, the part's (its uncertainty, else 1e-5, at least
+   * 1e-9 x its vertices' box) widened by the face's own; NaN without the model.
    */
   tolerance: Float64Array;
-  /** (c) and (d): the backend's own values where it reports them, as records.ts's CHECK says. */
+  /** crit-distance and crit-angle: the backend's own values where it reports them, as records.ts's CHECK says. */
   deviation: Float64Array;
   deviationCheck: Uint8Array;
   normalAngle: Float64Array;
   normalCheck: Uint8Array;
-  /** (e): facets against the mean of their corners' shipped normals (-1: no normals). */
+  /** crit-turned: facets against the mean of their corners' shipped normals (-1: no normals). */
   turned: Int32Array;
   /**
-   * (m): folds, pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from
-   * each other (normals more than 90 degrees apart), and the area of the smaller triangle of each (each triangle
+   * crit-folds: folds, pairs of its triangles sharing an edge, wound consistently across it, whose facets face away
+   * from each other (normals more than 90 degrees apart), and the area of the smaller triangle of each (each triangle
    * once). A coarse mesh of a small blend can turn that far without folding, so targets judge the area's share.
    */
   folds: Uint32Array;
   foldArea: Float64Array;
-  /** (f): its smallest angle, and its triangles under the request's minAngle. */
+  /** crit-smallest-angle: its smallest angle, and its triangles under the request's minAngle. */
   minAngle: Float64Array;
   belowMinAngle: Uint32Array;
-  /** (g): its longest edge. */
+  /** crit-longest-edge: its longest edge. */
   longestEdge: Float64Array;
-  /** (h): its expected triangles and where the count came from (records.ts's EXPECTED). */
+  /** crit-triangles: its expected triangles and where the count came from (records.ts's EXPECTED). */
   expected: Float64Array;
   expectedSource: Uint8Array;
   /**
-   * (a.2): its mesh edges on a model edge not shared exactly with that edge's other uses once joined (-1: not
-   * joined); (j): records.ts's ORIENTATION, written where the result is joined and oriented.
+   * crit-manifold (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined
+   * (-1: not joined); crit-oriented: records.ts's ORIENTATION, written where the result is joined and oriented.
    */
   unsewnEdges: Int32Array;
   orientation: Uint8Array;
   /**
-   * (k): 1 where only the sliver fill meshed the face (fill.ts's fillResult: no backend did), its row then measured
-   * on the filled mesh; 0 otherwise.
+   * crit-complete: 1 where only the sliver fill meshed the face (fill.ts's fillResult: no backend did), its row then
+   * measured on the filled mesh; 0 otherwise.
    */
   filled: Uint8Array;
+}
+
+/** kerne-smlib's counts of its run (TessellationResult.smlib), each 0 where nothing happened. */
+export interface SmlibStats {
+  /** Faces SMLib meshed without triangles, and faces the builder left out (its warnings say why). */
+  failures: number;
+  leftOut: number;
+  /** Faces meshed badly in their shells and meshed again alone (the retry), and those of them better so. */
+  retried: number;
+  improved: number;
+  /** Triangles SMLib made twice or folded back on themselves, removed. */
+  folded: number;
+  /** Model edges along which the meshes of the faces they join don't meet. */
+  unjoined: number;
+  /** SMLib's own times in milliseconds (building, meshing, measuring), with the `times` init option. */
+  times?: { buildMs: number; tessellateMs: number; measuresMs: number };
+}
+
+/**
+ * The figures a tess-kerne failed face's cause states, each only where it states it: triangles turned against the
+ * surface; past the deflection, at least `timesD` x d, past `limit` x max(d, tol) = `within` mm; an edge or vertex
+ * off its surface, `distance` mm, `ratio` x max(d, tol); a pole's fan's edges used twice the same way; edges used
+ * twice the same way or more than twice; at its point cap, the triangles it stopped at, its cap, the expected count
+ * and the cap the memory budget lowered it from; out of memory or an exception, its cap and the memory in use (GiB).
+ */
+export interface KerneCauseFigures {
+  turned?: number;
+  deviation?: { timesD: number; limit: number; within: number };
+  offSurface?: { kind: 'edge' | 'vertex'; id: number; distance: number; ratio: number };
+  foldedEdges?: number;
+  windingFaults?: number;
+  capped?: { triangles: number; cap: number; expected: number; capBefore?: number };
+  thrown?: { cap: number; expected: number; capBefore?: number; memoryGiB?: number };
+}
+
+/**
+ * tess-kerne's account of its own run on a part (TessellationResult.kerne), as data: what its diagnostics say in words.
+ * Face ids as the source names them (0: none). A composed result (FallbackTessellator, compose.ts) keeps the primary's,
+ * which describes the primary's run, not the composed mesh.
+ */
+export interface KerneStats {
+  /**
+   * Where the part failed whole (no faces' results, every list empty): why, by kind (`notModel`, the data not a
+   * cad-brep model; `outOfMemory`; `exception`, another one past the faces' own catch) and in words.
+   */
+  failedPart?: { kind: string; reason: string };
+  /**
+   * Each face that failed: its status (result.h's Status by name), its cause's kind (tess-kerne's FaceCause by name:
+   * `boundaryCrossing`, `outOfMemory`, ...; `noTriangles` where it meshed to none), its cause in words, and the
+   * figures those words state as numbers (KerneCauseFigures), what consumers read.
+   */
+  failedFaces: ({ entityId: number; status: string; kind: string; cause: string } & KerneCauseFigures)[];
+  /** Faces still wanting their edges split when the rounds ran out. */
+  unsplit: number[];
+  /** Faces that failed with refinement stopped at their point cap. */
+  capped: number[];
+  /** Faces meshed with a seam whose side in (u, v) their neighbours didn't settle. */
+  unsettled: number[];
+  /** Faces meshed with their deviation from the surface sampled, not bounded. */
+  sampled: number[];
+  /** Faces with split requests no edge's, crease's or ring's segment took, and how many each. */
+  splitsDropped: { entityId: number; count: number }[];
+  /**
+   * Faces meshed with triangles their criteria still refuse: the faces, the triangles, of those the slivers in a
+   * pole's fan, and the triangles by why (criteria.h's Refusal: `deviationClosedForm`, `deviationSampled`,
+   * `deviationBounded`, `deviationNearPole`, `normalFacet`, `normalSpread`; those with none left out).
+   */
+  refused: { faces: number[]; triangles: number; poleSlivers: number; by: Record<string, number> };
+  /**
+   * The uses without p-curves, by how they were sampled: projected within 0.05 x the deflection, projected past it,
+   * by inversion.
+   */
+  projections: { within: number; past: number; byInversion: number };
+  /** Faces whose uses were fitted again at their edges' tolerance after their boundary crossed itself. */
+  loosened: number[];
+  /**
+   * Faces no larger than the part's tolerance fanned from their boundary's samples, not meshed (fanUnderTolerance).
+   * Always given by tess-kerne; optional for results cached before it was.
+   */
+  fanned?: number[];
+  /**
+   * Faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed
+   * (fanUnderTolerance), each with its width (mm); as `fanned`, always given.
+   */
+  stripped?: { entityId: number; width: number }[];
+  // (The rest of what its diagnostics say, as data: each always given by tess-kerne, optional for results cached
+  // before it was.)
+  /** Wireframe curves left out (unbounded, or not made), or a composite's segments; 0 where a curve has no id. */
+  curvesLeftOut?: number[];
+  /** Wireframe curves sampled past the deflection where refinement ran out; 0 where a curve has no id. */
+  curvesUnconverged?: number[];
+  /** Faces whose refinement asked a pole ring's fixed segment split, and in how many rounds. */
+  ringBlocked?: { entityId: number; rounds: number }[];
+  /**
+   * Free-form faces meshed at their own stretch past freeFormStretchBudget: an even mesh's expected count, the
+   * budget.
+   */
+  overBudget?: { entityId: number; expected: number; budget: number }[];
+  /** Faces whose point cap memoryBudget lowered, stopped at it: the cap from and to (triangles). */
+  memoryCapped?: { entityId: number; from: number; to: number }[];
+  /** The memory budget (bytes) where it lowered a cap. */
+  memoryBudget?: number;
+  /** Elementary faces meshed at a larger stretch cap past elementaryStretchBudget, and that cap. */
+  graded?: { entityId: number; stretch: number }[];
+  /**
+   * With countAngles: per face with triangles under the minimum angle, how many, by degrees (under 1, 1-2, 2-5, 5-8,
+   * 8-10, 10 and up), every corner on the boundary, an edge frozen, within the floor, refused beside a segment within
+   * the size, exempt (the boundary's own angle), and their area (mm^2).
+   */
+  angles?: { entityId: number; triangles: number; byDegrees: number[]; boundary: number; frozen: number; floor: number;
+    beside: number; exempt: number; area: number }[];
+  /**
+   * Samples of uses traced sample by sample whose local step fell back on the global search: why, by kind (edges.h's
+   * FallbackKind by name) and in words.
+   */
+  traceFallbacks?: { edge: number; t: number; distance: number; kind: string; why: string }[];
+  /** The samples traced locally and by the global search. */
+  traced?: { local: number; global: number };
+  /**
+   * Edges' tangles stepped over: the edge, its span, how far the mesh reaches from the curve (mm), the faces using
+   * it.
+   */
+  tangles?: { edge: number; lo: number; hi: number; reach: number; faces: number[] }[];
+  /** Faces with boundary folds repaired, and the folds in all. */
+  folded?: number[];
+  folds?: number;
+  /** Faces bounded by holes only, meshed as their surface's natural extent less them. */
+  holesOnly?: number[];
+  /** Faces with a loop against the face's sense, meshed as the face's sense has it. */
+  againstSense?: number[];
+  /** Faces overlapping themselves, meshed as their two loops (meshCurls). */
+  curled?: number[];
+  /** With countInsertions: the points inserted, by what queued their triangle (tess-kerne's INSERTED_KINDS). */
+  inserted?: Record<string, number>;
+  /** With countRounds: the part's rounds of splitting edges and meshing their faces again. */
+  rounds?: number;
+  /** With listPoles: every face's poles and apexes, 5 numbers each (face id, cad-geom's kind, x, y, z, absolute). */
+  poles?: number[];
+  /** With countExpected: each meshed face's id, its expected triangles and its triangles meshed, 3 numbers each. */
+  expected?: number[];
 }
 
 export interface TessellationResult {
@@ -191,16 +395,21 @@ export interface TessellationResult {
    * the defect is past the backend's own limits for keeping it, so that a fallback backend's mesh of the face is to
    * replace it where that one is better (fallback.ts). A face here has its triangles.
    */
-  defects?: { entityId: number; pastLimits: boolean; what: string }[];
+  defects?: FaceDefect[];
   /**
    * What the backend measured of its own faces' meshes (tess-kerne's), for their triage records (records.ts): its
-   * deviation (c) and normal (d) checks, each records.ts's CHECK with its value (NaN where none), and the expected
-   * count its point cap meshed the face to (0: none).
+   * deviation (crit-distance) and normal (crit-angle) checks, each records.ts's CHECK with its value (NaN where none),
+   * and the expected count its point cap meshed the face to (0: none).
    */
   reported?: { entityId: number; deviationCheck: number; deviation: number; normalCheck: number; normalAngle: number;
     expected: number }[];
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
+  /**
+   * SMLib's account of its own run (kerne-smlib's results), for tallies; a composed result keeps its primary's, so it
+   * describes that backend's run, not the composed mesh.
+   */
+  smlib?: SmlibStats;
   /**
    * With a target, FallbackTessellator's faces kept as the primary's though the fallback (`by`) meshed them, for the
    * withheld message: each with the criteria the fallback's mesh of it is in error by (both in error; or put back, in
@@ -208,10 +417,13 @@ export interface TessellationResult {
    */
   fallbackErrors?: { by: string; faces: { entityId: number; criteria: Criterion[] }[] };
   /**
-   * With a target, whose triangles each face has where FallbackTessellator made the result: the primary's and the
-   * fallback's names, and the faces whose mesh is the fallback's (every face, where it took the fallback's whole).
+   * Whose triangles each face has, wherever FallbackTessellator made the result: the primary's and the fallback's
+   * names, and the faces whose mesh is the fallback's (none where it's the primary's; every face with triangles where
+   * it took the fallback's whole). What to count by: `backend` is for people.
    */
-  meshedBy?: { primary: string; fallback: string; faces: number[] };
+  meshedBy?: MeshedBy;
+  /** tess-kerne's own account of its run, as data (its diagnostics say it in words). */
+  kerne?: KerneStats;
   /** B-rep edges as polylines, when requested; points coincide with mesh vertices. All polylines concatenated. */
   edgePositions?: Float32Array;
   edges?: {
@@ -261,11 +473,21 @@ export interface TessellationResult {
  */
 export interface TessellationProgress {
   message: string;
+  /**
+   * The backend's phase, where it says one, what consumers read (never the message): tess-kerne's `surfaces`,
+   * `edges`, `criteria`, `meshing`, `splitting`, `deviation` (part.h's PartProgress).
+   */
+  phase?: string;
   faceId?: number | null;
   row?: number;
   round?: number;
   facesDone?: number;
   facesTotal?: number;
+  /** In a phase over edges and their uses (tess-kerne's `edges`): how many done, of how many. */
+  edgesDone?: number;
+  edgesTotal?: number;
+  /** In a phase over edge spans (tess-kerne's `splitting`): how many spans. */
+  spans?: number;
 }
 
 export interface Tessellator {

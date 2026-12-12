@@ -27,10 +27,11 @@
 //     point shifted by a period, and whether it's near the seam; the rest listed).
 // Pole lines and periods: the face's surface's as it closes in fact (cad_geom_api.cpp: cad-geom's closeInFact, its
 // periods and its singularities' poles and apexes).
-// Planted bugs in about one part in 10 (corpus.ts's plantedPart), on its first face the check judges, each of which
-// must show (those that don't are listed), judged against the unplanted model's boundary: PLANT=orient reverses the
-// orientation of the coedges of the face's first edge loop (its in and out swap), PLANT=gap moves the first line
-// p-curve of a face on a plane by 10 x the face's tolerance along u (a gap in its loop).
+// Planted bugs in about one part in 10 (corpus.ts's plantedPart), on its first face the check judges a point of,
+// each of which must show (those that don't are listed), judged against the unplanted model's boundary: PLANT=orient
+// reverses the orientation of the coedges of the face's first edge loop (its in and out swap), PLANT=gap moves the
+// first line p-curve of a face on a plane by 10 x the face's tolerance across itself (a gap in its loop).
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/geom2d_corpus.ts [file-list.txt] [max MB]
 //   OCCT=1 the OCCT comparison (a native build per part). Several files at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
@@ -39,9 +40,8 @@ import { type BrepData, BOUND, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFAC
   '../packages/cad-brep/src/index.ts';
 import { Geometry, init, SIDE, STATUS, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { corpusFiles, plantedPart, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 let maxMB = 1000, module: GeomModule;
 const plant = process.env.PLANT, withOcct = process.env.OCCT === '1';
@@ -112,7 +112,7 @@ function occtClassify(qs: number[]): Uint8Array {
 
 /**
  * A copy of the model with the face's first edge loop's coedges reversed (orient), or the first line p-curve of a
- * face on a plane moved by `shift` along u (gap); undefined where the face has none.
+ * face on a plane moved by `shift` across itself in (u, v) (gap); undefined where the face has none.
  */
 function plantFace(d: BrepData, f: number, how: string, shift: number): BrepData | undefined {
   if (how === 'gap' && d.surface.kind[d.face.surface[f]!] !== SURFACE_KIND.plane) return undefined;
@@ -127,7 +127,12 @@ function plantFace(d: BrepData, f: number, how: string, shift: number): BrepData
       const row = d.coedge.pcurve[j]!;
       if (row < 0 || d.curve.kind[row] !== CURVE_KIND.line) continue;
       const c = openBrep(d.buffer.slice(0));
-      c.pool.curveReal[c.curve.real[row]!]! += shift;  // the line's point's u
+      // (Across the line, its point moved square to its direction in (u, v): along it, the line would slide onto
+      // itself, its trace unchanged.)
+      const r = c.curve.real[row]!, du = c.pool.curveReal[r + 2]!, dv = c.pool.curveReal[r + 3]!;
+      const len = Math.hypot(du, dv);
+      c.pool.curveReal[r]! -= shift * dv / len;
+      c.pool.curveReal[r + 1]! += shift * du / len;
       return c;
     }
   }
@@ -148,7 +153,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(file).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)), { heal: { heal: false } });
     const system = systemOf(scene.properties?.originatingSystem);
     for (const part of scene.parts) {
       const d = part.brep?.model;
@@ -361,6 +366,13 @@ export const check: FileCheck<undefined, Result> = {
             wrong ? `${at}: ${wrong} of ${right + wrong}: ${wrongAt.join('; ')}` : undefined);
           if (cls !== 'agree') for (let i = 0; i < wrong; i++) tally(R.side, 'disagrees (listed by face below)');
           if (planted && wrong) seen = true;
+          // (A planted face with no point judged and nothing else said, such as one under 8 x tol across, can't
+          // show the plant: it moves to the part's next face judged.)
+          if (planted && !seen && right + wrong === 0) {
+            R.planted--;
+            R.plantedAt.pop();
+            plantedFace = -1;
+          }
           // OCCT on the same moved points.
           if (built && !planted) {
             const map = sk === SURFACE_KIND.cone ? 1 / Math.cos(d.pool.surfaceReal[d.surface.real[d.face.surface[f]!]!
@@ -436,7 +448,7 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const started = Date.now();
   maxMB = Number(process.argv[3] ?? 1000);
   const all = fresh();
@@ -452,6 +464,7 @@ if (import.meta.main) {
   if (plant) {
     console.log(`PLANT=${plant}: ${all.planted} parts planted, ${caught.size} seen`);
     for (const w of all.plantedAt) if (!caught.has(w)) console.log(`  not seen: ${w}`);
+    plantVerdict(all.planted, all.plantedAt.filter((w) => caught.has(w)).length);
   }
   printTally('Faces not judged', all.skipped);
   printTally('Nesting (nest2) against the source\'s bounds, by loop', all.nest);

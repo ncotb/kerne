@@ -6,10 +6,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AREA_ORACLE_ID } from '@ncotb/cad-oracle';
-import { failedPart, meshDeflections, openEdgesMessage, partInstances, type Part, tessellateScene
-  } from '@ncotb/cad-scene';
+import { BackendError, type BackendErrorCode, coded, failedPart, hasCode, meshDeflections, openEdgesMessage,
+  partInstances,
+  type Part, tessellateScene } from '@ncotb/cad-scene';
 import { buildSubset, parseStep } from '@ncotb/step-parser';
 import { STEP_ADAPTER, STEP_WRITER_VERSION, StepTessellator } from '@ncotb/step-export';
+
+/** A BackendError with `code`, and `and` of it. */
+const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
+  e instanceof BackendError && e.code === code && and(e);
 import { importStep } from '@ncotb/step-import';
 import { MAX_MESSAGE_CHARS, MAX_MESSAGES, Messages, OcctTessellator, type OcctFactory,
   type OcctInitOptions } from '../src/index.ts';
@@ -118,7 +123,8 @@ test('measures: each face\'s area, perimeter and soundness when asked for, by it
   const again = (await load(cube)).scene;
   await tessellateScene(again, step, { linearDeflection: 0.01, angularDeflection: 0.5 });
   const m = again.parts[0]!.measures!;
-  assert.equal(m.by, `${step.info.name} ${viaStep.info.version}, STEP writer ${STEP_WRITER_VERSION}, adapter ${STEP_ADAPTER}`);
+  assert.equal(m.by,
+    `${step.info.name} ${viaStep.info.version}, STEP writer ${STEP_WRITER_VERSION}, adapter ${STEP_ADAPTER}`);
   assert.equal(m.faces.size, 6);
   viaStep.dispose();
 });
@@ -132,12 +138,35 @@ test('unreadable input: an error diagnostic, an empty result', { skip: built ? f
   assert.equal(r.indices.length, 0);
   // OCCT's own message, then the failure.
   assert.deepEqual(r.diagnostics, [
-    { severity: 'warning', message: 'OCCT: ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: unexpected TYPE,'
-      + ' expecting STEP' },
-    { severity: 'error', message: 'OCCT: read failed' },
+    coded('warning', 'occt.printed', { text: 'ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: '
+      + 'unexpected TYPE, expecting STEP', charsLeftOut: 0 }),
+    { severity: 'error', message: 'OCCT: read failed', code: 'mesh.partFailed',
+      data: { backend: 'OCCT', kind: 'readFailed', reason: 'read failed' } },
   ]);
   await assert.rejects(new OcctTessellator().tessellate(
-    { format: 'step', data: new Uint8Array(), linearDeflection: 1, angularDeflection: 0.5 }), /init/);
+    { format: 'step', data: new Uint8Array(), linearDeflection: 1, angularDeflection: 0.5 }),
+    backendError('notInitialized'));
+});
+
+test('a part OCCT throws on: its text in the diag as given, quotes and backslashes escaped (the builder alone: no '
+  + 'input is known to make OCCT say one)', { skip: built ? false : 'kerne-occt not built' }, async () => {
+  const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as unknown as
+    (arg: object) => Promise<{ HEAPU8: Uint8Array; _malloc(n: number): number; _free(p: number): void;
+      _occt_test_failure_diag(p: number): void; _occt_diag(): number; UTF8ToString(p: number): string }>;
+  const module = await WebAssembly.compile(fs.readFileSync(new URL('../dist/kerne_occt.wasm', import.meta.url)));
+  const instantiateWasm = (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => {
+    void WebAssembly.instantiate(module, imports).then(done);
+    return {};
+  };
+  const m = await factory({ instantiateWasm, print: () => {}, printErr: () => {} });
+  const what = 'BRep_API: "command" not done at C:\\occt\\x';
+  const bytes = new TextEncoder().encode(what);
+  const p = m._malloc(bytes.length + 1);
+  m.HEAPU8.set(bytes, p);
+  m.HEAPU8[p + bytes.length] = 0;
+  m._occt_test_failure_diag(p);
+  m._free(p);
+  assert.deepEqual(JSON.parse(m.UTF8ToString(m._occt_diag())), { error: 'Standard_Failure', what });
 });
 
 test("OCCT's messages: warnings on the part, never printed", { skip }, async () => {
@@ -168,7 +197,8 @@ test("OCCT's messages: warnings on the part, never printed", { skip }, async () 
   }
   assert.deepEqual(printed, []);
   assert.deepEqual(r.diagnostics,
-    [{ severity: 'warning', message: 'OCCT: ERR StepReaderData : Unresolved Reference : Fails Count : 1' }]);
+    [coded('warning', 'occt.printed', { text: 'ERR StepReaderData : Unresolved Reference : Fails Count : 1',
+      charsLeftOut: 0 })]);
   assert.equal(r.indices.length, 36);
   assert.deepEqual(clean.diagnostics, []);
 });
@@ -178,15 +208,17 @@ test("OCCT's messages: at most MAX_MESSAGES of MAX_MESSAGE_CHARS in all, the res
   for (let i = 0; i < MAX_MESSAGES + 3; i++) many.add(`*** ERR ${i} ***`);
   many.add('');
   const d = many.diagnostics();
-  assert.equal(d.length, MAX_MESSAGES + 1);
-  assert.deepEqual(d[0], { severity: 'warning', message: 'OCCT: ERR 0' });
-  assert.equal(d.at(-1)!.message, 'OCCT: 3 more messages left out');
+  assert.deepEqual(d, [...Array.from({ length: MAX_MESSAGES },
+    (_, i) => coded('warning', 'occt.printed', { text: `ERR ${i}`, charsLeftOut: 0 })),
+  coded('warning', 'occt.printedLeftOut', { count: 3 })]);
   const long = new Messages();
   long.add('a'.repeat(MAX_MESSAGE_CHARS - 10));
   long.add('b'.repeat(30));
   long.add('c');
-  assert.deepEqual(long.diagnostics().map((x) => x.message),
-    [`OCCT: ${'a'.repeat(MAX_MESSAGE_CHARS - 10)}`, `OCCT: ${'b'.repeat(10)}...`, 'OCCT: 1 more messages left out']);
+  assert.deepEqual(long.diagnostics(), [
+    coded('warning', 'occt.printed', { text: 'a'.repeat(MAX_MESSAGE_CHARS - 10), charsLeftOut: 0 }),
+    coded('warning', 'occt.printed', { text: 'b'.repeat(10), charsLeftOut: 20 }),
+    coded('warning', 'occt.printedLeftOut', { count: 1 })]);
   assert.deepEqual(new Messages().diagnostics(), []);
 });
 
@@ -267,7 +299,7 @@ test("our patch 0001: a cone whose seam pcurves slope by 3e-14 in U meshed (OCCT
   const a = cone.reduce((t, f) => t + area({ positions: r.positions, indices: r.indices.subarray(f.start,
     f.start + f.count) }), 0);
   assert.ok(Math.abs(a - 0.69515) < 0.01 * 0.69515, `${a}`);
-  assert.ok(!r.diagnostics.some((d) => /failed to mesh/.test(d.message)), JSON.stringify(r.diagnostics));
+  assert.ok(!r.diagnostics.some((d) => hasCode(d, 'mesh.facesFailed')), JSON.stringify(r.diagnostics));
 });
 
 const oneFails = step('trj7_b1-ec-214.stp');
@@ -281,8 +313,9 @@ test('a face that fails to mesh is an error, in a part meshed otherwise (not a f
   const r = await tess.tessellate({ format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
     ...meshDeflections({ profile: 'medium' }) });
   tess.dispose();
-  assert.deepEqual(r.diagnostics.filter((d) => /failed to mesh/.test(d.message)),
-    [{ severity: 'error', message: '1 faces failed to mesh' }]);
+  assert.deepEqual(r.diagnostics.filter((d) => d.code === 'mesh.facesFailed'),
+    [{ severity: 'error', message: '1 faces failed to mesh', code: 'mesh.facesFailed',
+      data: { count: 1, faces: [] } }]);
   assert.ok(r.indices.length > 0 && !failedPart(r));
 });
 
@@ -310,7 +343,8 @@ test('faces whose meshes miss each other along 2 edges: an error saying so, edge
   { skip: skip || (!fs.existsSync(open) && 'corpus not fetched') }, async () => {
   const { scene } = await load(open);
   const p = scene.parts.find((q) => q.brep && rootOf(q) === 11)!;
-  const want = { severity: 'error', message: openEdgesMessage(2) };
+  const want = { severity: 'error', message: openEdgesMessage(2), code: 'mesh.openEdges',
+    data: { count: 2, edges: [4093, 4161] } };
   const req = { format: 'cad-brep' as const, data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
     ...meshDeflections({ profile: 'medium' }) };
   const native = new OcctTessellator();
@@ -387,6 +421,86 @@ test("curve ids: a composite curve's segments take the composite's, an edge-base
   tess.dispose();
 });
 
+test('an abort inside OCCT (a trap) fails the part, coded (mesh.partFailed, aborted), and the next call gets a new '
+  + 'instance; any other throw is thrown, the instance kept', { skip }, async () => {
+  const bytes = fs.readFileSync(new URL('../dist/kerne_occt.wasm', import.meta.url));
+  const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as OcctFactory;
+  const { scene } = await load(cube);
+  const part = scene.parts[0]!;
+  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+    angularDeflection: 0.5 };
+  // (Each instance's _occt_tessellate made to throw `next` once, as the module does when OCCT aborts.)
+  let instances = 0, next: Error | undefined;
+  const tess = new OcctTessellator();
+  await tess.init({ glue: async (arg) => {
+    instances++;
+    const m = await factory(arg) as Record<string, unknown>;
+    const call = m._occt_tessellate as (...a: number[]) => number;
+    m._occt_tessellate = (...a: number[]) => {
+      const e = next;
+      next = undefined;
+      if (e) throw e;
+      return call(...a);
+    };
+    return m;
+  }, wasm: bytes, version: 'x' });
+  try {
+    const good = await tess.tessellate(req);
+    assert.ok(good.indices.length > 0);
+    next = new WebAssembly.RuntimeError('unreachable');
+    const r = await tess.tessellate(req);
+    assert.equal(r.indices.length, 0);
+    assert.deepEqual(r.faces, []);
+    assert.deepEqual(r.diagnostics, [coded('error', 'mesh.partFailed',
+      { backend: 'OCCT', kind: 'aborted', reason: 'aborted inside OCCT' })]);
+    assert.equal(instances, 1);
+    assert.deepEqual(await tess.tessellate(req), good);
+    assert.equal(instances, 2);
+    // Not a trap: ours to throw, and the instance (not dead) kept.
+    next = new TypeError('x');
+    await assert.rejects(tess.tessellate(req), TypeError);
+    assert.deepEqual(await tess.tessellate(req), good);
+    assert.equal(instances, 2);
+    // Disposed, after an abort too, it's unloaded: no new instance.
+    next = new WebAssembly.RuntimeError('unreachable');
+    await tess.tessellate(req);
+    tess.dispose();
+    await assert.rejects(tess.tessellate(req), backendError('notInitialized'));
+    assert.equal(instances, 2);
+  } finally {
+    tess.dispose();
+  }
+});
+
+test('faces and curves without a STEP id, and curves without a polygon: coded, by the counts the wrapper gives',
+  { skip }, async () => {
+  const bytes = fs.readFileSync(new URL('../dist/kerne_occt.wasm', import.meta.url));
+  const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as OcctFactory;
+  const { scene } = await load(cube);
+  const part = scene.parts[0]!;
+  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+    angularDeflection: 0.5, curves: true };
+  // (The wrapper's diag read with these counts in it.)
+  let counts: Record<string, number> = {};
+  const tess = new OcctTessellator();
+  await tess.init({ glue: async (arg) => {
+    const m = await factory(arg) as Record<string, unknown>;
+    const diag = m._occt_diag as () => number, text = m.UTF8ToString as (p: number) => string;
+    let at = -1;
+    m._occt_diag = () => (at = diag());
+    m.UTF8ToString = (p: number) => (p === at ? JSON.stringify({ ...JSON.parse(text(p)), ...counts }) : text(p));
+    return m;
+  }, wasm: bytes, version: 'x' });
+  try {
+    assert.deepEqual((await tess.tessellate(req)).diagnostics, []);
+    counts = { unmapped: 2, curvesUnmapped: 3, curvesNoPolygon: 4 };
+    assert.deepEqual((await tess.tessellate(req)).diagnostics, [coded('info', 'occt.facesUnmapped', { count: 2 }),
+      coded('info', 'occt.curvesUnmapped', { count: 3 }), coded('warning', 'occt.curvesNoPolygon', { count: 4 })]);
+  } finally {
+    tess.dispose();
+  }
+});
+
 test("a host's module: the glue and module given by URL, bytes, factory or compiled module, with a version",
   { skip }, async () => {
   const glue = new URL('../dist/kerne_occt.mjs', import.meta.url);
@@ -429,22 +543,31 @@ test("a host's module: the glue and module given by URL, bytes, factory or compi
   const compiled = await run({ glue, wasm: module, version: 'host OCCT 8.1 r7' });
   assert.equal(compiled.version, `host OCCT 8.1 r7, ${adapter}`);
   assert.deepEqual(compiled.result, ours.result);
-  await assert.rejects(new OcctTessellator().init({ wasm: module }), /needs a version/);
+  await assert.rejects(new OcctTessellator().init({ wasm: module }), backendError('needsVersion'));
   // A module without our wrapper's exports fails at init, naming what's missing; the tessellator stays unloaded.
   const bare = new OcctTessellator();
   await assert.rejects(bare.init({ glue: async () => ({ HEAPU8: new Uint8Array(1) }), wasm: module, version: 'x' }),
-    /lacks HEAPF32, .*_occt_tessellate, .*is native\/occt_tess\.cpp linked in/);
-  await assert.rejects(bare.tessellate(req), /init/);
+    backendError('moduleLacks', (e) => e.missing!.includes('HEAPF32') && e.missing!.includes('_occt_tessellate')));
+  await assert.rejects(bare.tessellate(req), backendError('notInitialized'));
   // One built before the id arrays were uint32 (0 for none), lacking the export that says so, is refused too.
   const old = new OcctTessellator();
   await assert.rejects(old.init({ glue: async (arg) => {
     const m = await factory(arg) as Record<string, unknown>;
     delete m._occt_ids_u32;
     return m;
-  }, wasm: bytes, version: 'x' }), /lacks _occt_ids_u32:/);
-  // The wrong glue for the module (SMLib's): instantiation fails, and init rejects.
+  }, wasm: bytes, version: 'x' }), backendError('moduleLacks', (e) => e.missing!.join() === '_occt_ids_u32'));
+  // One without the native builder: refused for the native route, naming the export.
+  await assert.rejects(new OcctTessellator({ route: 'native' }).init({ glue: async (arg) => {
+    const m = await factory(arg) as Record<string, unknown>;
+    delete m._occt_tessellate_model;
+    return m;
+  }, wasm: bytes, version: 'x' }), backendError('moduleLacks', (e) => e.missing!.join() === '_occt_tessellate_model'));
+  // The wrong glue for the module (SMLib's): its exports aren't OCCT's, and init rejects.
   const other = path.join(root, 'packages/kerne-smlib/dist/kerne_smlib.wasm');
-  if (fs.existsSync(other)) await assert.rejects(new OcctTessellator().init({ glue, wasm: fs.readFileSync(other) }));
+  if (fs.existsSync(other)) {
+    await assert.rejects(new OcctTessellator().init({ glue, wasm: fs.readFileSync(other) }),
+      backendError('moduleLacks', (e) => e.missing!.includes('_malloc')));
+  }
   // In a worker pool: the options are posted to each worker, a compiled module included.
   const { WorkerTessellator } = await import('@ncotb/tess-workers');
   const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),

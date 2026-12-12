@@ -10,16 +10,17 @@ import { test } from 'node:test';
 import type { TessellationRequest, TessellationResult, Tessellator } from '../packages/cad-scene/src/index.ts';
 import { CachedTessellator } from '../packages/tess-cache/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { MARKER, emptyCache, runRound } from '../corpus_checks/round.ts';
+import { MARKER, emptyCache, roundArgs, runRound } from '../corpus_checks/round.ts';
+import { defaultList } from '../corpus_checks/corpus.ts';
 import { cachedMesher, stepconvCacheArgs } from '../corpus_checks/mesh-cache.ts';
 
-// A check: prints its arguments and what the cache holds besides the marker, then adds its own name to it; exits
-// with the code its name ends in (`b3` exits 3).
+// A check: prints its arguments, what the cache holds besides the marker and its IDLE_MS, then adds its own name to
+// it; exits with the code its name ends in (`b3` exits 3).
 const FIXTURE = `import fs from 'node:fs';
 import path from 'node:path';
 const dir = process.env.MESH_CACHE, name = path.basename(process.argv[1], '.ts');
 console.log(JSON.stringify({ args: process.argv.slice(2), seen: fs.readdirSync(dir).filter((e) => e !== '${MARKER}')
-  .sort() }));
+  .sort(), idle: process.env.IDLE_MS }));
 process.stderr.write('progress ' + name + '\\n');
 fs.writeFileSync(path.join(dir, name), '');
 process.exit(Number(/\\d$/.exec(name)?.[0] ?? 0));
@@ -41,16 +42,27 @@ test('runRound: the cache emptied first, then shared by the checks in order; a f
         stderr: quiet() });
       assert.deepEqual(codes, [0, 3, 0]);
       const log = (c: string) => JSON.parse(fs.readFileSync(path.join(outDir, `${c}.log`), 'utf8'));
-      assert.deepEqual(log('c'), { args: ['list', '7'], seen: [] });
+      // (The runner's watchdog off, IDLE_MS unset here.)
+      assert.equal(process.env.IDLE_MS, undefined);
+      assert.deepEqual(log('c'), { args: ['list', '7'], seen: [], idle: '0' });
       assert.deepEqual(log('b3').seen, ['c']);
       assert.deepEqual(log('a').seen, ['b3', 'c']);
       assert.equal(fs.readFileSync(path.join(outDir, 'b3.err'), 'utf8'), 'progress b3\n');
+      // A caller's own IDLE_MS kept.
+      process.env.IDLE_MS = '1234';
+      try {
+        await runRound({ checks: ['a'], checksDir, cacheDir, outDir, args: [], stderr: quiet() });
+      } finally {
+        delete process.env.IDLE_MS;
+      }
+      assert.equal(log('a').idle, '1234');
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
-test('runRound: refuses an unknown check, and a cache directory it did not make, before emptying anything', async () => {
+test('runRound: refuses an unknown check, and a cache directory it did not make, before emptying anything',
+  async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'round-test-'));
   try {
     const checksDir = path.join(root, 'checks'), cacheDir = path.join(root, 'cache');
@@ -129,4 +141,12 @@ test('cachedMesher: outside a round, the pool behind a StepTessellator and nothi
   await m.tessellate({ format: 'cad-brep', data: new Uint8Array([1]), linearDeflection: 0.1, angularDeflection: 0.5 });
   await m.tessellate({ format: 'cad-brep', data: new Uint8Array([1]), linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.equal(p.calls, 2);
+});
+
+test('roundArgs: no list or size, each check its own defaults; either, the list and the size with the other\'s '
+  + 'default', () => {
+  assert.deepEqual(roundArgs(undefined, undefined), []);
+  assert.deepEqual(roundArgs('a.txt', undefined), [path.resolve('a.txt'), '1000']);
+  assert.deepEqual(roundArgs(undefined, '2'), [defaultList, '2']);
+  assert.deepEqual(roundArgs('a.txt', '2'), [path.resolve('a.txt'), '2']);
 });

@@ -12,6 +12,7 @@ import './dispose-symbols.ts';
 import dracoWasm from 'draco3dgltf/draco_decoder_gltf.wasm?url';
 import dracoEncoderWasm from 'draco3dgltf/draco_encoder.wasm?url';
 import { chooseLod, type Mesh, type Scene } from '@ncotb/cad-scene';
+import type { TextEncoding } from '@ncotb/step-import';
 import type { EdgeDetection } from './edges.ts';
 import type { ExportRequest } from './export-formats.ts';
 import { exportModel, type Exported } from './export-model.ts';
@@ -22,7 +23,7 @@ import { Tessellation, wantedOf, type TessellationSettings } from './tessellatio
 
 export type ToModelWorker =
   | { type: 'load'; load: number; input?: ModelInput; settings: TessellationSettings; workers: number;
-    edges?: EdgeDetection }
+    edges?: EdgeDetection; encoding?: TextEncoding | 'auto' }
   /**
    * The last load's scene meshed again (its mesh events and end under `load`); an error if there's none. `models`: the
    * B-rep models (and analyses) the page holds, by part, lent back (each returned with its part's mesh).

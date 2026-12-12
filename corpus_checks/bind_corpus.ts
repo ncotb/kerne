@@ -4,7 +4,7 @@
 // Usage: node corpus_checks/bind_corpus.ts [file-list.txt]
 import fs from 'node:fs';
 import { openModel, ParseError, parseStep } from '../packages/step-parser/src/index.ts';
-import { corpusFiles, shortName as short } from './corpus.ts';
+import { corpusFiles, diagnosticKey, shortName as short } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
 
 console.log(await hostLine());
@@ -27,7 +27,7 @@ for (const path of corpusFiles(process.argv[2])) {
   const st = (stats[m.schema?.name ?? `none (${m.fallback?.name ?? 'no fallback'})`] ??= { files: 0, inst: 0,
     bySchema: 0, byFallback: 0, unbound: 0 });
   st.files++;
-  for (const d of m.diagnostics) note(`model ${d.severity}: ${d.message.replace(/\(.*\)/, '(...)')}`, name, name);
+  for (const d of m.diagnostics) note(`model ${diagnosticKey(d)}`, name, `${name}: ${d.message}`);
 
   let t = performance.now();
   for (let p = 0; p < f.count; p++) {
@@ -44,7 +44,7 @@ for (const path of corpusFiles(process.argv[2])) {
     if (!b.schema) st.unbound++;
     else if (b.schema === m.schema) st.bySchema++;
     else st.byFallback++;
-    for (const d of b.diagnostics) note(`${d.severity}: ${d.message}`, name, `${name} #${b.id}`);
+    for (const d of b.diagnostics) note(diagnosticKey(d), name, `${name} #${b.id}: ${d.message}`);
   }
   tBind += performance.now() - t;
 

@@ -12,7 +12,8 @@
 // part, as CAD systems and 3MF show them; `leafParts`, which every importer ends with).
 
 import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
-import type { FaceRecords } from './tessellator.ts';
+import type { DiagnosticCode, DiagnosticData } from './codes.ts';
+import type { FaceRecords, MeshedBy } from './tessellator.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
 export type Mat4 = Float64Array;
@@ -30,8 +31,13 @@ export type PropertyValue = string | number | boolean | null | PropertyValue[] |
 
 export interface Diagnostic {
   severity: 'error' | 'warning' | 'info';
+  /** For people; logic tests `code` and reads `data` (codes.ts), never this. */
   message: string;
   source?: SourceId;
+  /** What it says, for code (codes.ts). */
+  code: DiagnosticCode;
+  /** The code's data (DiagnosticData; `hasCode` narrows it). */
+  data: DiagnosticData[DiagnosticCode];
 }
 
 export interface Scene {
@@ -64,6 +70,12 @@ export interface Scene {
    * (not carried in our extras). Absent: the scene's own axes (STEP, 3MF).
    */
   fileAxes?: Mat4;
+  /**
+   * The least id a fresh row in a part's B-rep model may take: one above every id in the source file (STEP's instance
+   * ids), so a row made later (healing's split edges: cad-heal's HealOptions.firstFreshId) takes no other entity's id.
+   * Absent: the models' own ids are the only ones.
+   */
+  firstFreshId?: number;
   /** File-level metadata. */
   properties: Properties;
   diagnostics: Diagnostic[];
@@ -178,6 +190,23 @@ export interface Part {
    * (a conversion: a file's unit, say).
    */
   stretched?: { stretch: Mat4; of?: number };
+  /**
+   * The last healing's and meshing's time on the part (healScene's, tessellateScene's; work.ts sums them). Not part
+   * of any output: it changes with the host's load.
+   */
+  work?: { heal?: WorkSpan; mesh?: WorkSpan };
+}
+
+/**
+ * A part's time in one phase: `ms` the time it took, counted from when a worker took each of its jobs to the job's
+ * end (so not its time waiting in a queue), plus its time on this thread (a backend run here, tessellateScene's own
+ * work on its result); `startMs` when its first job began and `endMs` when it was done, on this thread's
+ * performance.now().
+ */
+export interface WorkSpan {
+  startMs: number;
+  endMs: number;
+  ms: number;
 }
 
 /** A part's measures on its exact geometry (the package's README.md). */
@@ -208,9 +237,6 @@ export interface FaceMeasures {
   oracle?: { area: number; error: number };
 }
 
-/** The formats a part's exact geometry can come from, grown as importers are added. */
-export type BrepFormat = 'step' | 'iges' | 'brep';
-
 /**
  * A part's exact geometry: its B-rep model, parsed at import into one buffer (cad-brep, its README.md), what
  * backends mesh and exporters write. Nothing in it refers to the source file, which its importer's caller can drop.
@@ -229,21 +255,11 @@ export interface Brep {
    * model or its analysis: it changes with the host's load.
    */
   healMs?: number;
-  /** The format it came from. */
-  format: BrepFormat;
   /**
    * The box of the part's vertices (STEP: its VERTEX_POINTs, else all its points), in its coordinates: not a bound
    * (curved faces bulge past their vertices), an estimate of where it is before it's meshed (sceneBounds).
    */
   vertexBox?: Box;
-  /**
-   * The outlines of the part's faces drawn from the source itself (STEP: their edges along their curves), for faces
-   * that fail to mesh or a part that does (tessellateScene's `outlines`): every face's id, in order, and the outlines
-   * of `faces` (all if absent), minus the part's origin. Optional; a function, since it's work only needed
-   * on demand.
-   */
-  outline?: (o: { linearDeflection: number; angularDeflection: number; faces?: ReadonlySet<number> }) =>
-    { faces: number[]; positions: Float32Array; outlines: { source: number; start: number; count: number }[] };
 }
 
 /** One level of detail of a part: a mesh, where it came from, and how fine it is where that's known. */
@@ -259,8 +275,10 @@ export interface Lod {
   edgeAngularDeflection?: number;
   /** The smallest angle asked of its triangles, radians (TessellationRequest's minAngle), where one was given. */
   minAngle?: number;
-  /** The tessellator that made it: its name and version. */
+  /** The tessellator that made it: its name and version (for people: `meshedBy` to count by). */
   backend?: string;
+  /** Whose triangles its faces have, where FallbackTessellator made it (TessellationResult's meshedBy). */
+  meshedBy?: MeshedBy;
   /**
    * Its faces' triage records (packages/tess-kerne/docs/dev-notes.md), where tessellateScene was asked for them
    * (`records`): as the backend's result had them, else measured on this thread (then without the part's size or
@@ -299,7 +317,7 @@ export interface Mesh {
   pointSources?: (number | null)[];
   /**
    * Outlines of faces that failed to mesh (faceFailures), from the backend (a failed piece's edges) or else the
-   * source (BrepPart.outline): polylines, all concatenated, one or more a face (its edges).
+   * B-rep model (cad-brep's faceOutlines): polylines, all concatenated, one or more a face (its edges).
    */
   faceOutlinePositions?: Float32Array;
   faceOutlines?: { source: number; start: number; count: number }[];

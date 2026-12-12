@@ -77,7 +77,9 @@ double measure(const Job& job, const PcurvePiece& p, double* worstT = nullptr);
  */
 double footFrom(const Surface& s, const SurfaceDomain& dom, Vec3 p, Vec2& uv, int iters = 30);
 
-/** The exact table (planes, elementary iso-lines) on the job's forms: true with `out` filled and verified, else false. */
+/**
+ * The exact table (planes, elementary iso-lines) on the job's forms: true with `out` filled and verified, else false.
+ */
 bool exact(const Job& job, Pcurve& out);
 
 /** Tracing by continuation, the affine-feet test, the fit, poles: always fills `out` (status saying how it went). */

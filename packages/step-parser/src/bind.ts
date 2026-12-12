@@ -8,7 +8,8 @@
 import { dictionaryForFileSchema, loadSchema, type AttributeSlot, type Schema, type TypeRef
   } from '@ncotb/step-schemas';
 import type { StepFile } from './file.ts';
-import { listItems, ParseError, type Diagnostic, type Instance, type Value } from './model.ts';
+import type { AttributeProblem, Expected, StepDiagnosticCode, StepDiagnosticData, ValueKind } from './codes.ts';
+import { listItems, ParseError, stepCoded, type Diagnostic, type Instance, type Value } from './model.ts';
 
 export interface OpenOptions {
   /**
@@ -48,6 +49,18 @@ export interface BoundAttribute {
   record: string;
   slot: AttributeSlot;
   value: Value;
+}
+
+/** A caller's bug: `get` given a name that two supertypes declare, unqualified. */
+export class AmbiguousAttributeError extends Error {
+  readonly id: number;
+  readonly attribute: string;
+  constructor(id: number, attribute: string) {
+    super(`#${id}: attribute '${attribute}' is ambiguous; qualify it with the declaring entity`);
+    this.name = 'AmbiguousAttributeError';
+    this.id = id;
+    this.attribute = attribute;
+  }
 }
 
 export class BoundInstance {
@@ -94,8 +107,7 @@ export class BoundInstance {
       }
     }
     const a = this.byName.get(name.includes('.') ? name.replace(/^[^.]*/, (e) => e.toUpperCase()) : name);
-    if (a === null) throw new Error(
-      `#${this.id}: attribute '${name}' is ambiguous; qualify it with the declaring entity`);
+    if (a === null) throw new AmbiguousAttributeError(this.id, name);
     return a?.value;
   }
 }
@@ -121,11 +133,8 @@ export class StepModel {
     this.schema = schema;
     this.fallback = fallback;
     if (!schema) {
-      const names = file.schemaNames.map((n) => `'${n}'`).join(', ') || 'none';
-      this.diagnostics.push({
-        severity: 'warning',
-        message: `no dictionary for FILE_SCHEMA (${names})${fallback ? `; binding with ${fallback.name}` : ''}`,
-      });
+      this.diagnostics.push(stepCoded('warning', 'step.noDictionary',
+        { schemas: [...file.schemaNames], ...(fallback ? { fallback: fallback.name } : {}) }));
     }
   }
 
@@ -209,23 +218,21 @@ export class StepModel {
     const types = parts.map((r) => r.type);
     const diags: Diagnostic[] = [];
     const id = inst.id;
-    const warn = (message: string, severity: Diagnostic['severity'] = 'warning') => diags.push(
-      { severity, message, id });
+    const warn = <C extends StepDiagnosticCode>(code: C, data: StepDiagnosticData[C],
+      severity: Diagnostic['severity'] = 'warning') => diags.push({ ...stepCoded(severity, code, data), id });
 
     const knows = (s: Schema | undefined) => !!s && types.every((t) => s.entity(t));
     const s = knows(this.schema) ? this.schema : knows(this.fallback) ? this.fallback : undefined;
     if (!s) {
       const unknown = types.filter((t) => !this.schemaFor(t)?.entity(t));
-      warn(unknown.length ? `unknown entity ${unknown.join(', ')}` : `entities ${types.join(', ')} are not all in `
-        + `one schema`);
+      warn('step.unbound', { types, unknown });
       return new BoundInstance(inst, p, types, undefined, undefined, diags);
     }
     if (s !== this.schema && this.schema) {
-      warn(`${types.filter((t) => !this.schema!.entity(t)).join(', ')} not in ${this.schema.name}; bound with `
-        + `${s.name}`, 'info');
+      warn('step.boundWith', { types: types.filter((t) => !this.schema!.entity(t)), schema: this.schema.name,
+        with: s.name }, 'info');
     }
-    if (parts.length > 1 && types.some((t, i) => i > 0 && types[i - 1]! > t)) warn(
-      'partials not in alphabetical order', 'info');
+    if (parts.length > 1 && types.some((t, i) => i > 0 && types[i - 1]! > t)) warn('step.partialsOrder', {}, 'info');
 
     const attributes: BoundAttribute[] = [];
     const repairs: Diagnostic[] = [];
@@ -233,12 +240,12 @@ export class StepModel {
       const slots = parts.length > 1 ? s.partialAttributes(r.type, types) : s.instanceAttributes(r.type);
       // (Every schema gives REPRESENTATION_ITEM the one attribute, its name.)
       if (this.missingNames && parts.length > 1 && r.type === 'REPRESENTATION_ITEM' && !r.attrs.length) {
-        warn('REPRESENTATION_ITEM() without its name (read as \'\')');
+        warn('step.itemNameMissing', {});
         repairs.push(diags[diags.length - 1]!);
         r = { type: r.type, attrs: [{ k: 'str', v: '' }] };
       }
       if (slots.length !== r.attrs.length) {
-        warn(`${r.type}: ${r.attrs.length} attributes, schema has ${slots.length}`);
+        warn('step.attributeCount', { type: r.type, count: r.attrs.length, expected: slots.length });
         return new BoundInstance(inst, p, types, undefined, undefined, diags);
       }
       for (let i = 0; i < slots.length; i++) attributes.push({ record: r.type, slot: slots[i]!, value: r.attrs[i]! });
@@ -246,18 +253,19 @@ export class StepModel {
 
     for (const a of attributes) {
       const { slot, value } = a;
-      const where = `${slot.owner}.${slot.name}`;
+      const said = (problem: AttributeProblem, severity?: Diagnostic['severity']) =>
+        warn('step.attribute', { owner: slot.owner, name: slot.name, problem }, severity);
       if (slot.derived) {
-        if (value.k !== 'derived') warn(`${where}: value where the schema derives the attribute (*)`);
+        if (value.k !== 'derived') said({ kind: 'valueForDerived' });
         continue;
       }
-      if (value.k === 'derived') { warn(`${where}: * but the attribute isn't derived`); continue; }
+      if (value.k === 'derived') { said({ kind: 'derivedNotDerived' }); continue; }
       if (!opts.check) continue;
       if (value.k === 'unset') {
-        if (!slot.optional) warn(`${where}: $ in a mandatory attribute`, 'info');
+        if (!slot.optional) said({ kind: 'unsetMandatory' }, 'info');
         continue;
       }
-      new Checker(this, s, where, warn).value(value, slot.type);
+      new Checker(this, s, said).value(value, slot.type);
     }
     return new BoundInstance(inst, p, types, s, attributes, diags, repairs);
   }
@@ -331,55 +339,55 @@ export class StepModel {
 class Checker {
   private readonly model: StepModel;
   private readonly s: Schema;
-  private readonly where: string;
-  private readonly warn: (m: string) => void;
+  private readonly warn: (problem: AttributeProblem) => void;
+  /** The problems said, by their data. */
   private readonly seen = new Set<string>();
 
-  constructor(model: StepModel, s: Schema, where: string, warn: (m: string) => void) {
+  constructor(model: StepModel, s: Schema, warn: (problem: AttributeProblem) => void) {
     this.model = model;
     this.s = s;
-    this.where = where;
     this.warn = warn;
   }
 
-  private problem(m: string): void {
-    if (this.seen.has(m)) return;
-    this.seen.add(m);
-    this.warn(`${this.where}: ${m}`);
+  private problem(x: AttributeProblem): void {
+    const key = JSON.stringify(x);
+    if (this.seen.has(key)) return;
+    this.seen.add(key);
+    this.warn(x);
   }
 
   value(v: Value, t: TypeRef): void {
-    if (v.k === 'derived') { this.problem('* inside a value'); return; }
+    if (v.k === 'derived') { this.problem({ kind: 'derivedInside' }); return; }
     if (typeof t !== 'string') { this.aggregate(v, t); return; }
     switch (t) {
-      case 'INTEGER': if (v.k !== 'int') this.problem(`expected INTEGER, got ${kind(v)}`); return;
-      case 'REAL': if (v.k !== 'real') this.problem(`expected REAL, got ${kind(v)}`); return;
-      case 'NUMBER': if (v.k !== 'int' && v.k !== 'real') this.problem(`expected NUMBER, got ${kind(v)}`); return;
-      case 'STRING': if (v.k !== 'str') this.problem(`expected STRING, got ${kind(v)}`); return;
-      case 'BINARY': if (v.k !== 'bin') this.problem(`expected BINARY, got ${kind(v)}`); return;
-      case 'BOOLEAN': if (v.k !== 'enum' || (v.v !== 'T' && v.v !== 'F')) this.problem(
-        `expected BOOLEAN, got ${kind(v)}`); return;
-      case 'LOGICAL': if (v.k !== 'enum' || (v.v !== 'T' && v.v !== 'F' && v.v !== 'U')) this.problem(
-        `expected LOGICAL, got ${kind(v)}`); return;
+      case 'INTEGER': if (v.k !== 'int') this.expected({ type: 'INTEGER' }, v); return;
+      case 'REAL': if (v.k !== 'real') this.expected({ type: 'REAL' }, v); return;
+      case 'NUMBER': if (v.k !== 'int' && v.k !== 'real') this.expected({ type: 'NUMBER' }, v); return;
+      case 'STRING': if (v.k !== 'str') this.expected({ type: 'STRING' }, v); return;
+      case 'BINARY': if (v.k !== 'bin') this.expected({ type: 'BINARY' }, v); return;
+      case 'BOOLEAN': if (v.k !== 'enum' || (v.v !== 'T' && v.v !== 'F')) this.expected({ type: 'BOOLEAN' }, v); return;
+      case 'LOGICAL': if (v.k !== 'enum' || (v.v !== 'T' && v.v !== 'F' && v.v !== 'U')) {
+        this.expected({ type: 'LOGICAL' }, v);
+      } return;
     }
     const def = this.s.type(t);
     if (!def) {
       if (this.s.entity(t)) this.entity(v, t);
-      else this.problem(`unknown type ${t}`);
+      else this.problem({ kind: 'unknownType', type: t });
       return;
     }
     switch (def.kind) {
       case 'defined':
         if (v.k === 'typed' && this.isA(v.type, t)) {
-          this.problem(`typed parameter ${v.type}(...) where a plain value is expected (only SELECT values are typed)`);
+          this.problem({ kind: 'typedPlain', type: v.type });
           this.value(v.v, v.type);
         } else {
           this.value(v, def.type);
         }
         return;
       case 'enum':
-        if (v.k !== 'enum') this.problem(`expected ${t}, got ${kind(v)}`);
-        else if (!this.s.enumValues(t).has(v.v)) this.problem(`.${v.v}. is not a ${t} value`);
+        if (v.k !== 'enum') this.expected({ type: t }, v);
+        else if (!this.s.enumValues(t).has(v.v)) this.problem({ kind: 'notEnumValue', value: v.v, type: t });
         return;
       case 'select':
         this.select(v, t);
@@ -391,15 +399,15 @@ class Checker {
     const leaves = this.s.selectLeaves(t);
     if (v.k === 'ref') {
       this.target(v.v, (p) => leaves.generic || [...leaves.entities].some((e) => this.model.isInstanceOf(p, e)),
-        `SELECT ${t}`);
+        { type: t, as: 'select' });
     } else if (v.k === 'refs' || v.k === 'reals' || v.k === 'ints' || v.k === 'list') {
-      this.problem(`expected SELECT ${t}, got a list`);
+      this.expected({ type: t, as: 'select' }, v);
     } else if (v.k === 'typed') {
       const leaf = [...leaves.types].find((l) => this.isA(v.type, l));
-      if (!leaf) this.problem(`typed parameter ${v.type}(...) is not in SELECT ${t}`);
+      if (!leaf) this.problem({ kind: 'typedNotInSelect', type: v.type, select: t });
       else this.value(v.v, v.type);
     } else {
-      this.problem(`${kind(v)} without a type name in SELECT ${t}`);
+      this.problem({ kind: 'untypedInSelect', got: valueKind(v), select: t });
     }
   }
 
@@ -415,25 +423,29 @@ class Checker {
   }
 
   private entity(v: Value, e: string): void {
-    if (v.k !== 'ref') { this.problem(`expected a reference to ${e}, got ${kind(v)}`); return; }
-    this.target(v.v, (p) => this.model.isInstanceOf(p, e), e);
+    if (v.k !== 'ref') { this.expected({ type: e, as: 'reference' }, v); return; }
+    this.target(v.v, (p) => this.model.isInstanceOf(p, e), { type: e });
   }
 
-  private target(id: number, ok: (p: number) => boolean, expected: string): void {
+  private target(id: number, ok: (p: number) => boolean, expected: Expected): void {
     const p = this.model.resolve(id);
-    if (p < 0) { this.problem('dangling reference'); return; }
-    if (!ok(p)) this.problem(`reference to ${this.model.types(p).join('+') || 'a malformed instance'}, expected `
-      + `${expected}`);
+    if (p < 0) { this.problem({ kind: 'dangling' }); return; }
+    if (!ok(p)) this.problem({ kind: 'referenceTo', types: [...this.model.types(p)], expected });
+  }
+
+  private expected(expected: Expected, v: Value): void {
+    this.problem({ kind: 'expected', expected, got: valueKind(v) });
   }
 
   private aggregate(v: Value, t: Exclude<TypeRef, string>): void {
     if (v.k !== 'list' && v.k !== 'reals' && v.k !== 'ints' && v.k !== 'refs') {
-      this.problem(`expected ${t.agg}, got ${kind(v)}`);
+      this.expected({ type: t.agg }, v);
       return;
     }
     const n = v.v.length;
     if ((typeof t.lo === 'number' && n < t.lo) || (typeof t.hi === 'number' && n > t.hi)) {
-      this.problem(`${t.agg} of ${n} elements, expected [${t.lo ?? '?'}:${t.hi ?? '?'}]`);
+      this.problem({ kind: 'aggregateSize', agg: t.agg, n, ...t.lo !== undefined ? { lo: t.lo } : {},
+        ...t.hi !== undefined ? { hi: t.hi } : {} });
     }
     if (n === 0) return;
     if (v.k === 'reals' || v.k === 'ints') {
@@ -442,23 +454,18 @@ class Checker {
       return;
     }
     for (const e of v.k === 'list' ? v.v : listItems(v)) {
-      if (e.k === 'unset') { if (!t.optional) this.problem(`$ in ${t.agg}`); continue; }
+      if (e.k === 'unset') { if (!t.optional) this.problem({ kind: 'unsetInAggregate', agg: t.agg }); continue; }
       this.value(e, t.of);
     }
   }
 }
 
-function kind(v: Value): string {
+/** A value's kind as a problem names it. */
+function valueKind(v: Value): ValueKind {
   switch (v.k) {
-    case 'ref': return 'a reference';
-    case 'enum': return `.${v.v}.`;
-    case 'typed': return `${v.type}(...)`;
-    case 'reals': case 'ints': case 'refs': case 'list': return 'a list';
-    case 'str': return 'a string';
-    case 'unset': return '$';
-    case 'derived': return '*';
-    case 'bin': return 'a binary';
-    case 'int': return 'an integer';
-    case 'real': return 'a real';
+    case 'enum': return { k: 'enum', name: v.v };
+    case 'typed': return { k: 'typed', name: v.type };
+    case 'reals': case 'ints': case 'refs': case 'list': return { k: 'list' };
+    default: return { k: v.k };
   }
 }

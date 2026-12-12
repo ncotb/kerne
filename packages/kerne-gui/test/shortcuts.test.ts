@@ -20,6 +20,8 @@ test('shortcutOf: f, h, s, t, g, e, r, c, Space, and 1 to 9 then 0 the views in 
   assert.deepEqual(press('e'), { type: 'detail' });
   assert.deepEqual(press('r'), { type: 'reveal' });
   assert.deepEqual(press('c'), { type: 'centre' });
+  assert.deepEqual(press('['), { type: 'roll', degrees: 45 });
+  assert.deepEqual(press(']'), { type: 'roll', degrees: -45 });
   assert.deepEqual(press(' '), { type: 'selectNone' });
   const views = ['front', 'back', 'left', 'right', 'top', 'bottom', 'isoFrontRight', 'isoRightBack', 'isoBackLeft',
     'isoLeftFront'];

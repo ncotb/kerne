@@ -8,7 +8,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { CacheStore } from './cache.ts';
+import { CacheError, type CacheStore } from './cache.ts';
 import { Gdsf, type Standing } from './evict.ts';
 
 export const DEFAULT_FILE_BYTES = 2 ** 30;
@@ -108,7 +108,7 @@ export class FileStore implements CacheStore {
   }
 
   private file(key: string): string {
-    if (!ENTRY.test(key)) throw new Error(`FileStore: bad key '${key}'`);
+    if (!ENTRY.test(key)) throw new CacheError(`FileStore: bad key '${key}'`, 'badKey');
     return path.join(this.dir, key.slice(-2), key);
   }
 

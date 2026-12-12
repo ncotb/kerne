@@ -1,0 +1,194 @@
+# Viewer and CLI parity: the plan
+
+The aim: the same workflow (open a file, tessellate it, apply appearance overrides, export it) with the same capabilities in the viewer (`kerne-gui`) and the CLI, and `stepconv` renamed `kerne-cli`. The gaps are in the appendix. Easy things first, involved ones last. Each step is checked as CLAUDE.md says (tests, planted bugs, docs updated) and committed only when the user says so.
+
+## Before starting
+
+1. Finish the message-text work first: the Lead's all-in message, then my merge and R4, R5 and R7. R7 gives the viewer stable keys for its nodes and state as data, which phases 4 and 5 build on. The Lead is also changing `stepconv.ts` (moving it onto the diagnostic codes), so the rename has to wait for that to land.
+2. After the 12/10 main merge. The kerne-workers rename is also pending; the two renames go one after the other, not at the same time, so neither merges against the other half-done.
+3. Branch: most of this is outside `packages/kerne-gui` (kerne-cli, cad-scene, the corpus checks, scripts, docs), and viewer-refinement is for viewer changes. The user decides: a new branch (for example `cli-parity`) from main after the merge, or widen viewer-refinement.
+4. Tell the Lead before the rename, since its corpus checks (`stepconv_corpus.ts`, `backend_speed.ts`, `kerne_models.ts`, `area_occt.ts`, `mesh-cache.ts`) run stepconv.
+
+## Phase 1: the rename (easy, but touches the most files)
+
+First, so that every later CLI change is made under the new name once.
+
+- The command `stepconv` becomes `kerne-cli`: `packages/kerne-cli/bin/stepconv.ts` and the `bin` entry in its `package.json`, the usage text, its error-message prefix (`stepconv: ...`).
+- The API: `stepconv()`, `StepconvOptions` and `StepconvSummary` get new names (for example `convert()`, `ConvertOptions`, `ConvertSummary`), with `index.ts` and its callers.
+- About 240 mentions in about 30 files: kerne-cli's own sources, tests and README; the corpus checks and their README; `scripts/mcad-catalog.ts` and `npm-check.ts`; `test/round.test.ts`, `mcad-catalog.test.ts`, `spreads.test.ts`; `env.sh`; comments in cad-scene, cad-heal and kerne-gui that point at stepconv; the root README; the diagrams' sources (then `npm run diagrams`).
+- The corpus check `stepconv_corpus.ts` and its committed logs get a new name too (the logs' old runs stay as they are, under the new file name).
+- Checks: npm test, typecheck, the ASCII and link checks, the corpus check renamed run once, `npm-check` (the staged package's binary runs).
+
+Decision 1 (before this phase): the command's shape.
+- A: `kerne-cli` is today's stepconv as it is (`kerne-cli in.stp -o out.glb`), and `step2json` stays a command of its own.
+- B: `kerne-cli` takes subcommands (`kerne-cli convert in.stp -o out.glb`, `kerne-cli step2json in.stp`), with room for the later operations (booleans, healing alone, describing a target).
+- Also: whether `stepconv` stays for a while as an alias that warns (it's published on npm, alpha, so dropping it is allowed).
+
+## Phase 2: small alignments (easy; each a few lines and a test)
+
+Each one makes one side do what the other already does.
+
+1. The viewer opens `.p21` files (`formats.ts`'s extensions).
+2. kerne-cli's `--keep-failing` turns the target off, as the viewer's debugging switch does (otherwise the faces it keeps are withheld unseen under the format's default target).
+3. The viewer's fallback: SMLib as the backend gets tess-kerne as its fallback when the fallback was the default, as kerne-cli does.
+4. The viewer gets the `none` target (Target: None): settings, address, recordings, the browser check.
+5. The viewer's timeout defaults to the target's (`targetTimeoutMs`: longer under analysis), as kerne-cli's does, with 0 still none. This was already pending (my note on the analysis target).
+6. The viewer's ranges match kerne-cli's: any positive deflection (a box to type in as well as the slider), both angles up to 180 degrees.
+7. tess-kerne's most triangles per face: `--cap-ceiling` in kerne-cli; in the viewer, a tess-kerne setting with Auto (the device's) as its default.
+8. Workers: a viewer setting with Auto (today's count) as its default.
+9. Describing a target: the viewer shows `describeTarget`'s text beside the Target setting, as `--describe-target` prints it.
+
+Decision 2 (within this phase): whether the differences that look deliberate stay so: the mesh cache on by default in the viewer and off in kerne-cli; a .gltf's buffer embedded by default in the viewer (a browser can't save two files in one go) and beside it in kerne-cli; kerne-cli's workers uncapped.
+
+## Phase 3: every input format in kerne-cli (medium)
+
+- One format table for both: the extensions and importers now in the viewer's `formats.ts` and `model-load.ts`'s `importModel`, moved to a library package both use (cad-scene would need the importers as dependencies, so likely a small shared module in kerne-cli that the viewer imports, or a new package).
+- kerne-cli reads glTF and GLB (Draco's decoder in Node), a .gltf's buffers from beside it, three.js JSON and 3MF; `--input-format` for standard input.
+- This also gives STEP output from mesh input in kerne-cli, which the viewer has.
+- Healing and meshing only apply to B-rep parts, so mesh inputs pass through; the options that need B-reps say so when given with mesh input.
+- Checks: each format into each format through kerne-cli, against the viewer's export of the same file (see phase 5's check), and the round-trip corpus check.
+
+Optional in this phase: the importers' options in both (`dropDegenerate`, `repairNestedEdges`, 3MF's crease angle), which neither exposes today.
+
+## Phase 4: the target at export, and parts that fail it (involved)
+
+Today the viewer meshes under its settings' target (rendering by default) whatever the export, and writes parts that fail it; kerne-cli meshes under the output format's target and writes nothing (exit 4) or leaves the failing parts out.
+
+Decision 3: how the viewer handles the export format's target.
+- A: the export dialog shows the target the model was meshed under and, where the format's default differs (3MF: manufacturing), offers to mesh again under it before exporting.
+- B: the export uses the meshes as they are, and the dialog warns that the format's target wasn't applied.
+- C: kerne-cli's default becomes the user's target only (rendering by default) whatever the format, matching the viewer, and 3MF's manufacturing target is asked for explicitly.
+
+Decision 4: what the viewer does with parts that fail the target: refuse the export, leave them out, or write them anyway, as an export option with one of them the default; and whether kerne-cli gets the third (writing them anyway, which it can't today).
+
+The work: the export dialog's target and failing-parts options; the manifold check under manufacturing and analysis at export (kerne-cli's `failingParts`, moved into cad-scene for both); a new kerne-cli flag if decision 4 adds one; tests on both sides.
+
+## Phase 5: appearance overrides in kerne-cli (the most involved)
+
+1. Stable keys for the scene's nodes: from R7 (paths of names and indices, or source ids), the same in the viewer and kerne-cli for the same file.
+2. An appearance file: JSON, the overrides by node key (hidden, transparent and alpha, reveal; triangle edges kept but warned of as unwritable), versioned.
+3. Applying it to a scene for export moves into the library: today's `export-shown.ts` works from the viewer's node model and scene graph, so it's rewritten to work from the scene and the overrides alone, and the viewer then uses that too.
+4. The viewer: Save Appearance... and Open Appearance... (or the file chosen in Export).
+5. kerne-cli: `--appearance <file>`, and simple flags for the common case: `--hide <key>`, `--only <key>` (export a subset).
+6. The viewer: "Copy as kerne-cli command": the command line that makes the same export with the same settings (and the appearance file saved beside it).
+
+Decision 5: the node key (names, indices or source ids, and what happens when a file has two siblings of one name), and the appearance file's format.
+
+Not part of parity: colour overrides. Neither side has them; adding them would be new work on both.
+
+## The check that proves parity
+
+Exports are deterministic, so for the same input, settings and appearance file, the viewer and kerne-cli must write the same bytes. A browser check exports from the viewer, runs the command the viewer gives (phase 5's "Copy as kerne-cli command") and compares the files, over each format and a few models (B-rep and mesh, with and without an appearance file). Until phase 5, the same check without the appearance file, from phase 3 on.
+
+## Order of the decisions
+
+1. The command's shape (before phase 1).
+2. The deliberate differences (phase 2).
+3. The export format's target in the viewer (phase 4).
+4. Parts failing the target (phase 4).
+5. The node key and the appearance file (phase 5).
+
+## Appendix: viewer vs CLI, the differences in the open, tessellate, override, export workflow
+
+The workflow: open a file, tessellate it, apply zero or more appearance overrides, export it to another file. This compares `stepconv` (`packages/kerne-cli/src/stepconv.ts`) with the viewer's settings, loading and export code (`tessellation.ts`, `ui.ts`, `model-load.ts`, `model-worker.ts`, `export-*.ts`, `appearance-dialog.ts`) as of viewer-refinement 53996bb1, 2026-12-08.
+
+Both use the same importers, the same `tessellateScene` and the same exporters. So the gaps are all in what each one exposes and what it does around those calls. This is from reading the code; none of it was run.
+
+### 1. Opening a file
+
+| | Viewer | CLI |
+|---|---|---|
+| Input formats | STEP, glTF/GLB, three.js JSON, 3MF | STEP only. Mesh files can't be converted (GLB to 3MF, 3MF to STEP, ...) |
+| .gltf with a separate .bin | yes, the .bin is read as a resource | n/a |
+| How the format is chosen | by extension: `.stp`, `.step`, `.stpz` (and the mesh formats) | any input is read as STEP. The `.p21` extension is recognised in the CLI but the viewer can't open `.p21` |
+| Input sources | file picker, drag and drop, URL or link, demo models | a file path or standard input |
+
+Neither exposes the importers' own options, so both always use the defaults:
+
+- `dropDegenerate`, which drops degenerate triangles from the file's meshes (all importers);
+- `repairNestedEdges` (STEP);
+- the crease angle that decides sharp shading (3MF).
+
+### 2. Healing
+
+Both expose the same healing controls with the same defaults: healing on or off, each fix by name, and the fit tolerance. Only the forms differ:
+
+- CLI: `--heal-on` and `--heal-off` also accept group names such as `pcurveMissing`, and it rejects contradictory flags.
+- Viewer: one checkbox per fix.
+
+### 3. Tessellation
+
+| Setting | Viewer | CLI |
+|---|---|---|
+| Backend and fallback | same choices | same, but the CLI's default fallback is tess-kerne when the backend is SMLib |
+| Profile and the three deflections | yes, as sliders: deflection 0.001 to 10 mm, both angles 1 to 90 degrees | yes, any positive deflection, angles up to 180 degrees |
+| Target | rendering, manufacturing, analysis. No "none" (only implied by the debugging switch) | the same three plus `none` |
+| Default target | always rendering, whatever the export format | chosen by the output format: 3MF manufacturing, glTF and three.js rendering, STEP none |
+| Timeout default under a target | always 120 s. The analysis target's longer limit isn't used | the target's own limit (`targetTimeoutMs`) unless `--timeout` is given |
+| Smallest triangle angle (tess-kerne) | yes | yes (`--min-angle`) |
+| Keeping faces that would fail (debugging) | yes, and the target is turned off with it | yes, but the target stays on. It's refused together with `--cache` |
+| Most triangles per face (tess-kerne) | set from the device: 2M on phones and tablets, tess-kerne's default elsewhere. Not a user setting | not settable: always tess-kerne's default, 10M |
+| Workers | automatic, not a setting: cores minus 1, at most 8 on desktops and 3 on handhelds | `-j`, any number, defaulting to cores minus 1 with no cap. `-j 0` runs on the main thread with no timeout |
+| Mesh cache | browser storage, on by default, its size from the browser's quota, with a button to clear it | a directory, off by default (`--cache`), size set with `--cache-size` |
+| Changing settings and meshing again | yes (Mesh again), before exporting | one run per invocation |
+
+### 4. Appearance overrides (viewer only)
+
+The viewer has per-node overrides for visibility, opacity, triangle edges and reveal. The export option "Apply the viewer's hiding and opacity" writes some of them out:
+
+- Written: hidden parts and assemblies, opacity, and reveal's dimming of everything not revealed.
+- Not written: a face hidden inside a part that is still shown, because no format can hide a single face of a placed part. It's warned of and written as shown.
+- Not written: triangle edges, also warned of.
+- Never written: section planes and the view (camera, styles).
+- Colours: there are no colour overrides in the viewer either, so neither side can change colours.
+- Choosing parts: the CLI has no way to choose parts, so it can't export a subset. The viewer's only way to export a subset is to hide parts and apply its hiding.
+
+### 5. Exporting
+
+The same in both: the five formats and every format option match one to one:
+
+- edges, curves, double-sided, unlit lines, keep hidden, keep empty, extras;
+- glTF compression, Draco bits, instancing, embedding the buffer;
+- the 3MF options (colorgroup, assembly as components, open meshes as surfaces);
+- STEP's schema and meshes;
+- the length unit.
+
+Different:
+
+| | Viewer | CLI |
+|---|---|---|
+| .gltf buffer default | embedded | a `.bin` beside the file. The viewer asks for a second save for the `.bin` |
+| STEP output | from any input: a mesh file's parts are written tessellated | only from STEP input |
+| Format chosen by | the dialog | the output's extension, or `--format` |
+| Where it writes | a save dialog | a path, or standard output |
+| Parts failing the target | exported anyway: their failed faces are left out, the rest of the part written | by default nothing is written and it exits with 4. `--exclude-failing` leaves those parts out. `--strict` exits with 3 if any part failed |
+| Mesh not a closed manifold under manufacturing or analysis | not checked at export | fails the part, as in the row above |
+| Exporting while meshing | refused until meshing ends | n/a |
+| Choices remembered | for the page's session only, not across reloads | none |
+
+### 6. Reporting
+
+- CLI:
+  - a text summary (`-v` for everything, `-q` for none);
+  - `--summary-json`, and `onSummary` for library callers;
+  - exit codes 0 to 4;
+  - `--describe-target`, which prints a target's limits.
+- Viewer:
+  - the status line, the problems dialog, Details and About;
+  - the target's warnings listed separately;
+  - each failed face's cause;
+  - export warnings in the status line.
+  - The viewer can't describe a target's limits.
+
+### The gaps that matter most
+
+1. The CLI reads only STEP. The viewer reads all five formats.
+2. The default target is chosen differently. The CLI uses the output format's; the viewer always uses rendering. So a 3MF exported from the viewer isn't held to the manufacturing target as stepconv's is.
+3. Parts that fail the target are handled differently. The viewer exports what it has. The CLI refuses to write, or leaves those parts out.
+4. The viewer has no "none" target and doesn't use the analysis target's longer timeout.
+5. The CLI has no appearance overrides and no way to choose parts. The viewer's own overrides are only partly writable.
+6. Some settings exist on one side only:
+   - workers and the cache size: CLI only;
+   - the most triangles per face: set only by the viewer, from the device.
+7. The debugging switch differs: the viewer turns the target off with it; the CLI keeps it on.
+8. The `.p21` extension: the viewer can't open it.
