@@ -1,0 +1,120 @@
+# Manifold meshes by topology, not by a weld
+
+A work plan (after 0.5.0). The user approved the direction on 2026-12-12; the decisions marked below are still theirs. No library is imported and nothing here is specific to any one consumer: the aim is that a mesh in memory says, by data, which of its vertices are one point, so that "manifold" is a property of its index topology rather than the answer of a check that welds by position.
+
+## The problem
+
+A mesh in memory (`Mesh`, `TessellationResult`) is split at every face boundary: each face has its own vertices, with its own surface normals, so a cube is 24 vertices and, as an index buffer, six disconnected squares. Split vertices are right for shading and for single-index formats (glTF, three.js, GPU buffers). But every "is it manifold, is it closed" answer today comes from welding by exact position first: cad-scene's `weld` (mesh.ts) behind `manifoldProblems`, the open edges (open-edges.ts), the records (records.ts), orientation (orient.ts), the 3MF exporter, and the viewer's closure test (kerne-gui closure.ts). So:
+
+- a consumer that judges manifoldness from the index buffer alone (booleans, remeshers, half-edge structures) sees our closed parts as open;
+- a check that welds can't tell a mesh whose faces share points by construction from one that is closed only because positions happen to coincide;
+- the topology the tessellator knew (which boundary points are the same edge sample) is thrown away and recovered by comparing floats.
+
+## The representation
+
+A new optional field on `Mesh` and on `TessellationResult`, the same in both:
+
+- **`sameAs?: Uint32Array`** (name to confirm): one entry per vertex, the index of the vertex that stands for its point. A vertex that stands for itself maps to itself.
+- **Invariants:**
+  - idempotent: `sameAs[sameAs[i]] === sameAs[i]`;
+  - each class's representative is its smallest index, for determinism;
+  - every vertex in a class has exactly the same position (the same float32 bits, -0 and 0 as one);
+  - vertices in one class may differ in every other attribute (normal, face).
+- **Absent** means unknown, not "no vertex is shared": consumers that need topology then fall back as today, said in data.
+- **`sameAsBy?: 'topology' | 'position'`** (name to confirm): how the classes were made. `topology` means from the model: the tessellator's knowledge of edge and vertex samples, or the join's pairing. `position` means by welding exact positions, for meshes without a model (imports).
+- **What it gives:** the merged topology is `sameAs[indices[k]]` for each corner, from which any consumer derives what it needs (pairs of vertices to merge, a welded index buffer, a half-edge structure) in one linear pass.
+- **Scale:**
+  - one `Uint32Array` the length of the vertex count: no `Map` or `Set`, no `number[]`;
+  - built in linear time, and in the pool's workers wherever the mesh is made there;
+  - the topology checks over the merged indices use cad-scene's `KeyIndex` or a sort of typed keys, as the edge checks do now.
+
+## Steps
+
+Each step with tests written independently of the code (expected classes worked out by hand on small models: a cube, a cylinder with its seam, a sphere with its poles, a part with a void, a sheet), mutation checks, and the gate.
+
+### 1. The field and its helpers (cad-scene)
+
+- **The type:** `sameAs` and `sameAsBy` on `Mesh` and `TessellationResult`, documented in cad-scene's README (Mesh's fields) with the invariants.
+- **Validation:** `checkSameAs(mesh)` returns diagnostics as codes and data: not idempotent, a representative that isn't its class's smallest index, positions that differ within a class, out of range. Used by tests and by an opt-in debug check, not on every mesh.
+- **Derived views, all linear:**
+  - `mergedIndices(mesh)`: each corner's representative;
+  - `mergePairs(mesh)`: the vertices that don't stand for themselves, with their representatives;
+  - `topologyProblems(mesh)`: as `manifoldProblems`, but on the merged indices, with no weld.
+  The `ManifoldProblem` codes are reused, with a field saying which notion answered (`by: 'topology' | 'position'`).
+- **Carried through every mesh operation:** `scaleMesh`, `dropDegenerate`, `orientShells`, merging a part's meshes, slicing, transforms. An operation that renumbers vertices renumbers `sameAs`. One that can't keep it drops it, and says so in a diagnostic, not silently.
+
+### 2. tess-kerne emits it by topology
+
+- **The source of the classes:** a face's boundary points are samples of model edges (and model vertices), so two faces' points from the same edge sample, or at the same model vertex, are one class by construction.
+- **How:** tess-kerne records each boundary point's edge and sample index (or its vertex) as it meshes, and builds `sameAs` from those keys in the module. The C API gains `tc_same_as` (a uint32 per vertex); the TypeScript layer passes it into the result.
+- **Seams and poles:** a seam's two sides within one face are one class; a pole's points (a fan's apex, repeated per triangle where the face does) are one class.
+- **Tests:** classes on the cube, cylinder, sphere and void part, worked out by hand. A planted bug that drops a seam's pairing, or pairs across a sliver's two edges, must fail them.
+
+### 3. The join, zip and fill keep it
+
+- **The exact join** (join.ts) pairs boundary samples across faces when it snaps them, so it writes or confirms the classes. For backends that don't emit `sameAs` (OCCT, SMLib), the join is where `sameAs` is made by topology.
+- **The seam zip** (zip.ts) and **the sliver fill** (fill.ts) add points and triangles: each new point gets its class from the edge sample it was made from.
+- **The per-face fallback's composites** (fallback.ts) renumber vertices from two results: classes are merged across the seam between primary and fallback faces by the join's pairing.
+- **T-junctions:** where one face's boundary has a sample its neighbour lacks, no class can close the edge. That's an open edge by topology, reported as such (a mesh with a T-junction is not manifold by index, whatever its positions). Count how often this happens before deciding anything (step 6).
+
+### 4. The checks answer by topology
+
+- **Topology first:** `manifoldProblems`' callers, the open edges, the records' boundary measures, orientation and the judge use `topologyProblems` and the merged indices where `sameAs` is present. They fall back to the position weld only where it's absent, saying which (`by`).
+- **Where the two answers differ** (a mesh closed by position but open by topology, from coincident points the model didn't pair, or the reverse), that's a finding: a diagnostic with code and data. The corpus check in step 6 counts them.
+- **The criteria:** crit-manifold and crit-oriented are judged by topology where `sameAs` is present (cad-scene's targets.ts and the README's table say which).
+
+### 5. The other producers and consumers
+
+- **Backends:**
+  - OCCT and SMLib get `sameAs` from the join (step 3);
+  - if their wrappers can report which boundary points are edge samples, the wrappers emit it themselves, as tess-kerne does (to probe; no OCCT source translated).
+- **Pool and cache:**
+  - tess-workers transfers `sameAs` with the other arrays;
+  - tess-cache stores it, and its key or version changes so cached meshes without it are made again.
+- **Imports without a model** (glTF without the extension of step 7, three.js, AP242 tessellated, the mesh importers) set `sameAs` by welding exact positions once, at import, with `sameAsBy: 'position'`. 3MF is different: its file holds one vertex per point, so its indices are the topology. The importer's crease-angle split records its classes as `topology` (step 7).
+- **Exporters:**
+  - the 3MF exporter takes the merged indices instead of welding (3MF stores one vertex per point);
+  - glTF and three.js write split vertices as now; the classes in files are step 7.
+- **The viewer** (kerne-gui, the viewer agent's): its closure test reads `sameAs` where present; the lead tells the viewer agent what changes and makes only lines the merge needs.
+
+### 6. Measure, then tighten
+
+- **A corpus check, `topology_corpus`:** over the corpus and the demo models, at medium and fine and the three targets. Per backend and per part it counts:
+  - parts manifold by topology;
+  - parts manifold by position only, and why (unpaired coincident points, T-junctions, fallback seams, fills);
+  - classes with differing positions (must be 0);
+  - the time and memory the field adds.
+  The log is committed, with planted bugs proving the check.
+- **From its counts,** the fixes that close the gaps (most likely in the join, the fallback's seams and the fill), each its own step.
+
+### 7. The classes in files
+
+No library is involved: these are the formats' own ways of holding the topology.
+
+- **3MF needs no extension.** Its core specification already stores a mesh with one vertex per point, and puts colours and texture coordinates per triangle corner. So a 3MF mesh is the welded topology by construction.
+  - **The importer:** today it splits vertices by crease angle for normals; it records each split vertex's class from the file's own index, `sameAsBy: 'topology'`.
+  - **The exporter:** writes `sameAs`'s merged indices instead of welding by position (step 5). Where a part's `sameAs` is by position or absent, it welds as now and says so.
+  - 3MF core holds no normals, so normals are rebuilt on import, as now.
+- **glTF: `EXT_mesh_manifold`,** a vendor extension (Khronos's repository, extensions/2.0/Vendor; status "Complete"; by Manifold's author). It is what the user remembered: it carries exactly this split-vertex topology, for glTF, not 3MF; its README says its definition of manifold is "the same definition as used in the 3D Manufacturing Format (3MF)".
+  - **Its model:** the mesh's primitives stay as they are for rendering. A `manifoldPrimitive` is added beside them: `TRIANGLES`, only a `POSITION` attribute (the same accessor the others use), no material. Its indices, usually a sparse accessor over the others' index buffer view, give the merged topology. `mergeIndices` and `mergeValues` say which vertices merge into which, and merged vertices MUST have identical positions. The result MUST be an oriented 2-manifold: each halfedge paired with exactly one other in the opposite order.
+  - **For other loaders:** a file with it is still plain glTF 2.0 and renders as before; only the topology is extra, and small (the merges along property boundaries only).
+  - **The exporter:** writes it from `sameAs` where a part's mesh is manifold by topology (an option, off by default as extras are). The extension requires a mesh's primitives to share one accessor per attribute and one index buffer view, which may change how gltf-export lays out a part's faces. Its compatibility with Draco (which reorders vertices) and meshopt is to check before choosing defaults.
+  - **The importer:** reads it into `sameAs`, `sameAsBy: 'topology'`, and falls back to the position weld without it.
+- **three.js export:** whether it can carry the classes (in `userData`, as our extras) is to decide with the user.
+- **Tests:** a round trip of a model's mesh through 3MF and through glTF with the extension keeps `sameAs` class for class, and a file from another producer with the extension (Manifold's own converter's output, if its license allows a fixture) reads as its spec says.
+
+## Decisions for the user
+
+One at a time, when the work starts:
+
+1. **The field's name** (`sameAs`, or another) and whether `sameAsBy` is a field or a diagnostic.
+2. **Required or optional:** whether every mesh from a model must carry `sameAs` (a missing one then a bug), or it stays optional for backends that can't give it.
+3. **Imports:** whether meshes without a model get classes by position at import (as proposed), or none, so that only model meshes count as manifold by topology.
+4. **When the two answers differ:** whether a part closed by position but not by topology fails crit-manifold under the manufacturing and analysis targets, or only warns, at least until step 6's counts are known.
+5. **Files:** whether glTF export writes `EXT_mesh_manifold` (an option, or by default for closed parts), and whether three.js export carries the classes.
+
+## Not in this plan
+
+- Importing or calling any boolean or mesh library, or code specific to one.
+- Holding meshes welded in memory with attributes per corner instead of per vertex (option (b) in docs/plans/2026-12-10-after-0.5.0-plan.md): `sameAs` keeps today's split vertices and adds the topology beside them.
+- Zero-area stitch triangles along creases (option (c)).
