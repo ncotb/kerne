@@ -3274,22 +3274,27 @@ await check('tap marks and cube faces', async () => {
             by.set(f, [...by.get(f) ?? [], [x, y]]);
           }
         }
+        // (A finger takes the gnomon's labels and origin too, where they're over the cube: not faces.)
         for (const [f, ps] of by) {
+          if (!/^-?[01],-?[01],-?[01]$/.test(f)) continue;
           const mid = ps.reduce((s, p) => [s[0] + p[0] / ps.length, s[1] + p[1] / ps.length], [0, 0]);
           const far = [(p) => p[0], (p) => -p[0], (p) => p[1], (p) => -p[1], (p) => p[0] + p[1], (p) => p[0] - p[1],
             (p) => -p[0] + p[1], (p) => -p[0] - p[1]].map((g) => ps.reduce((a, p) => g(p) > g(a) ? p : a));
           const near = ps.reduce((a, p) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) <
             Math.hypot(a[0] - mid[0], a[1] - mid[1]) ? p : a);
-          out.push({ pose, face: f, points: [near, ...far], count: ps.length });
+          // (From the box's lower left: the box moves as the status below it changes height, a tap's message too.)
+          const rel = [near, ...far].map(([x, y]) => [x - b.left, y - b.bottom]);
+          out.push({ pose, face: f, points: rel, count: ps.length });
         }
       }
       return out;
     })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
     const results: { face: string; at: number[]; back: number[] }[] = [];
     for (const f of faces) for (const p of f.points) {
-      await evaluate(sid, `(async () => { viewer.setCamera(${JSON.stringify(f.pose)});
-        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))); })()`);
-      await touch('touchStart', [p]);
+      const b = await evaluate(sid, `(async () => { viewer.setCamera(${JSON.stringify(f.pose)});
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        const b = viewer.gnomonBox.getBoundingClientRect(); return [b.left, b.bottom]; })()`) as number[];
+      await touch('touchStart', [[p[0]! + b[0]!, p[1]! + b[1]!]]);
       await touch('touchEnd', []);
       const back = await evaluate(sid, `(async () => { await cadViewer.idle();
         const s = viewer.cameraState(), v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v);
@@ -10285,8 +10290,12 @@ await check('axes gnomon', async () => {
       viewer.showGnomon = was;
       // (The box's corners lie outside the gnomon's sphere: as they'd be without it, nothing cleared there.)
       const kept = on.corners.every((c, i) => c === off.corners[i]);
+      // The status line below it, as shown (an earlier message can wrap to more lines).
+      const st = document.getElementById('status');
+      const status = { text: st.textContent, faded: st.classList.contains('faded'),
+        height: st.classList.contains('faded') || !st.textContent ? 0 : st.getBoundingClientRect().height };
       return { axes: on.axes, box: on.box, outside: on.outside - off.outside, kept, colours: on.colours,
-        canvas: [canvas.width, canvas.height, dpr] };
+        canvas: [canvas.width, canvas.height, dpr], status };
     };
     const drawn = () => {
       viewer.draw();
@@ -10414,9 +10423,12 @@ await check('axes gnomon', async () => {
     const d = Math.abs(Math.atan2(Math.sin(got - want), Math.cos(got - want)));
     return d < 6 * Math.PI / 180;
   };
-  const box = (a.iso as unknown as { box: { x0: number; y0: number; x1: number } }).box;
-  expect(box.x0 < 20 && box.y0 >= 24 && box.y0 < 60 && box.x1 - box.x0 >= 60, `the box in the lower left, above a ` +
-    `line of status: ${j}`);
+  const iso = a.iso as unknown as { box: { x0: number; y0: number; x1: number }; canvas: number[];
+    status: { height: number } };
+  // index.html's #gnomon: 28 px up, or 3 px above the status while it shows, however many lines it wraps to.
+  const box = iso.box, above = Math.max(28, iso.status.height + 3) * iso.canvas[2]!;
+  expect(box.x0 < 20 && Math.abs(box.y0 - above) <= 1.5 && box.x1 - box.x0 >= 60, `the box in the lower left, ` +
+    `above the status: ${j}`);
   expect(counts(a.iso!).every((n) => n > 20) && a.iso!.outside === 0 && (a.iso as unknown as { kept: boolean }).kept,
     `iso: every axis drawn, in its box, the view kept around it: ${j}`);
   expect(turned(a.iso!, 0, 1) && turned(a.iso!, 1, 2) && turned(a.iso!, 2, 0), `iso: the axes as the camera turns: ${
@@ -11217,7 +11229,8 @@ await check('view cube', async () => {
       out.fill = { got: [0, 1, 2].map((i) => withCube[4 * (y * w + x) + i]), want: [0, 2, 4].map((i) =>
         parseInt(want.slice(i, i + 2), 16)) };
     }
-    const stored = () => (({ Cube: cube, Axes: axes }) => ({ cube: cube ?? null, axes: axes ?? null }))(
+    const stored = () => (({ 'Interaction/Cube': cube, 'Interaction/Axes': axes }) =>
+      ({ cube: cube ?? null, axes: axes ?? null }))(
       JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'));
     const storedBefore = stored();
     control('Cube').setValue(false);
@@ -13748,6 +13761,7 @@ if (staticServer) {
         setTimeout(() => r(!!navigator.serviceWorker.controller), 500))), new Promise((r) => setTimeout(() => r(false),
         20000))])`);
       if (!controlled) {
+        await evaluate('delete document.body.dataset.report');
         await send('Page.reload', {}, sessionId);
         await ready();
         controlled = await evaluate('!!navigator.serviceWorker.controller');
@@ -13819,6 +13833,7 @@ if (staticServer) {
       expect(seen.latest === next && seen.ready, `seen: ${JSON.stringify(seen)}`);
       const badge = await evaluate("document.querySelector('.lil-gui .title .update-badge').title") as string;
       expect(badge.includes(next), `the badge: ${badge}`);
+      await evaluate('delete document.body.dataset.report');
       await send('Page.reload', {}, sessionId);
       expect(await ready(), 'the page did not come back');
       expect(await evaluate(title) === `kerne ${next}`, `after one reload: ${await evaluate(title)}`);
@@ -13874,6 +13889,7 @@ if (staticServer) {
         setTimeout(() => r(!!navigator.serviceWorker.controller), 500))), new Promise((r) => setTimeout(() => r(false),
         20000))])`);
       if (!controlled) {
+        await evaluate('delete document.body.dataset.report');
         await send('Page.reload', {}, sessionId);
         await ready();
         controlled = await evaluate('!!navigator.serviceWorker.controller');
