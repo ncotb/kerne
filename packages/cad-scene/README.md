@@ -321,7 +321,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 
 | Field | Type | What |
 |---|---|---|
-| `entityId` | `Float64Array` | each row's face id |
+| `entityId` | `Uint32Array` | each row's face id |
 | `partSize` | `number` | `crit-longest-edge`'s reference: the part's size (tess-kerne's `partSize`); NaN where unknown |
 | `triangles` | `Uint32Array` | `crit-complete`, `crit-triangles`: its triangles, degenerate ones included |
 | `degenerate` | `Uint32Array` | `crit-degenerate`: its triangles with two corners at one position |
