@@ -24,6 +24,7 @@ Contents:
 | [parity](2026-12-08-parity-plan.md) | the viewer's and the CLI's workflows the same; `stepconv` renamed `kerne-cli` | the kerne-workers rename (one rename after the other); its phase 4 (the target at export) after the slots | kerne-cli, cad-scene, the viewer |
 | [api-docs](2026-12-10-api-docs-plan.md) | generated API documentation for every library package | its toolchain decision; each package's docs after that package's API settles | every package's sources (TSDoc) |
 | [scene-format evaluation](2026-12-10-scene-format-evaluation.md) | our own exact scene format | an evaluation, not yet a plan: it must write the slots and the persistent ids, so it becomes a plan after both | step-export or a new package |
+| [tess-kerne-failures](2026-12-12-tess-kerne-failures-plan.md) | a round on the faces tess-kerne still leaves to the fallback (the appendix) | the refreshed list from the integration tree | tess-kerne, cad-geom's face API, cad-heal |
 
 ## The order
 
