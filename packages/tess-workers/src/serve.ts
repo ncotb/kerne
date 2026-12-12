@@ -3,9 +3,10 @@
 // unless the worker's entry imported it already and passes it in `modules`: a bundler (the viewer's Vite build) can
 // only bundle modules imported statically.
 
-import { openBrep } from '@ncotb/cad-brep';
+import { BrepFormatError, openBrep } from '@ncotb/cad-brep';
 import { coded, edgeAngle, faceRecords, type RecordInputs, setAreaOracle, sha256, TessellationError,
-  type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
+  type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo, type TriangleEstimate }
+  from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle } from '@ncotb/cad-oracle';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import type { WorkerPort } from './protocol.ts';
@@ -73,6 +74,25 @@ const recordHelper = (tess: Tessellator) => isHelper(tess) ? Promise.resolve(tes
   if (!isHelper(t)) throw new Error('tess-kerne has no partSize and expectedCounts');
   return t;
 })();
+
+/**
+ * A part's expected triangles by tess-kerne (recordHelper's instance), for a backend that takes an estimator
+ * (TessellatorInfo.takesEstimator: kerne-smlib's memory budget); undefined where tess-kerne refuses the model.
+ */
+async function kerneEstimate(tess: Tessellator, req: TessellationRequest): Promise<TriangleEstimate | undefined> {
+  if (req.format !== 'cad-brep') return undefined;
+  const h = await recordHelper(tess), data = new Uint8Array(req.data);
+  try {
+    const m = openBrep(data.buffer), kinds = new Map<number, number>();
+    for (let f = 0; f < m.face.id.length; f++) kinds.set(m.face.id[f]!, m.surface.kind[m.face.surface[f]!]!);
+    const faces: TriangleEstimate['faces'] = [];
+    for (const [face, expected] of h.expectedCounts(req)) faces.push({ face, expected, surfaceKind: kinds.get(face)! });
+    return { faces, partSize: h.partSize(req.data) };
+  } catch (e) {
+    if (e instanceof BrepFormatError) return undefined;
+    throw e;
+  }
+}
 
 /**
  * The last parts' record inputs by a hash of their payload, analysis and the request's deflections and meshing limits
@@ -149,8 +169,10 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         const mod = await load(msg.backend);
         const C = mod[msg.backend.export] as (new () => Tessellator) | undefined;
         if (typeof C !== 'function') throw new Error(`${msg.backend.module} has no export '${msg.backend.export}'`);
-        tess = new C();
-        await tess.init(msg.backend.options);
+        const t = tess = new C();
+        await t.init(t.info.takesEstimator
+          ? { ...msg.backend.options, estimate: (req: TessellationRequest) => kerneEstimate(t, req) }
+          : msg.backend.options);
         // (Its results' areas are cad-oracle's, so a cache keyed on the version misses when those change.)
         const info = { ...tess.info, version: `${tess.info.version}, area oracle ${AREA_ORACLE_ID}` };
         port.post({ type: 'ready', info }, []);

@@ -35,6 +35,12 @@ test('codes: each builder\'s message from its data', () => {
     + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
   assert.equal(messageOf('smlib.folded', { count: 4 }),
     '4 triangles SMLib made twice or folded back on themselves removed');
+  assert.equal(messageOf('smlib.memoryCoarsened', { budget: 2 ** 31, estimate: 1.5 * 2 ** 30, from: 0.1, to: 0.4237 }),
+    'SMLib: the part\'s estimated memory passed its budget (2.00 GiB, memoryBudget), so it was meshed at a linear '
+    + 'deflection of 0.424 mm, not 0.1 mm (1.50 GiB estimated)');
+  assert.equal(messageOf('smlib.memoryRefused', { budget: 2 ** 30, estimate: 3 * 2 ** 30, linearDeflection: 1000 }),
+    'SMLib: the part\'s estimated memory (3.00 GiB) passes its budget (1.00 GiB, memoryBudget) even at a linear '
+    + 'deflection of 1000 mm, so it was not meshed');
   assert.equal(messageOf('smlib.tessellateStatus', { statuses: [{ status: 1001, count: 1 }], faces: [] }),
     'SMLib\'s tessellator returned status 1001');
   assert.equal(messageOf('smlib.tessellateStatus', { statuses: [{ status: 1001, count: 2 }], faces: [] }),
@@ -96,7 +102,8 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'occt.curvesNoPolygon',
     'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.oracleFailed',
     'pool.recordInputsFailed',
-    'smlib.folded', 'smlib.retried', 'smlib.tessellateStatus', 'target.partsFailing', 'target.summary',
+    'smlib.folded', 'smlib.memoryCoarsened', 'smlib.memoryRefused', 'smlib.retried', 'smlib.tessellateStatus',
+    'target.partsFailing', 'target.summary',
     'tessellation.brepRefused', 'tessellation.failed']);
 });
 

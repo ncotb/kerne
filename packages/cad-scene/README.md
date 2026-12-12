@@ -515,6 +515,8 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `fallback.failedToo` | `{ fallback: string } & Thrown` | The fallback backend's request threw too: its error (Thrown). |
 | `smlib.retried` | `{ retried: number; improved: number }` | Faces SMLib meshed badly in their shells, meshed again alone, `improved` of them better so (kerne-smlib). |
 | `smlib.folded` | `{ count: number }` | Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). |
+| `smlib.memoryCoarsened` | `{ budget: number; estimate: number; from: number; to: number }` | The part's estimated memory (bytes, from tess-kerne's expected triangles) passed its memory budget, so SMLib meshed it at a coarser linear deflection, `from` -> `to` mm, its estimate there `estimate` (kerne-smlib). |
+| `smlib.memoryRefused` | `{ budget: number; estimate: number; linearDeflection: number }` | The part's estimated memory passed its memory budget even at the coarsest linear deflection the budget allows (`linearDeflection` mm, a hundredth of the part's size), so SMLib meshed nothing (kerne-smlib). |
 | `smlib.tessellateStatus` | `{ statuses: { status: number; count: number }[]; faces: number[] }` | SMLib's tessellator (SmApiTessellate) returned statuses other than success (kerne-smlib): each status with how many of the part's calls returned it, and the faces whose call was theirs alone (a face meshed again alone); a shell's call names no face. |
 | `occt.printed` | `{ text: string; charsLeftOut: number }` | A message OCCT printed while meshing a part (kerne-occt), as printed less the asterisks around it: `text` what's kept of it, `charsLeftOut` how many characters past the part's limit were left out. |
 | `occt.printedLeftOut` | `{ count: number }` | Messages OCCT printed past the part's limit, left out (kerne-occt). |
@@ -825,7 +827,7 @@ How each backend works: [tess-kerne](https://github.com/ncotb/kerne/blob/main/pa
 
 | Member | What |
 |---|---|
-| `info` | `TessellatorInfo`: `name`, `version` (must change whenever output could: caches key on it), `license`, `formats` (the payloads it takes, `PayloadFormat`: `'cad-brep'`, `'step'`, `'iges'`, `'brep'`), `supportsFaceIds`, `supportsEdges`, `supportsCurves` (wireframe curves and points), and `readsAnalysis` (whether its meshes depend on a request's `analysis`, so a cache keys on it) |
+| `info` | `TessellatorInfo`: `name`, `version` (must change whenever output could: caches key on it), `license`, `formats` (the payloads it takes, `PayloadFormat`: `'cad-brep'`, `'step'`, `'iges'`, `'brep'`), `supportsFaceIds`, `supportsEdges`, `supportsCurves` (wireframe curves and points), `readsAnalysis` (whether its meshes depend on a request's `analysis`, so a cache keys on it), and `takesEstimator` (whether its `init` takes an `estimate`, a `TriangleEstimator`: tess-workers' worker gives one from its tess-kerne; kerne-smlib's memory budget) |
 | `init(opts?)` | loads and compiles the backend (WebAssembly) |
 | `tessellate(req, onProgress?)` | one part's request to its result; `onProgress` is told where the backend is (`TessellationProgress`: a phrase, and where it can say them the face, the round and how many faces it has done), so a host that stops a request can say how far it got; backends may ignore it |
 | `memoryBytes?()` | the backend's memory (WebAssembly's linear memory, which never shrinks), so a host can recycle an instance grown too large |

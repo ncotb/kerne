@@ -31,6 +31,11 @@ export interface TessellatorInfo {
   /** Whether results include wireframe curves and points (`curves`, `points`). */
   supportsCurves: boolean;
   /**
+   * Whether its init takes an `estimate` option (TriangleEstimator), which tess-workers' worker supplies from its
+   * tess-kerne (kerne-smlib's memory budget).
+   */
+  takesEstimator?: boolean;
+  /**
    * Whether the backend reads a request's `analysis` (its meshes depend on it, so a cache keys on it); absent or
    * false: it ignores it.
    */
@@ -109,8 +114,9 @@ export interface TessellationRequest {
   flipShape?: boolean;
   /**
    * The part's memory budget in bytes, for a backend that counts it (tess-kerne's memoryBudget: each face's point cap
-   * lowered to fit what the part holds and its meshing takes, with a warning); 0: none; absent: the backend's default
-   * (tess-kerne's WebAssembly's 4 GB less half a GB). Lower on phones.
+   * lowered to fit what the part holds and its meshing takes, with a warning; kerne-smlib's: the part's linear
+   * deflection coarsened to fit its estimate, or the part refused); 0: none; absent: the backend's default (both
+   * WebAssembly's 4 GB less half a GB). Lower on phones.
    */
   memoryBudget?: number;
   /**
@@ -225,6 +231,19 @@ export interface FaceRecords {
    */
   filled: Uint8Array;
 }
+
+/**
+ * A part's expected triangles for a request, each face's as tess-kerne would cap its first meshing (expected_counts.h,
+ * the counts triage judges every backend's faces by), with its surface's kind (cad-brep's SURFACE_KIND); and the
+ * part's size (tess-kerne's partSize, about its box's diagonal, in mm).
+ */
+export interface TriangleEstimate {
+  faces: { face: number; expected: number; surfaceKind: number }[];
+  partSize: number;
+}
+
+/** A request's part estimated (TriangleEstimate); undefined where it can't be (a model tess-kerne refuses). */
+export type TriangleEstimator = (req: TessellationRequest) => Promise<TriangleEstimate | undefined>;
 
 /** kerne-smlib's counts of its run (TessellationResult.smlib), each 0 where nothing happened. */
 export interface SmlibStats {

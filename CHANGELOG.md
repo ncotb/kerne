@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **SMLib's memory budget** (kerne-smlib): a part's memory estimated before meshing from tess-kerne's expected triangles, past its `memoryBudget` (the request's, the init option, else 3.5 GB as tess-kerne's) meshed at a coarser linear deflection (`smlib.memoryCoarsened`) or refused (`smlib.memoryRefused`); the estimate is injected (`SmlibInitOptions.estimate`, cad-scene's `TriangleEstimator`; tess-workers' worker gives tess-kerne's to a backend whose info has `takesEstimator`), and without one there is no budget (its version says `unbudgeted`). A face whose mesh is off its coarse area measured again at 1e-6 before it's judged (`SmlibStats.remeasured`, `remeasuredFine`). SMLib's cache entries miss once (its adapter's version).
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.
