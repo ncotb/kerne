@@ -1,0 +1,8 @@
+flowchart TD
+  I[Interrogation core: evaluation, inversion, projection, fitting, intersection, bounds] --> H[Analysis and healing]
+  I --> O[Oracle: lengths, areas, volumes]
+  I --> T[Tessellator: edges, then faces in u v]
+  H --> O
+  H --> T
+  O --> J[Judging: judgeResult, corpus checks]
+  T --> J

@@ -55,16 +55,7 @@ Lanes: T5 the baselines and failure table (owner per cause), largest first again
 
 ## The pieces
 
-```mermaid
-flowchart TD
-  I[Interrogation core: evaluation, inversion, projection, fitting, intersection, bounds] --> H[Analysis and healing]
-  I --> O[Oracle: lengths, areas, volumes]
-  I --> T[Tessellator: edges, then faces in u v]
-  H --> O
-  H --> T
-  O --> J[Judging: judgeResult, corpus checks]
-  T --> J
-```
+![The pieces and what depends on what](diagrams/own-tessellator-pieces.svg)
 
 ### 1. The interrogation core
 
@@ -242,19 +233,7 @@ The corpus and the user's models through the new tessellator, its failures class
 
 ### Dependencies between phases
 
-```mermaid
-flowchart TD
-  T0[T0 foundations] --> T1[T1 core, 4 lanes]
-  T0 --> T4b[T4 lane 2: the 2D mesher]
-  T1 --> P[T1 merge: projection to p-curves]
-  P --> T2[T2 analysis and oracle, 4 lanes]
-  T1 -. contracts .-> T2e[T2 lanes 2, 4 start early]
-  T2 --> T3[T3 healing, 4 lanes]
-  T2 --> T4[T4 tessellator lanes 1, 3, 4]
-  T4b --> T4
-  T3 -. healed models .-> T4
-  T4 --> T5[T5 hardening]
-```
+![The phases and lanes](diagrams/own-tessellator-phases.svg)
 
 T3 and T4 can run side by side (eight lanes is more than the four wanted; so T3 first, or two of each), since the tessellator takes canonical models whether healed or not; healed models improve its results but aren't needed to build it.
 
