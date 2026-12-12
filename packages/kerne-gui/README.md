@@ -4,6 +4,23 @@
 
 kerne's GUI: an interactive three.js viewer for STEP, glTF, three.js JSON and 3MF files, for debugging, prototyping and inspecting models.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [What it is](#what-it-is)
+* [Running it](#running-it)
+* [Keyboard shortcuts](#keyboard-shortcuts)
+* [Driving it](#driving-it)
+* [Recording and replaying](#recording-and-replaying)
+* [What it does with files](#what-it-does-with-files)
+* [Building and deploying](#building-and-deploying)
+* [Phones, tablets and https](#phones-tablets-and-https)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

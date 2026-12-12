@@ -4,6 +4,17 @@
 
 3MF importer: core, Materials colours and Production model parts to the cad-scene model, read in pieces.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [Notes](#notes)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

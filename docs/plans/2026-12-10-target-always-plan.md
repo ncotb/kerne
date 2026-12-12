@@ -2,6 +2,17 @@
 
 Written 2026-12-10 on viewer-refinement (after e3521cb9). **Deferred until after the 0.5.0 release** (the user). Check every finding below against the branch the work starts from: own-tessellator's `cad-scene/src/fallback.ts` already differs from this branch's.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Decided (the user)](#decided-the-user)
+* [What "no target" is today](#what-no-target-is-today)
+* [Decisions still to make (each to the user, one at a time)](#decisions-still-to-make-each-to-the-user-one-at-a-time)
+* [Steps](#steps)
+* [Criteria by name in the code](#criteria-by-name-in-the-code)
+* [Checks](#checks)
+<!--typst-end-exclude-->
+
 ## Decided (the user)
 
 - Every tessellation has a target, one of `rendering`, `manufacturing`, `analysis`, **in the library too** (cad-scene), not only in the tools.

@@ -4,6 +4,19 @@
 
 Our own tessellator for kerne's B-rep models (edges meshed once, faces in (u, v) by constrained Delaunay refinement against a metric), as C++ compiled to WebAssembly.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [WebAssembly](#webassembly)
+* [Architecture](#architecture)
+* [API](#api)
+* [Its part in triage](#its-part-in-triage)
+* [Documentation](#documentation)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

@@ -4,6 +4,23 @@ Branch `demo-corpus` (from main ee3ba792). Goal: the models under `test_corpus/m
 
 Legend: **[U]** needs the user (an account, Onshape, a judgement call); **[C]** Claude alone.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Where things stand (2026-12-05)](#where-things-stand-2026-12-05)
+* [Step 1. The storage host \[U decides, U makes the account\]](#step-1-the-storage-host-u-decides-u-makes-the-account)
+* [Step 2. Rights: the screening, per model \[U for Onshape and judgement, C for the records\]](#step-2-rights-the-screening-per-model-u-for-onshape-and-judgement-c-for-the-records)
+* [Step 3. Third-party candidates \[C researches, U decides\]](#step-3-third-party-candidates-c-researches-u-decides)
+* [Step 4. Preparing the files \[C, after steps 1 to 3 settle what goes in\]](#step-4-preparing-the-files-c-after-steps-1-to-3-settle-what-goes-in)
+* [Step 5. The catalog \[C\]](#step-5-the-catalog-c)
+* [Step 6. Upload and pull \[C, U's token\]](#step-6-upload-and-pull-c-us-token)
+* [Step 7. Switching the repository over \[C, U approves deletions\]](#step-7-switching-the-repository-over-c-u-approves-deletions)
+* [Step 8. The viewer's demo picker \[C, U reviews the design\]](#step-8-the-viewers-demo-picker-c-u-reviews-the-design)
+* [Step 9. Optional: Model Mania remakes \[U and C, later\]](#step-9-optional-model-mania-remakes-u-and-c-later)
+* [Order and checkpoints](#order-and-checkpoints)
+* [Progress (2026-12-05, evening)](#progress-2026-12-05-evening)
+<!--typst-end-exclude-->
+
 ## Where things stand (2026-12-05)
 
 - `test_corpus/models/` (ignored, 1.9 GB, copied or symlinked into each sandbox): 30 STEP files (281 MB; about 100 MB gzipped), plus 19 glb, 8 iges, 8 3mf, 7 jt and pictures.

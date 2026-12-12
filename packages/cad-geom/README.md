@@ -4,6 +4,18 @@
 
 Shape interrogation for kerne's B-rep models (evaluation, inversion, projection, bounds, 2D classification), as a C++ library compiled to WebAssembly.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [WebAssembly](#webassembly)
+* [API](#api)
+* [Documentation](#documentation)
+* [Architecture](#architecture)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

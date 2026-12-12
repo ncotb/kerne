@@ -4,6 +4,20 @@ Goal: every mesh of a part with a B-rep gets the full set of target criteria, al
 
 The findings below are from viewer-refinement 38eeabb5 (2026-12-11). Check them against the branch the work starts from. It interacts with the level-of-detail redesign the user is preparing ([`2026-12-11-mesh-slots-plan.md`](2026-12-11-mesh-slots-plan.md), its appendix the audit of today's levels) and with [`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md) (records whenever there's a target).
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Status today](#status-today)
+* [1. Recording that values were sampled](#1-recording-that-values-were-sampled)
+* [2. The judge: distance and angle](#2-the-judge-distance-and-angle)
+* [3. Performance](#3-performance)
+* [4. Where it runs](#4-where-it-runs)
+* [5. Tests](#5-tests)
+* [6. Records in our STEP exports](#6-records-in-our-step-exports)
+* [Docs to change with the work](#docs-to-change-with-the-work)
+* [Out of scope](#out-of-scope)
+<!--typst-end-exclude-->
+
 ## Status today
 
 - **The criteria** (cad-scene's README, "Target criteria"): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection`. cad-scene's `faceRecords` (`cad-scene/src/records.ts`) measures all but `crit-distance`, `crit-angle` and `crit-self-intersection` on any backend's result. `crit-self-intersection` is checked nowhere (`corpus_checks/manifold_corpus.ts` samples it, a corpus check only).

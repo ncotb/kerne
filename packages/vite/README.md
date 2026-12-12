@@ -4,6 +4,16 @@
 
 The Vite setup for apps built on kerne's packages: browser stubs, module workers, no pre-bundling of kerne, precaching of its WebAssembly modules, a licenses.md.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Use](#use)
+* [Documentation](#documentation)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

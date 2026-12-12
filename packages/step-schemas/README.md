@@ -4,6 +4,16 @@
 
 Schema dictionaries for STEP AP203, AP214 and AP242, generated from EXPRESS.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

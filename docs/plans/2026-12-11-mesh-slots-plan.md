@@ -2,6 +2,18 @@
 
 The user's redesign of a part's meshes (2026-12-11): a part's levels (`Part.lods`, `Lod`, `MeshedBy`, `addLod`, `chooseLod`) give way to the meshes read from the file and one mesh per purpose (rendering, manufacturing, analysis, export), each mesh carrying the parameters it was made with and the model it was made from. Chosen by triage on full face records, tessellated only where nothing read from the file will do. The current implementation and its problems are audited in the appendix. The findings below are from viewer-refinement f76e9e38 (2026-12-11). Check them against the branch the work starts from.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Order](#order)
+* [Decided (the user, 2026-12-11)](#decided-the-user-2026-12-11)
+* [sourceBrepHash covers the model and its analysis (the user, 2026-12-11)](#sourcebrephash-covers-the-model-and-its-analysis-the-user-2026-12-11)
+* [Steps (after the order above)](#steps-after-the-order-above)
+* [Who does it](#who-does-it)
+* [Backlog from this plan](#backlog-from-this-plan)
+* [Appendix: audit of mesh levels of detail (Part.lods) as implemented](#appendix-audit-of-mesh-levels-of-detail-partlods-as-implemented)
+<!--typst-end-exclude-->
+
 ## Order
 
 1. [`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md) first: every tessellation has a target, so every tessellated mesh has a slot.

@@ -4,6 +4,27 @@
 
 A part's exact geometry, its B-rep model (curves, surfaces, topology), as one typed buffer: the format, its builder, views, validation, geometry and JSON, and C headers for backends and kernels.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [The model in brief](#the-model-in-brief)
+* [Usage](#usage)
+* [The buffer](#the-buffer)
+* [Rules every model keeps](#rules-every-model-keeps)
+* [The canonical model](#the-canonical-model)
+* [Geometry](#geometry)
+* [Topology](#topology)
+* [Items](#items)
+* [What real data looks like](#what-real-data-looks-like)
+* [Models in a scene](#models-in-a-scene)
+* [Creating and editing models](#creating-and-editing-models)
+* [Geometry in TypeScript](#geometry-in-typescript)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

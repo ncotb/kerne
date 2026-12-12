@@ -2,6 +2,14 @@
 
 How kerne is tested: the real-world test corpus, the package tests and other checks, and the corpus checks that run the code over the corpus. Building and fetching what they need: the [README](../README.md#building-from-source).
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [The test corpus](#the-test-corpus)
+* [Tests](#tests)
+* [Corpus checks](#corpus-checks)
+<!--typst-end-exclude-->
+
 ## The test corpus
 
 517 real-world Part 21 files, 421 MB, 4.9 M instances, listed in `test_corpus/third_party.txt` and fetched by `test_corpus/third_party/pull.sh` (not in the repository):
