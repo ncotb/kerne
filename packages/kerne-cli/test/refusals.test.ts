@@ -116,7 +116,7 @@ test('stepconv summaryText: the summary\'s words from its data', () => {
 });
 
 test('stepconv summaryJson: the summary as JSON, indented, in pieces: its list one entry a piece', () => {
-  const list = Array.from({ length: 1000 }, (_, i) => ({ severity: 'info' as const, code: 'mesh.joined',
+  const list = Array.from({ length: 1000 }, (_, i) => ({ severity: 'info' as const, code: 'mesh.joined' as const,
     data: { edges: [i] }, ...(i % 2 ? { source: { format: 'step' as const, id: i } } : {}) }));
   for (const s of [summary(), summary({ diagnostics: { errors: 0, warnings: 0, notes: 1000, list } })]) {
     const pieces = [...summaryJson(s)], text = pieces.join('');
