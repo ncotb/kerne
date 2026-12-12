@@ -4065,8 +4065,12 @@ await check('rendering', async () => {
     viewer.setRender({ ...viewer.render, ao: false });
     const off = frame();
     const offPasses = passes();
+    // (Three.js's own drawing of them, the transparent faces' depth unwritten as TransparentPass leaves it.)
     viewer.composer.setTransparent(undefined);
+    const writes = ms.map((x) => x.depthWrite);
+    for (const x of ms) if (x.transparent) x.depthWrite = false;
     const unpassed = frame();
+    ms.forEach((x, i) => { x.depthWrite = writes[i]; });
     viewer.composer.setTransparent(viewer.transparentPass);
     const out = { all: ms.length, clear: ms.filter((m) => m.isMeshPhongMaterial && m.transparent &&
       m.opacity === 0.5).length, aware: viewer.composer.n8ao.configuration.transparencyAware,
@@ -4197,6 +4201,9 @@ await check('depth peeling', async () => {
     // Sorted, far then near (right), and near then far (wrong).
     order(far, near); const right = pixel();
     order(near, far); const wrong = pixel();
+    // (Sorted the wrong way round, the far plane still blended in, not hidden by the near one's depth: render.ts's
+    // TransparentPass doesn't write it. The near plane alone for comparison.)
+    far.visible = false; const nearOnly = pixel(); far.visible = true;
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 });
     const peelPasses = passes();
     order(far, near); const peeledFarFirst = pixel();
@@ -4258,10 +4265,10 @@ await check('depth peeling', async () => {
     for (const m of [near, far]) viewer.display.remove(m);
     viewer.materialsChanged(); await viewer.frames.whenIdle();
     const opaquePasses = passes();
-    return { beforeResize, resizeError, settled5, settled2, hooked, asks, settling, afterRunFrames, movingPeeled, stillPeeled, runPeeled, afterRun,
+    return { nearOnly, beforeResize, resizeError, settled5, settled2, hooked, asks, settling, afterRunFrames, movingPeeled, stillPeeled, runPeeled, afterRun,
       right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
       peeledWalled, offPasses, offTargets, opaquePasses, glError: gl.getError() };
-  })()`) as { after?: { beforeResize: number; resizeError: number; settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
+  })()`) as { after?: { nearOnly: number[]; beforeResize: number; resizeError: number; settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
     hooked: boolean; asks: number; settling: number[]; afterRunFrames: number[]; movingPeeled: number[];
     stillPeeled: number; runPeeled: number[]; afterRun: number; right: number[]; wrong: number[]; peelPasses: string[];
     peeledFarFirst: number[];
@@ -4272,6 +4279,7 @@ await check('depth peeling', async () => {
   // (Peeled colours go through half floats: within 2 of three.js's own blending.)
   const near = (x: number[], y: number[]) => x.every((v, i) => Math.abs(v - y[i]!) <= 2);
   expect(!near(a.right, a.wrong), `the planes' order shows: ${j}`);
+  expect(!near(a.wrong, a.nearOnly), `sorted the wrong way round, the far plane still shows (no depth written): ${j}`);
   expect(a.peelPasses.includes('peel') && !a.peelPasses.includes('transparent'),
     `peeling in the composer: ${j}`);
   expect(near(a.peeledFarFirst, a.right) && near(a.peeledNearFirst, a.right), `peeled, either order: ${j}`);

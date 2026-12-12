@@ -7,7 +7,8 @@
 // style.ts), so showing them is the camera's business, apart from each node's own hidden flag. Transparent faces are
 // drawn after the frame's first render (TransparentPass, transparent.ts): that render, N8AO's, sees the opaque frame
 // alone, so its AO is none on transparent faces and right on what's behind them; then the transparent faces over it,
-// sorted back to front by three.js (whole objects), depth tested against the first render's depth. N8AO's own
+// sorted back to front by three.js (whole objects), depth tested against the first render's depth but not writing
+// their own (so none hides another; depth peeling, peel.ts, draws them in true order instead). N8AO's own
 // transparency mode stays off: it picks objects by `material.transparent`, which our face meshes' material arrays
 // lack, and with flags put on the arrays it still changed nothing (its depth comparison never matched ours).
 //
@@ -70,6 +71,7 @@ export class TransparentPass extends Pass {
     const { scene, camera } = this;
     const autoClear = renderer.autoClear, background = scene.background, mask = camera.layers.mask;
     this.faces.show();
+    const saved = this.faces.materials().map((m) => ({ m, depthWrite: m.depthWrite }));
     renderer.setRenderTarget(read);
     renderer.autoClear = false;
     scene.background = null;
@@ -81,8 +83,13 @@ export class TransparentPass extends Pass {
       }
       camera.layers.set(TRANSPARENT);
       this.faces.drawing(true);
+      // (Depth not written: sorted per object, a transparent part drawn before one behind it would otherwise hide it
+      // there, which then pops back as the view turns and the order flips; unwritten, it's blended in, the order
+      // wrong at worst.)
+      for (const s of saved) s.m.depthWrite = false;
       renderer.render(scene, camera);
     } finally {
+      for (const s of saved) s.m.depthWrite = s.depthWrite;
       this.faces.drawing(false);
       camera.layers.mask = mask;
       scene.background = background;
