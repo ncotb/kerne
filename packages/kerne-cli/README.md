@@ -178,7 +178,7 @@ Options:
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
-                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop (all on by default but
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -198,7 +198,9 @@ Options:
                            in another order or sense than the source gives; loopSense takes a face's free edge on
                            a circle the other way round where its loops would otherwise wind round its surface as
                            no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
-                           other, facing opposite ways, within the tolerance, enclosing no volume)
+                           other, facing opposite ways, within the tolerance, enclosing no volume; finDrop drops a
+                           fin, two faces back to back within the tolerance still joined to the shell, closing
+                           the shell along its root)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default 0.0025: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0:
