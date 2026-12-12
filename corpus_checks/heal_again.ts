@@ -5,10 +5,10 @@
 // which the check counts apart); healed
 // again by its own set, the model and analysis given back, nothing said; and no curve row healing appended left
 // unreferenced. Per pair: parts compared, parts differing, and per difference (a table and column of the model or the
-// analysis, or the diagnostics) its count and examples. Parts whose first healing takes over CAP_S seconds (default
-// 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's healed model is
-// valid: validateBrep's diagnostics by code where the healed model has more of a code than the source, and a JSON
-// round trip (through the builder, which makes a model canonical) to the same bytes.
+// analysis, or the diagnostics) its count and examples. Parts whose first healing takes over CAP_S seconds of CPU
+// time (default 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's
+// healed model is valid: validateBrep's diagnostics by code where the healed model has more of a code than the
+// source, and a JSON round trip (through the builder, which makes a model canonical) to the same bytes.
 // Usage: CHILDREN=8 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
 //   PLANT=1: every tenth part's re-heal given its analysis with one coedge's givenPcurve changed (a planted provenance
 //   error), and its defaults' healed model, where it has two shells or more, with a face use swapped between two
@@ -34,6 +34,8 @@ const SETS: Record<string, HealOptions> = {
   shellsOff: { fixes: { orientShells: false } },
 };
 const CAP_S = Number(process.env.CAP_S ?? 30), EXAMPLES = 4, plant = process.env.PLANT === '1';
+/** This thread's CPU time, in seconds. */
+const cpuS = () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1e6; };
 let maxMB = 1000, module: GeomModule;
 type Tally = Record<string, { n: number; ex: string[] }>;
 const tally = (t: Tally, k: string, ex: string) => {
@@ -49,16 +51,37 @@ const fresh = () => ({ files: 0, parts: 0, healed: 0, capped: 0, cappedEx: [] as
 type Result = ReturnType<typeof fresh>;
 
 /** The columns two buffers of a layout differ in, as table.column (with the rows where their counts differ). */
+/**
+ * Why a healing again differs from the expected: given back changed or said something with the same options; a
+ * column of the model's or the analysis's tables different (`lengths` where its lengths differ); the diagnostics;
+ * stray poles an earlier healing moved not said kept; curve rows appended unreferenced.
+ */
+type Why = { kind: 'notGivenBack' | 'saidSomething' | 'diagnostics' | 'keptNotSaid' | 'unreferenced' }
+  | { kind: 'column'; what: 'model' | 'analysis'; table: string; column: string; lengths?: [number, number] };
+const WHY_WORDS = { notGivenBack: 'the same options: not given back', saidSomething: 'the same options: something said',
+  diagnostics: 'the diagnostics', keptNotSaid: 'stray poles moved before not said kept',
+  unreferenced: 'curve rows healing appended unreferenced' } as const;
+/** What a why tallies by: itself as JSON, a column's lengths left out (that they differ kept); read back by whyOf. */
+const whyKey = (w: Why) => JSON.stringify(w.kind === 'column' && w.lengths ? { ...w, lengths: [0, 0] } : w);
+const whyOf = (k: string) => JSON.parse(k) as Why;
+/** A why in words, for people. */
+const whyWords = (w: Why) => (w.kind === 'column'
+  ? `${w.what} ${w.table}.${w.column}${w.lengths ? ' (lengths differ)' : ''}` : WHY_WORDS[w.kind]);
+
 function differ(tables: Record<string, readonly (readonly [string, string, number])[]>, x: unknown, y: unknown,
-  what: string): string[] {
-  const out: string[] = [], X = x as Record<string, Record<string, ArrayLike<number>>>;
+  what: 'model' | 'analysis'): Why[] {
+  const out: Why[] = [], X = x as Record<string, Record<string, ArrayLike<number>>>;
   const Y = y as Record<string, Record<string, ArrayLike<number>>>;
   for (const [t, cols] of Object.entries(tables)) {
     for (const [c] of cols) {
       const a = X[t]?.[c], b = Y[t]?.[c];
       if (!a || !b) continue;
-      if (a.length !== b.length) out.push(`${what} ${t}.${c} (lengths ${a.length} and ${b.length})`);
-      else for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) { out.push(`${what} ${t}.${c}`); break; }
+      if (a.length !== b.length) out.push({ kind: 'column', what, table: t, column: c, lengths: [a.length, b.length] });
+      else {
+        for (let i = 0; i < a.length; i++) {
+          if (!Object.is(a[i], b[i])) { out.push({ kind: 'column', what, table: t, column: c }); break; }
+        }
+      }
     }
   }
   return out;
@@ -161,10 +184,12 @@ export const check: FileCheck<undefined, Result> = {
       let capped = false;
       for (const [k, o] of Object.entries(SETS)) {
         at(`healing (${k})`);
-        const t = Date.now();
+        // (The cap in this thread's CPU time, healPart's (it heals here, on the module), so a loaded host changes
+        // less which parts are skipped: less, not nothing, the efficiency cores taking more CPU time for the same.)
+        const t = cpuS();
         once[k] = await healPart(m, o, module);
         R.heals++;
-        if (k === 'defaults' && (Date.now() - t) / 1000 > CAP_S) {
+        if (k === 'defaults' && cpuS() - t > CAP_S) {
           capped = true;
           break;
         }
@@ -215,10 +240,10 @@ export const check: FileCheck<undefined, Result> = {
           R.heals++;
           const key = `h(h(m, ${A}), ${B})`, P = R.pairs[key] ??= { parts: 0, differ: 0, why: {} };
           P.parts++;
-          const why: string[] = [];
+          const why: Why[] = [];
           if (A === B) {
-            if (twice.model !== a.model || twice.analysis !== a.analysis) why.push('the same options: not given back');
-            if (twice.diagnostics.length) why.push('the same options: something said');
+            if (twice.model !== a.model || twice.analysis !== a.analysis) why.push({ kind: 'notGivenBack' });
+            if (twice.diagnostics.length) why.push({ kind: 'saidSomething' });
           } else {
             for (const x of differ(TABLES, twice.model, b.model, 'model')) why.push(x);
             for (const x of differ(ANALYSIS_TABLES, twice.analysis, b.analysis, 'analysis')) why.push(x);
@@ -226,18 +251,21 @@ export const check: FileCheck<undefined, Result> = {
             // values; where the analysis holds the source model (a fix changed the rows), from that model, moving
             // them again as healing the source does, said as it says them.)
             const moved = (a.analysis?.healing.strayPoles[0] ?? 0) > 0 && !analysisRowCount(a.analysis!, 'source');
-            if (said(twice.diagnostics, moved) !== said(b.diagnostics, moved)) why.push('the diagnostics');
+            if (said(twice.diagnostics, moved) !== said(b.diagnostics, moved)) why.push({ kind: 'diagnostics' });
             if (moved) {
               R.keptSaid++;
               if (twice.diagnostics.filter((d) => hasCode(d, 'heal.strayPoleKept')).length !== 1) {
-                why.push('stray poles moved before not said kept');
+                why.push({ kind: 'keptNotSaid' });
               }
             }
           }
-          if (unreferenced(twice.model, rowCount(m, 'curve'))) why.push('curve rows healing appended unreferenced');
+          if (unreferenced(twice.model, rowCount(m, 'curve'))) why.push({ kind: 'unreferenced' });
           if (why.length) {
             P.differ++;
-            for (const w of why) tally(P.why, w, where);
+            for (const w of why) {
+              tally(P.why, whyKey(w), w.kind === 'column' && w.lengths ? `${where} (lengths ${w.lengths.join(' and ')})`
+                : where);
+            }
           }
         }
       }
@@ -257,7 +285,7 @@ if (import.meta.main) {
       else addInto(all, out.result);
     });
   console.log(`${all.files} files, ${all.parts} B-rep parts; ${all.healed} changed by some set, ${all.capped} skipped `
-    + `(the defaults' healing over ${CAP_S} s: ${all.cappedEx.join(', ')}); ${all.heals} healings, `
+    + `(the defaults' healing over ${CAP_S} s of CPU: ${all.cappedEx.join(', ')}); ${all.heals} healings, `
     + `${((Date.now() - started) / 1000).toFixed(0)} s wall, ${(all.ms / 1000).toFixed(0)} s in files`);
   console.log(`Sets: ${Object.entries(SETS).map(([k, o]) => `${k} ${JSON.stringify(o)}`).join('; ')}`);
   if (plant) {
@@ -277,7 +305,7 @@ if (import.meta.main) {
   for (const [k, P] of Object.entries(all.pairs)) {
     console.log(`  ${k}: ${P.differ} of ${P.parts} parts differ`);
     for (const [w, e] of Object.entries(P.why).sort((x, y) => y[1].n - x[1].n)) {
-      console.log(`    ${String(e.n).padStart(5)}  ${w}  (${e.ex.join('; ')})`);
+      console.log(`    ${String(e.n).padStart(5)}  ${whyWords(whyOf(w))}  (${e.ex.join('; ')})`);
     }
   }
 }

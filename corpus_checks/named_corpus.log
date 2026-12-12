@@ -1,7 +1,7 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 8.5; speed 5531 on 1 thread, 55878 on 18
-517 files (1 failed: gkv311-opencascade-dataset/step/bug29979_firetherm_12.step (the child was silent for 300 s, twice), 0 over 1000 MB skipped, 0 whose import threw), 3413 diagnostics (0 without a code), 13090 entities named; 0 diagnostics whose words name an id idsNamed misses; 600 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 7.1; speed 5615 on 1 thread, 69893 on 18
+517 files (0 failed, 0 over 1000 MB skipped, 0 whose import threw), 3554 diagnostics (0 without a code), 24558 entities named; 0 diagnostics whose words name an id idsNamed misses; 403 s
 Per code: diagnostics, missing an id the words name, naming more than the words, words with #0:
-  heal.coincidentEdges: 108, 0, 41, 0
+  heal.coincidentEdges: 112, 0, 45, 0
   heal.edgeTwiceLeft: 4, 0, 0, 0
   heal.faceLeft: 252, 0, 0, 0
   heal.facesTurned: 3, 0, 0, 0
@@ -12,7 +12,7 @@ Per code: diagnostics, missing an id the words name, naming more than the words,
   heal.pcurvesKept: 4, 0, 0, 0
   heal.pcurvesKeptSmall: 78, 0, 0, 0
   heal.pcurvesMade: 20, 0, 0, 0
-  heal.pcurvesOnDomain: 129, 0, 0, 0
+  heal.pcurvesOnDomain: 141, 0, 0, 0
   heal.pcurvesReparam: 68, 0, 0, 0
   heal.pcurvesReparamKind: 16, 0, 0, 0
   heal.pcurvesReplaced: 44, 0, 0, 0
@@ -22,23 +22,23 @@ Per code: diagnostics, missing an id the words name, naming more than the words,
   heal.sensesFlipped: 6, 0, 0, 0
   heal.sensesLeft: 6, 0, 0, 0
   heal.shellOrientedBy: 26, 0, 0, 0
-  heal.shellsTurned: 16, 0, 1, 0
+  heal.shellsTurned: 17, 0, 1, 0
   heal.sliverRemoved: 186, 0, 0, 0
   heal.strayPoles: 1, 0, 1, 0
   heal.tightCaught: 20, 0, 1, 0
   heal.tightLeft: 28, 0, 0, 0
-  heal.tolerancesGrown: 288, 0, 170, 0
-  heal.tolerancesGrownSmall: 492, 0, 273, 0
-  heal.tracesBare: 1, 0, 0, 0
-  heal.tracesKept: 166, 0, 0, 0
-  heal.trimOvershoot: 8, 0, 2, 0
+  heal.tolerancesGrown: 295, 0, 177, 0
+  heal.tolerancesGrownSmall: 512, 0, 291, 0
+  heal.tracesBare: 2, 0, 0, 0
+  heal.tracesKept: 178, 0, 0, 0
+  heal.trimOvershoot: 10, 0, 3, 0
   heal.vertexOnEdge: 3, 0, 0, 0
   heal.vertexSplit: 1, 0, 0, 0
   import.annotations: 27, 0, 0, 0
-  import.brep: 235, 0, 0, 0
+  import.brep: 246, 0, 0, 0
   import.danglingRefs: 53, 0, 1, 40
   import.drawing: 4, 0, 0, 0
   import.emptyAssemblies: 14, 0, 0, 0
   import.noLengthUnit: 1, 0, 0, 0
-  import.step: 954, 0, 0, 0
+  import.step: 1025, 0, 0, 0
   import.styleByContext: 14, 0, 0, 0

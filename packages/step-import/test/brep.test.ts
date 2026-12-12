@@ -1035,3 +1035,95 @@ test('importStep passes repairNestedEdges on', async () => {
   assert.deepEqual(await edgesOf({}), [[42, 43, 44, 45], 2]);
   assert.deepEqual(await edgesOf({ repairNestedEdges: false }), [[42, 47, 44, 45], 0]);
 });
+
+// A loose face on the plane z = 0: the triangle (0, 0), (4, 0), (0, 3) of three lines trimmed by their corners'
+// points as well as parameters, the second's parameters off its corners by 0.5 (its line from (4, 0) by length, trimmed
+// from 0.5 to 5.5: its ends (3.6, 0.3) and (-0.4, 3.3)). `p1b` the second segment's first trim's point, `hole` a
+// second boundary: the triangle (0, 0), (1, 0.5), (0.5, 1) sharing the first corner's point, its segments run against
+// their lines (from (0, 0) to (0.5, 1) to (1, 0.5)).
+const looseTriangle = (p1b = '#51', hole = false) => `
+#1=CARTESIAN_POINT('',(0.,0.,0.));
+#2=DIRECTION('',(0.,0.,1.));
+#3=DIRECTION('',(1.,0.,0.));
+#4=AXIS2_PLACEMENT_3D('',#1,#2,#3);
+#5=PLANE('',#4);
+#50=CARTESIAN_POINT('',(0.,0.,0.));
+#51=CARTESIAN_POINT('',(4.,0.,0.));
+#52=CARTESIAN_POINT('',(0.,3.,0.));
+#53=CARTESIAN_POINT('',(4.,0.,0.));
+#54=CARTESIAN_POINT('',(1.,0.5,0.));
+#55=CARTESIAN_POINT('',(0.5,1.,0.));
+#60=DIRECTION('',(1.,0.,0.));
+#61=VECTOR('',#60,1.);
+#62=LINE('',#50,#61);
+#63=DIRECTION('',(-0.8,0.6,0.));
+#64=VECTOR('',#63,1.);
+#65=LINE('',#51,#64);
+#66=DIRECTION('',(0.,-1.,0.));
+#67=VECTOR('',#66,1.);
+#68=LINE('',#52,#67);
+#70=TRIMMED_CURVE('',#62,(#50,PARAMETER_VALUE(0.)),(#51,PARAMETER_VALUE(4.)),.T.,.PARAMETER.);
+#71=TRIMMED_CURVE('',#65,(${p1b},PARAMETER_VALUE(0.5)),(#52,PARAMETER_VALUE(5.5)),.T.,.PARAMETER.);
+#72=TRIMMED_CURVE('',#68,(#52,PARAMETER_VALUE(0.)),(#50,PARAMETER_VALUE(3.)),.T.,.PARAMETER.);
+#80=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#70);
+#81=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#71);
+#82=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#72);
+#90=OUTER_BOUNDARY_CURVE('',(#80,#81,#82),.U.);
+#96=DIRECTION('',(2.,1.,0.));
+#97=VECTOR('',#96,1.);
+#98=DIRECTION('',(-1.,1.,0.));
+#99=VECTOR('',#98,1.);
+#93=DIRECTION('',(-1.,-2.,0.));
+#94=VECTOR('',#93,1.);
+#100=LINE('',#50,#97);
+#101=TRIMMED_CURVE('',#100,(#50,PARAMETER_VALUE(0.)),(#54,PARAMETER_VALUE(1.118034)),.T.,.PARAMETER.);
+#102=LINE('',#54,#99);
+#103=TRIMMED_CURVE('',#102,(#54,PARAMETER_VALUE(0.)),(#55,PARAMETER_VALUE(0.707107)),.T.,.PARAMETER.);
+#104=LINE('',#55,#94);
+#105=TRIMMED_CURVE('',#104,(#55,PARAMETER_VALUE(0.)),(#50,PARAMETER_VALUE(1.118034)),.T.,.PARAMETER.);
+#106=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#101);
+#107=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#103);
+#108=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.F.,#105);
+#109=BOUNDARY_CURVE('',(#108,#107,#106),.U.);
+#110=CURVE_BOUNDED_SURFACE('',#5,(#90${hole ? ',#109' : ''}),.F.);
+`;
+
+/** Each use's ends' points, in its loop's order, by loop. */
+const usePoints = (d: BrepData) => decode.face(d, 0).loops.map((l) => l.kind !== 'edge' ? [] : l.coedges.map((c) => {
+  const e = decode.edge(d, c.edge);
+  if (e.start === undefined || e.end === undefined) return undefined;
+  const ends = [decode.vertex(d, e.start).point, decode.vertex(d, e.end).point];
+  return c.orientation === 'reversed' ? ends.reverse() : ends;
+}));
+
+test('a loose face whose trims cite their corners\' points: a vertex per point, there, whatever the gap', async () => {
+  const { brep, warnings } = await convert(looseTriangle(), [110]);
+  assert.equal(rowCount(brep, 'vertex'), 3);
+  assert.deepEqual(usePoints(brep), [[[[0, 0, 0], [4, 0, 0]], [[4, 0, 0], [0, 3, 0]], [[0, 3, 0], [0, 0, 0]]]]);
+  assert.deepEqual(warnings, []);
+  // Each edge on its line, as the builder puts an edge with vertices on a trimmed curve's basis.
+  for (let e = 0; e < 3; e++) assert.equal(decode.curve(brep, decode.edge(brep, e).curve!).kind, 'line');
+});
+
+test('a loose face whose trims meet at another point instance (at the same place): no vertices from the points',
+  async () => {
+  // The second segment starts at #53, the first ends at #51: the builder's rule 10 decides, and the second segment's
+  // ends are 0.5 from its neighbours'.
+  const { brep } = await convert(looseTriangle('#53'), [110]);
+  assert.deepEqual(usePoints(brep), [[undefined, undefined, undefined]]);
+});
+
+test('a loose face\'s two boundaries citing one point share its vertex', async () => {
+  const { brep } = await convert(looseTriangle('#51', true), [110]);
+  assert.equal(rowCount(brep, 'vertex'), 5);
+  const f = decode.face(brep, 0), at = (l: number, k: number) => {
+    const loop = f.loops[l]!;
+    assert.ok(loop.kind === 'edge');
+    const c = loop.coedges[k]!, e = decode.edge(brep, c.edge);
+    return c.orientation === 'reversed' ? e.end : e.start;
+  };
+  // The outer's first use and the hole's first (its third segment reversed, from (0, 0)) start at one vertex row.
+  assert.equal(at(0, 0), at(1, 0));
+  assert.deepEqual(usePoints(brep)[1], [[[0, 0, 0], [0.5, 1, 0]], [[0.5, 1, 0], [1, 0.5, 0]],
+    [[1, 0.5, 0], [0, 0, 0]]]);
+});

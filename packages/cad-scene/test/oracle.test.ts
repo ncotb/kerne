@@ -17,7 +17,7 @@ const FACES = [21, 22, 23, 24, 25, 26];
 function scene(measures?: Scene['parts'][number]['measures']): Scene {
   return { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { format: 'step', model }, ...(measures ? { measures } : {}) }] };
+      origin: [0, 0, 0], lods: [], brep: { model }, ...(measures ? { measures } : {}) }] };
 }
 
 /** A backend answering with `r`, the cube's mesh (each face 1), its measures `areas` (by face; 1 if not given). */

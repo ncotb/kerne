@@ -46,14 +46,30 @@ export function parse(stdout: string): Report {
   return r;
 }
 
-/** The names --list gives, or a problem. */
+/** --list's output refused: a line that isn't a case's (`line`), or a case named twice (`line` its name). */
+export class ListError extends Error {
+  readonly code: 'unexpectedLine' | 'twice';
+  readonly line: string;
+  constructor(code: 'unexpectedLine' | 'twice', line: string) {
+    super(code === 'unexpectedLine' ? `unexpected line in --list "${line}"` : `--list names case "${line}" twice`);
+    this.name = 'ListError';
+    this.code = code;
+    this.line = line;
+  }
+}
+
+/** The names --list gives, or a ListError. */
 export function parseList(stdout: string): string[] {
   const names = stdout.split('\n').filter(l => l !== '').map(l => {
     const m = l.match(/^CASE (.+)$/);
-    if (!m) throw new Error(`unexpected line in --list "${l}"`);
+    if (!m) throw new ListError('unexpectedLine', l);
     return m[1]!;
   });
-  if (new Set(names).size !== names.length) throw new Error('--list names a case twice');
+  const seen = new Set<string>();
+  for (const n of names) {
+    if (seen.has(n)) throw new ListError('twice', n);
+    seen.add(n);
+  }
   return names;
 }
 
@@ -191,8 +207,10 @@ test('parse: cases, failures, DONE, and what breaks the format', () => {
   assert.deepEqual(runProblems(ok, [], 0, null), ['case "a" ran but isn\'t listed']);
   assert.deepEqual(runProblems(parse('CASE a\nPASS a\n'), ['a'], 0, null), ['no DONE line']);
   assert.deepEqual(parseList('CASE a\nCASE b c\n'), ['a', 'b c']);
-  assert.throws(() => parseList('CASE a\nPASS a\n'), /unexpected line/);
-  assert.throws(() => parseList('CASE a\nCASE a\n'), /twice/);
+  assert.throws(() => parseList('CASE a\nPASS a\n'),
+    (e) => e instanceof ListError && e.code === 'unexpectedLine' && e.line === 'PASS a');
+  assert.throws(() => parseList('CASE b\nCASE a\nCASE a\n'),
+    (e) => e instanceof ListError && e.code === 'twice' && e.line === 'a');
 });
 
 test('build.sh guard: Eigen headers outside the allowed modules fail, naming the first of each module', () => {

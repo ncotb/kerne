@@ -287,7 +287,7 @@ test('within: what settles in time as it settles; otherwise a TimedOut saying so
   const own = new Error('its own');
   await assert.rejects(within(Promise.reject(own), 50, 'late'), (e) => e === own);
   const late = await within(new Promise(() => {}), 10, 'no answer within 0.01 s').catch((e: unknown) => e);
-  assert.ok(late instanceof TimedOut && late.message === 'no answer within 0.01 s');
+  assert.ok(late instanceof TimedOut && late.ms === 10);
   // Our time limit kept as it is; the browser's error, whatever it says (even our limit's words), in short.
   assert.equal(updateFailure(late, true), late);
   assert.equal(updateFailure(new Error('no answer within 0.01 s'), true).message,

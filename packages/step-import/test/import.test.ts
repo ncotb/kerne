@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { type Diagnostic, hasCode, messageOf, partInstances, sceneBounds, validate, type Mat4 } from '@ncotb/cad-scene';
-import { rowCount } from '@ncotb/cad-brep';
+import { faceOutlines, rowCount } from '@ncotb/cad-brep';
 import { parseStep } from '@ncotb/step-parser';
 import { importStep, type ImportProgress } from '../src/index.ts';
 
@@ -189,7 +189,7 @@ test('progress: each phase as it begins, the representations counted through par
   assert.equal(again[0], 'structure');
 });
 
-test('the scene keeps nothing of the import: its parts\' outlines hold their models, not the file', async () => {
+test('the scene keeps nothing of the import: not the file', async () => {
   v8.setFlagsFromString('--expose-gc');
   const gc = vm.runInNewContext('gc') as () => void;
   let result: Awaited<ReturnType<typeof importStep>> | undefined = await importStep(file(DATA));
@@ -202,7 +202,8 @@ test('the scene keeps nothing of the import: its parts\' outlines hold their mod
   assert.equal(held.deref(), undefined);
   // (The scene in use after: it was alive throughout.)
   const part = scene.parts.find((p) => p.brep)!;
-  assert.ok(part.brep!.outline!({ linearDeflection: 1, angularDeflection: 1, faces: new Set() }).faces.length);
+  assert.ok(faceOutlines(part.brep!.model, part.origin, { linearDeflection: 1, angularDeflection: 1 }, new Set())
+    .faces.length);
 });
 
 test('components, parts, units and placements', async () => {
@@ -221,8 +222,8 @@ test('components, parts, units and placements', async () => {
   const box = scene.parts[0]!;
   // The origin, in millimetres: the centre of the points in the box's closure, (0,0,0) and (2,4,6) inches; not the
   // mapped item's, nor the unreferenced vertex #233.
-  assert.deepEqual([box.brep?.format, box.lods, box.name, box.origin, box.sources],
-    ['step', [], 'box', [1 * 25.4, 2 * 25.4, 3 * 25.4], [{ format: 'step', id: 205 }]]);
+  assert.deepEqual([!!box.brep, box.lods, box.name, box.origin, box.sources],
+    [true, [], 'box', [1 * 25.4, 2 * 25.4, 3 * 25.4], [{ format: 'step', id: 205 }]]);
   assert.deepEqual(scene.parts[1]!.origin, [1000 * 25.4, 0, 0]);
   // Its vertices' box, the origin's: the model's first sphere (estimated, every part from its vertices).
   assert.deepEqual(box.brep?.vertexBox, { min: [0, 0, 0], max: [2 * 25.4, 4 * 25.4, 6 * 25.4] });

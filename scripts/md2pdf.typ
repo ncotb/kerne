@@ -34,6 +34,10 @@
 #show table: set text(size: 9.5pt)
 #show table: set par(justify: false)
 #show table: it => wide(it)
+// Images in a table one height, so a row of pictures lines up: left to the columns, Typst shrinks each to its
+// column's width, and pictures of different widths come out at different heights. 3.4 in keeps the README's row of
+// three demo pictures within a wide block, and its one-column screenshot near the block's width.
+#show table: set image(height: 3.4in)
 // Code blocks shaded.
 #show raw.where(block: true): it => wide(block(fill: luma(245), inset: 6pt, radius: 2pt, width: 100%, it))
 

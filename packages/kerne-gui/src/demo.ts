@@ -3,15 +3,31 @@
 // service worker never caches it), a row per model: its picture, title, author and license, its size, parts and
 // triangles at the meshing profile in use; a model in several files (one per AP) with a chooser for which. Choosing a
 // row puts its file's URL in the dialog's field; a double-click loads it. Entries `disabled` aren't offered.
-// `?demos=<url>` names another catalog.
+// `?demos=<url>` names another catalog. Below them, where the content root beside the page has a listing
+// (content/content-listing.json, a static file: scripts/content-listing.ts writes it; none, nothing more), a row per
+// file it lists, its path and size, chosen as a demo's. A filter field above them keeps the rows whose text has what's
+// typed in it, ignoring case: all a row says as shown (a demo's title, author, license, figures and formats, and its
+// name; a file's path and size).
 
 import { compact } from './compact.ts';
 
 declare const __KERNE_DEMOS_CATALOG__: string | undefined;
 
+/** A catalog refused: `notRevision` a revision that isn't one, `notCatalog` JSON that isn't a catalog. */
+export class CatalogError extends Error {
+  readonly code: 'notRevision' | 'notCatalog';
+  constructor(code: CatalogError['code'], message: string) {
+    super(message);
+    this.name = 'CatalogError';
+    this.code = code;
+  }
+}
+
 /** The dataset's catalog at a revision (a branch, tag or commit); throws if `rev` isn't one. */
 export function datasetCatalog(rev = 'main'): string {
-  if (!/^[\w][\w.-]*$/.test(rev)) throw new Error(`not a revision of the dataset: ${JSON.stringify(rev)}`);
+  if (!/^[\w][\w.-]*$/.test(rev)) {
+    throw new CatalogError('notRevision', `not a revision of the dataset: ${JSON.stringify(rev)}`);
+  }
   return `https://huggingface.co/datasets/ncotb/mcad-step/resolve/${rev}/catalog.json`;
 }
 
@@ -58,7 +74,7 @@ const isText = (x: unknown): x is string => typeof x === 'string' && x !== '';
 /** The catalog's models (those disabled or malformed, and files malformed, left out); throws if it isn't a catalog. */
 export function parseCatalog(json: unknown): Demo[] {
   const models = (json as { models?: unknown } | null)?.models;
-  if (!Array.isArray(models)) throw new Error('not a catalog of demo models');
+  if (!Array.isArray(models)) throw new CatalogError('notCatalog', 'not a catalog of demo models');
   const out: Demo[] = [];
   for (const m of models as Record<string, unknown>[]) {
     if (!m || m.disabled === true || !isText(m.name) || !isText(m.title) || !Array.isArray(m.files)) continue;
@@ -110,6 +126,29 @@ export function legacyDemo(given: string, catalog = DEFAULT_CATALOG): string | u
   return rel ? new URL(rel, catalog).href : undefined;
 }
 
+/** The content root's listing, in the content root beside the page (scripts/content-listing.ts's). */
+export const CONTENT_LISTING = 'content/content-listing.json';
+
+/** A file below the content root: its path within it (relative to the listing), and its size. */
+export interface ContentFile { path: string; size: number }
+
+/** The listing's files (malformed ones left out); none if it isn't a listing. */
+export function parseListing(json: unknown): ContentFile[] {
+  const files = (json as { files?: unknown } | null)?.files;
+  return Array.isArray(files) ? (files as Record<string, unknown>[]).filter((f) => f && isText(f.path) &&
+    isNumber(f.size)).map((f) => ({ path: f.path as string, size: f.size as number })) : [];
+}
+
+/** The content root's files, fetched now: none where there's no listing or it can't be had. */
+export async function fetchListing(url: string): Promise<ContentFile[]> {
+  try {
+    const r = await fetch(url, { cache: 'no-store' });
+    return r.ok ? parseListing(await r.json()) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The catalog, fetched now; throws with what went wrong. */
 export async function fetchCatalog(url: string): Promise<Demo[]> {
   let r: Response;
@@ -133,7 +172,8 @@ export async function fetchCatalog(url: string): Promise<Demo[]> {
  * a row (a click, Enter or Space on it, or its format chooser) puts its file's URL in the dialog's field, a
  * double-click also presses Load. `profile`: whose triangles each row gives.
  */
-export function demoPicker(url: string, profile: string): HTMLElement {
+export function demoPicker(url: string, profile: string,
+  listing = new URL(CONTENT_LISTING, document.baseURI).href): HTMLElement {
   const box = document.createElement('div');
   box.className = 'demos';
   const said = document.createElement('p');
@@ -143,27 +183,105 @@ export function demoPicker(url: string, profile: string): HTMLElement {
   list.setAttribute('role', 'listbox');
   // (Shown, at its full height, while the catalog comes: the dialog opens at the size it keeps once the rows are in,
   // rather than growing a moment later. Hidden when there's nothing to list.)
-  box.append(said, list);
-  const field = () => box.closest('form')?.querySelector<HTMLInputElement>('input[type="text"]');
-  void fetchCatalog(url).then((models) => {
-    if (!models.length) {
-      said.textContent = 'There are no demo models.';
-      list.hidden = true;
-      return;
+  // (A search field: the dialog's URL field is its text one. Enter in it filters, never loads.)
+  const filter = document.createElement('input');
+  filter.type = 'search';
+  filter.className = 'demo-filter';
+  filter.placeholder = 'Filter';
+  filter.setAttribute('aria-label', 'Filter the models');
+  // (Paths and names: no capital, correction or spelling a phone's keyboard would add.)
+  filter.autocomplete = 'off';
+  filter.spellcheck = false;
+  filter.autocapitalize = 'off';
+  filter.setAttribute('autocorrect', 'off');
+  box.append(said, filter, list);
+  let contentHead: HTMLElement | undefined, contentCount = 0;
+  const applyFilter = () => {
+    const q = filter.value.trim().toLowerCase();
+    let shown = 0;
+    for (const row of list.querySelectorAll<HTMLElement>('.demo')) {
+      // (Read as shown now: a demo's figures follow its format.)
+      const text = `${row.dataset.name ?? ''} ${row.textContent ?? ''}`.toLowerCase();
+      row.hidden = !!q && !text.includes(q);
+      if (!row.hidden && row.classList.contains('content')) shown++;
     }
-    said.textContent = `Demo models (${models.length}):`;
-    for (const m of models) list.append(demoRow(m, url, profile, (fileUrl, load) => {
-      for (const r of list.children) r.setAttribute('aria-selected', 'false');
-      const f = field();
-      if (f) f.value = fileUrl;
-      if (load) f?.form?.requestSubmit(f.form.querySelector<HTMLButtonElement>('button.primary'));
-    }));
+    if (contentHead) {
+      contentHead.hidden = !shown;
+      contentHead.textContent = `Content root (${q ? `${shown} of ` : ''}${contentCount} file` +
+        `${contentCount === 1 ? '' : 's'}):`;
+    }
+  };
+  filter.addEventListener('input', applyFilter);
+  filter.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  const field = () => box.closest('form')?.querySelector<HTMLInputElement>('input[type="text"]');
+  const choose = (fileUrl: string, load: boolean) => {
+    for (const r of list.children) r.setAttribute('aria-selected', 'false');
+    const f = field();
+    if (f) f.value = fileUrl;
+    if (load) f?.form?.requestSubmit(f.form.querySelector<HTMLButtonElement>('button.primary'));
+  };
+  // (Both asked at once; the content root's rows below the demos', whichever comes first. The count is of both.)
+  const files = fetchListing(listing);
+  let demoCount = 0;
+  const count = (more = 0) => {
+    const n = demoCount + more;
+    said.textContent = n ? `Demo models (${n}):` : 'There are no demo models.';
+  };
+  const demos = fetchCatalog(url).then((models) => {
+    demoCount = models.length;
+    count();
+    if (!models.length) return;
+    for (const m of models) list.append(demoRow(m, url, profile, choose));
+    applyFilter();
   }, (e: Error) => {
     said.textContent = `Could not fetch the demo models: ${e.message}.`;
     said.className = 'failed';
-    list.hidden = true;
+  });
+  void demos.then(() => files).then((fs) => {
+    if (fs.length) {
+      const head = document.createElement('div');
+      head.className = 'demo-head';
+      head.setAttribute('role', 'presentation');
+      [contentHead, contentCount] = [head, fs.length];
+      // (Where the demos couldn't be fetched, that's still said.)
+      if (!said.classList.contains('failed')) count(fs.length);
+      list.append(head);
+      for (const f of fs) list.append(contentRow(f, new URL(f.path.split('/').map(encodeURIComponent).join('/'),
+        listing).href, choose));
+      applyFilter();
+    }
+    list.hidden = !list.children.length;
   });
   return box;
+}
+
+/** A content root file's row: its path and size; `choose` given its URL, and whether to load it. */
+function contentRow(f: ContentFile, url: string, choose: (url: string, load: boolean) => void): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'demo content';
+  row.tabIndex = 0;
+  row.setAttribute('role', 'option');
+  row.setAttribute('aria-selected', 'false');
+  row.dataset.path = f.path;
+  const name = document.createElement('div');
+  name.className = 'demo-path';
+  name.textContent = f.path;
+  const size = document.createElement('div');
+  size.className = 'demo-figures';
+  size.textContent = formatSize(f.size);
+  row.append(name, size);
+  const pick = (load: boolean) => {
+    choose(url, load);
+    row.setAttribute('aria-selected', 'true');
+  };
+  row.addEventListener('click', () => pick(false));
+  row.addEventListener('dblclick', () => pick(true));
+  row.addEventListener('keydown', (e) => {
+    if (e.target !== row || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    pick(e.key === 'Enter');
+  });
+  return row;
 }
 
 /** A model's row; `choose` given its chosen file's URL, and whether to load it. */

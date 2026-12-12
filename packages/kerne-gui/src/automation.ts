@@ -19,7 +19,7 @@ import { formatOf } from './formats.ts';
 import { AXES, type SectionSettings } from './section.ts';
 import { hex, Recorder, RECORDING_FORMAT, replay, type RecordedModel, type Recording, type ReplayOptions,
   type ReplayReport, type Session } from './recorder.ts';
-import { replayed } from './replay-report.ts';
+import { divergenceText, replayed } from './replay-report.ts';
 import { nodeForPick } from './selection.ts';
 import { contentPath, fromFiles, fromUrl, pickFiles, typedUrl, type Source } from './sources.ts';
 import type { RenderSettings } from './style.ts';
@@ -29,9 +29,11 @@ import { backendsFromQuery, deflectionFromQuery, deflectionQuery, fromQuery, hea
   './view-state.ts';
 import type { TessellationSettings } from './tessellation.ts';
 import type { EdgeDetection } from './edges.ts';
-import type { MeshedWith, Viewer } from './viewer.ts';
+import type { LoadProgress, MeshedWith, Viewer } from './viewer.ts';
 import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles } from './file-handles.ts';
 import { pushAll } from './arrays.ts';
+import { addressProblemText, type AddressProblem } from './address-problems.ts';
+import { reloadPage, setAddress } from './back.ts';
 
 export interface NodeInfo { path: string; kind: string; name: string; hidden: boolean }
 
@@ -61,13 +63,15 @@ export interface FullState extends Required<Pick<ViewState, 'camera' | 'caps' | 
 
 export interface CadViewer {
   /**
-   * The interface's version: 5 (1 until 2026-10-30, when centring went: `centered` from states, `centroid` from the
+   * The interface's version: 6 (1 until 2026-10-30, when centring went: `centered` from states, `centroid` from the
    * model's; 2 until 2026-10-31, when hiding became overrides inherited down the tree: a state's `hidden` lists the
    * nodes hidden by an override of their own, not every hidden node, a hidden face per placement rather than per
    * part, with `shown` and `opacity` beside it; nodes' `hidden` whether they're hidden by any; 3 until 2026-11-01,
    * when a leaf product's placement became one part node, named as the placement, so paths lose a segment there:
    * `.../nut_3/nut` is `.../nut_3`; 4 until 2026-11-06, when the file's own node left the top of the tree, so paths
-   * lose their first segment: `as1.stp/as1/plate_1` is `as1/plate_1`; otherwise it changes only by additions).
+   * lose their first segment: `as1.stp/as1/plate_1` is `as1/plate_1`; 5 until 2026-12-09, when `apply`, `select`,
+   * `hide` and `show` began to return what they couldn't use as records, not words; otherwise it changes only by
+   * additions).
    */
   readonly version: number;
   /** Settles once the start (?model= and the view in the address) is done. */
@@ -78,14 +82,19 @@ export interface CadViewer {
   idle(): Promise<void>;
   state(): FullState;
   /** Applies a state (what's absent stays as it is); returns what couldn't be applied. */
-  apply(state: ViewState): string[];
+  apply(state: ViewState): AddressProblem[];
+  /** What the start's address couldn't use (none before the start is done). */
+  addressProblems(): AddressProblem[];
+  /** What a load or Mesh again is doing, as data (viewer.ts's LoadProgress), else what the last one did last. */
+  progress(): LoadProgress;
   /** The view's address: the model's URL (if it came from one) and the state. */
   link(): string;
   /** The nodes, their paths and whether they're hidden (detail too when the tree shows it). */
   nodes(): NodeInfo[];
-  select(paths: string[], opts?: { add?: boolean }): string[];
-  hide(paths: string[]): string[];
-  show(paths: string[]): string[];
+  /** These return the paths that name nothing. */
+  select(paths: string[], opts?: { add?: boolean }): AddressProblem[];
+  hide(paths: string[]): AddressProblem[];
+  show(paths: string[]): AddressProblem[];
   showAll(): void;
   view(name: ViewName): void;
   zoomAll(): void;
@@ -102,7 +111,7 @@ export interface CadViewer {
   replay(recording: Recording, opts?: ReplayOptions): Promise<ReplayReport>;
 }
 
-const VERSION = 5;
+const VERSION = 6;
 
 /** The address's options that are the page's, not the model's or its view's: kept as the address follows models. */
 const PAGE_OPTIONS = ['check', 'controls', 'deterministic', 'gnomon', 'cube', 'demos'];
@@ -127,13 +136,13 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   const resolve = (paths: readonly string[]) => {
     const model = viewer.nodes;
     const ids: number[] = [];
-    const missing: string[] = [];
+    const missing: AddressProblem[] = [];
     for (const p of paths) {
       const id = model?.find(p);
-      if (id === undefined) missing.push(p);
+      if (id === undefined) missing.push({ kind: 'noNode', path: p });
       else ids.push(id);
     }
-    return { ids, missing: missing.map((p) => `no node at ${p}`) };
+    return { ids, missing };
   };
 
   const appearance = (): Pick<FullState, 'hidden' | 'shown' | 'opacity' | 'triangleEdges' | 'revealed' |
@@ -174,8 +183,11 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     };
   };
 
-  const apply = (st: ViewState): string[] => {
-    const problems: string[] = [];
+  /** What the start's address couldn't use, once the start is done. */
+  let startProblems: AddressProblem[] = [];
+
+  const apply = (st: ViewState): AddressProblem[] => {
+    const problems: AddressProblem[] = [];
     if (st.tree) ui.setTree(st.tree);
     if (st.camera) viewer.setCamera(st.camera);
     else if (st.view) viewer.setView(st.view, { instant: true });
@@ -194,7 +206,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     if (st.instances !== undefined) ui.setInstances(st.instances);
     // Exactly these overrides of hiding (hidden and shown), and of opacity: the others gone (the file's hidden
     // placements' too, if not listed).
-    const noNode = (paths: string[]) => pushAll(problems, paths.map((p) => `no node at ${p}`));
+    const noNode = (paths: string[]) => pushAll(problems, paths.map((path) => ({ kind: 'noNode' as const, path })));
     if (st.hidden || st.shown) noNode(ui.setOverrides([...(st.hidden ?? []).map((path) => ({ path,
       hidden: true })), ...(st.shown ?? []).map((path) => ({ path, hidden: false }))], ['hidden']));
     if (st.triangleEdges) noNode(ui.setOverrides(st.triangleEdges.map(({ path, on }) => ({ path,
@@ -239,7 +251,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     if (starting) return;
     const url = new URL(location.pathname, location.origin);
     if (src.url) url.searchParams.set('model', modelParam(src.url));
-    history.replaceState(history.state, '', withPageOptions(url));
+    setAddress(withPageOptions(url));
     try {
       if (src.url) sessionStorage.removeItem(LOCAL_FILE_KEY);
       else sessionStorage.setItem(LOCAL_FILE_KEY, src.name);
@@ -252,8 +264,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   // About's Reload: a URL's model with its view (the link's, the page's options kept); a local file's address as it
   // is (followed).
   ui.reload = () => {
-    if (ui.currentUrl()) history.replaceState(history.state, '', withPageOptions(new URL(link())));
-    location.reload();
+    if (ui.currentUrl()) setAddress(withPageOptions(new URL(link())));
+    reloadPage();
   };
 
   const link = (): string => {
@@ -288,18 +300,18 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
    * commas, or the parameter repeated): selected (the tree's detail turned on for faces, the nodes revealed) and
    * zoomed to; what names nothing, or isn't an id, said per parameter.
    */
-  const goTo = async (params: URLSearchParams): Promise<string[]> => {
+  const goTo = async (params: URLSearchParams): Promise<AddressProblem[]> => {
     const given = { part: params.getAll('part').join(' '), face: params.getAll('face').join(' ') };
     if (!given.part.trim() && !given.face.trim()) return [];
-    if (!viewer.nodes) return ['part= and face=: no model to find them in'];
+    if (!viewer.nodes) return [{ kind: 'noModel' }];
     await ui.refreshed();
     const r = ui.selectByIds(`${given.part} ${given.face}`);
-    const found = new Set(r.found), problems: string[] = [];
+    const found = new Set(r.found), problems: AddressProblem[] = [];
     for (const k of ['part', 'face'] as const) {
       const { ids, bad } = parseIds(given[k]);
       const none = ids.filter((id) => !found.has(id));
-      if (none.length) problems.push(`${k}=: nothing has ${none.map((id) => `#${id}`).join(', ')}`);
-      if (bad.length) problems.push(`${k}=: not STEP ids: ${bad.join(', ')}`);
+      if (none.length) problems.push({ kind: 'nothingHas', param: k, ids: none });
+      if (bad.length) problems.push({ kind: 'notIds', param: k, values: bad });
     }
     if (r.selected) ui.zoomSelected();
     return problems;
@@ -343,12 +355,13 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     if (deflection.meshing) ui.setMeshing(deflection.meshing);
     pushAll(problems, deflection.problems);
     const given = params.get('model') ?? params.get('url');
-    if (params.has('model') && params.has('url')) problems.push('model and url both given: url ignored');
+    if (params.has('model') && params.has('url')) problems.push({ kind: 'modelAndUrl' });
     // (A demo link of old, `demo/<file>`, names the dataset's model now: demo.ts.)
     const url = given !== null ? legacyDemo(given, catalogUrl(`?${params}`)) ?? typedUrl(given) : undefined;
     if (given !== null && !url) {
       ui.empty();
-      ui.say(`the address: model=${given}: not a URL nor a path within the content root`, true);
+      startProblems = [{ kind: 'notAUrl', value: given }];
+      ui.say(`the address: ${addressProblemText(startProblems[0]!)}`, true);
       return;
     }
     if (url) {
@@ -364,11 +377,14 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     // part= and face= last, once the model has meshed (with the address's backends and healing): selected as Select
     // by ID selects, revealed, zoomed to.
     pushAll(problems, await goTo(params));
-    if (problems.length) ui.say(`the address: ${problems.join('; ')}`, true);
+    startProblems = problems;
+    if (problems.length) ui.say(`the address: ${problems.map(addressProblemText).join('; ')}`, true);
   };
 
   const api: CadViewer = {
     version: VERSION,
+    addressProblems: () => [...startProblems],
+    progress: () => viewer.progress(),
     ready: Promise.resolve(),
     load: async (url) => {
       const r = await loadUrl(url);
@@ -461,7 +477,9 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   api.recording = () => recorder.snapshot() ?? lastRecording;
   api.replay = async (rec, opts) => {
     await busy.catch(() => {});
-    return replay(rec, viewer, ui, session, opts);
+    const report = await replay(rec, viewer, ui, session, opts);
+    ui.record({ op: 'replay', report: structuredClone(report) });
+    return report;
   };
   addRecordingControls(ui, api, recorder);
   if (new URLSearchParams(location.search).has('record')) recorder.start();
@@ -487,7 +505,8 @@ async function reopen(ui: Ui, name: string): Promise<void> {
   if (handles) {
     let granted = await permission(handles);
     if (granted === 'prompt') {
-      const r = await showDialog({ title: 'Open the file again', closeButton: true, body: [`${name} was open from ` +
+      const r = await showDialog({ key: 'reopen', title: 'Open the file again', closeButton: true,
+        body: [`${name} was open from ` +
         'this computer before the page reloaded. The browser asks before the page reads it again.'],
       buttons: [{ label: 'Open', value: 'open', primary: true }, { label: 'Cancel', value: 'cancel' }] });
       if (r.button !== 'open') return;
@@ -502,11 +521,12 @@ async function reopen(ui: Ui, name: string): Promise<void> {
       }
     }
   }
-  const r = await showDialog({ title: 'Open the file again', closeButton: true, body: [`${name} was open from this ` +
+  const r = await showDialog({ key: 'reopen', title: 'Open the file again', closeButton: true,
+    body: [`${name} was open from this ` +
     'computer before the page reloaded. The page can\'t read it again by itself: open it again to go on with it.'],
   buttons: [{ label: 'Open file...', value: 'file', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   if (r.button !== 'file') return;
-  const open = ui.gui.controllersRecursive().find((c) => c.parent._title === 'File' && c._name === 'Open file...');
+  const open = ui.control('File/Open file...');
   (open as unknown as { $button?: HTMLElement } | undefined)?.$button?.click();
 }
 
@@ -526,14 +546,15 @@ async function openRecordedModel(ui: Ui, want: RecordedModel): Promise<boolean> 
   const matches = async (src: Source) => {
     const name = src.name, got = src.sha256;
     if (!want.sha256 || got === want.sha256) return true;
-    await showDialog({ title: 'Not the recorded model', error: true, buttons: CLOSE, body: [
+    await showDialog({ key: 'notRecordedModel', title: 'Not the recorded model', error: true, buttons: CLOSE, body: [
       `${name} isn't the model the recording was made with (their SHA-256 hashes differ), so it wasn't loaded and ` +
       'the replay stops.', 'The recording\'s model:', recorded, 'The file opened:',
       [['Name', name], ['Size', bytesText(src.size)], ['SHA-256', got]]] });
     return false;
   };
   for (;;) {
-    const r = await showDialog({ title: 'Open the recorded model', body: [current ? 'The recording was made with ' +
+    const r = await showDialog({ key: 'openRecordedModel', title: 'Open the recorded model',
+      body: [current ? 'The recording was made with ' +
       'another model than the one open. Open it to replay the recording:' : 'Open the model the recording was ' +
       'made with to replay it:', recorded], buttons: [{ label: 'Open file...', value: 'file', primary: true },
       { label: 'Open URL...', value: 'url' }, { label: 'Cancel', value: 'cancel' }] });
@@ -555,7 +576,8 @@ async function openRecordedModel(ui: Ui, want: RecordedModel): Promise<boolean> 
         if (!url) throw new Error(`not a URL nor a path within the content root: ${typed}`);
         src = await fromUrl(url);
       } catch (e) {
-        await showDialog({ title: 'Not loaded', error: true, buttons: CLOSE, body: [(e as Error).message] });
+        await showDialog({ key: 'notLoaded', title: 'Not loaded', error: true, buttons: CLOSE,
+          body: [(e as Error).message] });
         continue;
       }
       if (!(await matches(src))) return false;
@@ -590,7 +612,8 @@ function addRecordingControls(ui: Ui, api: CadViewer, recorder: Recorder): void 
     const rec = f.name.toLowerCase().endsWith('.json') ? await f.text().then((t) => JSON.parse(t) as Recording,
       () => undefined) : undefined;
     if (rec?.format !== RECORDING_FORMAT) {
-      return void showDialog({ title: 'Not a recording', error: true, buttons: CLOSE, body: [`${f.name} isn't a ` +
+      return void showDialog({ key: 'notARecording', title: 'Not a recording', error: true, buttons: CLOSE,
+        body: [`${f.name} isn't a ` +
         'kerne-gui recording (the .json file that Download recording saves).'] });
     }
     if (recorder.recording) toggle.setValue(false);
@@ -602,12 +625,13 @@ function addRecordingControls(ui: Ui, api: CadViewer, recorder: Recorder): void 
     try {
       const r = await api.replay(rec, { openModel: (m) => openRecordedModel(ui, m), realtime: true,
         signal: stopping.signal });
-      if (r.aborted === 'stopped') return ui.say(replayed(r));
+      if (r.aborted?.kind === 'stopped') return ui.say(replayed(r));
       if (r.aborted) return ui.say('replay stopped: the recorded model wasn\'t opened', true);
       const n = r.divergences.length;
       ui.say(`${replayed(r)}; ${n ? `${n} divergence${n === 1 ? '' : 's'}` : 'as recorded'}`, n > 0);
-      if (n) void ui.notice(`Replay: ${n} divergence${n === 1 ? '' : 's'}`, 'Where the replay didn\'t go as '
-        + 'recorded:', r.divergences, true);
+      if (n) void ui.notice('replayDivergences', `Replay: ${n} divergence${n === 1 ? '' : 's'}`,
+        'Where the replay didn\'t go as '
+        + 'recorded:', r.divergences.map(divergenceText), true);
     } catch (e) {
       ui.say(`replay: ${(e as Error).message}`, true);
     } finally {

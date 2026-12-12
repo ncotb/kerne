@@ -21,6 +21,7 @@
 // 1e-3 mm, a radius by 1e-3 of it, the middle pole by 1e-3 mm: seen where a point differs by over 1e-5 mm),
 // PLANT=vertex moves the first edge vertex by 0.01 mm in both copies, PLANT=length takes 1e-6 of a sampled edge's
 // length off its estimate.
+// The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/geom_curves.ts [file-list.txt] [max MB]
 //   OCCT=1 also the perimeters (a meshing pass per part). Several files at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
@@ -30,7 +31,8 @@ import { curveEvaluator, type CurveEvaluator, edgeParams } from '../packages/cad
 import { CERTAINTY, Geometry, init, STATUS, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { failedPart } from '../packages/cad-scene/src/index.ts';
+import { checkHeader, corpusFiles, partFailedKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 
 let maxMB = 1000, module: GeomModule, occt: OcctTessellator | undefined;
@@ -144,7 +146,7 @@ export const check: FileCheck<undefined, Result> = {
     if (fs.statSync(path).size > maxMB * 1e6) return R;
     R.files++;
     const name = shortName(path);
-    const { scene } = await importStep(new Uint8Array(fs.readFileSync(path)));
+    const { scene } = await importStep(new Uint8Array(fs.readFileSync(path)), { heal: { heal: false } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0) continue;
@@ -159,8 +161,9 @@ export const check: FileCheck<undefined, Result> = {
         const p = plantVertex(m0);
         if (p) d = ours = p;
       }
+      // (A length plant counts once it's on an edge: a part whose edges' lengths are all unmeasured takes none.)
       const isPlanted = pick && (plant === 'length' || ours !== m0);
-      if (isPlanted) { R.planted++; R.plantedAt.push(where); }
+      if (isPlanted && plant !== 'length') { R.planted++; R.plantedAt.push(where); }
       let seen = false;
       const tol = Number.isFinite(d.part.uncertainty[0]) ? d.part.uncertainty[0]! : 1e-6;
       const evs = new Map<number, CurveEvaluator | undefined>();
@@ -321,6 +324,13 @@ export const check: FileCheck<undefined, Result> = {
         } catch (e) {
           tally(R.perimeter, 'OCCT threw', `${where}: ${(e as Error).message.split('\n')[0]}`);
         }
+        // (A part OCCT failed is said so in its result, not thrown; without measures none of its faces is compared.
+        // A part whose only faces failed to mesh can still have their measures: compared.)
+        if (res && failedPart(res) && !res.measures?.length) {
+          const [k, words] = partFailedKey(res);
+          tally(R.perimeter, `OCCT failed the part, ${k}`, `${where}: ${words}`);
+          res = undefined;
+        }
         const byId = new Map((res?.measures ?? []).map((x) => [x.entityId, x]));
         for (let f = 0; f < rowCount(d, 'face'); f++) {
           const at = `${where} face #${d.face.id[f]}`, m = byId.get(d.face.id[f]!);
@@ -402,6 +412,7 @@ export const check: FileCheck<undefined, Result> = {
           if (cls === 'agree within 1e-6' || cls === 'other') record(R.perimeterDiff, REL, rel, at);
         }
       }
+      if (isPlanted && plant === 'length' && sampledPlant) { R.planted++; R.plantedAt.push(where); }
       if (seen) R.caught.push(where);
     }
     return R;

@@ -11,6 +11,12 @@ import type { Body, BodyKind, Bound, Coedge, Curve, Edge, Face, Loop, Orientatio
 import type { BrepDiagnostic } from './validate.ts';
 import { brepDiagnostic } from './validate-codes.ts';
 
+/**
+ * How near (relative, to 1 + the larger magnitude) a use's trimmed p-curve's parameters must be to its edge's range for
+ * rule 4 to take its basis: rounding alone, as a file written from the same doubles gives.
+ */
+const PARAM_MATCH = 1e-12;
+
 export interface CanonicalCoedge extends Omit<Coedge, 'orientation'> {
   orientation: Orientation;
 }
@@ -78,6 +84,29 @@ export interface CanonicalInput {
     | undefined;
   /** A problem with the source, said (with the face's id). */
   note: (d: BrepDiagnostic) => void;
+}
+
+/**
+ * Rule 4 for one use of an edge with vertices: where its p-curve is trimmed and the trims' parameters, in the edge's
+ * start-to-end order, are the edge's range (within PARAM_MATCH), the basis it's trimmed from (through any trims of
+ * trims) and those parameters on it; else undefined (no range, other parameters, not trimmed). `trimOf` a curve row's
+ * basis and sense where it's trimmed, `trims` a trimmed row's parameters as its evaluator has them (increasing). The
+ * builder applies it to every use; a model edited in place applies it again where it gives an edge a range, or a
+ * rebuild of the model (from JSON) changes it.
+ */
+export function trimAsBasis(pcurve: number, edgeRange: readonly [number, number] | undefined, sameSense: boolean,
+  trimOf: (k: number) => { basis: number; sense: boolean } | undefined,
+  trims: (k: number) => [number, number] | undefined): { pcurve: number; range: [number, number] } | undefined {
+  const trimmed = trimOf(pcurve) ? trims(pcurve) : undefined;
+  if (!trimmed || !trimmed.every(Number.isFinite) || !edgeRange) return undefined;
+  let withBasis = sameSense, pc = pcurve;
+  for (let k = trimOf(pc); k; k = trimOf(pc)) {
+    if (!k.sense) withBasis = !withBasis;
+    pc = k.basis;
+  }
+  const range: [number, number] = withBasis ? trimmed : [trimmed[1], trimmed[0]];
+  const same = (a: number, b: number) => Math.abs(a - b) <= PARAM_MATCH * (1 + Math.max(Math.abs(a), Math.abs(b)));
+  return same(range[0], edgeRange[0]) && same(range[1], edgeRange[1]) ? { pcurve: pc, range } : undefined;
 }
 
 const turn = (o: Orientation): Orientation => o === 'forward' ? 'reversed' : o === 'reversed' ? 'forward' : o;
@@ -157,6 +186,26 @@ export function canonical(x: CanonicalInput): Canonical {
       ? (sameSense ? trimmed : [trimmed[1], trimmed[0]] as [number, number]) : undefined);
     return { ...e, curve, sameSense, ...(range ? { range } : {}) };
   });
+  // Rule 4 for p-curves: a use of an edge with both vertices whose trimmed p-curve runs over its edge's range (the
+  // trim's parameters, from the edge's start to its end, the edge's: the p-curve parameterized as the edge is) has
+  // its basis instead, whatever the trim's sense, and the trim's parameters as its range where it has none. (The trim
+  // says where on its basis the use is, which the vertices needn't: a line along a periodic direction holds every
+  // copy.) Any other trim is kept: a p-curve parameterized otherwise (a line over [0, 1] on a circle's arc) is read
+  // at the edge's parameters by consumers that take Part 42's rule, and its trim is where it ends for them; its
+  // basis would run on past it. The p-curve runs as its edge's curve as given (its trim's sense included), from the
+  // edge's start where `sameSense`.
+  // (Each edge's range before rule 12 splits any: what its uses' trims are measured against.)
+  const edgeRanges = edges.map((e) => e.range);
+  const trimOf = (k: number) => {
+    const q = x.curve(k);
+    return q.kind === 'trimmed' ? q : undefined;
+  };
+  const pcurveOf = (c: Coedge): { pcurve?: number; range?: [number, number] } => {
+    const e = edges[c.edge]!, pc = c.pcurve;
+    if (pc === undefined || e.start === undefined || e.end === undefined) return pc === undefined ? {} : { pcurve: pc };
+    const b = trimAsBasis(pc, edgeRanges[c.edge], joined[c.edge]!.sameSense, trimOf, x.curveRange);
+    return b ? { pcurve: b.pcurve, range: c.range ?? b.range } : { pcurve: pc };
+  };
   // Rule 12: an edge across the junction of a curve that closes without a period (a closed B-spline: its parameter
   // runs from its start to its end, and the edge from near its end round past the junction to near its start) is two
   // edges, split there at a new vertex, the second after the model's edges with a fresh id; its uses each two, their
@@ -228,9 +277,10 @@ export function canonical(x: CanonicalInput): Canonical {
       let coedges: CanonicalCoedge[] = l.kind === 'poly'
         ? l.vertices.map((v, i) => side(v, l.vertices[(i + 1) % l.vertices.length]!))
         : l.coedges.flatMap((c) => {
-          const cid = id(c.id), range = joinedRange.get(c);
+          const cid = id(c.id), { pcurve, range: trimRange } = pcurveOf(c), range = joinedRange.get(c) ?? trimRange;
           const { id: _, ...rest } = c;
-          return halves({ ...rest, ...(range ? { range } : {}), ...(cid === undefined ? {} : { id: cid }) }, c.id);
+          return halves({ ...rest, ...(pcurve === undefined ? {} : { pcurve }), ...(range ? { range } : {}),
+            ...(cid === undefined ? {} : { id: cid }) }, c.id);
         });
       // Rule 7: an edge of no length out of its loop; a loop of nothing else a vertex loop at its point.
       const degenerate = coedges.filter((c) => edges[c.edge]!.degenerate);

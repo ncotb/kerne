@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { type BrepData, decode } from '@ncotb/cad-brep';
 import { cube, withoutIds } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { failedError, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesError, openEdgesMessage }
+import { coded, failedError, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesError, openEdgesMessage }
   from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
 
@@ -80,7 +80,7 @@ test('open edges: the error, its count read back, and the diagnostic from the mo
   assert.equal(openEdgesDiagnostic(d, quads(d)), undefined);
   assert.equal(openEdgesCount([openEdgesError(7),
     openEdgesError(5), { ...openEdgesError(100), severity: 'warning' }, failedError([1, 2, 3]),
-    { severity: 'error', message: openEdgesMessage(9) }]), 12);
+    { ...coded('error', 'occt.printed', { text: 'x', charsLeftOut: 0 }), message: openEdgesMessage(9) }]), 12);
   assert.equal(openEdgesCount([]), 0);
 });
 

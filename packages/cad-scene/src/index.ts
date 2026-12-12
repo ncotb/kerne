@@ -8,7 +8,7 @@ export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
-  partInstances, validate, type ComponentInstance,
+  partInstances, sceneProblems, type SceneProblem, type SceneProblemKind, validate, type ComponentInstance,
   type PartInstance } from './walk.ts';
 export { badFaces, compareVerdicts, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
 export { type DeviationJudge, deviationJudge, setDeviationJudge } from './deviation.ts';
@@ -25,8 +25,11 @@ export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type Cri
 export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, type HealDiagnosticData, healFix,
   type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
-  type NestedRepaired, type StyleByContext, type TessellatedProblem } from './import-codes.ts';
-export { EXPORT_MESSAGES, type ExportDiagnosticData, type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
+  type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
+  type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
+export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type StepWriteProblem,
+  WRITE_IDS_NAMED } from './export-codes.ts';
+export { KERNE_MESSAGES, KERNE_REFUSAL_WORDS, type KerneDiagnosticData, type KerneRefusal } from './kerne-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
 export { composeResults } from './compose.ts';
@@ -53,7 +56,7 @@ export { againstHealedMessage, orientResult, shellsOriented, type Turned, turned
 export { tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';
 export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections,
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
-export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, INSIDE_OUT, manifoldProblems,
+export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, scaleMesh, scalePart, weld, type FaceFailure } from './mesh.ts';
 export { exportView, placedName, pruneView, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
@@ -69,7 +72,7 @@ export { countTransform, describeTransforms, noTransformCounts, TRANSFORM_KINDS,
 export { rigidPart, rigidPlacements, stretchMesh } from './rigid.ts';
 export { dropEmptyAssemblies, dropEmptyComponents } from './empty.ts';
 export { assertRigid, isRigid, SceneBuilder } from './scene-builder.ts';
-export { AUTHOR_PLACEHOLDERS, authorOf, standardMetadata, type StandardMetadata } from './file-metadata.ts';
+export { AUTHOR_PLACEHOLDERS, authorOf, GENERATORS, standardMetadata, type StandardMetadata } from './file-metadata.ts';
 export { around, boundScene, boxesSphere, boxMeshes, grow, meshBox, sceneBounds } from './bounds.ts';
 export { drain, paced } from './steps.ts';
 export { isLeaf, leafParts } from './leaf.ts';

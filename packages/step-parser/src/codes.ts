@@ -4,6 +4,7 @@
 
 import type { Bound } from '@ncotb/step-schemas';
 import type { ParseErrorCode } from './model.ts';
+import { ENCODING_NAMES, type TextEncoding } from './strings.ts';
 
 /** A value's kind as a problem names it: every list one kind; an enumeration's value or a typed value's type by
  * name. */
@@ -147,6 +148,8 @@ export interface StepDiagnosticData {
   'step.syntax': SyntaxProblem;
   /** Two instances with one id. */
   'step.duplicateId': { id: number };
+  /** Raw non-ASCII bytes in strings (Part 21 asks for ASCII, with escapes), read in this encoding, guessed or given. */
+  'step.textEncoding': { encoding: TextEncoding; guessed: boolean };
   /** An empty parameter, as in EDGE_CURVE('',#1,#2,#3, ): not Part 21, read as $. */
   'step.emptyParameter': Record<string, never>;
   /** A header entity that can't be decoded (`error` for people). */
@@ -155,6 +158,8 @@ export interface StepDiagnosticData {
   'step.dataParameters': { error: string; parse: ParseErrorCode };
   /** More than one DATA section (edition 3). */
   'step.dataSections': { count: number };
+  /** An instance that can't be decoded (`error` for people), `leftOut` of what's written (step2json). */
+  'step.malformedInstance': { error: string; parse: ParseErrorCode; leftOut: boolean };
   /** An ANCHOR, REFERENCE or SIGNATURE section, ignored. */
   'step.sectionIgnored': { section: 'anchor' | 'reference' | 'signature' };
   /** No dictionary for the file's FILE_SCHEMA names (none given: `schemas` empty), bound with `fallback` if any. */
@@ -319,10 +324,13 @@ export const STEP_DIAGNOSTIC_MESSAGES: { readonly [C in StepDiagnosticCode]: (da
       : 'validation point in a representation without a length unit'),
     'step.syntax': syntaxWords,
     'step.duplicateId': ({ id }) => `duplicate instance id #${id}`,
+    'step.textEncoding': ({ encoding, guessed }) => `text not in ASCII (as Part 21 asks) read as ${ENCODING_NAMES[
+      encoding]}${guessed ? ', guessed: another encoding can be chosen' : ''}`,
     'step.emptyParameter': () => 'empty parameter read as $',
     'step.headerEntity': ({ error }) => `header entity: ${error}`,
     'step.dataParameters': ({ error }) => `DATA section parameters: ${error}`,
     'step.dataSections': ({ count }) => `${count} DATA sections (edition 3)`,
+    'step.malformedInstance': ({ error, leftOut }) => `malformed instance${leftOut ? ', left out' : ''}: ${error}`,
     'step.sectionIgnored': ({ section }) => `${section.toUpperCase()} section ignored`,
     'step.noDictionary': ({ schemas, fallback }) => `no dictionary for FILE_SCHEMA (${schemas.map((n) => `'${n}'`)
       .join(', ') || 'none'})${fallback ? `; binding with ${fallback}` : ''}`,

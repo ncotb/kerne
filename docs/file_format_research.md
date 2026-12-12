@@ -1,6 +1,6 @@
 # File format research
 
-Research for formats kerne doesn't read or write yet: what each holds, how it maps onto the B-rep model ([cad-brep's README](../packages/cad-brep/README.md)), its samples and specifications. Which are planned is in the README's Roadmap; the work items in [`backlog.md`](backlog.md).
+Research for formats kerne doesn't read or write yet: what each holds, how it maps onto the B-rep model ([cad-brep's README](../packages/cad-brep/README.md)), its samples and specifications. The work items are in [`backlog.md`](backlog.md).
 
 ## The candidates
 

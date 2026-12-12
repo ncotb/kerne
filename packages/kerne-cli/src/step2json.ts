@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import { Readable, type Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import {
-  extractSemantics, fileDocument, jsonChunks, jsonLinesChunks, openModel, ParseError, readStep, semanticJson,
-  type Diagnostic, type StepFile,
+  extractSemantics, fileDocument, jsonChunks, jsonLinesChunks, openModel, ParseError, readStep, semanticJson, stepCoded,
+  type Diagnostic, type StepFile, TEXT_ENCODINGS, type TextEncoding,
 } from '@ncotb/step-parser';
 
 export interface Io {
@@ -32,6 +32,9 @@ Options:
       --instances        semantic mode: list every product instance with its transform
       --check            semantic mode: check every instance against the schema; adds diagnostics
       --pretty           semantic mode: indent the output
+      --encoding <name>  the text encoding of strings written in raw non-ASCII bytes (Part 21 asks for ASCII
+                         with escapes): auto (default: guessed per file, said in a diagnostic), utf-8, gbk,
+                         shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
   -q, --quiet            no summary on standard error
   -h, --help             show this help
 `;
@@ -51,6 +54,7 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
         instances: { type: 'boolean', default: false },
         check: { type: 'boolean', default: false },
         pretty: { type: 'boolean', default: false },
+        encoding: { type: 'string', default: 'auto' },
         quiet: { type: 'boolean', short: 'q', default: false },
         help: { type: 'boolean', short: 'h', default: false },
       },
@@ -67,12 +71,16 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
   if (o.mode === 'raw' && (o.instances || o.check || o.pretty)) return usage(
     '--instances, --check and --pretty are for semantic mode');
   if (o.mode === 'semantic' && (o.ndjson || o.names)) return usage('--ndjson and --names are for raw mode');
+  const encoding = o.encoding as TextEncoding | 'auto';
+  if (encoding !== 'auto' && !(TEXT_ENCODINGS as readonly string[]).includes(encoding)) {
+    return usage(`unknown encoding '${encoding}'`);
+  }
 
   const input = args.positionals[0]!;
   let file: StepFile;
   try {
     file = await readStep(input === '-' ? (
-      Readable.toWeb(io.stdin) as ReadableStream<Uint8Array>) : fs.readFileSync(input));
+      Readable.toWeb(io.stdin) as ReadableStream<Uint8Array>) : fs.readFileSync(input), { encoding });
   } catch (e) {
     io.stderr.write(`step2json: can't read ${input}: ${(e as Error).message}\n`);
     return 2;
@@ -85,8 +93,8 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
       const model = o.names ? await openModel(file) : undefined;
       if (model) for (const d of model.diagnostics) diagnostics.push(d);
       const doc = fileDocument(file, (p: number, e: ParseError) => {
-        diagnostics.push({ severity: 'error', message: `malformed instance, left out: ${e.message}`, offset: e.offset,
-          id: file.index.ids[p] });
+        diagnostics.push({ ...stepCoded('error', 'step.malformedInstance', { error: e.message, parse: e.code,
+          leftOut: true }), offset: e.offset, id: file.index.ids[p]! });
       });
       const opts = { names: model && (
         (inst: Parameters<typeof model.attributeNames>[0]) => model.attributeNames(inst)) };
@@ -100,8 +108,8 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
             for (const d of model.bind(p, { check: true, warnings: diagnostics }).diagnostics) diagnostics.push(d);
           } catch (e) {
             if (!(e instanceof ParseError)) throw e;
-            diagnostics.push({ severity: 'error', message: `malformed instance: ${e.message}`, offset: e.offset,
-              id: file.index.ids[p] });
+            diagnostics.push({ ...stepCoded('error', 'step.malformedInstance', { error: e.message, parse: e.code,
+              leftOut: false }), offset: e.offset, id: file.index.ids[p]! });
           }
         }
       }

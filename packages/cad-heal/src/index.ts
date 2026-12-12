@@ -15,15 +15,16 @@
 // here, or in parallel through a PartHealer (a worker pool's, tess-workers). The geometry is cad-geom's (its
 // WebAssembly module, `init`).
 
-import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, faceOutlines, LOOP_KIND,
-  MEASURE_TRUST, modelHash, openBrep, PROVENANCE, rowCount, writeAnalysis } from '@ncotb/cad-brep';
+import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, LOOP_KIND, MEASURE_TRUST,
+  modelHash, openBrep, PROVENANCE, rowCount, writeAnalysis } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
   shellBox, solidShells, STATUS } from '@ncotb/cad-oracle';
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
-import { type Brep, coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
-  type Scene, type SourceId, spanOf, type Vec3, type WorkMeter } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
+  type Scene, type SourceId, spanOf, type WorkMeter } from '@ncotb/cad-scene';
 import { type CurvesRecord, healCurves } from './curves.ts';
+import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, joinSaid, keptPoles, looseSaid, loopsTurnedSaid,
@@ -53,6 +54,7 @@ import { type HealProgress, healProgressWords, type HealSceneProgress } from './
 export { FIX_ALIASES, FIXES_OFF_BY_DEFAULT, fixesMask, fixesNamed, fixesOn, HEAL_BY_DEFAULT, HEAL_FIXES, HEAL_VERSION,
   type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE, UnknownFixError } from './options.ts';
 export { compactCurves } from './compact.ts';
+export { trimsAsBases } from './bases.ts';
 export { type HealProgress, healProgressWords, type HealSceneProgress, healSceneProgressWords } from './progress.ts';
 
 export interface HealedPart {
@@ -194,7 +196,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   healed = compactCurves(edit.finish(), sourceCurves);
   if (fixes.has('coincidentEdges')) {
     progress({ fix: 'coincidentEdges' });
-    merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed });
+    merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed }, opts.firstFreshId);
   }
   if (merge) {
     coincidentSaid(merge, tolerances(healed).part, diagnostics);
@@ -216,7 +218,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   let touch: TouchResult | undefined;
   if (fixes.has('vertexOnEdge')) {
     progress({ fix: 'vertexOnEdge' });
-    touch = mendTouches(geom, healed, curves.ranges);
+    touch = mendTouches(geom, healed, curves.ranges, opts.firstFreshId);
     if (touch) {
       touchSaid(touch, diagnostics);
       curves = mergedRecord(curves, healed, touch);
@@ -378,6 +380,10 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       if (loose.reversed.length) healed = loose.model;
     }
   }
+  // Rule 4 where healing gave an edge the range its use's trims are, so a rebuild (from JSON) gives the model back
+  // (bases.ts); the trimmed rows of healing's own then unreferenced dropped.
+  const bases = trimsAsBases(healed);
+  if (bases.based) healed = compactCurves(bases.model, sourceCurves);
   // The oracle's measure of every face as judging takes it (its relTol and projection, the model alone), kept in the
   // analysis so a judge of the healed model's meshes reads it rather than measuring again.
   progress({ stage: 'judging' });
@@ -386,7 +392,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const changed = before ? !sameBytes(healed, model) : pre.edited || edit.edited || !!split || !!close || !!collapse
     || !!join || !!slivers || !!sense || !!merge || !!trim || !!touch || !!flat || !!shells?.perm
     || !!shells?.flipped.length
-    || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0;
+    || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0 || bases.based > 0;
   const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
     rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat))))))));
   const out = await analysisOf(healed, givenRows(given, rows), curves,
@@ -792,7 +798,7 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
   onPart?: (done: number, total: number) => void;
   /**
    * Told each part with a model as it's ready to mesh (its index; for cad-scene's partFeed, read by tessellateScene's
-   * `ready`): at once for those not to be healed, else as each is healed (its model, analysis and outline set) or its
+   * `ready`): at once for those not to be healed, else as each is healed (its model and analysis set) or its
    * healer elsewhere fails (its model as imported).
    */
   onReady?: (part: number) => void;
@@ -804,18 +810,19 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
 }
 
 /**
- * Heals every part's model in the scene in place, its analysis (of the healed model) set beside it, its outline drawn
- * from the healed model (a moved pole moves it), and its diagnostics added to the scene's in the parts' order however
- * many heal at once. A part healed before (its analysis says so) heals again from its source's values, and with
- * healing off is put back as its source (healPart's rules). `progress` is told each part as it starts, and where
- * healing is in it after the part's name. A part a healer elsewhere fails on (its worker crashed, a time limit)
- * keeps its model as it was, with a warning; healing here throws, as does a pool disposed (tess-workers' PoolError
- * 'disposed') unless the signal stopped healing.
+ * Heals every part's model in the scene in place, its analysis (of the healed model) set beside it, and its diagnostics
+ * added to the scene's in the parts' order however many heal at once. A part healed before (its analysis says so) heals
+ * again from its source's values, and with healing off is put back as its source (healPart's rules). `progress` is told
+ * each part as it starts, and where healing is in it after the part's name. A part a healer elsewhere fails on (its
+ * worker crashed, a time limit) keeps its model as it was, with a warning; healing here throws, as does a pool disposed
+ * (tess-workers' PoolError 'disposed') unless the signal stopped healing.
  */
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
   // Healing off: only the parts healed before, put back as their sources.
   const off = !fixesOn(opts).length;
-  const { progress, healer, concurrency, onPart, onReady, signal, order, ...options } = opts;
+  const { progress, healer, concurrency, onPart, onReady, signal, order, ...given } = opts;
+  const fresh = given.firstFreshId ?? scene.firstFreshId;
+  const options = fresh !== undefined ? { ...given, firstFreshId: fresh } : given;
   const heal: PartHealer = healer
     ?? ((req, said) => healPart(req.model, { ...req.options, progress: said }, module, req.source, req.analysis));
   const parts = scene.parts.flatMap((p, i) => (p.brep && (!off || p.brep.analysis) ? [i] : []));
@@ -858,10 +865,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
         onReady?.(i);
         continue;
       }
-      if (r.changed) {
-        brep.model = r.model;
-        if (brep.outline) brep.outline = outlineOf(r.model, part.origin);
-      }
+      if (r.changed) brep.model = r.model;
       if (r.analysis) brep.analysis = r.analysis;
       brep.healMs = r.ms;
       said[k] = r.diagnostics;
@@ -873,12 +877,4 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
   await Promise.all(Array.from({ length: Math.max(1, Math.min(Math.floor(concurrency ?? 1), parts.length)) }, run));
   for (const d of said) if (d) for (const x of d) scene.diagnostics.push(x);
   if (signal?.aborted) throw signal.reason;
-}
-
-/**
- * A healed part's outline, in a function of its own: a closure made in healScene would share its scope's context,
- * keeping every part's request and result.
- */
-function outlineOf(model: BrepData, origin: Vec3): NonNullable<Brep['outline']> {
-  return ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
 }

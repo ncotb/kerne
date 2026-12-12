@@ -50,6 +50,7 @@ TEST_CASE("curved faces (a seam cylinder, a band, a hemisphere, a cap, a lune): 
          Case{"meridianHemisphere", 0, 2 * M_PI, 1, {0, 0, 0}, false, 0.1},
          Case{"seamHemisphere", 0, 2 * M_PI, 1, {0, 0, 0}, false},
          Case{"seamHemisphereBare", 0, 2 * M_PI, 1, {0, 0, 0}, false},
+         Case{"seamHemisphereSame", 0, 2 * M_PI, 1, {0, 0, 0}, false},
          Case{"meridianHemisphereLoose", 0, 2 * M_PI * 3.81 * 3.81, 3.81, {0, 0, 0}, false, 0.4},
          Case{"offPoleArc", 0, M_PI, 1, {0, 0, 0}, false, 0.1},
          Case{"offPoleArcLoose", 0, M_PI, 1, {0, 0, 0}, false, 0.1},
@@ -258,6 +259,100 @@ TEST_CASE("an edge's sample stepping back along a side its feet are clamped onto
   eo.deflection = 0.1;
   EdgeMesh ew(w, eo);
   CHECK_EQ(ew.edge(0).points.size(), 4u);
+}
+
+/**
+ * Pairs of a face's boundary segments of two different edges that lie on one line in (u, v) (orient2d exactly 0) and
+ * overlap along it by more than a point: what repairTouches' crossing test can't see.
+ */
+static int collinearOverlaps(const FaceBoundary& fb) {
+  int n = 0;
+  for (size_t l = 0; l < fb.loops.size(); l++)
+    for (size_t i = 0; i < fb.loops[l].size(); i++) {
+      const auto& L = fb.loops[l];
+      const BoundaryPoint &a = L[i], &b = L[(i + 1) % L.size()];
+      if (b.edgeIndex < 0) continue;
+      for (size_t k = l; k < fb.loops.size(); k++)
+        for (size_t j = k == l ? i + 1 : 0; j < fb.loops[k].size(); j++) {
+          const auto& M = fb.loops[k];
+          const BoundaryPoint &c = M[j], &d = M[(j + 1) % M.size()];
+          if (d.edgeIndex < 0 || d.edgeIndex == b.edgeIndex) continue;
+          if (cadgeom::orient2d(a.uv, b.uv, c.uv) != 0 || cadgeom::orient2d(a.uv, b.uv, d.uv) != 0) continue;
+          const Vec2 u = b.uv - a.uv;
+          const double tc = cadgeom::dot(c.uv - a.uv, u), td = cadgeom::dot(d.uv - a.uv, u);
+          n += std::min(cadgeom::dot(u, u), std::max(tc, td)) > std::max(0.0, std::min(tc, td));
+        }
+    }
+  return n;
+}
+
+TEST_CASE("a cusp on a side of the domain (sideCusp): two edges' uses clamped onto u = 1, out to their vertex along "
+  "one and back along the other, collinear and interleaving, within the tolerance in 3D: one laid beside the other "
+  "inside the face, no collinear overlap left by repairTouches at the first sampling or after the rounds, the face "
+  "meshed; so in a strip narrower than the tolerance (sideCuspNarrow), after the rounds; none laid outside the domain "
+  "where the loop crosses itself (sideCuspShort, left failed); bug31251_Albatros #832 unhealed "
+  "(albatrosCollinearSide), its uses past the tolerance, left failed") {
+  // (sideCusp's moved run: points whose 3D x is past 1, their (u, v) off the side, inside, where none was. Albatros's
+  // face at these options is left with 40, 92 and 374 overlaps after the rounds: its two curves 0.08 to 0.9 um apart
+  // under a tolerance of 1e-5 mm, collinear only through the clamping: tess-kerne's backlog.)
+  for (double d : {0.1, 0.01, 0.002}) {
+    for (const char* name : {"sideCusp", "sideCuspNarrow", "sideCuspShort"}) {
+      const bool full = !std::strcmp(name, "sideCusp"), meshed = std::strcmp(name, "sideCuspShort") != 0;
+      cadgeom::Model m = load(name);
+      REQUIRE(m.ok());
+      EdgeOptions eo;
+      eo.deflection = d;
+      EdgeMesh em(m, eo);
+      const FaceBoundary fb = em.face(0);
+      PartMesher pm(m, options(d, 0.26));
+      const FaceMesh& fm = pm.face(0);
+      const FaceBoundary last = pm.edges().face(0);
+      int inside = 0, outside = 0;
+      for (const FaceBoundary* b : {&fb, &last})
+        for (const auto& L : b->loops)
+          for (const BoundaryPoint& q : L) inside += q.point.x > 1 && q.uv.x < 1, outside += q.uv.x > 1;
+      const int first = collinearOverlaps(fb), after = collinearOverlaps(last);
+      const bool ok = (!full || first == 0) && (!meshed || (after == 0 && inside > 0)) && outside == 0 &&
+        (fm.status == cadgeom::Status::ok) == meshed;
+      if (!ok)
+        std::printf("  %s d %g: overlaps %d then %d, %d inside, %d outside, status %d (%s)\n", name, d, first, after,
+          inside, outside, static_cast<int>(fm.status), fm.cause.c_str());
+      CHECK(ok);
+    }
+    cadgeom::Model a = load("albatrosCollinearSide");
+    REQUIRE(a.ok());
+    PartMesher pa(a, options(d, 0.26));
+    CHECK(pa.face(0).status != cadgeom::Status::ok);
+    CHECK(collinearOverlaps(pa.edges().face(0)) > 0);
+  }
+}
+
+TEST_CASE("cusps on a side looked for once per junction, not per pair (EdgeMesh::sideCuspLooks): on aquarium's ribbon "
+  "split by the rounds (ribbonCut), its two sides collinear on u = 0 in some 1900 pairs over 9000 points, at most "
+  "four passes x its junctions; sideCusp's one cusp looked at") {
+  for (const char* name : {"sideCusp", "ribbonCut"}) {
+    const bool ribbon = !std::strcmp(name, "ribbonCut");
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    PartOptions o = options(0.01, 15 * M_PI / 180);
+    o.fanUnderTolerance = false;
+    PartMesher pm(m, o);
+    (void)pm.face(0);
+    const EdgeMesh& em = pm.edges();
+    const uint64_t before = em.sideCuspLooks();
+    const FaceBoundary fb = em.face(0);
+    const uint64_t looks = em.sideCuspLooks() - before;
+    uint64_t junctions = 0;
+    for (const auto& L : fb.loops)
+      for (size_t q = 0; q < L.size(); q++) junctions += L[q].edgeIndex != L[(q + 1) % L.size()].edgeIndex;
+    const int pairs = collinearOverlaps(fb);
+    if (looks > 4 * junctions || (ribbon ? pairs < 1000 : looks < 1))
+      std::printf("  %s: %llu looks, %llu junctions, %d collinear pairs\n", name,
+        static_cast<unsigned long long>(looks), static_cast<unsigned long long>(junctions), pairs);
+    CHECK(looks <= 4 * junctions);
+    if (ribbon) CHECK(pairs >= 1000);
+    else CHECK(looks >= 1);
+  }
 }
 
 /** Sides by 3D point over every face: undirected ones used more than twice, and directed ones used more than once. */

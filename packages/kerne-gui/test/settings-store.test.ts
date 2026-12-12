@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fits, readSettings, remembered, SETTINGS_KEY, writeSettings } from '../src/settings-store.ts';
+import { fits, readSettings, remembered, settingPath, SETTINGS_KEY, writeSettings } from '../src/settings-store.ts';
 
 test('remembered: the control changed, and those remembered before that the change moved; each forgotten at its ' +
   'default; values set otherwise and never remembered left out; paths no control has kept', () => {
@@ -55,6 +55,11 @@ test('read and write: one key, JSON; nothing remembered removes it; unreadable o
     writeSettings({ Theme: 'dark', 'B-Rep Meshing/Profile': 'fine' });
     assert.equal(store.get(SETTINGS_KEY), '{"Theme":"dark","B-Rep Meshing/Profile":"fine"}');
     assert.deepEqual(readSettings(), { Theme: 'dark', 'B-Rep Meshing/Profile': 'fine' });
+    // Settings moved since: read at their new paths, one remembered at its new path too winning.
+    store.set(SETTINGS_KEY, JSON.stringify({ 'Ambient Occlusion/AO quality': 'Low', 'B-Rep Meshing/Heal B-reps': false,
+      'B-Rep Healing/Heal B-reps': true, 'B-Rep Meshing/tess-kerne/Min angle (degrees)': 5, Theme: 'dark' }));
+    assert.deepEqual(readSettings(), { 'Lighting/AO quality': 'Low', 'B-Rep Healing/Heal B-reps': true,
+      'B-Rep Meshing/Min triangle corner (degrees)': 5, Theme: 'dark' });
     writeSettings({});
     assert.equal(store.has(SETTINGS_KEY), false);
     for (const bad of ['{', 'null', '[1]', '7', '"x"']) {
@@ -68,4 +73,25 @@ test('read and write: one key, JSON; nothing remembered removes it; unreadable o
   // No storage at all: nothing, and writing throws nothing.
   assert.deepEqual(readSettings(), {});
   writeSettings({ Theme: 'dark' });
+});
+
+test('settingPath: a setting moved at its new path; the rest, and paths like a moved one\'s, as they are', () => {
+  const cases: [string, string][] = [
+    ['Ambient Occlusion/Ambient occlusion', 'Lighting/Ambient occlusion'],
+    ['B-Rep Meshing/Heal B-reps', 'B-Rep Healing/Heal B-reps'],
+    ['B-Rep Meshing/Healing fixes/strayPole', 'B-Rep Healing/Healing fixes/strayPole'],
+    ['B-Rep Meshing/tess-kerne/Min angle (degrees)', 'B-Rep Meshing/Min triangle corner (degrees)'],
+    ['B-Rep Meshing/tess-kerne/Debugging/Keep faces that would fail', 'B-Rep Meshing/Keep faces that would fail'],
+    ['B-Rep Meshing/Profile', 'B-Rep Meshing/Profile'], ['Lighting/Headlight', 'Lighting/Headlight'],
+    ['Touch behaviours', 'Interaction/Touch behaviours'], ['Shortcut hints', 'Interaction/Shortcut hints'],
+    ['Selected details', 'Interaction/Selected details'], ['Look and fit', 'Interaction/Look and fit'],
+    ['Axes', 'Interaction/Axes'], ['Cube', 'Interaction/Cube'], ['Tap marks', 'Interaction/Tap marks'],
+    ['Tap mark ms', 'Interaction/Tap mark ms'], ['Wait for double tap', 'Interaction/Wait for double tap'],
+    ['Limit ms', 'Interaction/Limit ms'], ['Confirm before leaving', 'Interaction/Confirm before leaving'],
+    ['Antialiasing (SMAA)', 'Lighting/Antialiasing (SMAA)'],
+    ['B-Rep Meshing/Heal B-reps again', 'B-Rep Meshing/Heal B-reps again'], ['Interaction/Axes', 'Interaction/Axes'],
+    ['Axes again', 'Axes again'], ['Layout', 'Layout'],
+    ['Lighting/Antialiasing (SMAA)', 'Lighting/Antialiasing (SMAA)'],
+  ];
+  for (const [old, now] of cases) assert.equal(settingPath(old), now, old);
 });

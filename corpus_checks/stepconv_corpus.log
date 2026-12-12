@@ -1,19 +1,76 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on Battery Power; load 2.4; speed 4931 on 1 thread, 23614 on 10
-files 517 (0 over 1000 MB skipped), 740 s
-placed parts with triangles 4865 (7 hidden; 2093 visible ones not closed solids); triangles placed 21547131
-json: 1505.0 MB, 4865 placed parts, 21547131 triangles; import 22.4 s, tessellation 244.1 s, export 42.9 s, main 315.8 s
-glb: 40.9 MB, 4858 placed parts, 21545451 triangles; import 21.9 s, tessellation 244.0 s, export 12.6 s, main 284.7 s
-gltf: 40.9 MB, 4858 placed parts, 21545451 triangles; import 22.1 s, tessellation 242.2 s, export 12.4 s, main 284.7 s
-3mf: 216.2 MB, 2765 placed parts, 18653640 triangles; import 22.1 s, tessellation 243.2 s, export 58.4 s, main 331.3 s
-bin sample: 20 files x 4 formats; startup (wall time less the summary's times) median 0.2 s, range 0.1 s-0.3 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.6; speed 5954 on 1 thread, 74998 on 18
+files 517 (0 over 1000 MB skipped), 5360 s
+placed parts with triangles 4865 (7 hidden; 2074 visible ones not closed solids); triangles placed 23644919
+json: 920.3 MB, 4803 placed parts, 18629359 triangles; import 16.7 s, healing and tessellation 1360.7 s, export 11.1 s, main 1388.5 s
+  by the fallback: 5 parts whole (noTriangles 2, threw:timeout 3); 6 faces in 3 parts
+glb: 42.6 MB, 4796 placed parts, 18626157 triangles; import 16.4 s, healing and tessellation 1359.1 s, export 7.2 s, main 1382.8 s
+  by the fallback: 5 parts whole (noTriangles 2, threw:timeout 3); 6 faces in 3 parts
+gltf: 42.6 MB, 4796 placed parts, 18626157 triangles; import 16.8 s, healing and tessellation 1360.1 s, export 7.1 s, main 1384.1 s
+  by the fallback: 5 parts whole (noTriangles 2, threw:timeout 3); 6 faces in 3 parts
+3mf: 205.5 MB, 2661 placed parts, 16852462 triangles; import 12.6 s, healing and tessellation 1124.6 s, export 30.1 s, main 1167.4 s
+  by the fallback: 5 parts whole (noTriangles 2, threw:timeout 3); 14 faces in 10 parts
+bin sample: 20 files x 4 formats; startup (wall time less the summary's times) median 0.2 s, range 0.2 s-0.2 s
 validator issues (glb and gltf):
-    978 info UNSUPPORTED_EXTENSION
-   6598 info UNUSED_OBJECT
+    964 info UNSUPPORTED_EXTENSION
+   6514 info UNUSED_OBJECT
 slowest runs of main:
-  28.7 s  3mf  gkv311-opencascade-dataset/step/as1_motor.step
-  27.6 s  json  gkv311-opencascade-dataset/step/bug30790.step
-  18.0 s  3mf  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
-  17.6 s  json  gkv311-opencascade-dataset/step/as1_motor.step
-  14.1 s  3mf  gkv311-opencascade-dataset/step/bug30790.step
-  13.6 s  gltf  gkv311-opencascade-dataset/step/as1_motor.step
-problems 0
+  152.9 s  json  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+  152.8 s  gltf  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+  152.5 s  glb  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+  121.1 s  3mf  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+  121.1 s  glb  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+  121.1 s  gltf  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+exits: json 0: 509, 4: 8; glb 0: 509, 4: 8; gltf 0: 509, 4: 8; 3mf 0: 494, 4: 23
+runs exiting 4, a file in a format (its default target failed: the withheld faces by criterion, over the parts, the parts not a closed manifold, and those without a mesh): 47 of 2068
+  gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP 3mf: crit-area 1, crit-complete 1
+  gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP glb: crit-area 1, crit-complete 1
+  gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP gltf: crit-area 1, crit-complete 1
+  gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP json: crit-area 1, crit-complete 1
+  gkv311-opencascade-dataset/step/OCC8228.stp 3mf: crit-folds 1
+  gkv311-opencascade-dataset/step/as1_motor.step 3mf: no mesh 2
+  gkv311-opencascade-dataset/step/as1_motor.step glb: crit-area 1
+  gkv311-opencascade-dataset/step/as1_motor.step gltf: crit-area 1
+  gkv311-opencascade-dataset/step/as1_motor.step json: crit-area 1
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step 3mf: not manifold 1
+  gkv311-opencascade-dataset/step/bug25013_25013faces.stp 3mf: crit-folds 1
+  gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step 3mf: crit-distance 1
+  gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp 3mf: crit-distance 12
+  gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp glb: crit-distance 1
+  gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp gltf: crit-distance 1
+  gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp json: crit-distance 1
+  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp 3mf: crit-folds 2
+  gkv311-opencascade-dataset/step/bug27333_simple.stp 3mf: no mesh 1
+  gkv311-opencascade-dataset/step/bug27333_simple.stp glb: no mesh 1
+  gkv311-opencascade-dataset/step/bug27333_simple.stp gltf: no mesh 1
+  gkv311-opencascade-dataset/step/bug27333_simple.stp json: no mesh 1
+  gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp 3mf: not manifold 1
+  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step 3mf: crit-manifold 1
+  gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP 3mf: crit-distance 1
+  gkv311-opencascade-dataset/step/bug31292.stp 3mf: crit-complete 2
+  gkv311-opencascade-dataset/step/bug31292.stp glb: crit-complete 2
+  gkv311-opencascade-dataset/step/bug31292.stp gltf: crit-complete 2
+  gkv311-opencascade-dataset/step/bug31292.stp json: crit-complete 2
+  gkv311-opencascade-dataset/step/bug33665.step 3mf: crit-complete 1
+  gkv311-opencascade-dataset/step/bug33665.step glb: crit-complete 1
+  gkv311-opencascade-dataset/step/bug33665.step gltf: crit-complete 1
+  gkv311-opencascade-dataset/step/bug33665.step json: crit-complete 1
+  gkv311-opencascade-dataset/step/ec_exhaust-A.stp 3mf: crit-complete 2
+  gkv311-opencascade-dataset/step/ec_exhaust-A.stp glb: crit-complete 2
+  gkv311-opencascade-dataset/step/ec_exhaust-A.stp gltf: crit-complete 2
+  gkv311-opencascade-dataset/step/ec_exhaust-A.stp json: crit-complete 2
+  gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp 3mf: crit-distance 1
+  gkv311-opencascade-dataset/step/tr8_ha1_db.stp 3mf: crit-complete 1
+  gkv311-opencascade-dataset/step/tr8_ha1_db.stp glb: crit-complete 1
+  gkv311-opencascade-dataset/step/tr8_ha1_db.stp gltf: crit-complete 1
+  gkv311-opencascade-dataset/step/tr8_ha1_db.stp json: crit-complete 1
+  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp 3mf: crit-manifold 6
+  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp 3mf: not manifold 1
+  gkv311-opencascade-dataset/step/trj7_c2-al-214.stp 3mf: crit-manifold 1
+  gkv311-opencascade-dataset/step/trj7_c2-db-214.stp 3mf: crit-manifold 1
+  gkv311-opencascade-dataset/step/trj7_c2-td-203.stp 3mf: crit-manifold 4
+  gkv311-opencascade-dataset/step/trj9_ap209-mp.stp 3mf: not manifold 2
+parts failed on a time limit (CPU cap or wall timeout), a file in a format: 1; the run's and the expectation's differing, so the format not compared: 0
+  gkv311-opencascade-dataset/step/as1_motor.step 3mf: in both: #1070
+problems 2
+  gkv311-opencascade-dataset/step/as1_motor.step: 3mf: summary placed 33, expected 35
+  gkv311-opencascade-dataset/step/as1_motor.step: 3mf: summary triangles 1708976, expected 6203048

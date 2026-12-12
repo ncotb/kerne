@@ -63,6 +63,14 @@ export function builderWarnings(builder: unknown): Diagnostic[] {
   });
 }
 
+/**
+ * A part whose call aborted inside OCCT (a WebAssembly trap: `abort()`, which no C++ handler can catch) as its
+ * mesh.partFailed error. The module's instance is dead after it: OcctTessellator makes a new one.
+ */
+export function partAborted(): Diagnostic {
+  return coded('error', 'mesh.partFailed', { backend: 'OCCT', kind: 'aborted', reason: 'aborted inside OCCT' });
+}
+
 /** A whole part's failure (rc != 0) as its mesh.partFailed error. */
 export function partFailed(rc: number, diag: Record<string, unknown>): Diagnostic {
   const error = String(diag.error), what = diag.what === undefined ? undefined : String(diag.what);

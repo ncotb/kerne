@@ -96,3 +96,36 @@ export async function analysisFor(model: BrepData, analysis: BrepAnalysis | Arra
   }
   return a;
 }
+
+/** How a healed model was healed: its analysis's healing row (analysis-layout.ts). */
+export interface Healing {
+  /**
+   * The fixes that ran, a bit per fix in cad-heal's HEAL_FIXES order (bit 0 the first). 0 where healing was turned
+   * off on a healed model and put it back as its source: then the source but for `strayPoles` poles.
+   */
+  readonly fixes: number;
+  /** The tolerance (mm) its p-curves for bare uses were fitted at. */
+  readonly pcurveFitTolerance: number;
+  /** cad-heal's HEAL_VERSION. */
+  readonly version: number;
+  /** How many of the model's curve rows are the source's (the rest healing's, appended). */
+  readonly sourceCurves: number;
+  /** How many poles strayPole moved, in this healing or an earlier one (their old places aren't kept). */
+  readonly strayPoles: number;
+}
+
+/**
+ * Whether a model is a healed one, by its analysis (analysisFor: of this model, else a BrepFormatError): its healing
+ * row, or undefined where it has no analysis or the analysis has none (not healed). A healing row whose `fixes` is 0
+ * is a model put back as its source. The authority on healing; a part's healing time (cad-scene's Brep.healMs) isn't.
+ */
+export async function healingOf(model: BrepData, analysis: BrepAnalysis | ArrayBuffer | Uint8Array | undefined):
+  Promise<Healing | undefined> {
+  if (analysis === undefined) return undefined;
+  const a = await analysisFor(model, analysis), n = analysisRowCount(a, 'healing');
+  if (n === 0) return undefined;
+  if (n !== 1) throw new BrepFormatError('analysisRows', { table: 'healing', rows: n, want: 1 });
+  const h = a.healing;
+  return { fixes: h.fixes[0]!, pcurveFitTolerance: h.pcurveFitTolerance[0]!, version: h.version[0]!,
+    sourceCurves: h.sourceCurves[0]!, strayPoles: h.strayPoles[0]! };
+}

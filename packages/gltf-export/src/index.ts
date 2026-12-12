@@ -38,8 +38,8 @@ import { Document, Format, Logger, WebIO, type Accessor, type JSONDocument, type
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
-import { assertRigid, drain, identity, KeyIndex, multiply, paced, partExtras, placedName, placementJson, pruneView,
-  sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
+import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, placedName,
+  placementJson, pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
   type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue, type Scene,
   type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
@@ -108,9 +108,35 @@ export interface GltfResult {
   diagnostics: Diagnostic[];
 }
 
-/** Output the options can't give: more faces in a primitive than Draco's `_FACE` attribute can number. */
-export class GltfError extends Error {
+/** What a GltfError says was refused, by its `code`, each with its `data`. */
+export interface GltfErrorData {
+  /** An unknown `compression`. */
+  unknownCompression: { compression: string };
+  /** `dracoPositionBits` not a whole number from 1 to 30. */
+  dracoPositionBits: { bits: number };
+  /** More faces in one of a part's primitives than Draco's `_FACE` attribute can number (with extras). */
+  tooManyFaces: { part: string; faces: number; max: number };
+}
+export type GltfErrorCode = keyof GltfErrorData;
+
+/** Each code's words, from its data: the error's message, which nothing reads back. */
+export const GLTF_ERROR_MESSAGES: { [C in GltfErrorCode]: (data: GltfErrorData[C]) => string } = {
+  unknownCompression: ({ compression }) => `unknown compression '${compression}'`,
+  dracoPositionBits: ({ bits }) => `dracoPositionBits must be a whole number from 1 to 30, not ${bits}`,
+  tooManyFaces: ({ part, faces, max }) => `part '${part}': ${faces} faces in one primitive, more than Draco's _FACE `
+    + `attribute can number (${max}); write it without extras or with another compression`,
+};
+
+/** Options refused, or output they can't give: what (`code`, `data`). */
+export class GltfError<C extends GltfErrorCode = GltfErrorCode> extends Error {
   override name = 'GltfError';
+  readonly code: C;
+  readonly data: GltfErrorData[C];
+  constructor(code: C, data: GltfErrorData[C]) {
+    super(GLTF_ERROR_MESSAGES[code](data));
+    this.code = code;
+    this.data = data;
+  }
 }
 
 /** The most faces a primitive can have with Draco and extras: `_FACE` is 16 bits, and 65535 marks unused vertices. */
@@ -126,10 +152,9 @@ export const ROOT_TRANSFORM: Mat4 = Y_UP_METRES;
 export async function gltfDocument(scene: Scene, view: ExportView, opts: GltfOptions = {}): Promise<GltfResult> {
   assertRigid(scene);
   const compression = opts.compression ?? 'draco';
-  if (!['draco', 'meshopt', 'none'].includes(compression)) throw new GltfError(`unknown compression '${compression}'`);
+  if (!['draco', 'meshopt', 'none'].includes(compression)) throw new GltfError('unknownCompression', { compression });
   const bits = opts.dracoPositionBits ?? 14;
-  if (!(Number.isInteger(bits) && bits >= 1 && bits <= 30)) throw new GltfError(
-    `dracoPositionBits must be a whole number from 1 to 30, not ${bits}`);
+  if (!(Number.isInteger(bits) && bits >= 1 && bits <= 30)) throw new GltfError('dracoPositionBits', { bits });
   const reorder = compression === 'meshopt' ? (await meshoptEncoder()).reorderMesh : undefined;
   const steps = new Writer(scene, view, opts, reorder).write();
   return opts.pause ? paced(steps, opts.pause) : drain(steps);
@@ -438,7 +463,7 @@ class Writer {
     this.extras = opts.extras ?? false;
     this.buffer = this.doc.createBuffer();
     const asset = this.doc.getRoot().getAsset();
-    asset.generator = 'kerne gltf-export';
+    asset.generator = GENERATORS.gltf;
     // (The source's copyright, the one standard field glTF has, written with or without our extras.)
     const copyright = standardMetadata(scene.properties).Copyright;
     if (copyright) asset.copyright = copyright;
@@ -493,10 +518,7 @@ class Writer {
         .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
     }
     if (this.hiddenLeftOut) {
-      const n = this.hiddenLeftOut;
-      this.diagnostics.push({ severity: 'warning',
-        message: `${n} hidden part ${n === 1 ? 'instance' : 'instances'} left out (glTF has no visibility without `
-        + `KHR_node_visibility)` });
+      this.diagnostics.push(coded('warning', 'export.hiddenLeftOut', { count: this.hiddenLeftOut, format: 'glTF' }));
     }
     return { document: this.doc, diagnostics: this.diagnostics };
   }
@@ -547,9 +569,9 @@ class Writer {
     const key = `${g.start}+${g.count}`;
     const known = byRange.get(key);
     if (known) return known;
-    if (faces.length > MAX_DRACO_FACES) throw new GltfError(`part '${name}': ${faces.length} faces in one `
-      + `primitive, more than Draco's _FACE attribute can number (${MAX_DRACO_FACES}); write it without extras or `
-      + 'with another compression');
+    if (faces.length > MAX_DRACO_FACES) {
+      throw new GltfError('tooManyFaces', { part: name, faces: faces.length, max: MAX_DRACO_FACES });
+    }
     const { positions, normals } = look.mesh;
     const n = positions.length / 3;
     const face = new Uint16Array(n).fill(65535);

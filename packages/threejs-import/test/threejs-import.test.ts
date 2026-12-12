@@ -99,6 +99,23 @@ test('our file with extras reads back as the scene it was written from: tree, pa
   assert.deepEqual(visible(back), visible(s));
 });
 
+test('without extras, `edges`, `curves` and `points` objects are a part\'s lines only where our generator wrote ' +
+  'the file',
+  () => {
+    const s = scene();
+    const json = JSON.parse(threejsJson(s, exportView(s, opts))) as { metadata: { generator: string } };
+    // (Whether the plate's faces have its edges, and which lines objects became parts of their own.)
+    const read = (generator: string) => {
+      const back = importThreejs(JSON.stringify({ ...json, metadata: { ...json.metadata, generator } })).scene;
+      const refs = [...partInstances(back)].map((p) => placedName(back, p.ref));
+      return { lines: back.parts.some((p) => p.lods[0]!.mesh.indices.length > 0 && !!p.lods[0]!.mesh.edgePositions),
+        named: ['edges', 'curves', 'points'].filter((n) => refs.includes(n)) };
+    };
+    assert.equal(json.metadata.generator, 'kerne threejs-export');
+    assert.deepEqual(read('kerne threejs-export'), { lines: true, named: [] });
+    assert.deepEqual(read('another writer'), { lines: false, named: ['edges', 'curves', 'points'] });
+  });
+
 test('our file without extras: its tree and meshes, a part per material, metres back to millimetres', () => {
   const s = scene();
   const view = exportView(s, opts);

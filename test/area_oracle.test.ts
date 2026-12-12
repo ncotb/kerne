@@ -344,10 +344,11 @@ test('FACE_SURFACE as ADVANCED_FACE; unsupported surfaces, curves and tori say w
   const hyp = b.face([b.bound([b.oe(b.edge(v, v, b.add(`HYPERBOLA('',#${b.ax([0, 0, 0])},1.,1.)`)))])],
     b.add(`PLANE('',#${b.ax([0, 0, 0])})`));
   const o = new AreaOracle(parseStep(b.text()));
-  assert.deepEqual(o.faceArea(ext), { ok: false, reason: 'SURFACE_OF_LINEAR_EXTRUSION' });
-  assert.deepEqual(o.faceArea(horn), { ok: false, reason: 'degenerate torus' });
-  assert.deepEqual(o.faceArea(hyp), { ok: false, reason: 'HYPERBOLA' });
-  assert.deepEqual(o.faceArea(9999), { ok: false, reason: 'missing #9999' });
+  assert.deepEqual(o.faceArea(ext), { ok: false, reason: 'SURFACE_OF_LINEAR_EXTRUSION', kind: 'surface',
+    type: 'SURFACE_OF_LINEAR_EXTRUSION' });
+  assert.deepEqual(o.faceArea(horn), { ok: false, reason: 'degenerate torus', kind: 'degenerateTorus' });
+  assert.deepEqual(o.faceArea(hyp), { ok: false, reason: 'HYPERBOLA', kind: 'curve', type: 'HYPERBOLA' });
+  assert.deepEqual(o.faceArea(9999), { ok: false, reason: 'missing #9999', kind: 'missing' });
 });
 
 test('loops off their surface are flagged (each kind), slightly off are not', async () => {
@@ -402,7 +403,7 @@ test('trusted: no flags and a small error estimate', async () => {
   assert.equal(trusted({ ...base, error: 1e-6, flags: [] }), true);
   assert.equal(trusted({ ...base, error: 1e-4, flags: [] }), false);
   assert.equal(trusted({ ...base, error: 0, flags: ['no-loops'] }), false);
-  assert.equal(trusted({ ok: false, reason: 'x' }), false);
+  assert.equal(trusted({ ok: false, reason: 'x', kind: 'missing' }), false);
 });
 
 test('a B-spline edge whose vertices run against its sense: unsupported by both oracles', async () => {
@@ -414,5 +415,6 @@ test('a B-spline edge whose vertices run against its sense: unsupported by both 
   const loop = b.bound([b.oe(b.edge(va, vb, spline, false)), b.oe(b.edge(vb, vc, b.line([2, 0, 0], [1, 1, 0]))),
     b.oe(b.edge(vc, va, b.line([1, 1, 0], [0, 0, 0])))]);
   const f = b.face([loop], b.add(`PLANE('',#${b.ax([0, 0, 0])})`));
-  assert.deepEqual(await area(b, f), { ok: false, reason: 'vertices against the curve\'s sense' });
+  assert.deepEqual(await area(b, f), { ok: false, reason: 'vertices against the curve\'s sense',
+    kind: 'againstSense' });
 });

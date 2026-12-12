@@ -963,8 +963,10 @@ TEST_CASE("a seam use no junction places, its given p-curve parameterized otherw
     CHECK(!fb.againstSense);
     CHECK(std::fabs(meshArea(m, 0, fb, 0.05, 1e-4) - M_PI) < 1e-2);
   }
-  // (Each said by its kind too: a seam's side unsettled, at its use or its chain.)
-  for (const char* name : {"luneOnSeamPcurvesFar", "luneSplitPcurvesDisagree"}) {
+  // (Each said by its kind too: a seam's side unsettled, at its use or its chain.) And Slanted, Parabola: the seam's
+  // p-curve unbounded and not along its isoline, which says no copy (a bounded one's mean along it would).
+  for (const char* name : {"luneOnSeamPcurvesFar", "luneSplitPcurvesDisagree", "luneOnSeamPcurvesSlanted",
+         "luneOnSeamPcurvesParabola"}) {
     const FaceBoundary fb = EdgeMesh(load(name), o).face(0);
     CHECK(fb.status == cadgeom::Status::singular);
     CHECK(fb.code == FaceCause::seamSideUnsettled);
@@ -2108,6 +2110,94 @@ TEST_CASE("a cut whose crossing a ring empties (EdgeMesh::cutRings, ringCut's cy
   // (makeCut's own cause, its cut made again and failing, first.)
   CHECK(fb.status != cadgeom::Status::ok);
   CHECK(fb.cause.find("a winding loop's crossing of the cut") == std::string::npos);
+}
+
+TEST_CASE("a lost cut looked for on the changed edges' faces alone (EdgeMesh::cutChecks, bands64's 64 cut faces): a "
+  "restore, a split and a ring each check their edge's one face; a face whose cut, made again, found none is checked "
+  "at every call until it cuts again, its failure then cleared, then no more") {
+  cadgeom::Model m = load("bands64");
+  REQUIRE(m.ok());
+  REQUIRE(m.faces() == 64);
+  EdgeOptions o;
+  o.deflection = 0.01;
+  EdgeMesh em(m, o);
+  for (int f = 0; f < m.faces(); f++) REQUIRE(em.face(f).status == cadgeom::Status::ok);
+  // (The faces using an edge, from the model's loops.)
+  auto facesOf = [&](int e) {
+    std::set<int> out;
+    for (int f = 0; f < m.faces(); f++)
+      for (int i = 0; i < m.faceLoopCount(f); i++) {
+        const int l = m.faceFirstLoop(f) + i;
+        for (int k = 0; k < m.loopCount(l); k++)
+          if (m.coedgeEdge(m.loopFirst(l) + k) == e) out.insert(f);
+      }
+    return out;
+  };
+  // (The face a cut crossing lies on: its edge's one face.)
+  const int e = 81, other = 20;
+  REQUIRE(facesOf(e).size() == 1);
+  REQUIRE(facesOf(other).size() == 1);
+  const int f = *facesOf(e).begin(), g = *facesOf(other).begin();
+  REQUIRE(f != g);
+  const EdgeSamples saved = em.edge(e);
+  REQUIRE(saved.t.size() > 4);
+  uint64_t c = em.cutChecks();
+  em.restore(e, saved);
+  CHECK_EQ(em.cutChecks() - c, 1u);
+  c = em.cutChecks();
+  REQUIRE(em.split({{e, 1, 0.5}}) == cadgeom::Status::ok);
+  CHECK_EQ(em.cutChecks() - c, 1u);
+  // (Two edges in one split: both their faces.)
+  c = em.cutChecks();
+  REQUIRE(em.split({{other, 1, 0.5}, {e, 2, 0.5}}) == cadgeom::Status::ok);
+  CHECK_EQ(em.cutChecks() - c, 2u);
+  c = em.cutChecks();
+  const EdgeSamples& s1 = em.edge(e);
+  REQUIRE(em.cutRings({{e, s1.t[1], s1.t[2], true}}) == cadgeom::Status::ok);
+  CHECK_EQ(em.cutChecks() - c, 1u);
+  for (int k = 0; k < m.faces(); k++) CHECK(em.face(k).status == cadgeom::Status::ok);
+  // The whole of f's edge e ringed (as ringCut's circle): its crossing dropped, its cut made again and failing (that
+  // loop no longer winding), the old cut kept.
+  em.restore(e, saved);
+  c = em.cutChecks();
+  REQUIRE(em.cutRings({{e, saved.t.front(), saved.t[saved.t.size() - 2], true}}) == cadgeom::Status::ok);
+  CHECK_EQ(em.cutChecks() - c, 1u);
+  CHECK(em.face(f).status != cadgeom::Status::ok);
+  // Checked again at each call, whatever edges it changed: with g's edge restored, f and g.
+  for (int round = 0; round < 2; round++) {
+    c = em.cutChecks();
+    em.restore(other, em.edge(other));
+    CHECK_EQ(em.cutChecks() - c, 2u);
+  }
+  // e restored: f cut again, checked once, its failure gone with it; then g's edge alone checks g alone.
+  c = em.cutChecks();
+  em.restore(e, saved);
+  CHECK_EQ(em.cutChecks() - c, 1u);
+  CHECK(em.face(f).status == cadgeom::Status::ok);
+  CHECK(em.face(f).code == FaceCause::none);
+  CHECK_EQ(cutCrossings(em, f).size(), 2u);
+  c = em.cutChecks();
+  em.restore(other, em.edge(other));
+  CHECK_EQ(em.cutChecks() - c, 1u);
+  // Edges shared by two faces (ringCut's cylinder and its neighbours): each restore checks the faces using it.
+  cadgeom::Model r = load("ringCut");
+  REQUIRE(r.ok());
+  EdgeMesh er(r, o);
+  size_t shared = 0;
+  for (int k = 0; k < r.edges(); k++) {
+    std::set<int> uses;
+    for (int h = 0; h < r.faces(); h++)
+      for (int i = 0; i < r.faceLoopCount(h); i++) {
+        const int l = r.faceFirstLoop(h) + i;
+        for (int j = 0; j < r.loopCount(l); j++)
+          if (r.coedgeEdge(r.loopFirst(l) + j) == k) uses.insert(h);
+      }
+    shared += uses.size() > 1;
+    c = er.cutChecks();
+    er.restore(k, er.edge(k));
+    CHECK_EQ(er.cutChecks() - c, uses.size());
+  }
+  CHECK(shared > 0);
 }
 
 TEST_CASE("a cut through a span from one edge's last sample into the next edge, the first edge ringed whole "

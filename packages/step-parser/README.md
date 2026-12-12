@@ -12,6 +12,11 @@ npm install @ncotb/step-parser
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`lexical-json`](https://github.com/ncotb/kerne/blob/main/packages/lexical-json/README.md): raw JSON in and out (`step2json`'s lossless form, subsets), with integers and reals kept apart as Part 21 writes them.
+- [`step-schemas`](https://github.com/ncotb/kerne/blob/main/packages/step-schemas/README.md): the EXPRESS dictionaries Layer 2 binds a file against, loaded for the schema its `FILE_SCHEMA` names.
+
 ## Usage
 
 The parser in three layers, each usable alone: Layer 1 is the file as Part 21 (an index of every instance, instances decoded on demand, the writer, raw JSON, subsets), Layer 2 the file against its schema (names, types, attributes by name, reverse references), Layer 3 what the file means (products, assemblies and placements, units, styles, validation properties).
@@ -81,7 +86,7 @@ Every problem is a diagnostic: lexical tolerances in Layer 1 (lone apostrophes, 
 
 Every problem is a diagnostic (`{severity, message, source}`), never a throw: lexical tolerances in Layer 1, unknown entities and schema violations in Layer 2, odd placements and units in Layer 3. Nothing fails a whole file but unreadable input.
 
-- **Lexical tolerances:** an apostrophe ends a string only before `,` or `)` (so `'l'bracket-assembly'` is one string); OCCT's escape leniencies; empty parameters; after an unbalanced quote, reading resynchronizes at the next line starting `#<digits>=`; raw non-ASCII text decodes as UTF-8 where it's valid, else as ISO 8859-1; references beyond 2^32 - 1 read as `$`, with a warning, as OCCT reads them.
+- **Lexical tolerances:** an apostrophe ends a string only before `,` or `)` (so `'l'bracket-assembly'` is one string); OCCT's escape leniencies; empty parameters; after an unbalanced quote, reading resynchronizes at the next line starting `#<digits>=`; raw non-ASCII text (Part 21 asks for ASCII with escapes, but CAD systems write names in their system's encoding) read in the file's text encoding: `parseStep(bytes, { encoding })` and `readStep(source, { encoding })` take one of `TEXT_ENCODINGS` (UTF-8, GBK, Shift_JIS, EUC-KR, Windows-1250, Windows-1251, ISO 8859-1), or `auto` (the default) for `detectTextEncoding`'s guess per file (UTF-8 where it's valid everywhere; else GBK, Shift_JIS where there's kana, Windows-1251 where the runs are Cyrillic words, else ISO 8859-1; EUC-KR and Windows-1250 only when given), `file.textEncoding` the one used and whether it was guessed, a `step.textEncoding` warning saying it (none for a guess of UTF-8, which edition 3 allows); a multi-byte character's second byte is never read as an escape's backslash; references beyond 2^32 - 1 read as `$`, with a warning, as OCCT reads them.
 - **Schemas:** the dictionary `FILE_SCHEMA` names, AP242's for entity names it doesn't know. Values in derived slots and `*` in explicit ones, partials out of order, reals in INTEGER slots, `$` in mandatory attributes: bound by position, with a diagnostic, never a failure.
 - **Binding:** an instance whose records don't match the schema's attribute counts is left unbound, with one exception: a complex instance's `REPRESENTATION_ITEM()` without its name is bound with the name `''`, as OCCT reads it. Its warning is in `BoundInstance.repairs`, which a `Reader` reports; `OpenOptions.missingNames: false` leaves such instances unbound.
 - **Placements** (Layer 3): a representation relationship whose two representations are swapped, and an item-defined transformation whose two items are, are put right as OCCT does, except in files from Alibre (`originating_system` containing 'Alibre'), which assemble only as written. A product mapped into another without an assembly usage occurrence is placed as an occurrence, as OCCT's XCAF does.

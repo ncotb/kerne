@@ -21,7 +21,11 @@ export interface EdgeDetectionBinding {
 }
 
 /** What a run did, in words, or why it didn't (`error`). */
-export interface EdgeRun { text: string; error?: boolean }
+/** How a run of Mesh edge detection ended. */
+export type EdgeOutcome = 'detected' | 'stopped' | 'noModel' | 'loading' | 'nothingSelected';
+
+/** A run of Mesh edge detection: how it ended and its counts (what's compared), and the panel's words for it. */
+export interface EdgeRun { text: string; error?: boolean; outcome: EdgeOutcome; parts?: number; segments?: number }
 
 let panel: { focus(): void; close(): void; values(d: EdgeDetection): void;
   run(d: EdgeDetection, selectionOnly: boolean, on: DetectOn, done: Promise<EdgeRun>): void } | undefined;
@@ -60,6 +64,7 @@ export function edgeDetectionOpen(): boolean {
 function makePanel(b: EdgeDetectionBinding): NonNullable<typeof panel> {
   const dialog = document.createElement('dialog');
   dialog.className = 'cv-dialog floating edge-detection';
+  dialog.dataset.key = 'edgeDetection';
   dialog.tabIndex = -1;
   const title = document.createElement('h2');
   title.className = 'drag';
@@ -101,14 +106,15 @@ function makePanel(b: EdgeDetectionBinding): NonNullable<typeof panel> {
   const said = Object.assign(document.createElement('p'), { className: 'note result', hidden: true });
   const buttons = document.createElement('div');
   buttons.className = 'buttons';
-  const button = (label: string, primary = false) => {
+  const button = (key: string, label: string, primary = false) => {
     const x = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+    x.dataset.action = key;
     if (primary) x.className = 'primary';
     buttons.append(x);
     return x;
   };
-  const detect = button('Detect', true);
-  const defaults = button('Defaults');
+  const detect = button('detect', 'Detect', true);
+  const defaults = button('defaults', 'Defaults');
   dialog.append(title, intro, angle.l, grid.l, which, only, buttons, said);
   document.body.append(dialog);
 

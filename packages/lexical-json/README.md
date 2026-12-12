@@ -12,6 +12,10 @@ npm install @ncotb/lexical-json
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+None.
+
 ## Usage
 
 JSON that keeps integers and reals apart by how they are written, as Part 21 does (`5` and `5.0` differ there, and a schema doesn't always say which a value is). Format-agnostic, for raw JSON of other CAD formats later.
@@ -29,7 +33,7 @@ console.log(stringify({ count: 5n, length: 5, list: new Float64Array([0.1, 2]) }
 console.log(formatReal(1e21), formatReal(-0));               // 1e+21 -0.0
 ```
 
-`parseJson` takes bytes or a string; `formatInt` and `formatString` write single values.
+`parseJson` takes bytes or a string, and throws a `JsonParseError` on invalid JSON: what is wrong by its `code` (`JsonParseCode`: `unexpected`, `duplicateKey`, `expectedDigit`, `invalidUtf8`, ...) and `data` (`JsonParseData`), where by its `offset` in bytes; its message is for people. `formatInt` and `formatString` write single values.
 
 ## More
 

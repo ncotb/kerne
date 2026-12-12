@@ -106,6 +106,12 @@ export interface HealOptions {
    * PCURVE_FIT_TOLERANCE.
    */
   pcurveFitTolerance?: number;
+  /**
+   * The least id a fresh row healing makes (a split's copies) takes: one above the source file's largest id, so none
+   * is another entity's there (a STEP writer keeps ids, and would renumber that entity). Default: one above every id
+   * in the model. healScene gives the scene's (Scene.firstFreshId) where this is absent.
+   */
+  firstFreshId?: number;
 }
 
 /**
@@ -119,7 +125,7 @@ export const PCURVE_FIT_TOLERANCE = 0.0025;
  * The version of what healing makes: bumped when the same model and options heal to other bytes, so a model healed by
  * another version is healed again from its source's values rather than taken as healed (the analysis's healing row).
  */
-export const HEAL_VERSION = 25;
+export const HEAL_VERSION = 30;
 
 /** The fixes as the analysis's healing row holds them: a bit per fix, in HEAL_FIXES order. */
 export function fixesMask(fixes: Iterable<HealFix>): number {

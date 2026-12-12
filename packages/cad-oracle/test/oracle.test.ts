@@ -12,7 +12,8 @@ import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, ed
 import { modelFaceArea, trustedArea } from '../../cad-scene/src/area-oracle.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
-import { type Estimate, type FaceMeasure, init, MAX_MOMENT_DEGREE, Oracle, trusted } from '../src/index.ts';
+import { type Estimate, type FaceMeasure, init, MAX_MOMENT_DEGREE, Oracle, OracleError,
+  type OracleErrorData, trusted } from '../src/index.ts';
 
 const pkg = path.join(import.meta.dirname, '..');
 const built = fs.existsSync(path.join(pkg, 'dist/cad_oracle.wasm'));
@@ -638,7 +639,7 @@ test('a buffer that isn\'t a model, and a disposed oracle', { skip }, async () =
     (e) => e instanceof BrepFormatError && e.code === 'refused');
   const o = new Oracle(module, lune(1, 1, false).buffer);
   o.dispose();
-  assert.throws(() => o.face(0), /disposed/);
+  assert.throws(() => o.face(0), (e) => e instanceof OracleError && e.code === 'disposed');
 });
 
 /** Face `face`'s moments of degree at most `degree` about `center`, by exponent ("abc") then axis. */
@@ -777,8 +778,10 @@ test('faceFlux: faceMoments\' degree-1 x n_x, y n_y, z n_z, the same bits (each 
 test('faceMoments takes degrees 0 to MAX_MOMENT_DEGREE', { skip }, async () => {
   using o = new Oracle(await init(), square(0, 0).buffer);
   assert.equal(o.faceMoments(0, { degree: MAX_MOMENT_DEGREE }).length, 35);
-  assert.throws(() => o.faceMoments(0, { degree: MAX_MOMENT_DEGREE + 1 }), /degree/);
-  assert.throws(() => o.faceMoments(0, { degree: 1.5 }), /degree/);
+  for (const degree of [MAX_MOMENT_DEGREE + 1, 1.5, -1]) {
+    assert.throws(() => o.faceMoments(0, { degree }), (e) => e instanceof OracleError && e.code === 'degree'
+      && (e as OracleError<'degree'>).data.degree === degree);
+  }
 });
 
 test('the vector area of a cone\'s sector beyond its apex: int n dA = 1/2 oint p x dp', { skip }, async () => {
@@ -990,4 +993,44 @@ test('a loose face on a torus is the side Part 42 gives its loop: the rectangle,
     assert.ok(Math.abs(f.area.value - want) < 1e-6 * want, `ccw ${ccw}: ${f.area.value} against ${want}`);
     assert.ok(!f.flags.includes('orientation'), `ccw ${ccw}: ${f.flags}`);
   }
+});
+
+test('sphere faces whose edges pass through the axis where the engine finds no crossing (trj3_s1-md-214): not ok, '
+  + 'or ok within the stated error of the closed form', { skip }, async () => {
+  // Each a whole part from the corpus (test/data). u jumps by pi where an edge passes through the axis, which the
+  // integral of H du sees only as a near-delta; found nowhere, its integrals don't converge, and integrateSplit's
+  // bisections (on noConvergence) come near the area. A quadrature that called the whole span converged with the
+  // jump's share missing gave 10145.9 +/- 1e-3 for #108 (21455.4) and 0.000689 for the hemisphere #1533 (628.3), as
+  // ok: never again, whatever rule integrate takes. The reference is today's area oracle (area-oracle.ts, an
+  // independent closed form), which must trust each face.
+  const module = await init();
+  for (const [part, ids] of [['105', [108, 156]], ['1406', [1481, 1533]], ['13', [16, 53]]] as const) {
+    const b = fs.readFileSync(path.join(import.meta.dirname, 'data', `trj3_s1-md-214-${part}.cbr`));
+    const d = openBrep(new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)));
+    using o = new Oracle(module, d.buffer);
+    for (const id of ids) {
+      let f = -1;
+      for (let i = 0; i < rowCount(d, 'face'); i++) if (d.face.id[i] === id) f = i;
+      assert.ok(f >= 0, `#${id} in part ${part}`);
+      const ref = modelFaceArea(d, f);
+      assert.ok(trustedArea(ref), `today's oracle trusts #${id}: ${JSON.stringify(ref)}`);
+      const m = o.face(f);
+      if (m.area.status !== 'ok') continue;
+      assert.ok(Math.abs(m.area.value - ref.area) <= m.area.error + ref.error,
+        `#${id}: ${m.area.value} +/- ${m.area.error}, ok, against ${ref.area}`);
+    }
+  }
+});
+
+test('a module this layer doesn\'t speak to: OracleError \'module\', with the function it lacks or its version',
+  async () => {
+  // (Fake glue over an empty wasm module: no build needed.)
+  const wasm = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  type Glue = NonNullable<NonNullable<Parameters<typeof init>[0]>['glue']>;
+  const glue = (exports: object) => (async () => exports) as unknown as Glue;
+  const module = (e: unknown) => e instanceof OracleError && e.code === 'module'
+    ? e.data as OracleErrorData['module'] : undefined;
+  await assert.rejects(init({ glue: glue({}), wasm }), (e) => module(e)?.missing === 'co_api_version');
+  await assert.rejects(init({ glue: glue({ _co_api_version: () => 99 }), wasm }),
+    (e) => module(e)?.version?.have === 99 && module(e)?.version?.want !== 99 && module(e)?.missing === undefined);
 });

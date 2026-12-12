@@ -1,8 +1,8 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on AC; load 3.4; speed 4850 on 1 thread, 26226 on 10
-files 517 (0 over 1000 MB skipped), 36 s
-part meshes with triangles 3118, triangles 9687561, vertices 6208098 (4870284 after exact welding)
-exact, by B-rep free edges: closed, free 12; closed, no free 1129; misoriented, free 5; non-manifold, free 11; non-manifold, no free 15; open, free 1939; open, no free 7
-exact: closed 1141, open 1946, misoriented 5, non-manifold 26; degenerate triangles 4802 in 402 parts
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 19.0; speed 4776 on 1 thread, 41113 on 18
+files 517 (0 over 1000 MB skipped), 946 s
+part meshes with triangles 3118, triangles 9687917, vertices 6207583 (4870702 after exact welding)
+exact, by B-rep free edges: closed, free 10; closed, no free 1131; misoriented, free 5; non-manifold, free 11; non-manifold, no free 15; open, free 1941; open, no free 5
+exact: closed 1141, open 1946, misoriented 5, non-manifold 26; degenerate triangles 4805 in 402 parts
   open, e.g.:
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 0 (small_shell): 24 boundary, 0 non-manifold edges, 2 degenerate
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 1 (big_shell): 24 boundary, 0 non-manifold edges, 0 degenerate
@@ -19,16 +19,16 @@ exact: closed 1141, open 1946, misoriented 5, non-manifold 26; degenerate triang
     gkv311-opencascade-dataset/step/bug30014.stp part 69 (P1075-199P001): 0 boundary, 87 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp part 2 (SHEET METAL F3D): 0 boundary, 199 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/trj1_t4m-pe.stp part 0 (T4M): 524 boundary, 56 non-manifold edges, 2 degenerate
-    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step part 11 (KA-5 K2309 modif nov 2016 propose Buggin_0): 72 boundary, 2 non-manifold edges, 275 degenerate
-    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step part 15 (K2400_0): 40 boundary, 4 non-manifold edges, 53 degenerate
+    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step part 11 (KA-5 K2309 modif nov 2016 propose Buggin_0): 72 boundary, 2 non-manifold edges, 273 degenerate
+    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step part 18 (KA-15 K2401 modif nov 2016 propose Buggin Rev_D_0): 0 boundary, 31 non-manifold edges, 196 degenerate
   misoriented, e.g.:
     gkv311-opencascade-dataset/step/trj5_k1-ec-214.stp part 0 (Key1 1): 0 boundary, 0 non-manifold edges, 4 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 3 (DB_304593): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 8 (DB_315935): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 23 (DB_320376): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 27 (DB_320384): 0 boundary, 0 non-manifold edges, 0 degenerate
-1e-7 diag, by B-rep free edges: closed, free 13; closed, no free 1128; misoriented, free 23; non-manifold, free 12; non-manifold, no free 16; open, free 1919; open, no free 7
-1e-7 diag: closed 1141, open 1926, misoriented 23, non-manifold 28; degenerate triangles 5715 in 403 parts
+1e-7 diag, by B-rep free edges: closed, free 11; closed, no free 1130; misoriented, free 21; non-manifold, free 12; non-manifold, no free 16; open, free 1923; open, no free 5
+1e-7 diag: closed 1141, open 1928, misoriented 21, non-manifold 28; degenerate triangles 5822 in 403 parts
   open, e.g.:
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 0 (small_shell): 24 boundary, 0 non-manifold edges, 2 degenerate
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 1 (big_shell): 24 boundary, 0 non-manifold edges, 0 degenerate
@@ -45,19 +45,19 @@ exact: closed 1141, open 1946, misoriented 5, non-manifold 26; degenerate triang
     gkv311-opencascade-dataset/step/bug30014.stp part 69 (P1075-199P001): 0 boundary, 87 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp part 2 (SHEET METAL F3D): 0 boundary, 199 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/trj1_t4m-pe.stp part 0 (T4M): 524 boundary, 56 non-manifold edges, 2 degenerate
-    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step part 11 (KA-5 K2309 modif nov 2016 propose Buggin_0): 72 boundary, 2 non-manifold edges, 695 degenerate
-    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step part 15 (K2400_0): 40 boundary, 4 non-manifold edges, 53 degenerate
+    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step part 11 (KA-5 K2309 modif nov 2016 propose Buggin_0): 72 boundary, 2 non-manifold edges, 693 degenerate
+    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step part 18 (KA-15 K2401 modif nov 2016 propose Buggin Rev_D_0): 0 boundary, 31 non-manifold edges, 296 degenerate
   misoriented, e.g.:
-    gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp part 1 (K1-PE): 0 boundary, 0 non-manifold edges, 2 degenerate
-    gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp part 1 (K1-PE): 0 boundary, 0 non-manifold edges, 2 degenerate
     gkv311-opencascade-dataset/step/trj5_k1-ec-214.stp part 0 (Key1 1): 0 boundary, 0 non-manifold edges, 4 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 1 (DB_320496): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 2 (DB_320386): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 3 (DB_304593): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 4 (DB_320371): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 5 (DB_319531): 0 boundary, 0 non-manifold edges, 0 degenerate
-1e-5 diag, by B-rep free edges: closed, free 8; closed, no free 1123; misoriented, free 25; non-manifold, free 26; non-manifold, no free 22; open, free 1908; open, no free 6
-1e-5 diag: closed 1131, open 1914, misoriented 25, non-manifold 48; degenerate triangles 24708 in 419 parts
+    gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 6 (DB_322805): 0 boundary, 0 non-manifold edges, 0 degenerate
+    gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 8 (DB_315935): 0 boundary, 0 non-manifold edges, 0 degenerate
+1e-5 diag, by B-rep free edges: closed, free 6; closed, no free 1127; misoriented, free 23; non-manifold, free 26; non-manifold, no free 20; open, free 1912; open, no free 4
+1e-5 diag: closed 1133, open 1916, misoriented 23, non-manifold 46; degenerate triangles 24224 in 419 parts
   open, e.g.:
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 0 (small_shell): 24 boundary, 0 non-manifold edges, 2 degenerate
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 1 (big_shell): 24 boundary, 0 non-manifold edges, 0 degenerate
@@ -77,11 +77,11 @@ exact: closed 1141, open 1946, misoriented 5, non-manifold 26; degenerate triang
     gkv311-opencascade-dataset/step/bug30790.step part 15 (Part 16): 75 boundary, 21 non-manifold edges, 527 degenerate
     gkv311-opencascade-dataset/step/bug30790.step part 16 (Part 17): 0 boundary, 22 non-manifold edges, 776 degenerate
   misoriented, e.g.:
-    gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp part 1 (K1-PE): 0 boundary, 0 non-manifold edges, 2 degenerate
-    gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp part 1 (K1-PE): 0 boundary, 0 non-manifold edges, 2 degenerate
     gkv311-opencascade-dataset/step/trj5_k1-ec-214.stp part 0 (Key1 1): 0 boundary, 0 non-manifold edges, 4 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 0 (DB_324248): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 1 (DB_320496): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 2 (DB_320386): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 3 (DB_304593): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 4 (DB_320371): 0 boundary, 0 non-manifold edges, 0 degenerate
+    gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 5 (DB_319531): 0 boundary, 0 non-manifold edges, 0 degenerate
+    gkv311-opencascade-dataset/step/wgehaeuse_surface.stp part 6 (DB_322805): 0 boundary, 0 non-manifold edges, 0 degenerate

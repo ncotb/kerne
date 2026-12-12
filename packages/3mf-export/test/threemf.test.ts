@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
-import { exportView, identity, leafParts, type Mat4, type Mesh, NotRigidError, type Scene } from '@ncotb/cad-scene';
+import { type Diagnostic, exportView, identity, leafParts, type Mat4, type Mesh, NotRigidError, type Scene }
+  from '@ncotb/cad-scene';
 
 /** A NotRigidError naming `where`. */
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
@@ -61,7 +62,7 @@ function scene({ override = true } = {}): Scene {
   const brep = (name: string) => (
     { name, sources: [{ format: 'step', id: 50 }], properties: {},
     origin: [0, 0, 0] as [number, number, number], lods: [],
-    brep: { format: 'step' as const, model: new BrepBuilder().finish() } });
+    brep: { model: new BrepBuilder().finish() } });
   return {
     unit: 'millimetre',
     components: [
@@ -91,7 +92,8 @@ o);
 const write = (s: Scene, opts: ThreeMfOptions = {}, m = meshes()) => threemf(s, viewOf(s, m), opts);
 const bytes = (chunks: Uint8Array[]) => Uint8Array.from(Buffer.concat(chunks));
 const modelXml = (chunks: Uint8Array[]) => strFromU8(unzipSync(bytes(chunks))['3D/3dmodel.model']!);
-const messages = (r: { diagnostics: { message: string }[] }) => r.diagnostics.map((d) => d.message);
+/** A result's diagnostics by code and data. */
+const said = (r: { diagnostics: Diagnostic[] }) => r.diagnostics.map((d) => [d.code, d.data]);
 
 /** A mesh's triangles as corner positions (rotated to start at the least, so orientation counts) with a colour. */
 function triangleSet(read: Read3mf, id: number): string[] {
@@ -131,11 +133,15 @@ test('parts build: valid; an item per placed part at its world transform, welded
   async () => {
   const s = scene();
   const out = write(s, { name: 'model & more', extras: true });
-  assert.deepEqual(messages(out), [
-    "part 'sheet' is not a closed, oriented manifold (4 boundary edges, 2 triangles (a solid needs 4)); left out",
-    '1 hidden part instance left out (3MF has no visibility)',
-    '1 degenerate triangle dropped from 1 part mesh (two corners at one position)',
+  assert.deepEqual(said(out), [
+    ['export.notManifold', { part: 1, name: 'sheet', problems: [{ kind: 'boundary', edges: 4 },
+      { kind: 'fewTriangles', triangles: 2 }], surface: false }],
+    ['export.hiddenLeftOut', { count: 1, format: '3MF' }],
+    ['export.degenerateDropped', { triangles: 1, parts: 1 }],
   ]);
+  // (A degenerate triangle in each of two parts' meshes.)
+  assert.deepEqual(said(write(scene(), {}, new Map([[0, cube()], [1, cube()]]))).at(-1),
+    ['export.degenerateDropped', { triangles: 2, parts: 2 }]);
   assert.deepEqual(out.diagnostics.map((d) => d.severity), ['warning', 'warning', 'info']);
   assert.deepEqual(out.diagnostics[0]!.source, { format: 'step', id: 50 });
   const r = await read3mf(bytes(out.chunks));
@@ -244,9 +250,8 @@ test('assembly build: one item, components following the tree, identical subtree
 test('meshes that are not closed manifolds: left out, or written as surface objects', async () => {
   const s = scene();
   const out = write(s, { nonManifold: 'surface' });
-  assert.equal(messages(out)[0],
-    "part 'sheet' is not a closed, oriented manifold (4 boundary edges, 2 triangles (a solid needs 4)); written as a "
-    + "surface object");
+  assert.deepEqual(said(out)[0], ['export.notManifold', { part: 1, name: 'sheet', problems: [
+    { kind: 'boundary', edges: 4 }, { kind: 'fewTriangles', triangles: 2 }], surface: true }]);
   const r = await read3mf(bytes(out.chunks));
   assert.equal(r.items.length, 3);
   const flat = r.meshes.get(r.items[2]!.object)!;
@@ -254,12 +259,13 @@ test('meshes that are not closed manifolds: left out, or written as surface obje
     ['sheet', OBJECT_TYPE.surface, false, 6]);
   // A cube with a face turned over: left out.
   const o = write(scene(), {}, new Map([[0, cube([2])], [1, sheet()]]));
-  assert.equal(messages(o)[0], "part 'cube & co' is not a closed, oriented manifold (4 misoriented edges); left out");
+  assert.deepEqual(said(o)[0], ['export.notManifold', { part: 0, name: 'cube & co',
+    problems: [{ kind: 'misoriented', edges: 4 }], surface: false }]);
   assert.equal((await read3mf(bytes(o.chunks))).items.length, 0);
   // One inside out, handed over as it is (tessellateScene would have turned it over): left out.
   const inside = write(scene(), {}, new Map([[0, cube(true)], [1, sheet()]]));
-  assert.equal(messages(inside)[0],
-    "part 'cube & co' is not a closed, oriented manifold (inside out (negative volume)); left out");
+  assert.deepEqual(said(inside)[0], ['export.notManifold', { part: 0, name: 'cube & co',
+    problems: [{ kind: 'insideOut' }], surface: false }]);
   assert.equal((await read3mf(bytes(inside.chunks))).items.length, 0);
 });
 
@@ -268,8 +274,8 @@ test('what the source says: a part it calls open is no model object, however clo
   const open = scene();
   open.parts[0]!.closed = false;
   const o = write(open, {});
-  assert.equal(messages(o)[0], "part 'cube & co' is not a closed, oriented manifold (an open shell in the source); "
-    + 'left out');
+  assert.deepEqual(said(o)[0], ['export.notManifold', { part: 0, name: 'cube & co', problems: [],
+    sourceClosed: false, surface: false }]);
   assert.equal((await read3mf(bytes(o.chunks))).items.length, 0);
   const r = await read3mf(bytes(write(open, { nonManifold: 'surface' }).chunks));
   // (The cube twice: its second placement's colour override makes it another look.)
@@ -282,13 +288,16 @@ test('what the source says: a part it calls open is no model object, however clo
   const c = await read3mf(bytes(write(closed, {}).chunks));
   assert.equal(c.meshes.get(c.items[0]!.object)!.type, OBJECT_TYPE.model);
   const gap = write(closed, {}, new Map([[0, cube([2])], [1, sheet()]]));
-  assert.equal(messages(gap)[0], "part 'cube & co' is not a closed, oriented manifold (4 misoriented edges), though "
-    + "the source says it's closed; left out");
+  assert.deepEqual(said(gap)[0], ['export.notManifold', { part: 0, name: 'cube & co',
+    problems: [{ kind: 'misoriented', edges: 4 }], sourceClosed: true, surface: false }]);
 });
 
 test('colorgroup: the Materials extension, not required; colours opaque, with a warning', async () => {
   const out = write(scene(), { colors: 'colorgroup' });
-  assert.equal(messages(out)[2], '1 transparent material written opaque (colorgroup colours are opaque)');
+  assert.deepEqual(said(out)[2], ['export.transparentOpaque', { count: 1 }]);
+  const two = scene();
+  two.materials[1]!.opacity = 0.5;
+  assert.deepEqual(said(write(two, { colors: 'colorgroup' }))[2], ['export.transparentOpaque', { count: 2 }]);
   const xml = modelXml(out.chunks);
   assert.match(xml, /xmlns:m="http:\/\/schemas.microsoft.com\/3dmanufacturing\/material\/2015\/02"/);
   assert.doesNotMatch(xml, /requiredextensions|basematerials/);
@@ -301,7 +310,7 @@ test('colorgroup: the Materials extension, not required; colours opaque, with a 
 
 test('hidden: keep writes hidden instances as ordinary parts', async () => {
   const out = write(scene(), { hidden: 'keep', extras: true });
-  assert.ok(!messages(out).some((m) => m.includes('hidden')));
+  assert.ok(!out.diagnostics.some((d) => d.code === 'export.hiddenLeftOut'));
   const r = await read3mf(bytes(out.chunks));
   assert.equal(r.items.length, 3);
   assert.deepEqual(r.items[2]!.metadata[0]!.value, 'asm / hid / cube & co');
@@ -333,7 +342,7 @@ test('a scene with nothing to draw, many vertices (written in pieces), the same 
   const t = scene({ override: false });
   t.components[0]!.children = [t.components[0]!.children[0]!];
   const out = write(t, {}, new Map([[0, big]]));
-  assert.deepEqual(messages(out), []);
+  assert.deepEqual(said(out), []);
   const r = await read3mf(bytes(out.chunks), { full: false });
   assert.equal(r.meshes.size, 1);
   assert.equal([...r.meshes.values()][0]!.manifold, true);

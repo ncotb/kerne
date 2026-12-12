@@ -47,14 +47,20 @@ test('a whole part\'s failure by return code: the builder\'s refusal, a throw, o
 
 test('a meshed part: its faces failed and left out with their ids, its open edges with theirs', () => {
   const { stats, diagnostics } = meshDiagnostics({ failures: 2, leftOut: 1, failedFaces: [8, 3], leftOutFaces: [11],
-    unjoined: 3, unjoinedEdges: [20, 21], retried: 2, improved: 1, folded: 4, tessError: 't' });
+    unjoined: 3, unjoinedEdges: [20, 21], retried: 2, improved: 1, folded: 4,
+    tessStatuses: [[1001, 3], [1003, 1]], tessStatusFaces: [17] });
   assert.deepEqual(stats, { failures: 2, leftOut: 1, retried: 2, improved: 1, folded: 4, unjoined: 3 });
   assert.deepEqual(diagnostics, [
     coded('error', 'mesh.facesFailed', { count: 3, faces: [8, 3, 11] }),
     coded('info', 'smlib.retried', { retried: 2, improved: 1 }),
     coded('info', 'smlib.folded', { count: 4 }),
     coded('error', 'mesh.openEdges', { count: 3, edges: [20, 21] }),
-    { severity: 'warning', message: 'SMLib: t' },
+    coded('warning', 'smlib.tessellateStatus', { statuses: [{ status: 1001, count: 3 }, { status: 1003, count: 1 }],
+      faces: [17] }),
   ]);
   assert.deepEqual(meshDiagnostics({}).diagnostics, []);
+  assert.deepEqual(meshDiagnostics({ tessStatuses: [], tessStatusFaces: [] }).diagnostics, []);
+  // A shell's call names no face.
+  assert.deepEqual(meshDiagnostics({ tessStatuses: [[1001, 1]], tessStatusFaces: [] }).diagnostics[0]!.data,
+    { statuses: [{ status: 1001, count: 1 }], faces: [] });
 });

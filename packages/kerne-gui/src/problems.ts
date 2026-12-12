@@ -240,7 +240,8 @@ export async function showProblems(name: string, diagnostics: readonly Diagnosti
   };
   const errors = ofKind(diagnostics, 'error').length;
   // (A node's: titled by what it covers, `nut_1 and everything in it`.)
-  await showDialog({ title: `${item ?? name}: ${problemCounts(diagnostics) || 'no errors or warnings'}`,
+  await showDialog({ key: 'problems',
+    title: `${item ?? name}: ${problemCounts(diagnostics) || 'no errors or warnings'}`,
     error: errors > 0,
     body: [...(summary ? [summary] : []), ...(meshed ? [meshed] : []),
     section('error', 'Errors'), section('warning', 'Warnings'), section('target', 'Target warnings')],

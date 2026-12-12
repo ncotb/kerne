@@ -1,8 +1,8 @@
 // Curves on surfaces (T3 lane 1): each face's coedges measured against their edges' curves, and each fix decided per
 // coedge. Its record is what the analysis buffer says of each p-curve and tolerance (PROVENANCE).
 
-import { type BrepData, CURVE_KIND, LOOP_KIND, PROVENANCE, rowCount, SURFACE_KIND, TRACE_STATUS, TRACE_STOP } from
-  '@ncotb/cad-brep';
+import { type BrepData, CURVE_KIND, LOOP_KIND, ORIENTATION, PROVENANCE, rowCount, SURFACE_KIND, TRACE_STATUS,
+  TRACE_STOP } from '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
 import { type CoedgeRef, coded, type Diagnostic, type PcurveWhy, type StopRef, type TraceWhy } from '@ncotb/cad-scene';
 import type { Curve2, ModelEdit } from './edit.ts';
@@ -10,7 +10,7 @@ import { reparameterize, reparameterized } from './fix/reparam.ts';
 import { projected, replacement } from './fix/replace.ts';
 import { planeImage } from './fix/plane.ts';
 import { curveEndGaps, gapTo } from './fix/ends.ts';
-import { closesInFact, evalCurve2, placeOn, wrapInto } from './fix/domain.ts';
+import { closesInFact, evalCurve2, placeOn, shifted, wrapInto } from './fix/domain.ts';
 import { curveOffSurface, type Grids, GROWTH } from './fix/tolerance.ts';
 import { Growth, smallLimit } from './fix/growth.ts';
 import { type HealFix, PCURVE_FIT_TOLERANCE } from './options.ts';
@@ -67,6 +67,17 @@ const PLACE_SAMPLES = 65;
  */
 export const MESH_FIT = 0.05;
 
+/** Whether two lists hold the same numbers (Object.is: -0 apart from 0, NaN equal to itself). */
+function equalNumbers(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+}
+
+/** Whether two 2D curves are the same in every number: their kind, reals and ints. */
+export const sameCurve2 = (a: Curve2, b: Curve2): boolean => a.kind === b.kind && equalNumbers(a.reals, b.reals)
+  && equalNumbers(a.ints, b.ints);
+
 /** Coedges between progress reports. */
 export const PROGRESS_EVERY = 200;
 
@@ -117,6 +128,18 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   const endNeedV = new Float64Array(rowCount(d, 'vertex')), endNeedE = new Float64Array(rowCount(d, 'edge'));
   let worstGiven = 0, worstNew = 0;
   let visited = 0;
+  // The p-curves the pass writes, by edge and surface row: an edge's two uses on one surface given p-curves equal in
+  // every number share one row. Two rows that coincide aren't a seam's two but one curve given twice, which is how a
+  // reader takes them (step-import's seamPcurve: every use the first), so written apart they'd read back as one.
+  const madeOn = new Map<string, { curve: Curve2; row: number }[]>();
+  const pcurveRow = (e: number, surface: number, curve: Curve2): number => {
+    const key = `${e}:${surface}`, rows = madeOn.get(key) ?? [];
+    const same = rows.find((x) => sameCurve2(x.curve, curve));
+    if (same) return same.row;
+    const row = edit.addCurve2(curve);
+    rows.push({ curve, row }), madeOn.set(key, rows);
+    return row;
+  };
   const coedgeRef = (c: number): CoedgeRef => ({ coedge: d.coedge.id[c]!, edge: d.edge.id[d.coedge.edge[c]!]! });
   for (let f = 0; f < rowCount(d, 'face'); f++) {
     const surface = d.face.surface[f]!, onPlane = d.surface.kind[surface] === SURFACE_KIND.plane;
@@ -164,7 +187,9 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     // A p-curve the pass writes (in its edge's parameter, `range` from the start vertex): its ends through the surface
     // against the edge's vertices go into pcurveEnds' needs, as a kept source p-curve's do, since the healed model
     // stores it and every consumer (healing again from that model among them) takes its ends as the boundary's.
-    const wrote = (curve: Curve2, e: number, range: [number, number]) => {
+    const written = new Map<number, { curve: Curve2; range: [number, number] }>();
+    const wrote = (curve: Curve2, e: number, range: [number, number], c: number) => {
+      written.set(c, { curve, range });
       if (!fixes.has('pcurveEnds')) return;
       const a = evalCurve2(curve, range[0]), b = evalCurve2(curve, range[1]);
       if (!a || !b) return;
@@ -184,6 +209,46 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
         if (gap > endNeedV[v]!) endNeedV[v] = gap;
         if (gap > endNeedE[e]!) endNeedE[e] = gap;
       });
+    };
+    // Coedge c's p-curve's ends in (u, v) in its use's order (start, end): the one this pass wrote, else the given
+    // one's (at its own parameters for the edge's start and end: its range, its finite domain, the face API's
+    // travel), unless dropped; else undefined.
+    const useEnds = (c: number): [number, number][] | undefined => {
+      const w = written.get(c);
+      let ends: [number, number][] | undefined;
+      if (w) {
+        const a = evalCurve2(w.curve, w.range[0]), b = evalCurve2(w.curve, w.range[1]);
+        ends = a && b ? [a, b] : undefined;
+      } else {
+        const pc = d.coedge.pcurve[c]!;
+        if (pc < 0 || edit.get('coedge', 'pcurve', c) === -1) return undefined;
+        const r0 = d.coedge.range[2 * c]!, r1 = d.coedge.range[2 * c + 1]!, own = g.curveInfo(pc);
+        const t = Number.isFinite(r0) && Number.isFinite(r1) ? [r0, r1]
+          : Number.isFinite(own.lo) && Number.isFinite(own.hi) ? [own.lo, own.hi] : travelOf(c);
+        if (!t) return undefined;
+        const G = g.evalCurve(pc, t, 0);
+        if (G.status !== 'ok' || G.statuses.some((x) => x !== 0)) return undefined;
+        ends = [[G.values[0]!, G.values[1]!], [G.values[3]!, G.values[4]!]];
+      }
+      return ends && d.coedge.orientation[c] === ORIENTATION.reversed ? [ends[1]!, ends[0]!] : ends;
+    };
+    // A p-curve made where the source gave none (over `range`), on a face periodic in u or v, moved by whole periods
+    // so its use's start meets the end of the use before it in its loop, else its end the start of the use after (a
+    // closed curve's ends are a period apart: only the order tells which copy): a projection or a trace lands on the
+    // copy its search starts from, which can be a period from its neighbours (trj4_k1_geo-tc-214 #5203's face
+    // #5200). A seam's use so takes the side its loop runs along.
+    const aligned = (curve: Curve2, c: number, range: [number, number], prev: number, next: number): Curve2 => {
+      const [pu, pv] = readPeriods();
+      if (!(pu > 0) && !(pv > 0)) return curve;
+      const a = evalCurve2(curve, range[0]), b = evalCurve2(curve, range[1]);
+      if (!a || !b) return curve;
+      const [start, end] = d.coedge.orientation[c] === ORIENTATION.reversed ? [b, a] : [a, b];
+      const before = prev !== c ? useEnds(prev) : undefined, after = next !== c ? useEnds(next) : undefined;
+      const [x, y] = before ? [start, before[1]!] : after ? [end, after[0]!] : [undefined, undefined];
+      if (!x || !y) return curve;
+      const whole = (dx: number, p: number) => p > 0 && Number.isFinite(dx) ? p * Math.round(dx / p) : 0;
+      const du = whole(y[0] - x[0], pu), dv = whole(y[1] - x[1], pv);
+      return du || dv ? shifted(curve, du, dv) ?? curve : curve;
     };
     // A p-curve the pass writes, placed on the surface's domain (fix/domain.ts): poles past a side of a direction that
     // isn't periodic on the face clamped, the 3D move that makes (by the surface's first derivatives over the poles'
@@ -205,7 +270,9 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     };
     for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
       if (d.loop.kind[l] !== LOOP_KIND.edge) continue;
-      for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) {
+      const l0 = d.loop.first[l]!, l1 = l0 + d.loop.count[l]!;
+      for (let c = l0; c < l1; c++) {
+        const before = c === l0 ? l1 - 1 : c - 1, after = c + 1 === l1 ? l0 : c + 1;
         if (++visited % PROGRESS_EVERY === 0) {
           progress({ stage: 'curves', done: visited, total: nc, face: f, coedge: d.coedge.id[c]!,
             edge: d.edge.id[d.coedge.edge[c]!]! });
@@ -283,9 +350,9 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
               : 'fitShort', c);
             return tr.offSurface;
           }
-          const pl = placed(made, c, 'edgeTolerance', range,
+          const pl = placed(pc < 0 ? aligned(made, c, range, before, after) : made, c, 'edgeTolerance', range,
             Math.max(fit.error, Number.isNaN(tr.offSurface) ? 0 : tr.offSurface));
-          edit.set('coedge', 'pcurve', c, edit.addCurve2(pl.curve)), wrote(pl.curve, e, range);
+          edit.set('coedge', 'pcurve', c, pcurveRow(e, surface, pl.curve)), wrote(pl.curve, e, range, c);
           newRange();
           record.pcurveFrom[c] = PROVENANCE.healed;
           record.deviation[c] = fit.error + pl.moved;
@@ -316,6 +383,25 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           let last: [number, number] | undefined;
           for (const x of candidates()) last = x;
           return last;
+        };
+        // A p-curve written in place of the given one, on the copy the given one is on where the face is periodic: the
+        // whole periods between the two's ends' midpoints taken off (a projection or a fit lands on the copy its search
+        // starts from, a period from its loop's neighbours: bm2_pe_t4-B #877's #193). Not where the given one isn't
+        // evaluated at its ends, nor a kind not shifted.
+        const copied = (curve: Curve2): Curve2 => {
+          const t = pc >= 0 ? ends() : undefined;
+          if (!t) return curve;
+          const [pu, pv] = readPeriods();
+          if (!(pu > 0) && !(pv > 0)) return curve;
+          const G = g.evalCurve(pc, t, 0), a = evalCurve2(curve, range[0]), b = evalCurve2(curve, range[1]);
+          if (G.status !== 'ok' || G.statuses.some((x) => x !== 0) || !a || !b) return curve;
+          const P = G.values;
+          const off = (i: number, p: number) => {
+            const x = (P[i]! + P[3 + i]! - (a[i]! + b[i]!)) / 2;
+            return p > 0 && Number.isFinite(x) ? p * Math.round(x / p) : 0;
+          };
+          const du = off(0, pu), dv = off(1, pv);
+          return du || dv ? shifted(curve, du, dv) ?? curve : curve;
         };
         let m: GivenFit = pc >= 0 ? measureGiven(g, d, c, surface, range, candidates, tol.edge(e), periodsOf)
           : { kind: 'unmeasured' as const, why: 'none' };
@@ -352,7 +438,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
             continue;
           }
           const error = (p as { error: number }).error;
-          edit.set('coedge', 'pcurve', c, edit.addCurve2(image)), wrote(image, e, range);
+          edit.set('coedge', 'pcurve', c, pcurveRow(e, surface, image)), wrote(image, e, range, c);
           newRange();
           record.pcurveFrom[c] = PROVENANCE.healed;
           record.deviation[c] = error;
@@ -376,8 +462,9 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
             bare(false);
             continue;
           }
-          const pl = placed(curve, c, by, range, p.error), error = p.error + pl.moved;
-          edit.set('coedge', 'pcurve', c, edit.addCurve2(pl.curve)), wrote(pl.curve, e, range);
+          const pl = placed(aligned(curve, c, range, before, after), c, by, range, p.error);
+          const error = p.error + pl.moved;
+          edit.set('coedge', 'pcurve', c, pcurveRow(e, surface, pl.curve)), wrote(pl.curve, e, range, c);
           newRange();
           record.pcurveFrom[c] = PROVENANCE.healed;
           record.deviation[c] = error;
@@ -405,8 +492,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
           if (m.kind === 'affine' && fixes.has('pcurveReparam')) {
             const curve = reparameterized(d, pc, m.a, m.b, range);
             if (curve) {
-              const pl = placed(curve, c, 'pcurveReparam', range, m.deviation);
-              edit.set('coedge', 'pcurve', c, edit.addCurve2(pl.curve)), wrote(pl.curve, e, range);
+              const pl = placed(copied(curve), c, 'pcurveReparam', range, m.deviation);
+              edit.set('coedge', 'pcurve', c, pcurveRow(e, surface, pl.curve)), wrote(pl.curve, e, range, c);
               newRange();
               record.pcurveFrom[c] = PROVENANCE.healed;
               reparam.add(coedgeRef(c));
@@ -425,7 +512,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
               ints: d.pool.curveInt.subarray(d.curve.int[pc]!) };
             const pl = placed(own, c, 'pcurveEnds', range, kept);
             if (pl.moved > 0) {
-              edit.set('coedge', 'pcurve', c, edit.addCurve2(pl.curve)), wrote(pl.curve, e, range);
+              edit.set('coedge', 'pcurve', c, pcurveRow(e, surface, pl.curve)), wrote(pl.curve, e, range, c);
               record.pcurveFrom[c] = PROVENANCE.healed;
               record.deviation[c] = kept + pl.moved;
               needs(e, kept + pl.moved);
@@ -478,8 +565,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
             keepOff();
             continue;
           }
-          const pl = placed(curve, c, 'pcurveReplace', range, r.error);
-          edit.set('coedge', 'pcurve', c, edit.addCurve2(pl.curve)), wrote(pl.curve, e, range);
+          const pl = placed(copied(curve), c, 'pcurveReplace', range, r.error);
+          edit.set('coedge', 'pcurve', c, pcurveRow(e, surface, pl.curve)), wrote(pl.curve, e, range, c);
           newRange();
           record.pcurveFrom[c] = PROVENANCE.healed;
           record.deviation[c] = r.error + pl.moved;

@@ -11,7 +11,7 @@ import {
   ANALYSIS_COLUMNS, ANALYSIS_MAGIC, ANALYSIS_TABLES, analysisFor, analysisRowCount, type AnalysisRows,
   type AnalysisTableName, type BrepAnalysis, type BrepData, type BrepFormatCode, type BrepFormatData, BrepFormatError,
   COLUMNS, CONTINUITY, FACING,
-  FACING_FROM, LOGICAL, MEASURE_TRUST, modelHash, openAnalysis, openBrep, PER_ENTITY, PROVENANCE, rowCount,
+  FACING_FROM, healingOf, LOGICAL, MEASURE_TRUST, modelHash, openAnalysis, openBrep, PER_ENTITY, PROVENANCE, rowCount,
   SINGULARITY, writeAnalysis,
 } from '../src/index.ts';
 import { sha256Words, sha256WordsJs } from '../src/sha256.ts';
@@ -395,3 +395,35 @@ test('a C and a C++ reader see through cad_analysis.h what the views see', { ski
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+test('healingOf: the healing row of an analysis of this model; none without an analysis or a healing row; an '
+  + 'analysis of another model or of two healing rows refused', async () => {
+  for (const [name, make] of Object.entries(MODELS)) {
+    const d = make().finish(), hash = await modelHash(d);
+    const rows = (healing?: Record<string, number[]>) => {
+      const r = sampleRows(d, hash) as Record<string, unknown>;
+      if (healing) r.healing = healing;
+      else delete r.healing;
+      return writeAnalysis(r as AnalysisRows);
+    };
+    const row = { fixes: [0b1011], pcurveFitTolerance: [0.25], version: [7], sourceCurves: [3], strayPoles: [2] };
+    const want = { fixes: 11, pcurveFitTolerance: 0.25, version: 7, sourceCurves: 3, strayPoles: 2 };
+    const healed = rows(row);
+    assert.deepEqual(await healingOf(d, healed), want, name);
+    assert.deepEqual(await healingOf(d, healed.buffer), want, `${name}: a buffer`);
+    // Put back as its source: a row, no fixes.
+    assert.deepEqual(await healingOf(d, rows({ ...row, fixes: [0] })), { ...want, fixes: 0 }, `${name}: put back`);
+    assert.equal(await healingOf(d, undefined), undefined, `${name}: no analysis`);
+    assert.equal(await healingOf(d, rows()), undefined, `${name}: no healing row`);
+    const two = { fixes: [1, 2], pcurveFitTolerance: [0.1, 0.1], version: [1, 1], sourceCurves: [0, 0],
+      strayPoles: [0, 0] };
+    await assert.rejects(healingOf(d, rows(two)), (e) => e instanceof BrepFormatError && e.code === 'analysisRows'
+      && e.data.table === 'healing' && e.data.rows === 2, `${name}: two rows`);
+    const off = hash.slice();
+    off[0] = off[0]! ^ 1;
+    const other = sampleRows(d, off) as Record<string, unknown>;
+    other.healing = row;
+    await assert.rejects(healingOf(d, writeAnalysis(other as AnalysisRows)),
+      (e) => e instanceof BrepFormatError && e.code === 'otherModel', `${name}: another model's`);
+  }
+});

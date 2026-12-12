@@ -31,12 +31,29 @@ export function withLanHttps(o: ServerOptions): ServerOptions {
   return o.lan && o.https === 'none' ? { ...o, https: 'self' } : o;
 }
 
+/** An environment variable with a value it can't take (`variable`, `value`). */
+export class OptionError extends Error {
+  readonly variable: string;
+  readonly value: string | undefined;
+  constructor(variable: string, value: string | undefined, message: string) {
+    super(message);
+    this.name = 'OptionError';
+    this.variable = variable;
+    this.value = value;
+  }
+}
+
 /** The options from VIEWER_PORT, VIEWER_LAN (1), VIEWER_HTTPS, VIEWER_CONTENT_ROOT, VIEWER_CERT_DIR. */
 export function optionsFromEnv(env: Record<string, string | undefined>): ServerOptions {
   const port = env.VIEWER_PORT ? Number(env.VIEWER_PORT) : DEFAULTS.port;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`bad VIEWER_PORT: ${env.VIEWER_PORT}`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new OptionError('VIEWER_PORT', env.VIEWER_PORT, `bad VIEWER_PORT: ${env.VIEWER_PORT}`);
+  }
   const https = (env.VIEWER_HTTPS || 'none') as ServerOptions['https'];
-  if (!HTTPS.includes(https)) throw new Error(`VIEWER_HTTPS must be one of ${HTTPS.join(', ')}: ${env.VIEWER_HTTPS}`);
+  if (!HTTPS.includes(https)) {
+    throw new OptionError('VIEWER_HTTPS', env.VIEWER_HTTPS,
+      `VIEWER_HTTPS must be one of ${HTTPS.join(', ')}: ${env.VIEWER_HTTPS}`);
+  }
   return withLanHttps({ port, lan: env.VIEWER_LAN === '1', https,
     contentRoot: path.resolve(env.VIEWER_CONTENT_ROOT || DEFAULTS.contentRoot),
     certDir: path.resolve(env.VIEWER_CERT_DIR || DEFAULTS.certDir) });

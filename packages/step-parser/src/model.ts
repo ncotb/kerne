@@ -88,9 +88,9 @@ export interface Diagnostic {
   /** Instance id, when the problem belongs to one instance. */
   id?: number;
   /** What it says, for code (as cad-scene's codes.ts): every parser diagnostic has one (codes.ts). */
-  code?: StepDiagnosticCode;
+  code: StepDiagnosticCode;
   /** The code's data. */
-  data?: StepDiagnosticData[StepDiagnosticCode];
+  data: StepDiagnosticData[StepDiagnosticCode];
 }
 
 /** A diagnostic with a code: its message made from its data. */

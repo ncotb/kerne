@@ -16,7 +16,7 @@
 import { WebIO, type Accessor, type Document, type Material as GltfMaterial, type Node,
   type Primitive } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { boundScene, closeTransforms, coded, dropEmptyAssemblies, dropSourceDegenerate, identity, multiply,
+import { boundScene, closeTransforms, coded, dropEmptyAssemblies, dropSourceDegenerate, GENERATORS, identity, multiply,
   rigidPlacements, sceneFromTree, transformKinds, Y_UP_METRES, type Diagnostic, type Mat4, type Properties, type Scene,
   type TreeExtras, type TreeMaterial, type TreeMesh, type TreeNode, type Vec3 } from '@ncotb/cad-scene';
 
@@ -306,7 +306,9 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
   // (The glTF scene holds the roots, not an assembly of its own; our old files' root node is ours.)
   const own = { format: input instanceof Uint8Array ? 'glb' : 'gltf',
     ...(asset && typeof asset === 'object' && !Array.isArray(asset) ? { asset: asset as Properties } : {}) };
-  const built = sceneFromTree(top, { container: !oursOld, properties: own });
+  // (Our exporter's file without our extras: its generator says so, and its parts' lines are read by their nodes'
+  // names.)
+  const built = sceneFromTree(top, { container: !oursOld, properties: own, ourLayout: generator === GENERATORS.gltf });
   // (In place, without spread arguments: a scene's diagnostics can be many.)
   const after = built.scene.diagnostics.splice(0);
   for (const d of diagnostics) built.scene.diagnostics.push(d);

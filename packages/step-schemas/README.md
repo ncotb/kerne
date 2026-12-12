@@ -12,6 +12,10 @@ npm install @ncotb/step-schemas
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+None at run time. Its generator reads stepcode's EXPRESS schemas ([stepcode](https://github.com/stepcode/stepcode), fetched into kerne's `third_party/`), needed only to generate the committed dictionaries again.
+
 ## Usage
 
 `Schema` dictionaries for AP203 (editions 1 and 2), AP214 (edition 3) and AP242, generated from the EXPRESS long forms in stepcode and committed as JSON (`dict/*.json`, 1.1 MB, 143 kB gzipped; see [Package Dependencies](https://github.com/ncotb/kerne#package-dependencies) in the kerne README for when they are needed). Each holds the entities with their attribute slots in Part 21 order (supertypes first, redeclarations and derived attributes applied), the defined types, selects and enumerations: enough to bind a Part 21 instance's values to names and check their types, not the schemas' rules (WHERE clauses aren't checked).

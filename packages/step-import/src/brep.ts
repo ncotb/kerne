@@ -44,10 +44,10 @@ export interface StepBrepResult {
 export type Warn = (message: string, severity: 'error' | 'warning' | 'info', data: DiagnosticData['import.brep']) =>
   void;
 
-/** `warn` told import.brep's message and data for `text` (and `from`, the diagnostic it carries). */
+/** `warn` told import.brep's message and data for `text` and `from`, the diagnostic it carries. */
 const sayTo = (warn: Warn, text: string, severity: 'error' | 'warning' | 'info',
-  from?: { code: string; data?: unknown }) => {
-  const data = from ? { text, from } : { text };
+  from: { code: string; data: unknown }) => {
+  const data = { text, from };
   warn(messageOf('import.brep', data), severity, data);
 };
 
@@ -118,7 +118,7 @@ function vertexPointsOf(r: Reader): Map<number, number> {
 
 /** Each file's largest instance id: a model's fresh ids (its copies') start above it, so none is a real entity's. */
 const largestIds = new WeakMap<Reader['model'], number>();
-function largestIdOf(r: Reader): number {
+export function largestIdOf(r: Reader): number {
   let n = largestIds.get(r.model);
   if (n === undefined) {
     n = 0;
@@ -751,18 +751,44 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     return row;
   }
 
+  /** A TRIMMED_CURVE's trim's CARTESIAN_POINT (its instance), if it cites one. */
+  const trimPoint = (tc: number, name: string): number | undefined => {
+    for (const v of listOf(r.attr(tc, name))) {
+      if (v.k !== 'ref') continue;
+      const q = r.model.resolve(v.v as number);
+      if (r.is(q, 'CARTESIAN_POINT')) return q;
+    }
+    return undefined;
+  };
+  // A loose face's vertices by the CARTESIAN_POINT its segments' trims cite: one per point instance.
+  const trimVertices = new Map<number, number | null>();
+  const trimVertex = (q: number): number | undefined => {
+    const known = trimVertices.get(q);
+    if (known !== undefined) return known ?? undefined;
+    const c = coords(q);
+    const row = c?.length === 3 ? b.addVertex({ point: scaled(c, ONE) }) : undefined;
+    if (row !== undefined) count('vertex');
+    trimVertices.set(q, row ?? null);
+    return row;
+  };
+
   /**
-   * A CURVE_BOUNDED_SURFACE: a face of its basis surface, each boundary a loop of edges without vertices, one per
-   * segment (its 3D curve, its p-curve on the surface where it has one). With `implicit_outer`, every boundary is an
-   * inner loop of the surface's own extent.
+   * A CURVE_BOUNDED_SURFACE: a face of its basis surface, each boundary a loop of edges, one per segment (its 3D
+   * curve, its p-curve on the surface where it has one). Where every segment's 3D curve is a TRIMMED_CURVE whose two
+   * trims cite CARTESIAN_POINTs and each segment ends at the point the next one in its boundary starts at (the
+   * point instance, whatever the gap: the file says they meet), each point is a vertex, shared by every end citing
+   * it, across boundaries too (how step-export writes a loose face's vertices); else the edges have no vertices,
+   * which cad-brep's rule 10 joins where it can. With `implicit_outer`, every boundary is an inner loop of the
+   * surface's own extent.
    */
   function curveBounded(p: number): number | undefined {
     const sp = r.ref(p, 'basis_surface'), s = surface(sp);
     if (s === undefined) return note({ kind: 'boundedNoSurface' }, p);
     const implicitOuter = bool(p, 'implicit_outer', false);
-    const loops: Loop[] = [];
+    interface Segment { seg: number; c3?: number; pcurve?: number; forward: boolean; ends?: [number, number] }
+    const bounds: { bc: number; segments: Segment[] }[] = [];
     for (const bc of refsOf(r.attr(p, 'boundaries'))) {
-      const coedges: Coedge[] = [];
+      const segments: Segment[] = [];
       for (const seg of refsOf(r.attr(bc, 'segments'))) {
         const pc = r.ref(seg, 'parent_curve');
         const c = r.is(pc, 'PCURVE') ? undefined : curve(pc);
@@ -775,10 +801,29 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
         if (c3 === undefined && pcurve === undefined) {
           return note({ kind: 'boundedBoundary' }, p);
         }
-        const e = b.addEdge({ ...(c3 !== undefined ? { curve: c3 } : {}), sameSense: true, id: id(seg) });
+        // (A trimmed curve runs from its first trim to its second, whatever its sense_agreement.)
+        const tc = r.is(pc, 'SURFACE_CURVE') ? r.ref(pc, 'curve_3d') : pc;
+        const t1 = c3 !== undefined && r.is(tc, 'TRIMMED_CURVE') ? trimPoint(tc, 'trim_1') : undefined;
+        const t2 = t1 !== undefined ? trimPoint(tc, 'trim_2') : undefined;
+        segments.push({ seg, ...(c3 !== undefined ? { c3 } : {}), ...(pcurve !== undefined ? { pcurve } : {}),
+          forward: bool(seg, 'same_sense'), ...(t1 !== undefined && t2 !== undefined ? { ends: [t1, t2] } : {}) });
+      }
+      bounds.push({ bc, segments });
+    }
+    // The use's start and end points: the trims' in the segment's direction.
+    const from = (x: Segment) => x.ends![x.forward ? 0 : 1], to = (x: Segment) => x.ends![x.forward ? 1 : 0];
+    const joined = bounds.every(({ segments: xs }) => xs.every((x, i) =>
+      x.ends && xs[(i + 1) % xs.length]!.ends && to(x) === from(xs[(i + 1) % xs.length]!)));
+    const loops: Loop[] = [];
+    for (const { bc, segments } of bounds) {
+      const coedges: Coedge[] = [];
+      for (const x of segments) {
+        const start = joined ? trimVertex(x.ends![0]) : undefined, end = joined ? trimVertex(x.ends![1]) : undefined;
+        const e = b.addEdge({ ...(x.c3 !== undefined ? { curve: x.c3 } : {}), sameSense: true, id: id(x.seg),
+          ...(start !== undefined && end !== undefined ? { start, end } : {}) });
         count('edge');
-        coedges.push({ edge: e, orientation: bool(seg, 'same_sense') ? 'forward' : 'reversed',
-          ...(pcurve !== undefined ? { pcurve } : {}) });
+        coedges.push({ edge: e, orientation: x.forward ? 'forward' : 'reversed',
+          ...(x.pcurve !== undefined ? { pcurve: x.pcurve } : {}) });
       }
       if (coedges.length) loops.push({ kind: 'edge', coedges, sense: true, id: id(bc),
         bound: implicitOuter ? 'inner' : r.is(bc, 'OUTER_BOUNDARY_CURVE') ? 'outer' : 'unknown' });
@@ -894,6 +939,6 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
   }
   const brep = b.finish();
   for (const x of b.diagnostics)
-    sayTo(warn, x.message, x.severity, x.code ? { code: x.code, data: x.data } : undefined);
+    sayTo(warn, x.message, x.severity, { code: x.code, data: x.data });
   return { brep, counts, seams };
 }

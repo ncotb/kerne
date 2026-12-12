@@ -1,0 +1,101 @@
+# Native backends for Node
+
+A work plan (after 0.5.0), from `docs/backlog.md`'s "Native backends for Node". The direction is in the backlog; the decisions marked below are the user's.
+
+## The goal
+
+The CLI (`kerne-cli`, `stepconv`) and other Node consumers run our native modules (tess-kerne, cad-geom, cad-oracle, and in turn SMLib and OCCT) as native code through Node-API, instead of their WebAssembly builds. Browsers keep the WebAssembly modules unchanged, and Node falls back to them wherever no native build is installed for the platform. Nothing changes for callers: the same `Tessellator` interface, the same results, chosen by the package's export conditions and what's installed.
+
+## Why
+
+- **Memory:** WebAssembly's 32-bit address space limits a module to 4 GB. tess-kerne keeps about 160-190 bytes per triangle, so a part past roughly 15-20M triangles fits only natively, and real models reach tens of millions of triangles in one part (CLAUDE.md, "Scale").
+- **Speed:** native code with the compiler's full optimizations, without WebAssembly's bounds checks. How much faster is a measurement (step 1), not an assumption.
+- **Headroom for later kernels:** booleans and other B-rep operations will be heavier than tessellation.
+
+## What we have
+
+- **C APIs:** each module already has one, the functions its WebAssembly glue calls: tess-kerne's `tc_*`, `cad_geom_api.cpp`, cad-oracle's, and the wrappers `occt_tess.cpp` and `smlib_tess.cpp`. A Node-API binding is a thin layer over them.
+- **Native compiles:** cad-geom, cad-oracle and tess-kerne already build natively for their C++ tests (`build.sh test`, `T=native`, under ASan and UBSan), and SMLib for probes (`build-smlib.sh` with `T=native`). OCCT builds only for WebAssembly today.
+- **The pool:** tess-workers runs each backend in `worker_threads` (Node) or Web Workers, with a timeout and instance recycling. A WebAssembly trap is caught in the worker, and the part fails while the process lives.
+- **The cache key:** it already includes the backend's name and version, and the version includes its module's hash (tess-cache's README), so a native build's results key apart from the WebAssembly build's once the native build has its own hash.
+- **Determinism:** native and WebAssembly results may differ in their last bits. The user's rule: speed and a small codebase first, no chasing bit identity across platforms (no vendored libm, no turning off SIMD).
+
+## Steps
+
+Each step with tests, mutation checks where code decides anything, and the gate; timings only on a quiet host with `scripts/host.ts`'s line, A and B back to back.
+
+### 1. Measure before building
+
+- **Speed:** a native harness over tess-kerne's C API (from its existing native test build) against the WebAssembly module, the same parts, at medium and fine: time and peak memory per part on a corpus sample, including the largest parts.
+- **Memory headroom:** the largest part each build meshes, and where WebAssembly runs out.
+- **Results:** compare the meshes (triangle counts, the records' criteria), to know how far native and WebAssembly differ before anything depends on it.
+- **The deliverable:** a record (an appendix here) with the host line, and a go or no-go per module for the user (decision 1).
+
+### 2. A Node-API binding for tess-kerne
+
+tess-kerne first: it's the default primary backend and its native build is the most mature.
+
+- **The binding:** a small C++ file over `tc_*`, built with Node-API (ABI-stable across Node versions, so one binary per platform and architecture, not per Node version).
+- **The data path:** the request's buffers (the model, the analysis buffer) are passed without copying where Node-API allows. The result's arrays (positions, normals, indices, faces, edges, records) become typed arrays over native memory handed to JavaScript, with a finalizer freeing it, not copied.
+- **The loader:** `@ncotb/tess-kerne` picks native or WebAssembly behind the same `init`. The choice is visible in `info` (for example `build: 'native' | 'wasm'`, a name to confirm), and forcible by an option and an environment variable, for tests and A/B runs.
+- **`version`** includes the native binary's hash as it includes the module's today, so the mesh cache keys the builds apart.
+- **Build script:** `build.sh native` (fresh by the hash of its inputs, as every build script is, and checked by `scripts/check-dist.ts`), for macOS and Linux on arm64 and x64.
+- **Tests:** the package's tests run on both builds; a test that the loader falls back to WebAssembly when the native binary is missing or fails to load (with a diagnostic, not silently).
+
+### 3. Process isolation in the pool
+
+- **The problem:** a native crash (a segfault, an abort, running out of memory) ends the whole process, where a WebAssembly trap is caught. Native backends can't run in `worker_threads` without risking the CLI.
+- **The change:** tess-workers runs native backends in child processes (`child_process.fork` or similar), with the same interface, timeout, recycling and limits; WebAssembly backends stay in worker threads.
+- **Limits:**
+  - **Time:** the pool's time limit applies as today.
+  - **Memory:** a per-process limit replaces WebAssembly's implicit 4 GB, under the part memory budget.
+  - **CPU:** the per-child CPU time where the platform offers it.
+- **Errors:** a crash is a `PoolError` with its own code (for example `lostWorker` with the signal), and the part fails as a trap does today, with the fallback taking it.
+- **Data:** results cross the process boundary as transferable buffers (or shared memory) without a JSON round trip; the cost is measured against worker threads (step 1's harness).
+- **Tests:** a backend that segfaults, aborts and runs out of memory on command; the pool survives each and reports its code.
+
+### 4. cad-geom and cad-oracle
+
+- **The same binding pattern,** for their C APIs. They're called synchronously from TypeScript today (cad-oracle's judging, cad-geom's face API), so a native build loads synchronously too, in the process or worker that calls them.
+- **Risk:** a crash in either takes down its caller. Where they run in the pool's workers (the judge), the isolation of step 3 covers them. Where they run on the calling thread, the risk is weighed in decision 3.
+
+### 5. SMLib
+
+- **A native build of kerne-smlib's module,** the same wrapper over SMLib. `build-smlib.sh` with `T=native` already builds SMLib natively for probes, and `native/tbb/` (oneTBB's serial stand-in) carries over.
+- **Its traps and running out of memory on as1_motor** become crashes natively, so step 3 must be in place first.
+- **SMLib's memory use,** freed from 4 GB, may let parts mesh that fail today; or it may need its own budget (docs/plans/2026-12-10-after-0.5.0-plan.md's as1_motor question).
+
+### 6. OCCT
+
+- **A native OCCT build** beside the WebAssembly one (`build-occt.sh` for the native target, the same `occt_patches/`), linked into a native kerne-occt binding.
+- **Licensing:** kerne-occt stays LGPL-2.1 with the Open CASCADE exception. A prebuilt native binary must keep LGPL's relinking terms as the WebAssembly module does (its source and patches shipped), checked against `docs/licensing.md` before publishing.
+- **Optional for Node,** as OCCT is optional today: last in order.
+
+### 7. Packaging for npm
+
+- **Prebuilt binaries per platform:** macOS arm64 and x64, Linux arm64 and x64 (glibc, and musl to decide). Shipped as optional per-platform packages (for example `@ncotb/tess-kerne-darwin-arm64`), chosen by `os` and `cpu` in `package.json`, or inside the package (decision 2).
+- **No build at install:** no compiler on users' machines. Without a matching binary the WebAssembly module is used.
+- **Reproducibility:** the toolchain pinned as Emscripten is, so a binary's bytes are the same for the same sources on the same platform, recorded per platform (the modules' READMEs).
+- **Staging and checks:** `scripts/npm-stage.ts` and `npm-check.ts` stage and try each platform's package as a dependent would.
+
+### 8. The corpus checks on both
+
+- **Runs:** the corpus checks that mesh run on both builds (an option per check, read by `round.ts`).
+- **A comparing check:** native against WebAssembly per part: the same faces meshed, the same criteria passed, triangle counts and areas within stated tolerances. Differences are classified, not counted, as against OCCT.
+- **The logs say which build made them.**
+
+## Decisions for the user
+
+One at a time:
+
+1. **After step 1's measurements:** go or no-go per module, and the order. The proposal is tess-kerne, then the pool's isolation, then cad-geom and cad-oracle, then SMLib, then OCCT.
+2. **Packaging:** optional per-platform packages, or the binaries inside each package. Linux on musl or glibc only. Windows (untested today) in or out.
+3. **cad-geom and cad-oracle on the calling thread:** accept that a native crash there ends the process, or keep those calls on WebAssembly unless they run in the pool.
+4. **The default in Node:** native wherever installed, or WebAssembly by default with native opt-in until the corpus comparison is clean.
+5. **Names:** the `info` field saying the build, the option and environment variable forcing one.
+
+## Not in this plan
+
+- Browsers: they keep WebAssembly. WebAssembly's Memory64 (beyond 4 GB in browsers) is a separate question.
+- Bit identity between native and WebAssembly results, or across platforms (the user's rule).
+- New kernels or operations: this plan only changes how existing modules run in Node.

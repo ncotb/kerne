@@ -25,6 +25,44 @@ export const END_CHECK = ['unchecked', 'same', 'periods', 'seamOther', 'differen
 export type EndCheck = (typeof END_CHECK)[number];
 export type PcurveMethod = (typeof PCURVE_METHOD)[number];
 
+/** What a Geometry refuses, a caller's bug, by GeometryError's code: its data. */
+export interface GeometryErrorData {
+  /** Used after dispose(). */
+  disposed: Record<string, never>;
+  /** setDeflection's deflection, not a number at least 0. */
+  deflection: { deflection: number };
+  /** paramAtLength's lengths, not one per parameter. */
+  lengths: { params: number; lengths: number };
+  /**
+   * The module isn't the one this layer speaks to (stale, or its glue from another build): a function it lacks
+   * (cg_api_version where it has none), or its API version and this layer's.
+   */
+  module: { missing?: string; version?: { have: number; want: number } };
+}
+export type GeometryErrorCode = keyof GeometryErrorData;
+
+const GEOMETRY_ERROR_MESSAGES: { readonly [C in GeometryErrorCode]: (d: GeometryErrorData[C]) => string } = {
+  disposed: () => 'cad-geom: Geometry used after dispose()',
+  deflection: (d) => `cad-geom: deflection ${d.deflection} refused`,
+  lengths: (d) => `cad-geom: paramAtLength has ${d.lengths} lengths for ${d.params} parameters`,
+  module: (d) => `cad-geom: the module ${d.missing !== undefined ? `lacks ${d.missing}`
+    : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-geom/build.sh `
+    + 'module), with its glue from the same build',
+};
+
+/** A Geometry's refusal: `code` its kind, `data` its facts, the message made from them. */
+export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> extends Error {
+  readonly code: C;
+  readonly data: GeometryErrorData[C];
+
+  constructor(code: C, data: GeometryErrorData[C]) {
+    super((GEOMETRY_ERROR_MESSAGES[code] as (x: GeometryErrorData[C]) => string)(data));
+    this.name = 'GeometryError';
+    this.code = code;
+    this.data = data;
+  }
+}
+
 /** The module's C API version this layer speaks (cg_api_version). */
 const API_VERSION = 3;
 
@@ -97,10 +135,9 @@ async function load(opts: GeomInitOptions): Promise<GeomModule> {
     printErr: () => {},
   }), failed])) as GeomExports;
   const version = exports._cg_api_version;
-  if (typeof version !== 'function' || version() !== API_VERSION) {
-    throw new Error(`cad-geom: the module's API isn't version ${API_VERSION}: rebuild it (packages/cad-geom/build.sh `
-      + 'module), with its glue from the same build');
-  }
+  if (typeof version !== 'function') throw new GeometryError('module', { missing: 'cg_api_version' });
+  const have = version();
+  if (have !== API_VERSION) throw new GeometryError('module', { version: { have, want: API_VERSION } });
   return { exports };
 }
 
@@ -533,7 +570,7 @@ export class Geometry {
   /** paramAtLength from t0[i] forward by length[i] at relTol. */
   paramAtLength(row: number, t0: ArrayLike<number>, length: ArrayLike<number>, relTol: number): Estimates {
     const n = t0.length;
-    if (length.length !== n) throw new RangeError('cad-geom: paramAtLength needs as many lengths as parameters');
+    if (length.length !== n) throw new GeometryError('lengths', { params: n, lengths: length.length });
     const [s, value, error, statuses] = this.call('curve_param_at_length', row, { f64: t0 }, { f64: length }, n,
       relTol, { out: 'f64', n }, { out: 'f64', n }, { out: 'u8', n });
     return { status: STATUS[s]!, value: value as Float64Array, error: error as Float64Array,
@@ -687,7 +724,9 @@ export class Geometry {
    * this where more). Before any face is asked of.
    */
   setDeflection(deflection: number): void {
-    if (this.fn('model_deflection')(this.live(), deflection) !== 0) throw new RangeError(`deflection ${deflection}`);
+    if (this.fn('model_deflection')(this.live(), deflection) !== 0) {
+      throw new GeometryError('deflection', { deflection });
+    }
   }
 
   // -- Faces: 2D geometry on a face's loops (geom2d.h; cad_geom_api.cpp says how the loops, periods, pole lines and
@@ -780,12 +819,12 @@ export class Geometry {
   /** The module's cg_<name> (cad_geom_api.cpp; build.sh exports each). */
   private fn(name: string): Fn {
     const f = this.x[`_cg_${name}`];
-    if (!f) throw new Error(`cad-geom: the module lacks cg_${name}: rebuild it (packages/cad-geom/build.sh module)`);
+    if (!f) throw new GeometryError('module', { missing: `cg_${name}` });
     return f;
   }
 
   private live(): number {
-    if (this.handle < 0) throw new Error('cad-geom: Geometry used after dispose()');
+    if (this.handle < 0) throw new GeometryError('disposed', {});
     return this.handle;
   }
 

@@ -1,5 +1,6 @@
-// The triage records a worker measures with TessellationRequest.records: every face's, (g) and (h) by tess-kerne
-// (loaded for a foreign backend; the backend's own where it's tess-kerne), the columns transferred.
+// The triage records a worker measures with TessellationRequest.records: every face's, crit-longest-edge and
+// crit-triangles by tess-kerne (loaded for a foreign backend; the backend's own where it's tess-kerne), the columns
+// transferred.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

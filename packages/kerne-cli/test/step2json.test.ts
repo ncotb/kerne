@@ -138,3 +138,21 @@ test('the bin script runs under Node with type stripping', () => {
     [path.join(import.meta.dirname, '../bin/step2json.ts'), input, '-q', '--ndjson'], { encoding: 'utf8' });
   assert.equal(out.split('\n')[1], '{"data":{}}');
 });
+
+test('--encoding: raw GBK names guessed and read so, or read in the encoding given; an unknown one a usage error',
+  async () => {
+    // P1's name, Part, as GBK's raw bytes D7F3 D3D2 (\u5de6 \u53f3).
+    const gbk = path.join(tmp, 'gbk.stp');
+    fs.writeFileSync(gbk, FILE.replace("PRODUCT('P1','Part'", "PRODUCT('P1','\xd7\xf3\xd3\xd2'"), 'latin1');
+    const nameOf = async (args: string[]) => {
+      const r = await run([gbk, '-q', ...args]);
+      assert.equal(r.code, 0);
+      const p = readJson(r.out).data[0]!.instances.find((i) => i.id === 4);
+      return p && 'attrs' in p ? p.attrs[1] : undefined;
+    };
+    assert.deepEqual(await nameOf([]), { k: 'str', v: '\u5de6\u53f3' });
+    assert.deepEqual(await nameOf(['--encoding', 'iso-8859-1']), { k: 'str', v: '\u00d7\u00f3\u00d3\u00d2' });
+    const bad = await run([gbk, '--encoding', 'ebcdic']);
+    assert.equal(bad.code, 1);
+    assert.match(bad.err, /unknown encoding 'ebcdic'/);
+  });

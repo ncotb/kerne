@@ -132,6 +132,12 @@ export function meshDiagnostics(diag: Record<string, unknown>): { stats: SmlibSt
     diagnostics.push(coded('error', 'mesh.openEdges', { count: stats.unjoined,
       edges: ids(diag.unjoinedEdges) }));
   }
-  if (diag.tessError) diagnostics.push({ severity: 'warning', message: `SMLib: ${String(diag.tessError)}` });
+  // (SmApiTessellate's statuses other than success: [status, calls] pairs; the faces meshed alone among them.)
+  const statuses = Array.isArray(diag.tessStatuses)
+    ? (diag.tessStatuses as unknown[][]).map(([status, count]) => ({ status: Number(status), count: Number(count) }))
+    : [];
+  if (statuses.length) {
+    diagnostics.push(coded('warning', 'smlib.tessellateStatus', { statuses, faces: ids(diag.tessStatusFaces) }));
+  }
   return { stats, diagnostics };
 }

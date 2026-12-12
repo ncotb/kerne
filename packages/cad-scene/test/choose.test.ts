@@ -33,7 +33,7 @@ function brief(d: Diagnostic): unknown[] {
   if (hasCode(d, 'fallback.noBetter')) return ['fallback.noBetter', d.data.target, d.data.problems];
   if (hasCode(d, 'tessellation.failed')) return ['tessellation.failed', d.data.error];
   if (hasCode(d, 'fallback.failedToo')) return ['fallback.failedToo', d.data.error];
-  return d.code ? [d.code] : [d.message];
+  return [d.code];
 }
 
 /** The cube's sound result: each face 2 triangles, measured at its true area. */
@@ -45,7 +45,14 @@ function sound(): TessellationResult {
 const without = (r: TessellationResult, id: number): TessellationResult => ({ ...r, faces: r.faces.map((f) =>
   (f.entityId === id ? { ...f, count: 0 } : f)) });
 
-/** `r` with a degenerate triangle (two corners one vertex) added to face `id`: (l), a warning under every target. */
+/** `r` with face `id`'s first triangle alone: half its area, crit-area an error under rendering (past 25 %). */
+const halved = (r: TessellationResult, id: number): TessellationResult => ({ ...r, faces: r.faces.map((f) =>
+  (f.entityId === id ? { ...f, count: 3 } : f)) });
+
+/**
+ * `r` with a degenerate triangle (two corners one vertex) added to face `id`: crit-degenerate, a warning under every
+ * target.
+ */
 function degenerate(r: TessellationResult, id: number): TessellationResult {
   const indices: number[] = [];
   const faces = r.faces.map((f) => {
@@ -141,7 +148,7 @@ test('by target: once asked, only the faces the target wants replaced taken: one
 });
 
 test('by target: both warned, the better by criteria, the primary\'s on a tie (said in a note)', async () => {
-  // (Two degenerate triangles against one: l's count.)
+  // (Two degenerate triangles against one: crit-degenerate's count.)
   const { t } = await both(() => degenerate(degenerate(sound(), 22), 22), () => degenerate(sound(), 22));
   const r = await t.tessellate(request({ target: TARGETS.analysis }));
   assert.equal(r.backend, 'a 1, with 1 face by b 1');
@@ -156,8 +163,9 @@ test('by target: both in error, the primary\'s kept (tessellateScene withholds i
   + 'whole; the fallback failing too, the primary\'s', async () => {
   const e = await both(() => without(sound(), 23), () => without(sound(), 23));
   assert.equal((await e.t.tessellate(request())).backend, 'a 1');
+  const broke = coded('error', 'mesh.partFailed', { backend: 'a', kind: 'readFailed', reason: 'it broke' });
   const failed = (): TessellationResult => ({ origin: [0, 0, 0], positions: new Float32Array(),
-    indices: new Uint32Array(), faces: [], diagnostics: [{ severity: 'error', message: 'it broke' }] });
+    indices: new Uint32Array(), faces: [], diagnostics: [broke] });
   const f = await both(failed, sound);
   const r = await f.t.tessellate(request());
   assert.equal(r.backend, 'b 1');
@@ -173,9 +181,9 @@ test('by target: both in error, the primary\'s kept (tessellateScene withholds i
   const e2 = await empty.t.tessellate(request());
   assert.equal(e2.backend, 'b 1');
   assert.deepEqual(e2.diagnostics.map(brief), [['fallback.part', [{ kind: 'threw', error: 'timeout' }]],
-    ['it broke']]);
+    ['mesh.partFailed']]);
   const neither = await both(failed, () => new Error('also'));
-  assert.deepEqual((await neither.t.tessellate(request())).diagnostics.map(brief), [['it broke']]);
+  assert.deepEqual((await neither.t.tessellate(request())).diagnostics.map(brief), [['mesh.partFailed']]);
 });
 
 test('by target: a face taken that the join leaves unsewn put back where that\'s an error (manufacturing), kept '
@@ -216,17 +224,17 @@ function grid(r: TessellationResult, id: number, nu: number, nv: number): Tessel
   return { ...r, positions: Float32Array.from(pos), indices: Uint32Array.from(indices), faces };
 }
 
-test('by target: each side\'s (h) the other\'s backend cap where it has one: a face past its limit in error once '
-  + 'the fallback\'s count is shared, the fallback\'s taken', async () => {
-  // Face 21 both sides' grids, warned of for their unsewn boundaries (a): the primary's 320 x 320 (204,800
+test('by target: each side\'s crit-triangles the other\'s backend cap where it has one: a face past its limit in error '
+  + 'once the fallback\'s count is shared, the fallback\'s taken', async () => {
+  // Face 21 both sides' grids, warned of for their unsewn boundaries crit-manifold: the primary's 320 x 320 (204,800
   // triangles, 1,280 unsewn), the fallback's 200 x 503 (201,200, 1,406). The fallback reports its cap's count, as
-  // tess-kerne does: 3,157, so (h)'s limit is 64 x 3,157 = 202,048 on both once shared.
+  // tess-kerne does: 3,157, so crit-triangles' limit is 64 x 3,157 = 202,048 on both once shared.
   const capped = (): TessellationResult => ({ ...grid(sound(), 21, 200, 503), reported: FACES.map((entityId) => ({
     entityId, deviationCheck: 3, deviation: NaN, normalCheck: 3, normalAngle: NaN, expected: 3157 })) });
   const { t } = await both(() => without(grid(sound(), 21, 320, 320), 23), capped);
   assert.equal((await t.tessellate(request())).backend, 'a 1, with 2 faces by b 1');
-  // (Without a count, the primary's face 21 unverified by (h) between the floor and the ceiling, and the better by
-  // (a): kept.)
+  // (Without a count, the primary's face 21 unverified by crit-triangles between the floor and the ceiling, and the
+  // better by crit-manifold: kept.)
   const plain = await both(() => without(grid(sound(), 21, 320, 320), 23), () => grid(sound(), 21, 200, 503));
   assert.equal((await plain.t.tessellate(request())).backend, 'a 1, with 1 face by b 1');
 });
@@ -240,7 +248,7 @@ test('by target: without one, today\'s rules (no records asked)', async () => {
 });
 
 const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
-  brep: { model, format: 'cad-brep' } }], diagnostics: [], materials: [] } as unknown as Scene);
+  brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene);
 
 test('tessellateScene\'s target: a face withheld that the fallback meshed too names its mesh\'s criteria as well: '
   + 'both in error, or put back in error once composed', async () => {
@@ -251,7 +259,7 @@ test('tessellateScene\'s target: a face withheld that the fallback meshed too na
     const out = await tessellateScene(scene(), t, { target, linearDeflection: 0.01, angularDeflection: 0.5 });
     return out.diagnostics.filter((d) => d.severity === 'error' && d.code?.startsWith('face.')).map(brief);
   };
-  // Both without it: (k) on each side, that alone said (its area follows).
+  // Both without it: crit-complete on each side, that alone said (its area follows).
   assert.deepEqual(await faceErrors(() => without(sound(), 23), () => without(sound(), 23), 'rendering'),
     [['noTriangles', 23, ['a', 'b']]]);
   // One face taken from the fallback, another without triangles on both: the composed result says it too.
@@ -260,7 +268,10 @@ test('tessellateScene\'s target: a face withheld that the fallback meshed too na
   // The fallback's sound in itself but meeting none of the primary's faces: taken, unsewn once composed, an error
   // under manufacturing, so put back; the primary's has none.
   assert.deepEqual(await faceErrors(() => without(sound(), 23), () => moved(sound(), 0.3), 'manufacturing'),
-    [['noTriangles', 23, ['a'], 'b', ['a']]]);
+    [['noTriangles', 23, ['a'], 'b', ['crit-manifold']]]);
+  // The fallback's mesh of it half its area: meshed, so not named as not meshing it; its area error said.
+  assert.deepEqual(await faceErrors(() => without(sound(), 23), () => halved(sound(), 23), 'rendering'),
+    [['noTriangles', 23, ['a'], 'b', ['crit-area']]]);
   // Only the primary's to judge (the fallback's passing elsewhere, no part asked): its criteria alone; outside a
   // FallbackTessellator, the tessellator's name.
   const one = fake('a', () => without(sound(), 23));
@@ -286,7 +297,7 @@ test('tessellateScene\'s target: a face the primary finds unsound with no oracle
   // Alone: the face withheld, saying why, whose mesh, and as its source the face.
   const alone = await tessellateScene(scene(), fake('a', unsound), { target: 'rendering', ...want });
   const e = alone.diagnostics.filter((d) => d.severity === 'error');
-  assert.deepEqual(e.map((d) => [brief(d), d.source]), [[['verdict', 23, 'a', 'error', ['b']],
+  assert.deepEqual(e.map((d) => [brief(d), d.source]), [[['verdict', 23, 'a', 'error', ['crit-area']],
     { format: 'step', id: 23 }]]);
   // (Its area unmeasured: the backend finds its geometry unsound.)
   assert.deepEqual(hasCode(e[0]!, 'face.verdict') && e[0]!.data.findings.map((f) => f.unmeasured), [true]);
@@ -295,24 +306,24 @@ test('tessellateScene\'s target: a face the primary finds unsound with no oracle
   await w.init();
   const ws = await tessellateScene(scene(), w, { target: 'rendering', ...want });
   assert.deepEqual(ws.diagnostics.filter((d) => d.source?.id === 23).map(brief), [['verdict', 23, 'b', 'warning',
-    ['l']]]);
+    ['crit-degenerate']]]);
   // A part the primary failed (it threw), the fallback's whole: its faces' warnings name the fallback's mesh.
   const whole = new FallbackTessellator(fake('a', () => new Error('no')), fake('b', () => degenerate(sound(), 22)));
   await whole.init();
   const wh = await tessellateScene(scene(), whole, { target: 'rendering', ...want });
   assert.deepEqual(wh.diagnostics.filter((d) => d.source?.id === 22).map(brief), [['verdict', 22, 'b', 'warning',
-    ['l']]]);
+    ['crit-degenerate']]]);
 });
 
-test('judgeByTarget: (f) and (g) counted in the part\'s summary alone, a face warned of by them alone no warning '
-  + 'of its own, one warned of by another criterion too naming that one alone', () => {
+test('judgeByTarget: crit-smallest-angle and crit-longest-edge counted in the part\'s summary alone, a face warned of '
+  + 'by them alone no warning of its own, one warned of by another criterion too naming that one alone', () => {
   const r = without(degenerate(sound(), 22), 23);
   const records = faceRecords({ linearDeflection: 0.01 }, r, model, { partSize: 1000 });
   const at = (id: number) => records.entityId.indexOf(id);
-  // Face 22 a degenerate triangle (l) and a 7-degree angle (f), 24 an 8-degree angle (f), 25 an edge 1.2 x
-  // analysis's 5 % of the part's size (g): warnings under analysis too; 23 no triangles (k and b in error); 26 a
-  // 4-degree angle, a warning under manufacturing, an error under analysis (named, as every error is); rendering
-  // judges no angle.
+  // Face 22 a degenerate triangle crit-degenerate and a 7-degree angle crit-smallest-angle, 24 an 8-degree angle
+  // crit-smallest-angle, 25 an edge 1.2 x analysis's 5 % of the part's size crit-longest-edge: warnings under analysis
+  // too; 23 no triangles (k and b in error); 26 a 4-degree angle, a warning under manufacturing, an error under
+  // analysis (named, as every error is); rendering judges no angle.
   records.minAngle[at(22)] = 7 * Math.PI / 180;
   records.minAngle[at(24)] = 8 * Math.PI / 180;
   records.longestEdge[at(25)] = 60;
@@ -324,13 +335,14 @@ test('judgeByTarget: (f) and (g) counted in the part\'s summary alone, a face wa
     const ids = own.map((d) => d.source!.id);
     assert.deepEqual(ids, g ? [22, 23, 26] : [22, 23], t);
     assert.equal(own.filter((d) => d.severity === 'error').length, g ? 2 : 1);
-    assert.deepEqual(own.map(brief), [['verdict', 22, 'a', 'warning', ['l']], ['noTriangles', 23, ['a']],
-      ...(g ? [['verdict', 26, 'a', 'error', ['f']]] : [])], t);
+    assert.deepEqual(own.map(brief), [['verdict', 22, 'a', 'warning', ['crit-degenerate']], ['noTriangles', 23, ['a']],
+      ...(g ? [['verdict', 26, 'a', 'error', ['crit-smallest-angle']]] : [])], t);
     // (Face 26's angle: 4 degrees against the target's 10.)
     const angle = TARGETS.analysis.meshing.minAngle!;
-    assert.deepEqual(own.map((d) => hasCode(d, 'face.verdict') && d.data.findings), [[{ criterion: 'l', value: 1 }],
-      false, ...(g ? [[{ criterion: 'f', value: 4 * Math.PI / 180, limit: angle, ratio: angle / (4 * Math.PI / 180) }]]
-        : [])], t);
+    const small = { criterion: 'crit-smallest-angle', value: 4 * Math.PI / 180, limit: angle,
+      ratio: angle / (4 * Math.PI / 180) };
+    assert.deepEqual(own.map((d) => hasCode(d, 'face.verdict') && d.data.findings),
+      [[{ criterion: 'crit-degenerate', value: 1 }], false, ...(g ? [[small]] : [])], t);
     const summary = diagnostics.filter((d) => !d.code?.startsWith('face.'));
     assert.equal(summary.length, 1);
     const data = hasCode(summary[0]!, 'target.summary') ? summary[0].data : undefined;
@@ -342,20 +354,22 @@ test('judgeByTarget: (f) and (g) counted in the part\'s summary alone, a face wa
     const back = judgeByTarget({ ...r, records: rev }, TARGETS[t], ctx).diagnostics
       .find((d) => d.code === 'target.summary');
     assert.deepEqual(back?.data, data);
-    // Each criterion with its faces: no triangles (k) and the area (b) face 23's; the angle (f) 22, 24 and 26, 26
-    // an error under analysis; the edge (g) 25's, under analysis alone; the degenerate triangle (l) 22's.
+    // Each criterion with its faces: no triangles (crit-complete) and the area (crit-area) face 23's; the angle
+    // (crit-smallest-angle) 22, 24 and 26, 26 an error under analysis; the edge (crit-longest-edge) 25's, under
+    // analysis alone; the degenerate triangle (crit-degenerate) 22's.
+    const cf = (criterion: string, faces: number[]) => ({ criterion, faces });
     assert.deepEqual([data?.errors, data?.warnings], g
-      ? [[{ criterion: 'k', faces: [23] }, { criterion: 'b', faces: [23] }, { criterion: 'f', faces: [26] }],
-        [{ criterion: 'f', faces: [22, 24] }, { criterion: 'g', faces: [25] }, { criterion: 'l', faces: [22] }]]
-      : [[{ criterion: 'k', faces: [23] }, { criterion: 'b', faces: [23] }],
-        [{ criterion: 'f', faces: [22, 24, 26] }, { criterion: 'l', faces: [22] }]], t);
+      ? [[cf('crit-complete', [23]), cf('crit-area', [23]), cf('crit-smallest-angle', [26])],
+        [cf('crit-smallest-angle', [22, 24]), cf('crit-longest-edge', [25]), cf('crit-degenerate', [22])]]
+      : [[cf('crit-complete', [23]), cf('crit-area', [23])],
+        [cf('crit-smallest-angle', [22, 24, 26]), cf('crit-degenerate', [22])]], t);
   }
   // Rendering: no angle judged, so only the degenerate triangle warned of.
   const rd = judgeByTarget({ ...r, records }, TARGETS.rendering, ctx).diagnostics;
   assert.deepEqual(rd.filter((d) => d.code?.startsWith('face.')).map((d) => d.source!.id), [22, 23]);
   const rs = rd.find((d) => d.code === 'target.summary')!;
   assert.deepEqual(hasCode(rs, 'target.summary') && [rs.data.warned, rs.data.warnings], [[22],
-    [{ criterion: 'l', faces: [22] }]]);
+    [{ criterion: 'crit-degenerate', faces: [22] }]]);
 });
 
 test('judgeByTarget: the backend\'s errors that faces failed to mesh leave out the faces judged, dropped where '
@@ -367,8 +381,8 @@ test('judgeByTarget: the backend\'s errors that faces failed to mesh leave out t
     // (Counted, not named: #23 among the 11, the records' face without triangles.)
     failed(3, []), failed(11, ten),
     coded('info', 'mesh.causes', { causes: [{ face: 23, status: 'invalidModel', cause: 'x' }] }),
-    // (Not one: its words alone, and a warning.)
-    { severity: 'error', message: '1 faces failed to mesh: #23' },
+    // (Not one: its words under another code, and a warning.)
+    { ...coded('error', 'occt.printed', { text: 'x', charsLeftOut: 0 }), message: '1 faces failed to mesh: #23' },
     { ...failed(1, [23]), severity: 'warning' }];
   const r = without(sound(), 23);
   const records = faceRecords({ linearDeflection: 0.01 }, r, model, { partSize: 1000 });
@@ -410,12 +424,13 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.deepEqual(errors[0]!.source, { format: 'step', id: 23 });
   const w22 = out.diagnostics.find((d) => d.severity === 'warning' && d.source?.id === 22)!;
   assert.deepEqual(brief(w22).slice(0, 4), ['verdict', 22, 'a', 'warning']);
-  assert.ok(hasCode(w22, 'face.verdict') && w22.data.findings.some((f) => f.criterion === 'l' && f.value === 1));
+  assert.ok(hasCode(w22, 'face.verdict')
+    && w22.data.findings.some((f) => f.criterion === 'crit-degenerate' && f.value === 1));
   const summary = out.diagnostics.filter((d) => d.code === 'target.summary');
   assert.equal(summary.length, 1);
   assert.deepEqual(hasCode(summary[0]!, 'target.summary') && [summary[0].data.withheld, summary[0].data.errors,
-    summary[0].data.warnings], [[23], [{ criterion: 'k', faces: [23] }, { criterion: 'b', faces: [23] }],
-  [{ criterion: 'l', faces: [22] }]]);
+    summary[0].data.warnings], [[23], [{ criterion: 'crit-complete', faces: [23] },
+    { criterion: 'crit-area', faces: [23] }], [{ criterion: 'crit-degenerate', faces: [22] }]]);
   assert.deepEqual(summary[0]!.source, { id: 7 });
   // (Face 22's degenerate triangle dropped by tessellateScene after: 2 a face.)
   assert.equal(lod.mesh.indices.length / 3, 10);
@@ -455,7 +470,8 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.ok(!t.diagnostics.some((x) => hasCode(x, 'target.summary') || x.code?.startsWith('face.')));
 });
 
-test('tessellateScene\'s target judges a face\'s normals (d) against the faces\' angle, not the edges\'', async () => {
+test('tessellateScene\'s target judges a face\'s normals crit-angle against the faces\' angle, not the edges\'',
+  async () => {
   // (Face 22's normals 0.3 apart: within the faces' 0.5, past the edges' 0.25.)
   const angled = (): TessellationResult => {
     const r = sound();
@@ -473,5 +489,5 @@ test('tessellateScene\'s target judges a face\'s normals (d) against the faces\'
   const tight = await tessellateScene(scene(), fake('a', angled), { target: 'rendering', linearDeflection: 0.01,
     angularDeflection: 0.25, edgeAngularDeflection: 0.25 });
   assert.deepEqual(tight.diagnostics.filter((d) => d.source?.id === 22).map(brief), [['verdict', 22, 'a', 'warning',
-    ['d']]]);
+    ['crit-angle']]]);
 });

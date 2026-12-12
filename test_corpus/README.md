@@ -12,6 +12,8 @@
 
 `demos/pull.sh` (runnable from any directory) fetches the models of the mcad-step dataset (https://huggingface.co/datasets/ncotb/mcad-step) into `demos/`, or brings them up to date: each `<name>.stpZ` checked against the dataset's `SHA256SUMS`, with its `ATTRIBUTION.md` (each model's title, author, source and license); `DEMOS_REV=<revision>` for another than `main`. 46 models, about 160 MB; no account needed. Each file is the source as published, gzipped, with a comment after `HEADER;` giving its title, author, source, license and how to ask for a takedown. `demos/` is git-ignored except for `pull.sh`.
 
+`npm run content-listing` writes `content-listing.json` here (git-ignored): every file below this directory the viewer opens, which its Load Demo or URL... lists below the demo models when the dev server serves this directory as its content root. Run it again after fetching or adding files.
+
 `demos.txt` lists them for the corpus checks (by path relative to `third_party/`, as `third_party.txt`), but for NIST's PMI parts, which `third_party.txt` already has. `scripts/mcad-step.ts` prepares the dataset from a table of the models (their sources, authors, licenses and rights checks); the table and the sources are kept outside the repository. `scripts/mcad-catalog.ts` writes its `catalog.json` (each model's files, sizes, hashes, schema, parts, faces, triangles at each profile) and `previews/` (a transparent picture of each), which the viewer's demo picker reads; a model whose row says yes in the table's optional `disabled` column stays in the dataset but isn't offered. `scripts/mcad-upload.ts` does both and uploads what changed as one commit (listing the changes without `--upload`; a write token from `hf auth login`).
 
 ## Local models
@@ -21,6 +23,8 @@
 ## Setup
 
 `third_party/pull.sh` (runnable from any directory) makes the checkouts, or updates them if they exist: the git repositories are shallow-cloned and later fast-forwarded, and each NIST package is downloaded and extracted again only when the server's Last-Modified date changes. About 1.5 GB in all.
+
+`planted/<check>-<plant>.txt` list files of `third_party.txt` where a corpus check's rarely landing plant lands, for quick planted runs (`../corpus_checks/README.md`).
 
 Then run the corpus checks in `corpus_checks/`, for example `node corpus_checks/writer_corpus.ts`. Each check takes an optional list file in place of `third_party.txt`, and stops with a hint to run `pull.sh` if corpus files are missing.
 

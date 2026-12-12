@@ -141,6 +141,22 @@ export function placeOn(g: Geometry, surface: number, si: SurfaceInfo, c: Curve2
   return { placed: p, moved };
 }
 
+/** Curve c (a 2D line or B-spline) moved by (du, dv) (a line's point, a B-spline's poles); another kind undefined. */
+export function shifted(c: Curve2, du: number, dv: number): Curve2 | undefined {
+  if (c.kind === CURVE_KIND.line) {
+    const r = c.reals;
+    return { kind: c.kind, reals: [r[0]! + du, r[1]! + dv, r[2]!, r[3]!, r[4]!], ints: [] };
+  }
+  if (c.kind !== CURVE_KIND.bspline) return undefined;
+  // (Its own reals only, as intoDomain's.)
+  const n = c.ints[1]!, nk = c.ints[2]!, rational = c.ints[3]! !== 0, ni = 7 + nk;
+  const reals = Array.from({ length: nk + 2 * n + (rational ? n : 0) }, (_, j) => c.reals[j]!);
+  for (let j = 0; j < n; j++) {
+    reals[nk + 2 * j] = reals[nk + 2 * j]! + du, reals[nk + 2 * j + 1] = reals[nk + 2 * j + 1]! + dv;
+  }
+  return { kind: c.kind, reals, ints: Array.from({ length: ni }, (_, j) => c.ints[j]!) };
+}
+
 /** Curve c (a 2D line or B-spline in the model's form, rational or not) at t, or undefined for another kind. */
 export function evalCurve2(c: Curve2, t: number): [number, number] | undefined {
   if (c.kind === CURVE_KIND.line) {
