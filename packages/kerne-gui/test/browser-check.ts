@@ -1198,6 +1198,8 @@ await check('override appearance', async () => {
     ui.select([child]);
     ui.hideSelected();
     const refreshed = c.read().visibility;
+    // (Hide selected cleared the selection: ui.ts's thenClear.)
+    ui.select([child]);
     ui.showSelected();
     const reshown = c.read().visibility;
     // The panel follows a selection of one node; several, or none, leave it; a right-click on a row not selected shows
@@ -1356,6 +1358,9 @@ await check('tree menu others and selected', async () => {
     await menu(p3, 'showAll');
     // Hide selected and Show selected: the selection's, not p3's.
     out.hideSel = await menu(p3, 'hideSelected');
+    // (Hide selected cleared the selection: ui.ts's thenClear. Selected again, through the interface.)
+    out.clearedAfter = [...ui.selected()];
+    cadViewer.select([p1, p2].map((p) => m.pathOf(p)));
     out.showSel = await menu(p3, 'showSelected');
     // Hide others then Show others, with no Show all after it (so the overrides Show others removes must be recorded),
     // then Hide others on a sibling (which hides p3, not itself: a replay without either recording differs).
@@ -1394,7 +1399,8 @@ await check('tree menu others and selected', async () => {
   expect(same(a.othersOne, a.want.othersOne) && a.othersOne.hidden.includes(a.paths[0]) &&
     !a.othersOne.hidden.includes(a.paths[2]), `Hide others outside the selection: that node's: ${j}`);
   expect(same(a.hideSel, a.want.hideSel) && a.hideSel.hidden.includes(a.paths[0]) &&
-    !a.hideSel.hidden.includes(a.paths[2]), `Hide selected: the selection's: ${j}`);
+    !a.hideSel.hidden.includes(a.paths[2]) && JSON.stringify(a.clearedAfter) === '[]',
+  `Hide selected: the selection's, cleared after: ${j}`);
   // (Nothing above them hidden: their hiding cleared, no shown override needed.)
   expect(!a.showSel.hidden.some((p: string) => a.paths.slice(0, 2).some((q: string) => q.startsWith(p))),
   `Show selected: the selection's: ${j}`);
@@ -1726,10 +1732,16 @@ await check('tree menu hide and show', async () => {
     ui.select([p1, p2]);
     await frame();
     const owns = () => [p1, p2, p3].map((p) => m.ownOverride(p) ?? null);
-    const several = async (id, choose) => ({ ...await menu(id, choose), owns: owns(), selected: ui.selected(),
-      focused: +document.querySelector('#tree .tree-row.focused')?.dataset.id });
+    // (Each with the two selected again: what acts on the selection clears it after, ui.ts's thenClear.)
+    const several = async (id, choose) => {
+      ui.select([p1, p2]);
+      await frame();
+      return { ...await menu(id, choose), owns: owns(), selected: [...ui.selected()],
+        focused: +document.querySelector('#tree .tree-row.focused')?.dataset.id };
+    };
     const multi = { hide: await several(p1, 'hide'), show: await several(p2, 'show'),
-      panel: (await menu(p1, 'overrideAppearance'), document.querySelector('dialog.cv-dialog.floating h2 span')
+      panel: (ui.select([p1, p2]), await menu(p1, 'overrideAppearance'),
+        document.querySelector('dialog.cv-dialog.floating h2 span')
         ?.textContent), name: m.nodes[p1].name, remove: await several(p1, 'removeOverride'),
       outside: await several(p3, 'hide'), p: [p1, p2, p3] };
     // (The menu only opened, then closed: the focus still moved, though nothing else is drawn again.)
@@ -1770,7 +1782,7 @@ await check('tree menu hide and show', async () => {
   const both = JSON.stringify(mu.p.slice(0, 2));
   expect(JSON.stringify(ownItems(mu.hide.items)) === all && JSON.stringify(mu.hide.owns) ===
     '[{"hidden":true},{"transparent":true,"alpha":0.5,"hidden":true},null]' && JSON.stringify(mu.hide.selected) ===
-    both, `Hide on the selection: ${j}`);
+    '[]', `Hide on the selection, the selection cleared after: ${j}`);
   expect(JSON.stringify(mu.show.owns) === '[{"hidden":false},{"transparent":true,"alpha":0.5,"hidden":false},null]',
     `Show on the selection: ${j}`);
   expect(mu.panel === `Override Appearance: ${mu.name}`, `Override Appearance... on the one clicked: ${j}`);
@@ -1782,7 +1794,7 @@ await check('tree menu hide and show', async () => {
       '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
-  // The focus (the outlined row) moved to each row right-clicked, the selection kept.
+  // The focus (the outlined row) moved to each row right-clicked.
   expect(mu.hide.focused === mu.p[0] && mu.show.focused === mu.p[1] && mu.outside.focused === mu.p[2] &&
     mu.opened.focused === mu.p[0] && mu.opened.open,
     `the focus on the row right-clicked: ${j}`);
@@ -1797,6 +1809,49 @@ await check('tree menu hide and show', async () => {
   })()`) as { after: { divergences: Div[]; overrides: unknown } };
   expect(replayed.after.divergences.length === 0 && JSON.stringify(replayed.after.overrides) ===
     JSON.stringify(a.overrides), `replayed: ${JSON.stringify(replayed.after)} ${j}`);
+  return undefined;
+});
+// What acts on the selection clears it after (ui.ts's thenClear): Hide selected leaves nothing selected, recorded as
+// a `cleared` selection; a recording marked selectionCleared replays so (Show selected after it then finds nothing to
+// show), and an older one, without the mark or the cleared selection, replays with the selection kept (Show selected
+// shows the parts again), as it was made.
+await check('selection cleared after', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const m = viewer.nodes, [p1, p2] = m.nodes.filter((n) => n.kind === 'part').map((n) => n.id);
+    const press = (name) => ui.controls().find((c) => c.key === name).$button.click();
+    cadViewer.record(true);
+    cadViewer.select([p1, p2].map((p) => m.pathOf(p)));
+    press('Hide selected');
+    const cleared = [...ui.selected()];
+    await cadViewer.idle();
+    const rec = cadViewer.record(false);
+    const hideEvent = rec.events.find((e) => e.type === 'control' && e.path.endsWith('Hide selected'));
+    // (Show selected pressed after Hide selected; the recording's end, its last state, left out: replay would set it.)
+    const end = rec.events.at(-1), show = { ...hideEvent, t: end.t, path: hideEvent.path.replace('Hide selected',
+      'Show selected') };
+    const marked = { ...rec, events: [...rec.events.slice(0, -1), show] };
+    const { selectionCleared, ...older } = marked;
+    older.events = older.events.filter((e) => !(e.type === 'select' && e.source === 'cleared'));
+    // (Replay loads the model again: its nodes found again by path.)
+    const paths = [p1, p2].map((p) => m.pathOf(p));
+    const hidden = () => paths.map((p) => viewer.nodes.hiddenInTree(viewer.nodes.find(p)));
+    const replayMarked = await cadViewer.replay(marked);
+    const afterMarked = hidden();
+    const replayOlder = await cadViewer.replay(older);
+    const afterOlder = hidden();
+    return { cleared, mark: selectionCleared === true, clearedEvents: rec.events.filter((e) => e.type === 'select' &&
+      e.source === 'cleared').length, afterMarked, afterOlder, divergences: [...replayMarked.divergences,
+      ...replayOlder.divergences].length };
+  })()`) as { after?: { cleared: number[]; mark: boolean; clearedEvents: number; afterMarked: boolean[];
+    afterOlder: boolean[]; divergences: number } };
+  const a = r.after!;
+  const j = JSON.stringify(a);
+  expect(JSON.stringify(a.cleared) === '[]' && a.mark && a.clearedEvents === 1,
+    `Hide selected clears the selection, recorded: ${j}`);
+  expect(JSON.stringify(a.afterMarked) === '[true,true]', `replayed as recorded since: Show selected finds none: ${j}`);
+  expect(JSON.stringify(a.afterOlder) === '[false,false]', `an older recording: the selection kept: ${j}`);
   return undefined;
 });
 // The menus' Make transparent and Restore opacity (the tree's row, the view's pick): at Selection's Transparency's
@@ -1825,10 +1880,14 @@ await check('menu transparency', async () => {
     ui.controls().find((c) => c.key === 'Opacity').setValue(0.6);
     cadViewer.select([m.pathOf(p2), m.pathOf(p3)]);
     const two = await menu(p2, 'makeTransparent');
+    // (Make transparent on the selection cleared it: ui.ts's thenClear. Selected again, through the interface.)
+    const clearedAfter = [...ui.selected()];
+    cadViewer.select([m.pathOf(p2), m.pathOf(p3)]);
     const restored = await menu(p3, 'restoreOpacity');
     const rec = cadViewer.record(false);
-    return { one, two, restored, rec, end: [p1, p2, p3].map((p) => m.pathOf(p)) };
-  })()`) as { after: { one: unknown[]; two: unknown[]; restored: unknown[]; rec: unknown; end: string[] } };
+    return { one, two, clearedAfter, restored, rec, end: [p1, p2, p3].map((p) => m.pathOf(p)) };
+  })()`) as { after: { one: unknown[]; two: unknown[]; clearedAfter: number[]; restored: unknown[]; rec: unknown;
+    end: string[] } };
   const a = r.after;
   const replayed = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;
@@ -1842,6 +1901,7 @@ await check('menu transparency', async () => {
   expect(JSON.stringify(a.one) === JSON.stringify([t(0.3), null, null]), `on the node, at the Opacity: ${j}`);
   expect(JSON.stringify(a.two) === JSON.stringify([t(0.3), t(0.6), t(0.6)]), `on the selection, at the new Opacity: ${
     j}`);
+  expect(JSON.stringify(a.clearedAfter) === '[]', `the selection cleared after: ${j}`);
   expect(JSON.stringify(a.restored) === JSON.stringify([t(0.3), null, null]), `restored on the selection: ${j}`);
   expect(replayed.after.divergences.length === 0 && JSON.stringify(replayed.after.owns) ===
     JSON.stringify(a.restored), `replayed: ${j}`);
@@ -2123,7 +2183,10 @@ await check('view context menu', async () => {
     item('makeTransparent')?.click();
     await frame();
     out.emptyMade = alphas();
+    // (The selection cleared after: ui.ts's thenClear.)
+    out.emptyCleared = [...ui.selected()];
     ui.setOverride(other, {});
+    ui.select([other]);
     await cadViewer.idle();
     // A part's menu, the selection another part: Make selected transparent on the selection, not on the part.
     rightClick(spot.x, spot.y);
@@ -2131,6 +2194,7 @@ await check('view context menu', async () => {
     item('makeSelectedTransparent')?.click();
     await frame();
     out.selectedMade = alphas();
+    out.selectedCleared = [...ui.selected()];
     ui.setOverride(other, {});
     await cadViewer.idle();
     elsewhere();
@@ -2194,8 +2258,10 @@ await check('view context menu', async () => {
     !a.rightEmpty.menu.includes('Pick...') && a.rightEmpty.focused === a.part && a.rightEmpty.lit === 0,
   `a right-click on nothing, something selected: the selection's menu, the cursor where it was, no highlight: ${j}`);
   const made = (x: unknown) => JSON.stringify(x);
-  expect(made(a.emptyMade) === made({ part: null, other: 0.3 }), `the selection's menu's Make transparent: ${j}`);
-  expect(made(a.selectedMade) === made({ part: null, other: 0.3 }), `a part's menu's Make selected transparent: ${j}`);
+  expect(made(a.emptyMade) === made({ part: null, other: 0.3 }) && made(a.emptyCleared) === '[]',
+    `the selection's menu's Make transparent, the selection cleared after: ${j}`);
+  expect(made(a.selectedMade) === made({ part: null, other: 0.3 }) && made(a.selectedCleared) === '[]',
+    `a part's menu's Make selected transparent, the selection cleared after: ${j}`);
   expect(a.viewMenu.menu.join() === 'Show all,Select all,Select by ID...,Zoom all' &&
     a.viewPress.menu.join() === a.viewMenu.menu.join(), `on nothing, nothing selected: the view's menu: ${j}`);
   expect(a.drag.menu.length === 0, `a right-drag: ${j}`);

@@ -209,6 +209,11 @@ export interface Ui {
   showSettings(): Promise<void>;
   /** Settings changed through their controls remembered (off while a replay sets them). */
   remember: boolean;
+  /**
+   * What acts on the selection leaves it selected rather than clearing it (`thenClear`): while an older recording,
+   * made before the selection was cleared after, replays.
+   */
+  keepSelection: boolean;
   /** Mesh again (About's button), recorded as `About/Mesh again`. */
   meshAgain(): Promise<void>;
   /** What happens, as it happens (for the recorder). */
@@ -221,7 +226,7 @@ export interface Ui {
 export type UiEvent =
   | { type: 'load'; url?: string; files?: File[] }
   | { type: 'loaded'; report: Record<string, unknown> }
-  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double'; ids: readonly number[] }
+  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared'; ids: readonly number[] }
   | { type: 'pick'; clientX: number; clientY: number; add: boolean; id?: number; point?: number[] }
   | { type: 'status'; text: string; error: boolean }
   | { type: 'appearance'; id: number; override: AppearanceOverride }
@@ -1297,7 +1302,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     describe();
   };
   /** Sets the selection; from the 3D view (or code), the tree follows. */
-  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' = 'api',
+  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared' =
+    'api',
     reveal = true) => {
     selected = [...new Set(ids)];
     asked = undefined;
@@ -1364,10 +1370,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const warnings = mine.filter((d) => d.severity === 'warning' && !targetWarning(d)).length;
     const name = nodes.nodes[id]!.name;
     const targets = selection || selected.length > 1 && selected.includes(id) ? [...selected] : [id];
+    // (On the selection, every node of it: cleared after, as Selection's buttons do: thenClear.)
+    const onSelected = selected.length > 0 && targets.length === selected.length &&
+      targets.every((t) => selected.includes(t));
     const each = (o: (t: number) => AppearanceOverride) => {
       const list = targets.map((t) => [t, o(t)] as const);
       appearance((m) => { for (const [t, v] of list) m.setOverride(t, v); });
       for (const [t, v] of list) hooks.onEvent?.({ type: 'appearance', id: t, override: v });
+      if (onSelected) thenClear();
+    };
+    const opacity = (alpha: number | undefined) => {
+      opacityRecorded(targets, alpha);
+      if (onSelected) thenClear();
     };
     // (On several: how many, `Hide 5`; Remove's those with an override, which it changes.)
     const many = (label: string, n: number) => (targets.length > 1 ? `${label} ${compact(n)}` : label);
@@ -1399,9 +1413,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
         // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
         { key: 'makeTransparent', label: many('Make transparent', targets.length),
-          action: () => opacityRecorded(targets, transparency.opacity) },
+          action: () => opacity(transparency.opacity) },
         { key: 'restoreOpacity', label: many('Restore opacity', targets.length),
-          action: () => opacityRecorded(targets, undefined) },
+          action: () => opacity(undefined) },
         ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
           action: () => each(() => ({})) }] : []),
         ...(selection && targets.length > 1 ? [] : [{ key: 'overrideAppearance', label: 'Override Appearance...',
@@ -1690,6 +1704,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (The open Override Appearance... shows its node's override as it now is.)
     if (!fromPanel) refreshAppearance();
   };
+  // What acts on the selection (Hide selected, Show selected, Reveal selected, Make transparent, Restore opacity, and
+  // the menus' items on it) clears it after: its effect is then seen as it is, not under the selection's highlight.
+  // Recorded as a selection (`cleared`), which replay applies (a menu's items replay as the overrides they set, not
+  // as themselves); an older recording's replay keeps the selection (`keepSelection`), as it was made.
+  const thenClear = () => {
+    if (!ui.keepSelection && selected.length) select([], 'cleared');
+  };
   const hide = (hidden: boolean, ids: readonly number[] = selected) => appearance((m) => m.setHidden(ids, hidden));
   // Hide others and Show others (Selection's, and the menu's): every reveal gone, then the others hidden or shown.
   const hideOthers = (hidden: boolean, others: readonly number[]) => appearance((m) => {
@@ -1734,12 +1755,21 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     selected: () => selected,
     select: (ids, source = 'api') => select(ids, source),
     selection,
-    hideSelected: () => hide(true),
-    showSelected: () => hide(false),
-    // (Exit reveal while anything is revealed: every reveal gone.)
+    hideSelected: () => {
+      hide(true);
+      thenClear();
+    },
+    showSelected: () => {
+      hide(false);
+      thenClear();
+    },
+    // (Exit reveal while anything is revealed: every reveal gone, the selection kept.)
     revealSelected: () => {
       if (viewer.nodes?.revealing) appearance((m) => m.clearReveal());
-      else if (selected.length) appearance((m) => m.setRevealed(selected));
+      else if (selected.length) {
+        appearance((m) => m.setRevealed(selected));
+        thenClear();
+      }
     },
     hideOthers: () => {
       const nodes = viewer.nodes;
@@ -1751,7 +1781,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     },
     // (Edges, curves and points aren't made transparent: a wireframe stays as it is.)
     setOpacity: (alpha) => {
-      if (selected.length) appearance((m) => m.setOpacity(selected, alpha ?? 'default'));
+      if (!selected.length) return;
+      appearance((m) => m.setOpacity(selected, alpha ?? 'default'));
+      thenClear();
     },
     // (Every reveal gone too, as with Hide others and Show others.)
     showAll: () => appearance((m) => {
@@ -1892,6 +1924,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ...sgui.controllersRecursive()].map(controlPath),
     showSettings: () => showSettings(),
     remember: true,
+    keepSelection: false,
     meshAgain: async () => {
       hooks.onEvent?.({ type: 'meshAgain' });
       await meshAgain();
