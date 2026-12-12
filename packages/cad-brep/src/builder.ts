@@ -64,9 +64,16 @@ export interface BuilderOptions {
    * default one above the largest id this builder was given.
    */
   firstFreshId?: number;
+  /**
+   * How far apart a curve-bounded face's segments' ends may be and be joined (rule 10) where the part has no
+   * uncertainty, in mm; default `DEFAULT_JOIN`. An importer passes 1e-6 in the file's length unit, so a file joins the
+   * same whatever its unit. Not stored: a model rebuilt from its rows (JSON, baking) joins its faces still left as
+   * segments within the default.
+   */
+  joinTolerance?: number;
 }
 
-/** How far apart a curve-bounded face's segments' ends may be and be joined in a part without an uncertainty, in mm. */
+/** The join's tolerance in a part without an uncertainty where the builder isn't given one, in mm. */
 const DEFAULT_JOIN = 1e-6;
 
 /** A builder item: written as a row, or (a transform or an instance) kept to be baked by `finish`. */
@@ -511,7 +518,8 @@ export class BrepBuilder {
           Array.from(points.a.subarray(3 * e.end, 3 * e.end + 3)), e.sameSense,
           [this.part.uncertainty ?? NaN, tol.a[e.start]!, tol.a[e.end]!], e.start === e.end);
       },
-      joinTolerance: Number.isFinite(this.part.uncertainty) ? this.part.uncertainty! : DEFAULT_JOIN,
+      joinTolerance: Number.isFinite(this.part.uncertainty) ? this.part.uncertainty!
+        : this.options.joinTolerance ?? DEFAULT_JOIN,
       note: (d) => this.diagnostics.push(d) });
     for (const e of c.edges) {
       this.row('edge', { curve: ref(e.curve), start: ref(e.start), end: ref(e.end), sameSense: bool(e.sameSense),
@@ -604,11 +612,14 @@ export class BrepBuilder {
       dry.get(k)!.item(r);
     }
     for (const c of dry.values()) for (const k of c.reached) uses.set(k, (uses.get(k) ?? 0) + 1);
-    // The uncertainty is a length, so it scales with the items; items at different scales share one part row, which
-    // takes the largest scale (never too tight for any item, looser than the smaller copies need).
+    // The uncertainty (and the join's tolerance given) is a length, so it scales with the items; items at different
+    // scales share one part row, which takes the largest scale (never too tight for any item, looser than the smaller
+    // copies need).
     const info = dec.part(base), scale = resolved.reduce((m, r) => Math.max(m, r?.T.s ?? 0), 0);
+    const join = this.options.joinTolerance;
     const out = new BrepBuilder(info.uncertainty !== undefined && scale > 0
-      ? { uncertainty: info.uncertainty * scale } : info);
+      ? { uncertainty: info.uncertainty * scale } : info,
+    join === undefined ? {} : { joinTolerance: scale > 0 ? join * scale : join });
     // (Copies the model already had, its rows' fresh ids among those copied again.)
     for (let k = 0; k < rowCount(base, 'copy'); k++) out.addCopy(dec.copy(base, k));
     let next = this.nextFresh, exhausted = false;
