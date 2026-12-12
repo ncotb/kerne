@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (date)
+## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.
 
