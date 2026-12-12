@@ -908,6 +908,75 @@ test('in a file of another unit, every length is millimetres and nothing else ch
   }
 });
 
+// Two curve-bounded unit squares on z = 0, each of four line segments trimmed by parameters, the fourth ending short
+// of the first's start: by 5e-7 (#300's) and by 3e-6 (#400's) in the file's unit. No uncertainty is given.
+const square = (base: number, x0: number, gap: number) => {
+  const c = [[x0, 0], [x0 + 1, 0], [x0 + 1, 1], [x0, 1]], dir = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  const lines = [0, 1, 2, 3].map((k) => [
+    `#${base + 10 * k}=CARTESIAN_POINT('',(${c[k]![0]}.,${c[k]![1]}.,0.));`,
+    `#${base + 10 * k + 1}=DIRECTION('',(${dir[k]![0]}.,${dir[k]![1]}.,0.));`,
+    `#${base + 10 * k + 2}=VECTOR('',#${base + 10 * k + 1},1.);`,
+    `#${base + 10 * k + 3}=LINE('',#${base + 10 * k},#${base + 10 * k + 2});`,
+    `#${base + 10 * k + 4}=TRIMMED_CURVE('',#${base + 10 * k + 3},(PARAMETER_VALUE(0.)),`
+      + `(PARAMETER_VALUE(${k === 3 ? (1 - gap).toPrecision(17) : '1.'})),.T.,.PARAMETER.);`,
+    `#${base + 10 * k + 5}=COMPOSITE_CURVE_SEGMENT(.CONTINUOUS.,.T.,#${base + 10 * k + 4});`].join('\n'));
+  return `${lines.join('\n')}
+#${base + 50}=BOUNDARY_CURVE('',(#${base + 5},#${base + 15},#${base + 25},#${base + 35}),.F.);
+#${base + 60}=CURVE_BOUNDED_SURFACE('',#110,(#${base + 50}),.F.);`;
+};
+const JOIN_UNIT = `
+#1=APPLICATION_CONTEXT('');
+#2=PRODUCT_CONTEXT('',#1,'mechanical');
+#3=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#11=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#12=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
+#16=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#11,#12))REPRESENTATION_CONTEXT('',''));
+#20=CARTESIAN_POINT('',(0.,0.,0.));
+#21=DIRECTION('',(0.,0.,1.));
+#22=DIRECTION('',(1.,0.,0.));
+#23=AXIS2_PLACEMENT_3D('',#20,#21,#22);
+#100=PRODUCT('P','P','',(#2));
+#101=PRODUCT_DEFINITION_FORMATION('','',#100);
+#102=PRODUCT_DEFINITION('','',#101,#3);
+#103=PRODUCT_DEFINITION_SHAPE('','',#102);
+#104=GEOMETRICALLY_BOUNDED_SURFACE_SHAPE_REPRESENTATION('',(#114),#16);
+#105=SHAPE_DEFINITION_REPRESENTATION(#103,#104);
+#110=PLANE('',#23);
+#114=GEOMETRIC_SET('',(#360,#460));
+${square(300, 0, 5e-7)}
+${square(400, 3, 3e-6)}`;
+
+test('a part without an uncertainty joins its curve-bounded faces within 1e-6 in the file\'s length unit: the same '
+  + 'vertices read in mm and in cm', async () => {
+  const read = async (text: string) => {
+    const { scene } = await importStep(file(text), { heal: { heal: false } });
+    const d = scene.parts[0]!.brep!.model;
+    const apart = scene.diagnostics.flatMap((x) => {
+      const f = hasCode(x, 'import.brep') && 'from' in x.data ? x.data.from : undefined;
+      return f?.code === 'brep.faceSegmentsApart' ? [f.data] : [];
+    });
+    return { d, apart, points: [...Array(rowCount(d, 'vertex')).keys()].map((v) => decode.vertex(d, v)) };
+  };
+  const mm = await read(JOIN_UNIT), cm = await read(JOIN_UNIT.replace('.MILLI.', '.CENTI.'));
+  // #360 joined at its four corners, the gap's vertex between (0, 0) and (0, 5e-7) in the file's unit, its tolerance
+  // the gap; #460 left as segments, said.
+  for (const [r, k] of [[mm, 1], [cm, 10]] as const) {
+    assert.equal(rowCount(r.d, 'vertex'), 4, `x ${k}`);
+    const corner = r.points.find((p) => p.tolerance !== undefined)!;
+    assert.ok(close(corner.point, [0, 2.5e-7 * k, 0]) && Math.abs(corner.tolerance! - 5e-7 * k) < 1e-12 * k,
+      `x ${k}: ${JSON.stringify(corner)}`);
+    assert.deepEqual(r.apart, [{ id: 460 }], `x ${k}`);
+  }
+  // The same vertices, 10 times as far out.
+  assert.deepEqual(cm.points.map((p) => p.point.map((x) => Math.round(x * 1e9))),
+    mm.points.map((p) => p.point.map((x) => Math.round(x * 10 * 1e9))));
+  // A file that gives an uncertainty joins within it whatever the unit (#460's 3e-6 joined under 1e-5).
+  const given = JOIN_UNIT.replace('GLOBAL_UNIT_ASSIGNED_CONTEXT', 'GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#13))'
+    + 'GLOBAL_UNIT_ASSIGNED_CONTEXT') + "\n#13=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-5),#11,'','');";
+  const u = await read(given);
+  assert.deepEqual([rowCount(u.d, 'vertex'), u.apart], [8, []]);
+});
+
 // Two unit squares on z = 0 sharing the edge #43 (#2 to #3), whose loops each take, in #43's place, an oriented edge
 // of an oriented edge borrowed from the other loop (#61 of #73, #74 of #64), as bug29979_firetherm_12.step does; #43
 // is used by no oriented edge. NESTED_EXTRA appends to it.

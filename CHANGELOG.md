@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The join's tolerance in the file's length unit** (cad-brep's rule 10, the STEP importer): a part without an uncertainty joins its curve-bounded faces' segments within 1e-6 in the file's length unit (`BuilderOptions.joinTolerance`, which the importer passes), not 1e-6 mm, so a file reads the same with its unit changed; files in mm unchanged, files in a larger unit may join more segments.
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.

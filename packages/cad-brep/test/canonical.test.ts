@@ -692,6 +692,36 @@ test('rule 10: segments farther apart than the uncertainty, of no ends of their 
     ['warning', 'brep.faceSegmentsApart', { id: 1 }], ['warning', 'brep.faceSegmentNoEnds', { id: 2 }]]);
 });
 
+test('rule 10 without an uncertainty: within the builder\'s joinTolerance (default 1e-6), scaled with a placed '
+  + 'item', () => {
+  // A unit square of four trimmed lines on z = 0, its fourth `gap` short of the first's start, as a face item at
+  // `scale` (a transform's uniform scale, so the copy is baked).
+  const vertices = (gap: number, options: { joinTolerance?: number }, scale = 1, uncertainty?: number) => {
+    const b = new BrepBuilder(uncertainty === undefined ? {} : { uncertainty }, options);
+    const plane = b.addSurface({ kind: 'plane', position: XY });
+    const c = [[0, 0], [1, 0], [1, 1], [0, 1]], dir = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    const es = [0, 1, 2, 3].map((k) => b.addEdge({ curve: b.addCurve({ kind: 'trimmed', basis: b.addCurve({
+      kind: 'line', point: [...c[k]!, 0], direction: [...dir[k]!, 0], magnitude: 1 }), trim1: { parameter: 0 },
+    trim2: { parameter: k === 3 ? 1 - gap : 1 }, sense: true, preference: 'parameter' }), sameSense: true }));
+    const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer',
+      sense: true, coedges: forward(es) }] });
+    b.addItem({ kind: 'face', ref: face,
+      ...(scale === 1 ? {} : { transform: [scale, 0, 0, 0, scale, 0, 0, 0, scale, 0, 0, 0] }) });
+    const d = b.finish();
+    assert.deepEqual(errors(d), []);
+    return rowCount(d, 'vertex');
+  };
+  // The default: 5e-7 joined, 2e-6 not.
+  assert.deepEqual([vertices(5e-7, {}), vertices(2e-6, {})], [4, 0]);
+  // Given: 2e-6 joined within 1e-5, 2e-5 not; the part's uncertainty, where it has one, decides instead.
+  assert.deepEqual([vertices(2e-6, { joinTolerance: 1e-5 }), vertices(2e-5, { joinTolerance: 1e-5 }),
+    vertices(2e-6, { joinTolerance: 1e-5 }, 1, 1e-6)], [4, 0, 0]);
+  // Baked at a tenth: 5e-6 apart against 2e-6 given, so 5e-7 against 2e-7 in the copy, still apart (unscaled, or
+  // the default, would join the copy); joined where the source is.
+  assert.deepEqual([vertices(5e-6, { joinTolerance: 2e-6 }, 0.1), vertices(5e-6, { joinTolerance: 1e-5 }, 0.1)],
+    [0, 4]);
+});
+
 test('rule 10: an untrimmed segment joined takes the range its ends were taken at; a second pass the same', () => {
   const b = new BrepBuilder({ uncertainty: 0.01 });
   const plane = b.addSurface({ kind: 'plane', position: XY });
