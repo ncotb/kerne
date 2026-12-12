@@ -459,7 +459,7 @@ export function assertRebuiltBut(d: BrepData, sourceCurves: number, what = ''): 
   j.curves.forEach((_, k) => { if (used.has(k)) row.set(k, n++); });
   const at = (k: number) => row.get(k)!;
   const want = structuredClone(j);
-  want.curves = j.curves.flatMap((c, k) => {
+  want.curves = j.curves.flatMap((c, k): Curve[] => {
     if (!used.has(k)) return [];
     if (c.kind === 'trimmed' || c.kind === 'offset') return [{ ...c, basis: at(c.basis) }];
     if (c.kind === 'composite') return [{ ...c, segments: c.segments.map((s) => ({ ...s, curve: at(s.curve) })) }];
