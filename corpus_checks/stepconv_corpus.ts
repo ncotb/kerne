@@ -32,7 +32,7 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS), stepconv given --workers to fit (its outputs don't
 // depend on it; its times do).
 // Usage:
-//   node corpus_checks/stepconv_corpus.ts [file-list.txt] [max MB, default 2] [sample size, default 20]
+//   node corpus_checks/stepconv_corpus.ts [file-list.txt] [max MB, default 1000] [sample size, default 20]
 //   (progress on standard error)
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -55,6 +55,12 @@ import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { cachedMesher, reportMeshCache, stepconvCacheArgs } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  stepconv_corpus: { args: FULL, env: { CHILDREN: '2' } },
+};
 
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/stepconv.ts');
 const FORMATS = ['json', 'glb', 'gltf', '3mf'] as const;
@@ -403,11 +409,12 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
-  const sampleSize = Number(process.argv[4] ?? 20);
-  const files = corpusFiles(process.argv[2]).filter((f) => fs.statSync(f).size <= maxBytes);
-  const skipped = corpusFiles(process.argv[2]).length - files.length;
+  const maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const sampleSize = Number(argv[2] ?? 20);
+  const files = corpusFiles(argv[0]).filter((f) => fs.statSync(f).size <= maxBytes);
+  const skipped = corpusFiles(argv[0]).length - files.length;
   // The sample: spread evenly over the list.
   const sample = new Set(Array.from({ length: Math.min(sampleSize, files.length) },
     (_, k) => files[Math.floor((k * files.length) / Math.min(sampleSize, files.length))]!));
@@ -425,7 +432,7 @@ if (import.meta.main) {
   let timedDiffer = 0, planted = 0, seen = 0;
   const t0 = Date.now();
   await runFiles(import.meta.url, check, files.map((f) => ({ path: f, job: { sample: sample.has(f) } })),
-    process.argv.slice(2), (f, out) => {
+    argv, (f, out) => {
       const name = shortName(f);
       counts.files++;
       const r = 'result' in out ? out.result : undefined;

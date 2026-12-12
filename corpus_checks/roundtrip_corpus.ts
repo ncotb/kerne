@@ -27,7 +27,7 @@
 // only where it changed what the form compares (not the edge in the 3MF forms, which compare no lines, nor the hidden
 // part where the form skips hidden placements; not a scene without a material, root or edge).
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
-// Usage: node --max-old-space-size=12000 corpus_checks/roundtrip_corpus.ts [file-list.txt] [max MB, default 2]
+// Usage: node --max-old-space-size=12000 corpus_checks/roundtrip_corpus.ts [file-list.txt] [max MB, default 1000]
 // (progress on standard error)
 
 import fs from 'node:fs';
@@ -45,6 +45,12 @@ import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  roundtrip_corpus: { args: FULL },
+};
 
 // The process's own meshing pool and workers.
 let tess: WorkerTessellator, workers = 1;
@@ -265,9 +271,10 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
-  const all = corpusFiles(process.argv[2]);
+  const maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const all = corpusFiles(argv[0]);
   const list = all.filter((f) => fs.statSync(f).size <= maxBytes);
   const skipped = all.length - list.length;
   const totals = Object.fromEntries(FORMS.map((x) => [x, zero()])) as Totals;
@@ -275,7 +282,7 @@ if (import.meta.main) {
   const empty: string[] = [], unseen: string[] = [];
   let files = 0;
   const t0 = Date.now();
-  await runFiles(import.meta.url, check, list.map((f) => ({ path: f, job: undefined })), process.argv.slice(2),
+  await runFiles(import.meta.url, check, list.map((f) => ({ path: f, job: undefined })), argv,
     (f, out) => {
       files++;
       if ('error' in out) {

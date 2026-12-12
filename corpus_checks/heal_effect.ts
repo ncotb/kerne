@@ -26,7 +26,7 @@
 // PLANT=healCap, healWall or healJob runs healing's jobs with a CPU cap of 1 ms, a wall timeout of 1 ms, or an export
 // the module doesn't have, so every healed part fails: listed by the CPU cap, the wall timeout, or the pool's
 // jobFailed.
-// Usage: CHILDREN=3 MESH_WORKERS=2 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
+// Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
 //   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
 import {
@@ -40,6 +40,13 @@ import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { failedCauseKeys, failedCauses } from './kerne_causes.ts';
 import { runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  heal_effect: { args: FULL, env: { CHILDREN: '1', MESH_WORKERS: '3' } },
+  heal_effect_kerne: { args: FULL, env: { BACKENDS: 'kerne', CHILDREN: '2', MESH_WORKERS: '3' } },
+};
 
 const EXAMPLES = 4;
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
@@ -55,7 +62,7 @@ const healOn = Object.fromEntries((process.env.HEAL_ON ?? '').split(',').filter(
 /** BACKENDS=occt,smlib,kerne (default occt,smlib): which meshers. */
 /** The healed shells per backend whose meshes face into the material, all listed up to this many. */
 const INSIDE_EXAMPLES = 60;
-const backends = [...(process.env.BACKENDS ?? 'occt,smlib').split(',') as Backend[],
+const backends = [...(logEnv(import.meta.filename, logs)('BACKENDS') ?? 'occt,smlib').split(',') as Backend[],
   ...hybrid ? ['occtHybrid' as const] : []];
 const side = () => ({ parts: 0, noFaces: 0, failed: 0, faces: 0, triangles: 0, measuresValid: 0, ms: 0,
   failedEx: [] as string[] });
@@ -324,11 +331,12 @@ function merge(all: Result, r: Result) {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
   const all = fresh(), failed: string[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((p) => ({ path: p, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((p) => ({ path: p, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) failed.push(`${shortName(f)}: ${out.error.split('\n')[0]}`);
       else merge(all, out.result);
     });

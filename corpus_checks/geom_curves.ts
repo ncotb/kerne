@@ -23,7 +23,8 @@
 // length off its estimate.
 // The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/geom_curves.ts [file-list.txt] [max MB]
-//   OCCT=1 also the perimeters (a meshing pass per part). Several files at once (runner.ts: CHILDREN).
+//   OCCT=1 also the perimeters (a meshing pass per part; on by default, as its log was made: OCCT=0 off). Several files
+//   at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
 import { type BrepData, BOUND, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
@@ -34,9 +35,15 @@ import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import { failedPart } from '../packages/cad-scene/src/index.ts';
 import { checkHeader, corpusFiles, partFailedKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  geom_curves: { args: FULL, env: { OCCT: '1' } },
+};
 
 let maxMB = 1000, module: GeomModule, occt: OcctTessellator | undefined;
-const plant = process.env.PLANT, withOcct = process.env.OCCT === '1';
+const plant = process.env.PLANT, withOcct = logEnv(import.meta.filename, logs)('OCCT') === '1';
 if (plant && !['curve', 'vertex', 'length'].includes(plant)) throw new Error(`PLANT=${plant}: curve, vertex, length`);
 const KIND = Object.fromEntries(Object.entries(CURVE_KIND).map(([k, v]) => [v, k])) as Record<number, string>;
 const REL = [1e-14, 1e-12, 1e-10, 1e-8, 1e-6, Infinity];
@@ -439,11 +446,12 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  maxMB = Number(process.argv[3] ?? 1000);
+  maxMB = Number(argv[1] ?? 1000);
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) process.stderr.write(`${shortName(f)}: failed: ${out.error}\n`);
       else addInto(all, out.result);
     });

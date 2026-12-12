@@ -9,12 +9,12 @@
 // time (default 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's
 // healed model is valid: validateBrep's diagnostics by code where the healed model has more of a code than the
 // source, and a JSON round trip (through the builder, which makes a model canonical) to the same bytes.
-// Usage: CHILDREN=8 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
-//   PLANT=1: every tenth part's re-heal given its analysis with one coedge's givenPcurve changed (a planted provenance
-//   error), and its defaults' healed model, where it has two shells or more, with a face use swapped between two
-//   shells (a shell in pieces), to show the check sees them: each an extra case, counted only as planted and seen,
-//   never in the per-set and per-pair counts. The run exits 1 if nothing was planted or a plant went unseen
-//   (corpus.ts' plantVerdict).
+// Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
+//   PLANT=1 (on by default, as its log was made: PLANT=0 off): every tenth part's re-heal given its analysis with one
+//   coedge's givenPcurve changed (a planted provenance error), and its defaults' healed model, where it has two shells
+//   or more, with a face use swapped between two shells (a shell in pieces), to show the check sees them: each an extra
+//   case, counted only as planted and seen, never in the per-set and per-pair counts. The run exits 1 if nothing was
+//   planted or a plant went unseen (corpus.ts' plantVerdict).
 import fs from 'node:fs';
 import { ANALYSIS_TABLES, analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND,
   openAnalysis, openBrep, rowCount, SHELL_KIND, TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
@@ -25,6 +25,12 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  heal_again: { args: FULL, env: { PLANT: '1', CHILDREN: '2' } },
+};
 
 const SETS: Record<string, HealOptions> = {
   defaults: {},
@@ -33,7 +39,8 @@ const SETS: Record<string, HealOptions> = {
   tolerancesOff: { fixes: { edgeTolerance: false, vertexTolerance: false, pcurveEnds: false } },
   shellsOff: { fixes: { orientShells: false } },
 };
-const CAP_S = Number(process.env.CAP_S ?? 30), EXAMPLES = 4, plant = process.env.PLANT === '1';
+const CAP_S = Number(process.env.CAP_S ?? 30), EXAMPLES = 4;
+const plant = logEnv(import.meta.filename, logs)('PLANT') === '1';
 /** This thread's CPU time, in seconds. */
 const cpuS = () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1e6; };
 let maxMB = 1000, module: GeomModule;
@@ -276,11 +283,12 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
   const started = Date.now();
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) process.stderr.write(`${shortName(f)}: failed: ${out.error}\n`);
       else addInto(all, out.result);
     });

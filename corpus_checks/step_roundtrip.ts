@@ -48,6 +48,12 @@ import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusDir, corpusFiles, diagnosticKey, partSubset, plantedPart, plantVerdict, shortName }
   from './corpus.ts';
 import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  step_roundtrip: { args: FULL, env: { CHILDREN: '2' } },
+};
 
 const EXAMPLES = 3;
 const plant = process.env.PLANT;
@@ -663,12 +669,13 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  maxMB = Number(process.argv[3] ?? 1000);
+  maxMB = Number(argv[1] ?? 1000);
   const all = fresh();
   const t = performance.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) {
         all.tally.set(`threw: ${out.error.split('\n')[0]}`, { n: 1, ex: [shortName(f)] });
       } else addInto(all, out.result);

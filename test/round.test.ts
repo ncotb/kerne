@@ -14,16 +14,20 @@ import { MARKER, emptyCache, roundArgs, runRound } from '../corpus_checks/round.
 import { defaultList } from '../corpus_checks/corpus.ts';
 import { cachedMesher, stepconvCacheArgs } from '../corpus_checks/mesh-cache.ts';
 
-// A check: prints its arguments, what the cache holds besides the marker and its IDLE_MS, then adds its own name to
-// it; exits with the code its name ends in (`b3` exits 3).
-const FIXTURE = `import fs from 'node:fs';
+// A check: prints its arguments, what the cache holds besides the marker, its IDLE_MS and the log it was asked for,
+// then adds its own name to it; exits with the code its name ends in (`b3` exits 3). It says it makes a second log,
+// `<name>_more`, and runs only when run directly, as the checks do.
+const FIXTURE = (name: string) => `import fs from 'node:fs';
 import path from 'node:path';
+export const logs = { ${name}: { args: ['own'] }, ${name}_more: { args: ['more', '5'], env: { X: '1' } } };
+if (import.meta.main) {
 const dir = process.env.MESH_CACHE, name = path.basename(process.argv[1], '.ts');
 console.log(JSON.stringify({ args: process.argv.slice(2), seen: fs.readdirSync(dir).filter((e) => e !== '${MARKER}')
-  .sort(), idle: process.env.IDLE_MS }));
+  .sort(), idle: process.env.IDLE_MS, log: process.env.CORPUS_LOG }));
 process.stderr.write('progress ' + name + '\\n');
 fs.writeFileSync(path.join(dir, name), '');
 process.exit(Number(/\\d$/.exec(name)?.[0] ?? 0));
+}
 `;
 
 const quiet = () => new Writable({ write(_c, _e, cb) { cb(); } });
@@ -34,7 +38,7 @@ test('runRound: the cache emptied first, then shared by the checks in order; a f
     try {
       const checksDir = path.join(root, 'checks'), cacheDir = path.join(root, 'cache'), outDir = path.join(root, 'out');
       fs.mkdirSync(checksDir);
-      for (const c of ['a', 'b3', 'c']) fs.writeFileSync(path.join(checksDir, `${c}.ts`), FIXTURE);
+      for (const c of ['a', 'b3', 'c']) fs.writeFileSync(path.join(checksDir, `${c}.ts`), FIXTURE(c));
       // A previous round's entry, which must be gone.
       emptyCache(cacheDir);
       fs.writeFileSync(path.join(cacheDir, 'stale'), '');
@@ -44,7 +48,7 @@ test('runRound: the cache emptied first, then shared by the checks in order; a f
       const log = (c: string) => JSON.parse(fs.readFileSync(path.join(outDir, `${c}.log`), 'utf8'));
       // (The runner's watchdog off, IDLE_MS unset here.)
       assert.equal(process.env.IDLE_MS, undefined);
-      assert.deepEqual(log('c'), { args: ['list', '7'], seen: [], idle: '0' });
+      assert.deepEqual(log('c'), { args: ['list', '7'], seen: [], idle: '0', log: 'c' });
       assert.deepEqual(log('b3').seen, ['c']);
       assert.deepEqual(log('a').seen, ['b3', 'c']);
       assert.equal(fs.readFileSync(path.join(outDir, 'b3.err'), 'utf8'), 'progress b3\n');
@@ -67,14 +71,17 @@ test('runRound: refuses an unknown check, and a cache directory it did not make,
   try {
     const checksDir = path.join(root, 'checks'), cacheDir = path.join(root, 'cache');
     fs.mkdirSync(checksDir);
-    fs.writeFileSync(path.join(checksDir, 'a.ts'), FIXTURE);
+    fs.writeFileSync(path.join(checksDir, 'a.ts'), FIXTURE('a'));
     // (A script outside the checks' directory, which a name with a path would reach.)
-    fs.writeFileSync(path.join(root, 'a.ts'), FIXTURE);
+    fs.writeFileSync(path.join(root, 'a.ts'), FIXTURE('a'));
     fs.mkdirSync(cacheDir);
     fs.writeFileSync(path.join(cacheDir, 'precious'), '');
     const o = { checksDir, cacheDir, outDir: path.join(root, 'out'), args: [], stderr: quiet() };
     await assert.rejects(runRound({ ...o, checks: ['a', 'nope'] }), /no check nope/);
     await assert.rejects(runRound({ ...o, checks: ['../a'] }), /no check/);
+    // A log no check makes: none of a's, nor a check's of that name.
+    await assert.rejects(runRound({ ...o, checks: ['a_less'] }), /no check a_less/);
+    await assert.rejects(runRound({ ...o, checks: ['b_more'] }), /no check b_more/);
     await assert.rejects(runRound({ ...o, checks: ['a'] }), /isn't a round's mesh cache/);
     assert.ok(fs.existsSync(path.join(cacheDir, 'precious')));
     assert.ok(!fs.existsSync(path.join(root, 'out')));
@@ -104,6 +111,32 @@ function fakePool(): Tessellator & { calls: number } {
   };
   return t;
 }
+
+test('runRound: a log another check makes runs that check with CORPUS_LOG, into the log\'s files, its arguments '
+  + 'said', { timeout: 60_000 }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'round-test-'));
+  try {
+    const checksDir = path.join(root, 'checks'), cacheDir = path.join(root, 'cache'), outDir = path.join(root, 'out');
+    fs.mkdirSync(checksDir);
+    // (a_b_c3's second log found past a_b, a shorter prefix of it.)
+    for (const c of ['a_b', 'a_b_c3']) fs.writeFileSync(path.join(checksDir, `${c}.ts`), FIXTURE(c));
+    let said = '';
+    const stderr = new Writable({ write(c, _e, cb) { said += String(c); cb(); } });
+    const codes = await runRound({ checks: ['a_b_more', 'a_b_c3_more', 'a_b'], checksDir, cacheDir, outDir, args: [],
+      stderr });
+    assert.deepEqual(codes, [0, 3, 0]);
+    const log = (c: string) => JSON.parse(fs.readFileSync(path.join(outDir, `${c}.log`), 'utf8'));
+    assert.deepEqual(log('a_b_more'), { args: [], seen: [], idle: '0', log: 'a_b_more' });
+    assert.equal(log('a_b_c3_more').log, 'a_b_c3_more');
+    assert.deepEqual(log('a_b').seen, ['a_b', 'a_b_c3']);
+    assert.equal(log('a_b').log, 'a_b');
+    assert.equal(fs.readFileSync(path.join(outDir, 'a_b_more.err'), 'utf8'), 'progress a_b\n');
+    assert.ok(said.includes('round: a_b_more: a_b.ts, its log\'s arguments X=1 more 5\n'));
+    assert.ok(said.includes('round: a_b: a_b.ts, its log\'s arguments own\n'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('cachedMesher: in a round, a second pool (another process) is answered from the cache the first filled',
   async () => {

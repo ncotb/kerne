@@ -23,7 +23,7 @@
 // edges and curves a node per placement at its world matrix; no node but the root with nothing to draw beneath it.
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 // Prints the GLB sizes and export and validation times. Usage:
-//   node corpus_checks/gltf_corpus.ts [file-list.txt] [max MB, default 2]  (progress on standard error)
+//   node corpus_checks/gltf_corpus.ts [file-list.txt] [max MB, default 1000]  (progress on standard error)
 import fs from 'node:fs';
 import os from 'node:os';
 import { WebIO, type Node } from '@gltf-transform/core';
@@ -41,11 +41,17 @@ import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  gltf_corpus: { args: FULL },
+};
 
 // Coarse: these checks only consume meshes, which need not be fine to check what's done with them.
 const MESHING = meshDeflections({ profile: 'coarse' });
 // The process's own: the size limit (from its command line), its meshing pool and workers.
-let maxBytes = 2e6, tess: WorkerTessellator, workers = 1;
+let maxBytes = 1000e6, tess: WorkerTessellator, workers = 1;
 const io = new WebIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, EXTMeshGPUInstancing]);
 await MeshoptDecoder.ready;
 const decoding = new WebIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression,
@@ -137,7 +143,7 @@ type Tallies = ReturnType<typeof fresh>;
 
 export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
-    maxBytes = Number(args[1] ?? 2) * 1e6;
+    maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
     tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
       export: 'OcctTessellator' }, workers });
@@ -477,12 +483,13 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
-  const maxMb = Number(process.argv[3] ?? 2);
+  const maxMb = Number(argv[1] ?? 1000);
   const all = fresh(), { totals, issues, biggest, compressedTotals } = all;
   const t0 = Date.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) { all.totals.problems++; all.problems.push(`${shortName(f)}: failed: ${out.error}`); }
       else addInto(all, out.result);
     });

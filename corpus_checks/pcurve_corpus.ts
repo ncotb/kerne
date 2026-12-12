@@ -26,7 +26,8 @@
 // PLANT_FACE=id plants on that face (its source id) alone.
 // The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
 // Usage: node --max-old-space-size=8192 corpus_checks/pcurve_corpus.ts [file-list.txt] [max MB]
-//   OCCT=1 the OCCT comparison (a native build per part). Several files at once (runner.ts: CHILDREN).
+//   OCCT=1 the OCCT comparison (a native build per part; on by default, as its log was made: OCCT=0 off). Several files
+//   at once (runner.ts: CHILDREN).
 import fs from 'node:fs';
 import path from 'node:path';
 import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, ORIENTATION, rowCount, SURFACE_KIND } from
@@ -35,9 +36,15 @@ import { Geometry, init, type GeomModule, type Pcurve } from '../packages/cad-ge
 import { importStep } from '../packages/step-import/src/index.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  pcurve_corpus: { args: FULL, env: { OCCT: '1', CHILDREN: '2' } },
+};
 
 let maxMB = 1000, module: GeomModule;
-const plant = process.env.PLANT, withOcct = process.env.OCCT === '1';
+const plant = process.env.PLANT, withOcct = logEnv(import.meta.filename, logs)('OCCT') === '1';
 const plantEvery = Number(process.env.PLANT_EVERY ?? 10), plantFace = Number(process.env.PLANT_FACE ?? 0);
 if (plant && !['swap', 'shift'].includes(plant)) throw new Error(`PLANT=${plant}: swap, shift`);
 const SKIND = Object.fromEntries(Object.entries(SURFACE_KIND).map(([k, v]) => [v, k])) as Record<number, string>;
@@ -490,12 +497,13 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
   const started = Date.now();
-  maxMB = Number(process.argv[3] ?? 1000);
+  maxMB = Number(argv[1] ?? 1000);
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) process.stderr.write(`${shortName(f)}: failed: ${out.error}\n`);
       else addInto(all, out.result);
     });
