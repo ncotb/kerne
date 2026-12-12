@@ -167,6 +167,9 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'heal.segmentJoin': (x) => named('face', x.face),
   'heal.sliverRemoved': (x) => [...named('face', x.face), ...many('edge', x.sides), ...many('vertex', x.ends)],
   'heal.flatPieceDropped': (x) => many('face', x.faces),
+  'heal.finDropped': (x) => [...many('face', x.faces), ...many('edge', x.root.flat()), ...many('face', x.bands)],
+  'heal.finLeft': (x) => [...many('face', x.faces), ...(x.why.kind === 'rootUnpaired' || x.why.kind === 'edgeMovedFar'
+    ? named('edge', x.why.edge) : x.why.kind === 'rootApart' ? many('edge', x.why.edges) : [])],
   'heal.coincidentEdges': (x) => [...x.merged.flatMap((m) => [...named('face', m.face), ...many('edge', m.edges)]),
     ...many('face', x.removed)],
   'heal.tracesKept': examples,

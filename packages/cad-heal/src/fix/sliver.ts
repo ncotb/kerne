@@ -65,7 +65,7 @@ const ROUNDS = 20;
 /** Edges in a loop past which it isn't looked at (each pair of its edges is tried as the sides). */
 const MAX_LOOP = 12;
 
-const dist = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) =>
+export const dist = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) =>
   Math.hypot(a[i]! - b[j]!, a[i + 1]! - b[j + 1]!, a[i + 2]! - b[j + 2]!);
 
 function segDist(a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) {
@@ -76,7 +76,7 @@ function segDist(a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: numbe
 }
 
 /** Point i of `a` to the polyline `b` of n points: the distance and the polyline's parameter there (segment + t). */
-function toPolyline(a: ArrayLike<number>, i: number, b: ArrayLike<number>, n: number) {
+export function toPolyline(a: ArrayLike<number>, i: number, b: ArrayLike<number>, n: number) {
   let best = { d: Infinity, at: 0 };
   for (let j = 0; j + 1 < n; j++) {
     const s = segDist(a, i, b, 3 * j);
@@ -86,7 +86,7 @@ function toPolyline(a: ArrayLike<number>, i: number, b: ArrayLike<number>, n: nu
 }
 
 /** An edge sampled over its range, n points: parameters and points, or undefined. */
-function sampled(g: Geometry, d: BrepData, e: number, n: number) {
+export function sampled(g: Geometry, d: BrepData, e: number, n: number) {
   const r = d.edge.curve[e]! >= 0 ? edgeRange(g, e) : undefined;
   if (!r) return undefined;
   const ts = spaced(r[0], r[1], n);

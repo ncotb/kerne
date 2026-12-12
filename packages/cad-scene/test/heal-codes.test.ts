@@ -130,7 +130,7 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'on planes dropped (the projection nearer: the given ones up to 0.00 mm off, the projections up to 0.00 mm): '
     + 'coedge #61 (edge #51)');
   assert.equal(m('heal.pcurvesToRange', { count: 1, examples: [{ coedge: 22, edge: 13 }] }), 'pcurveReparam: 1 '
-    + 'p-curves\' edges\' ranges put on their domains (past them by rounding): coedge #22 (edge #13)');
+    + 'p-curves\' edges\' ranges put on their domains (apart from them by rounding): coedge #22 (edge #13)');
   assert.equal(m('heal.poleClose', { closed: [{ face: 1, edge: 11, distances: [0.7998, 0.7998], offSurface: [0.007999,
     0.007999], tolerance: 1 }, { face: 2, edge: 12, distances: [0.7998, 0.7998], offSurface: [0.007999, 0.007999],
     tolerance: 1 }] }), 'poleClose: 2 faces whose one loop was left open at a pole closed through it by two lines: '
@@ -160,6 +160,24 @@ test('heal codes: each builder\'s message from its data', () => {
     volume: 0, tolerance: 0.01 }), 'flatPieceDrop: a detached piece of a shell whose faces lie on each other, '
     + 'facing opposite ways, within the tolerance (0.010 mm), enclosing no volume (0.0 mm^3 over 2.00 mm^2), '
     + 'dropped: 12 faces (one without an id, #10, #11, #12, #13, #14, #15, #16, #17, #18, 2 more)');
+  assert.equal(m('heal.finDropped', { faces: [561, 17153], root: [[3089, 455], [192, 463]], bands: [], width: 6.7e-5,
+    moved: 6.7e-5, tolerance: 0.01 }), 'finDrop: a fin of faces #561 and #17153, lying on each other within the '
+    + 'tolerance (0.010 mm), dropped; its root\'s 2 edge pairs merged (up to 0.000067 mm apart, edges\' ends moved up '
+    + 'to 0.000067 mm)');
+  assert.equal(m('heal.finDropped', { faces: [1, 2], root: [[3, 4]], bands: [5, 6], width: 0.001, moved: 0,
+    tolerance: 0.01 }), 'finDrop: a fin of faces #1 and #2, lying on each other within the tolerance (0.010 mm), '
+    + 'dropped; its root\'s 1 edge pair merged (up to 0.0010 mm apart, edges\' ends moved up to 0.0 mm), 2 band faces '
+    + 'removed with it (#5, #6)');
+  assert.equal(m('heal.finLeft', { faces: [1, 2], why: { kind: 'rootUnpaired', edge: 7 } }),
+    'finDrop: a fin of faces #1 and #2 left: its root\'s edge #7 has no coincident edge of the other face');
+  assert.equal(m('heal.finLeft', { faces: [1, 2], why: { kind: 'rootApart', edges: [7, 8], apart: 0.5 } }),
+    'finDrop: a fin of faces #1 and #2 left: its root\'s edges #7 and #8 lie 0.50 mm apart, past the tolerance');
+  assert.equal(m('heal.finLeft', { faces: [1, 2], why: { kind: 'named', face: 2 } }),
+    'finDrop: a fin of faces #1 and #2 left: an item names face #2');
+  assert.equal(m('heal.finLeft', { faces: [1, 2], why: { kind: 'shellEmptied' } }),
+    'finDrop: a fin of faces #1 and #2 left: it would leave its shell with no faces');
+  assert.equal(m('heal.finLeft', { faces: [1, 2], why: { kind: 'edgeMovedFar', edge: 7, length: 0.1, moved: 0.05 } }),
+    'finDrop: a fin of faces #1 and #2 left: an edge at its root (#7, 0.10 mm) would have its end moved 0.050 mm');
   assert.equal(m('heal.strayPoles', { moves: [{ curve: { id: 0, row: 0 }, pole: 1, out: 2020 }], size: 2, far: 1000,
     span: 0.0001 }), 'strayPole: 1 poles of 1 curves moved onto their neighbours\' common point (each over 1000 x '
     + 'the part\'s size of 2.00 mm outside it, acting on under 0.0001 of its curve\'s knot range; up to 2.02e+3 mm '

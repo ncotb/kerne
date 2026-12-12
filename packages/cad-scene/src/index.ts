@@ -22,8 +22,9 @@ export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type Cri
   DIAGNOSTIC_MESSAGES, type DiagnosticCode, type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect,
   hasCode, IDS_NAMED, KEPT_HEAD, type MeshProblem, messageOf, namedIds, problemsWords, type TargetWords,
   type Thrown } from './codes.ts';
-export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, type HealDiagnosticData, healFix,
-  type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
+export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, type FinLeftWhy, HEAL_MESSAGES, type HealDiagnosticData,
+  healFix, type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy }
+  from './heal-codes.ts';
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
   type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
   type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';

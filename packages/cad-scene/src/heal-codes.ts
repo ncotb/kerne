@@ -64,6 +64,15 @@ export type FaceLeftWhy =
   | { kind: 'surfaceNotEvaluated' }
   | { kind: 'surfaceFar'; distance: number };
 
+/** Why finDrop left a fin: a root edge without a coincident pair, a pair apart by more than the tolerance (the
+ * kept edge, the other, mm), an item naming a face, its shell emptied, a remaining edge's end moved too far. */
+export type FinLeftWhy =
+  | { kind: 'rootUnpaired'; edge: number }
+  | { kind: 'rootApart'; edges: [number, number]; apart: number }
+  | { kind: 'named'; face: number }
+  | { kind: 'shellEmptied' }
+  | { kind: 'edgeMovedFar'; edge: number; length: number; moved: number };
+
 /** Why orientShells left a shell using an edge twice the same way. */
 export type EdgeTwiceWhy = 'noTurning' | 'sharedFace';
 
@@ -131,6 +140,15 @@ export interface HealDiagnosticData {
    * part's tolerance and no volume: its faces (ids), area (mm^2), signed volume (mm^3), the tolerance.
    */
   'heal.flatPieceDropped': { faces: number[]; area: number; volume: number; tolerance: number };
+  /**
+   * finDrop: a fin's two faces removed (the first's root edges kept), the root's edge pairs merged (kept, merged),
+   * faces left with only edges run there and back removed with it (`bands`), the root's widest gap and the farthest
+   * an edge's end moved (mm), the tolerance.
+   */
+  'heal.finDropped': { faces: [number, number]; root: [number, number][]; bands: number[]; width: number;
+    moved: number; tolerance: number };
+  /** finDrop: a fin left, and why. */
+  'heal.finLeft': { faces: [number, number]; why: FinLeftWhy };
   /** coincidentEdges: stretches of consecutive edges merged; `part` the part's tolerance. */
   'heal.coincidentEdges': { merged: { face: number; edges: [number, number]; length: number; distance: number;
     tolerance: number; grown: number | null; onImages: boolean }[]; removed: number[]; pcurvesDropped: number;
@@ -222,6 +240,18 @@ function faceLeftWhy(w: FaceLeftWhy): string {
     case 'sidesUvNotFound': return 'its sides\' (u, v) not found';
     case 'surfaceNotEvaluated': return 'its surface between the sides not evaluated';
     case 'surfaceFar': return `its surface ${p2(w.distance)} mm from its sides between them`;
+  }
+}
+/** A fin left's reason in words. */
+function finLeftWhy(w: FinLeftWhy): string {
+  switch (w.kind) {
+    case 'rootUnpaired': return `its root's edge ${idOr(w.edge)} has no coincident edge of the other face`;
+    case 'rootApart': return `its root's edges ${idOr(w.edges[0])} and ${idOr(w.edges[1])} lie ${p2(w.apart)} mm `
+      + 'apart, past the tolerance';
+    case 'named': return `an item names ${kindId('face', w.face)}`;
+    case 'shellEmptied': return 'it would leave its shell with no faces';
+    case 'edgeMovedFar': return `an edge at its root (${idOr(w.edge)}, ${p2(w.length)} mm) would have its end moved `
+      + `${p2(w.moved)} mm`;
   }
 }
 /** A tolerance in a growth's message. */
@@ -379,6 +409,13 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `whose faces lie on each other, facing opposite ways, within the tolerance (${p2(tolerance)} mm), enclosing no `
     + `volume (${p2(Math.abs(volume))} mm^3 over ${p3(area)} mm^2), dropped: ${counted(faces.length, 'face', 'faces')} `
     + `(${faces.slice(0, 10).map(idOr).join(', ')}${faces.length > 10 ? `, ${faces.length - 10} more` : ''})`,
+  'heal.finDropped': ({ faces, root, bands, width, moved, tolerance }) => `finDrop: a fin of faces ${idOr(faces[0])} `
+    + `and ${idOr(faces[1])}, lying on each other within the tolerance (${p2(tolerance)} mm), dropped; its root's `
+    + `${counted(root.length, 'edge pair', 'edge pairs')} merged (up to ${p2(width)} mm apart, edges' ends moved up `
+    + `to ${p2(moved)} mm)${bands.length ? `, ${counted(bands.length, 'band face', 'band faces')} removed with it `
+      + `(${bands.slice(0, 10).map(idOr).join(', ')}${bands.length > 10 ? `, ${bands.length - 10} more` : ''})` : ''}`,
+  'heal.finLeft': ({ faces, why }) => `finDrop: a fin of faces ${idOr(faces[0])} and ${idOr(faces[1])} left: `
+    + finLeftWhy(why),
   'heal.coincidentEdges': ({ merged, removed, pcurvesDropped, part }) => {
     const n = merged.length, longest = merged.reduce((a, m) => Math.max(a, m.length), -Infinity);
     const grown = merged.flatMap((m) => (m.grown !== null && Number.isFinite(m.grown) ? [m.grown] : []));
@@ -414,8 +451,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `(${PCURVE_WHY[c.why]}): ${said(c)}`,
   'heal.pcurvesReparam': (c) => `pcurveReparam: ${c.count} p-curves given their edges' curves' parameter (theirs an `
     + `affine function of it): ${said(c)}`,
-  'heal.pcurvesToRange': (c) => `pcurveReparam: ${c.count} p-curves' edges' ranges put on their domains (past them `
-    + `by rounding): ${said(c)}`,
+  'heal.pcurvesToRange': (c) => `pcurveReparam: ${c.count} p-curves' edges' ranges put on their domains `
+    + `(apart from them by rounding): ${said(c)}`,
   'heal.pcurvesReparamKind': (c) => `pcurveReparam: ${c.count} p-curves parameterized as an affine function of their `
     + 'edges\' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: '
     + said(c),
@@ -462,7 +499,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
   'heal.segmentJoin': 'segmentJoin', 'heal.sliverRemoved': 'sliverCollapse', 'heal.coincidentEdges': 'coincidentEdges',
-  'heal.flatPieceDropped': 'flatPieceDrop',
+  'heal.flatPieceDropped': 'flatPieceDrop', 'heal.finDropped': 'finDrop', 'heal.finLeft': 'finDrop',
   'heal.tracesKept': 'edgeTolerance', 'heal.tracesBare': 'edgeTolerance', 'heal.tracesStopped': 'edgeTolerance',
   'heal.pcurvesOnPlane': 'pcurveMissingOnPlane', 'heal.pcurvesNotOnPlane': 'pcurveMissingOnPlane',
   'heal.pcurvesReparam': 'pcurveReparam', 'heal.pcurvesToRange': 'pcurveReparam',

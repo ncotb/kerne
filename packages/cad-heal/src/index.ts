@@ -27,9 +27,9 @@ import { type CurvesRecord, healCurves } from './curves.ts';
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
-import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, joinSaid, keptPoles, looseSaid, loopsTurnedSaid,
-  flatSaid, overshootSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid, splitSaid, tightSaid, touchSaid }
-  from './said.ts';
+import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, keptPoles, looseSaid,
+  loopsTurnedSaid, flatSaid, overshootSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid, splitSaid, tightSaid,
+  touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -46,6 +46,7 @@ import { type CloseResult, closeAtPoles } from './fix/close.ts';
 import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
 import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
+import { dropFins, type FinResult } from './fix/fin.ts';
 import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
   './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
@@ -165,6 +166,15 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     const r = collapseSlivers(geom, fixed);
     if (r) sliversSaid(r, diagnostics);
     if (r?.slivers.length) slivers = r, fixed = r.model;
+  }
+  // Fins (a plate thinner than the tolerance, its rims removed as slivers) dropped, the shell closed along their root,
+  // before the curves' fixes so they measure the merged edges (rows change).
+  let fins: FinResult | undefined;
+  if (fixes.has('finDrop')) {
+    progress({ fix: 'finDrop' });
+    const r = dropFins(geom, fixed);
+    if (r) finsSaid(r, diagnostics);
+    if (r?.fins.length) fins = r, fixed = r.model;
   }
   // Loops winding round a period as no face can, mended by a loop reversed or a free closed edge's other arc, before
   // the curves' fixes so they measure the edges as mended (senses change).
@@ -390,15 +400,15 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const judged = await judgingMeasures(healed, progress, [...loose?.reversed ?? [], ...loose?.kept ?? []]);
   progress({ stage: 'finishing' });
   const changed = before ? !sameBytes(healed, model) : pre.edited || edit.edited || !!split || !!close || !!collapse
-    || !!join || !!slivers || !!sense || !!merge || !!trim || !!touch || !!flat || !!shells?.perm
+    || !!join || !!slivers || !!fins || !!sense || !!merge || !!trim || !!touch || !!flat || !!shells?.perm
     || !!shells?.flipped.length
     || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0 || bases.based > 0;
   const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
-    rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat))))))));
+    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat)))))))));
   const out = await analysisOf(healed, givenRows(given, rows), curves,
     { fixes: fixesMask(fixes), fit, sourceCurves, strayPoles: kept + moved }, judged, shells,
-    join || split || close || collapse || slivers || sense || merge || trim || touch || flat ? given : undefined, loose,
-    bounds, lateBounds);
+    join || split || close || collapse || slivers || fins || sense || merge || trim || touch || flat ? given
+      : undefined, loose, bounds, lateBounds);
   if (source) for (const x of diagnostics) x.source = source;
   return { model: changed ? healed : model, changed, analysis: out, diagnostics };
 }

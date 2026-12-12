@@ -41,7 +41,8 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
     diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(scene, { progress: (p) => said.push(p) }, await (await import('@ncotb/cad-geom')).init());
   const at: (HealProgress | undefined)[] = [undefined, { fix: 'strayPole' }, { fix: 'segmentJoin' },
-    { fix: 'vertexSplit' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' }, { fix: 'loopSense' },
+    { fix: 'vertexSplit' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' }, { fix: 'finDrop' },
+    { fix: 'loopSense' },
     { fix: 'pcurveTight' }, { stage: 'ranges' }, { fix: 'coincidentEdges' }, { fix: 'trimOvershoot' },
     { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' }, { fix: 'loopSense', stage: 'faceBounds', flagged: false },
     { fix: 'orientShells' }, { fix: 'orientShells', stage: 'faces' },

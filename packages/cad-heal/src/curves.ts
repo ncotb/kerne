@@ -103,8 +103,9 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   }
   const reparam = new Tally(), reparamKind = new Tally(), replaced = new Tally(), dropped = new Tally();
   const toRange = new Tally();
-  // Per edge: the interval its kept p-curves' domains allow its range, where one misses it by rounding.
-  const clampTo = new Map<number, [number, number]>();
+  // The edges whose range misses a kept p-curve's domain by rounding, and per edge the interval its kept p-curves'
+  // domains share.
+  const clampTo = new Set<number>(), domains = new Map<number, [number, number]>();
   // pcurveMissingOnElementary's and pcurveMissingOnFreeForm's p-curves made, and the uses left without (by why).
   const made = new Map<HealFix, { t: Tally; worst: number }>(), notMade = new Map<HealFix, ByWhy<PcurveWhy>>();
   // (Kept off their edges' curves by at most smallLimit both ways: an info apart from the warning.)
@@ -477,15 +478,19 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
         // A given p-curve within its edge's tolerance at the curve's parameter or an affine map of it: kept, or
         // rewritten in the curve's parameter (true); else, off, false (replacement's to try).
         const asGiven = (): boolean => {
-          // The same parameter, but its domain short of the edge's range by rounding (vertices a hair off the curve
-          // put the range's end past the p-curve's): evaluation at the range's end is refused as outside the domain,
-          // for the face API and every consumer. The edge's range is written onto its p-curves' domains after the
-          // loop (a change of at most 1e-9 of its span), any kind of p-curve (a trimmed curve can't take a knot snap).
+          // The same parameter, but its domain's end apart from the edge's range's by rounding, either way (vertices
+          // a hair off the curve put the range's end past the p-curve's, or short of it): past, evaluation at the
+          // range's end is refused as outside the domain, for the face API and every consumer; short, the trims of a
+          // trimmed p-curve miss the range, so rule 4 keeps the trim, and which way the rounding falls changes with
+          // the file's unit. The domains of the edge's kept p-curves are written onto its range after the loop (a
+          // change of at most 1e-9 of its span), any kind of p-curve (a trimmed curve can't take a knot snap).
           if (m.kind === 'same' && fixes.has('pcurveReparam')) {
             const own = g.curveInfo(pc), lo = Math.min(...range), hi = Math.max(...range), sl = 1e-9 * (hi - lo);
-            if ((lo < own.lo && lo >= own.lo - sl) || (hi > own.hi && hi <= own.hi + sl)) {
-              const [cl, ch] = clampTo.get(e) ?? [lo, hi];
-              clampTo.set(e, [Math.max(cl, own.lo), Math.min(ch, own.hi)]);
+            const [dl, dh] = domains.get(e) ?? [-Infinity, Infinity];
+            domains.set(e, [Math.max(dl, own.lo), Math.min(dh, own.hi)]);
+            const apart = (x: number, y: number) => x !== y && Math.abs(x - y) <= sl;
+            if (apart(lo, own.lo) || apart(hi, own.hi)) {
+              clampTo.add(e);
               toRange.add(coedgeRef(c));
             }
           }
@@ -576,13 +581,17 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
       }
     }
   }
-  // The edges whose kept p-curves' domains miss their ranges by rounding: their ranges written onto the domains (in the
-  // edge's own order, start to end).
-  for (const [e, [lo, hi]] of clampTo) {
+  // The edges whose kept p-curves' domains miss their ranges by rounding: each end of the range within 1e-9 of its
+  // span of the domains' shared end taken onto it, either way (in the edge's own order, start to end); an end
+  // farther off kept.
+  for (const e of clampTo) {
     const r0 = edit.get('edge', 'range', 2 * e), r1 = edit.get('edge', 'range', 2 * e + 1);
     const range = Number.isFinite(r0) && Number.isFinite(r1) ? [r0, r1] as [number, number] : edgeRange(g, e);
-    if (!range || !(lo < hi)) continue;
-    const up = range[1] >= range[0];
+    const [dl, dh] = domains.get(e)!;
+    if (!range) continue;
+    const up = range[1] >= range[0], lo0 = Math.min(...range), hi0 = Math.max(...range), sl = 1e-9 * (hi0 - lo0);
+    const lo = Math.abs(lo0 - dl) <= sl ? dl : lo0, hi = Math.abs(hi0 - dh) <= sl ? dh : hi0;
+    if (!(lo < hi)) continue;
     edit.set('edge', 'range', 2 * e, up ? lo : hi), edit.set('edge', 'range', 2 * e + 1, up ? hi : lo);
     record.edgeRangeFrom[e] = PROVENANCE.healed;
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepData, brepFromJson, brepToJson, CURVE_KIND, rowCount } from '@ncotb/cad-brep';
+import { type BrepData, brepFromJson, brepToJson, CURVE_KIND, rowCount, transformBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart, trimsAsBases } from '../src/index.ts';
 import { ModelEdit } from '../src/edit.ts';
@@ -13,8 +13,8 @@ const TWO_PI = 2 * Math.PI;
 // [0, 5]) and no use range, the trim over [0, end] on the line u = 2 pi. A trim's end short of 5 by rounding has
 // healing write the edge's range onto it (the p-curve's domain): the trims are then the edge's range, and rule 4 takes
 // the basis. One farther off is kept, as the builder keeps it.
-const seamTrimmed = (end: number) => cylinderSide({ seamUp: {
-  pcurve: { kind: 'trimmed', basis: 0, trim1: { parameter: 0 }, trim2: { parameter: end }, sense: true,
+const seamTrimmed = (end: number, start = 0) => cylinderSide({ seamUp: {
+  pcurve: { kind: 'trimmed', basis: 0, trim1: { parameter: start }, trim2: { parameter: end }, sense: true,
     preference: 'unspecified' }, basis: line2([TWO_PI, 0], [0, 1]) } }).finish();
 const seamUp = (d: BrepData) => {
   for (let c = 0; c < rowCount(d, 'coedge'); c++) if (d.coedge.id[c] === 22) return c;
@@ -46,6 +46,39 @@ test('healed models are fixed points of the builder\'s rules: a JSON round trip 
   const far = (await healPart(seamTrimmed(5.5), {}, module)).model;
   assert.equal(far.curve.kind[far.coedge.pcurve[seamUp(far)]!], CURVE_KIND.trimmed);
   assert.deepEqual(rebuilt(far), new Uint8Array(far.buffer));
+});
+
+test('a trim a hair past its edge\'s range or a hair short of it, at 1 and 10 times the size: healing puts the '
+  + 'range on the trim either way, and rule 4 takes the basis', async () => {
+  // As a file read in two units, rounding putting the vertices' range's end on either side of the trim's. (The
+  // scale is the lines' magnitudes: their parameters, and so the trims and ranges, stay as they are.)
+  for (const k of [1, 10]) {
+    for (const end of [5 * (1 - 1e-11), 5 * (1 + 1e-11)]) {
+      const src = seamTrimmed(end), d = k === 1 ? src : transformBrep(src, [k, 0, 0, 0, k, 0, 0, 0, k, 0, 0, 0]).data;
+      const r = await healPart(d, {}, module), h = r.model, c = seamUp(h), e = h.coedge.edge[c]!;
+      const where = `x ${k}, end ${end}`;
+      assert.equal(h.curve.kind[h.coedge.pcurve[c]!], CURVE_KIND.line, `${where}: the use on the basis`);
+      assert.deepEqual([h.edge.range[2 * e], h.edge.range[2 * e + 1]], [0, end], `${where}: the trim's range`);
+      assert.deepEqual([h.coedge.range[2 * c], h.coedge.range[2 * c + 1]], [0, end], where);
+      assert.equal(r.diagnostics.filter((x) => x.code === 'heal.pcurvesToRange').length, 1, where);
+      assert.deepEqual(rebuilt(h), new Uint8Array(h.buffer), where);
+    }
+    // Apart by more than rounding (1e-8 of the span), either way: no range put on the trim (short, the p-curve
+    // can't reach the range's end and is replaced; past, it's kept, trimmed, the edge without a range).
+    for (const end of [5 * (1 - 1e-8), 5 * (1 + 1e-8)]) {
+      const src = seamTrimmed(end), d = k === 1 ? src : transformBrep(src, [k, 0, 0, 0, k, 0, 0, 0, k, 0, 0, 0]).data;
+      const r = await healPart(d, {}, module), h = r.model, c = seamUp(h), e = h.coedge.edge[c]!;
+      assert.ok(!r.diagnostics.some((x) => x.code === 'heal.pcurvesToRange'), `x ${k}, end ${end}`);
+      assert.notEqual(h.edge.range[2 * e + 1], end, `x ${k}, end ${end}`);
+      if (end > 5) assert.equal(h.curve.kind[h.coedge.pcurve[c]!], CURVE_KIND.trimmed, `x ${k}, end ${end}`);
+    }
+    // The start a hair before 0, the end 1e-8 past: the start taken onto the trim's, the end kept; still trimmed.
+    const src = seamTrimmed(5 * (1 + 1e-8), -5e-11);
+    const h = (await healPart(k === 1 ? src : transformBrep(src, [k, 0, 0, 0, k, 0, 0, 0, k, 0, 0, 0]).data, {},
+      module)).model, c = seamUp(h), e = h.coedge.edge[c]!;
+    assert.deepEqual([h.edge.range[2 * e], h.edge.range[2 * e + 1], h.curve.kind[h.coedge.pcurve[c]!]],
+      [-5e-11, 5, CURVE_KIND.trimmed], `x ${k}: one end`);
+  }
 });
 
 test('trimsAsBases: a model edited in place as the builder gives it rebuilt (rule 4), a use\'s own range kept, a '
