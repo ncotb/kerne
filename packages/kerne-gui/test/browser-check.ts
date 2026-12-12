@@ -2563,11 +2563,11 @@ await check('pick list', async () => {
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined });
   const ids = (x: number[]) => JSON.stringify(x);
   const menu = a.viewMenu as { text: string; divider: boolean }[];
-  // (Pick... first in the view's, Details after it, then a line before Visibility and appearance; Details first in
-  // the tree's.)
+  // (Pick... first in the view's, Details after it, then Visibility and appearance, no lines between; Details first
+  // in the tree's.)
   expect(menu.slice(0, 3).map((i) => i.text).join() === 'Pick...,Details,Visibility and appearance'
-    && !menu[0]!.divider
-    && menu[2]!.divider && !(a.treeMenu as string[]).includes('Pick...') && (a.treeMenu as string[])[0] === 'Details',
+    && menu.every((i) => !i.divider) && !(a.treeMenu as string[]).includes('Pick...') &&
+    (a.treeMenu as string[])[0] === 'Details',
   `the menus: ${j}`);
   const rows = a.rows as { id: number; name: string; icon: string }[];
   const n = rows.length;
@@ -11836,7 +11836,7 @@ await check('gnomon menu', async () => {
   const items = (m: { items: { text: string }[] }) => m?.items.map((i) => i.text).join(' | ');
   expect(JSON.stringify(a.targets.face) === '{"cube":[0,-1,0]}' && a.targets.z === 'z', `the targets: ${j}`);
   expect(items(a.onFace) === want.join(' | ') && a.onFace.items[1].disabled && !a.onFace.items[0].disabled &&
-    a.onFace.items[4].divider && !a.onFace.items[2].divider && !a.onFace.header, `on the cube: ${j}`);
+    a.onFace.items.every((i: { divider: boolean }) => !i.divider) && !a.onFace.header, `on the cube: ${j}`);
   const s2 = Math.SQRT1_2;
   expect(a.rolled.up.every((v: number, k: number) => Math.abs(v - [-s2, 0, s2][k]!) < 1e-3) &&
     JSON.stringify(a.rolled.recorded) === '["View/Roll -45"]', `Roll -45 from the menu: ${j}`);

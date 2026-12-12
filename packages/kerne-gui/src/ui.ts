@@ -1394,8 +1394,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
       { key: 'details', label: 'Details', action: () => selection ? showDetailsOf(targets, 'Selected')
         : showDetailsOf([id], 'Details') },
+      // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
+      ...(!header && nodes.hasChildren(id) ? [
+        { key: 'expandAll', label: 'Expand all', action: () => panel?.expandAll(id) },
+        { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
       // Visibility and appearance, folded: Hide and Show first, Override Appearance... last.
-      { key: 'appearanceGroup', label: 'Visibility and appearance', divider: true, items: [
+      { key: 'appearanceGroup', label: 'Visibility and appearance', items: [
         // Hide takes away a reveal first (a node can't be both).
         { key: 'hide', label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden),
           action: () => each((t) => {
@@ -1421,10 +1425,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         ...(selection && targets.length > 1 ? [] : [{ key: 'overrideAppearance', label: 'Override Appearance...',
           action: () => editAppearance(id) }]),
       ] },
-      // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
-      ...(!header && nodes.hasChildren(id) ? [
-        { key: 'expandAll', label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
-        { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
       // What acts on the selection, folded. (Those acting on it greyed while nothing is selected, as their buttons
       // are; Exit reveal not.)
       { key: 'selectionGroup', label: 'Selection', items: [
@@ -1449,7 +1449,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ] },
       ...(!selection && errors + warnings ? [{ key: 'problems',
         label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
-        divider: true, action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
+        action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
           : `${name} and everything in it`) }] : []),
     ], !header ? undefined : selection && targets.length > 1 ? selectionLabel(targets.length) : nodeLabel(nodes, id));
   };
@@ -2152,8 +2152,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     { key: 'zoomSelected', label: 'Zoom selected', disabled: !selected.length, action: () => press(zoomSelected) },
     { key: 'rollPlus', label: 'Roll +45\u00b0', action: () => press(rollPlus) },
     { key: 'rollMinus', label: 'Roll -45\u00b0', action: () => press(rollMinus) },
-    ...AXIS_VIEWS.map(({ view: v, name }, i) => ({ key: `view.${v}`, label: name, divider: i === 0,
-      action: () => pressView(v, false) })),
+    ...AXIS_VIEWS.map(({ view: v, name }) => ({ key: `view.${v}`, label: name, action: () => pressView(v, false) })),
   ]);
   hint(zoomAll, 'f');
   hint(zoomSelected, 'f');
