@@ -26,6 +26,13 @@ let leaving = false;
 /** While Back is being handled: a press then (Leave in the dialog) mustn't push the guard back first. */
 let handling = false;
 let address: string | undefined;
+/**
+ * The dev server is about to reload the page (after a change) or has gone (it reloads it when it's back): closing isn't
+ * asked about then, or Chrome brings the tab to the front for the prompt at each change while working elsewhere.
+ */
+let devReload = false;
+import.meta.hot?.on('vite:beforeFullReload', () => { devReload = true; });
+import.meta.hot?.on('vite:ws:disconnect', () => { devReload = true; });
 
 /** The page's address now (replaceState on the entry it's on: the guard's once armed), kept for the guard. */
 export function setAddress(url: string): void {
@@ -71,7 +78,7 @@ export function installBack(o: BackOptions): void {
     })();
   });
   addEventListener('beforeunload', (e) => {
-    if (leaving || !o.confirm() || !o.hasModel()) return;
+    if (leaving || devReload || !o.confirm() || !o.hasModel()) return;
     e.preventDefault();
     e.returnValue = '';
   });

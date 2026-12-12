@@ -15,6 +15,11 @@ export const VERTICES = 2;
  * render.ts's RevealPass draws it, with the lights (on it too).
  */
 export const REVEAL = 3;
+/**
+ * The layer the meshes with transparent faces are put on for a frame (transparent.ts), which only render.ts's
+ * TransparentPass draws, with the lights (on it too).
+ */
+export const TRANSPARENT = 4;
 
 export interface RenderSettings {
   /** Ambient occlusion. */

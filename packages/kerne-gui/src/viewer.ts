@@ -24,7 +24,8 @@ import { NodeModel, type Looks } from './model.ts';
 import { hitsAlong, PICK_PIXELS, pickOfHit, pickOfTarget, viewRay, type Pick } from './pick.ts';
 import { choose, IdPass, type IdTarget } from './pick-ids.ts';
 import { Highlights, type Highlight } from './outline.ts';
-import { Composer, RevealPass } from './render.ts';
+import { Composer, RevealPass, TransparentPass } from './render.ts';
+import { TransparentFaces } from './transparent.ts';
 import { Sections, type SectionSettings } from './section.ts';
 import { SceneGraph } from './scene-graph.ts';
 import { faceEdges } from './geometry-info.ts';
@@ -35,7 +36,7 @@ import { fileHead, publishedRows } from './file-details.ts';
 import { LoadFit } from './load-fit.ts';
 import { biasFor, depthBias, dotBias, EDGE_BIAS_PIXELS } from './depth-bias.ts';
 import { modelInput, type Source } from './sources.ts';
-import { DEFAULT_RENDER, EDGES, REVEAL, VERTICES, type RenderSettings } from './style.ts';
+import { DEFAULT_RENDER, EDGES, REVEAL, TRANSPARENT, VERTICES, type RenderSettings } from './style.ts';
 import { TriangleEdges } from './triangle-edges.ts';
 import { dotPixels, setDotSize, vertexDiameter, type DiscMaterial } from './vertex-points.ts';
 import { LONG_PRESS_MS } from './context-menu.ts';
@@ -483,6 +484,8 @@ export class Viewer {
 
   /** The ghosts' pass (render.ts), and the twins in the scene now (showGhosts). */
   private readonly revealPass: RevealPass;
+  /** The transparent faces' pass (render.ts), in the composer while any show. */
+  private readonly transparentPass: TransparentPass;
   private twinsShown?: THREE.Group;
 
   /** `pixelRatio`: fixed (deterministic screenshots: ?deterministic), else the screen's, at most 2. */
@@ -494,14 +497,19 @@ export class Viewer {
     this.composer = new Composer(this.renderer, this.scene, this.camera, 1, 1);
     this.revealPass = new RevealPass(this.scene, this.camera, { place: () => this.graph?.placeTwins(),
       pass: (depth) => this.graph?.ghostPass(depth) });
+    this.transparentPass = new TransparentPass(this.scene, this.camera,
+      new TransparentFaces(() => this.root ? this.display : undefined));
     this.sections = new Sections(this.renderer);
     this.clipped = (p) => this.sections.clipped(p);
     container.appendChild(this.renderer.domElement);
     this.scene.background = new THREE.Color(VIEW_BACKGROUNDS.dark);
     this.scene.add(this.ambient);
-    // (The lights on the ghosts' layer too, which RevealPass draws alone: render.ts.)
-    this.ambient.layers.enable(REVEAL);
-    this.headlight.layers.enable(REVEAL);
+    // (The lights on the ghosts' layer and the transparent faces' too, which RevealPass and TransparentPass draw alone:
+    // render.ts.)
+    for (const layer of [REVEAL, TRANSPARENT]) {
+      this.ambient.layers.enable(layer);
+      this.headlight.layers.enable(layer);
+    }
     // A headlight: the light comes from over the viewer's shoulder, whatever the view: (1, 1, 2) in the camera's frame,
     // 35 degrees off the line of sight. Its target in the camera too: three.js's default target is the world's origin
     // (outside the scene), which turned the light along the line of sight wherever the camera is far from the origin,
@@ -930,7 +938,7 @@ export class Viewer {
         // (Not the vertices' dots: vertex-points.ts.)
         if (!any && m) any = (Array.isArray(m) ? m : [m]).some((x) => x.transparent && x.visible && !x.userData.dots);
       });
-      this.composer.setTransparent(any);
+      this.composer.setTransparent(any ? this.transparentPass : undefined);
     }
     let flying = false;
     // The flight this frame shows, for the gnomon's labels (which blend to the destination's places as it goes).

@@ -3932,22 +3932,114 @@ await check('rendering', async () => {
   })()`) as { after?: { phong: string[]; edges: number; onLayer: number } };
   expect(g.after!.phong.join() === 'MeshPhongMaterial', `Phong faces: ${JSON.stringify(g.after)}`);
   expect(g.after!.edges > 0 && g.after!.onLayer === g.after!.edges, `glTF edges' layer: ${JSON.stringify(g.after)}`);
-  // Transparency: three.js's sorting of transparent objects; N8AO aware of them.
+  // Transparency: the transparent faces drawn after the first render (TransparentPass: render.ts, transparent.ts),
+  // sorted by three.js. AO is the opaque frame's: none on transparent faces (all of as1-clear's are: the frame with
+  // AO is the frame without, but for the opaque edges' own), and kept on the opaque parts behind one (as1 with its
+  // plate transparent: AO darkens). With AO off, the frame is what three.js draws without the pass (its own order).
+  // N8AO's transparency mode off throughout; the pass only while something transparent shows.
   const t = await page(`?url=${encodeURIComponent('/content/as1-clear.glb')}&check`, `(async () => {
     const ms = []; viewer.display.traverse((o) => { if (o.isMesh) ms.push(...[o.material].flat()); });
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement;
+    const c = viewer.composer, passes = () => c.composer.passes.map((p) => p === c.n8ao ? 'n8ao' : p === c.plain ?
+      'plain' : p === viewer.transparentPass ? 'transparent' : p === c.output ? 'output' : p === c.smaa ? 'smaa' :
+      'other');
+    // The frame drawn and read in one task: its pixels, and their mean brightness.
+    const frame = () => { viewer.composer.render(); viewer.composer.render();
+      const w = canvas.width, h = canvas.height, px = new Uint8Array(4 * w * h);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+      return { px, light: sum / (w * h) }; };
+    const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
+    viewer.setRender({ ...viewer.render, ao: true, smaa: false, edges: false });
+    const clearPasses = passes();
+    const clearAo = frame().light;
+    viewer.setRender({ ...viewer.render, ao: false });
+    const off = frame();
+    const offPasses = passes();
+    viewer.composer.setTransparent(undefined);
+    const unpassed = frame();
+    viewer.composer.setTransparent(viewer.transparentPass);
     const out = { all: ms.length, clear: ms.filter((m) => m.isMeshPhongMaterial && m.transparent &&
       m.opacity === 0.5).length, aware: viewer.composer.n8ao.configuration.transparencyAware,
-      sorted: viewer.renderer.sortObjects, glError: viewer.renderer.getContext().getError() };
-    // An opaque model next: N8AO told so.
+      sorted: viewer.renderer.sortObjects, clearPasses, offPasses, clearAo, clearNoAo: off.light,
+      unpassedDiff: diff(off.px, unpassed.px), visible: ms.filter((m) => m.visible).length,
+      glError: gl.getError() };
+    // as1, a part of it transparent: AO kept on the opaque parts.
     await cadViewer.load('/content/as1.glb');
     await cadViewer.idle();
-    return { ...out, opaqueAware: viewer.composer.n8ao.configuration.transparencyAware };
-  })()`) as { after?: { all: number; clear: number; aware: boolean; sorted: boolean; glError: number;
-    opaqueAware: boolean } };
+    const opaquePasses = passes();
+    const plate = ui.panel().model.nodes.find((n) => n.kind === 'part');
+    ui.panel().model.setOpacity([plate.id], 0.3);
+    viewer.appearanceChanged();
+    await viewer.frames.whenIdle();
+    viewer.setRender({ ...viewer.render, ao: true });
+    const mixedAo = frame().light;
+    const mixedPasses = passes();
+    viewer.setRender({ ...viewer.render, ao: false });
+    const mixedNoAo = frame().light;
+    // Each part in turn almost opaque (0.999): its faces drawn after AO, depth tested against the opaque frame's, so
+    // the frame is the opaque one's but for the AO on that part (small); drawn over what's in front of it, large
+    // patches differ. The most pixels differing by more than 40 in a channel, over the parts.
+    viewer.setRender({ ...viewer.render, ao: true });
+    ui.panel().model.setOpacity([plate.id], 'default');
+    viewer.appearanceChanged();
+    await viewer.frames.whenIdle();
+    const base = frame().px;
+    const big = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4)
+      if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 40) n++;
+      return n; };
+    const partNodes = ui.panel().model.nodes.filter((n) => n.kind === 'part');
+    let occluded = 0;
+    for (const n of partNodes) {
+      ui.panel().model.setOpacity([n.id], 0.999);
+      viewer.appearanceChanged();
+      await viewer.frames.whenIdle();
+      occluded = Math.max(occluded, big(base, frame().px));
+      ui.panel().model.setOpacity([n.id], 'default');
+      viewer.appearanceChanged();
+      await viewer.frames.whenIdle();
+    }
+    // A mesh with opaque and transparent faces (its first material a transparent copy): the pass draws only that.
+    // (as1's meshes have one material each: one split into two groups, its first half's material transparent.)
+    let mixed; viewer.display.traverse((o) => { if (!mixed && o.isMesh && o.geometry.index) mixed = o; });
+    let drawnInPass = [];
+    if (mixed) {
+      const g = mixed.geometry.clone(), n = g.index.count, half = Math.floor(n / 6) * 3;
+      g.clearGroups(); g.addGroup(0, half, 0); g.addGroup(half, n - half, 1);
+      const opaque = [mixed.material].flat().find((m) => m.visible) ?? [mixed.material].flat()[0];
+      const clear = opaque.clone(); clear.transparent = true; clear.opacity = 0.5;
+      mixed.geometry = g;
+      mixed.material = [clear, opaque];
+      viewer.materialsChanged();
+      await viewer.frames.whenIdle();
+      const was = mixed.onBeforeRender;
+      mixed.onBeforeRender = (r, s, cam, g, m) => { if (cam.layers.mask === (1 << 4)) drawnInPass.push(m === clear); };
+      frame();
+      mixed.onBeforeRender = was;
+    }
+    return { ...out, opaquePasses, mixedPasses, mixedAo, mixedNoAo, occluded, parts: partNodes.length,
+      mixedFound: !!mixed, drawnInPass, opaqueAware: viewer.composer.n8ao.configuration.transparencyAware };
+  })()`) as { after?: { all: number; clear: number; aware: boolean; sorted: boolean; clearPasses: string[];
+    offPasses: string[]; clearAo: number; clearNoAo: number; unpassedDiff: number; visible: number; glError: number;
+    opaquePasses: string[]; mixedPasses: string[]; mixedAo: number; mixedNoAo: number; occluded: number;
+    parts: number; mixedFound: boolean; drawnInPass: boolean[]; opaqueAware: boolean } };
   const ta = t.after!;
-  expect(ta.all > 0 && ta.clear === ta.all && ta.aware && ta.sorted && ta.glError === 0 && !ta.opaqueAware,
-    `transparency: ${JSON.stringify(ta)}`);
+  const tj = JSON.stringify(ta);
+  expect(ta.all > 0 && ta.clear === ta.all && !ta.aware && ta.sorted && ta.glError === 0 && !ta.opaqueAware,
+    `transparency: ${tj}`);
+  // (The highlights' silhouette last: 'other'.)
+  expect(ta.clearPasses.join() === 'n8ao,transparent,output,other' &&
+    ta.offPasses.join() === 'plain,transparent,output,other' && ta.opaquePasses.join() === 'plain,output,other' &&
+    ta.mixedPasses.join() === 'n8ao,transparent,output,other', `the transparent faces' pass: ${tj}`);
+  expect(Math.abs(ta.clearAo - ta.clearNoAo) < 0.5, `no AO on transparent faces: ${tj}`);
+  expect(ta.mixedNoAo - ta.mixedAo > 1, `AO on the opaque parts with a transparent one: ${tj}`);
+  expect(ta.unpassedDiff === 0 && ta.visible === ta.all, `AO off: the frame three.js draws without the pass, the ` +
+    `materials shown again: ${tj}`);
+  // (Measured on SwiftShader: 3990 pixels with the faces depth tested, 19333 drawn over what's in front.)
+  expect(ta.parts > 1 && ta.occluded < 8000, `transparent faces behind opaque ones stay behind: ${tj}`);
+  expect(ta.mixedFound && ta.drawnInPass.length > 0 && ta.drawnInPass.every(Boolean),
+    `a mesh's opaque faces not drawn again over their AO: ${tj}`);
   return undefined;
 });
 // Sections on the STEP assembly: a plane across X through the middle cuts the model (the renderer's clipping
