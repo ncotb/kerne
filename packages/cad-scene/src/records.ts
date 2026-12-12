@@ -187,7 +187,7 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
 function emptyRecords(ids: number[], partSize: number | undefined): FaceRecords {
   const n = ids.length;
   const f64 = (x: number) => new Float64Array(n).fill(x);
-  return { entityId: Float64Array.from(ids), partSize: partSize ?? NaN, triangles: new Uint32Array(n),
+  return { entityId: Uint32Array.from(ids), partSize: partSize ?? NaN, triangles: new Uint32Array(n),
     degenerate: new Uint32Array(n), nonManifoldEdges: new Uint32Array(n), openEdges: new Uint32Array(n),
     holeEdges: new Int32Array(n).fill(-1), tolerance: f64(NaN), area: f64(0), oracleArea: f64(NaN),
     areaClass: new Uint8Array(n),

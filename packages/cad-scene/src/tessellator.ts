@@ -164,7 +164,7 @@ export interface WorkMeter {
  * a worker transfers them). Counts and lengths in the payload's units, angles in radians; NaN or -1 where absent.
  */
 export interface FaceRecords {
-  entityId: Float64Array;
+  entityId: Uint32Array;
   /** crit-longest-edge's reference: the part's size (tess-kerne's partSize), NaN where unknown. */
   partSize: number;
   /** crit-complete and crit-triangles: its triangles, degenerate ones included. */

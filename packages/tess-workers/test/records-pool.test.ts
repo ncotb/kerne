@@ -35,7 +35,7 @@ test('a foreign backend\'s results: each face\'s record, its part size, and its 
       const r = await pool.tessellate({ ...req, records: true, recordExpected: true });
       const rec = r.records!;
       assert.deepEqual([...rec.entityId], [21, 22, 23, 24, 25, 26]);
-      assert.ok(rec.entityId instanceof Float64Array && rec.triangles instanceof Uint32Array);
+      assert.ok(rec.entityId instanceof Uint32Array && rec.triangles instanceof Uint32Array);
       assert.equal(rec.partSize, size);
       assert.deepEqual([...rec.triangles], [2, 2, 2, 2, 2, 2]);
       assert.deepEqual([...rec.areaClass], [0, 1, 2, 3, 4, 5].map(() => AREA.pass));
