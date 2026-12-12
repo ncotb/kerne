@@ -48,6 +48,7 @@ test('isStep: what replay acts on, and what it keeps only for reading', () => {
     // (Settings' Device, and where older recordings had it; a setting of the view's.)
     { type: 'control', path: 'Settings/Device' }, { type: 'control', path: 'File/Device' },
     { type: 'control', path: 'B-Rep Meshing/Device' }, { type: 'control', path: 'Settings/Axes' },
+    { type: 'control', path: 'Settings/Interaction/Axes' },
     { type: 'control', path: 'Settings/B-Rep Meshing/Profile' }, { type: 'control', path: 'View/Render edges' },
     { type: 'control', path: 'View/Mesh edge detection...' },
     { type: 'control', path: 'View/Section/Cut along X' }].map(ev);
@@ -55,6 +56,8 @@ test('isStep: what replay acts on, and what it keeps only for reading', () => {
     { type: 'control', path: 'File/Devices' }, { type: 'control', path: 'Settings/Theme' },
     { type: 'control', path: 'Settings/Layout' }, { type: 'control', path: 'Settings/Touch behaviours' },
     { type: 'control', path: 'Settings/Shortcut hints' }, { type: 'control', path: 'Settings/Reset to defaults' },
+    { type: 'control', path: 'Settings/Interaction/Touch behaviours' },
+    { type: 'control', path: 'Settings/Interaction/Shortcut hints' },
     { type: 'control', path: 'Selection/Select by ID...' },
     // (View's buttons that change nothing shown, or need the user's gesture; File's in older recordings.)
     { type: 'control', path: 'View/Screenshot...' }, { type: 'control', path: 'View/Link to this view...' },

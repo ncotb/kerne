@@ -367,7 +367,8 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
   if (!opts.keepSettings) await send('Page.addScriptToEvaluateOnNewDocument', { source: FRESH_SETTINGS }, sessionId);
   if (opts.noDetails) {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('kerne-gui.settings',
-      JSON.stringify({ ...JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'), 'Selected details': 'off' }));
+      JSON.stringify({ ...JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'),
+        'Interaction/Selected details': 'off' }));
     } catch {}` }, sessionId);
   }
   if (opts.first) await send('Page.addScriptToEvaluateOnNewDocument', { source: opts.first }, sessionId);
@@ -1857,7 +1858,7 @@ await check('menu details and groups', async () => {
     const menu = () => document.querySelector('.cv-menu');
     const item = (key) => menu().querySelector('[data-action="' + key + '"]');
     const shown = (b) => !!b && b.offsetParent !== null;
-    ui.control('Settings/Selected details').setValue('off');
+    ui.control('Settings/Interaction/Selected details').setValue('off');
     ui.select([parts[0]]);
     await frame();
     const out = { hiddenAtFirst: details.hidden };
@@ -3313,7 +3314,8 @@ await check('tap marks and cube faces', async () => {
     // Remembered in this browser (as the last change left them).
     const s = JSON.parse(await evaluate(sid, `localStorage.getItem('kerne-gui.settings')`) as string) as
       Record<string, unknown>;
-    const stored = { marks: s['Tap marks'], markMs: s['Tap mark ms'] } as { marks: boolean; markMs: number };
+    const stored = { marks: s['Interaction/Tap marks'], markMs: s['Interaction/Tap mark ms'] } as { marks: boolean;
+      markMs: number };
     await control('Tap marks', true);
     // A long press last (its menu then open).
     await touch('touchStart', [[x, y + 120]]);
@@ -5490,9 +5492,10 @@ await check('settings', async () => {
     a.closed, `the dialog: ${j}`);
   expect(a.set.profile === 'custom' && !a.set.deflectionOff && a.set.mm === 0.07 && a.set.markMs === 1200 &&
     !a.set.smaa && a.set.classes.join() === 'cv-narrow,cv-coarse' && a.set.heal, `set: ${j}`);
-  expect(JSON.stringify(a.set.stored) === JSON.stringify({ Theme: 'dark', Layout: 'narrow', 'Touch behaviours': 'on',
-    'Shortcut hints': 'off', 'Tap mark ms': 1200, 'Antialiasing (SMAA)': false, 'B-Rep Meshing/Profile': 'custom',
-    'B-Rep Meshing/Deflection (mm)': 0.07 }), `remembered: what the user set, not the address's healing: ${j}`);
+  expect(JSON.stringify(a.set.stored) === JSON.stringify({ Theme: 'dark', Layout: 'narrow',
+    'Interaction/Touch behaviours': 'on', 'Interaction/Shortcut hints': 'off', 'Interaction/Tap mark ms': 1200,
+    'Lighting/Antialiasing (SMAA)': false, 'B-Rep Meshing/Profile': 'custom', 'B-Rep Meshing/Deflection (mm)': 0.07 }),
+  `remembered: what the user set, not the address's healing: ${j}`);
   expect(a.replayed.shininess === 77 && JSON.stringify(a.replayed.stored) === JSON.stringify(a.set.stored),
     `a replay's setting not remembered: ${j}`);
   const re = t.reloaded;
@@ -7114,7 +7117,7 @@ await check('look along an axis and fit', async () => {
     const ctl = (name) => ui.controls().find((c) => c.key === name);
     const folder = ui.folders().find((f) => f.key === 'Look Along an Axis');
     const out = { order: folder.controllers.map((c) => c.key), fit: ctl('Fit').getValue(),
-      motion: ctl('Look and fit').getValue(), motionIn: ui.control('Settings/Look and fit') === ctl('Look and fit'),
+      motion: ctl('Look and fit').getValue(), motionIn: ui.control('Settings/Interaction/Look and fit') === ctl('Look and fit'),
       options: [...ctl('Look and fit').$select.options].map((o) => o.textContent) };
     const press = (name, shiftKey = false) => ctl(name).$button.dispatchEvent(new MouseEvent('click',
       { bubbles: true, cancelable: true, shiftKey }));
@@ -7262,7 +7265,7 @@ await check('look along an axis and fit', async () => {
     Record<string, unknown>) => `${e.path}${e.value === undefined ? '' : '=' + e.value}${e.shift ? ' shift' : ''}`);
   const states = a.rec.events.filter((e: Record<string, unknown>) => e.type === 'state').map((e:
     Record<string, any>) => e.state.views);
-  expect(controls.join('|') === 'View/Look Along an Axis/Front|Settings/Look and fit=together|' +
+  expect(controls.join('|') === 'View/Look Along an Axis/Front|Settings/Interaction/Look and fit=together|' +
     'View/Look Along an Axis/Top|View/Look Along an Axis/Iso (top, right, back) shift' && JSON.stringify(states) ===
     '[{"fit":true,"motion":"steps"},{"fit":true,"motion":"together"}]',
   `recorded: ${JSON.stringify({ controls, states })}`);
@@ -7551,7 +7554,7 @@ await check('selected details by device', async () => {
     const part = viewer.nodes.nodes.find((n) => n.kind === 'part').id;
     ui.select([part]);
     // (Its Auto's label, in the list and shown: the setting's own words, saying what Auto does here.)
-    const c = ui.control('Settings/Selected details');
+    const c = ui.control('Settings/Interaction/Selected details');
     const label = () => [c.$select.options[0].textContent, c.$display.textContent];
     const out = { device: viewer.device, setting: c.getValue(), phone: await shown(), phoneLabel: label() };
     ui.control('Settings/Device').setValue('desktop');
@@ -7559,7 +7562,7 @@ await check('selected details by device', async () => {
     out.desktopLabel = label();
     ui.control('Settings/Device').setValue('phone');
     out.phoneAgain = await shown();
-    ui.control('Settings/Selected details').setValue('on');
+    ui.control('Settings/Interaction/Selected details').setValue('on');
     out.on = await shown();
     return out;
   })()`, { phone: true }) as { after: { device: string; setting: string; phone: boolean; desktop: boolean;
@@ -7640,7 +7643,7 @@ await check('meshing and healing defaults', async () => {
 // Settings' Autos say what they are: Theme's the system's, Layout's, Touch behaviours' and Shortcut hints' by the
 // media (a desktop's window: wide, no touch, hints), each again as the media change (a dark system, a narrow window).
 await check('settings autos', async () => {
-  const labels = `['Theme', 'Layout', 'Touch behaviours', 'Shortcut hints']
+  const labels = `['Theme', 'Layout', 'Interaction/Touch behaviours', 'Interaction/Shortcut hints']
     .map((k) => ui.control('Settings/' + k).$select.options[0].textContent)`;
   const evaluate = async (sid: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sid)) as { result: { value: unknown } }).result.value;
@@ -7711,7 +7714,7 @@ await check('back button', async () => {
   };
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
-    ui.control('Settings/Confirm before leaving').setValue(true);
+    ui.control('Settings/Interaction/Confirm before leaving').setValue(true);
     return true;
   })()`, { then: async (sid) => {
     const out: Record<string, unknown> = { start: await entries(sid) };
@@ -7889,8 +7892,9 @@ await check('control folders', async () => {
     for (const e of rec.events) {
       if (e.type === 'control') {
         // (Then a checkbox: its value true or false.)
-        if (e.path === 'Settings/Selected details') e.value = e.value === 'on';
-        e.path = e.path.replace('Settings/Selected details', 'Selection/Details').replace('Transparency/', '');
+        if (e.path === 'Settings/Interaction/Selected details') e.value = e.value === 'on';
+        e.path = e.path.replace('Settings/Interaction/Selected details', 'Selection/Details')
+          .replace('Transparency/', '');
       }
     }
     control('Selected details').setValue('on');
@@ -7910,7 +7914,8 @@ await check('control folders', async () => {
         const f = ui.settings.folders.find((x) => x.domElement === el);
         if (f) return [f.key, f._closed, f.controllers.map((x) => x.key + (x._disabled ? ' (off)' : ''))];
         return ui.settings.controllers.find((x) => x.domElement === el).key;
-      }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults'].map((k) => ui.settings.controllersRecursive()
+      }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults', 'Reset lighting to defaults'].map((k) =>
+        ui.settings.controllersRecursive()
         .find((x) => x.key === k).$name.textContent), enabled: !!b && !b._disabled && document.fullscreenEnabled };
   })()`, { then: async (sessionId) => {
     const on = await evaluate(sessionId, press);
@@ -7934,29 +7939,32 @@ await check('control folders', async () => {
     'Hide others,Show others,Show all', `Selection: ${j}`);
   expect(a.transparency.list.join() === 'Opacity,Make transparent,Restore opacity' && a.transparency.closed &&
     a.transparency.parent && a.transparency.last, `Selection's Transparency, last, folded: ${j}`);
-  expect(a.paths.join() === 'Settings/Selected details,Selection/Transparency/Opacity,' +
+  expect(a.paths.join() === 'Settings/Interaction/Selected details,Selection/Transparency/Opacity,' +
     'Selection/Transparency/Make transparent,Selection/Transparency/Restore opacity' &&
     a.old.divergences.length === 0 && a.old.applied === a.old.steps && a.replayed.join() === 'off,0.3',
   `older recordings' Details and opacity controls replayed: ${j}`);
   expect(!a.rendering, `no Rendering: ${j}`);
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
-  // (By their keys: three reworded keep their old ones, shown as reworded.)
-  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults', `reworded: ${j}`);
+  // (By their keys: four reworded keep their old ones, shown as reworded.)
+  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use lighting defaults',
+    `reworded: ${j}`);
   expect(JSON.stringify(a.settings) === JSON.stringify(['Text encoding (STEP)', 'Theme', 'Device', 'Layout',
-    'Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube', 'Tap marks',
-    'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving', 'Antialiasing (SMAA)',
-    ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)']],
+    ['Interaction', true, ['Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube',
+      'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving',
+      'Use interaction defaults']],
+    ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)', 'Use section defaults']],
     ['Appearances', true, ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour',
-      'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)']],
-    ['Lighting', true, ['Shininess', 'Specular', 'Ambient light', 'Headlight', 'Reset lighting to defaults',
-      'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']],
+      'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)',
+      'Use appearance defaults']],
+    ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
+      'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality', 'Reset lighting to defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
       'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Min triangle corner (degrees)',
       'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)', 'Defaults']]]),
-    `Settings: its controls, then Section, Appearances, Lighting (ambient occlusion last), B-Rep Healing and B-Rep ` +
-    `Meshing, folded: ${j}`);
+    `Settings: its controls, then Interaction, Section, Appearances, Lighting (antialiasing first, its defaults ` +
+    `last), B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
     && !t.off.full && t.off.label === 'Enter fullscreen' && t.off.shown === 'Enter fullscreen',
     `one fullscreen button, saying which way it goes: ${j}`);
@@ -11465,12 +11473,21 @@ await check('lights and specular', async () => {
     await cadViewer.load('/content/as1.glb');
     await cadViewer.idle();
     const loaded = look();
-    // Reset lighting to defaults: those four back, nothing else (the edges' width, set too, kept); the sliders show it.
-    ui.setRender({ ...viewer.render, shininess: 80, edgeWidth: 3 });
+    // Use lighting defaults: every one of Lighting's back, antialiasing and ambient occlusion too, nothing else (the
+    // edges' width, set too, kept); the controls show it.
     const control = (name) => ui.controls().find((c) => c.key === name);
+    const aaAo = () => ({ smaa: viewer.render.smaa, ao: viewer.render.ao, aoIntensity: viewer.render.aoIntensity,
+      aoRadius: viewer.render.aoRadius, aoQuality: viewer.render.aoQuality,
+      shown: [control('Antialiasing (SMAA)').$input.checked, control('Ambient occlusion').$input.checked,
+        control('AO quality').$select.value] });
+    const aaAoBefore = aaAo();
+    ui.setRender({ ...viewer.render, shininess: 80, edgeWidth: 3, smaa: !aaAoBefore.smaa, ao: !aaAoBefore.ao,
+      aoIntensity: aaAoBefore.aoIntensity + 1, aoRadius: aaAoBefore.aoRadius + 7, aoQuality: 'Ultra' });
+    const aaAoSet = aaAo();
     control('Reset lighting to defaults').$button.click();
     const reset = { ...look(), shininess: viewer.render.shininess, edgeWidth: viewer.render.edgeWidth,
-      shown: ['Shininess', 'Specular', 'Ambient light', 'Headlight'].map((n) => parseFloat(control(n).$input.value)) };
+      shown: ['Shininess', 'Specular', 'Ambient light', 'Headlight'].map((n) => parseFloat(control(n).$input.value)),
+      label: control('Reset lighting to defaults').$name.textContent, aaAoBefore, aaAoSet, aaAo: aaAo() };
     return { before, after, loaded, light, reset };
   })()`, { asIs: true }) as { after: Record<string, { lights: [string, number][]; speculars: number[] }> };
   const a = r.after;
@@ -11485,11 +11502,102 @@ await check('lights and specular', async () => {
     JSON.stringify(a.after!.speculars) === JSON.stringify([grey(0.8)]), `changed: ${j}`);
   expect(JSON.stringify(a.loaded!.speculars) === JSON.stringify([grey(0.8)]), `a model loaded after: ${j}`);
   const reset = a.reset as unknown as { lights: [string, number][]; speculars: number[]; shininess: number;
-    edgeWidth: number; shown: number[] };
-  expect(JSON.stringify(reset.lights) === JSON.stringify(a.before!.lights) &&
+    edgeWidth: number; shown: number[]; label: string; aaAoBefore: Record<string, unknown>;
+    aaAoSet: Record<string, unknown>; aaAo: Record<string, unknown> };
+  expect(reset.label === 'Use lighting defaults' && JSON.stringify(reset.lights) === JSON.stringify(a.before!.lights) &&
     JSON.stringify(reset.speculars) === JSON.stringify(a.before!.speculars) && reset.shininess === 30 &&
     reset.edgeWidth === 3 && JSON.stringify(reset.shown) === JSON.stringify([30, 0.2, 1, 2.5]),
-    `Reset lighting to defaults: ${JSON.stringify(reset)}`);
+    `Use lighting defaults: ${JSON.stringify(reset)}`);
+  // (The antialiasing and ambient occlusion set away from where the page started, every one, then back.)
+  const differs = (x: Record<string, unknown>, y: Record<string, unknown>) => ['smaa', 'ao', 'aoIntensity', 'aoRadius',
+    'aoQuality'].every((k) => x[k] !== y[k]);
+  expect(differs(reset.aaAoSet, reset.aaAoBefore) && JSON.stringify(reset.aaAo) === JSON.stringify(reset.aaAoBefore),
+    `Use lighting defaults: antialiasing and ambient occlusion too: ${JSON.stringify(reset)}`);
+  return undefined;
+});
+// Settings' Interaction, Section and Appearances each set back by their own defaults button at their bottom: every
+// setting in the folder as the page built it, the folder's remembered values forgotten, the other folders' and
+// Settings' own kept; Appearances' Edge lines the device's (as Device sets them), not the detected one's.
+await check('settings folder defaults', async () => {
+  // (The axes and the cube asked for, as a page that isn't a check's shows them, and the edge lines as they are: as
+  // built.)
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&gnomon=1&cube=1`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const c = (path) => ui.control('Settings/' + path);
+    const folders = { Interaction: ['Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes',
+      'Cube', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving'],
+      Section: ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)'],
+      Appearances: ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour', 'Alert colour',
+        'Custom background', 'Background', 'Edge lines', 'Edge width (pixels)'] };
+    const values = () => Object.fromEntries(Object.entries(folders).flatMap(([f, keys]) => keys.map((k) =>
+      [f + '/' + k, c(f + '/' + k).getValue()])));
+    const set = (path, v) => { c(path).setValue(v); c(path)._callOnFinishChange(); };
+    const stored = () => JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}');
+    const classes = () => ['cv-coarse', 'cv-hints'].filter((k) => document.documentElement.classList.contains(k));
+    const start = { values: values(), classes: classes(), theme: c('Theme').getValue(),
+      shininess: c('Lighting/Shininess').getValue() };
+    // Each one away from where it started (outside the three: Theme, Shininess).
+    const away = { 'Interaction/Touch behaviours': 'on', 'Interaction/Shortcut hints': 'off',
+      'Interaction/Selected details': 'off', 'Interaction/Look and fit': 'together',
+      'Interaction/Axes': !start.values['Interaction/Axes'], 'Interaction/Cube': !start.values['Interaction/Cube'],
+      'Interaction/Tap marks': !start.values['Interaction/Tap marks'], 'Interaction/Tap mark ms': 1234,
+      'Interaction/Wait for double tap': !start.values['Interaction/Wait for double tap'],
+      'Interaction/Limit ms': 321,
+      'Interaction/Confirm before leaving': !start.values['Interaction/Confirm before leaving'],
+      'Section/Caps on closed parts': !start.values['Section/Caps on closed parts'],
+      'Section/Cap style': start.values['Section/Cap style'] === 'parts' ? 'drawing' : 'parts',
+      'Section/Hatch width (pixels)': 2.5, 'Appearances/Highlight colour': '#123456',
+      'Appearances/Highlight width (pixels)': 5, 'Appearances/Reveal alpha': 0.5,
+      'Appearances/Selection colour': '#234567', 'Appearances/Alert colour': '#345678',
+      'Appearances/Custom background': true, 'Appearances/Background': '#456789',
+      'Appearances/Edge lines': start.values['Appearances/Edge lines'] === 'fat' ? 'thin' : 'fat',
+      'Appearances/Edge width (pixels)': 4.5 };
+    for (const [path, v] of Object.entries(away)) set(path, v);
+    set('Theme', 'dark');
+    set('Lighting/Shininess', 80);
+    const moved = { values: values(), stored: stored(), classes: classes() };
+    for (const b of ['Interaction/Use interaction defaults', 'Section/Use section defaults',
+      'Appearances/Use appearance defaults']) c(b).$button.click();
+    const back = { values: values(), stored: stored(), classes: classes(), theme: c('Theme').getValue(),
+      shininess: c('Lighting/Shininess').getValue() };
+    // A phone chosen: its edge lines thin; set fat, Appearances' defaults gives the phone's.
+    set('Device', 'phone');
+    const phone = c('Appearances/Edge lines').getValue();
+    set('Appearances/Edge lines', 'fat');
+    c('Appearances/Use appearance defaults').$button.click();
+    return { start, away, moved, back, phone, phoneDefault: c('Appearances/Edge lines').getValue() };
+  })()`, { asIs: true }) as { after: Record<string, any> };
+  const a = r.after, j = JSON.stringify(a);
+  const keys = Object.keys(a.away);
+  expect(keys.length === 23 && keys.every((k) => a.moved.values[k] === a.away[k] && a.moved.values[k] !==
+    a.start.values[k] && a.moved.stored[k] === a.away[k]) && a.moved.classes.join() === 'cv-coarse',
+  `each set away from its default, remembered: ${j}`);
+  expect(JSON.stringify(a.back.values) === JSON.stringify(a.start.values) &&
+    a.back.classes.join() === a.start.classes.join(), `each back as the page built it: ${j}`);
+  expect(JSON.stringify(a.back.stored) === JSON.stringify({ Theme: 'dark', 'Lighting/Shininess': 80 }) &&
+    a.back.theme === 'dark' && a.back.shininess === 80, `the three's forgotten, the rest kept: ${j}`);
+  expect(a.phone === 'thin' && a.phoneDefault === 'thin', `Edge lines' default the device's: ${j}`);
+  return undefined;
+});
+// Interaction's Touch behaviours and Shortcut hints, remembered, set the page's classes from its first paint
+// (index.html's inline script's alone, before the app's modules run): at their paths now, and where older builds
+// remembered them, at Settings' top.
+await check('interaction from the first paint', async () => {
+  const early = (stored: Record<string, string>) => `try { localStorage.setItem('kerne-gui.settings',
+    ${JSON.stringify(JSON.stringify(stored))}); } catch {}
+    document.addEventListener('readystatechange', () => { if (document.readyState === 'interactive')
+      window.earlyClasses = ['cv-coarse', 'cv-hints'].filter((k) => document.documentElement.classList.contains(k));
+    });`;
+  const classes = async (stored: Record<string, string>) => (await page('?check',
+    `(async () => { await cadViewer.ready; return window.earlyClasses; })()`, { first: early(stored) }) as
+    { after: string[] }).after;
+  const none = await classes({});
+  const now = await classes({ 'Interaction/Touch behaviours': 'on', 'Interaction/Shortcut hints': 'off' });
+  const older = await classes({ 'Touch behaviours': 'on', 'Shortcut hints': 'off' });
+  const j = JSON.stringify({ none, now, older });
+  expect(none?.join() === 'cv-hints', `nothing remembered: the media's (a mouse, no touch): ${j}`);
+  expect(now?.join() === 'cv-coarse' && older?.join() === 'cv-coarse', `remembered, now and older: ${j}`);
   return undefined;
 });
 // Caps tinted with the selection: a part selected, its caps drawn with as much of the selection's colour added as its

@@ -608,7 +608,7 @@ const FOLDERS_MOVED: readonly [RegExp, string][] = [
 
 /** A control's recorded value as the control takes it now: Selected details' on or off, once a checkbox. */
 export function legacyValue(path: string, value: unknown): unknown {
-  if (path === 'Settings/Selected details' && typeof value === 'boolean') return value ? 'on' : 'off';
+  if (path === 'Settings/Interaction/Selected details' && typeof value === 'boolean') return value ? 'on' : 'off';
   return value;
 }
 

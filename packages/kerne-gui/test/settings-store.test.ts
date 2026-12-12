@@ -83,7 +83,15 @@ test('settingPath: a setting moved at its new path; the rest, and paths like a m
     ['B-Rep Meshing/tess-kerne/Min angle (degrees)', 'B-Rep Meshing/Min triangle corner (degrees)'],
     ['B-Rep Meshing/tess-kerne/Debugging/Keep faces that would fail', 'B-Rep Meshing/Keep faces that would fail'],
     ['B-Rep Meshing/Profile', 'B-Rep Meshing/Profile'], ['Lighting/Headlight', 'Lighting/Headlight'],
-    ['B-Rep Meshing/Heal B-reps again', 'B-Rep Meshing/Heal B-reps again'], ['Limit ms', 'Limit ms'],
+    ['Touch behaviours', 'Interaction/Touch behaviours'], ['Shortcut hints', 'Interaction/Shortcut hints'],
+    ['Selected details', 'Interaction/Selected details'], ['Look and fit', 'Interaction/Look and fit'],
+    ['Axes', 'Interaction/Axes'], ['Cube', 'Interaction/Cube'], ['Tap marks', 'Interaction/Tap marks'],
+    ['Tap mark ms', 'Interaction/Tap mark ms'], ['Wait for double tap', 'Interaction/Wait for double tap'],
+    ['Limit ms', 'Interaction/Limit ms'], ['Confirm before leaving', 'Interaction/Confirm before leaving'],
+    ['Antialiasing (SMAA)', 'Lighting/Antialiasing (SMAA)'],
+    ['B-Rep Meshing/Heal B-reps again', 'B-Rep Meshing/Heal B-reps again'], ['Interaction/Axes', 'Interaction/Axes'],
+    ['Axes again', 'Axes again'], ['Layout', 'Layout'],
+    ['Lighting/Antialiasing (SMAA)', 'Lighting/Antialiasing (SMAA)'],
   ];
   for (const [old, now] of cases) assert.equal(settingPath(old), now, old);
 });

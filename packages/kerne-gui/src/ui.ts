@@ -975,7 +975,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hoverColours();
     viewer.setRender(look);
   };
-  const smaaControl = sgui.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
   const edgesControl = view.add(look, 'edges').name('Render edges').onChange(restyle);
   // The B-rep vertices, in the edges' colour, a little wider than them (vertex-points.ts).
   const verticesControl = view.add(look, 'vertices').name('Render vertices').onChange(restyle);
@@ -1027,6 +1026,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     remember: setEdgeDetection,
     run: detectEdges,
   }) }, 'detect').name('Mesh edge detection...');
+  // A Settings folder's settings back to their defaults (as built, as the dialog's Defaults sets them), each set as the
+  // user would (its change made, the remembered value forgotten); `now` overrides one that follows another setting.
+  const useDefaults = (folder: GUI, now: (path: string) => unknown = () => undefined) => {
+    for (const c of folder.controllersRecursive() as Setting[]) {
+      if (typeof c.getValue() === 'function') continue;
+      const path = pathIn(c), v = now(path) ?? defaults.get(path);
+      if (v !== undefined && v !== c.getValue()) c.setValue(v);
+    }
+  };
   // Colours, widths and the background (folded, as every folder starts).
   const appearances = sgui.addFolder('Appearances');
   // What the pointer's over (outline.ts) and the selection (selection.ts).
@@ -1056,26 +1064,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     });
   const edgeWidth = appearances.add(look, 'edgeWidth', 0.5, 6, 0.25).name('Edge width (pixels)').onChange(restyle);
   edgeWidth.show(look.edgeStyle === 'fat');
+  // (Edge lines' default the device's, chosen or detected, as Device sets it.)
+  appearances.add({ defaults: () => useDefaults(appearances, (path) => path !== 'Appearances/Edge lines' ? undefined
+    : viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin') }, 'defaults').name('Use appearance defaults');
   const lighting = sgui.addFolder('Lighting');
-  const lights = [lighting.add(look, 'shininess', 0, 100, 1).name('Shininess').onChange(restyle),
-    lighting.add(look, 'specular', 0, 1, 0.05).name('Specular').onChange(restyle),
-    lighting.add(look, 'ambient', 0, 5, 0.05).name('Ambient light').onChange(restyle),
-    lighting.add(look, 'light', 0, 6, 0.05).name('Headlight').onChange(restyle)];
-  // The four above back to their defaults, nothing else.
-  lighting.add({ reset: () => {
-    for (const k of ['shininess', 'specular', 'ambient', 'light'] as const) look[k] = DEFAULT_RENDER[k];
-    for (const c of lights) c.updateDisplay();
-    restyle();
-  } }, 'reset').name('Reset lighting to defaults');
-  // Ambient occlusion at the bottom of Lighting (its reset leaves them).
+  lighting.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
+  lighting.add(look, 'shininess', 0, 100, 1).name('Shininess').onChange(restyle);
+  lighting.add(look, 'specular', 0, 1, 0.05).name('Specular').onChange(restyle);
+  lighting.add(look, 'ambient', 0, 5, 0.05).name('Ambient light').onChange(restyle);
+  lighting.add(look, 'light', 0, 6, 0.05).name('Headlight').onChange(restyle);
   lighting.add(look, 'ao').name('Ambient occlusion').onChange(restyle);
   lighting.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
   lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
   lighting.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
     .onChange(restyle);
+  // (Keyed by its old label; it set the four lights alone then.)
+  keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use lighting defaults'),
+    'Reset lighting to defaults');
   sectionLook.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
     .name('Cap style').onChange(restyle);
   sectionLook.add(look, 'hatchWidth', 0.25, 4, 0.01).name('Hatch width (pixels)').onChange(restyle);
+  sectionLook.add({ defaults: () => useDefaults(sectionLook) }, 'defaults').name('Use section defaults');
 
   const step = sgui.addFolder('B-Rep Meshing');
   const settings = viewer.settings;
@@ -1901,13 +1910,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     screenshotControl, linkControl, fullControl, zoomAll, zoomSelected, rollPlus, rollMinus,
     sectionFolder, views] as unknown as (Control | GUI)[]);
 
-  // Settings' controls above its folders: the page's, the input's, what's shown, then the folders.
+  // Settings' controls above its folders: the page's, then the folders (Interaction first).
   const auto = autoModes();
   const layoutControl = sgui.add(modes, 'layout', { [`Auto (${auto.layout})`]: 'auto', Narrow: 'narrow',
     Wide: 'wide' }).name('Layout').onChange(applyModes);
-  const touchControl = sgui.add(modes, 'touch', { [`Auto (${auto.touch})`]: 'auto', On: 'on', Off: 'off' })
+  // How the viewer takes input and answers it (folded, as every folder starts).
+  const interaction = sgui.addFolder('Interaction');
+  const touchControl = interaction.add(modes, 'touch', { [`Auto (${auto.touch})`]: 'auto', On: 'on', Off: 'off' })
     .name('Touch behaviours').onChange(applyModes);
-  const hintsControl = sgui.add(modes, 'hints', { [`Auto (${auto.hints})`]: 'auto', On: 'on', Off: 'off' })
+  const hintsControl = interaction.add(modes, 'hints', { [`Auto (${auto.hints})`]: 'auto', On: 'on', Off: 'off' })
     .name('Shortcut hints').onChange(applyModes);
   // Their Autos say what they are as the media change (a window resized, a mouse plugged in, a keyboard seen).
   modesApplied.push(() => {
@@ -1916,22 +1927,22 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     relabelFirst(touchControl, `Auto (${a.touch})`);
     relabelFirst(hintsControl, `Auto (${a.hints})`);
   });
-  const axesControl = sgui.add(axes, 'on').name('Axes').onChange(gnomonChanged);
-  const cubeControl = sgui.add(cube, 'on').name('Cube').onChange(gnomonChanged);
-  const motionControl = sgui.add(looking, 'motion', { Sequential: 'steps', Simultaneous: 'together' })
+  const axesControl = interaction.add(axes, 'on').name('Axes').onChange(gnomonChanged);
+  const cubeControl = interaction.add(cube, 'on').name('Cube').onChange(gnomonChanged);
+  const motionControl = interaction.add(looking, 'motion', { Sequential: 'steps', Simultaneous: 'together' })
     .name('Look and fit');
-  const tapControls = [sgui.add(taps, 'marks').name('Tap marks').onChange(applyTaps),
-    sgui.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onChange(applyTaps),
-    sgui.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
-    keyed(sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Double tap limit ms'), 'Limit ms')
+  const tapControls = [interaction.add(taps, 'marks').name('Tap marks').onChange(applyTaps),
+    interaction.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onChange(applyTaps),
+    interaction.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
+    keyed(interaction.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Double tap limit ms'), 'Limit ms')
       .onChange(applyTaps)];
   const autoDetails = () => `Auto (${viewer.device === 'phone' ? 'off' : 'on'})`;
-  const detailsControl = sgui.add(selection, 'details', { [autoDetails()]: 'auto', On: 'on', Off: 'off' })
+  const detailsControl = interaction.add(selection, 'details', { [autoDetails()]: 'auto', On: 'on', Off: 'off' })
     .name('Selected details').onChange(describe);
   // The browser's Back (back.ts): closes the latest dialog or the menu, else asks before leaving; closing or reloading
   // the page with a model open asks too (the browser's prompt). Off by default on check pages (their automation).
   const leaving = { confirm: !check };
-  const confirmControl = sgui.add(leaving, 'confirm').name('Confirm before leaving');
+  const confirmControl = interaction.add(leaving, 'confirm').name('Confirm before leaving');
   installBack({ confirm: () => leaving.confirm, hasModel: () => !!viewer.model,
     askLeave: async () => (await showDialog({ key: 'leave', title: 'Leave the viewer?',
       body: ['Going back leaves this page: the model and what you did with it here go with it.'],
@@ -1954,9 +1965,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (viewer.model?.format === 'step') void meshAgain();
     });
   const relabelEncoding = () => relabelFirst(encodingControl, autoEncoding());
-  layOut(sgui, [encodingControl, themeControl, deviceControl, layoutControl, touchControl, hintsControl,
-    detailsControl, motionControl, axesControl, cubeControl, ...tapControls, confirmControl, smaaControl, sectionLook,
-    appearances, lighting, healing, step] as unknown as (Control | GUI)[]);
+  const interactionDefaults = interaction.add({ defaults: () => useDefaults(interaction) }, 'defaults')
+    .name('Use interaction defaults');
+  layOut(interaction, [touchControl, hintsControl, detailsControl, motionControl, axesControl, cubeControl,
+    ...tapControls, confirmControl, interactionDefaults] as unknown as Control[]);
+  layOut(sgui, [encodingControl, themeControl, deviceControl, layoutControl, interaction, sectionLook, appearances,
+    lighting, healing, step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.

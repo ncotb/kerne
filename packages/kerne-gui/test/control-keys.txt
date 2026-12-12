@@ -5,6 +5,7 @@ Recording
 View/Section
 View/Look Along an Axis
 Selection/Transparency
+Settings/Interaction
 Settings/Section
 Settings/Appearances
 Settings/Lighting
@@ -76,21 +77,22 @@ Settings/Text encoding (STEP)
 Settings/Theme
 Settings/Device
 Settings/Layout
-Settings/Touch behaviours
-Settings/Shortcut hints
-Settings/Selected details
-Settings/Look and fit
-Settings/Axes
-Settings/Cube
-Settings/Tap marks
-Settings/Tap mark ms
-Settings/Wait for double tap
-Settings/Limit ms
-Settings/Confirm before leaving
-Settings/Antialiasing (SMAA)
+Settings/Interaction/Touch behaviours
+Settings/Interaction/Shortcut hints
+Settings/Interaction/Selected details
+Settings/Interaction/Look and fit
+Settings/Interaction/Axes
+Settings/Interaction/Cube
+Settings/Interaction/Tap marks
+Settings/Interaction/Tap mark ms
+Settings/Interaction/Wait for double tap
+Settings/Interaction/Limit ms
+Settings/Interaction/Confirm before leaving
+Settings/Interaction/Use interaction defaults
 Settings/Section/Caps on closed parts
 Settings/Section/Cap style
 Settings/Section/Hatch width (pixels)
+Settings/Section/Use section defaults
 Settings/Appearances/Highlight colour
 Settings/Appearances/Highlight width (pixels)
 Settings/Appearances/Reveal alpha
@@ -100,15 +102,17 @@ Settings/Appearances/Custom background
 Settings/Appearances/Background
 Settings/Appearances/Edge lines
 Settings/Appearances/Edge width (pixels)
+Settings/Appearances/Use appearance defaults
+Settings/Lighting/Antialiasing (SMAA)
 Settings/Lighting/Shininess
 Settings/Lighting/Specular
 Settings/Lighting/Ambient light
 Settings/Lighting/Headlight
-Settings/Lighting/Reset lighting to defaults
 Settings/Lighting/Ambient occlusion
 Settings/Lighting/AO intensity
 Settings/Lighting/AO radius (pixels)
 Settings/Lighting/AO quality
+Settings/Lighting/Reset lighting to defaults
 Settings/B-Rep Healing/Heal B-reps
 Settings/B-Rep Healing/Use Healing Defaults
 Settings/B-Rep Healing/Healing fixes/strayPole

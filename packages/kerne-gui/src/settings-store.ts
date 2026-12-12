@@ -14,6 +14,9 @@ const SETTINGS_MOVED: readonly [RegExp, string][] = [
   [/^B-Rep Meshing\/(Heal B-reps$|Healing fixes\/)/, 'B-Rep Healing/$1'],
   [/^B-Rep Meshing\/tess-kerne\/Min angle \(degrees\)$/, 'B-Rep Meshing/Min triangle corner (degrees)'],
   [/^B-Rep Meshing\/tess-kerne\/Debugging\/(Keep faces that would fail)$/, 'B-Rep Meshing/$1'],
+  [new RegExp('^(Touch behaviours|Shortcut hints|Selected details|Look and fit|Axes|Cube|Tap marks|Tap mark ms|' +
+    'Wait for double tap|Limit ms|Confirm before leaving)$'), 'Interaction/$1'],
+  [/^Antialiasing \(SMAA\)$/, 'Lighting/Antialiasing (SMAA)'],
 ];
 
 /** A setting's path (within Settings) now: one moved or renamed at its new place, else as it is. */
