@@ -4095,6 +4095,24 @@ await check('depth peeling', async () => {
     near.renderOrder = 3; const three = pixel();
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 2 }); const twoLayers = pixel();
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 3 }); const threeLayers = pixel();
+    // The layers by the queries' answers, the viewer left to draw what it wants: 3 planes, Maximum layers 2, settle at
+    // 2, then no more frames; with 5, at 4 (3 found, 1 to see there's no more), likewise.
+    const p = viewer.peelPass;
+    const settle = async () => { for (let i = 0; i < 20; i++) { await viewer.frames.whenIdle();
+      await new Promise((r) => setTimeout(r, 100)); } const f = viewer.frames.frames;
+      await new Promise((r) => setTimeout(r, 500)); return { peeled: p.peeled, quiet: viewer.frames.frames === f }; };
+    // (2 first: from there, 5 reaches 4 only by the viewer drawing again when asked, onMore.)
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 2 }); viewer.redraw(); const settled2 = await settle();
+    // (Asked for: counted, other frames may come meanwhile and draw the depth anyway.)
+    const hooked = typeof p.onMore === 'function', viewerMore = p.onMore;
+    let asks = 0; p.onMore = () => { asks++; viewerMore?.(); };
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); viewer.redraw(); const settled5 = await settle();
+    p.onMore = viewerMore;
+    // Moving, frames 100 ms apart: down to 1 layer; still again: the whole depth.
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); await settle();
+    const movingPeeled = [];
+    for (let k = 0; k < 6; k++) { p.motion(true, 1e6 + 100 * k); c.render(); movingPeeled.push(p.peeled); }
+    p.motion(false, 1e6 + 700); c.render(); const stillPeeled = p.peeled;
     // An opaque plane in front of the far one, behind the near: the far one hidden, as sorted.
     viewer.display.remove(middle);
     const wall = plane(0xffffff, 1, 0); viewer.materialsChanged(); await viewer.frames.whenIdle();
@@ -4108,9 +4126,13 @@ await check('depth peeling', async () => {
     for (const m of [near, far]) viewer.display.remove(m);
     viewer.materialsChanged(); await viewer.frames.whenIdle();
     const opaquePasses = passes();
-    return { right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
+    return { settled5, settled2, hooked, asks, movingPeeled, stillPeeled,
+      right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
       peeledWalled, offPasses, offTargets, opaquePasses, glError: gl.getError() };
-  })()`) as { after?: { right: number[]; wrong: number[]; peelPasses: string[]; peeledFarFirst: number[];
+  })()`) as { after?: { settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
+    hooked: boolean; asks: number; movingPeeled: number[]; stillPeeled: number; right: number[]; wrong: number[];
+    peelPasses: string[];
+    peeledFarFirst: number[];
     peeledNearFirst: number[]; three: number[]; twoLayers: number[]; threeLayers: number[]; walled: number[];
     peeledWalled: number[]; offPasses: string[]; offTargets: boolean; opaquePasses: string[]; glError: number } };
   const a = r.after!;
@@ -4123,6 +4145,10 @@ await check('depth peeling', async () => {
   expect(near(a.peeledFarFirst, a.right) && near(a.peeledNearFirst, a.right), `peeled, either order: ${j}`);
   expect(near(a.threeLayers, a.three) && !near(a.twoLayers, a.three), `the layers' limit: ${j}`);
   expect(near(a.peeledWalled, a.walled), `a transparent plane behind an opaque one: ${j}`);
+  expect(a.settled5.peeled === 4 && a.settled5.quiet && a.settled2.peeled === 2 && a.settled2.quiet,
+    `the layers by the queries, settled: ${j}`);
+  expect(a.hooked && a.asks > 0, `a still frame finding more asks the viewer for another: ${j}`);
+  expect(a.movingPeeled.at(-1) === 1 && a.stillPeeled >= 3, `the layers while moving and still: ${j}`);
   expect(!a.offPasses.includes('peel') && a.offPasses.includes('transparent') && !a.offTargets,
     `peeling off: ${j}`);
   expect(!a.opaquePasses.includes('peel') && !a.opaquePasses.includes('transparent'), `nothing transparent: ${j}`);

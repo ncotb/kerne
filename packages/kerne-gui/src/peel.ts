@@ -6,6 +6,11 @@
 // a fragment is discarded behind the opaque frame's depth and, after the first layer, at or in front of the previous
 // layer's depth (two targets alternate). Each layer is then added under what's accumulated (premultiplied, front to
 // back: acc += (1 - acc.a) * a * rgb), and the accumulation laid over the frame (rgb = acc + (1 - acc.a) * frame).
+// How many layers: an occlusion query on each says whether it drew anything, answered a frame or two later (polled
+// without drawing). A frame peels as deep as the last answer needed plus one, to see whether there's more; where that
+// last layer still drew something, the viewer is asked for another frame (`onMore`), up to the Maximum layers. While
+// the camera moves (`motion`), the layers also follow the frames' pace: one fewer while frames come slower than 45 ms
+// apart, one more while they keep the 30 a second the viewer draws at most; once it stops, the whole depth again.
 // The discards are a patch on the transparent materials' fragment shaders (`peelPatched`), put on a material the
 // first frame it's peeled, inert unless PEEL.peelOn is set, so the same materials draw as before elsewhere. Works in
 // linear colour, before the output pass, as TransparentPass.
@@ -20,6 +25,19 @@ import type { TransparentFaces } from './transparent.ts';
  * two transparent parts peel as one (the second lost), rather than flickering between layers.
  */
 const PEEL_EPSILON = 1e-6;
+
+/** Frames further apart than this while the camera moves: one layer fewer. */
+const SLOW_MS = 45;
+/** Frames this close while it moves (the 30 a second the viewer draws at most, and a little): one layer more. */
+const PACED_MS = 36;
+/** Frames further apart than this aren't one motion's. */
+const MOTION_GAP_MS = 250;
+
+/** A peeled frame's queries, a layer each, and whether it was drawn still (its answer then may ask for more). */
+interface Asked {
+  queries: WebGLQuery[];
+  still: boolean;
+}
 
 /** The peel's uniforms, shared by every patched material (set before each layer: three uploads them per render). */
 const PEEL = {
@@ -76,8 +94,23 @@ export class PeelPass extends Pass {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.Camera;
   readonly faces: TransparentFaces;
-  /** How many layers a frame peels. */
+  /** The most layers a frame peels (Maximum layers). */
   layers = 5;
+  /** Called when a still frame's answer says there's more to peel than it did: the viewer draws again. */
+  onMore?: () => void;
+  /** How many layers the latest answer found something in (Infinity before any). */
+  private needed = Infinity;
+  /** The layers a frame peels while the camera moves, by the frames' pace. */
+  private movingLayers = Infinity;
+  private moving = false;
+  /** When the last frame was drawn while moving, for the pace. */
+  private lastMoving = -Infinity;
+  /** Frames whose answers haven't come. */
+  private asked: Asked[] = [];
+  private polling = false;
+  private gl?: WebGL2RenderingContext;
+  /** How many layers the last frame peeled (the browser check reads it). */
+  peeled = 0;
   /** The opaque frame's depth: N8AO's where it drew the frame, else the frame's own (`read.depthTexture`). */
   depth?: () => THREE.Texture | undefined;
   /** Copies N8AO's depth into the frame, for what's drawn after (the ghosts), as TransparentPass does. */
@@ -99,6 +132,58 @@ export class PeelPass extends Pass {
     this.needsSwap = false;
   }
 
+  /** The camera moving (or flying) for the frame about to be drawn, or not; `now` the frame's time. */
+  motion(moving: boolean, now: number): void {
+    if (moving) {
+      const gap = now - this.lastMoving;
+      if (gap < MOTION_GAP_MS) {
+        if (gap > SLOW_MS) this.movingLayers = Math.max(1, Math.min(this.movingLayers, this.peeled) - 1);
+        else if (gap < PACED_MS) this.movingLayers = Math.min(this.layers, this.movingLayers + 1);
+      }
+      this.lastMoving = now;
+    }
+    this.moving = moving;
+  }
+
+  /** How many layers this frame peels. */
+  private layerCount(): number {
+    const deep = Math.min(this.layers, this.needed + 1);
+    return Math.max(1, this.moving ? Math.min(deep, this.movingLayers) : deep);
+  }
+
+  /** The answers that have come, oldest first: the layers needed, and whether a still frame wants another. */
+  private poll(): void {
+    const gl = this.gl;
+    if (!gl) return;
+    let more = false;
+    while (this.asked.length) {
+      const a = this.asked[0]!;
+      if (!gl.getQueryParameter(a.queries.at(-1)!, gl.QUERY_RESULT_AVAILABLE)) break;
+      this.asked.shift();
+      // (Layers past the first empty one are empty too.)
+      let drew = 0;
+      a.queries.forEach((q, k) => {
+        if (drew === k && gl.getQueryParameter(q, gl.QUERY_RESULT)) drew++;
+        gl.deleteQuery(q);
+      });
+      this.needed = drew;
+      more = a.still && drew === a.queries.length && drew < this.layers;
+    }
+    if (more) this.onMore?.();
+  }
+
+  /** Polls without drawing until every answer has come. */
+  private pollSoon(): void {
+    if (this.polling) return;
+    this.polling = true;
+    const tick = () => {
+      this.poll();
+      if (this.asked.length) requestAnimationFrame(tick);
+      else this.polling = false;
+    };
+    requestAnimationFrame(tick);
+  }
+
   /** The targets at the frame's size. */
   private targetsFor(width: number, height: number): NonNullable<PeelPass['targets']> {
     if (!this.targets) {
@@ -115,6 +200,10 @@ export class PeelPass extends Pass {
   override dispose(): void {
     if (this.targets) for (const t of [...this.targets.layers, this.targets.acc]) t.dispose();
     this.targets = undefined;
+    for (const a of this.asked) for (const q of a.queries) this.gl?.deleteQuery(q);
+    this.asked = [];
+    this.needed = Infinity;
+    this.movingLayers = Infinity;
   }
 
   override render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget):
@@ -124,6 +213,10 @@ export class PeelPass extends Pass {
     this.faces.show();
     if (!opaque) return;
     const t = this.targetsFor(read.width, read.height);
+    const gl = this.gl = renderer.getContext() as WebGL2RenderingContext;
+    this.poll();
+    const count = this.layerCount();
+    const queries: WebGLQuery[] = [];
     const materials = this.faces.materials();
     const saved = materials.map((m) => ({ m, blending: m.blending, depthWrite: m.depthWrite }));
     const autoClear = renderer.autoClear, background = scene.background, mask = camera.layers.mask;
@@ -144,24 +237,36 @@ export class PeelPass extends Pass {
       PEEL.peelOn.value = 1;
       PEEL.peelOpaque.value = opaque;
       PEEL.peelSize.value.set(read.width, read.height);
-      for (let i = 0; i < this.layers; i++) {
+      for (let i = 0; i < count; i++) {
         const [target, near] = i % 2 ? [t.layers[1], t.layers[0]] : t.layers;
         PEEL.peelFirst.value = i === 0 ? 1 : 0;
         PEEL.peelNear.value = near.depthTexture;
         renderer.setRenderTarget(target);
         renderer.clear(true, true, false);
-        renderer.render(scene, camera);
+        const q = gl.createQuery();
+        queries.push(q);
+        gl.beginQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE, q);
+        try {
+          renderer.render(scene, camera);
+        } finally {
+          gl.endQuery(gl.ANY_SAMPLES_PASSED_CONSERVATIVE);
+        }
         (this.under.material as THREE.ShaderMaterial).uniforms.map!.value = target.texture;
         renderer.setRenderTarget(t.acc);
         this.under.render(renderer);
       }
       PEEL.peelOn.value = 0;
+      this.peeled = count;
+      this.asked.push({ queries: queries.splice(0), still: !this.moving });
+      this.pollSoon();
       this.faces.drawing(false);
       renderer.setRenderTarget(read);
       if (this.depth?.() && this.copyDepth) this.copyDepth(renderer, opaque);
       (this.over.material as THREE.ShaderMaterial).uniforms.map!.value = t.acc.texture;
       this.over.render(renderer);
     } finally {
+      // (A frame that failed: its queries unasked.)
+      for (const q of queries) gl.deleteQuery(q);
       PEEL.peelOn.value = 0;
       PEEL.peelNear.value = null;
       PEEL.peelOpaque.value = null;

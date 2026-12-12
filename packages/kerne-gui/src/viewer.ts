@@ -487,6 +487,8 @@ export class Viewer {
   private readonly revealPass: RevealPass;
   /** The transparent faces' pass (render.ts), in the composer while any show. */
   private readonly transparentPass: TransparentPass;
+  /** The transparent faces peeled in its place (peel.ts), with Depth-peeled transparency on. */
+  private readonly peelPass: PeelPass;
   private twinsShown?: THREE.Group;
 
   /** `pixelRatio`: fixed (deterministic screenshots: ?deterministic), else the screen's, at most 2. */
@@ -500,7 +502,9 @@ export class Viewer {
       pass: (depth) => this.graph?.ghostPass(depth) });
     const transparentFaces = new TransparentFaces(() => this.root ? this.display : undefined);
     this.transparentPass = new TransparentPass(this.scene, this.camera, transparentFaces);
-    this.composer.setPeel(new PeelPass(this.scene, this.camera, transparentFaces));
+    this.peelPass = new PeelPass(this.scene, this.camera, transparentFaces);
+    this.peelPass.onMore = () => this.redraw();
+    this.composer.setPeel(this.peelPass);
     this.sections = new Sections(this.renderer);
     this.clipped = (p) => this.sections.clipped(p);
     container.appendChild(this.renderer.domElement);
@@ -1004,6 +1008,8 @@ export class Viewer {
     if (fat) this.camera.layers.disable(EDGES);
     try {
       this.showGhosts();
+      // (The peel's layers follow the frames' pace while the camera moves: peel.ts.)
+      this.peelPass.motion(this.interacting || flying, performance.now());
       this.composer.render();
     } finally {
       if (fat) this.camera.layers.enable(EDGES);
