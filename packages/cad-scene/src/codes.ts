@@ -201,6 +201,16 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
   'smlib.folded': { count: number };
   /**
+   * The part's estimated memory (bytes, from tess-kerne's expected triangles) passed its memory budget, so SMLib meshed
+   * it at a coarser linear deflection, `from` -> `to` mm, its estimate there `estimate` (kerne-smlib).
+   */
+  'smlib.memoryCoarsened': { budget: number; estimate: number; from: number; to: number };
+  /**
+   * The part's estimated memory passed its memory budget even at the coarsest linear deflection the budget allows
+   * (`linearDeflection` mm, a hundredth of the part's size), so SMLib meshed nothing (kerne-smlib).
+   */
+  'smlib.memoryRefused': { budget: number; estimate: number; linearDeflection: number };
+  /**
    * SMLib's tessellator (SmApiTessellate) returned statuses other than success (kerne-smlib): each status with how many
    * of the part's calls returned it, and the faces whose call was theirs alone (a face meshed again alone); a shell's
    * call names no face.
@@ -277,6 +287,7 @@ export function problemsWords(problems: readonly MeshProblem[]): string {
 /** A number in a message: 3 significant digits. */
 const num = (x: number) => String(+x.toPrecision(3));
 const pct = (x: number) => `${num(100 * x)} %`;
+const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(2);
 
 /** Criteria whose warnings are counted in the part's summary alone: most faces of most meshes have them. */
 export const SUMMARY_ONLY: ReadonlySet<Criterion> = new Set(['crit-smallest-angle', 'crit-longest-edge']);
@@ -467,6 +478,12 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
     + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
   'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
+  'smlib.memoryCoarsened': ({ budget, estimate, from, to }) => `SMLib: the part's estimated memory passed its budget `
+    + `(${gib(budget)} GiB, memoryBudget), so it was meshed at a linear deflection of ${num(to)} mm, not `
+    + `${num(from)} mm (${gib(estimate)} GiB estimated)`,
+  'smlib.memoryRefused': ({ budget, estimate, linearDeflection }) => `SMLib: the part's estimated memory `
+    + `(${gib(estimate)} GiB) passes its budget (${gib(budget)} GiB, memoryBudget) even at a linear deflection of `
+    + `${num(linearDeflection)} mm, so it was not meshed`,
   'smlib.tessellateStatus': ({ statuses, faces }) => 'SMLib\'s tessellator returned '
     + statuses.map(({ status, count }) => `status ${status}${count > 1 ? ` (${count} times)` : ''}`).join(', ')
     + (faces.length ? `: ${namedIds(faces)}` : ''),

@@ -204,6 +204,8 @@ struct Meshed
 struct Stats
 {
   int polygons = 0, faces = 0, tessErrors = 0, retried = 0, improved = 0, unjoined = 0, folded = 0;
+  // Faces judged off on their area at 1e-3 and measured again at 1e-6; and of those, the ones no longer off.
+  int remeasured = 0, remeasuredFine = 0;
   // The edge rows counted in unjoined (an edge open in two placed items counted twice, listed once).
   std::set<long> unjoinedRows;
   double msMeasures = 0, msTessellate = 0;
@@ -275,6 +277,19 @@ void tessellate(BuiltBrep& b, double linDefl, double angDefl, Meshed& out, Stats
       jf->area += (u * v).Length() / 2 / (S * S);
     }
     jf->polygons++;
+  }
+  // A face whose mesh is off its 1e-3 area measured again at 1e-6 (only those pay for it): SMLib's area at 1e-3 can be
+  // many times the face's on a dense B-spline, and a face judged bad on it is retried with edge lengths made for a face
+  // that size, which may never return.
+  if (gMeasures) return;
+  for (auto& [f, j] : out.faces)
+  {
+    if (j.polygons == 0 || !(offBy(j, linDefl) > 0)) continue;
+    double area = NAN;
+    if (SmApiFaceComputeArea(f, 1e-6, area) != SM_SUCCESS || !std::isfinite(area)) continue;
+    j.exact = area / (S * S);
+    st.remeasured++;
+    if (!(offBy(j, linDefl) > 0)) st.remeasuredFine++;
   }
 }
 
@@ -763,9 +778,14 @@ void emitEdges(BuiltPart& part, Sides& sides)
       }
     }
     std::set<std::pair<P3, P3>> used;
+    size_t segs = 0;
+    for (auto& [v, ws] : adj) segs += ws.size();
+    segs /= 2;
+    // (A chain is never longer than the segments: each step uses one. The cap holds where the points' ordering
+    // doesn't, as with a non-finite point, which would otherwise let the walk run until memory runs out.)
     auto walk = [&](const P3& start) {
       std::vector<P3> chain{start};
-      for (P3 cur = start;;)
+      for (P3 cur = start; chain.size() <= segs;)
       {
         const P3* next = nullptr;
         for (auto& w : adj[cur])
@@ -1209,7 +1229,8 @@ void meshPart(const uint8_t* buf, size_t len, BuiltPart& part, double linDefl, d
     + ",\"leftOutFaces\":[" + leftOutIds + "],\"unjoinedEdges\":[" + unjoinedIds + "]"
     + ",\"polygons\":" + std::to_string(st.polygons) + ",\"tessErrors\":" + std::to_string(st.tessErrors)
     + ",\"unjoined\":" + std::to_string(st.unjoined) + ",\"folded\":" + std::to_string(st.folded)
-    + ",\"retried\":" + std::to_string(st.retried)
+    + ",\"retried\":" + std::to_string(st.retried) + ",\"remeasured\":" + std::to_string(st.remeasured)
+    + ",\"remeasuredFine\":" + std::to_string(st.remeasuredFine)
     + ",\"improved\":" + std::to_string(st.improved) + ",\"msMeasures\":" + std::to_string(st.msMeasures)
     + ",\"msTessellate\":" + std::to_string(st.msTessellate);
   std::string statuses, statusIds;

@@ -30,7 +30,7 @@ test("each backend's results from a directory, in a new process's store, equal t
   for (const C of [OcctTessellator, SmlibTessellator]) {
     const backend: Tessellator = new C();
     await backend.init();
-    assert.match(backend.info.version, /, wasm [0-9a-f]{12}(, adapter \d+(, native builder)?)?$/);
+    assert.match(backend.info.version, /, wasm [0-9a-f]{12}(, adapter \d+(, native builder|, unbudgeted)?)?$/);
     // (Models through StepTessellator, which passes them through to the backends' native routes.)
     const direct = new StepTessellator(backend);
     const expected = await tessellateScene(scene, direct, opts);

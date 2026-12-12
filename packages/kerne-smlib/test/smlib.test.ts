@@ -559,10 +559,14 @@ test('a real part (trj3_s1-id-203.stp): a face healing spoils, meshed again alon
 test('the module: its version names the build; init without a version for a compiled module is a caller bug',
   { skip }, async () => {
     const t = await backend();
-    assert.match(t.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+$/);
+    assert.match(t.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+, unbudgeted$/);
     const unhealed = new SmlibTessellator({ heal: false });
     await unhealed.init();
-    assert.match(unhealed.info.version, /, unhealed$/);
+    assert.match(unhealed.info.version, /, unhealed, unbudgeted$/);
+    // With an estimator, no "unbudgeted".
+    const budgeted = new SmlibTessellator();
+    await budgeted.init({ estimate: () => Promise.resolve(undefined) });
+    assert.match(budgeted.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+$/);
     const r = await unhealed.tessellate(request(MODELS.cube().finish()));
     assert.equal(areas(r).size, 6);
     const wasm = await WebAssembly.compile(fs.readFileSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm')));
@@ -935,7 +939,7 @@ test('the scale option: models built 32 and 1024 times larger give the same resu
     const tube = oneFace(c, turned, [[fwd(at(0))], [rev(at(5))]]);
     assert.ok(within(areas(await mesh(tube)).get(1)?.area, 20 * Math.PI, 0.01));
     await sameScaled('a revolution off the origin', tube);
-    assert.match((await scaledBackend(1024)).info.version, /, scale 1024$/);
+    assert.match((await scaledBackend(1024)).info.version, /, scale 1024, unbudgeted$/);
     for (const scale of [0, 0.5, 3, Infinity]) assert.throws(() => new SmlibTessellator({ scale }), RangeError);
   });
 
@@ -1350,7 +1354,8 @@ test('the wrong module for the glue (OCCT\'s): instantiation fails, and init rej
 test('result.smlib: SMLib\'s counts, 0 where nothing happened; its times only with the times option', { skip },
   async () => {
     const r = await (await backend()).tessellate(request(MODELS.cube().finish()));
-    assert.deepEqual(r.smlib, { failures: 0, leftOut: 0, retried: 0, improved: 0, folded: 0, unjoined: 0 });
+    assert.deepEqual(r.smlib, { failures: 0, leftOut: 0, retried: 0, improved: 0, remeasured: 0, remeasuredFine: 0,
+      folded: 0, unjoined: 0 });
     assert.ok(!r.diagnostics.some((d) => d.code), JSON.stringify(r.diagnostics));
     const t = new SmlibTessellator();
     await t.init({ times: true });
