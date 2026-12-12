@@ -178,7 +178,7 @@ export const check: FileCheck<undefined, Result> = {
     const { scene, model, semantics } = await importStep(new Uint8Array(bytes), { heal: { heal: true } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
-      if (!m0 || part.brep!.format !== 'step') continue;
+      if (!m0) continue;
       R.parts++;
       const repId = part.sources[0]!.id, where = `${name} #${repId}`;
       const { m, faces: plantedFaces } = plantModel(m0, chosen(where));

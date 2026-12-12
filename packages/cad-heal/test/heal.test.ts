@@ -37,7 +37,7 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
   const { PROGRESS_EVERY } = await import('../src/curves.ts');
   const { cylinderSide } = await import('./models.ts');
   const said: HealSceneProgress[] = [];
-  const scene = { parts: [{ brep: { model: cylinderSide().finish(), format: 'step' }, sources: [] }],
+  const scene = { parts: [{ brep: { model: cylinderSide().finish() }, sources: [] }],
     diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(scene, { progress: (p) => said.push(p) }, await (await import('@ncotb/cad-geom')).init());
   const at: (HealProgress | undefined)[] = [undefined, { fix: 'strayPole' }, { fix: 'segmentJoin' },
@@ -111,21 +111,6 @@ test('progress within the faces, shells and judging steps: at most every PROGRES
   const quick: HealProgress[] = [];
   await healPart(d, { progress: (p) => quick.push(p) }, geom);
   assert.deepEqual(quick.filter(within), []);
-});
-
-test("healScene: a changed part's outline drawn from its healed model, an unchanged part's kept", async () => {
-  const { healTestScene } = await import('./scene.ts');
-  const { faceOutlines } = await import('../../cad-brep/src/index.ts');
-  const scene = healTestScene(), kept = () => ({ faces: [], positions: new Float32Array(), outlines: [] });
-  for (const p of scene.parts) [p.brep!.outline, p.origin] = [kept, [1, 2, 3]];
-  await healScene(scene);
-  const [stray, , , solid] = scene.parts;
-  assert.equal(solid!.brep!.outline, kept);
-  assert.notEqual(stray!.brep!.outline, kept);
-  const o = { linearDeflection: 0.1, angularDeflection: 0.5 };
-  assert.deepEqual(stray!.brep!.outline!(o), faceOutlines(stray!.brep!.model, stray!.origin, o));
-  assert.deepEqual(stray!.brep!.outline!({ ...o, faces: new Set([8]) }),
-    faceOutlines(stray!.brep!.model, stray!.origin, o, new Set([8])));
 });
 
 test('healScene with parts healing at once: diagnostics in the parts\' order however they finish, each part its own '
@@ -216,7 +201,7 @@ test('healing time: healPart\'s wall ms, set on each part healScene heals (healM
   assert.ok(r.ms > 0 && r.ms <= t1 - t0, `${r.ms} within ${t1 - t0}`);
   // (Its early returns timed too: healing off.)
   assert.ok((await healPart(cylinderSide().finish(), { heal: false })).ms >= 0);
-  const part = () => ({ brep: { model: cylinderSide().finish(), format: 'step', healMs: 7 }, sources: [] });
+  const part = () => ({ brep: { model: cylinderSide().finish(), healMs: 7 }, sources: [] });
   const scene = { parts: [part(), part(), { sources: [] }], diagnostics: [] } as unknown as
     import('@ncotb/cad-scene').Scene;
   let n = 0;

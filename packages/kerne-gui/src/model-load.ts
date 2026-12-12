@@ -1,14 +1,13 @@
-// Loading a model as a stream of events (docs/dev-notes.md), in the model worker (model-worker.ts, so the page
-// never waits on parsing). Every format goes through the library's importers into the scene model (one path; three.js's
+// Loading a model as a stream of events (docs/dev-notes.md), in the model worker (model-worker.ts, so the page never
+// waits on parsing). Every format goes through the library's importers into the scene model (one path; three.js's
 // loaders dropped): STEP (step-import), glTF and GLB (gltf-import), three.js JSON (threejs-import), 3MF (3mf-import).
-// The scene comes first, without its parts' B-rep models and outlines (an outline is a function, which can't cross
-// to another thread), its mesh parts' levels with it; then, with Heal B-reps, the models healed (cad-heal) in the
-// tessellation pool's workers, several at once, its progress as the import's healing phase, and which parts are still
-// to heal (the healing and healed events: the tree's spinners); then each placed brep
+// The scene comes first, without its parts' B-rep models, its mesh parts' levels with it; then, with Heal B-reps, the
+// models healed (cad-heal) in the tessellation pool's workers, several at once, its progress as the import's healing
+// phase, and which parts are still to heal (the healing and healed events: the tree's spinners); then each placed brep
 // part's mesh as tessellation delivers it, with its B-rep model and analysis handed over to the page (the buffers
 // transferred: handOver below); then the end, with healing's and the tessellation's diagnostics and what meshed it.
 
-import { faceOutlines, openAnalysis, openBrep } from '@ncotb/cad-brep';
+import { openAnalysis, openBrep } from '@ncotb/cad-brep';
 import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTimes, type Diagnostic, type LodWanted,
   type Measures, type Mesh, type MeshedBy as FacesMeshedBy, type Scene, type SceneBounds, TARGETS, type TargetName,
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
@@ -183,12 +182,11 @@ export type ModelEvent =
 export const PROGRESS_MS = 200;
 
 /**
- * The scene without its parts' B-rep models and outline functions (the model worker meshes; the page needs neither):
+ * The scene without its parts' B-rep models (the model worker meshes; the page needs none):
  * what can be posted to another thread.
  */
 export function postable(scene: Scene): Scene {
-  return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { format: p.brep.format,
-    model: undefined as never } } : p)) };
+  return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { model: undefined as never } } : p)) };
 }
 
 // Who holds each part's B-rep model and its analysis (healing's: cad-heal heals again from the source's values it
@@ -198,13 +196,32 @@ export function postable(scene: Scene): Scene {
 // stand-ins for it and its analysis that throw on any use (lentModel), so nothing here reads what it doesn't hold.
 // Models of parts never meshed (not placed) stay here.
 
+/**
+ * A part's model or analysis used where it isn't: `lent` a stand-in read (`key`), `alreadyLent` handed over twice,
+ * `notLent` a model taken back that wasn't lent, `analysisNotLent` or `analysisMissing` an analysis back without its
+ * model's or a model back without its analysis, `modelsLent` models needed that are with the page (`parts`).
+ */
+export class LentError extends Error {
+  readonly code: 'lent' | 'alreadyLent' | 'notLent' | 'analysisNotLent' | 'analysisMissing' | 'modelsLent';
+  readonly parts: readonly number[];
+  readonly key: string | undefined;
+  constructor(code: LentError['code'], message: string, parts: readonly number[], key?: string) {
+    super(message);
+    this.name = 'LentError';
+    this.code = code;
+    this.parts = parts;
+    this.key = key;
+  }
+}
+
 /** The stand-ins of models and analyses with the page. */
 const lentModels = new WeakSet<object>();
 
 /** A stand-in for a part's model (or its analysis) while the page holds it: any use throws. */
 function lentModel<T>(part: number, what = 'B-rep model'): T {
   const m = new Proxy({}, { get(_t, key) {
-    throw new Error(`part ${part}'s ${what} is with the page (reading ${String(key)}): borrow it back first`);
+    throw new LentError('lent',
+      `part ${part}'s ${what} is with the page (reading ${String(key)}): borrow it back first`, [part], String(key));
   } });
   lentModels.add(m);
   return m as T;
@@ -222,7 +239,9 @@ export const isLent = (scene: Scene, part: number) => {
  */
 export function handOver(scene: Scene, part: number): PartModel {
   const brep = scene.parts[part]!.brep!;
-  if (lentModels.has(brep.model)) throw new Error(`part ${part}'s B-rep model is with the page already`);
+  if (lentModels.has(brep.model)) {
+    throw new LentError('alreadyLent', `part ${part}'s B-rep model is with the page already`, [part]);
+  }
   const out: PartModel = { model: brep.model.buffer };
   brep.model = lentModel(part);
   if (brep.analysis) {
@@ -233,24 +252,24 @@ export function handOver(scene: Scene, part: number): PartModel {
 }
 
 /**
- * Models and analyses back from the page, by part (their buffers, transferred): opened again, each part's outlines
- * made from its model (the closure the import made held the old views). Each must come back as it went: an analysis
- * with the model it went with, none without.
+ * Models and analyses back from the page, by part (their buffers, transferred): opened again. Each must come back as
+ * it went: an analysis with the model it went with, none without.
  */
 export function takeBack(scene: Scene, models: readonly (readonly [number, PartModel])[]): void {
   for (const [part, m] of models) {
     const p = scene.parts[part];
-    if (!p?.brep || !lentModels.has(p.brep.model)) throw new Error(`part ${part}'s B-rep model wasn't lent`);
+    if (!p?.brep || !lentModels.has(p.brep.model)) {
+      throw new LentError('notLent', `part ${part}'s B-rep model wasn't lent`, [part]);
+    }
     const lentAnalysis = !!p.brep.analysis && lentModels.has(p.brep.analysis);
     if (lentAnalysis !== !!m.analysis) {
-      throw new Error(`part ${part}'s B-rep analysis ${m.analysis ? 'wasn\'t lent' : 'didn\'t come back'}`);
+      throw new LentError(m.analysis ? 'analysisNotLent' : 'analysisMissing',
+        `part ${part}'s B-rep analysis ${m.analysis ? 'wasn\'t lent' : 'didn\'t come back'}`, [part]);
     }
   }
   for (const [part, m] of models) {
     const p = scene.parts[part]!, brep = p.brep!;
-    const model = openBrep(m.model), origin = p.origin;
-    brep.model = model;
-    brep.outline = ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
+    brep.model = openBrep(m.model);
     if (m.analysis) brep.analysis = openAnalysis(m.analysis);
   }
 }
@@ -258,7 +277,10 @@ export function takeBack(scene: Scene, models: readonly (readonly [number, PartM
 /** Throws unless the worker holds the models of these parts (a caller that didn't take them back first). */
 export function needModels(scene: Scene, parts: readonly number[]): void {
   const lent = parts.filter((i) => isLent(scene, i));
-  if (lent.length) throw new Error(`${lent.length} parts' B-rep models are with the page (part ${lent[0]}...)`);
+  if (lent.length) {
+    throw new LentError('modelsLent', `${lent.length} parts' B-rep models are with the page (part ${lent[0]}...)`,
+      lent);
+  }
 }
 
 /**
@@ -270,9 +292,7 @@ export function ownBuffers(scene: Scene): void {
   for (const p of scene.parts) {
     if (!p.brep) continue;
     if (seen.has(p.brep.model.buffer)) {
-      const model = openBrep(p.brep.model.buffer.slice(0)), origin = p.origin;
-      p.brep.model = model;
-      if (p.brep.outline) p.brep.outline = ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
+      p.brep.model = openBrep(p.brep.model.buffer.slice(0));
     }
     seen.add(p.brep.model.buffer);
   }

@@ -12,6 +12,12 @@ npm install @ncotb/step-export
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`step-parser`](https://github.com/ncotb/kerne/blob/main/packages/step-parser/README.md): the Part 21 writer.
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): each part's B-rep model, read to write its geometry and topology, edges' parameters included.
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene and its tree, and the `Tessellator` interface that `StepTessellator` (OCCT's STEP route) implements.
+
 ## Usage
 
 A part's B-rep model (`cad-brep`) as STEP: `stepPart(model)` writes it as a Part 21 file holding one shape representation of its items, with its context (millimetres, or `{ unit }`'s, radians, the uncertainty), in chunks as they are pulled; `stepPartBytes` as one array; `stepGeometry` gives the instances themselves. It is what a backend that reads STEP (OCCT's STEP route) meshes, and the geometry the STEP exporter writes ([the dev notes](https://github.com/ncotb/kerne/blob/main/packages/step-export/docs/dev-notes.md)). The model's rows keep their source `#` ids; new entities (points, placements, surface curves, loops, units) are numbered after the largest; Part 42's general forms are written (explicit knots, `SURFACE_CURVE` and `SEAM_CURVE` where edges' uses have p-curves, `ADVANCED_FACE` where its rules hold, else `FACE_SURFACE`, `CURVE_BOUNDED_SURFACE` for faces whose edges have no vertices). What the source lacked (an edge's vertex or curve) is written unset, as it had it; what STEP can't hold (tolerances per entity, parameter ranges) is a diagnostic (cad-scene's `export.stepWrite`, each problem once by kind with its count and ids); a baked copy is written as entities of its own. The same model gives the same bytes.

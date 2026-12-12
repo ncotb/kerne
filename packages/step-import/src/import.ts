@@ -14,11 +14,10 @@ import {
   type StepSource, type Style, type TextEncoding,
 } from '@ncotb/step-parser';
 import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
-  type Brep, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
+  type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
   type Layer, type Lod, type Material, type Part, type Properties, type Scene,
   type Vec3 } from '@ncotb/cad-scene';
 import { largestIdOf, stepBrep } from './brep.ts';
-import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
 import type { GeomModule } from '@ncotb/cad-geom';
 import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions, type HealSceneProgress, healSceneProgressWords }
   from '@ncotb/cad-heal';
@@ -334,11 +333,9 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     }
     const part: Part = {
       ...(read ? {} : { brep: {
-        model: brepModel!, format: 'step',
+        model: brepModel!,
         // Where it is before it's meshed (no bound: the model's first sphere, sceneBounds).
         ...(lo[0] === Infinity ? {} : { vertexBox: { min: [...lo] as Vec3, max: [...hi] as Vec3 } }),
-        // Faces' outlines from the model, for faces that fail to mesh (cad-brep's outlines.ts).
-        outline: outlineOf(brepModel!, origin),
       } }),
       lods: read ? [{ mesh: read.mesh, from: 'source', ...accuracy(rep.id, root) }] : [],
       name: rep.name, sources: [src(rep.id)], properties: { representation: rep.types.join('+') },
@@ -659,15 +656,6 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
   boundScene(scene);
   return { scene, model, semantics: sem, partOf };
-}
-
-/**
- * A part's `outline`, made here rather than in sceneFromStep: a closure there shares that scope's context with its
- * other closures, which reach the file, its index and the semantics, so every part's outline would keep them alive
- * (LMP1: 2.5 GB of heap after the import, against 21 MB).
- */
-function outlineOf(model: BrepData, origin: Vec3): NonNullable<Brep['outline']> {
-  return ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
 }
 
 /** A product's name, else (blank) its part number. */

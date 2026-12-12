@@ -62,7 +62,7 @@ function scene({ override = true } = {}): Scene {
   const brep = (name: string) => (
     { name, sources: [{ format: 'step', id: 50 }], properties: {},
     origin: [0, 0, 0] as [number, number, number], lods: [],
-    brep: { format: 'step' as const, model: new BrepBuilder().finish() } });
+    brep: { model: new BrepBuilder().finish() } });
   return {
     unit: 'millimetre',
     components: [

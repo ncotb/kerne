@@ -38,8 +38,8 @@ import { Document, Format, Logger, WebIO, type Accessor, type JSONDocument, type
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
-import { assertRigid, coded, drain, identity, KeyIndex, multiply, paced, partExtras, placedName, placementJson,
-  pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
+import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, placedName,
+  placementJson, pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
   type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue, type Scene,
   type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
@@ -463,7 +463,7 @@ class Writer {
     this.extras = opts.extras ?? false;
     this.buffer = this.doc.createBuffer();
     const asset = this.doc.getRoot().getAsset();
-    asset.generator = 'kerne gltf-export';
+    asset.generator = GENERATORS.gltf;
     // (The source's copyright, the one standard field glTF has, written with or without our extras.)
     const copyright = standardMetadata(scene.properties).Copyright;
     if (copyright) asset.copyright = copyright;

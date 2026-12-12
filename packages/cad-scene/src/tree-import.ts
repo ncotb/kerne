@@ -434,15 +434,18 @@ function fromOurs(root: TreeNode, b: Builder): { roots: Occurrence[]; rootParts:
 }
 
 /**
- * A file's own tree: a node with meshes and nothing below it but its own `edges`, `curves` and `points` (as our
- * exporters write a placed part) is a placed part, a part reference in its parent's component, its meshes one part
- * (merged: shared wherever the file reuses the same meshes); every other node a component placed once, its own meshes
- * parts. A mesh's triangle groups (a glTF mesh's primitives, a three.js geometry's groups) are its part's faces,
- * numbered from 0 in order, each with its material. `container`: the root is the file's scene, its children the roots
- * (glTF's scene, three.js's Scene object), each turned by `frame`; else the root is a node, turned by it.
+ * A file's own tree: a node with meshes and nothing below it (in our layout, `ourLayout`, nothing but its own `edges`,
+ * `curves` and `points`, as our exporters write a placed part) is a placed part, a part reference in its parent's
+ * component, its meshes one part (merged: shared wherever the file reuses the same meshes); every other node a
+ * component placed once, its own meshes parts. A mesh's triangle groups (a glTF mesh's primitives, a three.js
+ * geometry's groups) are its part's faces, numbered from 0 in order, each with its material. `container`: the root
+ * is the file's scene, its children the roots (glTF's scene, three.js's Scene object), each turned by `frame`; else
+ * the root is a node, turned by it.
  */
-function fromOthers(root: TreeNode, b: Builder, frame: Mat4, container: boolean): { roots: Occurrence[];
-  rootParts: PartRef[] } {
+function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4, container: boolean): {
+  roots: Occurrence[]; rootParts: PartRef[] } {
+  /** A placed part's own lines and points children of this name (our layout only). */
+  const own = (n: TreeNode, name: LineChild) => ourLayout ? n.children.filter((c) => c.name === name) : [];
   /** The part a placed part's node draws (its meshes and its lines children's, merged). */
   const leafPart = (n: TreeNode): number => {
     // (One mesh alone: its key, so a component holding the same mesh shares the part.)
@@ -460,12 +463,12 @@ function fromOthers(root: TreeNode, b: Builder, frame: Mat4, container: boolean)
     function mergedMesh(node: TreeNode): { mesh: Mesh; materials: (number | undefined)[] } {
       const tris = node.meshes.filter((m) => m.mode === 'triangles');
       const lines = [...node.meshes.filter((m) => m.mode === 'lines').map((m) => ({ m, matrix: identity() })),
-        ...node.children.filter((c) => c.name === 'curves').flatMap((c) => c.meshes.map((m) => ({ m,
+        ...own(node, 'curves').flatMap((c) => c.meshes.map((m) => ({ m,
           matrix: c.matrix })))];
       const points = [...node.meshes.filter((m) => m.mode === 'points').map((m) => ({ m, matrix: identity() })),
-        ...node.children.filter((c) => c.name === 'points').flatMap((c) => c.meshes.map((m) => ({ m,
+        ...own(node, 'points').flatMap((c) => c.meshes.map((m) => ({ m,
           matrix: c.matrix })))];
-      const edges = node.children.filter((c) => c.name === 'edges');
+      const edges = own(node, 'edges');
       const materials: (number | undefined)[] = [];
       let mesh: Mesh;
       if (tris.length === 1) {
@@ -533,10 +536,10 @@ function fromOthers(root: TreeNode, b: Builder, frame: Mat4, container: boolean)
     const comp: Component = { name: n.name, sources: [], properties: {}, parts: [], children: [] };
     const index = b.components.length;
     b.components.push(comp);
-    // (A child named `edges` holding only lines, as our exporters write a part's B-rep edges without extras: the
-    // edges of the node's one triangle mesh, not a part of its own.)
+    // (In our layout, a child named `edges` holding only lines, as our exporters write a part's B-rep edges without
+    // extras: the edges of the node's one triangle mesh, not a part of its own.)
     const tris = n.meshes.filter((m) => m.mode === 'triangles');
-    const edgeNodes = tris.length === 1 ? n.children.filter((c) => c.name === 'edges' && !c.children.length &&
+    const edgeNodes = tris.length === 1 ? own(n, 'edges').filter((c) => !c.children.length &&
       c.meshes.length > 0 && c.meshes.every((m) => m.mode === 'lines')) : [];
     for (const m of n.meshes) {
       const edges = m.mode === 'triangles' ? edgeNodes : [];
@@ -559,7 +562,7 @@ function fromOthers(root: TreeNode, b: Builder, frame: Mat4, container: boolean)
     if (!n.visible) b.overrides.push({ path, visible: false, sources: [] });
     let k = 0;
     for (const c of n.children.filter((x) => !edgeNodes.includes(x))) {
-      if (isPlacedPart(c)) {
+      if (isPlacedPart(c, ourLayout)) {
         comp.parts.push(ref(c, c.matrix));
         continue;
       }
@@ -572,7 +575,7 @@ function fromOthers(root: TreeNode, b: Builder, frame: Mat4, container: boolean)
   const roots: Occurrence[] = [], rootParts: PartRef[] = [];
   for (const n of container ? root.children : [root]) {
     const transform = multiply(frame, container ? n.matrix : root.matrix);
-    if (isPlacedPart(n)) rootParts.push(ref(n, transform));
+    if (isPlacedPart(n, ourLayout)) rootParts.push(ref(n, transform));
     else {
       const top = visit(n, [roots.length]);
       roots.push({ component: top, transform, ...(container && n.name ? { name: n.name } : {}), sources: [],
@@ -582,11 +585,20 @@ function fromOthers(root: TreeNode, b: Builder, frame: Mat4, container: boolean)
   return { roots, rootParts };
 }
 
-/** A placed part's node: meshes, and below it only its own `edges`, `curves` and `points` (lines and points). */
-function isPlacedPart(n: TreeNode): boolean {
-  const own = (c: TreeNode) => ['edges', 'curves', 'points'].includes(c.name) && !c.children.length &&
+/** The children our exporters give a placed part's node, by their names (read so only in our layout). */
+type LineChild = 'edges' | 'curves' | 'points';
+const LINE_CHILDREN: readonly string[] = ['edges', 'curves', 'points'] satisfies LineChild[];
+
+/**
+ * A placed part's node: meshes, and nothing below it; in our layout (`ourLayout`) only its own `edges`, `curves` and
+ * `points` (lines and points), which hold all a part's content where it has no faces (no meshes of its own). (Our
+ * exporters write nothing else childless and without triangles below a node, so in our layout these are never a part
+ * of their own.)
+ */
+function isPlacedPart(n: TreeNode, ourLayout: boolean): boolean {
+  const own = (c: TreeNode) => ourLayout && LINE_CHILDREN.includes(c.name) && !c.children.length &&
     c.meshes.length > 0 && c.meshes.every((m) => m.mode !== 'triangles');
-  return n.meshes.length > 0 && n.children.every(own);
+  return (n.meshes.length > 0 || (ourLayout && n.children.length > 0)) && n.children.every(own);
 }
 
 /** Lines nodes' segments as a mesh's edges, in the parent node's frame (each node's matrix applied). */
@@ -653,10 +665,12 @@ export function axesOf(frame: Mat4): Mat4 | undefined {
  * The scene a tree holds: ours read back as written, others as their own tree, `frame` taking the root's frame to
  * millimetres, Z up (default MM_Z_UP: metres, Y up, as glTF and three.js are). `properties` are the file's own
  * metadata, the scene's; but ours with the properties of the scene we exported have those, the file's own as their
- * `container`.
+ * `container`. `ourLayout`: our exporter wrote the file (its generator says so: GENERATORS), so without our extras a
+ * placed part's children named `edges`, `curves` and `points` are its lines and points; in anyone else's file no node
+ * is read by its name.
  */
-export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: boolean; properties?: Properties } =
-  {}): { scene: Scene; diagnostics: Diagnostic[] } {
+export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: boolean; properties?: Properties;
+  ourLayout?: boolean } = {}): { scene: Scene; diagnostics: Diagnostic[] } {
   const b = new Builder();
   const ours = isOurTree(root);
   b.ours = ours;
@@ -666,8 +680,8 @@ export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: 
   // up itself; turned back here, the rest read as below our old root node.)
   const tops = ours && opts.container ? { ...root, children: root.children.map((c) => ({ ...c,
     matrix: multiply(fileUnit !== undefined ? zUpFrame(fileUnit) : opts.frame ?? MM_Z_UP, c.matrix) })) } : root;
-  const { roots, rootParts } = ours ? fromOurs(tops, b) : fromOthers(root, b, opts.frame ?? MM_Z_UP,
-    opts.container ?? false);
+  const { roots, rootParts } = ours ? fromOurs(tops, b)
+    : fromOthers(root, b, opts.ourLayout ?? false, opts.frame ?? MM_Z_UP, opts.container ?? false);
   const scene: Scene = {
     unit: 'millimetre', components: b.components, roots, ...(rootParts.length ? { rootParts } : {}), parts: b.parts,
     materials: b.materials, layers: [],

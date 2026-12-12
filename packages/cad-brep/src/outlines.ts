@@ -3,7 +3,7 @@
 // 3D curves from start to end (`edgeParams`); circles and ellipses stepped by the deflections, other curves subdivided
 // until each segment's midpoint is within the linear deflection; an edge without a 3D curve along its p-curve on the
 // face's surface where both evaluate, else straight between its vertices. Approximate: for
-// finding a face, not meshing it. The shape of Brep.outline in cad-scene.
+// finding a face, not meshing it. cad-scene's tessellateScene outlines faces that fail to mesh with it.
 
 import { type BrepData, rowCount } from './data.ts';
 import { curve as decodeCurve } from './decode.ts';

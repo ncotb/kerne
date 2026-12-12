@@ -12,6 +12,13 @@ npm install @ncotb/3mf-export
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene and its export view, and the extras it writes.
+- [`fflate`](https://www.npmjs.com/package/fflate): writing the zip, its entries deflated as they stream out.
+
+Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfconsortium/lib3mf).
+
 ## Usage
 
 Takes a scene (cad-scene) and its export view (`exportView`), and writes 3MF (core, with the Materials extension's colours as an option), in chunks so a large model never has to be one string. The output is deterministic: the same scene gives the same bytes. Hidden instances are left out by default; edges, curves and points only where the view has them.

@@ -9,8 +9,8 @@
 // Labels: each centred on its placement point, (1 + LABEL_GAP) along its axis, projected, in a square box of LABEL_BOX
 // pixels (one for every letter, not fitted to it); boxes that overlap are nudged sideways apart (layoutLabels), never
 // the fourth, unlabelled box at the origin, which the others clear. The labels and the origin box are click targets
-// (Viewer: an axis looks along it, the origin box the iso view, or with an axis's symbol in it a roll of 45 degrees
-// clockwise about that axis), a finger's reaching further (TOUCH_REACH).
+// (Viewer: an axis looks along it, the origin box a roll of 90 degrees clockwise about the line of sight), a finger's
+// reaching further (TOUCH_REACH).
 // An axis along the line of sight shows as a symbol in the origin's box (axisSymbol): a ringed dot pointing at the
 // viewer, a ringed cross pointing away, its ring filled with the view's background, fading in over SYMBOL_FADE. The
 // #gnomon box holds every layout the labels can take (GNOMON_EXTENT, checked over sampled turns by the unit test), so
@@ -80,7 +80,7 @@ const RADIUS = Math.sqrt(6) / 3;
  * What a click on the gnomon hits: an axis's label, the box at its origin, or a part of the view cube (`cube`: its
  * place from the cube's centre in the file's axes, each -1, 0 or 1; one not 0 a face, two an edge, three a corner).
  */
-export type GnomonTarget = 'x' | 'y' | 'z' | 'iso' | { cube: [number, number, number] };
+export type GnomonTarget = 'x' | 'y' | 'z' | 'origin' | { cube: [number, number, number] };
 
 /** The view cube's side, in axis lengths. */
 export const CUBE_SIZE = 0.6;
@@ -665,7 +665,7 @@ export class Gnomon {
       const cube = this.cubeAt(x, y, touch);
       if (cube) return { cube };
     }
-    return best === undefined ? undefined : (['x', 'y', 'z', 'iso'] as const)[best];
+    return best === undefined ? undefined : (['x', 'y', 'z', 'origin'] as const)[best];
   }
 
   /**
@@ -966,7 +966,7 @@ export class Gnomon {
   }
 }
 
-/** How near a view must be to a direction (or the iso view's turn) to count as along it, degrees. */
+/** How near a view must be to a direction to count as along it, degrees. */
 export const ALIGNED_DEGREES = 1;
 const ALIGNED = Math.cos(ALIGNED_DEGREES * Math.PI / 180);
 
@@ -982,11 +982,6 @@ export function axisView(k: number, axes: THREE.Matrix4, back: THREE.Vector3): V
   // (A view's `dir` is where the camera sits from what it looks at: the axis pointing at it.)
   return (Object.keys(VIEWS) as ViewName[]).find((v) => !v.startsWith('iso') &&
     new THREE.Vector3(...VIEWS[v].dir).normalize().dot(d) >= ALIGNED);
-}
-
-/** Whether two cameras' turns are within ALIGNED_DEGREES of each other. */
-export function sameTurn(a: THREE.Quaternion, b: THREE.Quaternion): boolean {
-  return 2 * Math.acos(Math.min(1, Math.abs(a.dot(b)))) <= ALIGNED_DEGREES * Math.PI / 180;
 }
 
 /**

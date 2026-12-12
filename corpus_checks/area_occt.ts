@@ -138,7 +138,7 @@ export const check: FileCheck<undefined, Tallies> = {
       }
     }
     for (const [i, part] of scene.parts.entries()) {
-      if (!part.brep || part.brep.format !== 'step' || !meshes.has(i)) continue;
+      if (!part.brep || !meshes.has(i)) continue;
       T.parts++;
       const sub = parseStep(partSubset(model, part.sources[0]!.id));
       const u = (semantics.structure.representations.get(part.sources[0]!.id)?.context?.lengthUnit?.factor ?? 1e-3)

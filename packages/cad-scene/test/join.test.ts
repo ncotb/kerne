@@ -406,7 +406,7 @@ test('join: splitFlips\' why, moveTurns: a point moved onto the neighbour\'s tur
 /** A one-part scene of the cube. */
 const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
   properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-    origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
+    origin: [0, 0, 0], lods: [], brep: { model: d } }] });
 
 /** A backend answering with `r` and the open-edge error its open edges make (as every backend gives it). */
 function backend(r: TessellationResult) {

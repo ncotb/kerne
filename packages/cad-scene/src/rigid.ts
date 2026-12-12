@@ -5,7 +5,7 @@
 // mirror, an even scale; cad-brep's README.md, "Transforms"). Placements that are rotations to the precision of the
 // data (TRANSFORM_TOLERANCE) are left as they are: no copies for rounding.
 
-import { faceOutlines, rowCount, transformBrep } from '@ncotb/cad-brep';
+import { rowCount, transformBrep } from '@ncotb/cad-brep';
 import { meshBox } from './bounds.ts';
 import { coded } from './codes.ts';
 import type { Box, Diagnostic, Mat4, Mesh, Occurrence, Part, PartRef, Scene, Vec3 } from './scene.ts';
@@ -133,8 +133,7 @@ function stretchPart(part: Part, of: number, k: M3, keepMeasures: boolean): { pa
         }
         vertexBox = { min, max };
       }
-      out.brep = { ...part.brep, model: data, ...(vertexBox ? { vertexBox } : {}),
-        outline: ({ faces: only, ...o }) => faceOutlines(data, origin, o, only) };
+      out.brep = { ...part.brep, model: data, ...(vertexBox ? { vertexBox } : {}) };
       if (!vertexBox) delete out.brep.vertexBox;
       // An analysis is tied to its model's bytes; this copy is another model (healing analyses it again).
       delete out.brep.analysis;

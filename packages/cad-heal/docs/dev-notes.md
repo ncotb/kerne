@@ -74,7 +74,6 @@ Each rule here is measured against the part's own tolerance (its stated uncertai
 ## Running
 
 - **In workers, under a CPU limit.** Parts heal in parallel through tess-workers' jobs (`healJob`, `poolHealer`), the result byte for byte the serial one's, diagnostics in the parts' order. Each part is limited to `HEAL_CPU_TIMEOUT_MS` (15 min) of its worker thread's CPU time, about 1.7 x the slowest part measured, so a loaded host doesn't change which parts finish; `HEAL_TIMEOUT_MS` (twice that) of wall time is the backstop where there's no thread CPU time (browsers). Past either, or where the worker fails, the part keeps its model as imported, with a warning. Long steps tell `progress` at most every `PROGRESS_MS`, which is also when the pool checks the CPU limit.
-- **Nothing kept alive.** `outlineOf` is its own function since a closure made in `healScene` would share its scope's context and keep every part's request and result.
 - **Determinism.** The same model and options give the same bytes; time taken (`ms`, `brep.healMs`) stays outside the model and analysis.
 
 ## Backlog

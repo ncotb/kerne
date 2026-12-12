@@ -165,7 +165,7 @@ test('a trace fitted within the fit tolerance, the edge\'s tolerance only where 
 
 test('healScene sets each healed part\'s analysis beside its model', async () => {
   const model = cylinder(2.05);
-  const scene = { parts: [{ brep: { model, format: 'step' }, sources: [] }], diagnostics: [] } as unknown as Scene;
+  const scene = { parts: [{ brep: { model }, sources: [] }], diagnostics: [] } as unknown as Scene;
   await healScene(scene, {}, module);
   const b = scene.parts[0]!.brep!;
   assert.notEqual(b.model, model, 'healed');

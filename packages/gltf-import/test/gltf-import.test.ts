@@ -339,6 +339,25 @@ test('a .gltf without the .bin it names: an error, an empty scene', async () => 
   assert.deepEqual(back.diagnostics, diagnostics);
 });
 
+test('without extras, `edges`, `curves` and `points` nodes are a part\'s lines only where our generator wrote the file',
+  async () => {
+    const s = scene();
+    const { json, bin } = await gltfJson(s, exportView(s, lines), 'model.bin', { compression: 'none' });
+    const parsed = JSON.parse(json) as { asset: { generator: string } };
+    // (Whether the plate's faces have its edges, and which lines nodes became parts of their own.)
+    const read = async (generator: string) => {
+      const back = (await importGltf({ json: JSON.stringify({ ...parsed, asset: { ...parsed.asset, generator } }),
+        resources: { 'model.bin': bin } })).scene;
+      const refs = [...partInstances(back)].map((p) => placedName(back, p.ref));
+      return { lines: back.parts.some((p) => p.lods[0]!.mesh.indices.length > 0 && !!p.lods[0]!.mesh.edgePositions),
+        named: ['edges', 'curves', 'points'].filter((n) => refs.includes(n)) };
+    };
+    assert.equal(parsed.asset.generator, 'kerne gltf-export');
+    assert.deepEqual(await read('kerne gltf-export'), { lines: true, named: [] });
+    assert.equal((await read('another writer')).lines, false);
+    assert.notDeepEqual((await read('another writer')).named, []);
+  });
+
 test('our GLB without extras: each part node\'s `edges` child its mesh\'s edges, where they were', async () => {
   const s = scene();
   const view = exportView(s, lines);

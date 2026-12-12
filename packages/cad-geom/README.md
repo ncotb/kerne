@@ -12,6 +12,14 @@ npm install @ncotb/cad-geom
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the buffer format its C++ reads, through cad-brep's generated C headers (`cad_brep.h`, `cad_analysis.h`) at build time; at run time `BrepFormatError`, thrown for a buffer it refuses.
+
+Compiled into its WebAssembly module:
+
+- [Eigen](https://gitlab.com/libeigen/eigen) (MPL-2.0, header-only): the linear algebra of its solvers, limited to an allow-list of modules that `build.sh` enforces.
+
 ## WebAssembly
 
 Its WebAssembly module (`dist/cad_geom.{mjs,wasm}`) is built from the C++ in kerne's `packages/cad-geom` with Eigen's headers (MPL-2.0).

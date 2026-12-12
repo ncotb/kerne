@@ -72,7 +72,7 @@ export { countTransform, describeTransforms, noTransformCounts, TRANSFORM_KINDS,
 export { rigidPart, rigidPlacements, stretchMesh } from './rigid.ts';
 export { dropEmptyAssemblies, dropEmptyComponents } from './empty.ts';
 export { assertRigid, isRigid, SceneBuilder } from './scene-builder.ts';
-export { AUTHOR_PLACEHOLDERS, authorOf, standardMetadata, type StandardMetadata } from './file-metadata.ts';
+export { AUTHOR_PLACEHOLDERS, authorOf, GENERATORS, standardMetadata, type StandardMetadata } from './file-metadata.ts';
 export { around, boundScene, boxesSphere, boxMeshes, grow, meshBox, sceneBounds } from './bounds.ts';
 export { drain, paced } from './steps.ts';
 export { isLeaf, leafParts } from './leaf.ts';

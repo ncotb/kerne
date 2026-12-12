@@ -12,6 +12,13 @@ npm install @ncotb/cad-heal
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes. Two entry points: `@ncotb/cad-heal` (the pass, `src/index.ts`) and `@ncotb/cad-heal/options` (the fixes' names, the defaults and the constants without the geometry, `src/options.ts`: for a host's settings page or flags, importable without loading cad-geom's WebAssembly module).
 
+## Dependencies
+
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the models it heals and the analysis buffers it writes beside them: reading, writing and hashing them, and outlines of faces.
+- [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md): the interrogation each fix decides by: projection and inversion, p-curves fitted and checked, points classified on faces.
+- [`cad-oracle`](https://github.com/ncotb/kerne/blob/main/packages/cad-oracle/README.md): exact measures and point classification: shells' signed volumes and which side of its shell a face faces, for orienting shells, and judging fixes.
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene it heals, the diagnostics it reports with their codes and data, and the pool's errors, meters and part order when healing runs in workers.
+
 ## Documentation
 
 This README is the package's documentation for its users: what healing is for, every export, every fix, what it writes and says. The [kerne README](https://github.com/ncotb/kerne#readme) documents the other packages, the tools and the whole architecture. For developers of this package: [`docs/dev-notes.md`](docs/dev-notes.md) (the rules behind each fix, with the alternatives, and what's open) and [`docs/reference-healers.md`](docs/reference-healers.md) (what OCCT's and SMLib's healers do, in detail).
@@ -89,7 +96,7 @@ Returns a `HealedPart`: `model` (the healed model, or the one given where nothin
 
 ### `healScene(scene, opts?, module?): Promise<void>`
 
-Heals every part with a B-rep model in place: `part.brep.model` replaced where it changed, `part.brep.analysis` set, `part.brep.outline` redrawn from the healed model (a moved pole moves it), `part.brep.healMs` set to the part's `ms` (deleted where healing failed), and the parts' diagnostics appended to `scene.diagnostics` in the parts' order however many heal at once. With healing off, only the parts healed before (with an analysis) are visited, put back as their sources. `opts` a `HealSceneOptions`: `HealOptions` plus
+Heals every part with a B-rep model in place: `part.brep.model` replaced where it changed, `part.brep.analysis` set, `part.brep.healMs` set to the part's `ms` (deleted where healing failed), and the parts' diagnostics appended to `scene.diagnostics` in the parts' order however many heal at once. With healing off, only the parts healed before (with an analysis) are visited, put back as their sources. `opts` a `HealSceneOptions`: `HealOptions` plus
 
 - `healer`: a `PartHealer`, where each part heals (default: `healPart` here, with `module`);
 - `concurrency`: parts at once (default 1);

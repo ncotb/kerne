@@ -12,6 +12,17 @@ npm install @ncotb/cad-oracle
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the buffer format its C++ reads (cad-brep's C headers, at build time); at run time the analysis buffer a judgement reads back, the model's hash that ties the two together, and `BrepFormatError`.
+
+Compiled into its WebAssembly module:
+
+- [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md)'s library: the interrogation it integrates over: evaluation, inversion, projection and the face API.
+- [Eigen](https://gitlab.com/libeigen/eigen) (MPL-2.0, header-only): through cad-geom.
+
+Its tests also use [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md).
+
 ## WebAssembly
 
 Its WebAssembly module (`dist/cad_oracle.{mjs,wasm}`) is built from the C++ in kerne's `packages/cad-oracle` with Eigen's headers (MPL-2.0).

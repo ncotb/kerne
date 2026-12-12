@@ -14,8 +14,8 @@ import { showAbout } from './about.ts';
 import { catalogUrl, demoPicker } from './demo.ts';
 import { VERSION } from './version.ts';
 import { documentActivity, onReactivated, UpdateCheck, updateText } from './update-check.ts';
-import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, type ThemeChoice, VIEW_BACKGROUNDS }
-  from './theme.ts';
+import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, systemTheme, type ThemeChoice,
+  VIEW_BACKGROUNDS } from './theme.ts';
 import { askUrl, showBusy, showDialog } from './dialog.ts';
 import { installBack, reloadPage } from './back.ts';
 import { formatIds, modelIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from './step-ids.ts';
@@ -28,7 +28,7 @@ import { highlightForNode, highlightForPick, Highlighter, instancesOf, nodeForPi
 import { addSideHandle } from './side-handle.ts';
 import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
 import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
-import { applyModes, followMedia, isNarrow, modes } from './input-modes.ts';
+import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES, defaultSettings, knownBackends, profileSettings, TARGET_NAMES, type TessellationSettings }
@@ -151,6 +151,11 @@ export interface Ui {
    * Fit says, the other way with `shift`; recorded.
    */
   lookToward(dir: readonly number[], up: readonly number[], shift: boolean): void;
+  /**
+   * Rolls the view `degrees` about the line of sight (counterclockwise as seen; negative, clockwise), as a click on the
+   * gnomon's origin box does; recorded.
+   */
+  roll(degrees: number): void;
   /** Mesh edge detection's values (edge-dialog.ts), for every load's detection too. */
   edgeDetection(): EdgeDetection;
   /** Mesh edge detection's values set, remembered in this browser (valid ones: edges.ts's detectionProblem). */
@@ -223,6 +228,8 @@ export type UiEvent =
   | { type: 'detection'; detection: EdgeDetection }
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
+  /** The view rolled by a click on the gnomon's origin box (Viewer.onGnomonRoll): degrees, Viewer.roll's sense. */
+  | { type: 'roll'; degrees: number }
   /** A run of Mesh edge detection, as it begins; `done` with what it did. */
   | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on: DetectOn; done: Promise<EdgeRun> }
   /** About's Mesh again pressed (or `Ui.meshAgain` called). */
@@ -817,8 +824,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const zoomAll = view.add({ all: () => viewer.zoomAll() }, 'all').name('Zoom all');
   // Enabled while something is selected.
   const zoomSelected = view.add({ zoom: () => ui.zoomSelected() }, 'zoom').name('Zoom selected').disable();
-  // The view turned about the line of sight, counterclockwise (+) or clockwise as seen ([ and ]; the gnomon's axis
-  // symbol, clockwise); keyed in ASCII.
+  // The view turned about the line of sight, counterclockwise (+) or clockwise as seen ([ and ]); keyed in ASCII.
   const rollPlus = keyed(view.add({ roll: () => viewer.roll(45) }, 'roll').name('Roll +45\u00b0'), 'Roll +45');
   const rollMinus = keyed(view.add({ roll: () => viewer.roll(-45) }, 'roll').name('Roll -45\u00b0'), 'Roll -45');
   // The file's axes over the view (gnomon.ts), and the view cube in the gnomon, shown with or without the axes
@@ -868,8 +874,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     { bubbles: true, cancelable: true, shiftKey }));
   // A click on the gnomon presses the view's button, as the user would (recorded as that control).
   viewer.onGnomonView = pressView;
-  // A click on its axis symbol presses Roll -45 (recorded as that control).
-  viewer.onGnomonRoll = (degrees) => press(degrees > 0 ? rollPlus : rollMinus);
+  // A click on its origin box: the view rolled (recorded as a roll of its own: no button rolls 90 degrees).
+  viewer.onGnomonRoll = (degrees) => {
+    hooks.onEvent?.({ type: 'roll', degrees });
+    viewer.roll(degrees);
+  };
   // A click on a corner or an edge of the view cube: a view along it, as a button's (Fit, shift the other way).
   viewer.onCubeLook = (look, shift) => {
     hooks.onEvent?.({ type: 'look', dir: [...look.dir], up: [...look.up], shift });
@@ -901,8 +910,17 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   fullscreen();
   file.add({ about: () => about() }, 'about').name('About...');
   file.add({ settings: () => showSettings() }, 'settings').name('Settings...');
-  const themeControl = sgui.add(theme, 'choice', { Auto: 'auto', Light: 'light', Dark: 'dark' }).name('Theme')
-    .onChange((c: ThemeChoice) => setTheme(c));
+  // A choice's first option (Auto, Detect) saying what it is now: renamed in place (lil-gui's options() would make a
+  // new control, losing its handler, place and key).
+  const relabelFirst = (c: unknown, text: string) => {
+    const s = c as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
+    s._names[0] = s.$select.options[0]!.textContent = text;
+    s.updateDisplay();
+  };
+  const autoTheme = () => `Auto (${systemTheme()})`;
+  const themeControl = sgui.add(theme, 'choice', { [autoTheme()]: 'auto', Light: 'light', Dark: 'dark' })
+    .name('Theme').onChange((c: ThemeChoice) => setTheme(c));
+  onSystemTheme(() => relabelFirst(themeControl, autoTheme()));
   // Filled once what they drive exists (below).
   const selFolder = gui.addFolder('Selection');
 
@@ -957,7 +975,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hoverColours();
     viewer.setRender(look);
   };
-  const smaaControl = sgui.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
   const edgesControl = view.add(look, 'edges').name('Render edges').onChange(restyle);
   // The B-rep vertices, in the edges' colour, a little wider than them (vertex-points.ts).
   const verticesControl = view.add(look, 'vertices').name('Render vertices').onChange(restyle);
@@ -1009,6 +1026,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     remember: setEdgeDetection,
     run: detectEdges,
   }) }, 'detect').name('Mesh edge detection...');
+  // A Settings folder's settings back to their defaults (as built, as the dialog's Defaults sets them), each set as the
+  // user would (its change made, the remembered value forgotten); `now` overrides one that follows another setting.
+  const useDefaults = (folder: GUI, now: (path: string) => unknown = () => undefined) => {
+    for (const c of folder.controllersRecursive() as Setting[]) {
+      if (typeof c.getValue() === 'function') continue;
+      const path = pathIn(c), v = now(path) ?? defaults.get(path);
+      if (v !== undefined && v !== c.getValue()) c.setValue(v);
+    }
+  };
   // Colours, widths and the background (folded, as every folder starts).
   const appearances = sgui.addFolder('Appearances');
   // What the pointer's over (outline.ts) and the selection (selection.ts).
@@ -1038,26 +1064,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     });
   const edgeWidth = appearances.add(look, 'edgeWidth', 0.5, 6, 0.25).name('Edge width (pixels)').onChange(restyle);
   edgeWidth.show(look.edgeStyle === 'fat');
+  // (Edge lines' default the device's, chosen or detected, as Device sets it.)
+  appearances.add({ defaults: () => useDefaults(appearances, (path) => path !== 'Appearances/Edge lines' ? undefined
+    : viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin') }, 'defaults').name('Use appearance defaults');
   const lighting = sgui.addFolder('Lighting');
-  const lights = [lighting.add(look, 'shininess', 0, 100, 1).name('Shininess').onChange(restyle),
-    lighting.add(look, 'specular', 0, 1, 0.05).name('Specular').onChange(restyle),
-    lighting.add(look, 'ambient', 0, 5, 0.05).name('Ambient light').onChange(restyle),
-    lighting.add(look, 'light', 0, 6, 0.05).name('Headlight').onChange(restyle)];
-  // The four above back to their defaults, nothing else.
-  lighting.add({ reset: () => {
-    for (const k of ['shininess', 'specular', 'ambient', 'light'] as const) look[k] = DEFAULT_RENDER[k];
-    for (const c of lights) c.updateDisplay();
-    restyle();
-  } }, 'reset').name('Reset lighting to defaults');
-  const occlusion = sgui.addFolder('Ambient Occlusion');
-  occlusion.add(look, 'ao').name('Ambient occlusion').onChange(restyle);
-  occlusion.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
-  occlusion.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
-  occlusion.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
+  lighting.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
+  lighting.add(look, 'shininess', 0, 100, 1).name('Shininess').onChange(restyle);
+  lighting.add(look, 'specular', 0, 1, 0.05).name('Specular').onChange(restyle);
+  lighting.add(look, 'ambient', 0, 5, 0.05).name('Ambient light').onChange(restyle);
+  lighting.add(look, 'light', 0, 6, 0.05).name('Headlight').onChange(restyle);
+  lighting.add(look, 'ao').name('Ambient occlusion').onChange(restyle);
+  lighting.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
+  lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
+  lighting.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
     .onChange(restyle);
+  // (Keyed by its old label; it set the four lights alone then.)
+  keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use lighting defaults'),
+    'Reset lighting to defaults');
   sectionLook.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
     .name('Cap style').onChange(restyle);
   sectionLook.add(look, 'hatchWidth', 0.25, 4, 0.01).name('Hatch width (pixels)').onChange(restyle);
+  sectionLook.add({ defaults: () => useDefaults(sectionLook) }, 'defaults').name('Use section defaults');
 
   const step = sgui.addFolder('B-Rep Meshing');
   const settings = viewer.settings;
@@ -1108,19 +1135,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   deflections.push(step.add(settings, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom),
     step.add(settings, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom),
     step.add(settings, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom));
+  // (Read by tess-kerne alone, where it's the backend or the fallback; so is the debugging switch below.)
+  step.add(settings, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
   step.add(settings, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
+  step.add(settings, 'keepFailing').name('Keep faces that would fail');
   step.add(settings, 'cache').name('Cache (IndexedDB)');
+  // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).
+  const defaultsOf = () => defaultSettings(DEVICE_PROFILES[viewer.device]);
+  keyed(step.add({ defaults: () => {
+    const { heal: _h, healFixes: _f, healFit: _t, ...meshing } = defaultsOf();
+    assign(meshing);
+  } }, 'defaults').name('Use Meshing Defaults'), 'Defaults');
   // Healing (cad-heal), before meshing; its fixes under a disclosure, closed.
-  step.add(settings, 'heal').name('Heal B-reps');
-  const fixes = step.addFolder('Healing fixes').close();
+  const healing = sgui.addFolder('B-Rep Healing');
+  healing.add(settings, 'heal').name('Heal B-reps');
+  const fixes = healing.addFolder('Healing fixes').close();
   for (const f of HEAL_FIXES) fixes.add(settings.healFixes, f);
   fixes.add(settings, 'healFit').name('Fit (mm)');
-  // tess-kerne's own settings (read only where it's the backend or the fallback), under a disclosure, closed; its
-  // debugging switch in a folder of its own, named so.
-  const kerne = step.addFolder('tess-kerne').close();
-  kerne.add(settings, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min angle (degrees)');
-  kerne.addFolder('Debugging').close().add(settings, 'keepFailing').name('Keep faces that would fail');
-  step.add({ defaults: () => assign(defaultSettings(DEVICE_PROFILES[viewer.device])) }, 'defaults').name('Defaults');
+  healing.add({ defaults: () => {
+    const { heal, healFixes, healFit } = defaultsOf();
+    assign({ heal, healFixes, healFit });
+  } }, 'defaults').name('Use Healing Defaults');
   shown();
 
   // The tree panel: a new one for each model; refreshed (at most once a frame) as meshes arrive.
@@ -1776,6 +1811,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     views: () => ({ ...looking }),
     lookToward: (dir, up, shift) => viewer.onCubeLook!({ dir: [dir[0]!, dir[1]!, dir[2]!],
       up: [up[0]!, up[1]!, up[2]!] }, shift),
+    roll: (degrees) => viewer.onGnomonRoll!(degrees),
     setViews: (v) => {
       Object.assign(looking, v);
       fitControl.updateDisplay();
@@ -1874,61 +1910,67 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     screenshotControl, linkControl, fullControl, zoomAll, zoomSelected, rollPlus, rollMinus,
     sectionFolder, views] as unknown as (Control | GUI)[]);
 
-  // Settings' controls above its folders: the page's, the input's, what's shown, then the folders.
-  const layoutControl = sgui.add(modes, 'layout', { Auto: 'auto', Narrow: 'narrow', Wide: 'wide' }).name('Layout')
-    .onChange(applyModes);
-  const touchControl = sgui.add(modes, 'touch', { Auto: 'auto', On: 'on', Off: 'off' }).name('Touch behaviours')
-    .onChange(applyModes);
-  const hintsControl = sgui.add(modes, 'hints', { Auto: 'auto', On: 'on', Off: 'off' }).name('Shortcut hints')
-    .onChange(applyModes);
-  const axesControl = sgui.add(axes, 'on').name('Axes').onChange(gnomonChanged);
-  const cubeControl = sgui.add(cube, 'on').name('Cube').onChange(gnomonChanged);
-  const motionControl = sgui.add(looking, 'motion', { Sequential: 'steps', Simultaneous: 'together' })
+  // Settings' controls above its folders: the page's, then the folders (Interaction first).
+  const auto = autoModes();
+  const layoutControl = sgui.add(modes, 'layout', { [`Auto (${auto.layout})`]: 'auto', Narrow: 'narrow',
+    Wide: 'wide' }).name('Layout').onChange(applyModes);
+  // How the viewer takes input and answers it (folded, as every folder starts).
+  const interaction = sgui.addFolder('Interaction');
+  const touchControl = interaction.add(modes, 'touch', { [`Auto (${auto.touch})`]: 'auto', On: 'on', Off: 'off' })
+    .name('Touch behaviours').onChange(applyModes);
+  const hintsControl = interaction.add(modes, 'hints', { [`Auto (${auto.hints})`]: 'auto', On: 'on', Off: 'off' })
+    .name('Shortcut hints').onChange(applyModes);
+  // Their Autos say what they are as the media change (a window resized, a mouse plugged in, a keyboard seen).
+  modesApplied.push(() => {
+    const a = autoModes();
+    relabelFirst(layoutControl, `Auto (${a.layout})`);
+    relabelFirst(touchControl, `Auto (${a.touch})`);
+    relabelFirst(hintsControl, `Auto (${a.hints})`);
+  });
+  const axesControl = interaction.add(axes, 'on').name('Axes').onChange(gnomonChanged);
+  const cubeControl = interaction.add(cube, 'on').name('Cube').onChange(gnomonChanged);
+  const motionControl = interaction.add(looking, 'motion', { Sequential: 'steps', Simultaneous: 'together' })
     .name('Look and fit');
-  const tapControls = [sgui.add(taps, 'marks').name('Tap marks').onChange(applyTaps),
-    sgui.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onChange(applyTaps),
-    sgui.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
-    sgui.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Limit ms').onChange(applyTaps)];
+  const tapControls = [interaction.add(taps, 'marks').name('Tap marks').onChange(applyTaps),
+    interaction.add(taps, 'markMs', ...TAP_MARK_RANGE, 50).name('Tap mark ms').onChange(applyTaps),
+    interaction.add(taps, 'wait').name('Wait for double tap').onChange(applyTaps),
+    keyed(interaction.add(taps, 'limitMs', ...DOUBLE_TAP_RANGE, 10).name('Double tap limit ms'), 'Limit ms')
+      .onChange(applyTaps)];
   const autoDetails = () => `Auto (${viewer.device === 'phone' ? 'off' : 'on'})`;
-  const detailsControl = sgui.add(selection, 'details', { [autoDetails()]: 'auto', On: 'on', Off: 'off' })
+  const detailsControl = interaction.add(selection, 'details', { [autoDetails()]: 'auto', On: 'on', Off: 'off' })
     .name('Selected details').onChange(describe);
   // The browser's Back (back.ts): closes the latest dialog or the menu, else asks before leaving; closing or reloading
   // the page with a model open asks too (the browser's prompt). Off by default on check pages (their automation).
   const leaving = { confirm: !check };
-  const confirmControl = sgui.add(leaving, 'confirm').name('Confirm before leaving');
+  const confirmControl = interaction.add(leaving, 'confirm').name('Confirm before leaving');
   installBack({ confirm: () => leaving.confirm, hasModel: () => !!viewer.model,
     askLeave: async () => (await showDialog({ key: 'leave', title: 'Leave the viewer?',
       body: ['Going back leaves this page: the model and what you did with it here go with it.'],
       buttons: [{ label: 'Stay', value: 'cancel', primary: true }, { label: 'Leave', value: 'leave' }] }))
       .button === 'leave' });
-  // Its Auto says what it is for the device, as Device changes: the option renamed in place (lil-gui's options()
-  // would make a new control, losing its handler, place and key).
-  const relabelDetails = () => {
-    const c = detailsControl as unknown as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
-    c._names[0] = c.$select.options[0]!.textContent = autoDetails();
-    c.updateDisplay();
-  };
-  // A STEP file's text encoding (Viewer.encoding): Auto guesses it per file, its label saying the guess for the model
-  // shown (relabelEncoding); changed, the model's file is read again (Mesh again does, where it's changed).
+  // Its Auto says what it is for the device, as Device changes.
+  const relabelDetails = () => relabelFirst(detailsControl, autoDetails());
+  // A STEP file's text encoding (Viewer.encoding): Detect guesses it per file, its label saying the guess for the
+  // model shown (relabelEncoding); changed, the model's file is read again (Mesh again does, where it's changed).
+  // (Keyed by its old label.)
   const encodingChoice = { encoding: viewer.encoding };
   const autoEncoding = () => {
     const t = viewer.model?.textEncoding;
-    return t?.guessed ? `Auto (${ENCODING_NAMES[t.encoding]})` : 'Auto';
+    return t?.guessed ? `Detect (${ENCODING_NAMES[t.encoding]})` : 'Detect';
   };
-  const encodingControl = sgui.add(encodingChoice, 'encoding', { Auto: 'auto', ...Object.fromEntries(
-    TEXT_ENCODINGS.map((e) => [ENCODING_NAMES[e], e])) }).name('Text encoding (STEP)')
+  const encodingControl = keyed(sgui.add(encodingChoice, 'encoding', { Detect: 'auto', ...Object.fromEntries(
+    TEXT_ENCODINGS.map((e) => [ENCODING_NAMES[e], e])) }).name('STEP text encoding'), 'Text encoding (STEP)')
     .onChange((e: TextEncoding | 'auto') => {
       viewer.encoding = e;
       if (viewer.model?.format === 'step') void meshAgain();
     });
-  const relabelEncoding = () => {
-    const c = encodingControl as unknown as { _names: string[]; $select: HTMLSelectElement; updateDisplay(): void };
-    c._names[0] = c.$select.options[0]!.textContent = autoEncoding();
-    c.updateDisplay();
-  };
-  layOut(sgui, [themeControl, deviceControl, layoutControl, touchControl, hintsControl, axesControl, cubeControl,
-    motionControl, ...tapControls, detailsControl, confirmControl, smaaControl, sectionLook, appearances, lighting,
-    occlusion, encodingControl, step] as unknown as (Control | GUI)[]);
+  const relabelEncoding = () => relabelFirst(encodingControl, autoEncoding());
+  const interactionDefaults = interaction.add({ defaults: () => useDefaults(interaction) }, 'defaults')
+    .name('Use interaction defaults');
+  layOut(interaction, [touchControl, hintsControl, detailsControl, motionControl, axesControl, cubeControl,
+    ...tapControls, confirmControl, interactionDefaults] as unknown as Control[]);
+  layOut(sgui, [encodingControl, themeControl, deviceControl, layoutControl, interaction, sectionLook, appearances,
+    lighting, healing, step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.

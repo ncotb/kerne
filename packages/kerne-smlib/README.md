@@ -12,6 +12,17 @@ npm install @ncotb/kerne-smlib
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the `Tessellator` interface it implements, the result and diagnostic types, and the oracle's measures.
+
+Compiled into its WebAssembly module:
+
+- SMLib from [usd-brep](https://github.com/NVIDIA-Omniverse/usd-brep) (Apache-2.0): the B-rep kernel and mesher it wraps, built by `build-smlib.sh`.
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md)'s C header: at build time: the model's buffer read to build SMLib's B-rep.
+
+Its tests also use [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md), [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md) and [`tess-workers`](https://github.com/ncotb/kerne/blob/main/packages/tess-workers/README.md).
+
 ## WebAssembly
 
 Its WebAssembly module (`dist/kerne_smlib.{mjs,wasm}`) holds kerne's wrapper (AGPL-3.0-only) and SMLib, Solid Modeling Solutions' kernel on Piegl and Tiller's NLib, as NVIDIA publishes it in USD BRep (https://github.com/NVIDIA-Omniverse/usd-brep, 1.0.1, Apache-2.0: `LICENSE-SMLib.txt`): booleans, fillets, sweeps, offsets, a healer, exact mass properties and a tessellator, and no STEP or IGES reader. Today it wraps SMLib's tessellation; it is to grow into a wrapper of more of SMLib. The module is about 3.2 MB.

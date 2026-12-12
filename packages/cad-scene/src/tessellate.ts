@@ -12,7 +12,7 @@ import { openEdgesCount } from './open-edges.ts';
 import { poolErrorIs, thrownData } from './errors.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
-import type { BrepData } from '@ncotb/cad-brep';
+import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
 import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene } from './scene.ts';
 import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
@@ -73,9 +73,9 @@ export interface TessellateOptions {
    */
   manifold?: boolean;
   /**
-   * Where faces fail to mesh (no triangles), or a whole part does (an error, a timeout), and the part can outline its
-   * faces from the source (Brep.outline): the outlines of those faces in the mesh (`faceOutlines`), and for a part that
-   * failed a mesh of its faces with no triangles, only outlines (so a viewer can show where they are). Default false.
+   * Where faces fail to mesh (no triangles), or a whole part does (an error, a timeout): the outlines of those faces in
+   * the mesh (`faceOutlines`), and for a part that failed a mesh of its faces with no triangles, only outlines (so a
+   * viewer can show where they are). Default false.
    */
   outlines?: boolean;
   /**
@@ -192,13 +192,13 @@ export function toMesh(r: TessellationResult): Mesh {
 }
 
 /**
- * A part's mesh with the outlines of its faces that failed (faceFailures, against the part's own face list from the
- * source where it has one, the faces left out given a range of none, and by the part's measures where it has them): a
+ * A part's mesh with the outlines of its faces that failed (faceFailures, against the part's own face list from its
+ * model, the faces left out given a range of none, and by the part's measures where it has them): a
  * face that failed wholly by the backend's polylines where it gave them (a failed piece's own edges, meeting its
- * neighbours' meshes), else the source's; one that failed otherwise (partly, excess, unverified) by the source's whole
- * outline. For a part that failed (no mesh), a mesh of its faces with only their outlines. As it was if nothing failed,
- * less any backend outlines of faces that didn't. Outlining is approximate and must never fail a part: its errors are
- * diagnostics.
+ * neighbours' meshes), else the model's (cad-brep's faceOutlines); one that failed otherwise (partly, excess,
+ * unverified) by the model's whole outline. For a part that failed (no mesh), a mesh of its faces with only their
+ * outlines. As it was if nothing failed, less any backend outlines of faces that didn't. Outlining is approximate and
+ * must never fail a part: its errors are diagnostics.
  */
 function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh | undefined, linearDeflection: number,
   edgeAngularDeflection: number, diagnostics: Diagnostic[], source: Diagnostic['source'],
@@ -206,12 +206,12 @@ function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh |
   try {
     // (Outlines are edges' curves: at the edges' angle.)
     const d = { linearDeflection, angularDeflection: edgeAngularDeflection };
-    // (The face list alone first: outlines of none.)
-    const all = part.brep.outline?.({ ...d, faces: new Set() }).faces;
-    if (!mesh && !all?.length) return mesh;
+    // (Every face of the model by its id, in row order; a face without one (0) can't be told in the mesh, so none.)
+    const all = Array.from(part.brep.model.face.id).filter((id) => id !== 0);
+    if (!mesh && !all.length) return mesh;
     const base: Mesh = mesh ?? { origin: part.origin, positions: new Float32Array(), indices: new Uint32Array(),
       faces: [] };
-    const failures = faceFailures(base, { ...(all ? { expected: all } : {}),
+    const failures = faceFailures(base, { expected: all,
       ...(measures ? { measured: { measures, deflection: linearDeflection } } : {}) });
     const { faceOutlinePositions: bp, faceOutlines: bo, ...bare } = base;
     // (The backend's outlines are its empty pieces' edges: for a face that failed wholly.)
@@ -219,7 +219,7 @@ function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh |
     if (!failures.size) return bo ? bare : mesh;
     const covered = new Set(backend.map((o) => o.source));
     const fromSource = new Set([...failures.keys()].filter((f) => !covered.has(f)));
-    const o = fromSource.size && part.brep.outline ? part.brep.outline({ ...d, faces: fromSource })
+    const o = fromSource.size ? faceOutlines(part.brep.model, part.origin, d, fromSource)
       : { positions: new Float32Array(), outlines: [] };
     // The backend's polylines, then the source's, in one array.
     const counts = backend.reduce((n, l) => n + l.count, 0);
@@ -235,7 +235,7 @@ function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh |
     for (const l of o.outlines) outlines.push({ ...l, start: l.start + at });
     const end = base.indices.length;
     const present = new Set(base.faces.map((f) => f.source));
-    const absent = (all ?? []).filter((f) => !present.has(f)).map((f) => ({ source: f, start: end, count: 0 }));
+    const absent = all.filter((f) => !present.has(f)).map((f) => ({ source: f, start: end, count: 0 }));
     return { ...bare, faces: [...base.faces, ...absent],
       ...(outlines.length ? { faceOutlinePositions: positions, faceOutlines: outlines } : {}) };
   } catch (e) {
