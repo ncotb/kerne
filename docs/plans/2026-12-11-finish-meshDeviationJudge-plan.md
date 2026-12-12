@@ -1,0 +1,124 @@
+# Plan: finish meshDeviationJudge
+
+Goal: every mesh of a part with a B-rep gets the full set of target criteria, all but `crit-self-intersection`. tess-kerne's meshes have that already. Meshes from OCCT, SMLib or an input file (STEP tessellations linked to a B-rep) get `crit-distance` and `crit-angle` from cad-geom's `meshDeviationJudge`, extended to measure the angle and made fast, with `FaceRecords` saying their values were sampled. A mesh with no B-rep (glTF, three.js, 3MF, a STEP tessellation alone) keeps `crit-distance` and `crit-angle` unmeasured: there's no surface to measure against.
+
+The findings below are from viewer-refinement 38eeabb5 (2026-12-11). Check them against the branch the work starts from. It interacts with the level-of-detail redesign the user is preparing ([`2026-12-10-lod-audit.md`](2026-12-10-lod-audit.md)) and with [`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md) (records whenever there's a target).
+
+## Status today
+
+- **The criteria** (cad-scene's README, "Target criteria"): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection`. cad-scene's `faceRecords` (`cad-scene/src/records.ts`) measures all but `crit-distance`, `crit-angle` and `crit-self-intersection` on any backend's result. `crit-self-intersection` is checked nowhere (`corpus_checks/manifold_corpus.ts` samples it, a corpus check only).
+- **tess-kerne** reports its own `crit-distance` and `crit-angle` (`TessellationResult.reported`, taken by `records.ts`'s `takeReported`). Its acceptance test computes them anyway, so they cost nothing extra:
+  - Distance is sampled (centroid, sides' middles), then bounded where a bound is tight. Some faces are sampled only, counted by its "sampled" diagnostic, not in the records.
+  - Normals are always sampled (tess-kerne's dev notes, "accept(): the deviation", "The normals stay sampled").
+- **OCCT and SMLib:** `deviationCheck` and `normalCheck` are `CHECK.unchecked`, documented as "a foreign backend's, trusted". The decision (cad-scene's dev notes): "`judgeDeviation` off by default, the backend's own deflection trusted: to revisit now that tess-kerne is the primary". Cost wasn't the recorded reason.
+- **Source meshes** (`Lod.from === 'source'`) get no records at all: records are made only for tessellateScene's results.
+- **`meshDeviationJudge`** (`cad-geom/src/deviation.ts`):
+  - For one face, it takes each triangle's centroid and three side midpoints (no corners), finds each one's nearest point on the untrimmed surface with `Geometry.invertSurface` over the whole domain, and returns the worst distance: a lower bound.
+  - Midpoints shared by neighbouring triangles are inverted twice. It's called face by face, so a part's faces each scan `r.faces` and the model's face table.
+  - Distance only.
+- **Who uses it: tests only.**
+  - Its only consumer is `FallbackTessellator` with `judgeDeviation` (off by default), through cad-scene's `setDeviationJudge`. No host calls that (the viewer, stepconv, the workers, the corpus checks); only cad-scene's and cad-geom's tests do.
+  - Even when on, it fills no records. It only decides whether the per-face fallback takes another backend's mesh of a face tess-kerne kept past its limits.
+- **Where records are made for foreign backends:** in the pool's workers, `tess-workers/src/serve.ts`'s `withRecords`. It already loads tess-kerne lazily (`recordHelper`, "a few MB of WebAssembly") for the part's size and expected counts. tess-kerne's module is linked with cad-geom's library (`tess-kerne/build.sh`), so the judge's C++ is already in a module the workers load for records.
+- **Caching:** tess-cache keys records by `RECORDS_VERSION` (4). A cached result with older records is meshed again where records are asked for (`tess-cache/src/cache.ts`).
+
+## 1. Recording that values were sampled
+
+`CHECK` today: `unchecked`, `measured` (the worst found; passes where within), `lowerBound` (stopped at the first point past the limit), `passed` (nothing past, no value), `failedUnmeasured`. The judge's value is the worst at its samples: a lower bound on the face's worst, whether it passes or not.
+
+Alternatives (a decision for the user):
+
+- **A new column**, `sampled: Uint8Array` per face, bits for `crit-distance` and `crit-angle`. `CHECK` keeps meaning how the value relates to the limit. tess-kerne can set the `crit-angle` bit truthfully (its normals are always sampled), and the `crit-distance` bit on the faces it now counts in its "sampled" diagnostic.
+- **New `CHECK` codes** (`sampledMeasured`, `sampledPassed`). One column per criterion as now, but it mixes how a value was found with what it says.
+
+Either way: `RECORDS_VERSION` goes to 5 (cached records measured without the judge are meshed again where records are asked), `recordsJson` and `recordsFromJson` carry it, and the README's `FaceRecords` and `CHECK` tables say it.
+
+Classifying under a target (`classify`): a sampled value past the limit is as much a failure as a measured one, since a sample never overstates. A sampled pass is a pass that may miss a point between samples. The viewer's face details should show "sampled" beside the value.
+
+## 2. The judge: distance and angle
+
+In `cad-geom/src/deviation.ts`, or in C++ (section 4):
+
+- **Angle:** `invertSurface` returns each sample's (u, v) (`params`). One more batch call, `surfaceNormal(surface, params)`, gives the unit normals. The facet normal is computed once a triangle. The angle is `acos(clamp(dot(facet, sense x surfaceNormal)))`, worst per face. This is the criterion as records define it ("angle between facet and surface normals").
+- **Orientation:** the face's sense is `face.sameSense` in the B-rep (`cad-brep/src/layout.ts`); `JudgedModel` exposes only `id` and `surface`, so add it. Meshes `orientResult` or `orientShells` turned over face against the model. Alternatives:
+  - measure against the sense, and pass the judge each face's orientation (`ORIENTATION.turned` is in the records);
+  - measure the angle to the unoriented normal (at most 90 degrees). `crit-turned` catches flipped facets separately.
+- **Poles and apexes:** skip samples whose normal status isn't ok or whose inversion is flagged `atSingularity` (`Inversions.flags` 4). At apex-like rows tess-kerne judges fans by distance alone (its `acceptDeviation`); match it.
+- **Thin triangles:** tess-kerne exempts triangles thinner than its refinement floor from the angle, since a sliver's float32 facet normal is noise (tess-kerne's dev notes, "Facet normals on thin triangles"). The judge needs the same exemption, the floor computed as tess-kerne does, or it fails sound meshes on slivers. A facet turned against the surface past 90 degrees should still count, as tess-kerne's does.
+- **Corners:** sample the vertices too. Their distance is the boundary's gap (an edge within its tolerance of the surface). tess-kerne's limit is d less that gap ("The limit is d less the boundary's gap"), and the records' `crit-distance` limit is max(d, the face's tolerance). Decide whether corners count toward the worst or only seed the other samples (section 3).
+- **Creases:** a triangle straddling a C0 crease inside a face gets a real, large angle. That's a finding, not noise.
+- **Faces that fail to judge** (no triangles, no surface, every sample unresolved) stay unchecked, not passed.
+- **The interface:** `DeviationJudge.worst` returns one number. It becomes a whole-part call returning per-face columns (`deviation`, `normalAngle`, their checks and sampled flags), one pass over the result instead of a scan per face.
+
+## 3. Performance
+
+Measure before choosing: the judge on tess-kerne's results for the a9 corpus parts and the demo models, time per part against meshing time, on one host in its standard power state (`node scripts/host.ts`). Then:
+
+- **Shared samples once.** A side midpoint is shared by the two triangles beside it, and each vertex by about six. Dedupe by the side's two vertex indices in a `KeyIndex` (no `Map` per triangle: CLAUDE.md, "Scale"). Each triangle reads its samples' results by index. Backends ship each face's vertices shared within the face, so this halves the midpoints. The angle still needs each triangle's own facet normal against the sample's surface normal, so an angle is computed per (sample, triangle), but the inversion once per sample.
+- **Seeded local feet instead of global inversion.** Invert the vertices first (globally, or seeded where the backend gives (u, v)). Then find each midpoint's and centroid's foot by a local search from its corners' mean (u, v) (cad-geom's `faceLocalFoot` or a Newton step), falling back to the global inversion only where the local one fails or lands far. This is likely the largest gain, since a global inversion searches the whole domain.
+- **Batching:** one native call per face (or per part), not per sample; no JS arrays of samples (`number[]` today) for large faces: typed arrays.
+- **Closed forms:** planes, cylinders, cones, spheres and tori have exact feet and normals. If cad-geom's inversion doesn't already shortcut them, do so here; most faces of mechanical parts are these.
+- **A budget:** the judge runs within the worker's limits. Where it runs past a part's share, the faces not reached stay unchecked, said in a diagnostic (coded), never a failure of the part.
+
+Slowness matters less than it would have: tess-kerne is the default primary and meshes nearly every part itself, so the judge runs on the fallback's faces and on source meshes only. STEP files with both B-reps and tessellations are rare, except re-imports of our own exports (section 6).
+
+## 4. Where it runs
+
+- **Foreign backends' results:** in `withRecords` (`tess-workers/src/serve.ts`), beside `faceRecords`, wherever records are asked (any target: `tessellate.ts`, `records = opts.records || !!target`). Two ways:
+  - (a) **C++ in tess-kerne's module**, a new C entry point (say `tc_judge_mesh`) beside `tc_expected_counts`. The workers load that module for records already, it has cad-geom inside, and the samples never cross into JS.
+  - (b) **cad-geom's own module** (`dist/cad_geom.{mjs,wasm}`) through `meshDeviationJudge` as now. A second module to load in each worker, and the JS sample loop.
+
+  (a) looks faster and loads nothing new; (b) keeps tess-kerne a tessellator only. A decision for the user.
+- **The per-face fallback:** with records filled by the judge, `FallbackTessellator` can read the fallback's faces' `crit-distance` from the records instead of calling the judge itself. `judgeDeviation` and `setDeviationJudge` then go, or become the switch that turns the judge on.
+- **Source meshes linked to a B-rep** (STEP tessellations merged into a B-rep part): a new job measuring a given mesh against its part's model. Records as for a result, `crit-distance` and `crit-angle` by the judge, the rest by `faceRecords` with the source level wrapped as a result. It runs in the pool after import, for parts whose source levels a consumer may choose (the LOD redesign decides when). A source mesh's faces carry their B-rep face ids where linked (`step-import/src/import.ts`, the merge), and faces with no link stay unmeasured.
+- **Meshes with no B-rep:** records without `crit-distance` and `crit-angle` (unchecked). The other criteria can be measured on them too, by the same job without a model (`crit-area` unverified, `crit-triangles` without an expected count). That's in scope only if the LOD redesign wants records on every level.
+
+## 5. Tests
+
+- **The judge** against independent expectations:
+  - Analytic meshes with known deviation and normal angle: a cylinder's chords (sagitta r(1 - cos(theta/2)), angle theta/2), a sphere's octant facets, a cone's apex fan (skipped), a torus's inner half, a B-spline patch against dense sampling.
+  - A mesh turned over (orientation handling); a sliver (the thin exemption); a crease (counted).
+  - Shared samples inverted once: count the inversions (a counting test, not wall time).
+  - Planted bugs: corners left out, sense ignored, midpoints not shared, the exemption off, the worst taken as the first.
+- **Records:** the sampled flag set for the judge's values and for tess-kerne's sampled faces; `RECORDS_VERSION` 5 round trips through `recordsJson`; tess-cache refuses version 4 records where records are asked.
+- **The fallback:** the per-face fallback's choice by records' `crit-distance` (its existing `judgeDeviation` tests, converted).
+- **A corpus check:** the judge on tess-kerne's own results against tess-kerne's reported values. Where tess-kerne bounds a value, the judge's sampled value must not exceed it; where both sample, they should agree closely. This is the oracle check for the judge, and finds where either is wrong. Then the judge on SMLib's and OCCT's results over the corpus: how often foreign meshes now fail `crit-distance` or `crit-angle` under each target. That changes the fallback's choices and what the viewer shows as errors, and should be reviewed before it's on by default.
+
+## 6. Records in our STEP exports
+
+Today (`step-export/src/tessellated.ts`, `export.ts`):
+- With `meshes: true` (AP242), one level per part: a B-rep part's first tessellated level, else its finest; a mesh-only part's finest.
+- Accuracy parameters: `CHORDAL_DEVIATION` and `ANGULAR_DEVIATION` only, where the level has them (for our meshes the requested deflections, not measured ones).
+- Named as the part; tied to the B-rep by a plain `SHAPE_REPRESENTATION_RELATIONSHIP`, with `geometric_link` on each face.
+- Its own context, no uncertainty; no validation properties; no extras of any kind.
+- A re-import therefore has a mesh with two numbers and no records. With this plan, the importer's pass (section 4) would judge it again.
+
+### Standard ways to carry what we know
+
+From the AP242 schema and the CAx-IF recommended practices in `third_party/mbx-if-recpractices/`:
+
+1. **More accuracy parameters**, on `TESSELLATED_SHAPE_REPRESENTATION_WITH_ACCURACY_PARAMETERS`: `MAXIMUM_EDGE_LENGTH` (the analysis target's `maxEdge` x the part's size), and the two ratios where we know them. Standard and readable by anyone, but only per representation, and only these five kinds.
+2. **The alternative-shape markers** (Alternative Shapes 1.0, section 5): the mesh's `SHAPE_DEFINITION_REPRESENTATION` with `NAME_ATTRIBUTE('alternative shape representation', ...)`, the representation's name a label (`LOD_1`). Standard; says which shape is main, nothing about quality.
+3. **Tessellated validation properties per representation** (3D Tessellated Geometry 1.1, section 8; attached to the representation as a complex entity with `characterized_representation`, Alternative Shapes, section 5): facet count, area, centre point, bounding box. Standard, and other systems check them; part-level aggregates, not our per-face criteria.
+4. **User-defined attributes** (User Defined Attributes 1.8): `GENERAL_PROPERTY` + `PROPERTY_DEFINITION` + `GENERAL_PROPERTY_ASSOCIATION`, the value a representation of `DESCRIPTIVE_REPRESENTATION_ITEM` (text) or `VALUE_REPRESENTATION_ITEM` / `MEASURE_REPRESENTATION_ITEM` (numbers with units). The target can be the product, an occurrence, or a `SHAPE_ASPECT` tied to one geometric item by `GEOMETRIC_ITEM_SPECIFIC_USAGE` (section 6.3.3: one item per GISU in AP242). This is the standard's container for arbitrary key-value data, so our records fit in it, in either of two shapes:
+   - **(a) Per face:** a `SHAPE_ASPECT` + GISU per `TESSELLATED_FACE`, a UDA per criterion with typed measures. Fully standard and readable as attributes by other systems, but heavy: about a dozen entities per face and criterion, so tens of thousands of entities for a part with a few thousand faces, and the file grows several times.
+   - **(b) Per mesh:** one `SHAPE_ASPECT` + GISU on the tessellated solid or shell (or the representation, as `characterized_representation`), one UDA named, say, `kerne face records`, its value our records as text: `recordsJson` with `RECORDS_VERSION`, split across several `DESCRIPTIVE_REPRESENTATION_ITEM`s in one representation so no string is large. The entities are standard; the content is ours (other systems show or ignore an attribute of opaque text). The level's other settings (`edgeAngularDeflection`, `minAngle`, `backend`, `target`, `meshedBy`, `withheld`), which our glTF and three.js extras carry, go in the same way.
+
+   Rows must be tied to faces by reference, not by number: a re-import numbers faces by the file's instance ids. Key each row by the tessellated face's position in its shell's or solid's `items`, or write a GISU per face after all. Records go with a digest of the mesh and model bytes they were measured on, so a file edited by another system after our export reads as unmeasured, not as wrong records.
+
+### Decisions for the user
+
+- Which of 1-4 to write: 1-3 are plain standard practice and cheap; 4(b) is the one that carries the records.
+- **The "extras off by default in every exporter" decision** (CLAUDE.md): records in STEP are extras, so a re-import has them only where the export turned extras on. Alternatives: keep the rule (re-imports judge again unless extras were on); or treat measured quality as part of the mesh, not an extra.
+- Several levels per part in STEP (today one), which the LOD redesign may want: each its own representation, marked by 2, carrying 1, 3 and 4(b).
+
+## Docs to change with the work
+
+- cad-scene's README: the criteria table (`crit-distance`, `crit-angle` for every backend), `FaceRecords` (the sampled flag), `CHECK`, the deviation judge, the per-face fallback.
+- cad-scene's dev notes: the decision replacing "the backend's own deflection trusted".
+- cad-geom's README (the judge), tess-workers' README (records), tess-kerne's README (`reported`, a judge entry point if section 4 (a)).
+- step-export's and step-import's READMEs if section 6 goes ahead.
+
+## Out of scope
+
+`crit-self-intersection`; meshes with no B-rep's `crit-distance` and `crit-angle`; changing tess-kerne's own measuring.

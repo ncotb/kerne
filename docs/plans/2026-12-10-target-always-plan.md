@@ -1,0 +1,77 @@
+# Plan: always a target (removing "no target")
+
+Written 2026-12-10 on viewer-refinement (after e3521cb9). **Deferred until after the 0.5.0 release** (the user). Check every finding below against the branch the work starts from: own-tessellator's `cad-scene/src/fallback.ts` already differs from this branch's.
+
+## Decided (the user)
+
+- Every tessellation has a target, one of `rendering`, `manufacturing`, `analysis`, **in the library too** (cad-scene), not only in the tools.
+- Defaults where none is given:
+  - the viewer: rendering;
+  - stepconv: manufacturing for 3MF output and for STEP with `--step-meshes` (the user, 2026-12-11), rendering for every other format.
+  - The viewer's STEP export with meshes writes the meshes it shows, made under its own target (rendering by default); whether it should mesh again under manufacturing for that export belongs to the user's coming replacement of the level (Lod) architecture, not this plan.
+- Best-effort output: stepconv's `--exclude-failing` splits in two, `--exclude-failing-parts` and `--exclude-failing-faces`.
+- Criteria by name, not letter (added 2026-12-10; the `crit-` names 2026-12-11): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection`, in cad-scene's README (11c676ae) and, for 0.5.0, in the code (the Lead's t4-crit-names).
+
+## What "no target" is today
+
+- **cad-scene:** `tessellateScene`'s `target?: TargetName | Target` (`tessellate.ts`) and `TessellationRequest.target?: Target` (`tessellator.ts`). Without one:
+  - no meshing limits are asked of the backends (rendering asks a 10-degree smallest angle);
+  - no triage records unless asked;
+  - no face withheld;
+  - `FallbackTessellator` chooses by the rules from before targets (`judgeResult`, `compareVerdicts`: the README's "The fallback").
+- **Optional target fields:** `Lod.target?` (`scene.ts`, `lod.ts`: `chooseLod` matches a level's target exactly) and `'fallback.noBetter'`'s `target?` (`codes.ts`).
+- **stepconv:** `--target none`; the default for STEP output is none (without `--step-meshes` nothing is meshed, and `--target` there is a usage error). Under a target, a part failing it (a face in error, or under manufacturing and analysis a mesh not a closed manifold) fails the run: exit 4, nothing written, unless `--exclude-failing` leaves those parts out.
+- **The viewer:** always a target (its Target setting offers only the three; `tessellation.ts`'s `TARGET`, rendering, also for older recordings without one), **except** while tess-kerne's debugging switch is on: `targetOf` gives none when `keepsFailing(settings)`, so the faces tess-kerne keeps as meshed aren't withheld unseen. stepconv's `--keep-failing` is the same switch (`KEEP_FAILING`), there with no target given.
+- **Corpus checks and tests:** 16 corpus checks call `tessellateScene` or `FallbackTessellator` (area_occt, coverage_corpus, export_view, gltf_corpus, heal_effect, kerne_models, manifold_corpus, oracle_corpus, roundtrip_corpus, scene_occt, stepconv_corpus, threejs_corpus, threemf_corpus, weld_survey and others), almost all without a target. 36 test files across cad-scene, the format packages, kerne-cli, kerne-gui, kerne-occt, tess-cache and tess-workers tessellate, most without one. `judgeResult` and `compareVerdicts` are used by cad-scene's `fallback.ts` and its fallback, fill and manifold tests.
+
+## Decisions still to make (each to the user, one at a time)
+
+1. **The keep-failing debug path.** With a target always given, tess-kerne's kept faces would be withheld unseen. Options: (a) a target option that withholds nothing (faces in error kept in the mesh and said, as no target does today), used by the debug switch alone; (b) `--exclude-failing-faces`'s inverse, a third flag; (c) drop the switch's special case and accept that kept faces in error are withheld (the debug switch then shows them only as records).
+2. **`--exclude-failing-faces`' semantics:** the faces in error withheld (as the viewer already withholds them) and their parts written with holes, exit 0 with warnings; and what it does with a part failing for a part-level reason (a mesh not a closed manifold under manufacturing and analysis: no face to withhold): left out, as `--exclude-failing-parts` does, or the run still failing.
+3. **What the corpus checks measure:** each check moved to a target chosen for what it checks (rendering for most format round trips; analysis or manufacturing where a check is about closed meshes), or to the target that matches today's meshes most closely. Their committed logs change either way (the 10-degree smallest angle alone changes meshes), so each log is regenerated with its differences classified.
+4. **`Lod.target` required**, and our extras' level carrying it always: older files of ours without one read as rendering (as the viewer reads older recordings), or as no match at all.
+
+## Steps
+
+1. **Measure first:** for each corpus check and test that tessellates without a target, what changes under rendering (meshes, records, withheld faces, run time): a run of each with the target added, before anything is removed, its differences classified. This sizes the work and shows which checks need a different target (decision 3).
+2. **stepconv:**
+   - `--target none` removed (a usage error naming the three);
+   - STEP with `--step-meshes` defaults to manufacturing, as 3MF does;
+   - `--exclude-failing` split into `--exclude-failing-parts` (today's behaviour) and `--exclude-failing-faces` (decision 2); `--exclude-failing` itself removed, or kept for a while as `--exclude-failing-parts`' alias (to ask);
+   - `--keep-failing` per decision 1;
+   - the summary, `--json` and exit codes (`failingParts`) updated; kerne-cli's README.
+   - **Synonyms, both ways (the user, 2026-12-11):**
+     - `--rendering`, `--manufacturing` and `--analysis` as synonyms of `--target rendering` and so on. Today the target is only `--target <name>` (`kerne-cli/src/stepconv.ts`).
+     - `--profile coarse`, `--profile medium` and `--profile fine` as synonyms of `--coarse` and so on. Today the profile is only the three switches, at most one of them (`one meshing profile at most`).
+     - Two that disagree (`--manufacturing --target analysis`, `--coarse --profile fine`, two target switches) are a usage error naming both, as two profile switches are today; two that agree are fine.
+     - The help lists each pair together. Both forms come from `TARGET_NAMES` and `MESH_PROFILE_NAMES`, so a new target or profile gets its switch without a change here.
+     - Tests: each synonym gives the same request as its long form; each conflict is refused (exit status 1, no output written). stepconv's usage errors are text and an exit status only (`usage` in `stepconv.ts`), so a test can't tell one from another without matching words: give them a code (in `--json`, or a usage error class) if a test needs to.
+3. **The viewer:** `targetOf` never gives none (decision 1); its debug switch's tests; the browser check's cases with the switch on.
+4. **cad-scene:**
+   - `target` required in `tessellateScene`'s options and `TessellationRequest`;
+   - `FallbackTessellator` chooses by triage alone: `judgeResult` and `compareVerdicts` retired as the choice (kept only where something else still uses them, e.g. a diagnostic's words);
+   - `Lod.target` and `'fallback.noBetter'`'s `target` required (decision 4);
+   - every caller in the packages updated (tess-workers, tess-cache's keys already include the request's target);
+   - the README's "The fallback" and "Targets" sections rewritten without the pre-target rules.
+5. **Tests:** every tessellating test given a target, expectations re-derived independently (not copied from the new output); planted bugs on the triage choice now that it's the only one (the fallback never asked, the wrong mesh kept, a face in error not withheld, `--exclude-failing-faces` writing a face in error).
+6. **Corpus checks** (decision 3): each given its target, run, logs committed with their differences classified; `corpus_checks/README.md` updated.
+7. **Docs:** cad-scene's README (tessellating, the fallback, targets), kerne-cli's, kerne-gui's dev notes (the debug switch), tess-kerne's README where it mentions requests without a target, CLAUDE.md's Decisions ("The tessellator interface is per part" names the default backends; add that every tessellation has a target).
+8. **Coordination:** the Lead's lanes own most of cad-scene's tessellation code and the corpus checks; this touches `fallback.ts`, `tessellate.ts` and the corpus checks, so the work is planned with the Lead, on whichever branch the Lead prefers.
+
+## Criteria by name in the code
+
+The letters (k, a, j, b, c, d, e, m, f, g, h, l, i; manifold's a.1 and a.2) are a leftover of the work plan the criteria were built under. cad-scene's README names them since 2026-12-10; the code still uses the letters as identifiers:
+- `targets.ts`: `Criterion = 'k' | 'a' | ...`, `CRITERIA`, `Target.levels` keyed by them, `FORMULAS`;
+- diagnostics' data: the `criterion` of `face.verdict`'s and `target.summary`'s (`CriterionFinding`, `CriterionFaces`), and `MeshProblem`s that carry them;
+- what people see: `stepconv --describe-target` (`k  complete: ...`), the summary and `--json` (`failingParts`' criteria), the viewer's Details and messages;
+- comments across cad-scene (records, fallback, tessellate), tess-kerne, cad-oracle's judge, kerne-cli, kerne-gui, the corpus checks (stepconv_corpus counts withheld faces by criterion) and their committed logs.
+
+Steps, with the rest of this plan (the same code):
+1. The names (the user, 2026-12-11; cad-scene's README since 11c676ae): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection` (manifold's two parts, where they're told apart: within the face, and sewn). The order stays (the tie-break's). The Lead holds the same work as an after-0.5.0 item (its `workdir/2026-12-10_after-0.5.0.md`, "Decided, to build"): do it once, with the Lead.
+2. Every use renamed; a diagnostic's data changes shape, so our extras or any stored records that carry criteria (`RECORDS_VERSION`) are bumped, and older ones read with the letters mapped.
+3. The remaining documents: tess-kerne's README and dev notes (the Lead's), `corpus_checks/README.md`, step-import's and cad-geom's dev notes, step-export's README, `docs/backlog.md`.
+4. Tests asserting criteria by letter updated; the corpus logs that print them regenerated.
+
+## Checks
+
+`npm test`, typecheck, the affected corpus checks with logs, the viewer's browser check (dev and BUILD=1); the Safari check best-effort, before the next npm publish.
