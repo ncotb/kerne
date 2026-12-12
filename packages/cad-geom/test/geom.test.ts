@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BrepBuilder, BrepFormatError, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from '../../cad-brep/src/index.ts';
+import { BrepBuilder, BrepFormatError, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from
+  '../../cad-brep/src/index.ts';
 import { curveEvaluator, surfaceEvaluator } from '../../cad-brep/src/geometry.ts';
-import { MODELS } from '../../cad-brep/test/models.ts';
+import { keepCurves, MODELS } from '../../cad-brep/test/models.ts';
 import { CERTAINTY, type GeomFactory, Geometry, GeometryError, type GeometryErrorData, type GeomModule, init,
   meshDeviationJudge, STATUS } from '../src/index.ts';
 
@@ -157,8 +158,10 @@ test('batches: shapes, statuses per item and per row, alternatives from the scra
     && (e as GeometryError<'lengths'>).data.lengths === 1);
   assert.ok(Math.abs(t.value[0]! - 1) < 1e-10 && Math.abs(t.value[1]! - 3) < 1e-10);
   // The cusp's singular parameter; breaks.
-  using sg = new Geometry(module, ref('case-singular-s1.cbr'));
-  const z = sg.curveSingular(6, 0, 1);
+  // (The cubic: the model's one B-spline curve.)
+  const singular = ref('case-singular-s1.cbr'), kinds = openBrep(singular).curve.kind;
+  using sg = new Geometry(module, singular);
+  const z = sg.curveSingular(kinds.indexOf(CURVE_KIND.bspline), 0, 1);
   assert.equal(z.params.length, 1);
   assert.ok(Math.abs(z.params[0]! - 0.5) < 1e-9);
   assert.deepEqual(Array.from(g.curveBreaks(4, 0, 3).breaks), [0, 1, 2, 3]);
@@ -994,6 +997,8 @@ test('projection: project and projectCoedge through the API (samples, ends, a se
     poles: ring.map(([x, y]) => [[x!, y!, 0], [x!, y!, 1]]), uClosed: false, vClosed: false, selfIntersect: false,
     form: 'unspecified' });
   b.addItem({ kind: 'face', ref: b.addFace({ surface: tube, sameSense: true, loops: [] }) });
+  // (The curves projected alone given uses, so finish keeps them at their rows.)
+  keepCurves(b, [circle, seam, wide, clockwise].map((row) => ({ row, dim: 3 })));
   using g = new Geometry(module, new Uint8Array(b.finish().buffer));
   const close = (a: ArrayLike<number>, want: number[], at: string) =>
     want.forEach((w, i) => assert.ok(Math.abs(a[i]! - w) <= 1e-12 * (1 + Math.abs(w)), `${at} [${i}]: ${a[i]}`));
@@ -1226,8 +1231,9 @@ test('an edge whose projection fails with no pieces (its curve 2D, as a malforme
         sameSense: true }));
     b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
       coedges: edges.map((edge) => ({ edge, orientation: 'forward' as const })) }] });
+    keepCurves(b, [{ row: flat, dim: 2 }]);
     const d = b.finish();
-    d.edge.curve[0] = flat;
+    d.edge.curve[0] = b.curveRows![flat]!;
     using g = new Geometry(module, new Uint8Array(d.buffer));
     const p = g.projectCoedge(0);
     assert.ok('pieces' in p);
@@ -1278,6 +1284,7 @@ test('a revolution of a line crossing its axis: the apex a pole, and a curve thr
     direction: [-s, 0, s], magnitude: 1 }), axisOrigin: [0, 0, 0], axisDirection: [0, 0, 1] });
   const parallel = b.addSurface({ kind: 'revolution', curve: b.addCurve({ kind: 'line', point: [2, 0, 0],
     direction: [0, 0, 1], magnitude: 1 }), axisOrigin: [0, 0, 0], axisDirection: [0, 0, 1] });
+  keepCurves(b, [{ row: across, dim: 3 }]);
   using g = new Geometry(await init(), new Uint8Array(b.finish().buffer));
   for (const row of [skew, parallel])
     assert.deepEqual(g.surfaceSingularities(row), { status: 'ok', singularities: [] });

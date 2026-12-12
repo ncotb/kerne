@@ -69,12 +69,23 @@ export interface BuilderOptions {
 /** How far apart a curve-bounded face's segments' ends may be and be joined in a part without an uncertainty, in mm. */
 const DEFAULT_JOIN = 1e-6;
 
+/** Where each surface kind keeps curve references among its ints (layout.ts's SURFACE_LAYOUTS). */
+const SURFACE_CURVES: Partial<Record<number, readonly number[]>> = {
+  [SURFACE_KIND.extrusion]: [0], [SURFACE_KIND.revolution]: [0], [SURFACE_KIND.curveSwept]: [0, 1],
+  [SURFACE_KIND.fixedReferenceSwept]: [0, 1],
+};
+
 /** A builder item: written as a row, or (a transform or an instance) kept to be baked by `finish`. */
 type ItemInfo = { row: number } | { pending: Item };
 
 export class BrepBuilder {
   /** What `finish` said of the source while baking (a transform it refused, a p-curve left out); set by each call. */
   diagnostics: BrepDiagnostic[] = [];
+  /**
+   * Each curve's row in the last `finish`'s buffer, by the index `addCurve` returned (-1: left out, nothing
+   * referencing it); undefined before a finish and after one that baked items (its rows are copies).
+   */
+  curveRows: Int32Array | undefined;
   private readonly cols = new Map<string, Growable>(
     COLUMNS.map((c) => [`${c.table}.${c.column}`, new Growable(c.type)]));
   private readonly counts: Record<TableName, number> = {
@@ -96,8 +107,8 @@ export class BrepBuilder {
   private readonly shells: Shell[] = [];
   private readonly bodies: Body[] = [];
   /** Curves and surfaces as written (B-splines clamped), for `finish`'s rules on them. */
-  private readonly curveRows: Curve[] = [];
-  private readonly surfaceRows: Surface[] = [];
+  private readonly givenCurves: Curve[] = [];
+  private readonly givenSurfaces: Surface[] = [];
   /** The first fresh id after those `write` gave faces it copied. */
   private nextFresh = 0;
 
@@ -244,7 +255,7 @@ export class BrepBuilder {
     }
     if (dim !== 2 && dim !== 3) throw new RangeError(`${what}: ${dim} dimensions`);
     this.dims.push(dim);
-    this.curveRows.push(c);
+    this.givenCurves.push(c);
     return this.row('curve', { kind: CURVE_KIND[c.kind], dim, real, int, id });
   }
 
@@ -324,7 +335,7 @@ export class BrepBuilder {
         break;
       default: throw new RangeError(`${what}: unknown kind`);
     }
-    this.surfaceRows.push(s);
+    this.givenSurfaces.push(s);
     return this.row('surface', { kind: SURFACE_KIND[s.kind], real, int, id });
   }
 
@@ -436,18 +447,22 @@ export class BrepBuilder {
    * The buffer, deterministic: the same rows give the same bytes. The builder can go on after it. With transformed or
    * instance items, a new model: each item's rows copied at its transform (draws in item order), a row reached by one
    * draw keeping its id, every copy of a row several reach a fresh id (`copyTable`); rows no item reaches left out.
+   * Curve rows no edge, coedge, curve item, surface or other curve references are left out (rule 4 leaves a trimmed
+   * p-curve's row unused where its basis replaces it), the others renumbered in their order.
    */
   finish(): BrepData {
     this.diagnostics = [];
+    this.curveRows = undefined;
     if (this.items.some((x) => 'pending' in x)) return this.bake();
-    return this.write();
+    return this.write(true);
   }
 
   /**
    * The buffer: the rows as added, the topology written canonical (canonical.ts) into the columns and packed, then
-   * taken back out, so the builder can go on.
+   * taken back out, so the builder can go on. With `drop`, curve rows nothing references left out; the bake writes
+   * without, since its pending items reference curves by their rows as added.
    */
-  private write(): BrepData {
+  private write(drop: boolean): BrepData {
     const ns = new Map([...this.cols].map(([k, g]) => [k, g.n])), counts = { ...this.counts }, dims = this.dims.length;
     const maxId = this.maxId;
     let next = this.options.firstFreshId ?? this.maxId + 1, exhausted = false;
@@ -478,8 +493,8 @@ export class BrepBuilder {
       // (The edge runs along its curve as Part 42 orients it, a trim's sense included; an evaluator's range is the
       // basis's parameters, in increasing order.)
       let same = e.sameSense;
-      for (let k = e.curve, c = k === undefined ? undefined : this.curveRows[k]; c?.kind === 'trimmed';
-        k = c.basis, c = this.curveRows[k]) if (!c.sense) same = !same;
+      for (let k = e.curve, c = k === undefined ? undefined : this.givenCurves[k]; c?.kind === 'trimmed';
+        k = c.basis, c = this.givenCurves[k]) if (!c.sense) same = !same;
       const r = e.range ?? (same ? ev.range : [ev.range[1], ev.range[0]]);
       if (!r.every(Number.isFinite)) return undefined;
       const point = (t: number) => {
@@ -500,7 +515,7 @@ export class BrepBuilder {
         const d = b.map((x, i) => x - a[i]!), n = Math.hypot(...d);
         return this.addCurve({ kind: 'line', point: a, direction: n ? d.map((x) => x / n) : [1, 0, 0],
           magnitude: n || 1 });
-      }, fresh, curve: (k) => this.curveRows[k]!, surface: (k) => this.surfaceRows[k]!,
+      }, fresh, curve: (k) => this.givenCurves[k]!, surface: (k) => this.givenSurfaces[k]!,
       curveRange: (k) => curveEvaluator(geometry(), k)?.range, ends,
       addVertex: (point, tolerance) => this.addVertex({ point, ...(tolerance === undefined ? {} : { tolerance }) }),
       junction: (e) => {
@@ -549,18 +564,19 @@ export class BrepBuilder {
       this.row('body', { kind: BODY_KIND[b.kind], declared: BODY_KIND[b.declared], first, count: b.members.length,
         id: sourceId(b.id) });
     }
-    const d = this.pack();
+    const map = drop ? this.keptCurves() : undefined, d = this.pack(map);
+    if (drop) this.curveRows = map ?? Int32Array.from({ length: this.counts.curve }, (_, k) => k);
     this.nextFresh = next;
     for (const [k, g] of this.cols) g.n = ns.get(k)!;
     Object.assign(this.counts, counts);
     this.dims.length = dims;
-    this.curveRows.length = counts.curve;
+    this.givenCurves.length = counts.curve;
     this.maxId = maxId;
     return d;
   }
 
   private bake(): BrepData {
-    const base = this.write(), notes: BrepDiagnostic[] = [...this.diagnostics];
+    const base = this.write(false), notes: BrepDiagnostic[] = [...this.diagnostics];
     type Resolved = Draw & { path: number[] };
     const resolved: (Resolved | null)[] = [];
     const target = (it: Item) => it.kind === 'point' ? { point: it.point } : { ref: it.ref };
@@ -645,11 +661,100 @@ export class BrepBuilder {
     return d;
   }
 
-  private pack(): BrepData {
+  /** The columns as they stand, packed; with `map` (keptCurves), the curve rows it leaves out gone. */
+  private pack(map?: Int32Array): BrepData {
+    const moved = map ? this.withoutCurves(map) : undefined;
     const buffer = writeColumns(MODEL_LAYOUT, (c) => {
+      const m = moved?.get(`${c.table}.${c.column}`);
+      if (m) return m;
       const g = this.col(c.table, c.column);
       return g.a.subarray(0, g.n);
     });
     return openBrep(buffer);
+  }
+
+  /**
+   * Each curve row's index once the rows nothing references are left out (-1: left out), or undefined where every
+   * row is referenced. References: edges' curves, coedges' p-curves, curve items, surfaces' swept curves and
+   * directrices (every surface's, referenced or not), and from those curves their bases and segments.
+   */
+  private keptCurves(): Int32Array | undefined {
+    const n = this.counts.curve, kind = this.col('curve', 'kind').a, at = this.col('curve', 'int').a;
+    const ints = this.col('pool', 'curveInt').a;
+    const reached = new Uint8Array(n), stack: number[] = [];
+    const reach = (k: number) => {
+      if (k >= 0 && !reached[k]) reached[k] = 1, stack.push(k);
+    };
+    const edge = this.col('edge', 'curve').a, coedge = this.col('coedge', 'pcurve').a;
+    for (let k = 0; k < this.counts.edge; k++) reach(edge[k]!);
+    for (let k = 0; k < this.counts.coedge; k++) reach(coedge[k]!);
+    const itemKind = this.col('item', 'kind').a, itemRef = this.col('item', 'ref').a;
+    for (let k = 0; k < this.counts.item; k++) if (itemKind[k] === ITEM_KIND.curve) reach(itemRef[k]!);
+    const sKind = this.col('surface', 'kind').a, sAt = this.col('surface', 'int').a;
+    const sInts = this.col('pool', 'surfaceInt').a;
+    for (let k = 0; k < this.counts.surface; k++) {
+      for (const j of SURFACE_CURVES[sKind[k]!] ?? []) reach(sInts[sAt[k]! + j]!);
+    }
+    while (stack.length) {
+      const k = stack.pop()!, o = at[k]!;
+      if (kind[k] === CURVE_KIND.trimmed || kind[k] === CURVE_KIND.offset) reach(ints[o]!);
+      else if (kind[k] === CURVE_KIND.composite) for (let j = 0; j < ints[o]!; j++) reach(ints[o + 2 + 3 * j]!);
+    }
+    if (reached.every((x) => x === 1)) return undefined;
+    const map = new Int32Array(n);
+    let next = 0;
+    for (let k = 0; k < n; k++) map[k] = reached[k] ? next++ : -1;
+    return map;
+  }
+
+  /**
+   * The columns that change when the curve rows `map` leaves out go: the curve table and its pools (each row's slice
+   * of the pools, from its offsets to the next row's), and every reference to a curve renumbered.
+   */
+  private withoutCurves(map: Int32Array): Map<string, Typed> {
+    const n = this.counts.curve, kind = this.col('curve', 'kind').a, dim = this.col('curve', 'dim').a;
+    const id = this.col('curve', 'id').a, real = this.col('curve', 'real').a, int = this.col('curve', 'int').a;
+    const reals = this.col('pool', 'curveReal'), ints = this.col('pool', 'curveInt');
+    const end = (offsets: Typed, pool: Growable, k: number) => (k + 1 < n ? offsets[k + 1]! : pool.n);
+    let m = 0, nr = 0, ni = 0;
+    for (let k = 0; k < n; k++) {
+      if (map[k]! < 0) continue;
+      m++, nr += end(real, reals, k) - real[k]!, ni += end(int, ints, k) - int[k]!;
+    }
+    const out = {
+      kind: new Uint8Array(m), dim: new Uint8Array(m), real: new Int32Array(m), int: new Int32Array(m),
+      id: new Uint32Array(m), reals: new Float64Array(nr), ints: new Int32Array(ni),
+    };
+    let r = 0, i = 0;
+    for (let k = 0; k < n; k++) {
+      const j = map[k]!;
+      if (j < 0) continue;
+      out.kind[j] = kind[k]!, out.dim[j] = dim[k]!, out.id[j] = id[k]!, out.real[j] = r, out.int[j] = i;
+      out.reals.set(reals.a.subarray(real[k]!, end(real, reals, k)), r);
+      out.ints.set(ints.a.subarray(int[k]!, end(int, ints, k)), i);
+      if (kind[k] === CURVE_KIND.trimmed || kind[k] === CURVE_KIND.offset) out.ints[i] = map[out.ints[i]!]!;
+      else if (kind[k] === CURVE_KIND.composite) {
+        for (let s = 0; s < out.ints[i]!; s++) out.ints[i + 2 + 3 * s] = map[out.ints[i + 2 + 3 * s]!]!;
+      }
+      r += end(real, reals, k) - real[k]!, i += end(int, ints, k) - int[k]!;
+    }
+    const renumbered = (table: TableName, column: string, n: number, which?: (k: number) => boolean) => {
+      const a = this.col(table, column).a.slice(0, n) as Int32Array;
+      for (let k = 0; k < n; k++) if (a[k]! >= 0 && (!which || which(k))) a[k] = map[a[k]!]!;
+      return a;
+    };
+    const itemKind = this.col('item', 'kind').a;
+    const sKind = this.col('surface', 'kind').a, sAt = this.col('surface', 'int').a;
+    const sInts = this.col('pool', 'surfaceInt'), surfaceInts = sInts.a.slice(0, sInts.n) as Int32Array;
+    for (let k = 0; k < this.counts.surface; k++) {
+      for (const j of SURFACE_CURVES[sKind[k]!] ?? []) {
+        surfaceInts[sAt[k]! + j] = map[surfaceInts[sAt[k]! + j]!]!;
+      }
+    }
+    return new Map<string, Typed>([['curve.kind', out.kind], ['curve.dim', out.dim], ['curve.real', out.real],
+      ['curve.int', out.int], ['curve.id', out.id], ['pool.curveReal', out.reals], ['pool.curveInt', out.ints],
+      ['pool.surfaceInt', surfaceInts], ['edge.curve', renumbered('edge', 'curve', this.counts.edge)],
+      ['coedge.pcurve', renumbered('coedge', 'pcurve', this.counts.coedge)],
+      ['item.ref', renumbered('item', 'ref', this.counts.item, (k) => itemKind[k] === ITEM_KIND.curve)]]);
   }
 }

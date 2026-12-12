@@ -11,6 +11,29 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const unit = (a: V3): V3 => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l, a[2] / l]; };
 
 /**
+ * Gives each of the curves `rows` (with their dimensions) a use, so the builder's finish keeps them: a 3D one a curve
+ * item, a 2D one the p-curve of its own curve-bounded face on a plane, along an edge of its own on one full circle.
+ * Only appends rows, so every row added before keeps its index.
+ */
+export function keepCurves(b: BrepBuilder, rows: readonly { row: number; dim: number }[]): void {
+  let circle: number | undefined, plane = -1;
+  for (const { row, dim } of rows) {
+    if (dim === 3) {
+      b.addItem({ kind: 'curve', ref: row });
+      continue;
+    }
+    if (circle === undefined) {
+      const position = { origin: [0, 0, -50], axis: [0, 0, 1], xDir: [1, 0, 0] };
+      plane = b.addSurface({ kind: 'plane', position });
+      circle = b.addCurve({ kind: 'circle', position, radius: 1 });
+    }
+    const edge = b.addEdge({ curve: circle, sameSense: true, range: [0, 2 * Math.PI] });
+    b.addItem({ kind: 'face', ref: b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge',
+      bound: 'outer', sense: true, coedges: [{ edge, orientation: 'forward', pcurve: row }] }] }) });
+  }
+}
+
+/**
  * A box from (0, 0, 0) to `size`, as a closed shell of 6 planes, its 12 edges each shared by two faces (the first use
  * forward, the second reversed), loops counter-clockwise seen from outside. With `void`, a smaller box inside, its
  * shell used reversed (a solid with a void). Source ids after `idBase`: vertices 1-8, edges 9-20, faces 21-26. Faces
@@ -273,6 +296,8 @@ export function everyKind(): BrepBuilder {
   b.addItem({ kind: 'face', ref: f, id: 700 });
   b.addItem({ kind: 'point', point: [9, 8, 7], id: 701 });
   b.addItem({ kind: 'body', ref: box2(b) });
+  // The other 2D curves, each with a use, so finish keeps every kind.
+  keepCurves(b, [11, 13, 14, 15, 16, 17, 18, 19, 20, 21].map((row) => ({ row, dim: 2 })));
   return b;
 }
 

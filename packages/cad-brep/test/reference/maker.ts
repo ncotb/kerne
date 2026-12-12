@@ -323,14 +323,24 @@ export class Maker {
     this.facts.push({ kind: 'volume', id: 0, body, volume: volume * this.T.s ** 3, tol: TOL, abs: this.abs(3) });
   }
 
-  /** The buffer, and the facts with face and body rows' ids filled in. */
-  finish(): { data: BrepData; facts: Fact[] } {
-    const data = this.b.finish();
+  /**
+   * The buffer, the facts with face and body rows' ids filled in and their curves the buffer's rows, and `curveRow`,
+   * a curve's row in the buffer from the one `curve` or `pcurve` returned (throwing for one finish left out, nothing
+   * referencing it: a fact or case on it would be on nothing).
+   */
+  finish(): { data: BrepData; facts: Fact[]; curveRow: (row: number) => number } {
+    const data = this.b.finish(), rows = this.b.curveRows!;
+    const curveRow = (row: number) => {
+      const k = rows[row] ?? -1;
+      if (k < 0) throw new Error(`curve ${row} (id ${this.curveIds[row]}): no use, so not in the buffer`);
+      return k;
+    };
     // Faces and bodies keep their rows (no transforms or instances here): their ids from the buffer.
     for (const f of this.facts) {
       if (f.kind === 'faceArea') f.id = data.face.id[f.face as number]!;
       if (f.kind === 'volume') f.id = data.body.id[f.body as number]!;
+      if ('curve' in f) f.curve = curveRow(f.curve as number);
     }
-    return { data, facts: this.facts };
+    return { data, facts: this.facts, curveRow };
   }
 }

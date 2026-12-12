@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **cad-brep**: **B** `finish` leaves out curve rows nothing references (rule 13: a trimmed p-curve whose use rule 4 points at its basis, a source's 2D curve no use takes) and renumbers the rest in order; `BrepBuilder.curveRows` gives each `addCurve` index's row in the buffer (-1: left out). A model whose source had such rows differs in its bytes, so its mesh cache entries miss once (keys hash the model) and healing starts from the smaller model. Healed models (cad-heal) are the exception: they keep the source's curve rows their analysis points at, so a rebuild through the builder drops those and no longer pairs with the analysis.
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.
