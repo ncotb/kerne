@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Healing** (`HEAL_VERSION` 30 -> 31): `pcurveReparam` puts an edge's range on its kept p-curves' domains where rounding leaves the range's end a hair short of the domain's as well as past it, so a trimmed p-curve takes its basis (rule 4) whichever way the rounding falls, whatever the file's unit (`heal.pcurvesToRange`'s message says "apart from").
+- **Healing** (`HEAL_VERSION` 30 -> 31): `pcurveReparam` puts an edge's range on its kept p-curves' domains where rounding leaves the range's end a hair short of the domain's as well as past it, so a trimmed p-curve takes its basis (rule 4) whichever way the rounding falls, whatever the file's unit (`heal.pcurvesToRange`'s message says "apart from"); a new fix, `finDrop` (on by default), drops a fin of no thickness still joined to its shell (a plate thinner than the part's tolerance whose rims `sliverCollapse` removed, leaving its two faces back to back), closing the shell along its root, said by `heal.finDropped` (`heal.finLeft` where one is found but left, with why).
 
 ## 0.5.0 (2026-12-11)
 
