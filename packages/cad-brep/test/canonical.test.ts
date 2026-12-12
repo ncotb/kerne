@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { BrepBuilder, type BrepData, brepHasCode, decode, openBrep, rowCount, validateBrep } from '../src/index.ts';
-import type { Coedge, Loop } from '../src/types.ts';
+import type { Coedge, Curve, Loop } from '../src/types.ts';
+import { keepCurves } from './models.ts';
 
 const XY = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
 /** A square's corners, its sides as line edges (k from corner k to k + 1), ids 1-4 and 11-14 from `base`. */
@@ -582,6 +583,7 @@ test('rule 6: an unclamped B-spline clamped to its valid range, the same curve o
     selfIntersect: false, form: 'unspecified' });
   const bad = b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1, 2, 3, 4, 5], multiplicities: [1, 1, 1, 1, 1, 1],
     poles: [[0, 0, 0], [1, 0, 0], [2, 0, 0]], closed: false, selfIntersect: false, form: 'unspecified' });
+  keepCurves(b, [lin, cubic, half, bad].map((row) => ({ row, dim: 3 })));
   const d = b.finish();
   // (Valid, but for the curve given so: knots and poles fit.)
   assert.deepEqual(errors(d).map((x) => brepHasCode(x, 'brep.geometry') ? [x.data.table, x.data.row, x.data.kind]
@@ -985,4 +987,86 @@ test('rule 12: a curve closed within the uncertainty: the junction\'s vertex bet
   b2.addItem({ kind: 'body', ref: b2.addBody({ kind: 'wire', members: [{ ref: e2, sense: true }] }) });
   assert.equal(rowCount(b2.finish(), 'edge'), 1);
   assert.deepEqual(b2.diagnostics, []);
+});
+
+test('rule 13: curves nothing references left out, the rest in order: the same bytes as the model built without '
+  + 'them; curveRows maps addCurve\'s indices to the buffer\'s rows', () => {
+  // One model through every kind of reference to a curve (an edge's, a use's p-curve, curve items, a trim's basis,
+  // a composite's segment, an offset's basis, swept surfaces' curves and directrices), built with curves nothing
+  // references among its own (a 2D line first, a 3D circle, a 2D B-spline, a 3D line, and a trimmed p-curve whose
+  // use rule 4 points at its basis), and without.
+  const make = (orphans: boolean) => {
+    const b = new BrepBuilder({ uncertainty: 1e-6 });
+    const kept: number[] = [], left: number[] = [];
+    const orphan = (c: Curve) => { if (orphans) left.push(b.addCurve(c)); };
+    const add = (c: Curve) => { const k = b.addCurve(c); kept.push(k); return k; };
+    orphan({ kind: 'line', point: [5, 5], direction: [0, 1], magnitude: 2, id: 900 });
+    const plane = b.addSurface({ kind: 'plane', position: XY, id: 50 });
+    const [v0, v1] = [[0, 0, 0], [1, 0, 0]].map((point) => b.addVertex({ point }));
+    const edge = b.addEdge({ curve: add({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1, id: 1 }),
+      start: v0, end: v1, sameSense: true, range: [0, 1], id: 20 });
+    orphan({ kind: 'circle', position: XY, radius: 7, id: 901 });
+    const p = add({ kind: 'line', point: [0, 0], direction: [1, 0], magnitude: 1, id: 2 });
+    let pcurve = p;
+    if (orphans) {
+      pcurve = b.addCurve({ kind: 'trimmed', basis: p, trim1: { parameter: 0 }, trim2: { parameter: 1 }, sense: true,
+        preference: 'parameter', id: 904 });
+      left.push(pcurve);
+    }
+    b.addItem({ kind: 'face', ref: b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge',
+      bound: 'outer', sense: true, coedges: [{ edge, orientation: 'forward', pcurve, range: [0, 1] }] }], id: 30 }) });
+    const basis = add({ kind: 'circle', position: XY, radius: 2, id: 3 });
+    orphan({ kind: 'bspline', degree: 1, knots: [0, 1], multiplicities: [2, 2], poles: [[0, 0], [3, 1]],
+      closed: false, selfIntersect: false, form: 'unspecified', id: 902 });
+    b.addItem({ kind: 'curve', ref: add({ kind: 'trimmed', basis, trim1: { parameter: 0.5 }, trim2: { parameter: 2 },
+      sense: true, preference: 'parameter', id: 4 }) });
+    const seg = add({ kind: 'line', point: [0, 1, 0], direction: [0, 1, 0], magnitude: 3, id: 5 });
+    orphan({ kind: 'circle', position: XY, radius: 8, id: 905 });
+    const seg2 = add({ kind: 'line', point: [0, 4, 0], direction: [1, 0, 0], magnitude: 1, id: 13 });
+    b.addItem({ kind: 'curve', ref: add({ kind: 'composite', segments: [{ curve: seg, sameSense: false,
+      transition: 'continuous' }, { curve: seg2, sameSense: true, transition: 'discontinuous' }],
+    selfIntersect: false, id: 6 }) });
+    const base = add({ kind: 'line', point: [0, 0, 1], direction: [1, 0, 0], magnitude: 1, id: 7 });
+    b.addSurface({ kind: 'extrusion', curve: add({ kind: 'offset', basis: base, distance: 0.5, selfIntersect: false,
+      refDirection: [0, 0, 1], id: 8 }), direction: [0, 0, 1], magnitude: 1, id: 51 });
+    const swept = add({ kind: 'circle', position: XY, radius: 0.5, id: 9 });
+    orphan({ kind: 'line', point: [9, 9, 9], direction: [0, 0, 1], magnitude: 1, id: 903 });
+    b.addSurface({ kind: 'curveSwept', curve: swept, directrix: add({ kind: 'line', point: [0, 0, 0],
+      direction: [0, 1, 0], magnitude: 1, id: 10 }), referenceSurface: plane, id: 52 });
+    const swept2 = add({ kind: 'circle', position: XY, radius: 0.25, id: 11 });
+    b.addSurface({ kind: 'fixedReferenceSwept', curve: swept2, directrix: add({ kind: 'line', point: [0, 0, 0],
+      direction: [1, 0, 0], magnitude: 2, id: 12 }), fixedReference: [0, 0, 1], id: 53 });
+    // A surface nothing references: kept.
+    b.addSurface({ kind: 'cylinder', position: XY, radius: 4, id: 54 });
+    return { b, kept, left };
+  };
+  const a = make(true), z = make(false), da = a.b.finish(), dz = z.b.finish();
+  assert.ok(Buffer.from(da.buffer).equals(Buffer.from(dz.buffer)));
+  assert.deepEqual(Array.from(da.curve.id), [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(Array.from(da.surface.id), [50, 51, 52, 53, 54]);
+  assert.equal(a.left.length, 6);
+  // curveRows: each kept curve's row, in order; those left out -1; without any, every index its own row.
+  for (const [row, k] of a.kept.entries()) assert.equal(a.b.curveRows![k], row);
+  for (const k of a.left) assert.equal(a.b.curveRows![k], -1);
+  assert.deepEqual(Array.from(z.b.curveRows!), z.kept);
+  // The builder goes on: finished again, and again after another curve nothing references, the same bytes.
+  assert.ok(Buffer.from(a.b.finish().buffer).equals(Buffer.from(dz.buffer)));
+  const more = a.b.addCurve({ kind: 'circle', position: XY, radius: 9 });
+  assert.ok(Buffer.from(a.b.finish().buffer).equals(Buffer.from(dz.buffer)));
+  assert.equal(a.b.curveRows![more], -1);
+});
+
+test('rule 13 with transformed items: the bake leaves out what nothing references, and gives no curveRows', () => {
+  const b = new BrepBuilder();
+  b.addCurve({ kind: 'circle', position: XY, radius: 7, id: 901 });
+  const line = b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1, id: 1 });
+  b.addCurve({ kind: 'line', point: [5, 5], direction: [0, 1], magnitude: 2, id: 900 });
+  b.addItem({ kind: 'curve', ref: line });
+  b.finish();
+  assert.deepEqual(Array.from(b.curveRows!), [-1, 0, -1]);
+  b.addItem({ kind: 'curve', ref: line, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, 0] });
+  const d = b.finish();
+  // The line drawn twice (as given and moved): its two copies, nothing else.
+  assert.equal(rowCount(d, 'curve'), 2);
+  assert.equal(b.curveRows, undefined);
 });

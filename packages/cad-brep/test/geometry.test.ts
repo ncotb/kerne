@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, type Curve, rowCount, type Surface } from '../src/index.ts';
 import { curveEvaluator, fullKnots, nearestParam, normalAt, surfaceEvaluator, type Vec } from '../src/geometry.ts';
-import { cone, everyKind, seamCylinder } from './models.ts';
+import { cone, everyKind, keepCurves, seamCylinder } from './models.ts';
 
 const dist = (a: Vec, b: Vec) => Math.hypot(...a.map((x, i) => x - b[i]!));
 const near = (a: Vec, b: Vec, tol = 1e-12, what = '') =>
@@ -10,11 +10,24 @@ const near = (a: Vec, b: Vec, tol = 1e-12, what = '') =>
 let seed = 7;
 const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32);
 
-/** One curve or surface in a buffer of its own (bases first). */
+/** A curve's dimension, a trim's, composite's or offset's its first basis's (among `curves`). */
+function dimOf(curves: Curve[], c: Curve): number {
+  switch (c.kind) {
+    case 'line': return c.point.length;
+    case 'bspline': return c.poles[0]!.length;
+    case 'polyline': return c.points[0]!.length;
+    case 'trimmed': case 'offset': return dimOf(curves, curves[c.basis]!);
+    case 'composite': return dimOf(curves, curves[c.segments[0]!.curve]!);
+    default: return c.position.origin.length;
+  }
+}
+
+/** One curve or surface in a buffer of its own (bases first), each curve given a use so it's kept at its index. */
 function one(curves: Curve[], surfaces: Surface[] = []): BrepData {
   const b = new BrepBuilder();
   for (const c of curves) b.addCurve(c);
   for (const s of surfaces) b.addSurface(s);
+  keepCurves(b, curves.map((c, row) => ({ row, dim: dimOf(curves, c) })));
   return b.finish();
 }
 /** Parameters to test at: inside the range, or [-2, 2] where it's unbounded; off the knots and corners (which are at
@@ -420,6 +433,7 @@ test('a vertex at a closed B-spline\'s junction takes the end the edge\'s sense 
   const ring = [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0], [1, 0, 0]];
   const c = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1, 2, 3, 4], multiplicities: [3, 1, 1, 1, 3],
     poles: ring, closed: true, selfIntersect: false, form: 'unspecified' });
+  b.addItem({ kind: 'curve', ref: c });
   const d0 = b.finish();
   const ev0 = curveEvaluator(d0, 0)!;
   const mid = b.addVertex({ point: ev0.point(2.5) }), junction = b.addVertex({ point: [1, 0, 0] });
@@ -491,6 +505,7 @@ test('a vertex within the uncertainty of a nearly closed B-spline\'s junction ta
     const ring = [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0], [1, gap, 0]];
     const c = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1, 2, 3, 4], multiplicities: [3, 1, 1, 1, 3],
       poles: ring, closed: false, selfIntersect: false, form: 'unspecified' });
+    b.addItem({ kind: 'curve', ref: c });
     const ev0 = curveEvaluator(b.finish(), 0)!;
     const mid = b.addVertex({ point: ev0.point(2.5) }), junction = b.addVertex({ point: [1, gap / 2, 0] });
     const e = [b.addEdge({ curve: c, start: mid, end: junction, sameSense: true }),
@@ -513,6 +528,7 @@ test('closedness: a vertex near one end only, and ends a rounding apart with no 
     const poles = [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1 - 9e-4, -1, 0], [1 - 9e-4, 0, 0]];
     const c = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1, 2, 3, 4], multiplicities: [3, 1, 1, 1, 3],
       poles, closed: false, selfIntersect: false, form: 'unspecified' });
+    b.addItem({ kind: 'curve', ref: c });
     const mid = b.addVertex({ point: curveEvaluator(b.finish(), 0)!.point(2.5) });
     const junction = b.addVertex({ point: [1 - 1.8e-3, 0, 0] });
     // And one 9e-4 before the first end, 1.8e-3 from the last: its foot at the first end, so the edge from the

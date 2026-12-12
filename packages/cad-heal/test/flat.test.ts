@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepData, BrepBuilder, brepFromJson, brepToJson, rowCount, validateBrep, writeBrep }
+import { type BrepData, BrepBuilder, rowCount, validateBrep, writeBrep }
   from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { init as initOracle } from '@ncotb/cad-oracle';
@@ -8,6 +8,7 @@ import { hasCode, healFix } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
 import { dropFlatPieces, shellPieces } from '../src/fix/flat.ts';
 import { box } from '../../cad-brep/test/models.ts';
+import { assertRebuiltBut } from './models.ts';
 
 const module = await init(), om = await initOracle();
 const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.code);
@@ -152,8 +153,9 @@ test('flatPieceDrop in healPart: on by default, said by its code with the faces,
   assert.equal(said.length, 1);
   assert.equal(healFix(said[0]!), 'flatPieceDrop');
   assert.deepEqual(hasCode(said[0]!, 'heal.flatPieceDropped') && said[0]!.data.faces, [51, 52]);
-  // The round trip through JSON (the builder's canonical form) gives the healed bytes back.
-  assert.deepEqual(new Uint8Array(brepFromJson(brepToJson(h.model)).buffer), new Uint8Array(h.model.buffer));
+  // The round trip through JSON (the builder's canonical form) gives the healed rows back but the source's curves
+  // that only the dropped faces used, which the healed model keeps for its analysis.
+  assert.ok(assertRebuiltBut(h.model, h.analysis!.healing.sourceCurves[0]!, 'flat').length > 0);
   const off = await healPart(d, { fixes: { flatPieceDrop: false } }, module);
   assert.deepEqual([...off.model.face.id].sort((a, b) => a - b), [21, 22, 23, 24, 25, 26, 51, 52]);
   assert.equal(off.diagnostics.filter((x) => hasCode(x, 'heal.flatPieceDropped')).length, 0);

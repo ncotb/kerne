@@ -7,7 +7,7 @@ import {
   brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, MAX_DIAGNOSTICS, NotAddedError, openBrep, rowCount,
   SHELL_KIND, validateBrep,
 } from '../src/index.ts';
-import { box, cone, cube, everyKind, MODELS, seamCylinder } from './models.ts';
+import { box, cone, cube, everyKind, keepCurves, MODELS, seamCylinder } from './models.ts';
 
 const bytes = (d: BrepData) => new Uint8Array(d.buffer);
 /** A writable copy (validation cases plant defects in it). */
@@ -93,7 +93,8 @@ test('layout: every column 8-byte aligned, in order, counts as built', () => {
     last = offset;
     assert.equal(count, (d[c.table] as Record<string, ArrayLike<number>>)[c.column]!.length);
   });
-  assert.deepEqual([rowCount(d, 'curve'), rowCount(d, 'surface'), rowCount(d, 'part')], [22 + 12, 14 + 6, 1]);
+  // Its 22 curves, the box's 12 lines and keepCurves' circle; its 14 surfaces, the box's 6 planes and keepCurves'.
+  assert.deepEqual([rowCount(d, 'curve'), rowCount(d, 'surface'), rowCount(d, 'part')], [22 + 12 + 1, 14 + 6 + 1, 1]);
   assert.equal(d.vertex.point.length, 3 * rowCount(d, 'vertex'));
   // Each column's bytes by its type's size (ids 4, as u32), padded to 8: the buffer's whole length.
   const size = { u8: 1, i32: 4, u32: 4, f64: 8 } as const, pad = (n: number) => Math.ceil(n / 8) * 8;
@@ -238,10 +239,12 @@ test('the builder refuses what would make the buffer unreadable', () => {
   for (const [what, f, re] of cases) assert.throws(f, re, what);
   // The largest id is kept.
   const top = b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1, id: 2 ** 32 - 1 });
-  // Nothing refused was added, and what's left is a valid buffer.
+  // Nothing refused was added (the three curves, each given a use, and keepCurves' circle), and what's left is a
+  // valid buffer.
+  keepCurves(b, [{ row: line2, dim: 2 }, { row: line3, dim: 3 }, { row: top, dim: 3 }]);
   const d = b.finish();
-  assert.equal(rowCount(d, 'curve'), 3);
-  assert.equal(decode.curve(d, top).id, 2 ** 32 - 1);
+  assert.equal(rowCount(d, 'curve'), 4);
+  assert.equal(decode.curve(d, b.curveRows![top]!).id, 2 ** 32 - 1);
   void P;
 });
 

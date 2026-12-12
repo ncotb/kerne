@@ -1,7 +1,8 @@
 // Test models for healing: a cylinder's side (radius 2, z from 0 to 5) as one face bounded by two circles and a seam
 // line used twice, whose p-curves each test gives as it needs (right, parameterized otherwise, off, missing).
 
-import { BrepBuilder, type Curve } from '@ncotb/cad-brep';
+import assert from 'node:assert/strict';
+import { BrepBuilder, type BrepData, brepFromJson, brepToJson, type Curve } from '@ncotb/cad-brep';
 
 /** A p-curve as a test wants it, with the use's range (NaN: none), or none at all; a trimmed one's `basis` added
  * before it (its own `basis` then that row). */
@@ -420,4 +421,59 @@ export function planeHalves(left: [number, number] = [0, 10], right: [number, nu
     { face: rightFace, sense: true }] });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   return b;
+}
+
+/**
+ * Asserts that `d` rebuilt by the builder (through JSON) is `d` in every row but its curves below `sourceCurves` that
+ * nothing references, which a healed model keeps as the source's (its analysis's givenPcurve) and the builder leaves
+ * out (cad-brep's rule 13), the curves after them renumbered; with none, the same bytes. Returns those rows, by the
+ * test's own walk of what references a curve.
+ */
+export function assertRebuiltBut(d: BrepData, sourceCurves: number, what = ''): number[] {
+  const j = brepToJson(d), back = brepFromJson(j);
+  const used = new Set<number>(), stack: number[] = [];
+  const reach = (k: number | undefined) => {
+    if (k !== undefined && !used.has(k)) used.add(k), stack.push(k);
+  };
+  for (const e of j.edges) reach(e.curve);
+  for (const f of j.faces) for (const l of f.loops) if (l.kind === 'edge') for (const c of l.coedges) reach(c.pcurve);
+  for (const i of j.items) if (i.kind === 'curve') reach(i.ref);
+  for (const s of j.surfaces) {
+    if ('curve' in s) reach(s.curve);
+    if ('directrix' in s) reach(s.directrix);
+  }
+  while (stack.length) {
+    const c = j.curves[stack.pop()!]!;
+    if (c.kind === 'trimmed' || c.kind === 'offset') reach(c.basis);
+    else if (c.kind === 'composite') for (const s of c.segments) reach(s.curve);
+  }
+  const left = j.curves.flatMap((_, k) => (used.has(k) ? [] : [k]));
+  assert.ok(left.every((k) => k < sourceCurves),
+    `${what}: rows ${left} unreferenced, not all the source's (below ${sourceCurves})`);
+  if (!left.length) {
+    assert.deepEqual(new Uint8Array(back.buffer), new Uint8Array(d.buffer), what);
+    return left;
+  }
+  const row = new Map<number, number>();
+  let n = 0;
+  j.curves.forEach((_, k) => { if (used.has(k)) row.set(k, n++); });
+  const at = (k: number) => row.get(k)!;
+  const want = structuredClone(j);
+  want.curves = j.curves.flatMap((c, k) => {
+    if (!used.has(k)) return [];
+    if (c.kind === 'trimmed' || c.kind === 'offset') return [{ ...c, basis: at(c.basis) }];
+    if (c.kind === 'composite') return [{ ...c, segments: c.segments.map((s) => ({ ...s, curve: at(s.curve) })) }];
+    return [c];
+  });
+  for (const e of want.edges) if (e.curve !== undefined) e.curve = at(e.curve);
+  for (const f of want.faces) for (const l of f.loops) {
+    if (l.kind === 'edge') for (const c of l.coedges) if (c.pcurve !== undefined) c.pcurve = at(c.pcurve);
+  }
+  for (const i of want.items) if (i.kind === 'curve') i.ref = at(i.ref);
+  for (const s of want.surfaces) {
+    if ('curve' in s) s.curve = at(s.curve);
+    if ('directrix' in s) s.directrix = at(s.directrix);
+  }
+  assert.deepEqual(brepToJson(back), want, what);
+  return left;
 }

@@ -310,8 +310,13 @@ TEST_CASE("catalogue: the cubic's cusp is its one singular parameter") {
   const fixtures::Reference* ref = fixtures::reference("case-singular", "s1");
   REQUIRE(ref);
   const Model m(ref->data, ref->size);
+  // The cubic: the model's one B-spline curve.
+  int row = -1;
+  for (int r = 0; r < m.curves(); r++)
+    if (m.curveKind(r) == CBR_CURVE_BSPLINE) row = r;
+  REQUIRE(row >= 0);
   Status s;
-  auto c = makeCurve(m, 6, s);
+  auto c = makeCurve(m, row, s);
   REQUIRE(c);
   std::vector<double> z;
   c->singular({0, 1}, z);

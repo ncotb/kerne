@@ -185,7 +185,7 @@ test('trims on wrapped circles and ellipses in degrees are radians; on a line, a
   assert.deepEqual(trims(45), [0.25, 0.5]);
   assert.deepEqual(trims(46), [90, 180]);
   assert.deepEqual(trims(47), [0.25, 0.5]);
-  // A 2D offset of a 2D circle likewise (a loose 2D curve: left out as an item, said, its rows still made).
+  // A 2D offset of a 2D circle likewise, as a face's p-curve (a loose 2D curve has no use: finish leaves it out).
   const plane = await convert(`
 #1=CARTESIAN_POINT('',(0.,0.));
 #3=DIRECTION('',(1.,0.));
@@ -193,7 +193,25 @@ test('trims on wrapped circles and ellipses in degrees are radians; on a line, a
 #10=CIRCLE('',#4,2.);
 #14=OFFSET_CURVE_2D('',#10,0.5,.F.);
 #42=TRIMMED_CURVE('',#14,(PARAMETER_VALUE(90.)),(PARAMETER_VALUE(180.)),.T.,.PARAMETER.);
-#50=GEOMETRIC_SET('',(#42));`, [50], DEG);
+#20=CARTESIAN_POINT('',(0.,0.,0.));
+#21=DIRECTION('',(0.,0.,1.));
+#22=DIRECTION('',(1.,0.,0.));
+#23=AXIS2_PLACEMENT_3D('',#20,#21,#22);
+#24=PLANE('',#23);
+#25=CIRCLE('',#23,2.5);
+#26=CARTESIAN_POINT('',(2.5,0.,0.));
+#27=VERTEX_POINT('',#26);
+#28=(GEOMETRIC_REPRESENTATION_CONTEXT(2)PARAMETRIC_REPRESENTATION_CONTEXT()REPRESENTATION_CONTEXT('2D',''));
+#29=DEFINITIONAL_REPRESENTATION('',(#42),#28);
+#30=PCURVE('',#24,#29);
+#31=SURFACE_CURVE('',#25,(#30),.CURVE_3D.);
+#32=EDGE_CURVE('',#27,#27,#31,.T.);
+#33=ORIENTED_EDGE('',*,*,#32,.T.);
+#34=EDGE_LOOP('',(#33));
+#35=FACE_OUTER_BOUND('',#34,.T.);
+#36=ADVANCED_FACE('',(#35),#24,.T.);
+#37=OPEN_SHELL('',(#36));
+#50=SHELL_BASED_SURFACE_MODEL('',(#37));`, [50], DEG);
   const t2 = decode.curve(plane.brep, Array.from(plane.brep.curve.id).indexOf(42));
   assert.ok(t2.kind === 'trimmed' && close([t2.trim1.parameter!, t2.trim2.parameter!], q));
 });
