@@ -4042,6 +4042,93 @@ await check('rendering', async () => {
     `a mesh's opaque faces not drawn again over their AO: ${tj}`);
   return undefined;
 });
+// Depth peeling (peel.ts): planes facing the camera, the model hidden. Peeled, two overlapping transparent planes
+// come out as three.js draws them sorted far to near, whichever order they're drawn in (renderOrder); sorted the
+// wrong way round they don't (the comparison can tell). A transparent plane behind an opaque one stays
+// hidden. Three planes with the layers limited to 2 lose the farthest; with 3, they don't. With the setting off, or
+// nothing transparent, the peel isn't in the composer and its targets are freed.
+await check('depth peeling', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
+    const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement, c = viewer.composer;
+    viewer.setRender({ ...viewer.render, ao: false, smaa: false, edges: false });
+    for (const o of viewer.display.children) o.visible = false;
+    const cam = viewer.camera, target = viewer.controls.target.clone();
+    const towards = cam.position.clone().sub(target).normalize();
+    const size = viewer.modelSphere().radius;
+    // (No THREE in the page: the model's own constructors; Phong faces, as the comparisons are with three.js's own
+    // blending of the same materials.)
+    let model; viewer.display.traverse((o) => { if (!model && o.isMesh) model = o; });
+    const plane = (colour, alpha, along) => {
+      const g = new model.geometry.constructor(), h = size / 2;
+      g.setAttribute('position', new model.geometry.attributes.position.constructor(new Float32Array([-h, -h, 0, h, -h,
+        0, h, h, 0, -h, -h, 0, h, h, 0, -h, h, 0]), 3));
+      g.setAttribute('normal', new model.geometry.attributes.position.constructor(new Float32Array([0, 0, 1, 0, 0, 1, 0,
+        0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+      const mat = [model.material].flat().find((x) => x.isMeshPhongMaterial).clone();
+      mat.color.set(colour); mat.transparent = alpha < 1; mat.opacity = alpha; mat.polygonOffset = false;
+      const m = new model.constructor(g, mat);
+      m.position.copy(target).addScaledVector(towards, along * size);
+      m.lookAt(cam.position);
+      viewer.display.add(m);
+      return m;
+    };
+    const near = plane(0xff0000, 0.5, 0.2), far = plane(0x0000ff, 0.5, -0.2);
+    viewer.materialsChanged();
+    await viewer.frames.whenIdle();
+    const at = target.clone().project(cam);
+    const pixel = () => { c.render(); c.render(); const px = new Uint8Array(4);
+      gl.readPixels(Math.round((at.x + 1) / 2 * canvas.width), Math.round((at.y + 1) / 2 * canvas.height), 1, 1,
+        gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px.slice(0, 3)]; };
+    const order = (first, second) => { first.renderOrder = 1; second.renderOrder = 2; };
+    const passes = () => c.composer.passes.map((p) => p === viewer.transparentPass ? 'transparent' : p === c.peel ?
+      'peel' : 'other');
+    // Sorted, far then near (right), and near then far (wrong).
+    order(far, near); const right = pixel();
+    order(near, far); const wrong = pixel();
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 });
+    const peelPasses = passes();
+    order(far, near); const peeledFarFirst = pixel();
+    order(near, far); const peeledNearFirst = pixel();
+    // A third plane between them: 2 layers lose the farthest (blue), 3 keep it (as sorted).
+    const middle = plane(0x00ff00, 0.5, 0); viewer.materialsChanged(); await viewer.frames.whenIdle();
+    viewer.setRender({ ...viewer.render, peel: false }); far.renderOrder = 1; middle.renderOrder = 2;
+    near.renderOrder = 3; const three = pixel();
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 2 }); const twoLayers = pixel();
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 3 }); const threeLayers = pixel();
+    // An opaque plane in front of the far one, behind the near: the far one hidden, as sorted.
+    viewer.display.remove(middle);
+    const wall = plane(0xffffff, 1, 0); viewer.materialsChanged(); await viewer.frames.whenIdle();
+    viewer.setRender({ ...viewer.render, peel: false }); const walled = pixel();
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); order(far, near); const peeledWalled = pixel();
+    // Off, and nothing transparent: no peel, no targets.
+    viewer.setRender({ ...viewer.render, peel: false });
+    await viewer.frames.whenIdle();
+    const offPasses = passes(), offTargets = !!c.peel.targets;
+    viewer.setRender({ ...viewer.render, peel: true });
+    for (const m of [near, far]) viewer.display.remove(m);
+    viewer.materialsChanged(); await viewer.frames.whenIdle();
+    const opaquePasses = passes();
+    return { right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
+      peeledWalled, offPasses, offTargets, opaquePasses, glError: gl.getError() };
+  })()`) as { after?: { right: number[]; wrong: number[]; peelPasses: string[]; peeledFarFirst: number[];
+    peeledNearFirst: number[]; three: number[]; twoLayers: number[]; threeLayers: number[]; walled: number[];
+    peeledWalled: number[]; offPasses: string[]; offTargets: boolean; opaquePasses: string[]; glError: number } };
+  const a = r.after!;
+  const j = JSON.stringify(a);
+  // (Peeled colours go through half floats: within 2 of three.js's own blending.)
+  const near = (x: number[], y: number[]) => x.every((v, i) => Math.abs(v - y[i]!) <= 2);
+  expect(!near(a.right, a.wrong), `the planes' order shows: ${j}`);
+  expect(a.peelPasses.includes('peel') && !a.peelPasses.includes('transparent'),
+    `peeling in the composer: ${j}`);
+  expect(near(a.peeledFarFirst, a.right) && near(a.peeledNearFirst, a.right), `peeled, either order: ${j}`);
+  expect(near(a.threeLayers, a.three) && !near(a.twoLayers, a.three), `the layers' limit: ${j}`);
+  expect(near(a.peeledWalled, a.walled), `a transparent plane behind an opaque one: ${j}`);
+  expect(!a.offPasses.includes('peel') && a.offPasses.includes('transparent') && !a.offTargets,
+    `peeling off: ${j}`);
+  expect(!a.opaquePasses.includes('peel') && !a.opaquePasses.includes('transparent'), `nothing transparent: ${j}`);
+  expect(a.glError === 0, `WebGL error ${a.glError}`);
+  return undefined;
+});
 // Sections on the STEP assembly: a plane across X through the middle cuts the model (the renderer's clipping
 // planes), caps the closed parts (read back from the drawn frame: the plate's colour where its cut is, the background
 // without caps), keeps picks off the cut-away side; flipping it keeps the other side.
@@ -8055,7 +8142,8 @@ await check('control folders', async () => {
       'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)',
       'Use appearance defaults']],
     ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
-      'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality', 'Reset lighting to defaults']],
+      'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality', 'Depth-peeled transparency',
+      'Maximum layers (off)', 'Reset lighting to defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
       'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Min triangle corner (degrees)',

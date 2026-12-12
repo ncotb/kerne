@@ -112,6 +112,8 @@ Settings/Lighting/Ambient occlusion
 Settings/Lighting/AO intensity
 Settings/Lighting/AO radius (pixels)
 Settings/Lighting/AO quality
+Settings/Lighting/Depth-peeled transparency
+Settings/Lighting/Maximum layers
 Settings/Lighting/Reset lighting to defaults
 Settings/B-Rep Healing/Heal B-reps
 Settings/B-Rep Healing/Use Healing Defaults

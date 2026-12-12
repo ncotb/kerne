@@ -29,6 +29,10 @@ export interface RenderSettings {
   /** Pixels. */
   aoRadius: number;
   aoQuality: 'Performance' | 'Low' | 'Medium' | 'High' | 'Ultra';
+  /** Transparent faces depth-peeled (peel.ts), blended in depth order, rather than sorted per object. */
+  peel: boolean;
+  /** The most layers a frame peels. */
+  peelLayers: number;
   smaa: boolean;
   edges: boolean;
   /** Triangles' edges over the faces (triangle-edges.ts), to inspect the tessellation: none, the selection's, all. */
@@ -67,7 +71,8 @@ export interface RenderSettings {
 }
 
 export const DEFAULT_RENDER: RenderSettings = { ao: true, aoIntensity: 5, aoRadius: 32, aoQuality: 'High',
-  smaa: true, edges: true, edgeStyle: 'fat', edgeWidth: 1.5, vertices: false, depthOffset: 0, triangleEdges: 'off',
+  peel: false, peelLayers: 5, smaa: true, edges: true, edgeStyle: 'fat', edgeWidth: 1.5, vertices: false,
+  depthOffset: 0, triangleEdges: 'off',
   shininess: 30, specular: 0.2, ambient: 1, light: 2.5, capStyle: 'parts', hatchWidth: HATCH_WIDTH,
   highlightColor: '#ffe100', highlightWidth: 2.5, selectionColor: '#ff9a2e',
   alertColor: '#ff0000', revealAlpha: 0.25 };

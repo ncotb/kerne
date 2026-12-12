@@ -25,6 +25,7 @@ import { hitsAlong, PICK_PIXELS, pickOfHit, pickOfTarget, viewRay, type Pick } f
 import { choose, IdPass, type IdTarget } from './pick-ids.ts';
 import { Highlights, type Highlight } from './outline.ts';
 import { Composer, RevealPass, TransparentPass } from './render.ts';
+import { PeelPass } from './peel.ts';
 import { TransparentFaces } from './transparent.ts';
 import { Sections, type SectionSettings } from './section.ts';
 import { SceneGraph } from './scene-graph.ts';
@@ -497,8 +498,9 @@ export class Viewer {
     this.composer = new Composer(this.renderer, this.scene, this.camera, 1, 1);
     this.revealPass = new RevealPass(this.scene, this.camera, { place: () => this.graph?.placeTwins(),
       pass: (depth) => this.graph?.ghostPass(depth) });
-    this.transparentPass = new TransparentPass(this.scene, this.camera,
-      new TransparentFaces(() => this.root ? this.display : undefined));
+    const transparentFaces = new TransparentFaces(() => this.root ? this.display : undefined);
+    this.transparentPass = new TransparentPass(this.scene, this.camera, transparentFaces);
+    this.composer.setPeel(new PeelPass(this.scene, this.camera, transparentFaces));
     this.sections = new Sections(this.renderer);
     this.clipped = (p) => this.sections.clipped(p);
     container.appendChild(this.renderer.domElement);

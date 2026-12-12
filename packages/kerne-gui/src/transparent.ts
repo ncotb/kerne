@@ -20,6 +20,8 @@ export class TransparentFaces {
   private readonly root: () => THREE.Object3D | undefined;
   /** The transparent materials hidden for the first render. */
   private hidden: THREE.Material[] = [];
+  /** The frame's transparent face materials (shown again or not), until `drawing(false)`. */
+  private frameMaterials: THREE.Material[] = [];
   /** The opaque materials of the meshes drawn by the pass, hidden while it draws. */
   private opaque: THREE.Material[] = [];
   /** Hidden by `drawing(true)`, back by `drawing(false)`. */
@@ -47,6 +49,7 @@ export class TransparentFaces {
       for (const x of ms) if (x.visible) (transparentFace(x) ? transparent : opaque).add(x);
     });
     this.hidden = [...transparent];
+    this.frameMaterials = this.hidden;
     this.opaque = [...opaque];
     for (const x of this.hidden) x.visible = false;
   }
@@ -69,6 +72,12 @@ export class TransparentFaces {
     for (const o of this.marked) o.layers.disable(TRANSPARENT);
     this.marked = [];
     this.opaque = [];
+    this.frameMaterials = [];
+  }
+
+  /** The frame's transparent face materials (render.ts's PeelPass sets their state for its layers). */
+  materials(): readonly THREE.Material[] {
+    return this.frameMaterials;
   }
 
   /** Everything as it was (after a frame, whatever happened in it). */

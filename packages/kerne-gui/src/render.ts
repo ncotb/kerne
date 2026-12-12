@@ -26,6 +26,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { N8AOPass } from 'n8ao';
 import { DEFAULT_RENDER, EDGES, REVEAL, TRANSPARENT, type RenderSettings } from './style.ts';
+import type { PeelPass } from './peel.ts';
 import type { TransparentFaces } from './transparent.ts';
 
 /** What RevealPass needs of the viewer: placing the ghosts' twins, and setting their materials for each draw. */
@@ -149,13 +150,20 @@ export class Composer {
   private reveal?: RevealPass;
   /** The transparent faces' pass, while any show (`setTransparent`). */
   private transparent?: TransparentPass;
+  /** The transparent faces peeled in its place, with Depth-peeled transparency on (`setPeel`). */
+  private peel?: PeelPass;
+  /** Copies N8AO's depth into the frame (the peel's, for the ghosts after it). */
+  private readonly depthCopier = depthCopy();
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, width: number,
     height: number) {
     this.camera = camera;
-    // Render targets with a stencil buffer, which the section caps need (N8AO's too).
+    // Render targets with a stencil buffer, which the section caps need (N8AO's too), and their depth a texture, the
+    // opaque frame's depth for the peel without N8AO (peel.ts).
+    const depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedInt248Type);
+    depthTexture.format = THREE.DepthStencilFormat;
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(width, height,
-      { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true }));
+      { type: THREE.HalfFloatType, depthBuffer: true, stencilBuffer: true, depthTexture }));
     this.n8ao = new N8AOPass(scene, camera, width, height);
     this.n8ao.configuration.stencil = true;
     // N8AO's transparency mode stays off (it can't handle our face meshes: TransparentPass instead). Until the flag is
@@ -179,8 +187,13 @@ export class Composer {
       .beautyRenderTarget.depthTexture ?? undefined : undefined;
     if (this.transparent) this.transparent.depth = beauty;
     if (this.reveal) this.reveal.depth = this.transparent ? undefined : beauty;
+    if (this.peel) {
+      this.peel.depth = beauty;
+      this.peel.layers = s.peelLayers;
+      if (!s.peel) this.peel.dispose();
+    }
     this.composer.addPass(s.ao ? this.n8ao : this.plain);
-    if (this.transparent) this.composer.addPass(this.transparent);
+    if (this.transparent) this.composer.addPass(s.peel && this.peel ? this.peel : this.transparent);
     if (this.reveal) this.composer.addPass(this.reveal);
     if (!s.ao || over) this.composer.addPass(this.output);
     if (s.smaa) this.composer.addPass(this.smaa);
@@ -205,6 +218,16 @@ export class Composer {
   setReveal(pass: RevealPass | undefined): void {
     if (pass === this.reveal) return;
     this.reveal = pass;
+    this.set(this.settings);
+  }
+
+  /** The pass that peels the transparent faces in TransparentPass's place, with Depth-peeled transparency on. */
+  setPeel(pass: PeelPass): void {
+    this.peel = pass;
+    pass.copyDepth = (renderer, depth) => {
+      (this.depthCopier.material as THREE.ShaderMaterial).uniforms.depth!.value = depth;
+      this.depthCopier.render(renderer);
+    };
     this.set(this.settings);
   }
 

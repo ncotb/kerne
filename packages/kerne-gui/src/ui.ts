@@ -1078,6 +1078,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
   lighting.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
     .onChange(restyle);
+  // Transparent faces depth-peeled (peel.ts); its layers' limit taken only while it's on.
+  const peelControl = lighting.add(look, 'peel').name('Depth-peeled transparency');
+  const peelLayers = lighting.add(look, 'peelLayers', 1, 16, 1).name('Maximum layers').onChange(restyle);
+  peelControl.onChange((on: boolean) => {
+    peelLayers.enable(on);
+    restyle();
+  });
+  peelLayers.enable(look.peel);
   // (Keyed by its old label; it set the four lights alone then.)
   keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use lighting defaults'),
     'Reset lighting to defaults');

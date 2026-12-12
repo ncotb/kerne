@@ -1,0 +1,179 @@
+// Depth-peeled transparency (docs/plans/2026-12-12-depth-peeling-plan.md; after Garrett Johnson's
+// three-depthpeeling-demo, MIT, and NVIDIA's "Order Independent Transparency"): the transparent faces drawn after the
+// frame's first render (transparent.ts) in layers, front to back, each the nearest of what's left, and blended in
+// that order whatever order three.js draws them in. A layer is the TRANSPARENT layer drawn into a target of its own
+// with a float depth texture, overwriting (no blending) and depth tested, so each pixel keeps its nearest fragment;
+// a fragment is discarded behind the opaque frame's depth and, after the first layer, at or in front of the previous
+// layer's depth (two targets alternate). Each layer is then added under what's accumulated (premultiplied, front to
+// back: acc += (1 - acc.a) * a * rgb), and the accumulation laid over the frame (rgb = acc + (1 - acc.a) * frame).
+// The discards are a patch on the transparent materials' fragment shaders (`peelPatched`), put on a material the
+// first frame it's peeled, inert unless PEEL.peelOn is set, so the same materials draw as before elsewhere. Works in
+// linear colour, before the output pass, as TransparentPass.
+
+import * as THREE from 'three';
+import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
+import { TRANSPARENT } from './style.ts';
+import type { TransparentFaces } from './transparent.ts';
+
+/**
+ * How much nearer than the previous layer a fragment must be to be peeled again, in window depth: coplanar faces of
+ * two transparent parts peel as one (the second lost), rather than flickering between layers.
+ */
+const PEEL_EPSILON = 1e-6;
+
+/** The peel's uniforms, shared by every patched material (set before each layer: three uploads them per render). */
+const PEEL = {
+  peelOn: { value: 0 },
+  peelFirst: { value: 1 },
+  peelNear: { value: null as THREE.Texture | null },
+  peelOpaque: { value: null as THREE.Texture | null },
+  peelSize: { value: new THREE.Vector2(1, 1) },
+};
+
+const PEEL_DECLARATIONS = `uniform float peelOn;
+uniform float peelFirst;
+uniform sampler2D peelNear;
+uniform sampler2D peelOpaque;
+uniform vec2 peelSize;
+`;
+
+const PEEL_TEST = `void main() {
+  if (peelOn > 0.5) {
+    vec2 peelUv = gl_FragCoord.xy / peelSize;
+    if (gl_FragCoord.z > texture2D(peelOpaque, peelUv).r) discard;
+    if (peelFirst < 0.5 && gl_FragCoord.z <= texture2D(peelNear, peelUv).r + ${PEEL_EPSILON.toExponential()}) discard;
+  }
+`;
+
+/** Puts the peel's discards on a material's fragment shader (once; after any patch of its own). */
+export function peelPatched(m: THREE.Material): void {
+  if (m.userData.peel) return;
+  m.userData.peel = true;
+  const own = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (shader, renderer) => {
+    own(shader, renderer);
+    Object.assign(shader.uniforms, PEEL);
+    // (The first `void main() {`: the shader's own.)
+    shader.fragmentShader = PEEL_DECLARATIONS + shader.fragmentShader.replace('void main() {', PEEL_TEST);
+  };
+  m.customProgramCacheKey = () => `${key()}|peel`;
+  m.needsUpdate = true;
+}
+
+/** A full-screen quad blending a texture into the target drawn to (no depth). */
+function quad(fragmentShader: string, blend: { src: THREE.BlendingDstFactor; dst: THREE.BlendingDstFactor }):
+  FullScreenQuad {
+  return new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { map: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform sampler2D map; varying vec2 vUv; void main() { ${fragmentShader} }`,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: blend.src, blendDst: blend.dst,
+    blendSrcAlpha: blend.src, blendDstAlpha: blend.dst, depthTest: false, depthWrite: false, transparent: true }));
+}
+
+/** The transparent faces peeled (the file's comment), into the frame read (no swap). */
+export class PeelPass extends Pass {
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.Camera;
+  readonly faces: TransparentFaces;
+  /** How many layers a frame peels. */
+  layers = 5;
+  /** The opaque frame's depth: N8AO's where it drew the frame, else the frame's own (`read.depthTexture`). */
+  depth?: () => THREE.Texture | undefined;
+  /** Copies N8AO's depth into the frame, for what's drawn after (the ghosts), as TransparentPass does. */
+  copyDepth?: (renderer: THREE.WebGLRenderer, depth: THREE.Texture) => void;
+  /** The two layers' targets, alternating, and the accumulation; made on the first frame peeled. */
+  private targets?: { layers: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget]; acc: THREE.WebGLRenderTarget };
+  // (Under: the layer, premultiplied, weighted by what's still uncovered.)
+  private readonly under = quad('vec4 c = texture2D(map, vUv); gl_FragColor = vec4(c.rgb * c.a, c.a);',
+    { src: THREE.OneMinusDstAlphaFactor, dst: THREE.OneFactor });
+  // (Over: the accumulation, premultiplied, over the frame.)
+  private readonly over = quad('gl_FragColor = texture2D(map, vUv);',
+    { src: THREE.OneFactor, dst: THREE.OneMinusSrcAlphaFactor });
+
+  constructor(scene: THREE.Scene, camera: THREE.Camera, faces: TransparentFaces) {
+    super();
+    this.scene = scene;
+    this.camera = camera;
+    this.faces = faces;
+    this.needsSwap = false;
+  }
+
+  /** The targets at the frame's size. */
+  private targetsFor(width: number, height: number): NonNullable<PeelPass['targets']> {
+    if (!this.targets) {
+      const layer = () => new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: true,
+        depthTexture: new THREE.DepthTexture(width, height, THREE.FloatType) });
+      this.targets = { layers: [layer(), layer()], acc: new THREE.WebGLRenderTarget(width, height,
+        { type: THREE.HalfFloatType, depthBuffer: false }) };
+    }
+    for (const t of [...this.targets.layers, this.targets.acc]) t.setSize(width, height);
+    return this.targets;
+  }
+
+  /** Frees the targets (peeling off). */
+  override dispose(): void {
+    if (this.targets) for (const t of [...this.targets.layers, this.targets.acc]) t.dispose();
+    this.targets = undefined;
+  }
+
+  override render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget):
+    void {
+    const { scene, camera } = this;
+    const opaque = this.depth?.() ?? read.depthTexture;
+    this.faces.show();
+    if (!opaque) return;
+    const t = this.targetsFor(read.width, read.height);
+    const materials = this.faces.materials();
+    const saved = materials.map((m) => ({ m, blending: m.blending, depthWrite: m.depthWrite }));
+    const autoClear = renderer.autoClear, background = scene.background, mask = camera.layers.mask;
+    const clearColor = renderer.getClearColor(new THREE.Color()), clearAlpha = renderer.getClearAlpha();
+    try {
+      for (const m of materials) {
+        peelPatched(m);
+        m.blending = THREE.NoBlending;
+        m.depthWrite = true;
+      }
+      renderer.autoClear = false;
+      scene.background = null;
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(t.acc);
+      renderer.clear(true, false, false);
+      camera.layers.set(TRANSPARENT);
+      this.faces.drawing(true);
+      PEEL.peelOn.value = 1;
+      PEEL.peelOpaque.value = opaque;
+      PEEL.peelSize.value.set(read.width, read.height);
+      for (let i = 0; i < this.layers; i++) {
+        const [target, near] = i % 2 ? [t.layers[1], t.layers[0]] : t.layers;
+        PEEL.peelFirst.value = i === 0 ? 1 : 0;
+        PEEL.peelNear.value = near.depthTexture;
+        renderer.setRenderTarget(target);
+        renderer.clear(true, true, false);
+        renderer.render(scene, camera);
+        (this.under.material as THREE.ShaderMaterial).uniforms.map!.value = target.texture;
+        renderer.setRenderTarget(t.acc);
+        this.under.render(renderer);
+      }
+      PEEL.peelOn.value = 0;
+      this.faces.drawing(false);
+      renderer.setRenderTarget(read);
+      if (this.depth?.() && this.copyDepth) this.copyDepth(renderer, opaque);
+      (this.over.material as THREE.ShaderMaterial).uniforms.map!.value = t.acc.texture;
+      this.over.render(renderer);
+    } finally {
+      PEEL.peelOn.value = 0;
+      PEEL.peelNear.value = null;
+      PEEL.peelOpaque.value = null;
+      this.faces.drawing(false);
+      for (const s of saved) {
+        s.m.blending = s.blending;
+        s.m.depthWrite = s.depthWrite;
+      }
+      camera.layers.mask = mask;
+      scene.background = background;
+      renderer.setClearColor(clearColor, clearAlpha);
+      renderer.autoClear = autoClear;
+    }
+  }
+}

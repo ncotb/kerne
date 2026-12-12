@@ -10,7 +10,7 @@
 //   &cut=x:12.5  &cut=y:-3:flip  &caps=0
 //   &ao=0  &smaa=0  &edges=0  &triangleEdges=all  &shininess=50  &aoIntensity=3  &aoRadius=16  &aoQuality=Low
 //   &edgeStyle=thin  &edgeWidth=2  &specular=0.3  &ambient=1  &light=2.5  &capStyle=parts  &hatchWidth=2  &vertices=1
-//   &revealAlpha=0.2
+//   &revealAlpha=0.2  &peel=1  &peelLayers=8
 //   &tree=0  &detail=1  &pick=detail  &instances=1
 //   &hide=<path>  &show=<path>  &alpha=0.3:<path>  &alpha=default:<path>  &tri=on:<path>  &reveal=<path>
 //   &unreveal=<path>  &select=<path>           each repeated
@@ -81,10 +81,10 @@ const VIEW_NAMES: readonly ViewName[] = ['front', 'back', 'left', 'right', 'top'
   'isoRightBack', 'isoBackLeft', 'isoLeftFront', 'iso', 'isoX', 'isoY', 'isoZ'];
 const PICKS: readonly PickLevel[] = ['assembly', 'part', 'detail'];
 const QUALITIES: readonly RenderSettings['aoQuality'][] = ['Performance', 'Low', 'Medium', 'High', 'Ultra'];
-const FLAGS = ['ao', 'smaa', 'edges', 'vertices'] as const;
+const FLAGS = ['ao', 'smaa', 'edges', 'vertices', 'peel'] as const;
 const TRIANGLE_EDGES: readonly RenderSettings['triangleEdges'][] = ['off', 'selected', 'all'];
 const NUMBERS = ['shininess', 'aoIntensity', 'aoRadius', 'edgeWidth', 'specular', 'ambient', 'light',
-  'hatchWidth', 'depthOffset', 'highlightWidth', 'revealAlpha'] as const;
+  'hatchWidth', 'depthOffset', 'highlightWidth', 'revealAlpha', 'peelLayers'] as const;
 /** Colours, `#rrggbb`, in links as the six digits. */
 const COLOURS = ['highlightColor', 'selectionColor', 'alertColor'] as const;
 /** Settings that are one of a few words. */
