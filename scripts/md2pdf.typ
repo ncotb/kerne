@@ -10,7 +10,7 @@
 // Input: `md`, the document's path from the repository root, starting with '/'.
 
 #import "@preview/cmarker:0.1.10"
-#import "@preview/mitex:0.2.7": mitex
+#import "@preview/mitex:0.2.7": mitex-convert, mitex-scope
 
 #let md = sys.inputs.at("md")
 #let dir = md.split("/").slice(0, -1).join("/") + "/"
@@ -59,4 +59,23 @@
     }))
   } else { image(file, ..args) }
 }
-#cmarker.render(read(md), math: mitex, h1-level: 0, scope: (image: picture))
+// LaTeX math by mitex, with three of its renderings mended: \lVert, \rVert and \Vert as the norm's double bar (mitex
+// draws two ASCII bars); a pair |x| as \lvert x\rvert (mitex's bare bars are spaced as relations); a prime before a
+// subscript kept on its letter, so B'_2 stacks the 2 under the prime (mitex writes `B '_(2)`, hanging it on the prime).
+#let norm-bars = (
+  Vert: sym.bar.v.double,
+  lVert: math.class("opening", sym.bar.v.double),
+  rVert: math.class("closing", sym.bar.v.double),
+)
+#let latex-math(src, block: false) = {
+  let s = if src.contains("\\|") { src } else {
+    src.replace(regex("\\|([^|]+)\\|"), m => "\\lvert " + m.captures.at(0) + "\\rvert ")
+  }
+  let t = mitex-convert(s).replace(regex("(\\w) '"), m => m.captures.at(0) + "'")
+  math.equation(block: block, eval("$" + t + "$", scope: mitex-scope + norm-bars))
+}
+// Apostrophes Typst's smart quotes take for opening quotes given as closing ones: before a letter right after a code
+// span or a word ending in punctuation (`x`'s, x...'s, libc++'s), and a run of them between letters (S''s, S'''s).
+#let text-of(md) = read(md).replace(regex("(\\w)('{2,})(\\w)"), m => m.captures.at(0) + "\u{2019}" * m.captures.at(1)
+  .len() + m.captures.at(2)).replace(regex("([`.+*])'(\\w)"), m => m.captures.at(0) + "\u{2019}" + m.captures.at(1))
+#cmarker.render(text-of(md), math: latex-math, h1-level: 0, scope: (image: picture))

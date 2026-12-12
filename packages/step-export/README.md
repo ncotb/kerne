@@ -4,6 +4,16 @@
 
 STEP writer: a part's B-rep model (cad-brep) as Part 42 geometry and topology in Part 21.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

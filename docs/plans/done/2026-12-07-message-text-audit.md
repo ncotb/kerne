@@ -4,6 +4,17 @@ Where our code, checks and tests decide something from the wording of an error, 
 
 What exists: three diagnostic types, all prose plus location: cad-scene's `Diagnostic {severity, message, source?}` (`scene.ts:31`), step-parser's `{severity, message, offset?, id?}` (`model.ts:80`), cad-brep's `BrepDiagnostic {severity, message}` (`validate.ts:13`). No `code` anywhere. Structured data that exists and could be used: `TessellationError.timeoutMs`, `TessellationResult.meshedBy` (not always set), `result.defects` (`{entityId, pastLimits, what}`), `Lod.withheld`, tess-kerne's native diag JSON (`failed`, `failedStatus`, `failedCause`, `inserted`, `rounds`, `unsplit`, `kept`, `projections`, `sampled`, `refused`, `splitsDropped`, today flattened into message text by `tess-kerne/src/index.ts`), the analysis buffer's `healing.strayPoles`, the wrappers' native `rc` codes.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Broken or blind today](#broken-or-blind-today)
+* [Production code (packages)](#production-code-packages)
+* [Corpus checks and scripts](#corpus-checks-and-scripts)
+* [Tests](#tests)
+* [Replacements (producer-side data)](#replacements-producer-side-data)
+* [Who does what, and when](#who-does-what-and-when)
+<!--typst-end-exclude-->
+
 ## Broken or blind today
 
 1. * `corpus_checks/stepconv_corpus.ts:73`: the summary regex wants `healing X s, tessellation Y s`; stepconv (`kerne-cli/src/stepconv.ts:752`) now writes `healing and tessellation Y s`, so every healed (default) run reads "no summary". `:301` `times()` would also differ on the new `by part:` line.

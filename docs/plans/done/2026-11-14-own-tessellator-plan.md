@@ -4,6 +4,24 @@ The plan and tracking notes for our own tessellator, its interrogation core, the
 
 **Where the knowledge went.** The rules as built, with their main alternatives and reasons, are in the packages' docs: `packages/tess-kerne/README.md` (architecture, API, triage) and `docs/dev-notes.md`; `packages/cad-heal/README.md`, `docs/dev-notes.md` and `docs/reference-healers.md` (OCCT's and SMLib's healers); `packages/cad-oracle/README.md` and `docs/dev-notes.md`; `packages/cad-geom/README.md` and `docs/dev-notes.md`. `docs/triage.md` and `docs/healing.md` were folded into them. The long records below (every measurement, "Decisions to make", "Cases to inspect") are kept here as the history behind those rules; where they and the package docs differ, the package docs and the code win.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Status (2026-12-03)](#status-2026-12-03)
+* [Why](#why)
+* [The pieces](#the-pieces)
+* [The order](#the-order)
+* [Phases](#phases)
+* [The input: the model, and what's derived from it](#the-input-the-model-and-whats-derived-from-it)
+* [Independence and clean room](#independence-and-clean-room)
+* [Degenerate and ambiguous cases](#degenerate-and-ambiguous-cases)
+* [Dependencies](#dependencies)
+* [Decisions to make](#decisions-to-make)
+* [Platform differences](#platform-differences)
+* [Cases to inspect](#cases-to-inspect)
+* [What exists to build on](#what-exists-to-build-on)
+<!--typst-end-exclude-->
+
 ## Status (2026-12-03)
 
 **Built, on main (0.4.0, 0.4.1):** every phase's pieces exist and are in use.
@@ -55,7 +73,7 @@ Lanes: T5 the baselines and failure table (owner per cause), largest first again
 
 ## The pieces
 
-![The pieces and what depends on what](diagrams/own-tessellator-pieces.svg)
+![The pieces and what each feeds](diagrams/own-tessellator-pieces.svg)
 
 ### 1. The interrogation core
 
@@ -233,7 +251,7 @@ The corpus and the user's models through the new tessellator, its failures class
 
 ### Dependencies between phases
 
-![The phases and lanes](diagrams/own-tessellator-phases.svg)
+![Dependencies between the phases](diagrams/own-tessellator-phases.svg)
 
 T3 and T4 can run side by side (eight lanes is more than the four wanted; so T3 first, or two of each), since the tessellator takes canonical models whether healed or not; healed models improve its results but aren't needed to build it.
 

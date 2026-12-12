@@ -4,6 +4,16 @@
 
 Rigid motions: the exponential and logarithm maps of SO(3) and SE(3), and screw (Chasles) interpolation between poses.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

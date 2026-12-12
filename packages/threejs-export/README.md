@@ -4,6 +4,17 @@
 
 Scene model to three.js JSON Object Scene format 4, loadable with THREE.ObjectLoader.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [What it writes](#what-it-writes)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

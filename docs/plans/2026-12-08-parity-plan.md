@@ -2,6 +2,20 @@
 
 The aim: the same workflow (open a file, tessellate it, apply appearance overrides, export it) with the same capabilities in the viewer (`kerne-gui`) and the CLI, and `stepconv` renamed `kerne-cli`. The gaps are in the appendix. Easy things first, involved ones last. Each step is checked as CLAUDE.md says (tests, planted bugs, docs updated) and committed only when the user says so.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Before starting](#before-starting)
+* [Phase 1: the rename (easy, but touches the most files)](#phase-1-the-rename-easy-but-touches-the-most-files)
+* [Phase 2: small alignments (easy; each a few lines and a test)](#phase-2-small-alignments-easy-each-a-few-lines-and-a-test)
+* [Phase 3: every input format in kerne-cli (medium)](#phase-3-every-input-format-in-kerne-cli-medium)
+* [Phase 4: the target at export, and parts that fail it (involved)](#phase-4-the-target-at-export-and-parts-that-fail-it-involved)
+* [Phase 5: appearance overrides in kerne-cli (the most involved)](#phase-5-appearance-overrides-in-kerne-cli-the-most-involved)
+* [The check that proves parity](#the-check-that-proves-parity)
+* [Order of the decisions](#order-of-the-decisions)
+* [Appendix: viewer vs CLI, the differences in the open, tessellate, override, export workflow](#appendix-viewer-vs-cli-the-differences-in-the-open-tessellate-override-export-workflow)
+<!--typst-end-exclude-->
+
 ## Before starting
 
 1. Finish the message-text work first: the Lead's all-in message, then my merge and R4, R5 and R7. R7 gives the viewer stable keys for its nodes and state as data, which phases 4 and 5 build on. The Lead is also changing `stepconv.ts` (moving it onto the diagnostic codes), so the rename has to wait for that to land.

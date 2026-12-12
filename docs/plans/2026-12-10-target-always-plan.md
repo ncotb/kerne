@@ -2,6 +2,17 @@
 
 Written 2026-12-10 on viewer-refinement (after e3521cb9). **Deferred until after the 0.5.0 release** (the user). Check every finding below against the branch the work starts from: own-tessellator's `cad-scene/src/fallback.ts` already differs from this branch's.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Decided (the user)](#decided-the-user)
+* [What "no target" is today](#what-no-target-is-today)
+* [Decisions still to make (each to the user, one at a time)](#decisions-still-to-make-each-to-the-user-one-at-a-time)
+* [Steps](#steps)
+* [Criteria by name in the code](#criteria-by-name-in-the-code)
+* [Checks](#checks)
+<!--typst-end-exclude-->
+
 ## Decided (the user)
 
 - Every tessellation has a target, one of `rendering`, `manufacturing`, `analysis`, **in the library too** (cad-scene), not only in the tools.
@@ -67,7 +78,7 @@ The letters (k, a, j, b, c, d, e, m, f, g, h, l, i; manifold's a.1 and a.2) are 
 - comments across cad-scene (records, fallback, tessellate), tess-kerne, cad-oracle's judge, kerne-cli, kerne-gui, the corpus checks (stepconv_corpus counts withheld faces by criterion) and their committed logs.
 
 Steps, with the rest of this plan (the same code):
-1. The names (the user, 2026-12-11; cad-scene's README since 11c676ae): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection` (manifold's two parts, where they're told apart: within the face, and sewn). The order stays (the tie-break's). The Lead holds the same work as an after-0.5.0 item (its `workdir/2026-12-10_after-0.5.0.md`, "Decided, to build"): do it once, with the Lead.
+1. The names (the user, 2026-12-11; cad-scene's README since 11c676ae): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection` (manifold's two parts, where they're told apart: within the face, and sewn). The order stays (the tie-break's). The Lead holds the same work as an after-0.5.0 item ([`2026-12-10-after-0.5.0-plan.md`](2026-12-10-after-0.5.0-plan.md), "Decided, to build"): do it once, with the Lead.
 2. Every use renamed; a diagnostic's data changes shape, so our extras or any stored records that carry criteria (`RECORDS_VERSION`) are bumped, and older ones read with the letters mapped.
 3. The remaining documents: tess-kerne's README and dev notes (the Lead's), `corpus_checks/README.md`, step-import's and cad-geom's dev notes, step-export's README, `docs/backlog.md`.
 4. Tests asserting criteria by letter updated; the corpus logs that print them regenerated.

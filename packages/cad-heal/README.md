@@ -4,6 +4,23 @@
 
 Healing for kerne's B-rep models: a pass making a healed model in the scene, each fix with its diagnostic and opt-out.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Documentation](#documentation)
+* [What healing is for](#what-healing-is-for)
+* [When it runs](#when-it-runs)
+* [The pass](#the-pass)
+* [The fixes](#the-fixes)
+* [API](#api)
+* [What healing writes](#what-healing-writes)
+* [Diagnostics](#diagnostics)
+* [How it compares with OCCT's and SMLib's healers](#how-it-compares-with-occts-and-smlibs-healers)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

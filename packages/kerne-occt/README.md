@@ -4,6 +4,18 @@
 
 OCCT tessellation backend for kerne: a part's B-rep model (or STEP) to meshes with face and edge ids, as WebAssembly.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [WebAssembly](#webassembly)
+* [Usage](#usage)
+* [How it works](#how-it-works)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
