@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Healing** (`HEAL_VERSION` 30 -> 31): `pcurveReparam` puts an edge's range on its kept p-curves' domains where rounding leaves the range's end a hair short of the domain's as well as past it, so a trimmed p-curve takes its basis (rule 4) whichever way the rounding falls, whatever the file's unit (`heal.pcurvesToRange`'s message says "apart from").
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.

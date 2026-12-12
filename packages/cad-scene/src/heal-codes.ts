@@ -414,8 +414,8 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `(${PCURVE_WHY[c.why]}): ${said(c)}`,
   'heal.pcurvesReparam': (c) => `pcurveReparam: ${c.count} p-curves given their edges' curves' parameter (theirs an `
     + `affine function of it): ${said(c)}`,
-  'heal.pcurvesToRange': (c) => `pcurveReparam: ${c.count} p-curves' edges' ranges put on their domains (past them `
-    + `by rounding): ${said(c)}`,
+  'heal.pcurvesToRange': (c) => `pcurveReparam: ${c.count} p-curves' edges' ranges put on their domains `
+    + `(apart from them by rounding): ${said(c)}`,
   'heal.pcurvesReparamKind': (c) => `pcurveReparam: ${c.count} p-curves parameterized as an affine function of their `
     + 'edges\' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: '
     + said(c),

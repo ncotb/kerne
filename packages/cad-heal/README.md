@@ -62,7 +62,7 @@ Each fix is on by default but those in `FIXES_OFF_BY_DEFAULT` (the three pcurveM
 | `pcurveMissingOnPlane` | off | `fix/plane.ts` | a p-curve for every bare use on a plane: the exact image of its edge's curve by the plane's (u, v) map (lines, B-splines, polylines, conics turning the plane's way; other kinds left bare) |
 | `pcurveMissingOnElementary` | off | `curves.ts` | a p-curve for every bare use on a cylinder, cone, sphere or torus: the face API's projection, fitted within `pcurveFitTolerance` where tighter than the edge's tolerance |
 | `pcurveMissingOnFreeForm` | off | `curves.ts` | the same on every other surface (B-splines, swept, offset and trimmed surfaces) |
-| `pcurveReparam` | on | `fix/reparam.ts` | a source p-curve whose image is right but whose parameter is an affine function of its edge's: rewritten in the edge's parameter, exactly (lines, B-splines); its range set to its edge's where rounding leaves them apart |
+| `pcurveReparam` | on | `fix/reparam.ts` | a source p-curve whose image is right but whose parameter is an affine function of its edge's: rewritten in the edge's parameter, exactly (lines, B-splines); its edge's range set to its domain where rounding leaves them apart, either way |
 | `pcurveReplace` | on | `fix/replace.ts` | a source p-curve off its edge's curve (measured both ways): replaced by the projection where that's nearer; on a plane dropped instead (a plane's p-curve is exact for every consumer); kept otherwise, with the tolerance grown |
 | `pcurveEnds` | on | `fix/ends.ts` | a vertex's and an edge's tolerance grown to bridge the gaps between the source's p-curves' ends (through the surface) and their vertices |
 | `edgeTolerance` | on | `fix/tolerance.ts` | an edge's tolerance grown to 1.1 x what's measured: its p-curves' deviation from its curve, or for a bare use its curve's distance from the surface (by the face API's projection, a grid bound, else a trace, whose p-curve is stored where the edge grows) |
@@ -127,7 +127,7 @@ Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): fr
 - `fixesOn(opts)`: the fixes the options turn on, in `HEAL_FIXES` order (none where `heal` is false); throws on an unknown name. `fixesMask(fixes)`: the healing row's bitmask.
 - `HEAL_BY_DEFAULT` (true): whether importers heal unless told (step-import, `stepconv`, kerne-gui).
 - `PCURVE_FIT_TOLERANCE` (0.0025 mm): `MESH_FIT` (0.05, tess-kerne's own fraction of the deflection for projecting a bare use) x the fine profile's linear deflection, so a stored p-curve is as good as the mesher's own at every profile.
-- `HEAL_VERSION` (30): bumped whenever the same model and options heal to other bytes, so a model healed by another version heals again from its source.
+- `HEAL_VERSION` (31): bumped whenever the same model and options heal to other bytes, so a model healed by another version heals again from its source.
 
 ### Workers
 

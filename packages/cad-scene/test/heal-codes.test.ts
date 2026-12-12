@@ -130,7 +130,7 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'on planes dropped (the projection nearer: the given ones up to 0.00 mm off, the projections up to 0.00 mm): '
     + 'coedge #61 (edge #51)');
   assert.equal(m('heal.pcurvesToRange', { count: 1, examples: [{ coedge: 22, edge: 13 }] }), 'pcurveReparam: 1 '
-    + 'p-curves\' edges\' ranges put on their domains (past them by rounding): coedge #22 (edge #13)');
+    + 'p-curves\' edges\' ranges put on their domains (apart from them by rounding): coedge #22 (edge #13)');
   assert.equal(m('heal.poleClose', { closed: [{ face: 1, edge: 11, distances: [0.7998, 0.7998], offSurface: [0.007999,
     0.007999], tolerance: 1 }, { face: 2, edge: 12, distances: [0.7998, 0.7998], offSurface: [0.007999, 0.007999],
     tolerance: 1 }] }), 'poleClose: 2 faces whose one loop was left open at a pole closed through it by two lines: '
