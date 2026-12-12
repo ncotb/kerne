@@ -662,8 +662,9 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   if (reparam.n) {
     diagnostics.push(coded('warning', 'heal.pcurvesReparam', { count: reparam.n, examples: [...reparam.ex] }));
   }
+  // An info: the range moves by rounding alone, far under any tolerance (the smallLimit rule's reason).
   if (toRange.n) {
-    diagnostics.push(coded('warning', 'heal.pcurvesToRange', { count: toRange.n, examples: [...toRange.ex] }));
+    diagnostics.push(coded('info', 'heal.pcurvesToRange', { count: toRange.n, examples: [...toRange.ex] }));
   }
   if (undecided.n) {
     diagnostics.push(coded('info', 'heal.pcurvesUndecided', { count: undecided.n, examples: [...undecided.ex] }));
