@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The per-face fallback's composite** (cad-scene's `composeResults`) keeps only the vertices its triangles use: the primary's vertices of the faces it replaces and the fallback's of the faces it doesn't take were carried into the part's mesh unused (a quarter of the positions on ftc-23511-decode #154182 at fine:manufacturing); the triangles are the same.
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.
