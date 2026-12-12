@@ -147,6 +147,10 @@ test('openBrep: header checks, and a Uint8Array view copied or used', () => {
   const view = openBrep(inside.subarray(8));
   assert.notEqual(view.buffer, inside.buffer);
   assert.deepEqual(bytes(view), bytes(d));
+  // A Node Buffer inside a larger one (as readFileSync's from its pool): its own bytes, not the pool's.
+  const pooled = openBrep(Buffer.from(inside.buffer, 8, d.buffer.byteLength));
+  assert.deepEqual(bytes(pooled), bytes(d));
+  assert.equal(pooled.buffer.byteLength, d.buffer.byteLength);
   assert.equal(openBrep(new Uint8Array(d.buffer)).buffer, d.buffer);
 });
 
