@@ -7,13 +7,13 @@
 // fail validation).
 // Usage: node --max-old-space-size=12000 corpus_checks/brep_corpus.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
-import { type BrepData, type BrepDiagnostic, brepFromJson, brepMessage, brepToJson, COLUMNS, CURVE_KIND, decode,
+import { type BrepData, brepFromJson, brepToJson, COLUMNS, CURVE_KIND, decode,
   ITEM_KIND, LOOP_KIND, openBrep, rowCount, SHELL_KIND, SURFACE_KIND, BODY_KIND, validateBrep }
   from '../packages/cad-brep/src/index.ts';
 import { buildSubset, closure, readStep } from '../packages/step-parser/src/index.ts';
 import { brepWords, hasCode } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, plantVerdict, shortName } from './corpus.ts';
 
 console.log(await checkHeader());
 
@@ -27,16 +27,6 @@ const note = (k: string, ex: string, n = 1) => {
   p.n += n;
   if (p.ex.length < 3) p.ex.push(ex);
   problems.set(k, p);
-};
-/** A diagnostic as a kind of problem: without its count, its list of ids, its numbers. */
-const general = (m: string) => m.replace(/^\d+ x /, '').replace(/ \(#[\d, #.]+\)$/, '').replace(/#\d+/g, '#N')
-  .replace(/\b\d+(\.\d+)?(e-?\d+)?\b/g, 'N');
-/** A validation diagnostic's kind: its words made from its data with every number but an absent id said as N. */
-const kindOf = (x: BrepDiagnostic) => {
-  const n = (v: unknown, key = ''): unknown => typeof v === 'number' ? (key === 'id' && !v ? 0 : 'N')
-    : Array.isArray(v) ? v.map((y) => n(y)) : v && typeof v === 'object'
-      ? Object.fromEntries(Object.entries(v).map(([k, y]) => [k, n(y, k)])) : v;
-  return brepMessage(x.code, n(x.data) as typeof x.data);
 };
 const nameOf = (table: Record<string, number>, n: number) => Object.keys(table).find((k) => table[k] === n) ?? `${n}`;
 
@@ -82,8 +72,7 @@ for (const path of corpusFiles(process.argv[2])) {
   importTime += performance.now() - t;
   for (const d of scene.diagnostics) {
     if (!hasCode(d, 'import.brep')) continue;
-    note(`import ${d.severity}: ${general(brepWords(d.data))}`,
-      `${name} #${d.source?.id}`);
+    note(`import ${diagnosticKey(d)}`, `${name} #${d.source?.id}: ${brepWords(d.data)}`);
   }
 
   for (const part of scene.parts) {
@@ -101,7 +90,7 @@ for (const path of corpusFiles(process.argv[2])) {
     let caught = false;
 
     for (const x of validateBrep(check)) {
-      note(`validate ${x.severity}: ${kindOf(x)}`, where);
+      note(`validate ${diagnosticKey(x)}`, `${where}: ${x.message}`);
       if (x.severity === 'error') caught = true;
     }
     // Through JSON objects, the same bytes; through JSON text, the same values (text loses the sign of zero).

@@ -12,6 +12,7 @@
 //     OCCT adds seam edges to the face, and counts them).
 // Faces under d^2 (0.01 mm^2) are left out, as faceFailures leaves them. Also prints the oracle's coverage: faces
 // trusted, untrusted (flags, error) and unsupported, by reason.
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=8192 corpus_checks/area_occt.ts [file-list.txt] [max MB, default 2]
 //   (progress on standard error; the log used 1000)
 //   PLANT=measure  scale OCCT's measured area of about one compared face in 50 (corpus.ts's plantedPart) by 1.05: each
@@ -26,7 +27,7 @@ import { parseStep, type Instance, type Semantics, type StepModel } from '../pac
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { AreaOracle, trusted, type OracleResult } from './area_oracle.ts';
+import { AreaOracle, trusted, type OracleResult, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 
@@ -120,7 +121,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const name = shortName(path);
     let scene: Scene, model: StepModel, semantics: Semantics;
     try {
-      ({ scene, model, semantics } = await importStep(bytes));
+      ({ scene, model, semantics } = await importStep(bytes, { heal: { heal: true } }));
     } catch (e) {
       T.failed.push(`${name}: import failed: ${(e as Error).message}`);
       return T;
@@ -130,8 +131,11 @@ export const check: FileCheck<undefined, Tallies> = {
     const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const d of diagnostics) {
-      if (d.severity === 'error' && hasCode(d, 'tessellation.failed')) T.meshFailed.push(
-        `${name}${d.source ? ` #${d.source.id}` : ''}: ${d.message}`);
+      // (A part failed whole: thrown, or said by the backend in its result, as OCCT's abort is.)
+      if (d.severity === 'error' && (hasCode(d, 'tessellation.failed') || hasCode(d, 'mesh.partFailed'))) {
+        T.meshFailed.push(
+          `${name}${d.source ? ` #${d.source.id}` : ''}: ${d.message}`);
+      }
     }
     for (const [i, part] of scene.parts.entries()) {
       if (!part.brep || !meshes.has(i)) continue;
@@ -147,7 +151,7 @@ export const check: FileCheck<undefined, Tallies> = {
         const r0 = oracle.faceArea(inst.id);
         const r = r0.ok ? { ...r0, area: r0.area * u * u, error: r0.error * u * u, perimeter: r0.perimeter * u } : r0;
         results.set(inst.id, r);
-        inc(coverage, !r.ok ? `unsupported: ${r.reason.replace(/#\d+/g, '#')}`
+        inc(coverage, !r.ok ? `unsupported: ${unsupportedKey(r)}`
           : trusted(r, TRUST) ? `trusted: ${r.surface}`
           : r.flags.length ? `untrusted: ${r.surface}, ${r.flags.join(', ')}`
           : `untrusted: ${r.surface}, error estimate over ${TRUST}`);

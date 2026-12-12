@@ -4,11 +4,12 @@ import { analysisFor, BrepBuilder, type BrepData, brepFromJson, brepSourceOf, br
   from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { AT_VERTEX, LENGTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE, Topo } from '../src/fix/coincident.ts';
+import { AT_VERTEX, FOLD_ANGLE, LENGTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE, Topo }
+  from '../src/fix/coincident.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
-import { healFix } from '@ncotb/cad-scene';
+import { healFix, type Scene } from '@ncotb/cad-scene';
 import { dataOf, rounded } from './util.ts';
 
 const module = await init();
@@ -333,6 +334,38 @@ test('coincidentEdges in healPart: said, switched off by name, healed again from
     assert.equal(same.changed, false);
   });
 
+test('coincidentEdges in healPart: a split\'s fresh ids from HealOptions.firstFreshId where above the model\'s; '
+  + 'healScene gives the scene\'s where the options don\'t', async () => {
+  const d = cusp(0.01, 0.01), j = brepToJson(d);
+  const ids = [...j.curves, ...j.surfaces, ...j.vertices, ...j.edges, ...j.faces, ...j.shells, ...j.bodies, ...j.items]
+    .map((x) => x.id ?? 0);
+  for (const f of j.faces) {
+    for (const l of f.loops) if (l.kind === 'edge') for (const c of l.coedges) ids.push(c.id ?? 0);
+  }
+  let top = 0;
+  for (const x of ids) top = Math.max(top, x);
+  const fresh = (m: BrepData) => [...m.copy.id];
+  const plain = await healPart(d, {}, module), n = fresh(plain.model).length;
+  assert.ok(n > 0, 'the merge split an edge');
+  assert.deepEqual(fresh(plain.model), Array.from({ length: n }, (_, k) => top + 1 + k));
+  const floor = top + 1000, above = await healPart(d, { firstFreshId: floor }, module);
+  assert.deepEqual(fresh(above.model), Array.from({ length: n }, (_, k) => floor + k));
+  assert.deepEqual(validateBrep(above.model).filter((x) => x.code === 'brep.duplicateId'), []);
+  // At or below the model's own: as without it.
+  for (const low of [2, top + 1]) {
+    const below = await healPart(d, { firstFreshId: low }, module);
+    assert.deepEqual(new Uint8Array(below.model.buffer), new Uint8Array(plain.model.buffer), `${low}`);
+  }
+  const { healScene } = await import('../src/index.ts');
+  const scene = (first?: number) => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
+    overrides: [], properties: {}, diagnostics: [], ...(first !== undefined ? { firstFreshId: first } : {}),
+    parts: [{ name: 'p', sources: [], origin: [0, 0, 0], brep: { model: d } }] }) as unknown as Scene;
+  const healed = async (s: Scene, o = {}) => (await healScene(s, o, module), fresh(s.parts[0]!.brep!.model));
+  assert.deepEqual(await healed(scene(floor)), fresh(above.model));
+  assert.deepEqual(await healed(scene()), fresh(plain.model));
+  assert.deepEqual(await healed(scene(floor), { firstFreshId: floor + 5 }), fresh(above.model).map((x) => x + 5));
+});
+
 /**
  * A triangle F (id 1) as trj12_b3 #23876 has it: A along the x axis from W = (1, 0) to V = (0, 0), B from V to
  * Q = (0.9, q) within the tolerance 0.01 of A whole (within a tenth of it where q is), C from Q back to W. F_a (2)
@@ -636,8 +669,8 @@ test('Topo.split: the second piece and each use\'s second copies with fresh ids,
     j.copies = [{ id: copyId, source: 9, path: [77] }];
     return brepFromJson(j);
   };
-  const splitFirst = (d: BrepData, drop?: number) => {
-    const t = new Topo(d);
+  const splitFirst = (d: BrepData, drop?: number, floor?: number) => {
+    const t = new Topo(d, floor);
     t.v.push({ point: [0.5, 0, 0], tol: 1e-7, id: 0, from: -1 });
     const { hi } = t.split(0, 0, 1, 0.5, t.v.length - 1);
     if (drop !== undefined) t.removedFaces.add(drop);
@@ -645,10 +678,12 @@ test('Topo.split: the second piece and each use\'s second copies with fresh ids,
   };
   const copies = (m: BrepData) => Array.from({ length: m.copy.id.length }, (_, k) => [m.copy.id[k], m.copy.source[k],
     Array.from(m.pool.copyPath.subarray(m.copy.first[k]!, m.copy.first[k]! + m.copy.count[k]!))]);
-  // Fresh ids from one above the largest: the copy table's (400), else another table's (a face's 300).
-  for (const [faceId, copyId, fresh] of [[300, 400, 401], [300, 150, 301]] as const) {
+  // Fresh ids from one above the largest: the copy table's (400), else another table's (a face's 300); from the
+  // least fresh id given where that's above (900), not where it's below (200).
+  for (const [faceId, copyId, fresh, floor] of [[300, 400, 401, undefined], [300, 150, 301, undefined],
+    [300, 400, 900, 900], [300, 400, 401, 200]] as const) {
     const d = cube(faceId, copyId), uses = [...d.coedge.edge.keys()].filter((c) => d.coedge.edge[c] === 0);
-    const { m } = splitFirst(d);
+    const { m } = splitFirst(d, undefined, floor);
     // The edge's second piece copies 9 (its id's source) through 77; each use's second copies the use's id.
     assert.deepEqual(copies(m), [[copyId, 9, [77]], [fresh, 9, [77]], [fresh + 1, d.coedge.id[uses[0]!], []],
       [fresh + 2, d.coedge.id[uses[1]!], []]]);
@@ -664,4 +699,147 @@ test('Topo.split: the second piece and each use\'s second copies with fresh ids,
   assert.deepEqual(copies(m).map((x) => x[1]), [9, 9, d.coedge.id[kept]]);
   assert.deepEqual(copies(m).map((x) => x[0]).filter((x) => !m.coedge.id.includes(x as number)
     && !m.edge.id.includes(x as number)), [], 'every copy row an id of the model');
+});
+
+/**
+ * A hole's wall grazing a side face, as bm2_ec_lever-A #0's: a cap F (id 1) on z = 0 between A, the x axis from
+ * (L, 0) to V = (0, 0), and B, the circle of radius r about (0, r - dip) from V to x = L, closed by C down x = L (a
+ * cusp at V; the circle dips `dip` below the axis, as lever-A's does by its source's rounding, so B crosses A about
+ * sqrt(2 r dip) from V, which puts F's loop in trouble); F_a (id 2) below A on the plane through the x axis tilted
+ * `tilt` (radians) from the vertical toward -y, its normal (0, -cos tilt, sin tilt); F_b (id 3) on the cylinder
+ * through B, down to z = -H, `sense` true its normal out of the hole (toward -y at V), false into it (+y: F_a's
+ * opposite, the two faces tangent along the cusp facing opposite ways where tilt is 0). Untilted, F_a and F_b share
+ * their edge down from V. Edges A, B, C ids 11, 12, 13, tolerance tol. `flip`: every loop reversed (F's then has B
+ * before A at V).
+ */
+function graze(r: number, tol: number, sense: boolean, tilt = 0, dip = 2e-10, L = 10, H = 10, flip = false):
+  BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const xq = L, yq = r - dip - Math.sqrt(r * r - L * L);
+  const down = [0, -Math.sin(tilt), -Math.cos(tilt)].map((x) => x * H);
+  const V = b.addVertex({ point: [0, 0, 0] }), P0 = b.addVertex({ point: [L, 0, 0] });
+  const Q = b.addVertex({ point: [xq, yq, 0] }), Vb = b.addVertex({ point: [0, 0, -H] });
+  const Qb = b.addVertex({ point: [xq, yq, -H] });
+  const Va = tilt ? b.addVertex({ point: down }) : Vb, P0a = b.addVertex({ point: [L, down[1]!, down[2]!] });
+  const lineE = (p: number[], q: number[], s: number, e: number, id = 0) => b.addEdge({ curve: b.addCurve({
+    kind: 'line', point: p, direction: q.map((x, i) => x - p[i]!).map((x, _, v) => x / Math.hypot(...v)),
+    magnitude: 1 }), start: s, end: e, sameSense: true, tolerance: tol, ...(id ? { id } : {}) });
+  const around = (z: number) => ({ origin: [0, r - dip, z], axis: [0, 0, 1], xDir: [0, -1, 0] });
+  const arc = (z: number, s: number, e: number, id = 0) => b.addEdge({ curve: b.addCurve({ kind: 'circle',
+    position: around(z), radius: r }), start: s, end: e, sameSense: true, tolerance: tol, ...(id ? { id } : {}) });
+  const A = lineE([L, 0, 0], [0, 0, 0], P0, V, 11), B = arc(0, V, Q, 12), C = lineE([xq, yq, 0], [L, 0, 0], Q, P0, 13);
+  const sideB = lineE([0, 0, 0], [0, 0, -H], V, Vb), bottomB = arc(-H, Vb, Qb), upB = lineE([xq, yq, -H], [xq, yq, 0],
+    Qb, Q);
+  const sideA = tilt ? lineE([0, 0, 0], down, V, Va) : sideB;
+  const aDown = lineE([L, 0, 0], [L, down[1]!, down[2]!], P0, P0a), aBottom = lineE([L, down[1]!, down[2]!], down,
+    P0a, Va);
+  type Use = { edge: number; orientation: 'forward' | 'reversed' };
+  const fwd = (edge: number): Use => ({ edge, orientation: 'forward' });
+  const rev = (edge: number): Use => ({ edge, orientation: 'reversed' });
+  const face = (id: number, surface: number, sameSense: boolean, coedges: Use[]) => ({
+    face: b.addFace({ surface, sameSense, id, loops: [{ kind: 'edge', bound: 'outer', coedges: !flip ? coedges
+      : coedges.reverse().map((u) => u.orientation === 'forward' ? rev(u.edge) : fwd(u.edge)) }] }), sense: true });
+  const cap = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const side = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0],
+    axis: [0, -Math.cos(tilt), Math.sin(tilt)], xDir: [1, 0, 0] } });
+  const wall = b.addSurface({ kind: 'cylinder', position: around(0), radius: r });
+  const faces = [face(1, cap, true, [fwd(A), fwd(B), fwd(C)]),
+    face(2, side, true, [rev(A), fwd(aDown), fwd(aBottom), rev(sideA)]),
+    face(3, wall, sense, [rev(B), fwd(sideB), fwd(bottomB), fwd(upB)])];
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
+    sense: true }] }) });
+  return b.finish();
+}
+
+test('coincidentEdges: a cusp whose neighbours lie on each other facing opposite ways (a hole grazing a side face) '
+  + 'left, the same cusp facing one way merged', () => {
+  // bm2_ec_lever-A #0's: radius 30, tolerance 1e-4. The circle parts from the axis past a tenth of the tolerance at
+  // x = sqrt(2 r PART tol) = 0.0245 (y = x^2 / 2 r).
+  for (const sense of [false, true]) {
+    const d = graze(30, 1e-4, sense);
+    assert.deepEqual(errors(d), []);
+    const r = mergeCoincident(module, d);
+    if (!sense) {
+      assert.equal(r, undefined, 'the hole facing the side face: left');
+      continue;
+    }
+    assert.ok(r, 'the wall facing the side face\'s way: merged');
+    assert.deepEqual(r.merged.map((m) => [m.face, ...m.edges]), [[1, 11, 12]]);
+    const m = r.merged[0]!, want = Math.sqrt(2 * 30 * PART * 1e-4);
+    assert.ok(Math.abs(m.length - want) < 1e-4, `length ${m.length}, ${want}`);
+  }
+});
+
+/**
+ * A slit's mouth: a lens F (id 1) on z = 0 between A, the x axis from (0, 0) to (10, 0), and B back from (10, 0) to
+ * (0, 0) bulging `bulge` toward +y; walls down to z = -5 under each, facing each other across the slit: F_a (id 2) on
+ * y = 0 facing +y, F_b (id 3) the extrusion of B facing -y, sharing their edges down from (0, 0) and (10, 0). Edges A
+ * and B ids 11 and 12, tolerance tol; the part's uncertainty `unc`.
+ */
+function slit(bulge: number, tol: number, unc: number): BrepData {
+  const b = new BrepBuilder({ uncertainty: unc }), H = 5;
+  const v0 = b.addVertex({ point: [0, 0, 0] }), v1 = b.addVertex({ point: [10, 0, 0] });
+  const w0 = b.addVertex({ point: [0, 0, -H] }), w1 = b.addVertex({ point: [10, 0, -H] });
+  const E = (c: ReturnType<typeof line> | ReturnType<typeof quad>, s: number, e: number, id = 0) =>
+    b.addEdge({ curve: b.addCurve(c), start: s, end: e, sameSense: true, tolerance: tol, ...(id ? { id } : {}) });
+  const down = (x: number) => ({ kind: 'line' as const, point: [x, 0, 0], direction: [0, 0, -1], magnitude: 1 });
+  const bow = (z: number) => [[10, 0, z], [5, 2 * bulge, z], [0, 0, z]];
+  const A = E(line([0, 0, 0], [10, 0, 0]), v0, v1, 11), B = E(quad(bow(0)), v1, v0, 12);
+  const s0 = E(down(0), v0, w0), s1 = E(down(10), v1, w1);
+  const aBottom = E(line([0, 0, -H], [10, 0, -H]), w0, w1), bBottom = E(quad(bow(-H)), w1, w0);
+  const fwd = (edge: number) => ({ edge, orientation: 'forward' as const });
+  const rev = (edge: number) => ({ edge, orientation: 'reversed' as const });
+  const face = (id: number, surface: number, coedges: { edge: number; orientation: 'forward' | 'reversed' }[]) =>
+    ({ face: b.addFace({ surface, sameSense: true, id, loops: [{ kind: 'edge', bound: 'outer', coedges }] }),
+      sense: true });
+  const top = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const wallA = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 1, 0], xDir: [1, 0, 0] } });
+  // (Along B, then down: its normal -y.)
+  const wallB = b.addSurface({ kind: 'bspline', uDegree: 2, vDegree: 1, uKnots: [0, 1], vKnots: [0, H],
+    uMultiplicities: [3, 3], vMultiplicities: [2, 2], poles: bow(0).map(([x, y]) => [[x!, y!, 0], [x!, y!, -H]]),
+    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
+  // (Each wall's loop wound about its normal, the lens's the other way round both: a shell oriented throughout.)
+  const faces = [face(1, top, [rev(A), rev(B)]), face(2, wallA, [fwd(A), fwd(s1), rev(aBottom), rev(s0)]),
+    face(3, wallB, [fwd(B), fwd(s0), rev(bBottom), rev(s1)])];
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
+    sense: true }] }) });
+  return b.finish();
+}
+
+test('coincidentEdges: walls facing each other merged where they lie on each other whole (a slit, closed for '
+  + 'flatPieceDrop), left where not', () => {
+  // B within 0.0005 of A end to end, the edges' tolerance 0.01: the lens merged whole (as sliver's). The walls as far
+  // apart: on each other within the part's tolerance at 0.001, not at 0.0001 (the edges' tolerance still 0.01).
+  for (const [unc, merged] of [[0.001, true], [0.0001, false]] as const) {
+    const d = slit(0.0005, 0.01, unc);
+    assert.deepEqual(errors(d), []);
+    const r = mergeCoincident(module, d);
+    assert.equal(!!r, merged, `uncertainty ${unc}`);
+    if (r) assert.deepEqual(r.removed, [1]);
+  }
+});
+
+test('coincidentEdges: neighbours folded only within FOLD_ANGLE of back to back', () => {
+  // A wider cusp (radius 50, tolerance 0.01: x = sqrt(2 r PART tol) = 0.316), F_a tilted half and one and a half
+  // FOLD_ANGLE off F_b's opposite at V (F_b turning a further 0.316 / 50 along the stretch).
+  // (Each way round: the pair's first edge A, then B, whose face turns 0.2 over its whole length.)
+  for (const [tilt, merged, flip] of [[0, false, false], [FOLD_ANGLE / 2, false, false],
+    [1.5 * FOLD_ANGLE, true, false], [0, false, true]] as const) {
+    const d = graze(50, 0.01, false, tilt, 2e-10, 10, 10, flip);
+    assert.deepEqual(errors(d), []);
+    const r = mergeCoincident(module, d);
+    assert.equal(!!r, merged, `tilt ${tilt}, flip ${flip}`);
+    if (r) assert.deepEqual(r.merged.map((m) => [m.face, ...m.edges]), [[1, 11, 12]]);
+  }
+});
+
+test('coincidentEdges: neighbours folded only where back to back along the whole stretch', () => {
+  // Radius 0.6, tolerance 0.001: the stretch sqrt(2 r PART tol) = 0.011 (past LENGTH x the tolerance), along which
+  // F_b turns 0.011 / 0.6 = 0.018 about z. F_a tilted 0.099 about x: within FOLD_ANGLE of F_b's opposite at V, past
+  // it at the stretch's end (sqrt(0.099^2 + 0.018^2) = 0.1007).
+  const d = graze(0.6, 0.001, false, 0.099, 2e-10, 0.3, 1);
+  assert.deepEqual(errors(d), []);
+  const r = mergeCoincident(module, d);
+  assert.ok(r, 'merged');
+  assert.deepEqual(r.merged.map((m) => [m.face, ...m.edges]), [[1, 11, 12]]);
 });

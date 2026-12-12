@@ -50,7 +50,8 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
       expected: NaN, expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
       `#${id}`);
   }
-  // Without normals: (e) unchecked; without edge polylines: holes unknown; without the model: only the meshed faces.
+  // Without normals: crit-turned unchecked; without edge polylines: holes unknown; without the model: only the meshed
+  // faces.
   const bare = { ...sound(), faces: sound().faces.filter((f) => f.entityId !== 26) };
   delete bare.normals;
   delete bare.edges;
@@ -60,7 +61,8 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
   assert.deepEqual([...r2.holeEdges], [-1, -1, -1, -1, -1]);
 });
 
-test('(k) and (b): a face without triangles, short of its area; over, short and unverified by the oracle', () => {
+test('crit-complete and crit-area: a face without triangles, short of its area; over, short and unverified by the '
+  + 'oracle', () => {
   const r = sound();
   r.faces = r.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f));
   r.oracle = r.oracle!.filter((o) => o.entityId !== 24).map((o) => (o.entityId === 21 ? { ...o, area: 0.5 }
@@ -85,8 +87,8 @@ test('(k) and (b): a face without triangles, short of its area; over, short and 
   assert.equal(of(left, 26).triangles, 0);
 });
 
-test('(b) unmeasurable: where the oracle trusts no area and the backend finds the face unsound; with an oracle area, '
-  + 'judged by it', () => {
+test('crit-area unmeasurable: where the oracle trusts no area and the backend finds the face unsound; with an oracle '
+  + 'area, judged by it', () => {
   const r = sound();
   r.oracle = r.oracle!.filter((o) => o.entityId !== 24 && o.entityId !== 26);
   r.measures = [21, 24, 25, 26].map((entityId) => ({ entityId, area: 1, perimeter: 4, valid: entityId === 26 }));
@@ -97,7 +99,7 @@ test('(b) unmeasurable: where the oracle trusts no area and the backend finds th
   assert.equal(of(rec, 22).areaClass, AREA.pass);
 });
 
-test('(m): a fold, its facets wound consistently and more than 90 degrees apart, counted with the smaller '
+test('crit-folds: a fold, its facets wound consistently and more than 90 degrees apart, counted with the smaller '
   + 'triangle\'s area; a turn of 55 degrees isn\'t one, nor two uses wound the same way', () => {
   // Each face: triangle (0,0,0) (1,0,0) (0,1,0), and one across its edge (1,0,0)-(0,1,0) to q.
   // (Face 4: across the edge, flat but wound the same way, an orientation flip rather than a fold.)
@@ -133,7 +135,7 @@ test('(m): a fold, its facets wound consistently and more than 90 degrees apart,
   assert.ok(Math.abs(t.foldArea! - Math.hypot(0.1, 0.1, 0.6) / 2 - Math.hypot(0.1, 0, 0.2) / 2) < 1e-6);
 });
 
-test('(b): a face two shells use is meshed in each, judged against twice its area', () => {
+test('crit-area: a face two shells use is meshed in each, judged against twice its area', () => {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
   const vs = corners.map((point) => b.addVertex({ point }));
@@ -156,7 +158,8 @@ test('(b): a face two shells use is meshed in each, judged against twice its are
   assert.deepEqual([rec.area[0], rec.oracleArea[0], rec.areaClass[0]], [2, 2, AREA.pass]);
 });
 
-test('(l) and (a.1): a degenerate triangle counted and left out of the edges; a triangle twice; a hole', () => {
+test('crit-degenerate and crit-manifold (within the face): a degenerate triangle counted and left out of the edges; a '
+  + 'triangle twice; a hole', () => {
   const r = sound();
   const f21 = r.faces.find((f) => f.entityId === 21)!, f22 = r.faces.find((f) => f.entityId === 22)!;
   const ix = Array.from(r.indices);
@@ -189,8 +192,8 @@ test('(l) and (a.1): a degenerate triangle counted and left out of the edges; a 
   for (const id of FACES) assert.equal(of(h, id).holeEdges, users.includes(id) ? 1 : 0, `#${id}`);
 });
 
-test('(e), (f) and (g): turned facets against their shipped normals; the smallest angle, under minAngle; the longest '
-  + 'edge', () => {
+test('crit-turned, crit-smallest-angle and crit-longest-edge: turned facets against their shipped normals; the '
+  + 'smallest angle, under minAngle; the longest edge', () => {
   const r = sound();
   const f25 = r.faces.find((f) => f.entityId === 25)!;
   const normals = Float32Array.from(r.normals!);
@@ -215,7 +218,8 @@ test('(e), (f) and (g): turned facets against their shipped normals; the smalles
   assert.deepEqual(of(faceRecords(req, split, model), 26), of(faceRecords(req, sound(), model), 26));
 });
 
-test('(c), (d) and (h): the backend\'s own checks and expected counts where it reports them, else the first meshing\'s',
+test('crit-distance, crit-angle and crit-triangles: the backend\'s own checks and expected counts where it reports '
+  + 'them, else the first meshing\'s',
   () => {
     const r = { ...sound(), reported: [{ entityId: 21, deviationCheck: CHECK.lowerBound, deviation: 0.3,
       normalCheck: CHECK.failedUnmeasured, normalAngle: NaN, expected: 12 },
@@ -233,7 +237,8 @@ test('(c), (d) and (h): the backend\'s own checks and expected counts where it r
     assert.equal(of(rec, 24).deviationCheck, CHECK.unchecked);
   });
 
-test('(a.2) and (j): written by joinResult and orientResult where the result has records', () => {
+test('crit-manifold (sewn) and crit-oriented: written by joinResult and orientResult where the result has records',
+  () => {
   const rec = faceRecords(req, sound(), model);
   // Joined with nothing open: every face 0; without edge polylines, unknown.
   const joined = joinResult(model, { ...sound(), records: rec }, D);
@@ -272,7 +277,7 @@ test('records compose as their meshes do, and survive JSON (NaN as null)', () =>
   assert.equal(recordsFromJson({ entityId: [1], triangles: [] }), undefined);
 });
 
-test('(h) shared: a face without a count of its own takes the other backend\'s cap where it has one, as the '
+test('crit-triangles shared: a face without a count of its own takes the other backend\'s cap where it has one, as the '
   + 'fallback composes the part', async () => {
   const reported = (expected: number) => FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
     deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected }));
@@ -323,7 +328,7 @@ test('(h) shared: a face without a count of its own takes the other backend\'s c
 });
 
 
-test('(c)\'s tolerance: the part\'s (its uncertainty), widened by the face\'s own where larger', () => {
+test('crit-distance\'s tolerance: the part\'s (its uncertainty), widened by the face\'s own where larger', () => {
   const m = cube().finish();
   const row = [...m.face.id].indexOf(22);
   m.face.tolerance[row] = 0.5;
@@ -338,7 +343,8 @@ test('(c)\'s tolerance: the part\'s (its uncertainty), widened by the face\'s ow
   assert.ok(Number.isNaN(faceRecords(req, sound(), undefined).tolerance[0]!));
 });
 
-test('(b) over judged by the boundary chords\' bulge where the model lets it be measured, as the fallback\'s judge',
+test('crit-area over judged by the boundary chords\' bulge where the model lets it be measured, as the fallback\'s '
+  + 'judge',
   () => {
   const rec = (radius: number, n: number, d: number, lift = 0, withModel = true, uses = 1) => {
     const m = plateMesh([0, 0, 0], 10, n, radius);
@@ -365,7 +371,7 @@ test('(b) over judged by the boundary chords\' bulge where the model lets it be 
   assert.equal(rec(9, 8, 1, 1.25), AREA.over);
   // A face two shells use: d x P (twice) as before, its bulge not asked (its copies weld into no boundary).
   assert.equal(rec(9, 8, 1, 1.25, true, 2), AREA.pass);
-  // The backend's own measure alone (a healed B-spline's can be short by half): not the oracle's, so (b) is
+  // The backend's own measure alone (a healed B-spline's can be short by half): not the oracle's, so crit-area is
   // unverified with the model too, the bulge not asked.
   const m = plateMesh([0, 0, 0], 10, 16, R);
   const own: TessellationResult = { origin: m.origin, indices: m.indices, diagnostics: [],

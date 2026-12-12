@@ -39,6 +39,9 @@ Both tools (`bin/step2json.ts`, `bin/stepconv.ts`) read a file or standard input
 ```
 Usage: step2json [options] <file.stp | file.stpZ | ->
 
+Converts a STEP file to JSON. '-' reads standard input.
+
+Options:
   -o, --output <file>    write here instead of standard output
   -m, --mode <mode>      raw (default): every instance, losslessly
                          semantic: product structure, units, styles, validation properties
@@ -97,6 +100,9 @@ On the largest corpus file (59 MB, 537k instances), raw output takes 1.2 s and s
 
 ```
 Usage: stepconv [options] <file.stp | file.stpZ | -> -o <output>
+
+Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
+reads standard input; '-o -' writes standard output (with --format).
 
 Formats:
   threejs    .json        three.js JSON Object Scene format 4 (THREE.ObjectLoader)
@@ -165,17 +171,17 @@ Options:
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
       --heal, --no-heal    heal the parts' B-rep models before anything else reads them (cad-heal), or leave them
-                           exactly as imported (default: as imported); what healing changed is
-                           in the warnings, a tolerance grown past its limit an error
+                           exactly as imported (default: healed); what healing
+                           changed is in the warnings, a tolerance grown past its limit an error
       --heal-on <fixes>, --heal-off <fixes>
                            these fixes on or off (comma-separated), healing on: strayPole, pcurveMissingOnPlane,
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
-                           sliverCollapse, segmentJoin, loopSense (all on by default but shortEdgeCollapse and
-                           the pcurveMissing ones, which make a p-curve for
-                           every bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
-                           pcurveMissing: the last two;
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop (all on by default but
+                           shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
+                           on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
+                           the last two;
                            orientShells turns a solid's shell facing into its material; pcurveTight fits p-curves
                            tightly where the loose projections collapse a face; coincidentEdges merges consecutive
                            edges within their tolerance of each other, removing a face left with no area;
@@ -191,11 +197,12 @@ Options:
                            sides made one edge; segmentJoin joins a curve-bounded face's boundary segments that meet
                            in another order or sense than the source gives; loopSense takes a face's free edge on
                            a circle the other way round where its loops would otherwise wind round its surface as
-                           no face can)
+                           no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
+                           other, facing opposite ways, within the tolerance, enclosing no volume)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default 0.0025: as fine as the fine profile meshes)
-  -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0: one at a time
-                           on the main thread, without a timeout
+  -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0:
+                           one at a time on the main thread, without a timeout
       --timeout <s>        per part, in a worker (default 120; under the analysis target
                            900); 0: none
       --cache <dir>        cache tessellations in this directory
@@ -205,10 +212,12 @@ Options:
       --target <name>      rendering, manufacturing, analysis or none: what the meshes are for (cad-scene's README):
                            the target's meshing limits asked of the backends, each face's mesh chosen between the
                            backend's and the fallback's by its levels, a face in error withheld and its part
-                           failing the run: exit 4, nothing written (default: 3MF manufacturing, glTF and three.js
-                           rendering, STEP none)
-      --exclude-failing    with a target, the parts with a face in error (or that failed to tessellate) left out
-                           and the rest written, their errors still said
+                           failing the run, as does a mesh not a closed manifold under manufacturing and analysis:
+                           exit 4, nothing written (default: 3MF manufacturing, glTF and three.js rendering, STEP
+                           none)
+      --exclude-failing    with a target, the parts failing it (a face in error, a mesh not a closed manifold
+                           under manufacturing or analysis, or a part that failed to tessellate) left out and the
+                           rest written, their errors still said
       --describe-target <name>
                            print the target's levels, each criterion's true limit, its meshing limits and when
                            the fallback is asked; exit
@@ -246,7 +255,9 @@ import 0.0 s, tessellation 0.5 s (medium: 0.1 mm, 15 deg), export 0.0 s
 0 errors, 0 warnings, 1 notes
 ```
 
-For programs, the same summary as data: `--summary-json <file>` writes it as JSON (with `-q` too), and `stepconv(argv, io, { onSummary })` hands it over in the same process (`StepconvSummary`): the exit code; the parts (all, B-rep, tessellated, placed; those that failed to tessellate and those failing the target, each by index and source id); triangles; bytes written; the profile, deflections and target; the times in ms (import, tessellation with healing's overlapping time in it, export, and each phase's parts' time, `work`); each mesh cache's counts; the errors, warnings and notes counted; and under a target the faces withheld, with how many are in error by each criterion (a face under each it's past). Read it rather than the text, which is for people and may change.
+For programs, the same summary as data: `--summary-json <file>` writes it as JSON (with `-q` too), and `stepconv(argv, io, { onSummary })` hands it over in the same process (`StepconvSummary`): the exit code; the parts (all, B-rep, tessellated, placed; those that failed to tessellate, each with its errors' codes and data (a pool's time limit, for one, `errorCode` `cpuTimeout` or `timeout`), and those failing the target, each by index and source id); triangles; bytes written; the profile, deflections and target; the times in ms (import, tessellation with healing's overlapping time in it, export, and each phase's parts' time, `work`); each mesh cache's counts; the errors, warnings and notes counted, and every diagnostic said (`diagnostics.list`: each one's severity, code, data and source, the whole list, whatever the text lists: on a large model, a `face.verdict` for each of many faces), as `SaidDiagnostic`; under a target the faces withheld, with how many are in error by each criterion (a face under each it's past); whether `--keep-failing` kept faces; and the pool's time per part in ms (0: none; absent without a pool); and, meshed with a fallback backend, what it meshed: parts whole (by why: the first backend's problem's kind, a thrown one's `errorCode`), and the parts with faces by it and those faces. The JSON is written in pieces, the list an entry a line, so a long list never makes one string. Read it rather than the text, which is for people and may change.
+
+Where `stepconv` stops before converting, it says why as a code and data: a `StepconvRefusal` (`refusals.ts`), handed to `opts.onRefused` (`code`, `data`, `exit`: 1 for a usage refusal, such as `notAllowed` with the option, the value given and those allowed, or `onlyFor` with the option and the output format it applies to; 2 for a failure: `read`, `write`, `backendStart`, `heal`, with the file system's `nodeCode` where it gives one). Standard error says its words (`refusalMessage`, one builder per code), then for a usage refusal the usage.
 
 What each format holds:
 

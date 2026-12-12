@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrepBuilder, BrepFormatError } from '../../cad-brep/src/index.ts';
 import { box } from '../../cad-brep/test/models.ts';
-import { fixesOn, HEAL_FIXES, healPart, healScene, UnknownFixError } from '../src/index.ts';
+import { fixesOn, HEAL_FIXES, type HealProgress, healPart, healScene, type HealSceneProgress, UnknownFixError }
+  from '../src/index.ts';
 
 test('fixesOn: every fix but the pcurveMissing ones and shortEdgeCollapse by default, none with heal false, each '
   + 'one off by name, unknown names refused', () => {
@@ -35,18 +36,18 @@ test('healPart with heal false gives the model as it is', async () => {
 test('progress: each part, each step, and every PROGRESS_EVERY coedges through the curves', async () => {
   const { PROGRESS_EVERY } = await import('../src/curves.ts');
   const { cylinderSide } = await import('./models.ts');
-  const said: string[] = [];
+  const said: HealSceneProgress[] = [];
   const scene = { parts: [{ brep: { model: cylinderSide().finish() }, sources: [] }],
     diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
-  await healScene(scene, { progress: (w) => said.push(w) }, await (await import('@ncotb/cad-geom')).init());
-  assert.deepEqual(said, ['part 0 of 1', 'part 0 of 1: strayPole', 'part 0 of 1: segmentJoin',
-    'part 0 of 1: vertexSplit', 'part 0 of 1: poleClose', 'part 0 of 1: sliverCollapse', 'part 0 of 1: loopSense',
-    'part 0 of 1: pcurveTight',
-    'part 0 of 1: ranges and vertexTolerance', 'part 0 of 1: coincidentEdges', 'part 0 of 1: trimOvershoot',
-    'part 0 of 1: vertexOnEdge', 'part 0 of 1: flatPieceDrop', 'part 0 of 1: loopSense: face bounds',
-    'part 0 of 1: orientShells', 'part 0 of 1: orientShells: faces',
-    'part 0 of 1: loopSense: face bounds (the faces flagged)', 'part 0 of 1: orientShells: shells',
-    'part 0 of 1: looseSide', 'part 0 of 1: judging measures', 'part 0 of 1: the healed model and its analysis'],
+  await healScene(scene, { progress: (p) => said.push(p) }, await (await import('@ncotb/cad-geom')).init());
+  const at: (HealProgress | undefined)[] = [undefined, { fix: 'strayPole' }, { fix: 'segmentJoin' },
+    { fix: 'vertexSplit' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' }, { fix: 'loopSense' },
+    { fix: 'pcurveTight' }, { stage: 'ranges' }, { fix: 'coincidentEdges' }, { fix: 'trimOvershoot' },
+    { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' }, { fix: 'loopSense', stage: 'faceBounds', flagged: false },
+    { fix: 'orientShells' }, { fix: 'orientShells', stage: 'faces' },
+    { fix: 'loopSense', stage: 'faceBounds', flagged: true }, { fix: 'orientShells', stage: 'shells' },
+    { fix: 'looseSide' }, { stage: 'judging' }, { stage: 'finishing' }];
+  assert.deepEqual(said, at.map((a) => ({ part: 0, parts: 1, ...(a ? { at: a } : {}) })),
     `fewer than ${PROGRESS_EVERY} coedges: no coedge line`);
 });
 
@@ -56,41 +57,60 @@ test('progress through a part of more than PROGRESS_EVERY coedges: a line every 
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   // Enough boxes for a few hundred coedges (24 each).
   for (let k = 0; k < Math.ceil(2.5 * PROGRESS_EVERY / 24); k++) box(b, [1, 2, 3], [3 * k, 0, 0], 100 * k);
-  const said: string[] = [], d = b.finish();
-  await healPart(d, { progress: (w) => said.push(w) }, await (await import('@ncotb/cad-geom')).init());
-  const lines = said.filter((w) => w.startsWith('curves: coedge'));
-  assert.equal(lines.length, Math.floor(d.coedge.edge.length / PROGRESS_EVERY));
-  assert.match(lines[0]!, new RegExp(`^curves: coedge ${PROGRESS_EVERY} of ${d.coedge.edge.length} \\(face \\d+, `
-    + `coedge #\\d+ \\(edge #\\d+\\)\\)$`));
+  const said: HealProgress[] = [], d = b.finish(), nc = d.coedge.edge.length;
+  await healPart(d, { progress: (p) => said.push(p) }, await (await import('@ncotb/cad-geom')).init());
+  const lines = said.filter((p): p is Extract<HealProgress, { stage: 'curves' }> => p.stage === 'curves');
+  assert.equal(lines.length, Math.floor(nc / PROGRESS_EVERY));
+  // Each names a face (a row), one of its coedges (an id) and that coedge's edge (an id).
+  const uses = (f: number) => {
+    const out: [number, number][] = [];
+    for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
+      for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) {
+        out.push([d.coedge.id[c]!, d.edge.id[d.coedge.edge[c]!]!]);
+      }
+    }
+    return out;
+  };
+  lines.forEach((p, k) => {
+    assert.deepEqual([p.done, p.total], [(k + 1) * PROGRESS_EVERY, nc]);
+    assert.ok(uses(p.face).some(([c, e]) => c === p.coedge && e === p.edge), JSON.stringify(p));
+  });
 });
 
-test('progress within the faces and shells steps: at most every PROGRESS_MS, saying how far they are', async () => {
+test('progress within the faces, shells and judging steps: at most every PROGRESS_MS, saying how far they are',
+  async () => {
   const { PROGRESS_MS } = await import('../src/index.ts');
   const { cube } = await import('../../cad-brep/test/models.ts');
-  const d = cube().finish(), said: string[] = [];
+  const d = cube().finish(), said: HealProgress[] = [];
   const geom = await (await import('@ncotb/cad-geom')).init();
   // A clock that moves PROGRESS_MS at every reading: every face measured or asked for is past the last message.
   const real = performance.now;
   let t = 0;
   performance.now = () => (t += PROGRESS_MS);
   try {
-    await healPart(d, { progress: (w) => said.push(w) }, geom);
+    await healPart(d, { progress: (p) => said.push(p) }, geom);
   } finally {
     performance.now = real;
   }
-  const faces = said.filter((w) => w.startsWith('orientShells: faces, '));
-  assert.deepEqual(faces, Array.from({ length: 6 }, (_, k) => `orientShells: faces, ${k} of 6 measured`));
-  const shells = said.filter((w) => w.startsWith('orientShells: shells, '));
+  const within = (p: HealProgress) => 'done' in p && p.done !== undefined;
+  const faces = said.filter((p) => p.stage === 'faces' && within(p));
+  assert.deepEqual(faces, Array.from({ length: 6 }, (_, k) => ({ fix: 'orientShells', stage: 'faces', done: k,
+    total: 6 })));
+  const shells = said.filter((p) => p.stage === 'shells' && within(p));
   assert.ok(shells.length > 0);
-  assert.match(shells[0]!, /^orientShells: shells, 0 faces' measures asked$/);
-  // Each after its step's own line, before the next step's.
-  const at = (w: string) => said.indexOf(w);
-  assert.ok(at('orientShells: faces') < at(faces[0]!) && at(faces[5]!) < at('orientShells: shells'));
-  assert.ok(at('orientShells: shells') < at(shells[0]!));
+  assert.deepEqual(shells[0], { fix: 'orientShells', stage: 'shells', done: 0 });
+  // Each after its step's own, before the next step's.
+  const at = (stage: string) => said.findIndex((p) => p.stage === stage && !within(p));
+  assert.ok(at('faces') < said.indexOf(faces[0]!) && said.indexOf(faces[5]!) < at('shells'));
+  assert.ok(at('shells') < said.indexOf(shells[0]!));
+  // Judging the measures, a face at a time, after its own.
+  const judging = said.filter((p) => p.stage === 'judging' && within(p));
+  assert.deepEqual(judging, Array.from({ length: 6 }, (_, k) => ({ stage: 'judging', done: k, total: 6 })));
+  assert.ok(at('judging') < said.indexOf(judging[0]!));
   // With the real clock a quick part sends none.
-  const quick: string[] = [];
-  await healPart(d, { progress: (w) => quick.push(w) }, geom);
-  assert.deepEqual(quick.filter((w) => w.includes(', ')), []);
+  const quick: HealProgress[] = [];
+  await healPart(d, { progress: (p) => quick.push(p) }, geom);
+  assert.deepEqual(quick.filter(within), []);
 });
 
 test('healScene with parts healing at once: diagnostics in the parts\' order however they finish, each part its own '
@@ -158,10 +178,10 @@ test('poolHealer: healJob in the pool by the module given, its progress passed, 
   + 'and HEAL_TIMEOUT_MS of wall time', async () => {
   const { HEAL_CPU_TIMEOUT_MS, HEAL_TIMEOUT_MS, poolHealer } = await import('../src/index.ts');
   const calls: unknown[][] = [];
-  const said: string[] = [];
+  const said: HealProgress[] = [];
   const pool = { run: async <T>(...a: unknown[]) => {
     calls.push(a);
-    (a[2] as { onProgress: (m: string) => void }).onProgress('half way');
+    (a[2] as { onProgress: (m: string, d: unknown) => void }).onProgress('the words', { fix: 'strayPole' });
     return 'healed' as T;
   } };
   const req = { model: {} as never, options: {} };
@@ -170,7 +190,7 @@ test('poolHealer: healJob in the pool by the module given, its progress passed, 
   const opts = calls[0]![2] as { timeoutMs: number; cpuTimeoutMs: number };
   assert.deepEqual([opts.timeoutMs, opts.cpuTimeoutMs], [HEAL_TIMEOUT_MS, HEAL_CPU_TIMEOUT_MS]);
   assert.ok(HEAL_TIMEOUT_MS > HEAL_CPU_TIMEOUT_MS);
-  assert.deepEqual(said, ['half way']);
+  assert.deepEqual(said, [{ fix: 'strayPole' }]);
 });
 
 test('healing time: healPart\'s wall ms, set on each part healScene heals (healMs), cleared where its healing fails',

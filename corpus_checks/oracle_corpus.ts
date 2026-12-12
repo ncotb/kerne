@@ -26,14 +26,14 @@
 // 1 + 1e-5 (against today's oracle's perimeter, within 1e-6, where both trust a face and its vertices are on its
 // curves), PLANT=free a free-form face's area by 1 + 1e-5 (each planted face a measure agreed with within 1e-6 must
 // no longer agree within 1e-6).
-// HEAL=1 heals each part's model at import (cad-heal's healScene, in a pool of MESH_WORKERS workers, each part within
-// HEAL_CPU_TIMEOUT_MS of CPU time), so the oracle measures the healed models; run with IDLE_MS=0 (a part's healing
-// says nothing to the runner for minutes).
+// Healed, as importers give a model (cad-heal's healScene with its default fixes, in a pool of MESH_WORKERS workers,
+// each part within HEAL_CPU_TIMEOUT_MS of CPU time): what's compared is what a user gets; HEAL=0 the models as read.
+// Run with IDLE_MS=0 (a part's healing says nothing to the runner for minutes; round.ts sets it).
 // Usage: node --max-old-space-size=8192 corpus_checks/oracle_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, edgeParams, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
-import { meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
+import { failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
 import { modelFaceArea, trustedArea } from '../packages/cad-scene/src/area-oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
@@ -63,7 +63,8 @@ const plant = process.env.PLANT;
 const kindName = (k: number) => Object.keys(SURFACE_KIND).find((n) => SURFACE_KIND[n as keyof typeof SURFACE_KIND]
   === k) ?? `kind ${k}`;
 
-type Tally = Record<string, { n: number; ex: string[] }>;
+/** Groups and their first examples; `show` whether the report prints them (not for groups of agreement). */
+type Tally = Record<string, { n: number; ex: string[]; show: boolean }>;
 const fresh = () => ({
   files: 0, skipped: 0, parts: 0, faces: 0, failed: [] as string[],
   coverage: {} as Tally, vsToday: {} as Tally, vsOcct: {} as Tally, refereed: {} as Tally, free: {} as Tally,
@@ -75,8 +76,8 @@ const fresh = () => ({
 });
 type Result = ReturnType<typeof fresh>;
 
-function add(t: Tally, key: string, ex: string) {
-  const e = t[key] ??= { n: 0, ex: [] };
+function add(t: Tally, key: string, ex: string, show = true) {
+  const e = t[key] ??= { n: 0, ex: [], show };
   e.n++;
   if (e.ex.length < EXAMPLES) e.ex.push(ex);
 }
@@ -158,7 +159,7 @@ function freeFace(R: Result, m: FaceMeasure, at: string, om: { area: number; val
   }
   const rel = best(a), near = refs.filter(([, x]) => Math.abs(x - a) / Math.abs(a) <= 1e-6).map(([w]) => w);
   if (ok) bin(R.freeHist, rel);
-  let cls: string;
+  let cls: string, show = true;
   const nearest = refs.reduce((p, q) => Math.abs(q[1] - a) < Math.abs(p[1] - a) ? q : p);
   // A mesh's area is off its face's by up to about its perimeter times the deflection (an inscribed boundary).
   const resolution = m.perimeter.status === 'ok' ? m.perimeter.value * LINEAR_MM : Infinity;
@@ -166,11 +167,17 @@ function freeFace(R: Result, m: FaceMeasure, at: string, om: { area: number; val
   // measures may take instead) can differ by that strip along the perimeter.
   const strip = m.perimeter.status === 'ok' ? m.perimeter.value * uncertainty : 0;
   const inStrip = Math.abs(nearest[1] - a) <= strip ? ', within the tolerance strip' : '';
-  if (rel <= 1e-6) cls = `within 1e-6 of ${near.length === refs.length && refs.length > 1 ? 'both measures'
-    : `${near.join(' and ')}'s measure${refs.length > 1 ? ' only' : ''}`}`;
+  if (rel <= 1e-6) {
+    cls = `within 1e-6 of ${near.length === refs.length && refs.length > 1 ? 'both measures'
+      : `${near.join(' and ')}'s measure${refs.length > 1 ? ' only' : ''}`}`;
+    show = false;
+  }
   else if (refs.length > 1 && Math.abs(refs[0]![1] - refs[1]![1]) <= 1e-6 * Math.abs(a)) {
     cls = `the measures within 1e-6 of each other, not of ours${inStrip}: DISAGREE`;
-  } else if (rel <= 1e-4) cls = 'within 1e-4 of a measure';
+  } else if (rel <= 1e-4) {
+    cls = 'within 1e-4 of a measure';
+    show = false;
+  }
   else if (meshArea === undefined || meshArea === 0) cls = 'past 1e-4 of the measures, OCCT has no mesh of it';
   else if (Math.abs(nearest[1] - a) <= resolution) {
     cls = 'past 1e-4 of the measures, within OCCT\'s mesh\'s resolution (perimeter x deflection)';
@@ -180,7 +187,7 @@ function freeFace(R: Result, m: FaceMeasure, at: string, om: { area: number; val
       : `past 1e-4, OCCT's mesh nearer ${nearest[0]}'s measure${inStrip}: DISAGREE`;
   }
   add(R.free, `${side}: ${cls}`, `${at}: ours ${a.toPrecision(10)} (+/- ${m.area.error.toPrecision(2)}), ${refs.map(
-    ([w, x]) => `${w}'s ${x.toPrecision(10)}`).join(', ')}, OCCT's mesh ${meshArea?.toPrecision(8)}`);
+    ([w, x]) => `${w}'s ${x.toPrecision(10)}`).join(', ')}, OCCT's mesh ${meshArea?.toPrecision(8)}`, show);
   if (planted && rel <= 1e-6) {
     R.planted++;
     if (best(a * (1 + FREE_PLANT)) > 1e-6) R.plantedCaught++;
@@ -190,7 +197,7 @@ function freeFace(R: Result, m: FaceMeasure, at: string, om: { area: number; val
 
 let pool: WorkerTessellator, smlib: WorkerTessellator | undefined, healPool: WorkerTessellator | undefined;
 let module: OracleModule, maxBytes = 1e9, healWorkers = 1;
-const heal = process.env.HEAL === '1';
+const heal = process.env.HEAL !== '0';
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
@@ -215,7 +222,8 @@ export const check: FileCheck<undefined, Result> = {
     const bytes = fs.readFileSync(path);
     if (bytes.length > maxBytes) { R.skipped++; return R; }
     const { scene } = await importStep(new Uint8Array(bytes), heal ? { heal: { heal: true, concurrency: healWorkers,
-      healer: poolHealer(healPool!, import.meta.resolve('../packages/cad-heal/src/index.ts')) } } : {});
+      healer: poolHealer(healPool!, import.meta.resolve('../packages/cad-heal/src/index.ts')) } }
+      : { heal: { heal: false } });
     R.files++;
     const meshes = new Map<number, Mesh | undefined>();
     await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR,
@@ -234,7 +242,8 @@ export const check: FileCheck<undefined, Result> = {
       if (smlib && hasFree) {
         const r = await smlib.tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer), origin: part.origin,
           linearDeflection: LINEAR_MM, angularDeflection: ANGULAR, measures: true }).catch((e: Error) => e);
-        if (r instanceof Error) R.smlibFailed++;
+        // (A part SMLib failed: thrown, or said so in its result.)
+        if (r instanceof Error || failedPart(r)) R.smlibFailed++;
         else smArea = new Map((r.measures ?? []).filter((x) => x.valid !== false).map((x) => [x.entityId, x.area]));
       }
       // (A healed model with its analysis: its p-curves' deviations, healing's, which the oracle's bound takes.)
@@ -276,10 +285,12 @@ export const check: FileCheck<undefined, Result> = {
           const b = !Number.isFinite(near) ? 'no measure' : near <= 1e-9 ? 'within 1e-9' : near <= 1e-6 ? 'within 1e-6'
             : near <= 1e-4 ? 'within 1e-4' : near <= 1e-2 ? 'within 1e-2' : 'past 1e-2';
           add(R.trustChange, `${ok ? 'newly trusted' : 'newly refused'}: ${kind.padEnd(11)} the nearer measure ${b}`,
-            `${at}: ${m.area.value} vs ${refs.map((x) => x.area).join(', ')}, boundary ${m.boundary.toPrecision(3)}`);
+            `${at}: ${m.area.value} vs ${refs.map((x) => x.area).join(', ')}, boundary ${m.boundary.toPrecision(3)}`,
+            !(near <= 1e-4));
         }
-        add(R.coverage, `${kind.padEnd(11)} ${m.area.status !== 'ok' ? `${m.area.status}: ${m.why}`
-          : ok ? 'trusted' : m.flags.length ? `flagged ${m.flags.join(', ')}` : 'error estimate past 1e-9'}`, at);
+        add(R.coverage, `${kind.padEnd(11)} ${m.area.status !== 'ok' ? `${m.area.status}${m.why ? `: ${m.why}` : ''}`
+          : ok ? 'trusted' : m.flags.length ? `flagged ${m.flags.join(', ')}` : 'error estimate past 1e-9'}`, at,
+          m.area.status !== 'ok' || !ok);
         // Today's oracle, where it covers the face.
         t0 = performance.now();
         const t = modelFaceArea(d, f);
@@ -307,7 +318,8 @@ export const check: FileCheck<undefined, Result> = {
                 ? ', OCCT nearer ours' : ', OCCT nearer today\'s'}`;
               add(R.vsToday, diff <= slack ? `both trust, areas agree${onCurves ? '' : ' (vertices off their curves)'}`
                 : `both trust, areas DISAGREE${third}`, `${at}: ${m.area.value} vs ${t.area} (+/- ${
-                  t.error.toPrecision(2)}, vertex gap ${gap.toPrecision(2)}${om ? `, OCCT ${om.area}` : ''})`);
+                  t.error.toPrecision(2)}, vertex gap ${gap.toPrecision(2)}${om ? `, OCCT ${om.area}` : ''})`,
+                diff > slack || !onCurves);
               const perimDiff = Math.abs(m.perimeter.value - t.perimeter);
               if (onCurves) add(R.vsToday, perimDiff <= PERIM * t.perimeter ? 'perimeters agree (vertices on curves)'
                 : 'perimeters DISAGREE (vertices on curves)', `${at}: ${m.perimeter.value} vs ${t.perimeter}`);
@@ -362,7 +374,7 @@ function merge(all: Result, r: Result) {
   for (const [k, n] of Object.entries(r.judged)) all.judged[k] = (all.judged[k] ?? 0) + n;
   for (const k of ['coverage', 'vsToday', 'vsOcct', 'refereed', 'free', 'trustChange'] as const) {
     for (const [key, e] of Object.entries(r[k])) {
-      const a = all[k][key] ??= { n: 0, ex: [] };
+      const a = all[k][key] ??= { n: 0, ex: [], show: e.show };
       a.n += e.n;
       a.ex.push(...e.ex.slice(0, EXAMPLES - a.ex.length));
     }
@@ -387,7 +399,7 @@ if (import.meta.main) {
     console.log(`\n${title}`);
     for (const [k, e] of Object.entries(t).sort((a, b) => b[1].n - a[1].n || (a[0] < b[0] ? -1 : 1))) {
       console.log(`${String(e.n).padStart(8)}  ${k}`);
-      if (examples && (/DISAGREE|past|within 1e-2/.test(k) || !/trusted$|agree$|within/.test(k))) {
+      if (examples && e.show) {
         for (const x of e.ex) console.log(`            ${x}`);
       }
     }

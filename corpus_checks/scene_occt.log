@@ -1,6 +1,7 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on AC; load 3.4; speed 4914 on 1 thread, 25227 on 10
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 17.2; speed 4556 on 1 thread, 41270 on 18
 465 files compared (15 over the size limit, 37 without OCCT meshes); 1098 of 1099 parts tessellated
-vertices on OCCT's surface: 181658 of 183234; colours matching: 133282 of 135949
+vertices on OCCT's surface: 181625 of 183269; colours matching: 132963 of 135636
+  of the vertices off, 68 in files where OCCT's mesh is coarser than the deflection (reference limits, each with why)
    gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp: 0 of 127 vertices off OCCT's surface; 2 of 1138 colour samples differ
    gkv311-opencascade-dataset/step/trj3_s1-id-203.stp: 0 of 1188 vertices off OCCT's surface; 3 of 353 colour samples differ
    gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp: 0 of 1234 vertices off OCCT's surface; 6 of 530 colour samples differ
@@ -14,7 +15,7 @@ vertices on OCCT's surface: 181658 of 183234; colours matching: 133282 of 135949
    gkv311-opencascade-dataset/step/trj7_c2-ec-214.stp: 0 of 4 vertices off OCCT's surface; 2 of 2 colour samples differ
    gkv311-opencascade-dataset/step/trj6_c1-sd-214.stp: 0 of 28 vertices off OCCT's surface; 2 of 14 colour samples differ
    gkv311-opencascade-dataset/step/OCC22238_test.stp: 60 of 60 vertices off OCCT's surface; 0 of 0 colour samples differ
-   gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp: 0 of 179 vertices off OCCT's surface; 3 of 550 colour samples differ
+   gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp: 0 of 180 vertices off OCCT's surface; 3 of 550 colour samples differ
    gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp: 1105 of 1216 vertices off OCCT's surface; 0 of 53 colour samples differ
    gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp: 102 of 114 vertices off OCCT's surface; 0 of 13 colour samples differ
    gkv311-opencascade-dataset/step/bug33569.stp: 0 of 114 vertices off OCCT's surface; 50 of 68 colour samples differ
@@ -24,19 +25,23 @@ vertices on OCCT's surface: 181658 of 183234; colours matching: 133282 of 135949
    gkv311-opencascade-dataset/step/trj5_s1-in-214.stp: 0 of 1265 vertices off OCCT's surface; 7 of 405 colour samples differ
    gkv311-opencascade-dataset/step/tr8_ha1_db.stp: 0 of 48 vertices off OCCT's surface; 24 of 24 colour samples differ
    gkv311-opencascade-dataset/step/OCC22459-TEST2.stp: 126 of 142 vertices off OCCT's surface; 0 of 8 colour samples differ
-   gkv311-opencascade-dataset/step/trj3_s1-al-214.stp: 0 of 101 vertices off OCCT's surface; 18 of 256 colour samples differ
+   gkv311-opencascade-dataset/step/trj3_s1-al-214.stp: 0 of 102 vertices off OCCT's surface; 12 of 276 colour samples differ
    gkv311-opencascade-dataset/step/pr2ct.stp: 0 of 24 vertices off OCCT's surface; 2 of 12 colour samples differ
+   gkv311-opencascade-dataset/step/bug25013_25013face.stp: 68 of 114 vertices off OCCT's surface; 0 of 1 colour samples differ (a reference limit: OCCT's mesh of the one face (#4157, a sphere about its pole) sags 0.011 mm, about 15 x the deflection asked (0.0007 mm); ours is within it)
+   gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP: 0 of 101 vertices off OCCT's surface; 12 of 624 colour samples differ
    gkv311-opencascade-dataset/step/sp7_08_nx-242.stp: 0 of 105 vertices off OCCT's surface; 2 of 670 colour samples differ
    gkv311-opencascade-dataset/step/trj3_s1-db-214.stp: 0 of 1108 vertices off OCCT's surface; 104 of 498 colour samples differ
    gkv311-opencascade-dataset/step/trj6_c1-pe-214.stp: 0 of 76 vertices off OCCT's surface; 6 of 38 colour samples differ
    gkv311-opencascade-dataset/step/trj3_s1-ug-214.stp: 0 of 1331 vertices off OCCT's surface; 3 of 375 colour samples differ
    gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp: 0 of 1207 vertices off OCCT's surface; 3 of 334 colour samples differ
-   gkv311-opencascade-dataset/step/trj5_k1-ct-203.stp: 40 of 103 vertices off OCCT's surface; 0 of 143 colour samples differ
+   gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp: 2 of 101 vertices off OCCT's surface; 0 of 139 colour samples differ
+   gkv311-opencascade-dataset/step/trj5_k1-ct-203.stp: 38 of 103 vertices off OCCT's surface; 0 of 143 colour samples differ
    gkv311-opencascade-dataset/step/bug25381_test_assembly_invisible.step: 0 of 148 vertices off OCCT's surface; 12 of 74 colour samples differ
    gkv311-opencascade-dataset/step/bug28414_bug_toroidal_surface.stp: 99 of 102 vertices off OCCT's surface; 0 of 0 colour samples differ
    gkv311-opencascade-dataset/step/trj6_as1-hc-214.stp: 0 of 2122 vertices off OCCT's surface; 335 of 335 colour samples differ
    gkv311-opencascade-dataset/step/pr1ct.stp: 0 of 318 vertices off OCCT's surface; 12 of 39 colour samples differ
-   gkv311-opencascade-dataset/step/trj5_k1-ct-214.stp: 40 of 103 vertices off OCCT's surface; 0 of 143 colour samples differ
+   gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp: 2 of 101 vertices off OCCT's surface; 0 of 139 colour samples differ
+   gkv311-opencascade-dataset/step/trj5_k1-ct-214.stp: 38 of 103 vertices off OCCT's surface; 0 of 143 colour samples differ
    gkv311-opencascade-dataset/step/trj7_c1-hc-214.stp: 0 of 24 vertices off OCCT's surface; 2 of 12 colour samples differ
    gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp: 0 of 1207 vertices off OCCT's surface; 3 of 334 colour samples differ
    gkv311-opencascade-dataset/step/trj3_s1-ct-203.stp: 0 of 1208 vertices off OCCT's surface; 15 of 490 colour samples differ
@@ -49,7 +54,7 @@ vertices on OCCT's surface: 181658 of 183234; colours matching: 133282 of 135949
    gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp: 0 of 1208 vertices off OCCT's surface; 15 of 490 colour samples differ
    gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp: 0 of 104 vertices off OCCT's surface; 115 of 115 colour samples differ
    gkv311-opencascade-dataset/step/trj4_s1-ug-214.stp: 0 of 1331 vertices off OCCT's surface; 3 of 375 colour samples differ
-   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp: 0 of 102 vertices off OCCT's surface; 6 of 849 colour samples differ
+   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp: 0 of 101 vertices off OCCT's surface; 6 of 825 colour samples differ
    gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_04_asme1_ap242.stp: 0 of 127 vertices off OCCT's surface; 2 of 1474 colour samples differ
    nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp: 0 of 127 vertices off OCCT's surface; 3 of 1474 colour samples differ
    gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/head_front_prt.stp: 0 of 103 vertices off OCCT's surface; 6 of 15 colour samples differ

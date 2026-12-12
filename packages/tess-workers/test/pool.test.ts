@@ -53,17 +53,18 @@ test('results come back whole, with the backend info, and requests run in parall
 const job = { module: backend.module, export: 'fakeJob' };
 type JobOut = { input: { mode: string }; values: Float64Array; instance: string };
 
-test('run: a job runs in a worker with its progress, its output whole, alongside tessellation requests', async () => {
+test('run: a job runs in a worker with its progress (words and data), its output whole, alongside tessellation '
+  + 'requests', async () => {
   const t = await pool({ workers: 2 });
   try {
-    const seen: string[] = [];
+    const seen: unknown[] = [];
     const [a, r, b] = await Promise.all([
-      t.run<JobOut>(job, { mode: 'echo', n: 5, progress: 2 }, { onProgress: (m) => seen.push(m) }),
+      t.run<JobOut>(job, { mode: 'echo', n: 5, progress: 2 }, { onProgress: (m, d) => seen.push([m, d]) }),
       t.tessellate(req(4, 10)), t.run<JobOut>(job, { mode: 'wait', ms: 100 })]);
     assert.deepEqual(a.input, { mode: 'echo', n: 5, progress: 2 });
     assert.ok(a.values instanceof Float64Array);
     assert.deepEqual([...a.values], [0, 1, 2, 3, 4]);
-    assert.deepEqual(seen, ['step 1', 'step 2']);
+    assert.deepEqual(seen, [['step 1', { step: 1 }], ['step 2', { step: 2 }]]);
     assert.deepEqual([...r.indices], [0, 1, 2]);
     assert.equal(b.values.length, 0);
   } finally {

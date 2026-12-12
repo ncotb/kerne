@@ -10,7 +10,7 @@ import { glb, gltfJson } from '@ncotb/gltf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
-import { assembly, cube, hidden, root, run, skip, tmp } from './stepconv-helpers.ts';
+import { assembly, cube, hidden, refusal, refusedWith, root, run, saidWith, skip, tmp } from './stepconv-helpers.ts';
 
 test('stepconv: GLB and .gltf with its .bin, the same as the library; hidden instances; standard output', { skip },
   async () => {
@@ -41,13 +41,14 @@ test('stepconv: GLB and .gltf with its .bin, the same as the library; hidden ins
     [path.join(import.meta.dirname, '../bin/stepconv.ts'), cube, '-o', '-', '-f', 'gltf'],
     { cwd: tmp, encoding: 'utf8' });
   assert.equal(usage.status, 1);
-  assert.match(usage.stderr, /gltf writes a \.bin file beside the output, so not to standard output/);
+  assert.deepEqual(refusal(await run([cube, '-o', '-', '-f', 'gltf'])), [1, 'sidecarToStdout',
+    { format: 'gltf', sidecar: '.bin' }]);
   // If the .bin can't be written, neither file is left.
   const blocked = path.join(tmp, 'blocked.gltf');
   fs.mkdirSync(path.join(tmp, 'blocked.bin'));
   const failed = await run([cube, '-o', blocked, '-j', '0']);
-  assert.equal(failed.code, 2);
-  assert.match(failed.stderr, /can't write .*blocked\.gltf: EISDIR/);
+  const write = refusedWith(failed, 'write');
+  assert.deepEqual([failed.code, write?.output, write?.nodeCode], [2, blocked, 'EISDIR']);
   assert.ok(!fs.existsSync(blocked) && fs.statSync(path.join(tmp, 'blocked.bin')).isDirectory());
 });
 
@@ -91,13 +92,11 @@ test('stepconv: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-emb
   assert.equal(JSON.parse(stdout.stdout).asset.version, '2.0');
   // --gltf-embed with other formats; --unlit-lines is accepted for three.js, whose lines are always unlit.
   const scratch = path.join(tmp, 'usage.json');
-  const r = await run([cube, '-o', scratch, '--gltf-embed']);
-  assert.equal(r.code, 1);
-  assert.match(r.stderr, /--gltf-embed applies to glb and gltf output/);
+  assert.deepEqual(refusal(await run([cube, '-o', scratch, '--gltf-embed'])), [1, 'onlyFor',
+    { option: 'gltf-embed', format: 'gltf' }]);
   assert.equal((await run([cube, '-o', scratch, '--with-edges', '--unlit-lines', '-j', '0'])).code, 0);
-  const g = await run([cube, '-o', path.join(tmp, 'usage.glb'), '--gltf-embed']);
-  assert.equal(g.code, 1);
-  assert.match(g.stderr, /--gltf-embed applies to gltf output \(GLB holds its buffer\)/);
+  assert.deepEqual(refusal(await run([cube, '-o', path.join(tmp, 'usage.glb'), '--gltf-embed'])), [1, 'onlyFor',
+    { option: 'gltf-embed', format: 'gltfFile' }]);
 });
 
 test('stepconv: glTF leaves hidden instances out, with a warning, unless --keep-hidden',
@@ -107,11 +106,11 @@ test('stepconv: glTF leaves hidden instances out, with a warning, unless --keep-
     (e: string) => e !== 'KHR_draco_mesh_compression');
   const lax = await run([hidden, '-o', out, '-j', '2']);
   assert.equal(lax.code, 0);
-  assert.match(lax.stderr,
-    /\n  warning: 1 hidden part instance left out \(glTF has no visibility without KHR_node_visibility\)\n/);
+  assert.deepEqual(saidWith(lax, 'export.hiddenLeftOut').map((d) => [d.severity, d.data]),
+    [['warning', { count: 1, format: 'glTF' }]]);
   assert.deepEqual(used(), []);
   const kept = await run([hidden, '-o', out, '-j', '2', '--keep-hidden']);
-  assert.doesNotMatch(kept.stderr, /hidden/);
+  assert.deepEqual(saidWith(kept, 'export.hiddenLeftOut'), []);
   assert.deepEqual(used(), ['KHR_node_visibility']);
 });
 
@@ -141,13 +140,10 @@ test('stepconv: --gltf-instancing; --keep-empty', { skip }, async () => {
   assert.ok(kept.nodes.length > j.nodes.length);
   assert.ok(kept.nodes.some((_: N, i: number) => !drawn(kept, i)));
   // Usage errors: instancing is glTF's; 3MF never writes empty nodes.
-  for (const [args, message] of [[['-o', path.join(tmp, 'i.json'), '--gltf-instancing'],
-    /--gltf-instancing applies to glb and gltf output/], [['-o', path.join(tmp, 'i.3mf'), '--keep-empty'],
-    /--keep-empty doesn't apply to 3mf output/]] as const) {
-    const r = await run([cube, '-j', '0', ...args]);
-    assert.equal(r.code, 1);
-    assert.match(r.stderr, message);
-  }
+  assert.deepEqual(refusal(await run([cube, '-j', '0', '-o', path.join(tmp, 'i.json'), '--gltf-instancing'])),
+    [1, 'onlyFor', { option: 'gltf-instancing', format: 'gltf' }]);
+  assert.deepEqual(refusal(await run([cube, '-j', '0', '-o', path.join(tmp, 'i.3mf'), '--keep-empty'])),
+    [1, 'notFor', { option: 'keep-empty', format: '3mf' }]);
   // three.js: dm1's tree has 3 assemblies with nothing beneath them, which the importer drops: nothing for
   // --keep-empty to keep (the exporters' own tests keep nodes meshing leaves empty).
   const dm1 = path.join(root, 'test_corpus/third_party/occt-import-js/test/testfiles/cax-if/dm1-pe-214.stp');

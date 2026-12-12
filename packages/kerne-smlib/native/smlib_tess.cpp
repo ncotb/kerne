@@ -207,7 +207,10 @@ struct Stats
   // The edge rows counted in unjoined (an edge open in two placed items counted twice, listed once).
   std::set<long> unjoinedRows;
   double msMeasures = 0, msTessellate = 0;
-  std::string firstError;
+  // SmApiTessellate's statuses other than success, each with how many calls returned it; and the face rows whose
+  // call was theirs alone (a face meshed again alone), a shell's call naming none.
+  std::map<int, int> statuses;
+  std::set<long> statusRows;
 };
 
 // (maxEdge: SMLib's edge-length target, 0 for none.) Lengths in and the judgements out are in millimetres, whatever
@@ -250,7 +253,8 @@ void tessellate(BuiltBrep& b, double linDefl, double angDefl, Meshed& out, Stats
   if (status != SM_SUCCESS)
   {
     st.tessErrors++;
-    if (st.firstError.empty()) st.firstError = "SmApiTessellate status " + std::to_string((int)status);
+    st.statuses[(int)status]++;
+    if (b.rows.size() == 1) st.statusRows.insert(b.rows[0]);
   }
   if (!out.poly) return;
   SmTArray<SmPolyFace*> pfs;
@@ -1208,7 +1212,13 @@ void meshPart(const uint8_t* buf, size_t len, BuiltPart& part, double linDefl, d
     + ",\"retried\":" + std::to_string(st.retried)
     + ",\"improved\":" + std::to_string(st.improved) + ",\"msMeasures\":" + std::to_string(st.msMeasures)
     + ",\"msTessellate\":" + std::to_string(st.msTessellate);
-  if (!st.firstError.empty()) diag += ",\"tessError\":\"" + jsonEscape(st.firstError) + "\"";
+  std::string statuses, statusIds;
+  for (const auto& [status, count] : st.statuses)
+    statuses += (statuses.empty() ? "[" : ",[") + std::to_string(status) + "," + std::to_string(count) + "]";
+  for (long row : st.statusRows)
+    if (row >= 0 && row < (long)part.faceIds.size() && part.faceIds[row])
+      statusIds += (statusIds.empty() ? "" : ",") + std::to_string(part.faceIds[row]);
+  diag += ",\"tessStatuses\":[" + statuses + "],\"tessStatusFaces\":[" + statusIds + "]";
 }
 } // namespace
 

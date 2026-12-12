@@ -34,10 +34,10 @@ export interface Diagnostic {
   /** For people; logic tests `code` and reads `data` (codes.ts), never this. */
   message: string;
   source?: SourceId;
-  /** What it says, for code (codes.ts); none for diagnostics no logic reads. */
-  code?: DiagnosticCode;
+  /** What it says, for code (codes.ts). */
+  code: DiagnosticCode;
   /** The code's data (DiagnosticData; `hasCode` narrows it). */
-  data?: DiagnosticData[DiagnosticCode];
+  data: DiagnosticData[DiagnosticCode];
 }
 
 export interface Scene {
@@ -70,6 +70,12 @@ export interface Scene {
    * (not carried in our extras). Absent: the scene's own axes (STEP, 3MF).
    */
   fileAxes?: Mat4;
+  /**
+   * The least id a fresh row in a part's B-rep model may take: one above every id in the source file (STEP's instance
+   * ids), so a row made later (healing's split edges: cad-heal's HealOptions.firstFreshId) takes no other entity's id.
+   * Absent: the models' own ids are the only ones.
+   */
+  firstFreshId?: number;
   /** File-level metadata. */
   properties: Properties;
   diagnostics: Diagnostic[];

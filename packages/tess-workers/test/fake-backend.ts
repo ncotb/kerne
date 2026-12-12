@@ -6,7 +6,7 @@
 // Every result names its backend instance (as its backend, and in words), so the tests can tell when a worker was
 // replaced. Init fails with the option `fail`, or after the time `failAfter`.
 
-import { TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
+import { coded, TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
   type Tessellator } from '@ncotb/cad-scene';
 
 export class FakeTessellator implements Tessellator {
@@ -55,7 +55,7 @@ export class FakeTessellator implements Tessellator {
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
       indices: new Uint32Array([0, 1, 2]),
       faces: [{ entityId: req.rootId ?? null, start: 0, count: 3 }],
-      diagnostics: [{ severity: 'info', message: this.instance }],
+      diagnostics: [coded('info', 'occt.printed', { text: this.instance, charsLeftOut: 0 })],
       backend: this.instance,
     };
   }
@@ -75,9 +75,9 @@ export class FakeTessellator implements Tessellator {
  */
 const jobInstance = Math.random().toString(36).slice(2);
 export async function fakeJob(input: { mode: string; n?: number; progress?: number; ms?: number },
-  progress: (message: string) => void): Promise<unknown> {
+  progress: (message: string, data?: unknown) => void): Promise<unknown> {
   if (input.mode === 'throw') throw new Error('job refused');
-  for (let k = 1; k <= (input.progress ?? 0); k++) progress(`step ${k}`);
+  for (let k = 1; k <= (input.progress ?? 0); k++) progress(`step ${k}`, { step: k });
   if (input.mode === 'hang') for (;;);
   if (input.mode === 'wait') await new Promise((r) => setTimeout(r, input.ms));
   if (input.mode === 'spin') {

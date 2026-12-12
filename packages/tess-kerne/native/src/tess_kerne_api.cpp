@@ -527,10 +527,10 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
           poleSlivers += pole;
         }
       }
-      // (Its triage values: (c) passed where nothing it kept was refused for deviation, else its measured worst, a
-      // lower bound where past the check's limit, failed unmeasured where not measured; and where its edges lie off
-      // its surface past max(d, tol), at least that far (the mesh's points on them are); (d) passed where nothing
-      // was refused for its normals, else failed unmeasured: the mesher doesn't keep the angle.)
+      // (Its triage values: crit-distance passed where nothing it kept was refused for deviation, else its measured
+      // worst, a lower bound where past the check's limit, failed unmeasured where not measured; and where its edges
+      // lie off its surface past max(d, tol), at least that far (the mesh's points on them are); crit-angle passed
+      // where nothing was refused for its normals, else failed unmeasured: the mesher doesn't keep the angle.)
       {
         const int byDeviation = fm.refusedBy[static_cast<int>(Refusal::deviationClosedForm)]
           + fm.refusedBy[static_cast<int>(Refusal::deviationSampled)]

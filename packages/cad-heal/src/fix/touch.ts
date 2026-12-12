@@ -206,8 +206,10 @@ function firstTouch(g: Geometry, d: BrepData, params: Params): Hit | undefined {
 /**
  * vertexOnEdge on a model: every touch mended (one at a time, the model written again after each), or undefined
  * where there's none. `ranges` the given model's edges' parameters at start and end where known (NaN: not known).
+ * `firstFreshId` the least fresh id a split's copies take (Topo's).
  */
-export function mendTouches(module: GeomModule, given: BrepData, ranges?: Float64Array): TouchResult | undefined {
+export function mendTouches(module: GeomModule, given: BrepData, ranges?: Float64Array, firstFreshId = 1):
+  TouchResult | undefined {
   let d = given, dropped = 0;
   const touched: Touched[] = [];
   let maps: RowsFrom | undefined;
@@ -231,7 +233,7 @@ export function mendTouches(module: GeomModule, given: BrepData, ranges?: Float6
       };
       const hit = firstTouch(g, d, params);
       if (!hit) break;
-      const t = new Topo(d), tol = tolerances(d);
+      const t = new Topo(d, firstFreshId), tol = tolerances(d);
       const has = (v: number) => Number.isFinite(t.v[v]!.tol) ? t.v[v]!.tol : tol.part;
       if (hit.kind === 'merged') {
         // Every use of w made u's; u's tolerance to reach w's points.

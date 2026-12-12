@@ -1,6 +1,8 @@
 // cad-heal's options and fixes by name, without the geometry: what a host's settings (the viewer's page, a CLI's
 // flags) need, importable without cad-geom's module.
 
+import type { HealProgress } from './progress.ts';
+
 /**
  * The fixes, in the order the pass runs them but for `pcurveTight` and `vertexSplit` (added last for the bit order;
  * vertexSplit runs before the curves' fixes, below), pcurveTight with the curves' fixes: a face whose bare uses'
@@ -93,14 +95,23 @@ export interface HealOptions {
   heal?: boolean;
   /** Under `heal`, each fix on or off by name (each on by default but FIXES_OFF_BY_DEFAULT's). */
   fixes?: Partial<Record<HealFix, boolean>>;
-  /** Told where healing is (each part, each fix, every few hundred coedges), for a caller watching a long part. */
-  progress?: (what: string) => void;
+  /**
+   * Told where healing is (each fix, each stage, every few hundred coedges), for a caller watching a long part: as
+   * data, its words healProgressWords'.
+   */
+  progress?: (p: HealProgress) => void;
   /**
    * The tolerance (mm) a p-curve healing makes for a bare use (a trace's, a pcurveMissing fix's) is fitted within
    * where the curve allows and that's tighter than its edge's tolerance, else at the edge's. Default
    * PCURVE_FIT_TOLERANCE.
    */
   pcurveFitTolerance?: number;
+  /**
+   * The least id a fresh row healing makes (a split's copies) takes: one above the source file's largest id, so none
+   * is another entity's there (a STEP writer keeps ids, and would renumber that entity). Default: one above every id
+   * in the model. healScene gives the scene's (Scene.firstFreshId) where this is absent.
+   */
+  firstFreshId?: number;
 }
 
 /**
@@ -114,7 +125,7 @@ export const PCURVE_FIT_TOLERANCE = 0.0025;
  * The version of what healing makes: bumped when the same model and options heal to other bytes, so a model healed by
  * another version is healed again from its source's values rather than taken as healed (the analysis's healing row).
  */
-export const HEAL_VERSION = 25;
+export const HEAL_VERSION = 30;
 
 /** The fixes as the analysis's healing row holds them: a bit per fix, in HEAL_FIXES order. */
 export function fixesMask(fixes: Iterable<HealFix>): number {
@@ -135,7 +146,7 @@ export class UnknownFixError extends Error {
 }
 
 /** The fixes the options turn on, in HEAL_FIXES's order; none where `heal` is false. Throws an UnknownFixError. */
-export function fixesOn(opts: HealOptions = {}): HealFix[] {
+export function fixesOn(opts: Pick<HealOptions, 'heal' | 'fixes'> = {}): HealFix[] {
   for (const k of Object.keys(opts.fixes ?? {}))
     if (!(HEAL_FIXES as readonly string[]).includes(k)) throw new UnknownFixError(k);
   if (opts.heal === false) return [];

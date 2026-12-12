@@ -16,10 +16,12 @@
 // Usage: node --max-old-space-size=8192 corpus_checks/bake_occt.ts [file-list.txt] [max MB, default 3]
 import fs from 'node:fs';
 import { BrepBuilder, type BrepData, decode, ITEM_KIND, rowCount } from '../packages/cad-brep/src/index.ts';
-import type { TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { failedPart, type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import {
+  checkHeader, corpusFiles, diagnosticKey, partFailedKey, plantedPart, plantVerdict, shortName,
+} from './corpus.ts';
 import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
 
 const plant = process.env.PLANT;
@@ -47,7 +49,7 @@ const TRANSFORMS: [string, number[]][] = [
 ];
 
 /** The model given to a builder again, its items at `transform` (baked), or as it is. */
-function rebuild(d: BrepData, transform?: number[]): { data: BrepData; said: string[] } {
+function rebuild(d: BrepData, transform?: number[]): { data: BrepData; said: { key: string; words: string }[] } {
   const b = new BrepBuilder(decode.part(d));
   for (let k = 0; k < rowCount(d, 'curve'); k++) b.addCurve(decode.curve(d, k));
   for (let k = 0; k < rowCount(d, 'surface'); k++) b.addSurface(decode.surface(d, k));
@@ -60,7 +62,7 @@ function rebuild(d: BrepData, transform?: number[]): { data: BrepData; said: str
     b.addItem({ ...decode.item(d, k), ...(transform ? { transform } : {}) });
   }
   const data = b.finish();
-  return { data, said: b.diagnostics.map((x) => `${x.severity}: ${x.message.replace(/#\d+/g, '#')}`) };
+  return { data, said: b.diagnostics.map((x) => ({ key: diagnosticKey(x), words: x.message })) };
 }
 
 /** Each meshed face's area, area-weighted mean normal (unnormalized) and centroid (times area). */
@@ -124,6 +126,13 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
       note('the model as it is: OCCT threw (left out)', `${where}: ${(e as Error).message.split('\n')[0]}`);
       continue;
     }
+    // (A part OCCT failed is said so in its result, not thrown: its kind from the data, its words for the example.
+    // A part whose only faces failed to mesh can still have their measures: compared.)
+    if (failedPart(ref) && !ref.measures?.length) {
+      const [k, words] = partFailedKey(ref);
+      note(`the model as it is: OCCT failed the part, ${k} (left out)`, `${where}: ${words}`);
+      continue;
+    }
     R.parts++;
     const loose = looseIds(d);
     const mr = new Map((ref.measures ?? []).map((x) => [x.entityId, x])), sr = faceStats(ref);
@@ -142,13 +151,18 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
       let hit = false;
       const say = (k: string, e: string) => { if (isPlanted) hit = true; else note(k, e); };
       const baked = rebuild(d, bakeAt);
-      for (const x of baked.said) note(`baking said ${x}`, at);
+      for (const x of baked.said) note(`baking said ${x.key}`, `${at}: ${x.words}`);
       const data = baked.data;
       let b: TessellationResult;
       try {
         b = await occt.tessellate({ ...req, linearDeflection: LINEAR * s, data: new Uint8Array(data.buffer) });
       } catch (e) {
         note('baked: OCCT threw', `${at}: ${(e as Error).message.split('\n')[0]}`);
+        continue;
+      }
+      if (failedPart(b) && !b.measures?.length) {
+        const [k, words] = partFailedKey(b);
+        say(`baked: OCCT failed the part, ${k}`, `${at}: ${words}`);
         continue;
       }
       const mb = new Map((b.measures ?? []).map((x) => [x.entityId, x])), sb = faceStats(b);

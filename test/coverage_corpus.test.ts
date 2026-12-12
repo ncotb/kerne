@@ -53,7 +53,7 @@ test('coverage_corpus: HEAL=1 heals the parts before meshing; without it they ar
     assert.match(off, /; healing off; /);
     assert.match(on, /; healing on \(cad-heal's default fixes\); /);
     assert.match(off, /faces without triangles failed 1 of 9 /);
-    assert.match(off, /heal\.step #\d+ face #\d+ \(plane\): invalidModel: its boundary in \(u, v\) through its own /);
+    assert.match(off, /heal\.step #\d+ face #\d+ \(plane\): invalidModel: boundaryThroughPoint /);
     assert.match(on, /ours parts: ok 4, partial 0, no triangles 0, /);
     assert.match(on, /ours: faces beyond repair \(input, apart from our failures\): 0 of 9 /);
   } finally {

@@ -120,6 +120,9 @@ fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-data
 // (test_corpus/demos/pull.sh); and one it fails by construction, whatever its mesher's progress: conical-surface's #77
 // at 1.2e-6 mm, past its point cap.)
 fs.copyFileSync(path.join(repo, 'test_corpus/demos/6dof-arm-concept.stpZ'), path.join(content, 'arm.stpZ'));
+// A part whose mesh isn't a closed manifold, healed (#7827: mesh edges used four times).
+fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/'
+  + 'bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp'), path.join(content, 'sheet.stp'));
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/occt-import-js/test/testfiles/conical-surface/'
   + 'conical-surface.step'), path.join(content, 'conical-surface.step'));
 // as1 with its nut-bolt assemblies' nut (its occurrence: the tree's name for it, three levels down, so no row of it is
@@ -6198,11 +6201,11 @@ await check('fallback tidied in the pool', async () => {
     `meshed, a face by SMLib, tidied in the pool: ${JSON.stringify(a)}`);
   return undefined;
 });
-// Mesh edges at a defect (Mesh.defectEdgePositions: the bicycle's part #1948, healed, has edges used more than
+// Mesh edges at a defect (Mesh.defectEdgePositions: sheet.stp's part #7827, healed, has edges used more than
 // twice): under manufacturing, where a mesh not a closed manifold is an error, each part's drawn as alerts, as many as
 // its error counts; under rendering, a warning, nothing drawn and no faces marked.
 await check('defect edges', async () => {
-  const see = (target: string) => page(`?url=${encodeURIComponent('/content/bicycle.stp')}&target=${target}&heal=1`
+  const see = (target: string) => page(`?url=${encodeURIComponent('/content/sheet.stp')}&target=${target}&heal=1`
     + '&check',
     `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -6221,9 +6224,9 @@ await check('defect edges', async () => {
     counted: number; marked: number; parts: number[] } }>;
   const m = (await see('manufacturing')).after, r = (await see('rendering')).after;
   const j = JSON.stringify({ m, r });
-  expect(m.parts.includes(1948) && m.severities.every((x) => x === 'error') && m.objects > 0 && m.alerted
+  expect(m.parts.includes(7827) && m.severities.every((x) => x === 'error') && m.objects > 0 && m.alerted
     && m.segments === m.counted && m.marked > 0, `manufacturing: drawn as alerts, as counted: ${j}`);
-  expect(r.parts.includes(1948) && r.severities.every((x) => x === 'warning') && r.objects === 0 && r.marked === 0,
+  expect(r.parts.includes(7827) && r.severities.every((x) => x === 'warning') && r.objects === 0 && r.marked === 0,
     `rendering: a warning, nothing drawn or marked: ${j}`);
   return undefined;
 });
@@ -6363,9 +6366,10 @@ await check('go to a face', async () => {
   expect(f.selected.length === 1 && f.selected[0]!.endsWith('/face#77') && f.detail, `face=77 selected: ${j}`);
   expect(f.height < f.all, `zoomed to it: ${j}`);
   // (At its point cap there, tess-kerne keeps the face with its mesh, keepDefects, a warning; but its triangles are
-  // past the rendering target's ceiling, (h), so the target withholds it: failed, its error the cause.)
+  // past the rendering target's ceiling, `crit-triangles`, so the target withholds it: failed, its error the cause.)
   expect(f.details.includes('Failed to mesh: its outline is drawn in red') && !!f.verdict
-    && f.verdict.data.by === 'tess-kerne' && f.verdict.data.findings.map((x) => x.criterion).join() === 'h'
+    && f.verdict.data.by === 'tess-kerne'
+    && f.verdict.data.findings.map((x) => x.criterion).join() === 'crit-triangles'
     && f.details.includes(`Cause: ${f.verdict.message}`), `its Details: ${j}`);
   expect(f.rows.length === 1 && f.rows[0]![0] === 'error #77' && f.kept.length === 1
     && f.kept[0]!.severity === 'warning' && JSON.stringify(f.kept[0]!.defects) === '[{"face":77,"capped":true}]',
@@ -13743,9 +13747,11 @@ if (staticServer) {
       if (e.exceptionDetails) throw new Error(e.exceptionDetails.exception?.description ?? e.exceptionDetails.text);
       return e.result.value;
     };
+    // (Reported, and its globals there: the report is made in buildUi, before main.ts sets them.)
     const ready = async () => {
       for (let t = 0; t < 600; t++) {
-        if (await evaluate('document.body?.dataset.report ?? null').catch(() => null)) return true;
+        if (await evaluate(`typeof viewer === 'object' && typeof cadViewer === 'object' &&
+          !!document.body?.dataset.report`).catch(() => false)) return true;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       return false;
@@ -13769,6 +13775,8 @@ if (staticServer) {
       const down = !(await new Promise<boolean>((resolve) => net.connect(port, '127.0.0.1').once('connect',
         function (this: net.Socket) { this.destroy(); resolve(true); }).once('error', () => resolve(false))));
       expect(down, 'the server is still up');
+      // (The page before the reload unreported, so only the one after it answers ready.)
+      await evaluate('delete document.body.dataset.report');
       await send('Page.reload', {}, sessionId);
       expect(await ready(), 'the page did not come back offline');
       const bytes = fs.readFileSync(step).toString('base64');

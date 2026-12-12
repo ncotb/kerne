@@ -17,9 +17,10 @@ import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate,
   type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
   type Layer, type Lod, type Material, type Part, type Properties, type Scene,
   type Vec3 } from '@ncotb/cad-scene';
-import { stepBrep } from './brep.ts';
+import { largestIdOf, stepBrep } from './brep.ts';
 import type { GeomModule } from '@ncotb/cad-geom';
-import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions } from '@ncotb/cad-heal';
+import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions, type HealSceneProgress, healSceneProgressWords }
+  from '@ncotb/cad-heal';
 import { moveMesh, readTessellated, tessellatedItems } from './tessellated.ts';
 
 export interface ImportOptions extends OpenOptions {
@@ -61,14 +62,16 @@ export interface ImportOptions extends OpenOptions {
  * A phase of the import: `reading` the file (the lexical scan and index), `structure` (binding to the schema and
  * the products, representations and styles), `parts` (each representation made a part, with its model; most of a
  * large file's time), `assembly` (components, occurrences, overrides, layers), `healing` (the parts' models healed:
- * `done` of `total` parts with models, where healing is on; `detail` where healing is within a part, as healScene's
- * `progress` says it: "part i of n: <step>", told at least every second or so through a slow part).
+ * `done` of `total` parts with models, where healing is on; `healing` where healing is within a part, healScene's
+ * `progress` (what a consumer reads), told at least every second or so through a slow part, and `detail` its words
+ * ("part i of n: <step>", cad-heal's healSceneProgressWords)).
  */
 export interface ImportProgress {
   phase: 'reading' | 'structure' | 'parts' | 'assembly' | 'healing';
   done?: number;
   total?: number;
   detail?: string;
+  healing?: HealSceneProgress;
 }
 
 export interface ImportResult {
@@ -108,9 +111,9 @@ export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal
     healed = done;
     opts.onProgress?.({ phase: 'healing', done, total: all });
     heal.onPart?.(done, all);
-  }, progress: (detail) => {
-    opts.onProgress?.({ phase: 'healing', done: healed, total, detail });
-    heal.progress?.(detail);
+  }, progress: (p) => {
+    opts.onProgress?.({ phase: 'healing', done: healed, total, detail: healSceneProgressWords(p), healing: p });
+    heal.progress?.(p);
   } }, opts.geomModule);
 }
 
@@ -326,7 +329,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         ...(context?.uncertainty !== undefined ? { uncertainty: context.uncertainty * 1000 } : {}) },
       (_message, severity, data) => say(severity, 'import.brep', data, rep.id)).brep;
       for (const x of own.diagnostics) say(x.severity, 'import.brep', { text: x.message,
-        ...(x.code ? { from: { code: x.code, data: x.data } } : {}) }, x.id ?? rep.id);
+        from: { code: x.code, data: x.data } }, x.id ?? rep.id);
     }
     const part: Part = {
       ...(read ? {} : { brep: {
@@ -618,8 +621,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
 
   // (A parser's coded diagnostic carried as import.step, its code and data kept.)
   const convert = (d: StepDiagnostic): Diagnostic => ({
-    ...(d.code ? coded(d.severity, 'import.step', { text: d.message, code: d.code,
-      ...(d.data !== undefined ? { data: d.data } : {}) }) : { severity: d.severity, message: d.message }),
+    ...coded(d.severity, 'import.step', { text: d.message, code: d.code, data: d.data }),
     ...(d.id === undefined ? {} : { source: src(d.id) }) });
   // The header as written (FILE_DESCRIPTION, FILE_NAME), lists as arrays of their strings; `author` the names that
   // aren't placeholders (authorOf).
@@ -644,6 +646,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   // representation's, else its first part's.
   const top = s.roots[0] !== undefined ? s.products[s.roots[0]]?.shapes[0] : undefined;
   scene.sourceUnit = mmOf(top !== undefined && s.representations.get(top)?.context?.lengthUnit ? top : partRep[0]);
+  // Rows made after import (healing's) take ids above the file's, as the builder's copies do.
+  scene.firstFreshId = largestIdOf(r) + 1;
   // (A product with one shape and nothing else a part reference where it's placed: cad-scene's leafParts.)
   leafParts(scene);
   // Placements a rotation and a translation, their stretches baked into copies (cad-scene's rigid.ts).

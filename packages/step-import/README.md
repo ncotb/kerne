@@ -22,7 +22,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 
 ## Usage
 
-STEP to a scene. `importStep(input)` reads, binds and extracts (the three layers of `step-parser`), then builds the scene; `sceneFromStep(model, semantics)` does the last step for a model already opened. It returns the scene with the model and semantics it came from, and `partOf`, the part index of each shape representation id. `encoding` is the text encoding of the file's raw non-ASCII text (step-parser's, re-exported with `TEXT_ENCODINGS` and `ENCODING_NAMES`: `auto`, the default, guesses it per file, saying so in an `import.step` diagnostic carrying `step.textEncoding`). `onProgress` is told each phase as it begins (`reading`, `structure`, `parts`, `assembly`, `healing`), and through `parts` how many of the file's shape representations it has looked at (`done` of `total`): most of a large file's time (a 271 MB file: reading 0.9 s, structure 1 s, parts 12.5 s, assembly under 0.1 s in Node, Apple M4); through `healing`, how many parts are healed, and between those where healing is within a part (`detail`, as cad-heal's `healScene` tells it: `part i of n: <step>`, at least about every second through a slow part).
+STEP to a scene. `importStep(input)` reads, binds and extracts (the three layers of `step-parser`), then builds the scene; `sceneFromStep(model, semantics)` does the last step for a model already opened. It returns the scene with the model and semantics it came from, and `partOf`, the part index of each shape representation id. `encoding` is the text encoding of the file's raw non-ASCII text (step-parser's, re-exported with `TEXT_ENCODINGS` and `ENCODING_NAMES`: `auto`, the default, guesses it per file, saying so in an `import.step` diagnostic carrying `step.textEncoding`). `onProgress` is told each phase as it begins (`reading`, `structure`, `parts`, `assembly`, `healing`), and through `parts` how many of the file's shape representations it has looked at (`done` of `total`): most of a large file's time (a 271 MB file: reading 0.9 s, structure 1 s, parts 12.5 s, assembly under 0.1 s in Node, Apple M4); through `healing`, how many parts are healed, and between those where healing is within a part (`healing`, cad-heal's `HealSceneProgress` as `healScene` tells it, at least about every second through a slow part; `detail` its words, `part i of n: <step>`).
 
 The examples use `assembly.stp`, a STEP assembly; the numbers in their comments are from `as1-oc-214-mat.stp` (kerne's test corpus: [gkv311's OCCT dataset](https://github.com/gkv311/opencascade-dataset)).
 
@@ -40,12 +40,11 @@ for (const c of scene.components) console.log(c.name, c.properties);   // { part
 
 ```ts
 const { scene } = await importStep(bytes, { heal: { heal: true, fixes: { pcurveMissingOnFreeForm: true } } });
-// In a pool's workers, 8 at once (tess-workers' run with cad-heal's healJob):
+// In a pool's workers, 8 at once (cad-heal's poolHealer: its healJob in tess-workers' run):
 const pool = new WorkerTessellator({ workers: 8 });   // no backend: it only runs jobs
 await pool.init();
-const job = { module: import.meta.resolve('@ncotb/cad-heal'), export: 'healJob' };
 await importStep(bytes, { heal: { heal: true, concurrency: 8,
-  healer: (req, progress) => pool.run(job, req, { onProgress: progress }) } });
+  healer: poolHealer(pool, import.meta.resolve('@ncotb/cad-heal')) } });
 pool.dispose();
 ```
 

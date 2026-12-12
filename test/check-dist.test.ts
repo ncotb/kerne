@@ -2,7 +2,7 @@
 // its time says), is deleted or is added, or when it has no record; ignored files and other paths aren't inputs; an
 // artifact not built is skipped; isFresh is what the build scripts skip by.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -121,3 +121,38 @@ test('check-dist: every artifact\'s inputs are paths the repository tracks, its 
       assert.ok(a.inputs.some(p => p.startsWith(`${pkg}/build`)), `${a.name}: its build script`);
     }
   });
+
+/** refuseStaleModules on the checkout at dir, in a process of its own (it exits): its code and standard error. */
+function refusal(dir: string, env: Record<string, string> = {}): { code: number; err: string } {
+  const script = `import { refuseStaleModules } from ${JSON.stringify(path.join(import.meta.dirname,
+    '../scripts/check-dist.ts'))};\nrefuseStaleModules(${JSON.stringify(dir)});\n`;
+  const file = path.join(dir, 'refuse.mts');
+  fs.writeFileSync(file, script);
+  const { SKIP_DIST_CHECK: _, ...rest } = process.env;
+  const r = spawnSync(process.execPath, [file], { env: { ...rest, ...env }, encoding: 'utf8' });
+  fs.rmSync(file);
+  return { code: r.status ?? -1, err: r.stderr };
+}
+
+test('check-dist: refuseStaleModules exits 2 on a stale module, unless SKIP_DIST_CHECK=1; a fresh one passes, and a '
+  + 'stale test binary is no refusal', () => inCheckout((dir) => {
+  // A stale test binary of cad-geom's, which the corpus checks don't load.
+  const t = artifact('cad-geom tests')!;
+  fs.mkdirSync(path.join(dir, 'packages/cad-geom/native/test'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'packages/cad-geom/native/test/a_test.cpp'), 'int main() {}\n');
+  for (const f of t.outputs(dir)) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), 'built');
+  }
+  fs.writeFileSync(path.join(dir, t.record), 'old\n');
+  assert.deepEqual(stale(dir).map(x => x.rebuild), [t.rebuild]);
+  assert.deepEqual(stale(dir, MODULES), []);
+  assert.equal(refusal(dir).code, 0);
+  // The module's record planted stale.
+  fs.writeFileSync(path.join(dir, smlib.record), 'old\n');
+  assert.deepEqual(stale(dir, MODULES).map(x => x.rebuild), [smlib.rebuild]);
+  const r = refusal(dir);
+  assert.equal(r.code, 2);
+  assert.ok(r.err.includes(smlib.rebuild));
+  assert.equal(refusal(dir, { SKIP_DIST_CHECK: '1' }).code, 0);
+}));

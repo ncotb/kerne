@@ -25,7 +25,8 @@ if [ "$B" = build/occt-Os ]; then
 else rm -f dist/occt_probe.wasm.inputs; fi
 EXPORTS='["_occt_probe_read","_occt_probe_faces","_occt_probe_num_faces","_occt_probe_edges",'\
 '"_occt_probe_num_edges","_occt_probe_diag","_occt_probe_eval","_occt_probe_free","_occt_probe_build",'\
-'"_occt_probe_classify","_occt_probe_classify_solid","_occt_probe_pcurve","_malloc",'\
+'"_occt_probe_classify","_occt_probe_classify_solid","_occt_probe_pcurve","_occt_probe_face_reversed",'\
+'"_occt_probe_num_face_reversed","_malloc",'\
 '"_free"]'
 # (-DNo_Exception as OCCT's libraries and build.sh.)
 for f in occt_probe occt_build; do

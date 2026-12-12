@@ -348,11 +348,11 @@ export function meshBuffers(mesh: Mesh | undefined): ArrayBuffer[] {
 
 /**
  * A part's mesh as the page gets it under a target: its defects (Mesh.defectFaces, defectEdgePositions) dropped where
- * the target only warns of them (its criterion (a) has no error level: rendering's), so that only errors are marked
+ * the target only warns of them (its `crit-manifold` has no error level: rendering's), so that only errors are marked
  * red and drawn as alerts; kept without a target (an error then: tessellateScene's `manifold`).
  */
 export function defectsInError(mesh: Mesh, target: TargetName | undefined): Mesh {
-  if (!target || TARGETS[target].levels.a.error !== undefined) return mesh;
+  if (!target || TARGETS[target].levels['crit-manifold'].error !== undefined) return mesh;
   if (!mesh.defectFaces && !mesh.defectEdgePositions) return mesh;
   const { defectFaces: _f, defectEdgePositions: _e, ...rest } = mesh;
   return rest;

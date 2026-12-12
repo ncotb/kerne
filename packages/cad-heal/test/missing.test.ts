@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, PROVENANCE } from '@ncotb/cad-brep';
+import { analysisFor, BrepBuilder, PROVENANCE } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { FIXES_OFF_BY_DEFAULT, fixesNamed, fixesOn, healPart, HEAL_FIXES, UnknownFixError } from '../src/index.ts';
-import { bsplineCylinder, cylinderSide, line2, planeArc, sphereOverPole } from './models.ts';
-import { dataOf, sameParameterGap } from './util.ts';
+import { bsplineCylinder, cylinderSide, line2, planeArc, sphereOverPole, UP } from './models.ts';
+import { dataOf, sameParameterGap, uvAt } from './util.ts';
 import { healFix } from '@ncotb/cad-scene';
 
 const module = await init();
@@ -76,6 +76,56 @@ test('pcurveMissingOnFreeForm: on a B-spline closed in fact, the circles\' p-cur
   const d = bsplineCylinder(line2([1, 0], [0, 1])).finish();
   const r = await healPart(d, FREE, module);
   for (const c of [0, 2]) assert.ok(sameParameterGap(module, r.model, c, [0, TWO_PI]) < 1e-6, `coedge ${c}`);
+});
+
+test('pcurveMissingOnElementary: on a face given a period up in u, the made p-curve on its neighbours\' copy, by '
+  + 'its loop\'s order', async () => {
+  // The bottom circle's use made by projection (on the surface's own copy, u from 0 to 2 pi), then moved so its start
+  // meets the seam's down use's end at u = 2 pi: its own end at 2 pi meets that too, a period off from its start.
+  const d = cylinderSide({ ...UP, bottom: {} }).finish();
+  const r = await healPart(d, ON, module);
+  assert.ok(r.model.coedge.pcurve[0]! >= 0, 'made');
+  for (const t of [0, 1, TWO_PI]) {
+    const [u, v] = uvAt(module, r.model, 0, t);
+    assert.ok(Math.abs(u - (TWO_PI + t)) < 1e-9 && Math.abs(v) < 1e-9, `at ${t}: (${u}, ${v})`);
+  }
+  // The same on the surface's own copy: left where it's made.
+  const own = await healPart(cylinderSide({ bottom: {} }).finish(), ON, module);
+  assert.ok(Math.abs(uvAt(module, own.model, 0, 1)[0] - 1) < 1e-9);
+});
+
+test('pcurveMissingOnElementary: a side made after a reversed arc meets the arc\'s end in the loop\'s order',
+  async () => {
+  // A patch of the cylinder of radius 2 from u = 2 pi + 0.2 to 2 pi + 4 (more than half a turn: the arc's two ends
+  // are more than half a period apart), z from 0 to 5: the bottom arc forward, the right side up, the top arc
+  // reversed, the left side down, its p-curve missing: made at u = 0.2 (the surface's own copy), then 2 pi up, where
+  // the top arc's use ends; its other end at 2 pi + 4 would take it 4 pi up.
+  const [a, c] = [0.2, 4], b = new BrepBuilder();
+  const axis = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
+  const at = (u: number, z: number) => b.addVertex({ point: [2 * Math.cos(u), 2 * Math.sin(u), z] });
+  const [v0, v1, v2, v3] = [at(a, 0), at(c, 0), at(c, 5), at(a, 5)];
+  const circle = (z: number) => b.addCurve({ kind: 'circle', position: { ...axis, origin: [0, 0, z] }, radius: 2 });
+  const side = (u: number) => b.addCurve({ kind: 'line', point: [2 * Math.cos(u), 2 * Math.sin(u), 0],
+    direction: [0, 0, 1], magnitude: 1 });
+  const bottom = b.addEdge({ curve: circle(0), start: v0!, end: v1!, sameSense: true, range: [a, c] });
+  const right = b.addEdge({ curve: side(c), start: v1!, end: v2!, sameSense: true, range: [0, 5] });
+  const top = b.addEdge({ curve: circle(5), start: v3!, end: v2!, sameSense: true, range: [a, c] });
+  const left = b.addEdge({ curve: side(a), start: v0!, end: v3!, sameSense: true, range: [0, 5] });
+  const at2 = (u: number, v: number, du: number, dv: number) => b.addCurve(line2([TWO_PI + u, v], [du, dv]));
+  const face = b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: axis, radius: 2 }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [
+      { edge: bottom, orientation: 'forward', pcurve: at2(0, 0, 1, 0), range: [a, c] },
+      { edge: right, orientation: 'forward', pcurve: at2(c, 0, 0, 1), range: [0, 5] },
+      { edge: top, orientation: 'reversed', pcurve: at2(0, 5, 1, 0), range: [a, c] },
+      { edge: left, orientation: 'reversed' }] }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [{ face, sense: true }] }), sense: true }] }) });
+  const r = await healPart(b.finish(), ON, module);
+  assert.ok(r.model.coedge.pcurve[3]! >= 0, 'made');
+  for (const t of [0, 2.5, 5]) {
+    const [u, v] = uvAt(module, r.model, 3, t);
+    assert.ok(Math.abs(u - (TWO_PI + a)) < 1e-9 && Math.abs(v - t) < 1e-9, `at ${t}: (${u}, ${v})`);
+  }
 });
 
 test('pcurveMissingOnElementary off (its default), or healing off: no p-curve made', async () => {

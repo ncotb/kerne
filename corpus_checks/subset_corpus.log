@@ -1,3 +1,4 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on Battery Power; load 5.0; speed 4635 on 1 thread, 23003 on 10
-517 files, 4549 subsets (10 with mapped items left out), 4250183 instances, 327.2 MB; building took 1.7 s
-      1 subset diagnostic: reference beyond the largest instance id (2^32 - 1) read as $  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 7.7; speed 5415 on 1 thread, 58365 on 18
+517 files, 4549 subsets (10 with mapped items left out), 4250183 instances, 327.2 MB; building took 1.6 s
+    346 subset diagnostic: warning step.textEncoding guessed=false  e.g. gkv311-opencascade-dataset/step/bug30014.stp #104162: text not in ASCII (as Part 21 asks) read as Shift_JIS (Japanese)
+      1 subset diagnostic: warning step.referenceBeyond  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: reference beyond the largest instance id (2^32 - 1) read as $

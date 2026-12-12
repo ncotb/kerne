@@ -43,7 +43,7 @@ for (const f of files) {
   const text = fs.readFileSync(f).toString('latin1');
   try { checkFile(text, f); } catch (e) {
     if (!(e instanceof Truncated)) throw e;
-    note('PARSE FAILURE ' + e.message, f);
+    note('PARSE FAILURE eof', f);
   }
 }
 function checkFile(text: string, f: string) {

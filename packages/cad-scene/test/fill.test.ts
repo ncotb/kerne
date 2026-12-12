@@ -95,9 +95,9 @@ test('fill: not a face wider than the deflection, off its exact area, with an ed
   assert.equal(fillFaces(d, whole, 0.1).result, whole);
   const quiet = { ...base, diagnostics: [] };
   assert.equal(fillResult(d, quiet, 0.1), quiet);
-  // (Says so only by an error: the same as a warning, or in words alone, isn't one.)
+  // (Says so only by an error: the same as a warning, or its words under another code, isn't one.)
   for (const x of [{ ...failed, severity: 'warning' as const },
-    { severity: 'error' as const, message: failed.message }]) {
+    { ...coded('error', 'occt.printed', { text: 'x', charsLeftOut: 0 }), message: failed.message }]) {
     const said = { ...base, diagnostics: [x] };
     assert.equal(fillResult(d, said, 0.1), said);
   }
@@ -149,8 +149,8 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
   assert.ok(judgeResult(res, d, 0.1).ok);
 });
 
-test('a target judges (k) on the filled mesh: a face only the fill meshed warned of, not withheld, the fallback not '
-  + 'asked for it under rendering and manufacturing', async () => {
+test('a target judges crit-complete on the filled mesh: a face only the fill meshed warned of, not withheld, the '
+  + 'fallback not asked for it under rendering and manufacturing', async () => {
   const r = { ...without(quads(d), side), measures: oracleMeasures(d).map((m) => ({ ...m, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
@@ -168,9 +168,10 @@ test('a target judges (k) on the filled mesh: a face only the fill meshed warned
   // Its sewing the join's, which ran before the fill (a fresh measure has none: -1).
   assert.ok([...lod.records!.unsewnEdges].every((x) => x >= 0), String([...lod.records!.unsewnEdges]));
   const cls = classifyAll(lod.records!, TARGETS.rendering, { linearDeflection: 0.1, angularDeflection: 0.5 }).faces;
-  assert.equal(cls.find((f) => f.entityId === side)!.criteria.k.class, 'warn');
-  assert.ok(cls.filter((f) => f.entityId !== side).every((f) => f.criteria.k.class === 'pass'));
-  // Through the fallback: not asked. (Under analysis it is, but so it is for the slivers' smallest angles, (f).)
+  assert.equal(cls.find((f) => f.entityId === side)!.criteria['crit-complete'].class, 'warn');
+  assert.ok(cls.filter((f) => f.entityId !== side).every((f) => f.criteria['crit-complete'].class === 'pass'));
+  // Through the fallback: not asked. (Under analysis it is, but so it is for the slivers' smallest angles
+  // (crit-smallest-angle).)
   for (const target of [TARGETS.rendering, TARGETS.manufacturing]) {
     const b = backend(quads(d));
     const t = new FallbackTessellator(backend(r), b);

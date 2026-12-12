@@ -185,6 +185,18 @@ test('vertexOnEdge: the split use\'s p-curve cut at its edge\'s parameter, or at
   }
 });
 
+test('vertexOnEdge: the split\'s fresh ids from the least one given where above the model\'s, in healPart from '
+  + 'HealOptions.firstFreshId', async () => {
+  const d = touching({ neighbour: true }), own = mendTouches(module, d)!.model.copy.id;
+  assert.ok(own.length > 0 && own[0]! < 5000, `${[...own]}`);
+  const above = mendTouches(module, d, undefined, 5000)!.model.copy.id;
+  assert.deepEqual([...above], [...own].map((_, k) => 5000 + k));
+  const only = { fixes: { coincidentEdges: false } };
+  const healed = (await healPart(d, { ...only, firstFreshId: 5000 }, module)).model.copy.id;
+  assert.ok(healed.length > 0, 'healPart split it');
+  assert.deepEqual([...healed], [...healed].map((_, k) => 5000 + k));
+});
+
 test('vertexOnEdge: two vertex rows of two loops at one point merged into the first loop\'s', () => {
   const d = touching({ at: 'vertex' });
   const r = mendTouches(module, d)!;

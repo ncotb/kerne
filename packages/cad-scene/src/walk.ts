@@ -148,38 +148,60 @@ export function* partInstances(scene: Scene): Generator<PartInstance> {
 }
 
 /**
- * Structural problems: indices out of range, transforms not finite or not rigid (a rotation and a translation),
- * components that contain themselves.
+ * A structural problem: an index out of range (of a component, a part, a material, a root part reference, an
+ * override's part reference), a transform not finite or not rigid, an override's path that leads nowhere, a component
+ * that contains itself.
  */
-export function validate(scene: Scene): string[] {
-  const problems: string[] = [];
+export type SceneProblemKind = 'componentRange' | 'partRange' | 'materialRange' | 'rootPartRefRange' | 'partRefRange'
+  | 'transformNotFinite' | 'transformNotRigid' | 'pathNowhere' | 'cycle';
+/** A structural problem: its kind (what logic reads), where in the scene (`at`, a path for people) and its words. */
+export interface SceneProblem { kind: SceneProblemKind; at: string; message: string }
+
+/**
+ * Structural problems in words: indices out of range, transforms not finite or not rigid (a rotation and a
+ * translation), components that contain themselves (sceneProblems' messages).
+ */
+export const validate = (scene: Scene): string[] => sceneProblems(scene).map((p) => p.message);
+
+/** Structural problems as data (validate's, with their kinds). */
+export function sceneProblems(scene: Scene): SceneProblem[] {
+  const problems: SceneProblem[] = [];
+  const say = (kind: SceneProblemKind, at: string, words: string) =>
+    problems.push({ kind, at, message: at ? `${at}: ${words}` : words });
   const nc = scene.components.length, np = scene.parts.length, nm = scene.materials.length;
   const finite = (m: Mat4, where: string) => {
-    if (m.length !== 16 || !m.every(Number.isFinite)) problems.push(`${where}: transform is not 16 finite numbers`);
-    else if (!isRigid(m)) problems.push(`${where}: transform isn't a rotation and a translation`);
+    if (m.length !== 16 || !m.every(Number.isFinite)) {
+      say('transformNotFinite', where, 'transform is not 16 finite numbers');
+    } else if (!isRigid(m)) say('transformNotRigid', where, 'transform isn\'t a rotation and a translation');
   };
   const material = (m: number | undefined, where: string) => {
-    if (m !== undefined && !(Number.isInteger(m) && m >= 0 && m < nm)) problems.push(
-      `${where}: material ${m} out of range`);
+    if (m !== undefined && !(Number.isInteger(m) && m >= 0 && m < nm)) {
+      say('materialRange', where, `material ${m} out of range`);
+    }
   };
   scene.roots.forEach((o, i) => {
-    if (!(o.component >= 0 && o.component < nc)) problems.push(`roots[${i}]: component ${o.component} out of range`);
+    if (!(o.component >= 0 && o.component < nc)) {
+      say('componentRange', `roots[${i}]`, `component ${o.component} out of range`);
+    }
     finite(o.transform, `roots[${i}]`);
   });
   (scene.rootParts ?? []).forEach((r, k) => {
-    if (!(r.part >= 0 && r.part < np)) problems.push(`rootParts[${k}]: part ${r.part} out of range`);
+    if (!(r.part >= 0 && r.part < np)) say('partRange', `rootParts[${k}]`, `part ${r.part} out of range`);
     finite(r.transform, `rootParts[${k}]`);
     material(r.material, `rootParts[${k}]`);
   });
   scene.components.forEach((c, i) => {
     material(c.material, `components[${i}]`);
     c.children.forEach((o, k) => {
-      if (!(o.component >= 0 && o.component < nc)) problems.push(
-        `components[${i}].children[${k}]: component ${o.component} out of range`);
+      if (!(o.component >= 0 && o.component < nc)) {
+        say('componentRange', `components[${i}].children[${k}]`, `component ${o.component} out of range`);
+      }
       finite(o.transform, `components[${i}].children[${k}]`);
     });
     c.parts.forEach((r, k) => {
-      if (!(r.part >= 0 && r.part < np)) problems.push(`components[${i}].parts[${k}]: part ${r.part} out of range`);
+      if (!(r.part >= 0 && r.part < np)) {
+        say('partRange', `components[${i}].parts[${k}]`, `part ${r.part} out of range`);
+      }
       finite(r.transform, `components[${i}].parts[${k}]`);
       material(r.material, `components[${i}].parts[${k}]`);
     });
@@ -191,8 +213,9 @@ export function validate(scene: Scene): string[] {
   // Overrides: a path that leads somewhere, a part reference that's there, materials in range.
   scene.overrides.forEach((o, i) => {
     if (!o.path.length && o.ref !== undefined) {
-      if (!(o.ref !== undefined && o.ref >= 0 && o.ref < (scene.rootParts?.length ?? 0))) problems.push(
-        `overrides[${i}]: root part reference ${o.ref} out of range`);
+      if (!(o.ref !== undefined && o.ref >= 0 && o.ref < (scene.rootParts?.length ?? 0))) {
+        say('rootPartRefRange', `overrides[${i}]`, `root part reference ${o.ref} out of range`);
+      }
       material(o.material, `overrides[${i}]`);
       for (const f of o.faceMaterials ?? []) material(f.material, `overrides[${i}].faceMaterials`);
       return;
@@ -201,9 +224,11 @@ export function validate(scene: Scene): string[] {
     for (const k of o.path.slice(1)) {
       comp = comp === undefined ? undefined : scene.components[comp]?.children[k]?.component;
     }
-    if (comp === undefined || !o.path.length) problems.push(`overrides[${i}]: path ${o.path.join('/')} leads nowhere`);
-    else if (o.ref !== undefined && !(o.ref >= 0 && o.ref < (scene.components[comp]?.parts.length ?? 0))) problems.push(
-      `overrides[${i}]: part reference ${o.ref} out of range`);
+    if (comp === undefined || !o.path.length) {
+      say('pathNowhere', `overrides[${i}]`, `path ${o.path.join('/')} leads nowhere`);
+    } else if (o.ref !== undefined && !(o.ref >= 0 && o.ref < (scene.components[comp]?.parts.length ?? 0))) {
+      say('partRefRange', `overrides[${i}]`, `part reference ${o.ref} out of range`);
+    }
     material(o.material, `overrides[${i}]`);
     for (const f of o.faceMaterials ?? []) material(f.material, `overrides[${i}].faceMaterials`);
   });
@@ -213,7 +238,7 @@ export function validate(scene: Scene): string[] {
     state[c] = 1;
     for (const o of scene.components[c]!.children) {
       if (!(o.component >= 0 && o.component < nc)) continue;
-      if (state[o.component] === 1) problems.push(`component ${o.component} contains itself`);
+      if (state[o.component] === 1) say('cycle', '', `component ${o.component} contains itself`);
       else if (state[o.component] === 0) visit(o.component);
     }
     state[c] = 2;

@@ -26,7 +26,7 @@ const MODELS: Record<string, () => BrepData> = {
   // it, its seam's p-curves at x = 2.
   disk: () => cylinderSide({}, 1e-6, 0, undefined, 2.05, undefined, true).finish(),
 };
-const SETS: Record<string, HealOptions> = {
+const SETS: Record<string, Omit<HealOptions, 'progress'>> = {
   defaults: {},
   allOn: { fixes: { pcurveMissingOnPlane: true, pcurveMissingOnElementary: true, pcurveMissingOnFreeForm: true } },
   freeForm: { fixes: { pcurveMissingOnFreeForm: true } },

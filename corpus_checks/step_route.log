@@ -1,68 +1,838 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on Battery Power; load 4.1; speed 4384 on 1 thread, 23389 on 10
-517 files, 3258 parts; written 282.2 MB (subsets 323.5 MB) in 6.4 s
-(c) read back: 2103 parts the same, 1155 more but for last bits (largest 6.92e-16 relative)
-(d) OCCT: 83904 faces meshed from both, 82850 with the same triangles, areas, measures, validity and orientation; meshing 761.6 s from subsets, 768.9 s from models
-    9328 curve rows: more read back  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542; gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298; gkv311-opencascade-dataset/step/trj7_c2-ac-214.stp #259
-     642 triangle counts differ  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #201; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #370; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #413; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #456
-     410 inverted  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #120; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #161; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #201; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #218
-      91 OCCT's measured area differs (over 1e-6)  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #66; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #74; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #135
-      61 curve rows no item reaches (not written)  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2743; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2631
-      41 read back: B-rep model: a curve missing from the file  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17475
-      40 writer warning: an edge with neither a curve nor a p-curve (written unset) (#)  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17475; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17415
-      40 bind info: EDGE_CURVE.edge_geometry: $ in a mandatory attribute  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525 #78766; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485 #78735; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17475 #78729; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17415 #78681
-      31 mesh areas differ  e.g. gkv311-opencascade-dataset/step/bug30790.step #2433 face #3627; gkv311-opencascade-dataset/step/bug30790.step #2433 face #5541; gkv311-opencascade-dataset/step/bug30790.step #2427 face #4977; gkv311-opencascade-dataset/step/bug30790.step #2427 face #5167
-      28 read back: B-rep model: 2 x a face with more than one outer bound (kept: Part 42 allows one) (#, #)  e.g. gkv311-opencascade-dataset/step/bug32239.STEP #85521; gkv311-opencascade-dataset/step/2.stp #317; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3171; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3163
-      23 read back: B-rep model: 3 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #)  e.g. gkv311-opencascade-dataset/step/bug24601_216523_2_03.stp #79; gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594; gkv311-opencascade-dataset/step/bug32239.STEP #64347; gkv311-opencascade-dataset/step/bug32239.STEP #83837
-      22 surface rows no item reaches (not written)  e.g. gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203
-      21 read back: B-rep model: a face with more than one outer bound (kept: Part 42 allows one) (#)  e.g. gkv311-opencascade-dataset/step/bug32239.STEP #49969; gkv311-opencascade-dataset/step/bug32239.STEP #96775; gkv311-opencascade-dataset/step/bug32239.STEP #57866; gkv311-opencascade-dataset/step/2.stp #342
-      19 read back: B-rep model: a curve-bounded face whose boundary's segments don't meet within the uncertainty (left as segments) (#)  e.g. gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877; gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877; gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877; gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.0; speed 6033 on 1 thread, 73849 on 18
+517 files, 3258 parts; written 310.8 MB (subsets 323.5 MB) in 4.0 s
+(c) read back: 2094 parts the same, 1164 more but for last bits (largest 4.44e-16 relative)
+(d) OCCT: 83679 faces meshed from both, 80670 with the same triangles, areas, measures, validity and orientation; meshing 483.6 s from subsets, 488.9 s from models
+    9177 curve rows: more read back  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542; gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298; gkv311-opencascade-dataset/step/trj7_c2-ac-214.stp #259
+    4830 curve rows no item reaches (not written)  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938; gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624; gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392310; gkv311-opencascade-dataset/step/bug32314_corrupted.stp #391996
+    1787 triangle counts differ  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #201; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #370; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #413; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #456
+    1155 OCCT's measured area differs (over 1e-6)  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1502; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #920; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6042; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6112
+     645 writer info export.stepWrite problem=edgeTolerance  e.g. gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812: 12 x edge tolerances (not written: STEP has none per entity) (#3938, #4058, #4176, #4296, #4414, ...); gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #1933: 8 x edge tolerances (not written: STEP has none per entity) (#2059, #2179, #2373, #2493, #2611, ...); gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #1189: 4 x edge tolerances (not written: STEP has none per entity) (#1196, #1321, #1439, #1559); gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #758: 2 x edge tolerances (not written: STEP has none per entity) (#765, #890)
+     534 inverted  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #120; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #161; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #201; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #218
+     489 mesh areas differ  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1619; gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 face #1639; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #40; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #134
+     351 writer info export.stepWrite problem=edgeRange  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926: 6 x edge parameter ranges (not written: STEP has none) (#1495, #1576, #1602, #1930, #1935, ...); gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456: 10 x edge parameter ranges (not written: STEP has none) (#6023, #6093, #15133, #15136, #15139, ...); gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938: 2 x edge parameter ranges (not written: STEP has none) (#392973, #392999); gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624: 5 x edge parameter ranges (not written: STEP has none) (#392659, #392685, #392787, #392839, #392890)
+     246 surface rows no item reaches (not written)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10; gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10; gkv311-opencascade-dataset/step/bug24593_285330.stp #13; gkv311-opencascade-dataset/step/OCC5099.stp #14343
+     224 face meshed from the subset only  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11657; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17677
+     173 writer info export.stepWrite problem=vertexTolerance  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: 12 x vertex tolerances (not written: STEP has none per entity) (#22, #5444, #11633, #11664, #12401, ...); gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10: 2 x vertex tolerances (not written: STEP has none per entity) (#3301, #5085); gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699: 26 x vertex tolerances (not written: STEP has none per entity) (#174, #176, #182, #184, #750, ...); gkv311-opencascade-dataset/step/bug24593_285330.stp #13: 2 x vertex tolerances (not written: STEP has none per entity) (#1018, #1020)
+     154 read back: warning import.brep problem.kind=faceOuters  e.g. gkv311-opencascade-dataset/step/bug30790.step #2481: B-rep model: 86 x a face with more than one outer bound (kept: Part 42 allows one) (#2575, #2857, #6955, #5893, #4589, ...); gkv311-opencascade-dataset/step/bug30790.step #2478: B-rep model: 86 x a face with more than one outer bound (kept: Part 42 allows one) (#6547, #4897, #4687, #3093, #6475, ...); gkv311-opencascade-dataset/step/bug30790.step #2475: B-rep model: 86 x a face with more than one outer bound (kept: Part 42 allows one) (#2831, #3725, #5095, #5271, #5571, ...); gkv311-opencascade-dataset/step/bug30790.step #2472: B-rep model: 86 x a face with more than one outer bound (kept: Part 42 allows one) (#2599, #4003, #6905, #3301, #4561, ...)
+      41 read back: warning import.brep problem.kind=missing problem.what=curve  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10: B-rep model: a curve missing from the file; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525: B-rep model: a curve missing from the file; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485: B-rep model: a curve missing from the file; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17475: B-rep model: a curve missing from the file
+      40 writer warning export.stepWrite problem=edgeUnset  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525: an edge with neither a curve nor a p-curve (written unset) (#78766); gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485: an edge with neither a curve nor a p-curve (written unset) (#78735); gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17475: an edge with neither a curve nor a p-curve (written unset) (#78729); gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17415: an edge with neither a curve nor a p-curve (written unset) (#78681)
+      40 bind info step.attribute owner=EDGE_CURVE name=edge_geometry problem.kind=unsetMandatory  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525 #78766: EDGE_CURVE.edge_geometry: $ in a mandatory attribute; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485 #78735: EDGE_CURVE.edge_geometry: $ in a mandatory attribute; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17475 #78729: EDGE_CURVE.edge_geometry: $ in a mandatory attribute; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17415 #78681: EDGE_CURVE.edge_geometry: $ in a mandatory attribute
+      34 writer info export.stepWrite problem=coedgeRange  e.g. gkv311-opencascade-dataset/step/t4mec.stp #9: 2 x coedge parameter ranges (not written: STEP has none) (#1753, #3122); gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699: 8 x coedge parameter ranges (not written: STEP has none) (#5705, #4968, #5707, #5709, #5120, ...); gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp #5753: 8 x coedge parameter ranges (not written: STEP has none) (#5850, #5018, #5852, #5854, #5170, ...); gkv311-opencascade-dataset/step/bug30014.stp #61091: 14 x coedge parameter ranges (not written: STEP has none) (#135008, #135012, #32165, #135009, #92713, ...)
+      30 validity: subset false, model true  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #295459; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #195244; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #367230
+      20 failed from the subset only  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024; gkv311-opencascade-dataset/step/bug30790.step #2445 face #5031; gkv311-opencascade-dataset/step/bug30790.step #2442 face #4981; gkv311-opencascade-dataset/step/bug30790.step #2439 face #6577
       18 failed from the model only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #7147; gkv311-opencascade-dataset/step/bug30790.step #2445 face #5551; gkv311-opencascade-dataset/step/bug30790.step #2445 face #2501; gkv311-opencascade-dataset/step/bug30790.step #2445 face #4403
-      12 writer warning: a solid with a shell its edges don't close (written as a closed shell) (#)  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2631; gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11
-      12 failed from the subset only  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024; gkv311-opencascade-dataset/step/bug30790.step #2445 face #5031; gkv311-opencascade-dataset/step/bug30790.step #2442 face #4981; gkv311-opencascade-dataset/step/bug30790.step #2439 face #6577
-      12 read back: B-rep model: 86 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/bug30790.step #2481; gkv311-opencascade-dataset/step/bug30790.step #2478; gkv311-opencascade-dataset/step/bug30790.step #2475; gkv311-opencascade-dataset/step/bug30790.step #2472
-      12 read back: B-rep model: 103 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448; gkv311-opencascade-dataset/step/bug30790.step #2445; gkv311-opencascade-dataset/step/bug30790.step #2442; gkv311-opencascade-dataset/step/bug30790.step #2439
-      12 read back: B-rep model: 4 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #)  e.g. gkv311-opencascade-dataset/step/bug32239.STEP #109721; gkv311-opencascade-dataset/step/bug32239.STEP #70862; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3151; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2769
-       8 read back: B-rep model: 7 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/OCC2368.stp #13; gkv311-opencascade-dataset/step/bug32239.STEP #133946; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2781; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1954
-       7 read back: B-rep model: 5 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3063; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2941; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2751; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2104
-       5 read back: B-rep model: 11 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/bug24601_216523_2_03.stp #90; gkv311-opencascade-dataset/step/2.stp #332; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3157; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775
-       4 read back: B-rep model: 6 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/bug32239.STEP #72569; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2787; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1336; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1209
-       4 read back: points within 1e-12 of the model's size only (computed again on reading: joined vertices)  e.g. gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #98359; gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #89871; gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #78193; gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291
-       3 writer warning: a face without loops (written with none: STEP needs at least one) (#)  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938; gkv311-opencascade-dataset/step/bug24283_spheres.stp #8; gkv311-opencascade-dataset/step/bug33665.step #10
-       3 bind warning: FACE.bounds: SET of 0 elements, expected [1:?]  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 #393024; gkv311-opencascade-dataset/step/bug24283_spheres.stp #8 #7; gkv311-opencascade-dataset/step/bug33665.step #10 #17
-       3 read back: B-rep model: 8 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3126; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1596; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1531
-       2 validity: subset false, model true  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9940
-       2 validity: subset true, model false  e.g. gkv311-opencascade-dataset/step/bug30790.step #2430 face #4195; gkv311-opencascade-dataset/step/bug30790.step #2430 face #4467
-       2 bind info: SURFACE_CURVE.curve_3d: $ in a mandatory attribute  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 #6715; gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 #6725
-       2 writer warning: a solid with a shell its edges don't close (written as a closed shell) (#, #)  e.g. gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #463; gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462
-       2 read back: B-rep model: 20 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3117; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1821
-       2 read back: B-rep model: 47 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2935; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1653
-       2 read back: B-rep model: 14 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2757; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1632
-       2 read back: B-rep model: 13 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1997; gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1398
+      11 writer warning export.stepWrite problem=shellOpen  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938: a solid with a shell its edges don't close (written as a closed shell) (#392939); gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10: a solid with a shell its edges don't close (written as a closed shell) (#15); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: a solid with a shell its edges don't close (written as a closed shell) (#48069); gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282: a solid with a shell its edges don't close (written as a closed shell) (#821263)
+       9 validity: subset true, model false  e.g. gkv311-opencascade-dataset/step/bug30790.step #2430 face #4195; gkv311-opencascade-dataset/step/bug30790.step #2430 face #4467; gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8462; gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #1114
+       3 writer warning export.stepWrite problem=faceNoLoops  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938: a face without loops (written with none: STEP needs at least one) (#393024); gkv311-opencascade-dataset/step/bug24283_spheres.stp #8: a face without loops (written with none: STEP needs at least one) (#7); gkv311-opencascade-dataset/step/bug33665.step #10: a face without loops (written with none: STEP needs at least one) (#17)
+       3 bind warning step.attribute owner=FACE name=bounds problem.kind=aggregateSize  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 #393024: FACE.bounds: SET of 0 elements, expected [1:?]; gkv311-opencascade-dataset/step/bug24283_spheres.stp #8 #7: FACE.bounds: SET of 0 elements, expected [1:?]; gkv311-opencascade-dataset/step/bug33665.step #10 #17: FACE.bounds: SET of 0 elements, expected [1:?]
+       2 bind info step.attribute owner=SURFACE_CURVE name=curve_3d problem.kind=unsetMandatory  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 #6715: SURFACE_CURVE.curve_3d: $ in a mandatory attribute; gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 #6725: SURFACE_CURVE.curve_3d: $ in a mandatory attribute
        1 vertex rows no item reaches (not written)  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938
        1 edge rows no item reaches (not written)  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938
-       1 writer warning: an edge without its start or end vertex (written unset) (#)  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62
-       1 bind info: EDGE.edge_end: $ in a mandatory attribute  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62 #69
-       1 read back: B-rep model: a vertex missing from the file  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62
-       1 writer warning: an edge with p-curves and no 3D curve (written as a surface curve with its curve unset) (#, #)  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10
-       1 writer info: edge parameter ranges (not written: STEP has none) (#, #)  e.g. gkv311-opencascade-dataset/step/bug29478.stp #130
-       1 read back: B-rep model: 17 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/bug32596_abc_0_13.step #113
-       1 OCCT failed: subset tessellation timed out after 120000 ms, model tessellation timed out after 120000 ms  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247
-       1 read back: B-rep model: 30 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/bug32239.STEP #116154
-       1 read back: B-rep model: 35 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/2.stp #322
-       1 read back: B-rep model: 73 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/2.stp #312
-       1 read back: B-rep model: 16 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/2.stp #262
-       1 read back: B-rep model: 46 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3017
-       1 read back: B-rep model: 27 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2022
-       1 read back: B-rep model: 21 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2016
-       1 read back: B-rep model: 52 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1659
-       1 read back: B-rep model: 12 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549
-       1 read back: B-rep model: 9 x a face with more than one outer bound (kept: Part 42 allows one) (#, #, #, #, #, ...)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1362
+       1 writer warning export.stepWrite problem=edgeNoVertex  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: an edge without its start or end vertex (written unset) (#69)
+       1 bind info step.attribute owner=EDGE name=edge_end problem.kind=unsetMandatory  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62 #69: EDGE.edge_end: $ in a mandatory attribute
+       1 read back: warning import.brep problem.kind=missing problem.what=vertex  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: B-rep model: a vertex missing from the file
+       1 OCCT failed: subset error mesh.partFailed kind=noShape, model error mesh.partFailed kind=noShape  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: subset OCCT: no shape, model OCCT: no shape
+       1 writer warning export.stepWrite problem=pcurvesNo3d  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10: 2 x an edge with p-curves and no 3D curve (written as a surface curve with its curve unset) (#3536, #3592)
+       1 OCCT failed: subset error mesh.facesFailed, model error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: subset 1 faces failed to mesh, model 1 faces failed to mesh
+       1 OCCT failed: subset TessellationError timeout, model TessellationError timeout  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: subset tessellation timed out after 120000 ms, model tessellation timed out after 120000 ms
 
 (d) faces differing, by file:
-     165 gkv311-opencascade-dataset/step/bug30790.step
+     514 gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
+            #23123 triangle counts differ
+            #14013 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15811 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14631 triangle counts differ
+            #21181 triangle counts differ
+            #17667 triangle counts differ
+            #15235 triangle counts differ
+            #24121 triangle counts differ
+            #19585 triangle counts differ
+            #24861 triangle counts differ
+            #22441 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23813 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18359 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15249 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24555 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16111 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24001 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15903 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22689 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24613 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23633 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14487 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22039 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18559 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20435 triangle counts differ
+            #14081 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23937 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19913 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20661 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23063 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24935 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18645 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21317 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21965 triangle counts differ
+            #18827 triangle counts differ
+            #17917 triangle counts differ
+            #17255 mesh areas differ
+            #20313 mesh areas differ
+            #16401 triangle counts differ
+            #17001 mesh areas differ
+            #25133 triangle counts differ
+            #14171 mesh areas differ
+            #22321 triangle counts differ
+            #17835 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20119 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19357 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17839 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24707 triangle counts differ
+            #14407 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14517 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18551 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20623 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15125 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17855 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19625 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17643 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24569 triangle counts differ
+            #14353 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19327 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23087 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22193 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22739 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19315 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17161 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15763 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22641 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17811 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20641 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14391 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20883 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20901 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24699 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16117 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22639 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19021 triangle counts differ
+            #21021 triangle counts differ
+            #16945 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18685 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23861 triangle counts differ
+            #23161 triangle counts differ
+            #16083 triangle counts differ
+            #15447 triangle counts differ
+            #14759 triangle counts differ
+            #15501 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15243 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21543 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18901 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22003 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20561 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24997 triangle counts differ
+            #16627 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17625 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24735 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22323 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20541 triangle counts differ
+            #21423 triangle counts differ
+            #21453 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15483 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17649 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16023 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20919 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #25157 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22199 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19495 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21663 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #25251 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21201 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14167 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23495 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20653 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19667 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18035 triangle counts differ
+            #23925 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22345 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21467 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20063 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20951 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15041 triangle counts differ
+            #20017 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18669 triangle counts differ
+            #17427 triangle counts differ
+            #20931 triangle counts differ
+            #16467 triangle counts differ
+            #14935 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #25077 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19519 triangle counts differ
+            #17783 triangle counts differ
+            #18715 triangle counts differ
+            #16485 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23787 OCCT's measured area differs (over 1e-6)
+            #16389 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18875 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16255 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23765 triangle counts differ
+            #22995 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23371 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20335 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20837 OCCT's measured area differs (over 1e-6)
+            #13979 triangle counts differ
+            #23897 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20155 OCCT's measured area differs (over 1e-6)
+            #14083 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21385 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15431 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22469 triangle counts differ
+            #24693 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16371 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18045 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17659 OCCT's measured area differs (over 1e-6)
+            #24649 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18327 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17285 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22409 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16057 OCCT's measured area differs (over 1e-6)
+            #20597 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23975 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18101 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16263 OCCT's measured area differs (over 1e-6)
+            #20083 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21487 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19479 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24681 triangle counts differ
+            #21307 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20871 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22009 triangle counts differ
+            #14579 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22987 triangle counts differ
+            #17893 triangle counts differ
+            #17425 triangle counts differ
+            #21241 triangle counts differ
+            #23327 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21129 triangle counts differ
+            #22173 triangle counts differ
+            #14879 triangle counts differ
+            #14331 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18297 triangle counts differ
+            #19109 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20317 triangle counts differ
+            #25095 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22701 triangle counts differ
+            #22289 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20147 triangle counts differ
+            #20891 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23767 triangle counts differ
+            #15187 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23515 triangle counts differ
+            #19955 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #25113 triangle counts differ
+            #16277 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18151 triangle counts differ
+            #16375 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16517 triangle counts differ
+            #17307 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #25205 triangle counts differ
+            #23845 triangle counts differ
+            #20109 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20985 triangle counts differ
+            #21015 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22431 triangle counts differ
+            #15569 triangle counts differ
+            #23831 triangle counts differ
+            #24169 triangle counts differ
+            #17789 triangle counts differ
+            #23029 mesh areas differ
+            #14957 triangle counts differ
+            #24709 triangle counts differ
+            #16763 triangle counts differ
+            #25141 triangle counts differ
+            #21757 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16909 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22575 triangle counts differ
+            #17111 triangle counts differ
+            #17409 triangle counts differ
+            #22815 triangle counts differ
+            #17127 triangle counts differ
+            #15737 mesh areas differ
+            #22935 triangle counts differ
+            #22011 triangle counts differ
+            #17621 triangle counts differ
+            #19127 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14809 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19521 triangle counts differ
+            #19275 triangle counts differ
+            #18817 triangle counts differ
+            #15585 triangle counts differ
+            #21707 triangle counts differ
+            #15115 triangle counts differ
+            #21917 triangle counts differ
+            #22791 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24013 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15673 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15357 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16407 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18499 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21671 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24839 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16899 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23663 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22555 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20475 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14479 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20761 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18087 triangle counts differ
+            #18161 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18975 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18757 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17711 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15043 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16099 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24547 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14831 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16267 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20635 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24993 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16073 triangle counts differ
+            #22725 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21575 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24741 triangle counts differ
+            #14837 triangle counts differ
+            #24827 triangle counts differ
+            #15891 triangle counts differ
+            #14469 triangle counts differ
+            #24775 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20533 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24853 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14867 triangle counts differ
+            #15337 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23011 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21913 triangle counts differ
+            #14639 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18591 triangle counts differ
+            #15647 triangle counts differ
+            #24881 triangle counts differ
+            #24095 triangle counts differ
+            #16295 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14691 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17877 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17845 triangle counts differ
+            #17951 triangle counts differ
+            #20771 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17551 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20131 triangle counts differ
+            #21035 triangle counts differ
+            #18483 triangle counts differ
+            #22157 mesh areas differ
+            #17475 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20689 triangle counts differ
+            #24521 triangle counts differ
+            #20137 triangle counts differ
+            #16563 OCCT's measured area differs (over 1e-6)
+            #18203 OCCT's measured area differs (over 1e-6)
+            #21027 OCCT's measured area differs (over 1e-6)
+            #14431 OCCT's measured area differs (over 1e-6)
+            #23613 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23793 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18789 triangle counts differ
+            #23385 triangle counts differ
+            #20139 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17931 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19653 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17517 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16201 triangle counts differ
+            #24137 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22181 triangle counts differ
+            #25057 triangle counts differ
+            #19721 triangle counts differ
+            #15529 triangle counts differ
+            #14095 triangle counts differ
+            #17637 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23879 triangle counts differ
+            #14433 triangle counts differ
+            #15883 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17163 triangle counts differ
+            #24437 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15547 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23745 triangle counts differ
+            #17213 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14127 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16589 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16783 triangle counts differ
+            #24043 OCCT's measured area differs (over 1e-6)
+            #23195 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15397 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19783 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24889 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23951 triangle counts differ
+            #20523 triangle counts differ
+            #21933 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24457 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17333 triangle counts differ
+            #18081 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #13959 triangle counts differ
+            #19791 triangle counts differ
+            #18059 triangle counts differ
+            #17217 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19613 triangle counts differ
+            #22585 triangle counts differ
+            #21463 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22099 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22565 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17809 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23895 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15383 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19111 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19369 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21053 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21395 OCCT's measured area differs (over 1e-6)
+            #22949 OCCT's measured area differs (over 1e-6)
+            #18841 OCCT's measured area differs (over 1e-6)
+            #15659 triangle counts differ
+            #19249 mesh areas differ
+            #20717 triangle counts differ
+            #15885 mesh areas differ
+            #14781 triangle counts differ
+            #22265 triangle counts differ
+            #14153 triangle counts differ
+            #18807 triangle counts differ
+            #14187 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15905 mesh areas differ
+            #24725 mesh areas differ
+            #19029 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20265 triangle counts differ
+            #20933 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22705 triangle counts differ
+            #17017 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18377 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16197 triangle counts differ
+            #24405 triangle counts differ
+            #16717 triangle counts differ
+            #20409 mesh areas differ
+            #20307 mesh areas differ
+            #19885 OCCT's measured area differs (over 1e-6)
+            #22177 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24825 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17257 mesh areas differ
+            #18467 mesh areas differ
+            #16781 triangle counts differ
+            #20659 triangle counts differ
+            #25247 triangle counts differ
+            #17571 triangle counts differ
+            #22733 triangle counts differ
+            #16385 triangle counts differ
+            #19943 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14953 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16283 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17229 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19251 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22121 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16977 triangle counts differ
+            #18051 triangle counts differ
+            #21331 triangle counts differ
+            #23603 mesh areas differ
+            #22743 mesh areas differ
+            #15993 triangle counts differ
+            #19413 triangle counts differ
+            #21417 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24527 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14123 triangle counts differ
+            #18509 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20611 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21043 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24315 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14709 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20183 triangle counts differ
+            #18931 triangle counts differ
+            #19321 triangle counts differ
+            #16531 triangle counts differ
+            #22873 triangle counts differ
+            #19917 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21691 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15241 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16971 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18339 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19923 triangle counts differ
+            #18889 triangle counts differ
+            #13967 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19067 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18947 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14477 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19165 triangle counts differ
+            #19339 triangle counts differ
+            #17753 triangle counts differ
+            #18915 triangle counts differ
+            #22147 mesh areas differ
+            #17679 mesh areas differ
+            #23907 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15163 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14523 triangle counts differ
+            #24475 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #22715 triangle counts differ
+            #19305 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22375 triangle counts differ
+            #16565 triangle counts differ
+            #22057 triangle counts differ
+            #18893 triangle counts differ
+            #14923 triangle counts differ
+            #15651 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15745 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17539 triangle counts differ
+            #16387 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16895 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23561 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23513 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15039 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20731 triangle counts differ
+            #15251 triangle counts differ
+            #24831 triangle counts differ
+            #20683 triangle counts differ
+            #20385 triangle counts differ
+            #19237 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23167 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15935 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16091 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #16617 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19037 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18411 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15051 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24743 triangle counts differ
+            #18413 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18097 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17803 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14255 triangle counts differ
+            #17351 triangle counts differ
+            #23987 triangle counts differ
+            #14007 triangle counts differ
+            #24267 triangle counts differ
+            #22531 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18837 triangle counts differ
+            #14467 triangle counts differ
+            #18803 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18317 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #23127 triangle counts differ
+            #24375 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19877 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18179 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22903 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24951 triangle counts differ
+            #17423 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22301 triangle counts differ
+            #23235 triangle counts differ
+            #24407 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #24637 triangle counts differ
+            #17581 triangle counts differ
+            #20905 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14715 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14833 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19083 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15323 OCCT's measured area differs (over 1e-6)
+            #20687 OCCT's measured area differs (over 1e-6)
+            #17541 OCCT's measured area differs (over 1e-6)
+            #22517 OCCT's measured area differs (over 1e-6)
+            #19719 OCCT's measured area differs (over 1e-6)
+            #23293 OCCT's measured area differs (over 1e-6)
+            #16059 OCCT's measured area differs (over 1e-6)
+            #17947 OCCT's measured area differs (over 1e-6)
+            #24165 OCCT's measured area differs (over 1e-6)
+            #24921 OCCT's measured area differs (over 1e-6)
+            #15769 OCCT's measured area differs (over 1e-6)
+            #23421 OCCT's measured area differs (over 1e-6)
+            #22607 OCCT's measured area differs (over 1e-6)
+            #18507 OCCT's measured area differs (over 1e-6)
+            #15465 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22487 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15487 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22657 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17083 triangle counts differ
+            #23031 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23389 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17595 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14113 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #25033 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #24677 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14793 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18665 OCCT's measured area differs (over 1e-6), triangle counts differ
+     272 gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+            #441290 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #209564 triangle counts differ
+            #106842 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #422519 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #323301 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #474044 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #41052 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #389318 triangle counts differ
+            #533364 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #445816 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #117053 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #182196 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #295807 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #170938 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #221763 triangle counts differ
+            #102182 triangle counts differ
+            #151036 triangle counts differ
+            #332766 triangle counts differ
+            #220886 triangle counts differ
+            #56372 triangle counts differ
+            #227914 OCCT's measured area differs (over 1e-6)
+            #407980 OCCT's measured area differs (over 1e-6)
+            #140531 OCCT's measured area differs (over 1e-6)
+            #314233 OCCT's measured area differs (over 1e-6)
+            #18634 OCCT's measured area differs (over 1e-6)
+            #47562 OCCT's measured area differs (over 1e-6)
+            #442995 triangle counts differ
+            #254859 OCCT's measured area differs (over 1e-6)
+            #50880 mesh areas differ
+            #209349 mesh areas differ
+            #276014 triangle counts differ
+            #175811 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #526470 triangle counts differ
+            #487633 OCCT's measured area differs (over 1e-6)
+            #185678 triangle counts differ
+            #258085 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #363082 mesh areas differ
+            #522180 mesh areas differ
+            #428383 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #429417 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #213617 triangle counts differ
+            #355131 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #182041 triangle counts differ
+            #492296 triangle counts differ
+            #62624 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #457361 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #444564 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #120877 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #292630 mesh areas differ
+            #338072 mesh areas differ
+            #396588 triangle counts differ
+            #336260 triangle counts differ
+            #402674 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #134263 triangle counts differ
+            #389799 triangle counts differ
+            #298715 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #317757 triangle counts differ
+            #466805 triangle counts differ
+            #503465 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #250177 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #302074 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #285999 triangle counts differ
+            #265239 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #461383 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #509457 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #484810 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #310791 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #174301 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #172374 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #319925 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #357961 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #11010 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #450785 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #409749 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18148 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #367025 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #343974 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #128178 triangle counts differ
+            #48049 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #522887 triangle counts differ
+            #281360 triangle counts differ
+            #107920 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #94329 triangle counts differ
+            #84115 triangle counts differ
+            #453878 OCCT's measured area differs (over 1e-6)
+            #55915 OCCT's measured area differs (over 1e-6)
+            #357039 OCCT's measured area differs (over 1e-6)
+            #125390 triangle counts differ
+            #164227 triangle counts differ
+            #282072 triangle counts differ
+            #309438 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #514518 triangle counts differ
+            #256285 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #495463 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #455099 mesh areas differ
+            #143876 triangle counts differ
+            #271051 triangle counts differ
+            #197088 triangle counts differ
+            #307141 triangle counts differ
+            #490076 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #532090 triangle counts differ
+            #295459 validity: subset false, model true
+            #195244 OCCT's measured area differs (over 1e-6), validity: subset false, model true
+            #367230 OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #457646 validity: subset false, model true
+            #395744 OCCT's measured area differs (over 1e-6)
+            #6717 validity: subset false, model true
+            #311928 OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #203052 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #128930 OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #334072 OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #36207 validity: subset false, model true, triangle counts differ
+            #131755 OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #300087 validity: subset false, model true
+            #279826 OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #527689 OCCT's measured area differs (over 1e-6)
+            #373966 validity: subset false, model true
+            #207429 OCCT's measured area differs (over 1e-6)
+            #271606 OCCT's measured area differs (over 1e-6), validity: subset false, model true
+            #251109 OCCT's measured area differs (over 1e-6)
+            #35147 OCCT's measured area differs (over 1e-6), validity: subset false, model true
+            #408806 validity: subset false, model true
+            #398734 OCCT's measured area differs (over 1e-6)
+            #190843 OCCT's measured area differs (over 1e-6)
+            #109667 OCCT's measured area differs (over 1e-6)
+            #86782 OCCT's measured area differs (over 1e-6)
+            #462674 OCCT's measured area differs (over 1e-6)
+            #288241 OCCT's measured area differs (over 1e-6)
+            #404599 OCCT's measured area differs (over 1e-6)
+            #34327 triangle counts differ
+            #463110 triangle counts differ
+            #102783 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #7301 mesh areas differ
+            #361991 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #413532 mesh areas differ
+            #189082 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #464494 mesh areas differ
+            #218776 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #427703 mesh areas differ
+            #278372 OCCT's measured area differs (over 1e-6)
+            #297363 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #288187 mesh areas differ
+            #232597 mesh areas differ
+            #382257 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #526251 mesh areas differ
+            #181934 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #536452 mesh areas differ
+            #305352 OCCT's measured area differs (over 1e-6)
+            #397915 OCCT's measured area differs (over 1e-6)
+            #147390 OCCT's measured area differs (over 1e-6)
+            #457754 mesh areas differ
+            #281321 OCCT's measured area differs (over 1e-6)
+            #294506 OCCT's measured area differs (over 1e-6)
+            #200394 mesh areas differ
+            #111552 mesh areas differ
+            #127019 OCCT's measured area differs (over 1e-6)
+            #431918 mesh areas differ
+            #401446 mesh areas differ
+            #471939 mesh areas differ
+            #283512 OCCT's measured area differs (over 1e-6)
+            #358582 OCCT's measured area differs (over 1e-6)
+            #8705 OCCT's measured area differs (over 1e-6)
+            #478051 OCCT's measured area differs (over 1e-6)
+            #489230 OCCT's measured area differs (over 1e-6)
+            #490623 OCCT's measured area differs (over 1e-6)
+            #371115 mesh areas differ
+            #371845 mesh areas differ
+            #267597 OCCT's measured area differs (over 1e-6)
+            #333068 OCCT's measured area differs (over 1e-6)
+            #62699 OCCT's measured area differs (over 1e-6)
+            #516082 OCCT's measured area differs (over 1e-6)
+            #156575 OCCT's measured area differs (over 1e-6)
+            #492739 OCCT's measured area differs (over 1e-6)
+            #32653 OCCT's measured area differs (over 1e-6)
+            #240185 mesh areas differ
+            #129738 mesh areas differ
+            #102983 mesh areas differ
+            #521296 mesh areas differ
+            #84137 mesh areas differ
+            #298612 mesh areas differ
+            #520947 OCCT's measured area differs (over 1e-6)
+            #184399 mesh areas differ
+            #129249 triangle counts differ
+            #401135 OCCT's measured area differs (over 1e-6)
+            #463873 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #247613 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #473861 OCCT's measured area differs (over 1e-6)
+            #183901 OCCT's measured area differs (over 1e-6)
+            #113056 OCCT's measured area differs (over 1e-6)
+            #303284 mesh areas differ
+            #512990 OCCT's measured area differs (over 1e-6)
+            #208477 mesh areas differ
+            #344673 OCCT's measured area differs (over 1e-6)
+            #384842 mesh areas differ
+            #363729 OCCT's measured area differs (over 1e-6)
+            #492930 mesh areas differ
+            #244956 mesh areas differ
+            #502538 mesh areas differ
+            #300896 mesh areas differ
+            #257603 OCCT's measured area differs (over 1e-6)
+            #189586 mesh areas differ
+            #301718 OCCT's measured area differs (over 1e-6)
+            #510235 mesh areas differ
+            #391722 OCCT's measured area differs (over 1e-6)
+            #185057 OCCT's measured area differs (over 1e-6)
+            #524119 triangle counts differ
+            #60727 mesh areas differ
+            #8955 mesh areas differ
+            #108114 OCCT's measured area differs (over 1e-6)
+            #279369 OCCT's measured area differs (over 1e-6)
+            #337772 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #350429 mesh areas differ
+            #132371 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #447093 mesh areas differ
+            #425357 mesh areas differ
+            #527595 mesh areas differ
+            #526929 OCCT's measured area differs (over 1e-6)
+            #272735 OCCT's measured area differs (over 1e-6)
+            #266000 OCCT's measured area differs (over 1e-6)
+            #213514 OCCT's measured area differs (over 1e-6)
+            #472172 OCCT's measured area differs (over 1e-6)
+            #478745 OCCT's measured area differs (over 1e-6)
+            #45220 mesh areas differ
+            #356714 OCCT's measured area differs (over 1e-6)
+            #277979 OCCT's measured area differs (over 1e-6)
+            #325624 mesh areas differ
+            #200421 OCCT's measured area differs (over 1e-6)
+            #456161 OCCT's measured area differs (over 1e-6)
+            #476058 OCCT's measured area differs (over 1e-6)
+            #2029 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #106119 triangle counts differ
+            #223613 triangle counts differ
+            #228625 triangle counts differ
+            #387218 triangle counts differ
+            #370985 triangle counts differ
+            #376386 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #313209 triangle counts differ
+            #523831 triangle counts differ
+            #147759 OCCT's measured area differs (over 1e-6)
+            #230055 OCCT's measured area differs (over 1e-6)
+            #142005 triangle counts differ
+            #524254 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #369340 triangle counts differ
+            #503516 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #63077 mesh areas differ
+            #232270 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #187799 OCCT's measured area differs (over 1e-6)
+            #68814 OCCT's measured area differs (over 1e-6)
+            #428574 mesh areas differ
+            #69481 mesh areas differ
+            #658 OCCT's measured area differs (over 1e-6)
+            #30694 triangle counts differ
+            #258311 triangle counts differ
+            #191013 triangle counts differ
+            #363604 OCCT's measured area differs (over 1e-6)
+            #452480 triangle counts differ
+            #469385 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #361002 OCCT's measured area differs (over 1e-6)
+            #183063 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #118898 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #450401 triangle counts differ
+            #241509 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #77679 triangle counts differ
+            #103749 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #65713 mesh areas differ
+            #411606 OCCT's measured area differs (over 1e-6)
+            #435781 OCCT's measured area differs (over 1e-6)
+            #423734 triangle counts differ
+            #165975 OCCT's measured area differs (over 1e-6)
+            #334620 OCCT's measured area differs (over 1e-6)
+            #423190 OCCT's measured area differs (over 1e-6)
+            #333710 OCCT's measured area differs (over 1e-6)
+     175 gkv311-opencascade-dataset/step/bug30790.step
+            #6451 triangle counts differ
+            #6723 triangle counts differ
             #5649 triangle counts differ
             #2643 triangle counts differ
             #6767 triangle counts differ
+            #5149 triangle counts differ
+            #6381 triangle counts differ
             #2597 triangle counts differ
             #3543 triangle counts differ
             #4983 triangle counts differ
@@ -74,6 +844,7 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #5909 triangle counts differ
             #4265 triangle counts differ
             #6049 triangle counts differ
+            #4841 OCCT's measured area differs (over 1e-6)
             #6293 OCCT's measured area differs (over 1e-6), triangle counts differ
             #7147 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #6423 triangle counts differ
@@ -138,6 +909,7 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #3367 triangle counts differ
             #3627 mesh areas differ
             #5541 mesh areas differ
+            #4069 OCCT's measured area differs (over 1e-6)
             #2525 triangle counts differ
             #6641 OCCT's measured area differs (over 1e-6), triangle counts differ
             #4195 failed from the model only, OCCT's measured area differs (over 1e-6), validity: subset true, model false, triangle counts differ
@@ -151,6 +923,7 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #5281 triangle counts differ
             #6621 OCCT's measured area differs (over 1e-6), triangle counts differ
             #3577 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2969 triangle counts differ
             #5125 triangle counts differ
             #4329 triangle counts differ
             #3959 triangle counts differ
@@ -181,6 +954,8 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #3767 triangle counts differ
             #3305 triangle counts differ
             #4067 triangle counts differ
+            #5067 OCCT's measured area differs (over 1e-6)
+            #4351 OCCT's measured area differs (over 1e-6)
             #4603 OCCT's measured area differs (over 1e-6), triangle counts differ
             #2591 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #2987 triangle counts differ
@@ -225,7 +1000,260 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #4035 triangle counts differ
             #6031 triangle counts differ
             #6389 triangle counts differ
-      76 nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp
+            #5829 OCCT's measured area differs (over 1e-6)
+     125 gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP
+            #8281 OCCT's measured area differs (over 1e-6)
+            #8483 OCCT's measured area differs (over 1e-6)
+            #8385 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #8480 validity: subset false, model true, inverted, triangle counts differ
+            #8260 inverted
+            #8368 inverted
+            #8297 inverted
+            #8334 inverted
+            #8355 inverted
+            #8452 inverted
+            #8269 inverted
+            #8335 inverted
+            #8364 inverted
+            #8299 inverted
+            #8423 inverted
+            #8429 inverted
+            #8331 inverted
+            #8303 inverted
+            #8284 inverted
+            #8337 inverted
+            #8272 inverted
+            #8369 inverted
+            #8365 inverted
+            #8434 inverted
+            #8440 inverted
+            #8301 inverted
+            #8258 inverted
+            #8390 inverted
+            #8453 inverted
+            #8456 inverted
+            #8367 inverted
+            #8474 inverted
+            #8374 inverted
+            #8419 inverted
+            #8427 inverted
+            #8392 inverted
+            #8441 inverted
+            #8265 inverted
+            #8488 inverted
+            #8472 inverted
+            #8464 inverted
+            #8384 inverted
+            #8326 inverted
+            #8468 inverted
+            #8279 inverted
+            #8370 inverted
+            #8458 inverted
+            #8361 inverted
+            #8288 inverted
+            #8475 inverted
+            #8278 inverted
+            #8393 inverted
+            #8356 inverted
+            #8473 inverted
+            #8476 inverted
+            #8407 inverted
+            #8426 inverted
+            #8306 inverted
+            #8391 inverted
+            #8313 inverted
+            #8465 inverted
+            #8289 inverted
+            #8437 inverted
+            #8402 inverted
+            #8433 inverted
+            #8328 inverted
+            #8406 inverted
+            #8282 inverted
+            #8449 inverted
+            #8357 inverted
+            #8430 inverted
+            #8461 inverted
+            #8470 inverted
+            #8352 inverted
+            #8412 inverted
+            #8487 inverted
+            #8443 inverted
+            #8415 inverted
+            #8460 inverted
+            #8462 OCCT's measured area differs (over 1e-6), validity: subset true, model false, inverted, triangle counts differ
+            #8380 inverted
+            #8463 inverted
+            #8404 inverted
+            #8446 inverted
+            #8459 inverted
+            #8321 inverted
+            #8442 inverted
+            #8283 inverted
+            #8285 inverted
+            #8295 inverted
+            #8467 inverted
+            #8398 inverted
+            #8287 inverted
+            #8286 inverted
+            #8261 inverted
+            #8386 inverted
+            #8263 inverted
+            #8332 inverted
+            #8484 inverted
+            #8312 inverted
+            #8277 inverted
+            #8451 inverted
+            #8439 inverted
+            #8371 inverted
+            #8264 inverted
+            #8382 inverted
+            #8293 inverted
+            #8397 inverted
+            #8267 inverted
+            #8399 inverted
+            #8292 inverted
+            #8294 inverted
+            #8432 inverted
+            #8319 inverted
+            #8296 inverted
+            #8280 inverted
+            #8307 inverted
+            #8360 inverted
+            #8428 validity: subset false, model true, inverted
+            #8400 validity: subset false, model true, inverted, triangle counts differ
+            #8366 inverted
+            #8378 inverted
+            #8389 inverted
+            #8354 inverted
+            #8454 validity: subset false, model true, inverted
+     125 gkv311-opencascade-dataset/step/bug31711.stp
+            #20626 triangle counts differ
+            #20627 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20678 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20792 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20795 triangle counts differ
+            #20804 triangle counts differ
+            #20806 triangle counts differ
+            #20808 triangle counts differ
+            #20818 triangle counts differ
+            #20821 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20842 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20845 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20846 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20847 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20848 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20849 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20850 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20851 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20852 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #20862 triangle counts differ
+            #20863 triangle counts differ
+            #20879 triangle counts differ
+            #21081 triangle counts differ
+            #21089 OCCT's measured area differs (over 1e-6)
+            #21097 triangle counts differ
+            #21107 OCCT's measured area differs (over 1e-6)
+            #21117 triangle counts differ
+            #21118 triangle counts differ
+            #21135 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21136 triangle counts differ
+            #21137 triangle counts differ
+            #21138 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21139 triangle counts differ
+            #21148 triangle counts differ
+            #21160 triangle counts differ
+            #21164 triangle counts differ
+            #21177 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21182 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21186 triangle counts differ
+            #21187 triangle counts differ
+            #21203 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21215 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21216 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21220 triangle counts differ
+            #21221 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21227 triangle counts differ
+            #21230 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21231 triangle counts differ
+            #21232 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21240 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21245 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21246 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21247 triangle counts differ
+            #21248 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21251 triangle counts differ
+            #21252 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21255 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21256 triangle counts differ
+            #21276 triangle counts differ
+            #21277 triangle counts differ
+            #21278 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21318 triangle counts differ
+            #21333 triangle counts differ
+            #21341 OCCT's measured area differs (over 1e-6)
+            #21359 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21385 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21387 triangle counts differ
+            #21391 mesh areas differ
+            #21404 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21420 triangle counts differ
+            #21421 triangle counts differ
+            #21440 triangle counts differ
+            #21442 triangle counts differ
+            #21444 triangle counts differ
+            #21458 triangle counts differ
+            #21459 triangle counts differ
+            #21460 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21464 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21465 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21470 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21471 triangle counts differ
+            #21472 triangle counts differ
+            #21489 triangle counts differ
+            #21490 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21495 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #21498 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21499 triangle counts differ
+            #21500 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21505 mesh areas differ
+            #21509 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21513 triangle counts differ
+            #21514 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21515 triangle counts differ
+            #21562 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21567 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #21573 triangle counts differ
+            #21574 triangle counts differ
+            #21616 triangle counts differ
+            #21617 triangle counts differ
+            #21618 triangle counts differ
+            #21619 triangle counts differ
+            #22038 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22090 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22091 triangle counts differ
+            #22112 OCCT's measured area differs (over 1e-6)
+            #22125 OCCT's measured area differs (over 1e-6)
+            #22179 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22180 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22183 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22209 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22210 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22225 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22241 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22242 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22314 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22315 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22345 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22366 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22367 triangle counts differ
+            #22393 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22394 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22397 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22541 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22542 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22545 OCCT's measured area differs (over 1e-6), triangle counts differ
+      83 nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp
             #413 triangle counts differ
             #430 triangle counts differ
             #1040 triangle counts differ
@@ -300,9 +1328,16 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #8742 triangle counts differ
             #9024 triangle counts differ
             #9048 triangle counts differ
+            #10454 mesh areas differ
+            #10565 triangle counts differ
+            #10582 triangle counts differ
+            #10724 mesh areas differ
+            #10835 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10852 triangle counts differ
             #10890 OCCT's measured area differs (over 1e-6)
             #11486 OCCT's measured area differs (over 1e-6)
-      76 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp
+            #12891 OCCT's measured area differs (over 1e-6), triangle counts differ
+      83 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp
             #413 triangle counts differ
             #430 triangle counts differ
             #1040 triangle counts differ
@@ -377,9 +1412,16 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #8742 triangle counts differ
             #9024 triangle counts differ
             #9048 triangle counts differ
+            #10454 mesh areas differ
+            #10565 triangle counts differ
+            #10582 triangle counts differ
+            #10724 mesh areas differ
+            #10835 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10852 triangle counts differ
             #10890 OCCT's measured area differs (over 1e-6)
             #11486 OCCT's measured area differs (over 1e-6)
-      76 nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_04_asme1_rd.stp
+            #12891 OCCT's measured area differs (over 1e-6), triangle counts differ
+      83 nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_04_asme1_rd.stp
             #413 triangle counts differ
             #430 triangle counts differ
             #1040 triangle counts differ
@@ -454,8 +1496,81 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #8742 triangle counts differ
             #9024 triangle counts differ
             #9048 triangle counts differ
+            #10454 mesh areas differ
+            #10565 triangle counts differ
+            #10582 triangle counts differ
+            #10724 mesh areas differ
+            #10835 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10852 triangle counts differ
             #10890 OCCT's measured area differs (over 1e-6)
             #11486 OCCT's measured area differs (over 1e-6)
+            #12891 OCCT's measured area differs (over 1e-6), triangle counts differ
+      65 gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
+            #1500 OCCT's measured area differs (over 1e-6)
+            #1819 OCCT's measured area differs (over 1e-6)
+            #2337 OCCT's measured area differs (over 1e-6)
+            #3069 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4639 OCCT's measured area differs (over 1e-6)
+            #4876 OCCT's measured area differs (over 1e-6)
+            #4917 OCCT's measured area differs (over 1e-6)
+            #4991 OCCT's measured area differs (over 1e-6)
+            #5139 OCCT's measured area differs (over 1e-6)
+            #5476 OCCT's measured area differs (over 1e-6)
+            #5509 OCCT's measured area differs (over 1e-6)
+            #6296 triangle counts differ
+            #6626 mesh areas differ
+            #6790 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #7275 triangle counts differ
+            #8442 mesh areas differ
+            #8510 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #8706 triangle counts differ
+            #9209 mesh areas differ
+            #9327 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #9469 triangle counts differ
+            #9578 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #9652 triangle counts differ
+            #10110 mesh areas differ
+            #10202 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10239 triangle counts differ
+            #10348 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10422 triangle counts differ
+            #10686 mesh areas differ
+            #10804 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10848 triangle counts differ
+            #11005 triangle counts differ
+            #11059 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #11507 mesh areas differ
+            #11625 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #11767 triangle counts differ
+            #11876 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #11950 triangle counts differ
+            #12998 mesh areas differ
+            #13275 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #13464 mesh areas differ
+            #13656 triangle counts differ
+            #13789 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14324 mesh areas differ
+            #14540 triangle counts differ
+            #14649 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17064 triangle counts differ
+            #18740 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #44473 triangle counts differ
+            #55307 triangle counts differ
+            #79963 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #86192 OCCT's measured area differs (over 1e-6)
+            #89509 triangle counts differ
+            #89760 triangle counts differ
+            #90735 triangle counts differ
+            #90755 triangle counts differ
+            #90797 triangle counts differ
+            #90870 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #90961 OCCT's measured area differs (over 1e-6)
+            #91270 OCCT's measured area differs (over 1e-6)
+            #91848 OCCT's measured area differs (over 1e-6)
+            #92988 triangle counts differ
+            #93049 triangle counts differ
+            #93111 triangle counts differ
+            #93164 triangle counts differ
       58 gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp
             #120 inverted
             #161 inverted
@@ -502,9 +1617,9 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1437 inverted
             #1459 inverted
             #1476 inverted
-            #1502 inverted
+            #1502 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #1528 inverted
-            #1619 inverted
+            #1619 inverted, mesh areas differ
             #1693 inverted
             #1738 inverted
             #1767 inverted
@@ -514,7 +1629,7 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1884 inverted
             #1901 inverted
             #1913 inverted
-            #1925 inverted
+            #1925 inverted, triangle counts differ
       58 gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp
             #140 inverted
             #181 inverted
@@ -561,9 +1676,9 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1457 inverted
             #1479 inverted
             #1496 inverted
-            #1522 inverted
+            #1522 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #1548 inverted
-            #1639 inverted
+            #1639 inverted, mesh areas differ
             #1713 inverted
             #1758 inverted
             #1787 inverted
@@ -573,7 +1688,66 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1904 inverted
             #1921 inverted
             #1933 inverted
-            #1945 inverted
+            #1945 inverted, triangle counts differ
+      58 gkv311-opencascade-dataset/step/OCC5099.stp
+            #3577 mesh areas differ
+            #3616 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #4207 triangle counts differ
+            #4237 mesh areas differ
+            #4306 mesh areas differ
+            #4337 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #4848 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #5180 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #5791 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #5817 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #6445 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #6806 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #7101 triangle counts differ
+            #7125 triangle counts differ
+            #7556 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #7746 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #7791 triangle counts differ
+            #7832 triangle counts differ
+            #7855 triangle counts differ
+            #8575 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #8645 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #9087 triangle counts differ
+            #9245 mesh areas differ
+            #10352 triangle counts differ
+            #11355 mesh areas differ
+            #11449 triangle counts differ
+            #11826 triangle counts differ
+            #12013 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #14393 mesh areas differ
+            #14424 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15003 triangle counts differ
+            #15026 mesh areas differ
+            #15088 mesh areas differ
+            #15112 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15546 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #15829 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16342 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16361 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16891 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17203 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #17449 triangle counts differ
+            #17466 triangle counts differ
+            #17654 triangle counts differ
+            #17848 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18012 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18050 triangle counts differ
+            #18712 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18775 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19149 triangle counts differ
+            #19286 mesh areas differ
+            #20213 triangle counts differ
+            #20515 mesh areas differ
+            #21057 mesh areas differ
+            #21137 triangle counts differ
+            #21250 mesh areas differ
+            #21465 triangle counts differ
+            #21631 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22481 mesh areas differ
       58 gkv311-opencascade-dataset/step/trj8_k1-ct-203.stp
             #140 inverted
             #212 inverted
@@ -620,9 +1794,9 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1563 inverted
             #1585 inverted
             #1602 inverted
-            #1628 inverted
+            #1628 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #1654 inverted
-            #1745 inverted
+            #1745 inverted, mesh areas differ
             #1850 inverted
             #1895 inverted
             #1929 inverted
@@ -632,7 +1806,7 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #2056 inverted
             #2073 inverted
             #2085 inverted
-            #2097 inverted
+            #2097 inverted, triangle counts differ
       58 gkv311-opencascade-dataset/step/trj8_k1-ct-214.stp
             #112 inverted
             #184 inverted
@@ -679,9 +1853,9 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1535 inverted
             #1557 inverted
             #1574 inverted
-            #1600 inverted
+            #1600 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #1626 inverted
-            #1717 inverted
+            #1717 inverted, mesh areas differ
             #1822 inverted
             #1867 inverted
             #1901 inverted
@@ -691,7 +1865,7 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #2028 inverted
             #2045 inverted
             #2057 inverted
-            #2069 inverted
+            #2069 inverted, triangle counts differ
       58 gkv311-opencascade-dataset/step/trj4_k1_top-ct-203.stp
             #119 inverted
             #152 inverted
@@ -738,19 +1912,19 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1430 inverted
             #1453 inverted
             #1471 inverted
-            #1499 inverted
-            #1527 inverted
-            #1614 inverted
-            #1689 inverted
+            #1499 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
+            #1527 inverted, triangle counts differ
+            #1614 inverted, mesh areas differ
+            #1689 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #1735 inverted
             #1766 inverted
             #1797 inverted
             #1835 inverted, triangle counts differ
-            #1858 inverted
+            #1858 inverted, triangle counts differ
             #1881 inverted
             #1899 inverted
-            #1912 inverted
-            #1925 inverted
+            #1912 inverted, triangle counts differ
+            #1925 inverted, triangle counts differ
       58 gkv311-opencascade-dataset/step/trj5_k1-ct-203.stp
             #248 inverted
             #281 inverted
@@ -797,19 +1971,19 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1557 inverted
             #1580 inverted
             #1598 inverted
-            #1626 inverted
-            #1654 inverted
-            #1740 inverted
-            #1815 inverted
+            #1626 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
+            #1654 inverted, triangle counts differ
+            #1740 inverted, mesh areas differ
+            #1815 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #1861 inverted
             #1892 inverted
             #1923 inverted
             #1961 inverted, triangle counts differ
-            #1984 inverted
+            #1984 inverted, triangle counts differ
             #2007 inverted
             #2025 inverted
-            #2038 inverted
-            #2051 inverted
+            #2038 inverted, triangle counts differ
+            #2051 inverted, triangle counts differ
       58 gkv311-opencascade-dataset/step/trj5_k1-ct-214.stp
             #219 inverted
             #297 inverted
@@ -856,32 +2030,689 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1868 inverted
             #1897 inverted
             #1927 inverted
-            #1952 inverted
-            #1987 inverted
-            #2022 inverted
-            #2115 inverted
+            #1952 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
+            #1987 inverted, triangle counts differ
+            #2022 inverted, mesh areas differ
+            #2115 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #2197 inverted
             #2250 inverted
             #2288 inverted
             #2326 inverted, triangle counts differ
-            #2371 inverted
+            #2371 inverted, triangle counts differ
             #2401 inverted
             #2431 inverted
-            #2456 inverted
-            #2476 inverted
-      12 gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
+            #2456 inverted, triangle counts differ
+            #2476 inverted, triangle counts differ
+      46 gkv311-opencascade-dataset/step/bug32239.STEP
+            #67412 OCCT's measured area differs (over 1e-6)
+            #52432 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #60252 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #28340 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #92558 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #6411 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #81473 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #99756 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #84159 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #96661 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #120422 OCCT's measured area differs (over 1e-6)
+            #82086 OCCT's measured area differs (over 1e-6)
+            #97473 triangle counts differ
+            #128823 triangle counts differ
+            #120446 triangle counts differ
+            #1092 triangle counts differ
+            #55824 triangle counts differ
+            #25274 triangle counts differ
+            #77032 triangle counts differ
+            #76501 triangle counts differ
+            #111370 OCCT's measured area differs (over 1e-6)
+            #133075 OCCT's measured area differs (over 1e-6)
+            #105371 OCCT's measured area differs (over 1e-6)
+            #74906 triangle counts differ
+            #30670 OCCT's measured area differs (over 1e-6)
+            #131112 OCCT's measured area differs (over 1e-6)
+            #76829 OCCT's measured area differs (over 1e-6)
+            #131267 OCCT's measured area differs (over 1e-6)
+            #94423 OCCT's measured area differs (over 1e-6)
+            #125496 triangle counts differ
+            #70387 triangle counts differ
+            #117859 OCCT's measured area differs (over 1e-6)
+            #15261 mesh areas differ
+            #84129 triangle counts differ
+            #3437 triangle counts differ
+            #93339 triangle counts differ
+            #115502 triangle counts differ
+            #8737 triangle counts differ
+            #72367 triangle counts differ
+            #26829 triangle counts differ
+            #121634 mesh areas differ
+            #80981 mesh areas differ
+            #108891 triangle counts differ
+            #98711 triangle counts differ
+            #69616 OCCT's measured area differs (over 1e-6)
+            #109489 OCCT's measured area differs (over 1e-6)
+      46 gkv311-opencascade-dataset/step/bug24383_224013.stp
+            #9898 triangle counts differ
+            #9937 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #9940 validity: subset false, model true, triangle counts differ
+            #9943 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #9945 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #9975 triangle counts differ
+            #9978 triangle counts differ
+            #9980 mesh areas differ
+            #9981 triangle counts differ
+            #10251 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10253 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10256 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10260 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #10262 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #10265 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #11254 mesh areas differ
+            #11256 mesh areas differ
+            #11332 triangle counts differ
+            #11334 triangle counts differ
+            #11344 mesh areas differ
+            #11346 mesh areas differ
+            #11434 triangle counts differ
+            #11436 triangle counts differ
+            #11526 mesh areas differ
+            #11614 mesh areas differ
+            #11616 mesh areas differ
+            #11704 mesh areas differ
+            #11706 mesh areas differ
+            #11794 triangle counts differ
+            #11796 triangle counts differ
+            #11872 triangle counts differ
+            #11874 triangle counts differ
+            #11884 mesh areas differ
+            #11886 mesh areas differ
+            #11974 mesh areas differ
+            #11976 mesh areas differ
+            #12064 mesh areas differ
+            #12066 mesh areas differ
+            #12154 triangle counts differ
+            #12156 triangle counts differ
+            #12246 mesh areas differ
+            #12334 mesh areas differ
+            #12336 mesh areas differ
+            #12426 mesh areas differ
+            #12514 triangle counts differ
+            #12516 triangle counts differ
+      39 gkv311-opencascade-dataset/step/bug33398.step
+            #3484 triangle counts differ
+            #3477 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3483 triangle counts differ
+            #3485 triangle counts differ
+            #3494 triangle counts differ
+            #3493 triangle counts differ
+            #3492 triangle counts differ
+            #3480 triangle counts differ
+            #3497 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #3499 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #3501 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3503 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #6839 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #6826 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #5 mesh areas differ
+            #6815 triangle counts differ
+            #6864 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #6872 triangle counts differ
+            #6825 triangle counts differ
+            #4 triangle counts differ
+            #18 triangle counts differ
+            #31 triangle counts differ
+            #6822 triangle counts differ
+            #6859 triangle counts differ
+            #6844 triangle counts differ
+            #3398 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #207 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #186 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #226 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #223 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #221 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #124 triangle counts differ
+            #122 triangle counts differ
+            #115 triangle counts differ
+            #120 triangle counts differ
+            #123 triangle counts differ
+            #145 triangle counts differ
+            #3448 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3432 triangle counts differ
+      38 gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
             #1286 mesh areas differ
             #1290 mesh areas differ
             #1293 OCCT's measured area differs (over 1e-6)
             #1294 OCCT's measured area differs (over 1e-6)
+            #1309 triangle counts differ
+            #1310 triangle counts differ
+            #1311 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #1312 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #1315 triangle counts differ
             #1320 triangle counts differ
+            #1316 triangle counts differ
+            #1317 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #1318 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #1321 triangle counts differ
+            #1322 triangle counts differ
+            #1323 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #1324 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #1327 triangle counts differ
+            #1328 triangle counts differ
+            #1329 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
+            #1330 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
             #1335 triangle counts differ
             #1337 triangle counts differ
-            #1346 mesh areas differ
+            #1342 mesh areas differ
+            #1344 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1346 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #1347 triangle counts differ
+            #1350 mesh areas differ
             #1351 triangle counts differ
+            #1352 mesh areas differ
             #1355 OCCT's measured area differs (over 1e-6)
             #1357 OCCT's measured area differs (over 1e-6)
-            #1366 mesh areas differ
+            #1362 mesh areas differ
+            #1364 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1366 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #1367 triangle counts differ
+            #1370 mesh areas differ
+            #1372 mesh areas differ
+      32 gkv311-opencascade-dataset/step/bug33261.stp
+            #34916 triangle counts differ
+            #34931 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #34962 triangle counts differ
+            #35008 triangle counts differ
+            #35036 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #35049 triangle counts differ
+            #35062 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #35088 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #35101 mesh areas differ
+            #35114 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #35141 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #35154 triangle counts differ
+            #35167 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #35193 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #35205 triangle counts differ
+            #35248 triangle counts differ
+            #35261 triangle counts differ
+            #13171 triangle counts differ
+            #13227 triangle counts differ
+            #13286 triangle counts differ
+            #13299 triangle counts differ
+            #13310 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #13327 triangle counts differ
+            #13340 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #13352 triangle counts differ
+            #13389 triangle counts differ
+            #13403 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #13417 triangle counts differ
+            #13432 triangle counts differ
+            #13444 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #13456 triangle counts differ
+            #17514 OCCT's measured area differs (over 1e-6)
+      30 gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
+            #100 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #229 triangle counts differ
+            #286 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #796 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #883 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #919 mesh areas differ
+            #993 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #1719 triangle counts differ
+            #2100 triangle counts differ
+            #2188 triangle counts differ
+            #3096 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3151 triangle counts differ
+            #3226 triangle counts differ
+            #5303 triangle counts differ
+            #5421 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #6806 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #7123 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #7437 triangle counts differ
+            #7456 triangle counts differ
+            #7496 triangle counts differ
+            #9403 triangle counts differ
+            #9906 triangle counts differ
+            #9954 triangle counts differ
+            #10098 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10566 triangle counts differ
+            #10744 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10767 triangle counts differ
+            #10849 mesh areas differ
+            #10946 triangle counts differ
+            #11046 OCCT's measured area differs (over 1e-6), mesh areas differ
+      28 gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+            #18496 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18817 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15164 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1829 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17558 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14541 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4006 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4054 mesh areas differ
+            #15748 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16247 triangle counts differ
+            #4082 mesh areas differ
+            #15871 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2563 mesh areas differ
+            #16921 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #13904 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #13781 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #12396 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2487 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2535 mesh areas differ
+            #14280 triangle counts differ
+            #13121 mesh areas differ
+            #19178 triangle counts differ
+            #558 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15230 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19609 triangle counts differ
+            #5356 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #64 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #13055 OCCT's measured area differs (over 1e-6), triangle counts differ
+      28 gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+            #18472 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #18793 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15150 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1823 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17536 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #14527 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3999 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4047 mesh areas differ
+            #15734 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #16233 triangle counts differ
+            #4075 mesh areas differ
+            #15857 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2557 mesh areas differ
+            #16899 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #13890 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #13767 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #12382 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2481 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2529 mesh areas differ
+            #14266 triangle counts differ
+            #13107 mesh areas differ
+            #19154 triangle counts differ
+            #552 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #15216 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19585 triangle counts differ
+            #5349 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #64 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #13041 OCCT's measured area differs (over 1e-6), triangle counts differ
+      23 gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
+            #18526 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18538 triangle counts differ
+            #18713 OCCT's measured area differs (over 1e-6)
+            #18994 triangle counts differ
+            #19109 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19765 triangle counts differ
+            #19875 triangle counts differ
+            #19961 triangle counts differ
+            #20180 mesh areas differ
+            #20615 OCCT's measured area differs (over 1e-6), validity: subset true, model false, triangle counts differ
+            #21363 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #22564 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23330 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #23423 validity: subset true, model false, mesh areas differ
+            #23515 triangle counts differ
+            #23735 OCCT's measured area differs (over 1e-6)
+            #23913 triangle counts differ
+            #23929 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #25535 triangle counts differ
+            #25654 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #25705 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #25761 mesh areas differ
+            #25803 OCCT's measured area differs (over 1e-6), mesh areas differ
+      23 gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp
+            #62946 triangle counts differ
+            #78976 triangle counts differ
+            #81496 triangle counts differ
+            #87336 triangle counts differ
+            #87456 mesh areas differ
+            #88821 triangle counts differ
+            #89031 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #90306 triangle counts differ
+            #90381 triangle counts differ
+            #90556 triangle counts differ
+            #90676 mesh areas differ
+            #90841 triangle counts differ
+            #91156 triangle counts differ
+            #91276 mesh areas differ
+            #91366 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #91441 triangle counts differ
+            #91646 triangle counts differ
+            #91856 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #92061 triangle counts differ
+            #92181 mesh areas differ
+            #94461 triangle counts differ
+            #94616 triangle counts differ
+            #94691 triangle counts differ
+      23 gkv311-opencascade-dataset/step/nist/bug29531_nist_ctc_02_asme1_ap242-2.stp
+            #62946 triangle counts differ
+            #78976 triangle counts differ
+            #81496 triangle counts differ
+            #87336 triangle counts differ
+            #87456 mesh areas differ
+            #88821 triangle counts differ
+            #89031 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #90306 triangle counts differ
+            #90381 triangle counts differ
+            #90556 triangle counts differ
+            #90676 mesh areas differ
+            #90841 triangle counts differ
+            #91156 triangle counts differ
+            #91276 mesh areas differ
+            #91366 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #91441 triangle counts differ
+            #91646 triangle counts differ
+            #91856 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #92061 triangle counts differ
+            #92181 mesh areas differ
+            #94461 triangle counts differ
+            #94616 triangle counts differ
+            #94691 triangle counts differ
+      21 gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp
+            #159 OCCT's measured area differs (over 1e-6)
+            #453 OCCT's measured area differs (over 1e-6)
+            #729 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #1114 validity: subset true, model false, triangle counts differ
+            #1477 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1556 OCCT's measured area differs (over 1e-6)
+            #1597 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1951 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2028 OCCT's measured area differs (over 1e-6)
+            #2195 OCCT's measured area differs (over 1e-6)
+            #2517 OCCT's measured area differs (over 1e-6)
+            #2569 OCCT's measured area differs (over 1e-6)
+            #3078 OCCT's measured area differs (over 1e-6), validity: subset true, model false, triangle counts differ
+            #3683 validity: subset true, model false, triangle counts differ
+            #3753 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #4241 OCCT's measured area differs (over 1e-6)
+            #4284 OCCT's measured area differs (over 1e-6)
+            #4544 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4679 OCCT's measured area differs (over 1e-6), validity: subset true, model false, triangle counts differ
+            #4908 OCCT's measured area differs (over 1e-6)
+            #5200 OCCT's measured area differs (over 1e-6), triangle counts differ
+      18 gkv311-opencascade-dataset/step/bug30014.stp
+            #113188 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #17529 triangle counts differ
+            #116894 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #111167 triangle counts differ
+            #117331 triangle counts differ
+            #94145 triangle counts differ
+            #42985 triangle counts differ
+            #42167 triangle counts differ
+            #103896 triangle counts differ
+            #76237 triangle counts differ
+            #120743 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #101678 triangle counts differ
+            #24027 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #118886 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #27164 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #96369 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #131333 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #102021 triangle counts differ
+      17 gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP
+            #5723 OCCT's measured area differs (over 1e-6)
+            #5724 OCCT's measured area differs (over 1e-6)
+            #5726 OCCT's measured area differs (over 1e-6)
+            #5727 OCCT's measured area differs (over 1e-6)
+            #5729 OCCT's measured area differs (over 1e-6)
+            #5730 OCCT's measured area differs (over 1e-6)
+            #5732 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #5733 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #5734 OCCT's measured area differs (over 1e-6)
+            #5735 OCCT's measured area differs (over 1e-6)
+            #5744 triangle counts differ
+            #823 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #825 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #831 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #832 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #846 mesh areas differ
+            #848 mesh areas differ
+      17 gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
+            #428 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #429 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #432 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #433 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #434 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #435 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #436 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #466 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #468 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #490 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #524 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #534 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #535 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #717 triangle counts differ
+            #718 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #719 triangle counts differ
+            #720 OCCT's measured area differs (over 1e-6), triangle counts differ
+      17 gkv311-opencascade-dataset/step/trj6_k1-ct-214.stp
+            #565 mesh areas differ
+            #618 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #642 triangle counts differ
+            #709 triangle counts differ
+            #733 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #801 triangle counts differ
+            #933 triangle counts differ
+            #1042 triangle counts differ
+            #1138 triangle counts differ
+            #1228 triangle counts differ
+            #1245 triangle counts differ
+            #1300 triangle counts differ
+            #1343 triangle counts differ
+            #1386 triangle counts differ
+            #1468 triangle counts differ
+            #1499 triangle counts differ
+            #1568 triangle counts differ
+      17 gkv311-opencascade-dataset/step/trj6_k1-ct-203.stp
+            #574 mesh areas differ
+            #628 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #652 triangle counts differ
+            #719 triangle counts differ
+            #743 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #811 triangle counts differ
+            #934 triangle counts differ
+            #1034 triangle counts differ
+            #1130 triangle counts differ
+            #1220 triangle counts differ
+            #1237 triangle counts differ
+            #1292 triangle counts differ
+            #1335 triangle counts differ
+            #1378 triangle counts differ
+            #1460 triangle counts differ
+            #1491 triangle counts differ
+            #1560 triangle counts differ
+      17 gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
+            #4761 triangle counts differ
+            #10611 triangle counts differ
+            #18116 triangle counts differ
+            #19502 triangle counts differ
+            #18896 triangle counts differ
+            #17169 triangle counts differ
+            #8058 triangle counts differ
+            #2530 triangle counts differ
+            #1936 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #6225 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #6585 triangle counts differ
+            #11128 triangle counts differ
+            #11086 triangle counts differ
+            #4069 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4550 triangle counts differ
+            #1882 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4123 OCCT's measured area differs (over 1e-6), mesh areas differ
+      17 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_06_asme1_ap242-e2.stp
+            #3189 triangle counts differ
+            #3231 OCCT's measured area differs (over 1e-6)
+            #3259 triangle counts differ
+            #3260 triangle counts differ
+            #3261 triangle counts differ
+            #3263 triangle counts differ
+            #3264 triangle counts differ
+            #3265 triangle counts differ
+            #3267 triangle counts differ
+            #3268 triangle counts differ
+            #3269 triangle counts differ
+            #3271 triangle counts differ
+            #3272 triangle counts differ
+            #3273 triangle counts differ
+            #3279 triangle counts differ
+            #3283 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3303 OCCT's measured area differs (over 1e-6), triangle counts differ
+      16 gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp
+            #164 OCCT's measured area differs (over 1e-6)
+            #482 OCCT's measured area differs (over 1e-6)
+            #797 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #1610 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1705 OCCT's measured area differs (over 1e-6)
+            #2145 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2226 OCCT's measured area differs (over 1e-6)
+            #2425 OCCT's measured area differs (over 1e-6)
+            #2774 OCCT's measured area differs (over 1e-6)
+            #2836 OCCT's measured area differs (over 1e-6)
+            #4125 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #4701 OCCT's measured area differs (over 1e-6)
+            #4986 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #5139 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #5379 OCCT's measured area differs (over 1e-6)
+            #5695 OCCT's measured area differs (over 1e-6), triangle counts differ
+      16 gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp
+            #214 OCCT's measured area differs (over 1e-6)
+            #532 OCCT's measured area differs (over 1e-6)
+            #847 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #1660 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1755 OCCT's measured area differs (over 1e-6)
+            #2195 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2276 OCCT's measured area differs (over 1e-6)
+            #2475 OCCT's measured area differs (over 1e-6)
+            #2824 OCCT's measured area differs (over 1e-6)
+            #2886 OCCT's measured area differs (over 1e-6)
+            #4175 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #4751 OCCT's measured area differs (over 1e-6)
+            #5036 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #5189 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #5429 OCCT's measured area differs (over 1e-6)
+            #5745 OCCT's measured area differs (over 1e-6), triangle counts differ
+      15 gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp
+            #893 triangle counts differ
+            #916 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #1019 triangle counts differ
+            #1168 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1179 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1606 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2057 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2197 triangle counts differ
+            #2225 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2309 triangle counts differ
+            #2993 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3039 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3184 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4945 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #5070 OCCT's measured area differs (over 1e-6), triangle counts differ
+      15 gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp
+            #709 mesh areas differ
+            #4012 triangle counts differ
+            #4047 triangle counts differ
+            #4172 triangle counts differ
+            #4271 triangle counts differ
+            #4306 triangle counts differ
+            #4431 triangle counts differ
+            #4530 triangle counts differ
+            #4565 triangle counts differ
+            #4640 triangle counts differ
+            #4709 triangle counts differ
+            #4744 triangle counts differ
+            #4769 triangle counts differ
+            #5268 OCCT's measured area differs (over 1e-6)
+            #5854 OCCT's measured area differs (over 1e-6), triangle counts differ
+      12 gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp
+            #1313 OCCT's measured area differs (over 1e-6)
+            #1925 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2085 triangle counts differ
+            #2272 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2539 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2635 OCCT's measured area differs (over 1e-6)
+            #2866 OCCT's measured area differs (over 1e-6)
+            #3134 OCCT's measured area differs (over 1e-6)
+            #3714 OCCT's measured area differs (over 1e-6)
+            #5006 triangle counts differ
+            #5115 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #5166 OCCT's measured area differs (over 1e-6), triangle counts differ
+      12 gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp
+            #1313 OCCT's measured area differs (over 1e-6)
+            #1925 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2085 triangle counts differ
+            #2272 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2539 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2635 OCCT's measured area differs (over 1e-6)
+            #2866 OCCT's measured area differs (over 1e-6)
+            #3134 OCCT's measured area differs (over 1e-6)
+            #3714 OCCT's measured area differs (over 1e-6)
+            #5006 triangle counts differ
+            #5115 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #5166 OCCT's measured area differs (over 1e-6), triangle counts differ
+      12 gkv311-opencascade-dataset/step/bug32596_abc_0_13.step
+            #319 triangle counts differ
+            #189 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #167 triangle counts differ
+            #125 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #279 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #213 triangle counts differ
+            #229 triangle counts differ
+            #199 triangle counts differ
+            #221 triangle counts differ
+            #263 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #267 triangle counts differ
+            #195 triangle counts differ
+      12 gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
+            #31532 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #32179 triangle counts differ
+            #36159 mesh areas differ
+            #37868 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #40404 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #42934 triangle counts differ
+            #49302 triangle counts differ
+            #50778 triangle counts differ
+            #57294 mesh areas differ
+            #58420 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #58431 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #63695 OCCT's measured area differs (over 1e-6), mesh areas differ
+      11 gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp
+            #40 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #50 triangle counts differ
+            #52 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #62 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #64 triangle counts differ
+            #66 OCCT's measured area differs (over 1e-6)
+            #67 triangle counts differ
+            #68 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #74 OCCT's measured area differs (over 1e-6)
+            #134 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #135 OCCT's measured area differs (over 1e-6)
+      11 gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp
+            #1306 mesh areas differ
+            #1805 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1966 mesh areas differ
+            #2011 triangle counts differ
+            #2188 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2441 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3016 triangle counts differ
+            #3064 triangle counts differ
+            #4465 triangle counts differ
+            #4586 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #4629 OCCT's measured area differs (over 1e-6), triangle counts differ
+      11 gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp
+            #1037 OCCT's measured area differs (over 1e-6)
+            #1312 OCCT's measured area differs (over 1e-6)
+            #2423 triangle counts differ
+            #2621 triangle counts differ
+            #5302 triangle counts differ
+            #5446 triangle counts differ
+            #8950 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #9250 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #9970 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10182 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #10264 OCCT's measured area differs (over 1e-6)
       11 gkv311-opencascade-dataset/step/OCC5157.stp
             #4310 triangle counts differ
             #4369 mesh areas differ
@@ -894,28 +2725,17 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #4621 triangle counts differ
             #4701 triangle counts differ
             #4716 mesh areas differ
-      10 gkv311-opencascade-dataset/step/trj6_k1-ct-214.stp
-            #933 triangle counts differ
-            #1138 triangle counts differ
-            #1228 triangle counts differ
-            #1245 triangle counts differ
-            #1300 triangle counts differ
-            #1343 triangle counts differ
-            #1386 triangle counts differ
-            #1468 triangle counts differ
-            #1499 triangle counts differ
-            #1568 triangle counts differ
-      10 gkv311-opencascade-dataset/step/trj6_k1-ct-203.stp
-            #934 triangle counts differ
-            #1130 triangle counts differ
-            #1220 triangle counts differ
-            #1237 triangle counts differ
-            #1292 triangle counts differ
-            #1335 triangle counts differ
-            #1378 triangle counts differ
-            #1460 triangle counts differ
-            #1491 triangle counts differ
-            #1560 triangle counts differ
+      10 gkv311-opencascade-dataset/step/trj8_k1-db-214.stp
+            #3979 OCCT's measured area differs (over 1e-6)
+            #8265 mesh areas differ
+            #8360 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #8669 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #9053 mesh areas differ
+            #9344 OCCT's measured area differs (over 1e-6)
+            #10062 triangle counts differ
+            #10101 triangle counts differ
+            #10320 triangle counts differ
+            #10329 OCCT's measured area differs (over 1e-6), triangle counts differ
       10 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_07_asme1_ap242-e3.stp
             #2344 triangle counts differ
             #3662 triangle counts differ
@@ -927,46 +2747,98 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #8778 triangle counts differ
             #8891 triangle counts differ
             #10594 triangle counts differ
-       7 gkv311-opencascade-dataset/step/OCC5099.stp
-            #7832 triangle counts differ
-            #7855 triangle counts differ
-            #15003 triangle counts differ
-            #17654 triangle counts differ
-            #20515 mesh areas differ
-            #21250 mesh areas differ
-            #22481 mesh areas differ
-       7 gkv311-opencascade-dataset/step/bug32239.STEP
-            #74906 triangle counts differ
-            #125496 triangle counts differ
-            #15261 triangle counts differ
-            #84129 triangle counts differ
-            #3437 triangle counts differ
-            #93339 triangle counts differ
-            #115502 triangle counts differ
-       7 gkv311-opencascade-dataset/step/bug24383_224013.stp
-            #9898 triangle counts differ
-            #9940 validity: subset false, model true, triangle counts differ
-            #9980 mesh areas differ
-            #11332 triangle counts differ
-            #11334 triangle counts differ
-            #11872 triangle counts differ
-            #11874 triangle counts differ
-       7 gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
-            #21423 triangle counts differ
-            #23029 mesh areas differ
-            #14957 triangle counts differ
-            #24709 triangle counts differ
-            #15737 mesh areas differ
-            #22935 triangle counts differ
-            #22011 triangle counts differ
-       7 gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
-            #32179 triangle counts differ
-            #36159 mesh areas differ
-            #42934 triangle counts differ
-            #49302 triangle counts differ
-            #50778 triangle counts differ
-            #57294 mesh areas differ
-            #63695 OCCT's measured area differs (over 1e-6), mesh areas differ
+       9 gkv311-opencascade-dataset/step/OCC623.step
+            #7998 OCCT's measured area differs (over 1e-6)
+            #10155 OCCT's measured area differs (over 1e-6)
+            #12610 OCCT's measured area differs (over 1e-6)
+            #14726 OCCT's measured area differs (over 1e-6)
+            #17591 OCCT's measured area differs (over 1e-6)
+            #17752 OCCT's measured area differs (over 1e-6)
+            #18165 OCCT's measured area differs (over 1e-6)
+            #18278 OCCT's measured area differs (over 1e-6)
+            #18393 OCCT's measured area differs (over 1e-6)
+       9 gkv311-opencascade-dataset/step/OCC22962-dm1-oc-214.stp
+            #1734 OCCT's measured area differs (over 1e-6)
+            #1933 OCCT's measured area differs (over 1e-6)
+            #2078 OCCT's measured area differs (over 1e-6)
+            #1648 OCCT's measured area differs (over 1e-6)
+            #1703 OCCT's measured area differs (over 1e-6)
+            #688 OCCT's measured area differs (over 1e-6)
+            #801 OCCT's measured area differs (over 1e-6)
+            #1031 OCCT's measured area differs (over 1e-6)
+            #1182 OCCT's measured area differs (over 1e-6)
+       7 gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp
+            #920 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #6042 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #6112 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #8984 triangle counts differ
+            #9014 triangle counts differ
+            #9032 triangle counts differ
+            #9062 triangle counts differ
+       7 gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp
+            #1296 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1443 triangle counts differ
+            #1474 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1515 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2100 triangle counts differ
+            #2147 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2159 OCCT's measured area differs (over 1e-6), triangle counts differ
+       7 gkv311-opencascade-dataset/step/sp7_04-dx-242.stp
+            #920 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #6042 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #6112 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #8984 triangle counts differ
+            #9014 triangle counts differ
+            #9032 triangle counts differ
+            #9062 triangle counts differ
+       7 gkv311-opencascade-dataset/step/trj8_k1-pe-214.stp
+            #1309 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1464 triangle counts differ
+            #1495 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1538 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2125 triangle counts differ
+            #2174 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2186 OCCT's measured area differs (over 1e-6), triangle counts differ
+       7 gkv311-opencascade-dataset/step/trj4_k1_top-pe-203.stp
+            #1295 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1442 triangle counts differ
+            #1473 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1514 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2099 triangle counts differ
+            #2146 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2158 OCCT's measured area differs (over 1e-6), triangle counts differ
+       7 gkv311-opencascade-dataset/step/trj6_k1-pe-214.stp
+            #1299 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1446 triangle counts differ
+            #1477 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1518 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2103 triangle counts differ
+            #2150 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2162 OCCT's measured area differs (over 1e-6), triangle counts differ
+       7 gkv311-opencascade-dataset/step/trj6_k1-pe-203.stp
+            #1299 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1446 triangle counts differ
+            #1477 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1518 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2103 triangle counts differ
+            #2150 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2162 OCCT's measured area differs (over 1e-6), triangle counts differ
+       7 gkv311-opencascade-dataset/step/trj7_k1-pe-214.stp
+            #1302 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1449 triangle counts differ
+            #1480 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1521 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2106 triangle counts differ
+            #2153 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2165 OCCT's measured area differs (over 1e-6), triangle counts differ
+       7 gkv311-opencascade-dataset/step/trj7_k1-pe-203.stp
+            #1302 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1449 triangle counts differ
+            #1480 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1521 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2106 triangle counts differ
+            #2153 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2165 OCCT's measured area differs (over 1e-6), triangle counts differ
        7 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp
             #11285 OCCT's measured area differs (over 1e-6)
             #11727 OCCT's measured area differs (over 1e-6)
@@ -975,6 +2847,20 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #15884 OCCT's measured area differs (over 1e-6)
             #15932 OCCT's measured area differs (over 1e-6)
             #16052 OCCT's measured area differs (over 1e-6)
+       6 gkv311-opencascade-dataset/step/bug24593_285330.stp
+            #290 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #299 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #309 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #311 triangle counts differ
+            #316 triangle counts differ
+            #318 OCCT's measured area differs (over 1e-6), triangle counts differ
+       6 gkv311-opencascade-dataset/step/trj6_k1-al-214.stp
+            #803 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #806 OCCT's measured area differs (over 1e-6)
+            #807 OCCT's measured area differs (over 1e-6)
+            #813 triangle counts differ
+            #818 OCCT's measured area differs (over 1e-6)
+            #819 OCCT's measured area differs (over 1e-6)
        6 gkv311-opencascade-dataset/step/trj5_s1-in-214.stp
             #2646 triangle counts differ
             #1869 triangle counts differ
@@ -982,6 +2868,13 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1333 triangle counts differ
             #1398 triangle counts differ
             #1478 triangle counts differ
+       6 gkv311-opencascade-dataset/step/bug31685_1.stp
+            #12149 triangle counts differ
+            #12482 triangle counts differ
+            #13373 OCCT's measured area differs (over 1e-6)
+            #19539 triangle counts differ
+            #19571 OCCT's measured area differs (over 1e-6)
+            #19727 OCCT's measured area differs (over 1e-6), triangle counts differ
        6 gkv311-opencascade-dataset/step/trj2_as1-md-214.stp
             #1217 triangle counts differ
             #1521 triangle counts differ
@@ -989,13 +2882,41 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #291 triangle counts differ
             #417 triangle counts differ
             #429 triangle counts differ
-       6 gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
-            #90735 triangle counts differ
-            #90755 triangle counts differ
-            #92988 triangle counts differ
-            #93049 triangle counts differ
-            #93111 triangle counts differ
-            #93164 triangle counts differ
+       6 gkv311-opencascade-dataset/step/trj6_k1-md-214.stp
+            #581 triangle counts differ
+            #911 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1079 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1115 triangle counts differ
+            #1163 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1187 OCCT's measured area differs (over 1e-6)
+       6 gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp
+            #115 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #119 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #151 triangle counts differ
+            #153 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #154 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #156 triangle counts differ
+       6 gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp
+            #115 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #119 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #151 triangle counts differ
+            #153 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #154 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #156 triangle counts differ
+       6 gkv311-opencascade-dataset/step/trj4_k1_top-md-203.stp
+            #581 triangle counts differ
+            #911 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1079 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1115 triangle counts differ
+            #1163 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1187 OCCT's measured area differs (over 1e-6)
+       6 gkv311-opencascade-dataset/step/trj5_k1-md-203.stp
+            #581 triangle counts differ
+            #911 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1079 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1115 triangle counts differ
+            #1163 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1187 OCCT's measured area differs (over 1e-6)
        6 gkv311-opencascade-dataset/step/trj3_as1-md-214.stp
             #1217 triangle counts differ
             #1521 triangle counts differ
@@ -1022,12 +2943,24 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #754 triangle counts differ
             #791 triangle counts differ
             #960 mesh areas differ
-       5 gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp
-            #962 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #1477 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #1597 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #2028 OCCT's measured area differs (over 1e-6)
-            #4241 OCCT's measured area differs (over 1e-6)
+       5 gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp
+            #20661 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20203 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19941 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19773 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #18555 OCCT's measured area differs (over 1e-6), triangle counts differ
+       5 gkv311-opencascade-dataset/step/OCC8228.stp
+            #28120 OCCT's measured area differs (over 1e-6)
+            #33838 triangle counts differ
+            #48211 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #48271 triangle counts differ
+            #79058 OCCT's measured area differs (over 1e-6)
+       5 gkv311-opencascade-dataset/step/bug23202_Leuchte.stp
+            #27412 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #28183 triangle counts differ
+            #28354 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #28391 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #28462 triangle counts differ
        5 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp
             #1566 triangle counts differ
             #1633 triangle counts differ
@@ -1057,31 +2990,61 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #29880 triangle counts differ
             #29980 triangle counts differ
             #30200 triangle counts differ
-       4 gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp
-            #2423 triangle counts differ
-            #2621 triangle counts differ
-            #5302 triangle counts differ
-            #5446 triangle counts differ
+       4 gkv311-opencascade-dataset/step/t4mec.stp
+            #472 triangle counts differ
+            #825 triangle counts differ
+            #1509 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1825 triangle counts differ
+       4 gkv311-opencascade-dataset/step/r0901_ec.stp
+            #21087 OCCT's measured area differs (over 1e-6)
+            #28918 OCCT's measured area differs (over 1e-6)
+            #35447 OCCT's measured area differs (over 1e-6)
+            #38585 triangle counts differ
+       4 gkv311-opencascade-dataset/step/trj6_k1-td-214.stp
+            #160 OCCT's measured area differs (over 1e-6)
+            #3326 OCCT's measured area differs (over 1e-6)
+            #5344 OCCT's measured area differs (over 1e-6)
+            #7037 OCCT's measured area differs (over 1e-6)
        4 gkv311-opencascade-dataset/step/trj3_s1-md-214.stp
             #934 triangle counts differ
             #978 triangle counts differ
             #1067 triangle counts differ
             #411 triangle counts differ
+       4 gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp
+            #574 triangle counts differ
+            #670 triangle counts differ
+            #271 triangle counts differ
+            #440 triangle counts differ
        4 gkv311-opencascade-dataset/step/trj6_k1-sd-214.stp
             #14450 triangle counts differ
             #29250 triangle counts differ
             #29370 triangle counts differ
             #29780 triangle counts differ
-       4 gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp
-            #62946 triangle counts differ
-            #78976 triangle counts differ
-            #81496 triangle counts differ
-            #94461 triangle counts differ
-       4 gkv311-opencascade-dataset/step/nist/bug29531_nist_ctc_02_asme1_ap242-2.stp
-            #62946 triangle counts differ
-            #78976 triangle counts differ
-            #81496 triangle counts differ
-            #94461 triangle counts differ
+       4 gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp
+            #528 triangle counts differ
+            #624 triangle counts differ
+            #241 triangle counts differ
+            #410 triangle counts differ
+       4 gkv311-opencascade-dataset/step/nist/nist_ctc_05_asme1_ap242-1.stp
+            #1404 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1408 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1420 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1423 OCCT's measured area differs (over 1e-6), triangle counts differ
+       4 gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp
+            #1404 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1408 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1420 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1423 OCCT's measured area differs (over 1e-6), triangle counts differ
+       4 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp
+            #282 triangle counts differ
+            #1620 mesh areas differ
+            #3108 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3226 triangle counts differ
+       4 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_05_asme1_ap242-e1.stp
+            #1404 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1408 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1420 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #1423 OCCT's measured area differs (over 1e-6), triangle counts differ
        4 gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/FOOT_BACK_000.stp
             #322 triangle counts differ
             #353 triangle counts differ
@@ -1097,22 +3060,42 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #189 triangle counts differ
             #220 triangle counts differ
             #232 triangle counts differ
-       3 gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp
-            #66 OCCT's measured area differs (over 1e-6)
-            #74 OCCT's measured area differs (over 1e-6)
-            #135 OCCT's measured area differs (over 1e-6)
-       3 gkv311-opencascade-dataset/step/t4mec.stp
-            #472 triangle counts differ
-            #825 triangle counts differ
-            #1825 triangle counts differ
+       3 gkv311-opencascade-dataset/step/bug25166_piston.stp
+            #6590 OCCT's measured area differs (over 1e-6)
+            #20048 OCCT's measured area differs (over 1e-6)
+            #21885 OCCT's measured area differs (over 1e-6)
        3 gkv311-opencascade-dataset/step/bug3883_xr2-ct-214_plate.stp
             #576 triangle counts differ
             #720 triangle counts differ
             #852 triangle counts differ
-       3 gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-            #128930 OCCT's measured area differs (over 1e-6)
-            #279826 OCCT's measured area differs (over 1e-6)
-            #80357 mesh areas differ
+       3 gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp
+            #1233 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #347 OCCT's measured area differs (over 1e-6)
+            #394 OCCT's measured area differs (over 1e-6)
+       3 gkv311-opencascade-dataset/step/bug27934_TEST_Machine_Part-brep-pmi.stp
+            #1149 triangle counts differ
+            #2275 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #4521 OCCT's measured area differs (over 1e-6), mesh areas differ
+       3 gkv311-opencascade-dataset/step/pr1db.stp
+            #565 triangle counts differ
+            #1150 triangle counts differ
+            #1317 triangle counts differ
+       3 gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp
+            #4203 OCCT's measured area differs (over 1e-6)
+            #4646 inverted, mesh areas differ
+            #6192 mesh areas differ
+       3 gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step
+            #6993 triangle counts differ
+            #1783 OCCT's measured area differs (over 1e-6)
+            #4220 OCCT's measured area differs (over 1e-6)
+       3 gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp
+            #4207 OCCT's measured area differs (over 1e-6)
+            #4650 inverted, mesh areas differ
+            #6196 mesh areas differ
+       3 gkv311-opencascade-dataset/step/2.stp
+            #3122 OCCT's measured area differs (over 1e-6)
+            #3126 OCCT's measured area differs (over 1e-6)
+            #3127 OCCT's measured area differs (over 1e-6)
        3 nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_08_asme1_rc.stp
             #1135 triangle counts differ
             #6004 triangle counts differ
@@ -1125,30 +3108,39 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #1135 triangle counts differ
             #6004 triangle counts differ
             #6185 triangle counts differ
+       2 gkv311-opencascade-dataset/step/ec_exhaust-A.stp
+            #264 OCCT's measured area differs (over 1e-6)
+            #1524 OCCT's measured area differs (over 1e-6)
        2 gkv311-opencascade-dataset/step/bug25823_280612.stp
             #122 triangle counts differ
             #139 triangle counts differ
+       2 gkv311-opencascade-dataset/step/trj2_f1-db-214.stp
+            #637 triangle counts differ
+            #670 triangle counts differ
        2 gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp
             #3441 OCCT's measured area differs (over 1e-6), triangle counts differ
             #3620 OCCT's measured area differs (over 1e-6), triangle counts differ
+       2 gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp
+            #2313 OCCT's measured area differs (over 1e-6)
+            #2398 OCCT's measured area differs (over 1e-6)
        2 gkv311-opencascade-dataset/step/OCC22459-TEST2.stp
             #58 triangle counts differ
             #60 triangle counts differ
        2 gkv311-opencascade-dataset/step/as1_motor.step
             #7575 triangle counts differ
             #1808 triangle counts differ
-       2 gkv311-opencascade-dataset/step/bug33261.stp
-            #35248 triangle counts differ
-            #35261 triangle counts differ
+       2 gkv311-opencascade-dataset/step/trj8_k1-hc-214.stp
+            #370 OCCT's measured area differs (over 1e-6)
+            #1500 OCCT's measured area differs (over 1e-6)
        2 gkv311-opencascade-dataset/step/trj5_s1-ac-214.stp
             #1070 triangle counts differ
             #237 triangle counts differ
+       2 gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp
+            #1996 OCCT's measured area differs (over 1e-6)
+            #2077 OCCT's measured area differs (over 1e-6)
        2 gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_04_asme1_ap242.stp
             #10766 OCCT's measured area differs (over 1e-6)
             #11323 OCCT's measured area differs (over 1e-6)
-       2 gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp
-            #709 mesh areas differ
-            #5268 OCCT's measured area differs (over 1e-6)
        2 gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp
             #387 triangle counts differ
             #370 triangle counts differ
@@ -1168,18 +3160,26 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #996 mesh areas differ
        1 gkv311-opencascade-dataset/step/trj4_k1_top-id-214.stp
             #954 mesh areas differ
+       1 gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp
+            #508 OCCT's measured area differs (over 1e-6), mesh areas differ
        1 gkv311-opencascade-dataset/step/trj5_k1-id-214.stp
             #954 mesh areas differ
        1 gkv311-opencascade-dataset/step/trj10_ch1-id-chs.stp
             #282 triangle counts differ
+       1 gkv311-opencascade-dataset/step/bug25013_25013faces.stp
+            #793922 OCCT's measured area differs (over 1e-6), mesh areas differ
        1 gkv311-opencascade-dataset/step/bm2_ec_t4-A.stp
             #1304 triangle counts differ
        1 gkv311-opencascade-dataset/step/bug26889_export.step
             #1854 triangle counts differ
-       1 gkv311-opencascade-dataset/step/bug31685_1.stp
-            #19539 triangle counts differ
+       1 gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp
+            #508 OCCT's measured area differs (over 1e-6), mesh areas differ
+       1 gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp
+            #510 OCCT's measured area differs (over 1e-6), mesh areas differ
        1 gkv311-opencascade-dataset/step/trj3_t2-db-214.stp
             #637 triangle counts differ
+       1 gkv311-opencascade-dataset/step/trj8_c2-db-214.stp
+            #317 OCCT's measured area differs (over 1e-6)
        1 nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_02_asme1_rc.stp
             #13024 mesh areas differ
        1 gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/main_body_front_prt.stp

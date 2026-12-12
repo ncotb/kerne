@@ -1,7 +1,7 @@
 // The README's table of diagnostic codes (README.md, "DiagnosticCode"), made from the interfaces that declare them:
-// codes.ts's DiagnosticData and the ones it extends (heal-codes.ts, import-codes.ts, export-codes.ts), each code with
-// its data's type and its doc comment, in the order declared. Written between the README's markers; a test checks
-// the README is current (test/codes-table.test.ts).
+// codes.ts's DiagnosticData and the ones it extends (heal-codes.ts, import-codes.ts, export-codes.ts, kerne-codes.ts),
+// each code with its data's type and its doc comment, in the order declared. Written between the README's markers; a
+// test checks the README is current (test/codes-table.test.ts).
 //
 //   node packages/cad-scene/gen/codes-table.ts
 //
@@ -20,6 +20,7 @@ export const END = '<!-- end of diagnostic codes -->';
 const SOURCES: [file: string, iface: string][] = [
   ['codes.ts', 'DiagnosticData'], ['heal-codes.ts', 'HealDiagnosticData'],
   ['import-codes.ts', 'ImportDiagnosticData'], ['export-codes.ts', 'ExportDiagnosticData'],
+  ['kerne-codes.ts', 'KerneDiagnosticData'],
 ];
 
 export interface CodeEntry { code: string; type: string; doc: string }

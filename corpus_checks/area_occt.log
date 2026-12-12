@@ -1,60 +1,60 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on AC; load 6.5; speed 4878 on 1 thread, 25551 on 10
-517 files (0 over the size limit), 3258 parts; 61404 faces compared (trusted by the oracle, at least 0.010 mm^2, measured by OCCT); 2246 trusted faces OCCT didn't measure
-1 parts failed to mesh, their faces unmeasured:
-  gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: tessellation failed: RuntimeError: memory access out of bounds
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 8.2; speed 5420 on 1 thread, 58056 on 18
+517 files (0 over the size limit), 3258 parts; 61308 faces compared (trusted by the oracle, at least 0.010 mm^2, measured by OCCT); 2340 trusted faces OCCT didn't measure
+2 parts failed to mesh, their faces unmeasured:
+  gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+  gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
 
 The oracle's coverage (every face of every part):
    27278  trusted: plane
    26840  trusted: cylinder
    10967  unsupported: complex BOUNDED_SURFACE+B_SPLINE_SURFACE+B_SPLINE_SURFACE_WITH_KNOTS+GEOMETRIC_REPRESENTATION_ITEM+RATIONAL_B_SPLINE_SURFACE+REPRESENTATION_ITEM+SURFACE
-    5113  unsupported: B_SPLINE_SURFACE_WITH_KNOTS
-    4435  trusted: cone
+    5113  unsupported: surface B_SPLINE_SURFACE_WITH_KNOTS
+    4433  trusted: cone
     3251  trusted: torus
     2076  trusted: sphere
-    1334  unsupported: SURFACE_OF_LINEAR_EXTRUSION
-     604  unsupported: SURFACE_OF_REVOLUTION
+    1334  unsupported: surface SURFACE_OF_LINEAR_EXTRUSION
+     604  unsupported: surface SURFACE_OF_REVOLUTION
      216  untrusted: plane, error estimate over 0.000001
-     163  unsupported: QUASI_UNIFORM_SURFACE
-     150  unsupported: degenerate torus
+     163  unsupported: surface QUASI_UNIFORM_SURFACE
+     150  unsupported: degenerateTorus
      101  untrusted: sphere, error estimate over 0.000001
       97  unsupported: complex B_SPLINE_SURFACE+B_SPLINE_SURFACE_WITH_KNOTS+RATIONAL_B_SPLINE_SURFACE+BOUNDED_SURFACE+REPRESENTATION_ITEM+GEOMETRIC_REPRESENTATION_ITEM+SURFACE
       72  untrusted: cylinder, error estimate over 0.000001
-      62  unsupported: vertices against the curve's sense
+      62  unsupported: againstSense
       52  untrusted: torus, orientation
-      42  unsupported: missing #
+      42  unsupported: missing
       27  untrusted: sphere, sphere-side
-      25  unsupported: HYPERBOLA
-      10  unsupported: DEGENERATE_TOROIDAL_SURFACE
+      25  unsupported: curve HYPERBOLA
+      10  unsupported: surface DEGENERATE_TOROIDAL_SURFACE
       10  untrusted: cone, orientation
+       9  untrusted: cone, error estimate over 0.000001
        9  untrusted: cylinder, orientation
-       8  unsupported: PARABOLA
-       7  untrusted: cone, error estimate over 0.000001
+       8  unsupported: curve PARABOLA
        7  untrusted: plane, orientation
-       6  unsupported: ORIENTED_EDGE
-       5  unsupported: QUASI_UNIFORM_CURVE
+       6  unsupported: entity ORIENTED_EDGE
+       5  unsupported: curve QUASI_UNIFORM_CURVE
        5  untrusted: sphere, no-loops
        4  untrusted: torus, minor-winding
        4  untrusted: torus, minor-winding, orientation
-       3  unsupported: expected a reference
+       3  unsupported: reference
        2  unsupported: complex B_SPLINE_SURFACE+B_SPLINE_SURFACE_WITH_KNOTS+BOUNDED_SURFACE+GEOMETRIC_REPRESENTATION_ITEM+RATIONAL_B_SPLINE_SURFACE+REPRESENTATION_ITEM+SURFACE
        2  untrusted: sphere, off-surface
        2  untrusted: torus, no-loops
 
-OCCT's measured area against the oracle's, relative difference: <= 1e-9: 47722, <= 1e-6: 8347, <= 1e-4: 3440, <= 1e-3: 933, <= 1e-2: 763, <= 1e-1: 178, <= inf: 21
-  within 1e-4: 96.9 %
-OCCT's perimeter against the oracle's, planes only: <= 1e-9: 24280, <= 1e-6: 2413, <= 1e-4: 345, <= 1e-3: 45, <= 1e-2: 5, <= 1e-1: 2, <= inf: 5
+OCCT's measured area against the oracle's, relative difference: <= 1e-9: 47349, <= 1e-6: 8273, <= 1e-4: 3737, <= 1e-3: 1017, <= 1e-2: 734, <= 1e-1: 175, <= inf: 23
+  within 1e-4: 96.8 %
+OCCT's perimeter against the oracle's, planes only: <= 1e-9: 23997, <= 1e-6: 2475, <= 1e-4: 351, <= 1e-3: 73, <= 1e-2: 72, <= 1e-1: 51, <= inf: 16
 
 faceFailures with OCCT's measures (as the library judges) and with the oracle's:
-   61387  OCCT's measures: ok         oracle: ok
-       6  OCCT's measures: unverified oracle: ok
+   61292  OCCT's measures: ok         oracle: ok
        5  OCCT's measures: ok         oracle: excess
-       2  OCCT's measures: partly     oracle: partly
-       1  OCCT's measures: excess     oracle: excess
+       4  OCCT's measures: unverified oracle: ok
+       3  OCCT's measures: partly     oracle: ok
+       2  OCCT's measures: unverified oracle: partly
        1  OCCT's measures: failed     oracle: failed
-       1  OCCT's measures: partly     oracle: ok
-       1  OCCT's measures: unverified oracle: partly
+       1  OCCT's measures: partly     oracle: partly
 
-OCCT's measured area more than 1 % off the oracle's (199):
+OCCT's measured area more than 1 % off the oracle's (198):
   gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #61662 (part #11, plane): oracle 169.08036, OCCT measured 165.95082, mesh 169.08023 mm^2
   gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #8554 (part #10, cylinder): oracle 176.77246, OCCT measured 174.13506, mesh 176.77833 mm^2
   gkv311-opencascade-dataset/step/bug24593_285330.stp #262 (part #13, torus): oracle 0.024765195, OCCT measured 0.027696860, mesh 0.025050380 mm^2
@@ -68,10 +68,6 @@ OCCT's measured area more than 1 % off the oracle's (199):
   gkv311-opencascade-dataset/step/bug30014.stp #82870 (part #41105, plane): oracle 774.52219, OCCT measured 764.21747, mesh 773.53126 mm^2
   gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #440904 (part #206858, plane): oracle 1228.8075, OCCT measured 1210.4599, mesh 1227.7983 mm^2
   gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #52171 (part #168383, plane): oracle 3467.5132, OCCT measured 3506.1685, mesh 3466.2576 mm^2
-  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #20535 (part #16190, cone): oracle 0.85169093, OCCT measured 0.87365941, mesh 0.86919150 mm^2
-  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #20517 (part #16145, cone): oracle 0.85169093, OCCT measured 0.87365941, mesh 0.86919150 mm^2
-  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #20345 (part #15715, cone): oracle 0.84961416, OCCT measured 0.87521527, mesh 0.86630006 mm^2
-  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #19783 (part #14310, cone): oracle 0.84961416, OCCT measured 0.87521527, mesh 0.86630006 mm^2
   gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #18413 (part #10885, torus): oracle 5.6158290, OCCT measured 5.8954454, mesh 5.6853280 mm^2
   gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #794 (part #2402, plane): oracle 35.469523, OCCT measured 36.172961, mesh 35.401327 mm^2
   gkv311-opencascade-dataset/step/OCC5099.stp #8845 (part #14343, cylinder): oracle 0.011266275, OCCT measured 0.011813264, mesh 0.011813320 mm^2
@@ -103,6 +99,7 @@ OCCT's measured area more than 1 % off the oracle's (199):
   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #19398 (part #27964, torus): oracle 6.3113508, OCCT measured 6.2187164, mesh 6.3214175 mm^2
   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #25631 (part #27964, cylinder): oracle 0.044022137, OCCT measured 0.033034982, mesh 0.042750546 mm^2
   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #25642 (part #27964, cylinder): oracle 0.044022137, OCCT measured 0.033034982, mesh 0.042756186 mm^2
+  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #25654 (part #27964, cylinder): oracle 0.63367715, OCCT measured 0.62534251, mesh 0.63432274 mm^2
   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #25691 (part #27964, cylinder): oracle 0.39289937, OCCT measured 0.39710137, mesh 0.39434905 mm^2
   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #26388 (part #27964, plane): oracle 23133.303, OCCT measured 23444.174, mesh 23135.171 mm^2
   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #26838 (part #27964, plane): oracle 5654.8668, OCCT measured 5889.8850, mesh 5652.9062 mm^2
@@ -126,12 +123,14 @@ OCCT's measured area more than 1 % off the oracle's (199):
   gkv311-opencascade-dataset/step/OCC5157.stp #4789 (part #11, sphere): oracle 0.33831338, OCCT measured 0.30830505, mesh 0.33634276 mm^2
   gkv311-opencascade-dataset/step/OCC5157.stp #4790 (part #11, sphere): oracle 0.33831338, OCCT measured 0.30830478, mesh 0.33634546 mm^2
   gkv311-opencascade-dataset/step/trj3_s1-ct-203.stp #1939 (part #2255, sphere): oracle 10788.755, OCCT measured 34449.916, mesh 34386.217 mm^2
-  gkv311-opencascade-dataset/step/bug31711.stp #22314 (part #11, plane): oracle 381.47142, OCCT measured 385.52027, mesh 380.90133 mm^2
-  gkv311-opencascade-dataset/step/bug31711.stp #22315 (part #11, plane): oracle 803.47448, OCCT measured 817.47275, mesh 803.56980 mm^2
-  gkv311-opencascade-dataset/step/bug31711.stp #22345 (part #11, plane): oracle 286.69808, OCCT measured 275.12494, mesh 287.00537 mm^2
-  gkv311-opencascade-dataset/step/bug31711.stp #22393 (part #11, plane): oracle 381.47141, OCCT measured 385.52026, mesh 380.90134 mm^2
-  gkv311-opencascade-dataset/step/bug31711.stp #22394 (part #11, plane): oracle 803.47448, OCCT measured 817.47275, mesh 803.56970 mm^2
-  gkv311-opencascade-dataset/step/bug31711.stp #22397 (part #11, plane): oracle 286.69808, OCCT measured 275.12494, mesh 287.00539 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #21203 (part #11, plane): oracle 0.022193206, OCCT measured 0.016352071, mesh 0.013257654 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #21359 (part #11, plane): oracle 0.022193206, OCCT measured 0.016352071, mesh 0.013256301 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #22314 (part #11, plane): oracle 381.47142, OCCT measured 389.40848, mesh 380.84858 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #22315 (part #11, plane): oracle 803.47448, OCCT measured 767.46280, mesh 803.48361 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #22345 (part #11, plane): oracle 286.69808, OCCT measured 302.81824, mesh 287.14432 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #22393 (part #11, plane): oracle 381.47141, OCCT measured 389.40847, mesh 380.84858 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #22394 (part #11, plane): oracle 803.47448, OCCT measured 767.46280, mesh 803.48351 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #22397 (part #11, plane): oracle 286.69808, OCCT measured 302.81824, mesh 287.14433 mm^2
   gkv311-opencascade-dataset/step/bug32239.STEP #113836 (part #116154, cylinder): oracle 18.337671, OCCT measured 14.139173, mesh 18.328544 mm^2
   gkv311-opencascade-dataset/step/bug32239.STEP #121719 (part #116154, cylinder): oracle 18.340025, OCCT measured 26.854660, mesh 18.330883 mm^2
   gkv311-opencascade-dataset/step/bug32239.STEP #33504 (part #109721, cylinder): oracle 18.349696, OCCT measured 24.478532, mesh 18.340625 mm^2
@@ -188,49 +187,49 @@ OCCT's measured area more than 1 % off the oracle's (199):
   gkv311-opencascade-dataset/step/bug24383_224013.stp #10215 (part #11, cylinder): oracle 0.24202751, OCCT measured 0.24494753, mesh 0.24259029 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11212 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373937 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11215 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373952 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11240 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722105 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11240 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722105 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11302 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373954 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11305 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373959 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11330 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722086 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11330 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722086 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11392 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373950 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11395 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373973 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11420 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722100 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11420 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722100 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11482 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16374001 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11485 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373839 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11510 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722083 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11510 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722083 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11572 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373914 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11575 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373944 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11600 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722110 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11600 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722110 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11662 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373937 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11665 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373899 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11690 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722090 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11690 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722090 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11752 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373948 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11755 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16374002 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11780 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722073 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11780 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722073 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11842 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373924 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11845 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373926 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11870 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722085 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11870 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722085 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11932 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373891 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #11935 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373982 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #11960 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722085 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #11960 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722085 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12022 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16374024 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12025 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373863 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #12050 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722114 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #12050 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722114 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12112 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16374038 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12115 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373863 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #12140 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722113 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #12140 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722113 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12202 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373927 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12205 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16374003 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #12230 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722103 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #12230 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722103 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12292 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373938 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12295 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373939 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #12320 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722101 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #12320 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722101 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12382 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373957 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12385 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373967 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #12410 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722110 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #12410 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722110 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12472 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373963 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #12475 (part #11, cylinder): oracle 0.16604827, OCCT measured 0.16392524, mesh 0.16373897 mm^2
-  gkv311-opencascade-dataset/step/bug24383_224013.stp #12500 (part #11, cone): oracle 5.0783052, OCCT measured 5.0161635, mesh 5.0722121 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #12500 (part #11, cone): oracle 5.0782757, OCCT measured 5.0161635, mesh 5.0722121 mm^2
   gkv311-opencascade-dataset/step/2.stp #3364 (part #347, cylinder): oracle 31.578833, OCCT measured 31.112060, mesh 31.563231 mm^2
   gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp #1905 (part #2221, sphere): oracle 10788.755, OCCT measured 34449.916, mesh 34386.217 mm^2
   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #17372 (part #10, cylinder): oracle 1.3040917, OCCT measured 1.3377395, mesh 1.3057624 mm^2
@@ -263,10 +262,10 @@ Failures only the oracle finds: the library can't see them (5):
   gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #314 (part #593, sphere): oracle excess; oracle 10788.757, OCCT measured 34438.807, mesh 34389.009 mm^2
 
 Failures only OCCT's measures find (7):
-  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #295459 (part #174483, plane): OCCT's measures unverified; oracle 3735.6970, OCCT measured 3735.6976 (invalid), mesh 3735.8870 mm^2
-  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #300087 (part #174483, cylinder): OCCT's measures unverified; oracle 9.8719334, OCCT measured 9.8719344 (invalid), mesh 9.8669388 mm^2
-  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #408806 (part #174483, cylinder): OCCT's measures unverified; oracle 49.475182, OCCT measured 49.475182 (invalid), mesh 49.442182 mm^2
-  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #457646 (part #174483, plane): OCCT's measures unverified; oracle 3111.9279, OCCT measured 3111.9279 (invalid), mesh 3111.9278 mm^2
+  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #20615 (part #27964, cylinder): OCCT's measures unverified; oracle 5721.4623, OCCT measured 5721.0551 (invalid), mesh 5723.3512 mm^2
+  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #23423 (part #27964, cylinder): OCCT's measures unverified; oracle 228.93212, OCCT measured 228.93224 (invalid), mesh 228.68558 mm^2
   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #26838 (part #27964, plane): OCCT's measures partly; oracle 5654.8668, OCCT measured 5889.8850, mesh 5652.9062 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #22345 (part #11, plane): OCCT's measures partly; oracle 286.69808, OCCT measured 302.81824, mesh 287.14432 mm^2
+  gkv311-opencascade-dataset/step/bug31711.stp #22397 (part #11, plane): OCCT's measures partly; oracle 286.69808, OCCT measured 302.81824, mesh 287.14433 mm^2
   gkv311-opencascade-dataset/step/bug24383_224013.stp #9940 (part #11, plane): OCCT's measures unverified; oracle 46.910994, OCCT measured 46.910841 (invalid), mesh 46.901722 mm^2
   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #17467 (part #2022, cylinder): OCCT's measures unverified; oracle 256.56333, OCCT measured 256.55329 (invalid), mesh 256.60221 mm^2

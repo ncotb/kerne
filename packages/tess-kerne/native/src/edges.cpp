@@ -415,6 +415,10 @@ struct EdgeMesh::Impl {
   TraceCounts traces;
   std::vector<TraceFallback> traceFallbacks;
   std::vector<Tangle> tangles;
+  // remakeLostCuts' faces looked at, and those whose cut, made again, failed (cut again at every call until one is).
+  uint64_t cutChecks = 0;
+  std::vector<int> failedRecut;
+  mutable uint64_t sideCuspLooks = 0;  // sideCusps' junctions tried
 
   struct Edge {
     std::unique_ptr<Curve> curve;   // its 3D curve, or the p-curve it's sampled through
@@ -733,10 +737,11 @@ struct EdgeMesh::Impl {
    * points between are laid on A's polyline in (u, v) at their own feet by 3D distance, made monotone from one end's
    * foot to the other's, and stepped left of it by the offset varying linearly between the ends', their 3D points
    * kept. All or nothing: every moved point of B within `within` of A in 3D, the surface at each new (u, v) within
-   * it of its point, and B's new segments meeting none of the loops'.
+   * it of its point, and B's new segments meeting none of the loops'. sideCusp: a cusp on a side (sideCusps), with
+   * the differences said where they apply.
    */
   bool moveRun(int f, std::vector<std::vector<BoundaryPoint>>& loops, LoopIndex& index, int la, size_t ia,
-    int lb, size_t ib, double within) const {
+    int lb, size_t ib, double within, bool sideCusp = false) const {
     const Face& F = faces[f];
     std::vector<BoundaryPoint>&LA = loops[la], &LB = loops[lb];
     const size_t ka = LA.size(), kb = LB.size();
@@ -849,15 +854,22 @@ struct EdgeMesh::Impl {
     if (run.empty()) return false;
     // (Each moved point at its own foot on A's polyline, made monotone from e0's to e1's; the offset at an anchor 0,
     // at a clean end the least of its own distance's half and the run's widest distance from A.)
-    const double s0 = foot(LB[e0.at].uv, &LB[e0.at].point).s, s1 = foot(LB[e1.at].uv, &LB[e1.at].point).s;
-    const double dir = s1 > s0 ? 1 : -1;
-    if (!(s1 != s0)) return false;
     double wide = 0;
     std::vector<double> place(run.size());
     for (size_t r = 0; r < run.size(); r++) {
       const Foot fr = foot(LB[run[r]].uv, &LB[run[r]].point);
       wide = std::max(wide, fr.d), place[r] = fr.s;
     }
+    // (For a cusp on a side (sideCusp): a clean end past `within` of A in 3D has no foot on A worth the name, its
+    // nearest point by 3D distance anywhere (the cusp's far end, the run turning back from it, lands on the anchor's),
+    // so it is placed at its run's nearest point's. Elsewhere such an end's own foot stands: placed at the run's, runs
+    // across a face narrower than the tolerance are laid where they turn its triangles (aquarium's ribbon).)
+    auto endAt = [&](const End& e, double runs) {
+      return sideCusp && !e.anchor && !(nearA(LB[e.at].point) <= within) ? runs : foot(LB[e.at].uv, &LB[e.at].point).s;
+    };
+    const double s0 = endAt(e0, place.front()), s1 = endAt(e1, place.back());
+    const double dir = s1 > s0 ? 1 : -1;
+    if (!(s1 != s0)) return false;
     const double step = 1e-9 * std::fabs(s1 - s0);
     double last = s0;
     for (size_t r = 0; r < run.size(); r++) {
@@ -865,6 +877,9 @@ struct EdgeMesh::Impl {
       last = place[r];
     }
     if (!(dir * (s1 - last) > 0)) return false;
+    // (A cusp on a side lies on A's line, its widest 0: stepped off it by 1e-3 of its length along A at least, as a
+    // touch's end is moved past its crossing.)
+    if (sideCusp) wide = std::max(wide, 1e-3 * std::fabs(s1 - s0));
     const double off0 = e0.anchor ? 0 : std::min(e0.off, wide), off1 = e1.anchor ? 0 : std::min(e1.off, wide);
     std::vector<Vec2> to(run.size());
     for (size_t r = 0; r < run.size(); r++) {
@@ -876,6 +891,13 @@ struct EdgeMesh::Impl {
       if (!(l > 0)) return false;
       const Vec2 left{-ab.y / l, ab.x / l};
       to[r] = a + ((s - at[c]) / (at[c + 1] - at[c])) * ab + off * left;
+      // (For a cusp on a side, inside the domain where it doesn't wrap: laid on the side's outer side, the surface may
+      // extrapolate within `within`.)
+      for (int d = 0; d < 2 && sideCusp; d++) {
+        const Range R = d ? F.dom.v : F.dom.u;
+        const double x = d ? to[r].y : to[r].x;
+        if (!(F.period[d] > 0) && !(x >= R.lo && x <= R.hi)) return false;
+      }
       SurfacePoint sp;
       if (F.s->eval(to[r].x, to[r].y, 0, sp) != Status::ok || !(norm(sp.p - LB[run[r]].point) <= within)) return false;
     }
@@ -924,6 +946,55 @@ struct EdgeMesh::Impl {
   }
 
   /**
+   * repairTouches' cusps on a side, moved: where a loop comes along a side of the face's domain (a bound of a direction
+   * that doesn't wrap) on one edge's use to a vertex and goes straight back along it on another's, both feet clamped
+   * onto the side (the curves past the surface there), the two uses are collinear and interleave in (u, v), crossing
+   * nowhere, so the pair scan can't see them and no one point's move parts them (bug31251_Albatros #832's #799 and
+   * #1006 on u = 1; sideCusp). At each such junction (its two segments on the side, turning back), a run of one use
+   * within a touch's tolerance of the other in 3D (touchTolerance) is laid beside it (moveRun, as a cusp on a side),
+   * the second's else the first's. Only at junctions: a face narrower than the tolerance can have its two sides on
+   * one side of the domain over thousands of points with no vertex between (aquarium's ribbon, `ribbonCut`), where
+   * laying one beside the other turns its triangles, and a search over their pairs is quadratic. Counted.
+   */
+  int sideCusps(int f, std::vector<std::vector<BoundaryPoint>>& loops, LoopIndex& index) const {
+    const Face& F = faces[f];
+    int n = 0;
+    for (size_t l = 0; l < loops.size(); l++) {
+      const size_t k = loops[l].size();
+      if (k < 3) continue;
+      for (size_t i = 0; i < k; i++) {
+        const std::vector<BoundaryPoint>& L = loops[l];
+        const size_t h = (i + k - 1) % k, j = (i + 1) % k;
+        const BoundaryPoint &P = L[h], &V = L[i], &Q = L[j];
+        // (Segment h -> i is V's edge's use, i -> j Q's.)
+        if (V.edgeIndex < 0 || Q.edgeIndex < 0 || V.edgeIndex == Q.edgeIndex) continue;
+        auto plain = [](const BoundaryPoint& q) {
+          return q.kind == BoundaryPoint::edgeSample || q.kind == BoundaryPoint::vertexPoint;
+        };
+        if (!plain(P) || !plain(V) || !plain(Q)) continue;
+        bool side = false;
+        for (int d = 0; d < 2 && !side; d++) {
+          if (F.period[d] > 0) continue;
+          const Range R = d ? F.dom.v : F.dom.u;
+          for (const double bound : {R.lo, R.hi}) {
+            auto at = [&](Vec2 q) { return (d ? q.y : q.x) == bound; };
+            side = side || (at(P.uv) && at(V.uv) && at(Q.uv));
+          }
+        }
+        const Vec2 in = V.uv - P.uv, out = Q.uv - V.uv;
+        if (!side || !(dot(in, out) < 0)) continue;
+        // (moveRun's walk keeps to points within the tolerance of the other use, and starts at V, their anchor.)
+        const double near = touchTolerance(f, V.edgeIndex, Q.edgeIndex);
+        sideCuspLooks++;
+        if (moveRun(f, loops, index, static_cast<int>(l), h, static_cast<int>(l), i, near, true) ||
+          moveRun(f, loops, index, static_cast<int>(l), i, static_cast<int>(l), h, near, true))
+          n++;
+      }
+    }
+    return n;
+  }
+
+  /**
    * Face f's loops' touches uncrossed, counted: where two segments of two model edges' uses cross in (u, v) while the
    * curves there stay within the tolerance of each other in 3D (the larger of the face's and the two edges': a moved
    * point is its edge's; their chords' points at the crossing X within it, apart, and each on the face's side of the
@@ -936,12 +1007,11 @@ struct EdgeMesh::Impl {
    * to just past X towards that segment's other end (1e-3 of its distance from X past it), its 3D point kept: the one
    * nearest X of those where the surface at the new (u, v) is within that tolerance of p's point (as repairFolds) and
    * neither of p's new segments crosses or touches any of the loops' (a crossing where the curves cross, a curl, moves
-   * to p's other segment, so stays); where no end will do, a run of one use moved beside the other's (moveRun). Up to
-   * four passes, until none is left.
+   * to p's other segment, so stays); where no end will do, a run of one use moved beside the other's (moveRun). Each
+   * pass first moves the cusps on a side (sideCusps), which cross nowhere. Up to four passes, until none is left.
    */
   int repairTouches(int f, std::vector<std::vector<BoundaryPoint>>& loops) const {
     const Face& F = faces[f];
-    const double within = tols.face(f);
     int n = 0;
     struct Seg {
       int loop;
@@ -967,6 +1037,8 @@ struct EdgeMesh::Impl {
       // (A move leaves the extents stale for the rest of the pass: what they hide, the next pass sees.)
       int moved = 0;
       LoopIndex index(loops);
+      moved += sideCusps(f, loops, index);
+      n += moved;
       TouchPairs pairs(index, loops, segs);
       for (size_t s = 0; s < segs.size(); s++)
         for (size_t t = pairs.first(s); t < segs.size(); t = pairs.next(s, t)) {
@@ -2364,12 +2436,21 @@ struct EdgeMesh::Impl {
     // p-curves, even ones parameterized otherwise (which only seed inversion), the copy is the one those p-curves put
     // it at against that neighbour: the source's word, not a guess. The neighbour's whole periods between its p-curve
     // and its placement, each taken at its mean along the seam's direction; neighbours that disagree leave it
-    // unplaced. Without given p-curves it stays unplaced (singular).
+    // unplaced. Without given p-curves it stays unplaced (singular). An unbounded p-curve (the canonical model
+    // holds an edge's with both vertices untrimmed, a line where the source trimmed one) says it only if it runs
+    // along that direction's isoline, a line constant in it: its value anywhere.
     auto pcurveMean = [&](int k, int d, double& out) {
       const Coedge& C = coedges[cs[k]];
       if (!C.pcurve) return false;
       const CurveDomain D = C.pcurve->domain();
-      if (!std::isfinite(D.range.lo) || !std::isfinite(D.range.hi)) return false;
+      if (!std::isfinite(D.range.lo) || !std::isfinite(D.range.hi)) {
+        CurvePoint q;
+        if (C.pcurve->eval(0, 2, q) != Status::ok) return false;
+        const double along = d ? q.d1.y : q.d1.x, speed = norm(q.d1);
+        if (!(speed > 0) || std::fabs(along) > 1e-12 * speed || norm(q.d2) > 1e-12 * speed) return false;
+        out = d ? q.p.y : q.p.x;
+        return std::isfinite(out);
+      }
       double sum = 0;
       for (int i = 0; i <= 8; i++) {
         CurvePoint q;
@@ -2914,6 +2995,8 @@ struct EdgeMesh::Impl {
   void makeCut(int f) {
     Face& F = faces[f];
     F.againstSense = false;
+    // (A face's failure is only ever this function's: made again, a cut found clears the last one's.)
+    F.status = Status::ok, F.why = nullptr, F.whyCode = FaceCause::none;
     bool edgeLoops = false;
     for (int i = 0; i < m.faceLoopCount(f); i++)
       edgeLoops = edgeLoops || m.loopKind(m.faceFirstLoop(f) + i) == CBR_LOOP_EDGE;
@@ -3401,18 +3484,39 @@ struct EdgeMesh::Impl {
       if (E.s.t[i] == t) return E.s.points[i];
     return E.geom->at(t);
   }
+  bool cutLost(int f) const {
+    const Face& F = faces[f];
+    if (F.cutDir < 0 || F.pseudo < 0 || !F.s) return false;
+    bool lost = false;
+    for (const Crossing& x : F.cross) lost = lost || (x.edge >= 0 && sampleIndex(x.edge, x.t) < 0);
+    return lost;
+  }
   /**
    * Each face whose cut crossing is no longer among its edge's samples (a ring cut removed it, an undo restored the
    * edge without it, or a split's reversal dropped it) cut again, its pseudo-edge replaced, its gaps searched as they
-   * now are (none inside a ring).
+   * now are (none inside a ring). `changed`: the edges whose samples were changed. Only their faces are looked at (a
+   * crossing lies on its face's own loops), with those whose cut, made again, failed (the old cut kept, its crossing
+   * maybe missing): those are cut again at each call until one is made, though nothing is missing (an undo can put
+   * the old crossing back, the face still failing). In face order, each judged when reached: a scan of every face per
+   * call is what a part with many cut faces and many undone edges would feel. Every call that changes samples after
+   * the cuts are made must come here.
    */
-  void remakeLostCuts() {
-    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
-      const Face& F = faces[f];
-      if (F.cutDir < 0 || F.pseudo < 0 || !F.s) continue;
-      bool lost = false;
-      for (const Crossing& x : F.cross) lost = lost || (x.edge >= 0 && sampleIndex(x.edge, x.t) < 0);
-      if (lost) makeCut(f);
+  void remakeLostCuts(const std::vector<int>& changed) {
+    std::vector<int> look = failedRecut;
+    std::sort(look.begin(), look.end());
+    const std::vector<int> failed = look;
+    for (int e : changed)
+      if (e >= 0 && e < static_cast<int>(edges.size()))
+        for (int c : edges[e].coedges)
+          if (coedges[c].face >= 0) look.push_back(coedges[c].face);
+    std::sort(look.begin(), look.end());
+    look.erase(std::unique(look.begin(), look.end()), look.end());
+    failedRecut.clear();
+    for (int f : look) {
+      cutChecks++;
+      if (!cutLost(f) && !std::binary_search(failed.begin(), failed.end(), f)) continue;
+      makeCut(f);
+      if (faces[f].status != Status::ok || cutLost(f)) failedRecut.push_back(f);
     }
   }
   /** The index of edge e's sample at exactly t, -1 none (its samples monotonic, so a binary search). */
@@ -3865,6 +3969,8 @@ Vec3 EdgeMesh::point(int e, double t) const {
 const CoedgeSamples& EdgeMesh::coedge(int c) const { return impl_->coedges[c].s; }
 const ProjectionCounts& EdgeMesh::projections() const { return impl_->projections; }
 const TraceCounts& EdgeMesh::traces() const { return impl_->traces; }
+uint64_t EdgeMesh::cutChecks() const { return impl_->cutChecks; }
+uint64_t EdgeMesh::sideCuspLooks() const { return impl_->sideCuspLooks; }
 GivenPcurveCounts EdgeMesh::givenPcurves() const {
   GivenPcurveCounts g;
   for (const auto& C : impl_->coedges)
@@ -4014,8 +4120,10 @@ Status EdgeMesh::split(const std::vector<SplitRequest>& requests) {
     for (const Range& g : I.edges[r.edge].s.rings) inRing = inRing || (x > g.lo && x < g.hi);
     if (!inRing) add[r.edge].push_back(x);
   }
+  std::vector<int> changed;
   for (size_t e = 0; e < add.size(); e++) {
     if (add[e].empty() && exact[e].empty()) continue;
+    changed.push_back(static_cast<int>(e));
     Impl::Edge& E = I.edges[e];
     const std::vector<double> t = E.s.t;
     const std::vector<Vec3> pts = E.s.points;
@@ -4046,9 +4154,8 @@ Status EdgeMesh::split(const std::vector<SplitRequest>& requests) {
     }
     if (static_cast<int>(e) < I.nModel) I.dropReversals(static_cast<int>(e));
   }
-  // (dropReversals keeps no cut's crossing: a Z through one drops it, and its cut is made again. A scan of every cut
-  // face: split is called once per round over all its requests, never per edge or face.)
-  I.remakeLostCuts();
+  // (dropReversals keeps no cut's crossing: a Z through one drops it, and its cut is made again.)
+  I.remakeLostCuts(changed);
   return bad ? Status::invalidModel : Status::ok;
 }
 
@@ -4185,7 +4292,7 @@ Status EdgeMesh::cutRings(const std::vector<RingCut>& cuts) {
   }
   for (int e : touched)
     for (int co : I.edges[e].coedges) I.computeCoedge(co);
-  I.remakeLostCuts();
+  I.remakeLostCuts(std::vector<int>(touched.begin(), touched.end()));
   return bad ? Status::invalidModel : Status::ok;
 }
 
@@ -4195,7 +4302,7 @@ void EdgeMesh::restore(int e, const EdgeSamples& saved) {
   if (e < 0 || e >= static_cast<int>(I.edges.size())) return;
   I.edges[e].s = saved;
   for (int c : I.edges[e].coedges) I.computeCoedge(c);
-  I.remakeLostCuts();
+  I.remakeLostCuts({e});
 }
 
 } // namespace tesskerne

@@ -89,6 +89,29 @@ export function bandZ(): BrepBuilder {
   sheet(b, face);
   return b;
 }
+/**
+ * n of band's cylinders (radius 2, 1 tall, with p-curves), stacked 2 apart along z, each its own sheet: n faces, each
+ * cut, no edge shared.
+ */
+export function bands(n: number): BrepBuilder {
+  const b = new BrepBuilder();
+  for (let k = 0; k < n; k++) {
+    const z = 2 * k, at = { ...AXIS, origin: [0, 0, z] };
+    const bottom = b.addCurve({ kind: 'circle', position: at, radius: 2 });
+    const top = b.addCurve({ kind: 'circle', position: { ...AXIS, origin: [0, 0, z + 1] }, radius: 2 });
+    const v0 = b.addVertex({ point: [2, 0, z] }), v1 = b.addVertex({ point: [2, 0, z + 1] });
+    const eb = b.addEdge({ curve: bottom, start: v0, end: v0, sameSense: true });
+    const et = b.addEdge({ curve: top, start: v1, end: v1, sameSense: true });
+    const pb = b.addCurve(line2([0, 0], [1, 0])), pt = b.addCurve(line2([0, 1], [1, 0]));
+    const face = b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: at, radius: 2 }), sameSense: true,
+      loops: [
+        { kind: 'edge', bound: 'outer', sense: true, coedges: [{ edge: eb, orientation: 'forward', pcurve: pb }] },
+        { kind: 'edge', bound: 'inner', sense: true, coedges: [{ edge: et, orientation: 'reversed', pcurve: pt }] },
+      ] });
+    sheet(b, face);
+  }
+  return b;
+}
 /** band's cylinder 100 long (radius 2, z 0 to 100), with p-curves. */
 export const longBand = (): BrepBuilder => band(true, true, 100);
 /**
@@ -222,7 +245,7 @@ function meridian(b: BrepBuilder, u: number): number {
  * `offC` move the south vertex off the pole across the meridians at a and at c, a rounding's worth.
  */
 function lune(a: number, c: number, off = 0, offC = 0, pcurves?: [number, number],
-  inner?: (b: BrepBuilder) => Loop): BrepBuilder {
+  inner?: (b: BrepBuilder) => Loop, seamPcurve?: 'slanted' | 'parabola'): BrepBuilder {
   const b = new BrepBuilder();
   const s = b.addVertex({ point: [-off * Math.sin(a) - offC * Math.sin(c), off * Math.cos(a) + offC * Math.cos(c),
     -1] });
@@ -234,10 +257,16 @@ function lune(a: number, c: number, off = 0, offC = 0, pcurves?: [number, number
   const pc = (u: number) => b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [u, -Math.PI / 2],
     direction: [0, 1], magnitude: Math.PI }), trim1: { parameter: 0 }, trim2: { parameter: 1 }, sense: true,
     preference: 'unspecified' });
+  // (Or the meridian at a's an unbounded curve through (u, -pi / 2) or (u, 0) that isn't its isoline: a line slanted
+  // off it, or a parabola whose vertex's tangent runs along it.)
+  const pcA = (u: number) => seamPcurve === 'slanted'
+    ? b.addCurve({ kind: 'line', point: [u, -Math.PI / 2], direction: [1e-6, 1], magnitude: Math.PI })
+    : seamPcurve === 'parabola'
+      ? b.addCurve({ kind: 'parabola', position: { origin: [u, 0], xDir: [1, 0] }, focalDist: 0.25 }) : pc(u);
   const face = b.addFace({ surface: b.addSurface({ kind: 'sphere', position: AXIS, radius: 1 }), sameSense: true,
     loops: [{ kind: 'edge', bound: 'outer', sense: true,
       coedges: [{ edge: mc, orientation: 'forward', ...(pcurves ? { pcurve: pc(pcurves[1]) } : {}) },
-        { edge: ma, orientation: 'reversed', ...(pcurves ? { pcurve: pc(pcurves[0]) } : {}) }] },
+        { edge: ma, orientation: 'reversed', ...(pcurves ? { pcurve: pcA(pcurves[0]) } : {}) }] },
       ...(inner ? [inner(b)] : [])] });
   sheet(b, face);
   return b;
@@ -320,6 +349,14 @@ export const luneOnSeam = (): BrepBuilder => lune(0, Math.PI / 2);
  */
 export const luneOnSeamPcurves = (): BrepBuilder => lune(0, Math.PI / 2, 0, 0, [0, Math.PI / 2]);
 export const luneOnSeamPcurvesFar = (): BrepBuilder => lune(0, Math.PI / 2, 0, 0, [2 * Math.PI, Math.PI / 2]);
+/**
+ * luneOnSeamPcurves with the seam meridian's p-curve unbounded and not along its isoline (Slanted: a line a hair off
+ * it; Parabola: one whose vertex's tangent runs along it), which say no copy: unplaced, as luneOnSeam.
+ */
+export const luneOnSeamPcurvesSlanted = (): BrepBuilder =>
+  lune(0, Math.PI / 2, 0, 0, [0, Math.PI / 2], undefined, 'slanted');
+export const luneOnSeamPcurvesParabola = (): BrepBuilder =>
+  lune(0, Math.PI / 2, 0, 0, [0, Math.PI / 2], undefined, 'parabola');
 /** luneOnSeamPcurves with both p-curves a period down: the other meridian's placed a period off its own. */
 export const luneOnSeamPcurvesShifted = (): BrepBuilder =>
   lune(0, Math.PI / 2, 0, 0, [-2 * Math.PI, Math.PI / 2 - 2 * Math.PI]);
@@ -599,6 +636,43 @@ export function sideWobble(y = 1.001): BrepBuilder {
     coedges: [line(0), line(1), top, line(3)].map((edge) => ({ edge, orientation: 'forward' as const })) }] }));
   return b;
 }
+
+/**
+ * sideWobble's patch with a cusp along its side u = 1: from (0.8, 0.2) edge A comes onto x = 1.001 at y = 0.6 and runs
+ * down it (0.55, 0.5, 0.45) to the vertex (1.001, 0.4), from which edge B runs back up x = 1.002 (0.43, 0.48, 0.53,
+ * 0.58, 0.63) to y = 0.7 and leaves for (0.8, 0.8); then (0.2, 0.8) and (0.2, 0.2). Both curves past the patch, their
+ * feet clamped onto u = 1, so the loop runs down the side and back up it, the two uses collinear and interleaving
+ * there (no crossing) while in 3D they lie 0.001 apart, under the tolerance (bug31251_Albatros #832's #799 and #1006).
+ * sideCuspShort: B leaves the side at y = 0.5, inside A's stretch, so laid beside A its run ends on the side, the face
+ * outside it (u > 1, where the patch extrapolates). sideCuspNarrow: the loop's left side at x = 0.995 and the corners
+ * at x = 0.997, the face a strip narrower than the tolerance beside the side.
+ */
+export function sideCusp(variant: 'short' | 'narrow' | '' = ''): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 0.01 });
+  const s = b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1], vKnots: [0, 1],
+    uMultiplicities: [2, 2], vMultiplicities: [2, 2], poles: [[[0, 0, 0], [0, 1, 0]], [[1, 0, 0], [1, 1, 0]]],
+    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
+  const x0 = variant === 'narrow' ? 0.995 : 0.2, x1 = variant === 'narrow' ? 0.997 : 0.8;
+  const c = [[x0, 0.2, 0], [x1, 0.2, 0], [1.001, 0.4, 0], [x1, 0.8, 0], [x0, 0.8, 0]];
+  const vs = c.map((point) => b.addVertex({ point }));
+  const line = (j: number) => {
+    const p = c[j]!, q = c[(j + 1) % 5]!;
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: [q[0]! - p[0]!, q[1]! - p[1]!, 0],
+      magnitude: 1 }), start: vs[j]!, end: vs[(j + 1) % 5]!, sameSense: true, range: [0, 1] });
+  };
+  const down = [c[1]!, ...[0.6, 0.55, 0.5, 0.45].map((y) => [1.001, y, 0]), c[2]!];
+  const up = [c[2]!, ...(variant === 'short' ? [0.43, 0.48, 0.5] : [0.43, 0.48, 0.53, 0.58, 0.63, 0.7])
+    .map((y) => [1.002, y, 0]), c[3]!];
+  const a = b.addEdge({ curve: b.addCurve({ kind: 'polyline', points: down }), start: vs[1]!, end: vs[2]!,
+    sameSense: true, range: [0, down.length - 1] });
+  const e = b.addEdge({ curve: b.addCurve({ kind: 'polyline', points: up }), start: vs[2]!, end: vs[3]!,
+    sameSense: true, range: [0, up.length - 1] });
+  sheet(b, b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges: [line(0), a, e, line(3), line(4)].map((edge) => ({ edge, orientation: 'forward' as const })) }] }));
+  return b;
+}
+/** bug31251_Albatros #787's face #832, unhealed: edges #799 and #1006 collinear on u = 1 after its first splits. */
+export const albatrosCollinearSide = (): BrepBuilder => cut('albatros-collinear-side.cbr');
 
 /**
  * A plane face on z = 0 under an uncertainty of 0.01 whose one loop of lines crosses itself once: (0, 0), (10, 0),
@@ -2003,9 +2077,11 @@ export const meridianHemisphere = (): BrepBuilder => greatCircleHalf(1);
  * ways, as OCCT and BREP files have a hemisphere; with `degenerate`, a degenerate edge at the pole between the seam's
  * uses (no curve, its p-curve the row v = pi / 2, as the cone's apex). The seam's p-curves given, at u = 2 pi going up
  * and u = 0 coming down: the loop's equator and pole row each span the period, the jump across the pole a whole one.
- * Area 2 pi.
+ * Area 2 pi. seamHemisphereSame: both seam p-curves at u = 0, the loop meeting the pole with no jump there and
+ * winding the period through the one between the equator's end and the seam's start (the mesher's chain and the face
+ * API's addLoop unwind a loop at a pole by different tests: a pole junction, a closure along the pole line).
  */
-function seamHemisphere(degenerate: boolean): BrepBuilder {
+function seamHemisphere(degenerate: boolean, same = false): BrepBuilder {
   const b = new BrepBuilder();
   const v0 = b.addVertex({ point: [1, 0, 0] }), vp = b.addVertex({ point: [0, 0, 1] });
   const equator = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: AXIS, radius: 1 }), start: v0, end: v0,
@@ -2015,7 +2091,7 @@ function seamHemisphere(degenerate: boolean): BrepBuilder {
     xDir: [1, 0, 0] }, radius: 1 }), start: v0, end: vp, sameSense: true, range: [0, Math.PI / 2] });
   const coedges: Coedge[] = [
     { edge: equator, orientation: 'forward' },
-    { edge: seam, orientation: 'forward', pcurve: b.addCurve(line2([2 * Math.PI, 0], [0, 1])) }];
+    { edge: seam, orientation: 'forward', pcurve: b.addCurve(line2([same ? 0 : 2 * Math.PI, 0], [0, 1])) }];
   if (degenerate)
     coedges.push({ edge: b.addEdge({ start: vp, end: vp, sameSense: true, degenerate: true, tolerance: 1e-7 }),
       orientation: 'forward', pcurve: b.addCurve(line2([2 * Math.PI, Math.PI / 2], [-1, 0])),
@@ -4350,7 +4426,8 @@ export const distortedNarrow = (): BrepBuilder => distortedStrip(0.013);
 export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder,
   lmp1FewerTurned, lmp1FewerLeft,
-  longBand, bandZ, longSweep, torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),
+  longBand, bands64: () => bands(64), bandZ, longSweep,
+  torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),
   luneHoleAcrossSeam: () => luneAcrossSeam(true), halfDisc, quarterDisc, capPcurve: () => cap(true),
   capRest: () => cap(false, true),
   capBelow: () => cap(false, false, true),
@@ -4373,7 +4450,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   tangentHoleSplitPcurves: () => tangentHole(true, true, 0, true),
   luneTinyPoleEdge,
   cuspCrossing: cuspCrossing_, cuspCrossingMirrored, cuspCrossingTight, cuspCrossingTurned, cuspSeam: cuspSeam_,
-  luneOnSeamPcurves, luneOnSeamPcurvesFar, luneOnSeamPcurvesShifted, luneSplitPcurves, luneSplitPcurvesDisagree,
+  luneOnSeamPcurves, luneOnSeamPcurvesFar, luneOnSeamPcurvesShifted, luneOnSeamPcurvesSlanted,
+  luneOnSeamPcurvesParabola, luneSplitPcurves, luneSplitPcurvesDisagree,
   seamConeTurned, coneApexLoop: () => coneApexLoop(), coneApexLoopTurned: () => coneApexLoop(true),
   kinkStripQuadratic: () => kinkStrip(false, true), kinkStripRun: () => kinkStrip(false, false, 0.004, true),
   kinkStripRunShaped: () => kinkStrip(false, false, 0.004, true, 0, { along: 2, shear: 0.3, vary: true }),
@@ -4391,6 +4469,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   tubeGapBySize, tubeGapOpen, torusOuterHalf, lanternBand: () => lanternBand(),
   lanternSliver: () => lanternBand(0.3), meridianHemisphereLoose, offPoleRest: () => offPoleRest(),
   seamHemisphere: () => seamHemisphere(true), seamHemisphereBare: () => seamHemisphere(false),
+  seamHemisphereSame: () => seamHemisphere(false, true),
   seamCone: () => seamCone(true), seamConeBare: () => seamCone(false),
   seamEdgePair: () => seamEdgePair(false), seamEdgePairPole: () => seamEdgePair(true),
   offPoleRestLoose: () => offPoleRest(1e-3), wigglyBand, notchBand, bsplineTube, tubeQuarterPeriodUp, coarseProjection,
@@ -4447,6 +4526,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   doubledStrip: () => doubledStrip(),
   clampedCorner: () => clampedCorner(),
   clampedCornerTight: () => clampedCorner(0.01), sideWobble: () => sideWobble(), lineWobble: () => sideWobble(0.9),
+  sideCusp: () => sideCusp(), sideCuspShort: () => sideCusp('short'), sideCuspNarrow: () => sideCusp('narrow'),
+  albatrosCollinearSide,
   foldedEdgePair: () => foldedEdgePair(), pastEndPair: () => foldedEdgePair(true), foldedEdgeCut,
   bandTwoSlots, patchHoleFirst, poleDip, poleDipFar: () => poleDipFar(), poleDipFarLoose: () => poleDipFar(2e-3, 0.01),
   lensPlane,
