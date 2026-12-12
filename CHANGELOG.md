@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **cad-scene**: **B** `FaceRecords.entityId` is a `Uint32Array` (it was a `Float64Array`); records in mesh caches read back as before.
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.

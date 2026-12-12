@@ -39,6 +39,7 @@ function of(rec: FaceRecords, id: number): Record<string, number> {
 test('a sound mesh: every face its two triangles, manifold within it, its area the oracle\'s, nothing turned', () => {
   const rec = faceRecords(req, sound(), model, { partSize: 1.7 });
   assert.deepEqual([...rec.entityId], FACES);
+  assert.ok(rec.entityId instanceof Uint32Array);
   assert.equal(rec.partSize, 1.7);
   for (const id of FACES) {
     const x = of(rec, id);
@@ -274,6 +275,7 @@ test('records compose as their meshes do, and survive JSON (NaN as null)', () =>
   assert.equal(of(b, 23).triangles, 0, 'b unchanged');
   const back = recordsFromJson(JSON.parse(JSON.stringify(recordsJson(a))));
   assert.deepEqual(back, a);
+  assert.ok(back?.entityId instanceof Uint32Array);
   assert.equal(recordsFromJson({ entityId: [1], triangles: [] }), undefined);
 });
 
