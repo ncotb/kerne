@@ -950,7 +950,7 @@ Besides choosing the target, the user also selects a **profile** for tessellatio
 
 There are three defined targets:
 
-* The **rendering target** is for interactive viewing (the viewer's default), collision meshes and offline rendering.
+* The **rendering target** is for interactive viewing (the viewer's default), collision meshes and offline rendering. It floors a part's linear deflection at 1e-5 of the part's size (the diagonal of its B-rep vertices' box, from the model itself: `deflectionFor`, `modelSize`), so a very large part meshes coarser where a finer mesh would show nothing more on screen: 1.3 mm on a 130 m part, none on parts under 10 m at the medium profile. Its meshes are judged, and its levels chosen, at the floored deflection; the part's memory budget stays the backstop under every target.
 * The **manufacturing target** is for slicers (3MF) and mesh booleans (such as Manifold).
 * The **analysis target** is for simulation (CFD, FEA), where the smallest angle and the longest edge matter.  The analysis target makes about 4 times the number of triangles on the test corpus vs the rendering target, both at the medium profile, by design: most of the increase comes from its stretch limit of 1 on elementary faces (about 77%), the rest from the free-form faces' stretch limit (about 15%) and the elementary faces' width-relative size (about 8%).
 
@@ -960,7 +960,7 @@ The targets are data, cad-scene's `TARGETS`; `stepconv --describe-target <name>`
 ### The rules
 
 - **Triage only selects:** it picks among the meshes the backends deliver and never asks for another meshing; what a backend can do about its own failures (tess-kerne's retries, its point-cap freeze, its repairs of turned triangles) it does inside itself before it reports.
-- **Backends are told the true limits:** the profile's deflections, and where a target sets them the smallest angle, the longest edge, elementary faces' stretch cap and width, and shape flips, in each request; a backend that can't aim at a limit (OCCT and SMLib have no longest edge) is only judged by it.
+- **Backends are told the true limits:** the profile's deflections (under rendering, the linear one floored by the part's size), and where a target sets them the smallest angle, the longest edge, elementary faces' stretch cap and width, and shape flips, in each request; a backend that can't aim at a limit (OCCT and SMLib have no longest edge) is only judged by it.
 - **A backend reports, it doesn't refuse:** tess-kerne delivers its best manifold mesh of every face it can mesh manifold, with its record; triage decides whether it's used. A face no backend meshes manifold is a hole.
 - **A fallback mesh that meets every true limit is used.** The rest of the rules matter only where neither mesh does.
 
@@ -1003,7 +1003,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | `crit-triangles` | error past 1 x | error past 1 x | error past 1 x |
 | `crit-degenerate` | warn | warn | warn |
 | `crit-self-intersection` | not checked | not checked | not checked |
-| meshing asked | minAngle 10 degrees | and elementary faces' stretch capped at 16 | elementary faces' stretch capped at 1 (1.5 past 200,000 expected triangles) and their size at their width, free-form faces' stretch capped at 1 (their point cap 8 x their expected count; their own past 200,000 expected triangles, with a warning: `freeFormStretchBudget`), the longest edge 5%, shape flips |
+| meshing asked | minAngle 10 degrees; the linear deflection floored at 1e-5 x the part's size (`deflectionFloor`) | and elementary faces' stretch capped at 16 | elementary faces' stretch capped at 1 (1.5 past 200,000 expected triangles) and their size at their width, free-form faces' stretch capped at 1 (their point cap 8 x their expected count; their own past 200,000 expected triangles, with a warning: `freeFormStretchBudget`), the longest edge 5%, shape flips |
 | time per part (in a worker) | the pool's (tess-workers' 120 s) | the pool's | 15 minutes (`limits.timeoutMs`; a host's lower limit wins: `targetTimeoutMs`) |
 | fallback asked | where a face is in error | where a face is in error | where a face misses any true limit |
 

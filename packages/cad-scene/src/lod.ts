@@ -4,6 +4,7 @@
 import { coded } from './codes.ts';
 import { dropDegenerate } from './mesh.ts';
 import type { Lod, Mesh, Part, Scene } from './scene.ts';
+import { deflectionFor, modelSize, TARGETS, type TargetName } from './targets.ts';
 
 /**
  * The deflections a level is wanted at: millimetres and radians (faces' and edges' angles; no edges' angle: any);
@@ -45,9 +46,9 @@ export function addLod(part: Part, lod: Lod): void {
 
 /**
  * The level to use: one tessellated at the wanted deflections, smallest angle and target (the last added, of several
- * backends); else, of those
- * with a linear deflection, the coarsest not coarser than wanted, or if all are coarser the finest of them; else the
- * finest (the first). Undefined for a part with none.
+ * backends); else, of those with a linear deflection, the coarsest not coarser than wanted (under a target, the
+ * deflection it floors the part's to: deflectionFor), or if all are coarser the finest of them; else the finest (the
+ * first). Undefined for a part with none.
  */
 export function chooseLod(part: Part, wanted: LodWanted = {}): Lod | undefined {
   const lods = part.lods;
@@ -57,7 +58,9 @@ export function chooseLod(part: Part, wanted: LodWanted = {}): Lod | undefined {
       same(l.edgeAngularDeflection, wanted.edgeAngularDeflection)) && same(l.minAngle, wanted.minAngle)
     && l.target === wanted.target);
   if (exact.length && wanted.linearDeflection !== undefined) return exact.at(-1);
-  const w = wanted.linearDeflection;
+  const target = wanted.target === undefined ? undefined : TARGETS[wanted.target as TargetName];
+  const w = wanted.linearDeflection === undefined || !part.brep ? wanted.linearDeflection
+    : deflectionFor(target, wanted.linearDeflection, modelSize(part.brep.model));
   const known = lods.filter((l) => l.linearDeflection !== undefined);
   if (w !== undefined && known.length) {
     const finer = known.filter((l) => l.linearDeflection! <= w);
