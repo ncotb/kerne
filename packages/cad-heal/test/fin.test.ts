@@ -6,6 +6,7 @@ import { init } from '@ncotb/cad-geom';
 import { hasCode, healFix } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
 import { dropFins } from '../src/fix/fin.ts';
+import { assertRebuiltBut } from './models.ts';
 
 const module = await init();
 const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.code);
@@ -320,7 +321,8 @@ test('finDrop in healPart: on by default, said by its code, its switch, healed a
   assert.equal(healFix(said[0]!), 'finDrop');
   assert.deepEqual(hasCode(said[0]!, 'heal.finDropped') && said[0]!.data.faces, [51, 52]);
   assert.deepEqual(hasCode(said[0]!, 'heal.finDropped') && said[0]!.data.bands, [53]);
-  assert.deepEqual(new Uint8Array(brepFromJson(brepToJson(h.model)).buffer), new Uint8Array(h.model.buffer));
+  // (Rebuilt as healed: but for the source's curve rows the fins' faces alone used, which rule 13 leaves out.)
+  assert.ok(assertRebuiltBut(h.model, h.analysis!.healing.sourceCurves[0]!, 'finDrop').length > 0);
   const off = await healPart(d, { fixes: { finDrop: false } }, module);
   assert.deepEqual([...off.model.face.id].sort((a, b) => a - b), [21, 22, 23, 24, 25, 26, 51, 52, 53]);
   assert.equal(off.diagnostics.filter((x) => hasCode(x, 'heal.finDropped') || hasCode(x, 'heal.finLeft')).length, 0);
