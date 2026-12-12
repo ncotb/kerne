@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- cad-scene's `Brep.healMs` is present exactly where cad-brep's `healingOf` says the model is a healed one (fixes not 0), the time of the healing that made it: deleted where healing off puts a model back as its source, kept where healing again fails in a worker or gives the model back as it was, dropped with the analysis on rigid placements' copies. cad-heal's `HealedPart` gains `state` (`'healed'`, `'kept'`, `'none'`).
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.

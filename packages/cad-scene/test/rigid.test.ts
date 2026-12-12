@@ -175,16 +175,20 @@ test('copies: one per part and distinct stretch, components copied per stretch, 
     [copies.length, 1]);
 });
 
-test('a B-rep part\'s copy is another model: the original keeps its analysis, the copy has none', () => {
+test('a B-rep part\'s copy is another model: the original keeps its analysis and healing time, the copy neither',
+  () => {
   const s = scene(), analysis = { stand: 'in' } as unknown as BrepAnalysis;
   s.parts[1]!.brep!.analysis = analysis;
+  s.parts[1]!.brep!.healMs = 5;
   rigidPlacements(s);
   const b = s.parts.filter((p) => p.name === 'b');
   assert.ok(b.length > 1, 'copied');
   assert.equal(b[0]!.brep!.analysis, analysis);
+  assert.equal(b[0]!.brep!.healMs, 5);
   for (const p of b.slice(1)) {
     assert.notEqual(p.brep!.model, b[0]!.brep!.model);
     assert.equal(p.brep!.analysis, undefined);
+    assert.ok(!('healMs' in p.brep!));
   }
 });
 
