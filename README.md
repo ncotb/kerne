@@ -332,7 +332,7 @@ The package tests (`npm test`, `npm run typecheck`), the browser checks, and the
 
 ## Backlog
 
-Known work not yet scheduled: each package's in its `docs/dev-notes.md` ("Backlog"), the rest (new formats, work across packages, the viewer, the tests, open questions) in [`docs/backlog.md`](docs/backlog.md).
+Known work not yet scheduled: each package's in its `docs/dev-notes.md` ("Backlog"), the rest (new formats, work across packages, the viewer, the tests, open questions) in [`docs/backlog.md`](docs/backlog.md). Other CAD systems, kernels, libraries and datasets, with their licenses and what kerne does with them: [`docs/related.md`](docs/related.md).
 
 ## Contributing
 
