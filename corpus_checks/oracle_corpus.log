@@ -1,9 +1,9 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 19.4; speed 4568 on 1 thread, 39612 on 18
-517 files (0 over the size limit), 3258 parts, 85918 faces; the oracle 716.9 s, today's 81.2 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 12.9; speed 5100 on 1 thread, 50261 on 18
+517 files (0 over the size limit), 3258 parts, 85918 faces; the oracle 464.7 s, today's 61.4 s
 
 Coverage (every face of every part), by surface kind:
-   26877  plane       trusted
-   21591  cylinder    trusted
+   26882  plane       trusted
+   21596  cylinder    trusted
    13055  bspline     flagged projectedBoundary
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #974
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #1871
@@ -11,7 +11,7 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #4636
             gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295
             gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3304
-    6230  cylinder    error estimate past 1e-9
+    6225  cylinder    error estimate past 1e-9
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #701
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #723
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #778
@@ -36,7 +36,7 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #378
             gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61566
             gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61567
-    1102  plane       error estimate past 1e-9
+    1097  plane       error estimate past 1e-9
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #655
             gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6042
             gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6112
@@ -221,15 +221,15 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/bug28414_bug_toroidal_surface.stp #163 face #329
 
 Against today's area oracle (area-oracle.ts):
-   53508  perimeters agree (vertices on curves)
+   53524  perimeters agree (vertices on curves)
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #341: 521.5043803987516 vs 521.5043803745561
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #551: 603.1857894013758 vs 603.1857892900416
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #574: 288.46015346433626 vs 288.4601534515578
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #581: 288.46015346433626 vs 288.4601534515578
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #862: 376.991160158875 vs 376.99116014116936
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #908: 376.991160158875 vs 376.9911601411697
-   53486  both trust, areas agree
-    8979  today's trusts, ours doesn't (ok)
+   53502  both trust, areas agree
+    8969  today's trusts, ours doesn't (ok)
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #655
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #701
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #723
@@ -243,7 +243,7 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #561
             gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #597
             gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #774
-    1155  both trust, areas agree (vertices off their curves)
+    1149  both trust, areas agree (vertices off their curves)
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5075: 1.2885490326694018 vs 1.2885489756037383 (+/- 5.6e-8, vertex gap 8.6e-8, OCCT 1.2885464772593296)
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5099: 1.2885490313643995 vs 1.2885489742987002 (+/- 5.6e-8, vertex gap 8.6e-8, OCCT 1.2885511791189843)
             gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #920: 133073.7446439285 vs 133073.77708360687 (+/- 0.00018, vertex gap 0.00025, OCCT 133073.95316395664)
@@ -326,8 +326,8 @@ Against today's area oracle (area-oracle.ts):
   the largest agreeing difference: 9.52e-7 (gkv311-opencascade-dataset/step/bug33398.step #13688 face #185)
 
 Against OCCT's measures, where ours is trusted and OCCT's valid:
-   25724  plane       within 1e-6
-   18645  cylinder    within 1e-6
+   25728  plane       within 1e-6
+   18651  cylinder    within 1e-6
     3667  cone        within 1e-6
     2692  torus       within 1e-6
     1757  bspline     within 1e-6
@@ -350,11 +350,11 @@ Against OCCT's measures, where ours is trusted and OCCT's valid:
       33  sphere      past 0.01
       32  revolution  within 1e-4
        9  cylinder    past 0.01
+       9  plane       past 0.01
        9  torus       within 0.01
-       8  plane       past 0.01
        2  bspline     past 0.01
-  relative difference of the area: <= 1e-12: 45434, <= 1e-9: 5191, <= 1e-6: 3997, <= 1e-4: 2083, <= 1e-2: 1734, <= 1e-1: 46, <= inf: 6
-  of the perimeter, planes only: <= 1e-12: 25785, <= 1e-9: 426, <= 1e-6: 362, <= 1e-4: 253, <= 1e-2: 29, <= 1e-1: 2, <= inf: 4
+  relative difference of the area: <= 1e-12: 45441, <= 1e-9: 5194, <= 1e-6: 3997, <= 1e-4: 2083, <= 1e-2: 1734, <= 1e-1: 47, <= inf: 6
+  of the perimeter, planes only: <= 1e-12: 25793, <= 1e-9: 424, <= 1e-6: 361, <= 1e-4: 253, <= 1e-2: 29, <= 1e-1: 2, <= inf: 4
 
 OCCT's measure more than 1 % off ours, by its own mesh:
       31  sphere      its mesh nearer ours
@@ -371,7 +371,7 @@ OCCT's measure more than 1 % off ours, by its own mesh:
             gkv311-opencascade-dataset/step/bug32239.STEP #89905 face #42230: ours 3.9346152, OCCT's 3.9740232, its mesh 3.9334575
             gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10168: ours 0.61059272, OCCT's 0.63074607, its mesh 0.61114209
             gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10180: ours 0.61059272, OCCT's 0.63074607, its mesh 0.61114189
-       8  plane       its mesh nearer ours
+       9  plane       its mesh nearer ours
             gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61662: ours 169.08035, OCCT's 165.95082, its mesh 169.08023
             gkv311-opencascade-dataset/step/bug30014.stp #41105 face #36193: ours 774.51899, OCCT's 764.58724, its mesh 773.25200
             gkv311-opencascade-dataset/step/bug30014.stp #41105 face #82870: ours 774.52219, OCCT's 764.21747, its mesh 773.53126
@@ -386,17 +386,17 @@ OCCT's measure more than 1 % off ours, by its own mesh:
             gkv311-opencascade-dataset/step/trj3_s1-db-214.stp #4045 face #3850: ours 107.88788, OCCT's 344.50154, its mesh 342.44603
 
 The trust rule with the boundary's bound against the rule before it (no flags, the error alone): faces newly trusted or refused, by the nearer of OCCT's and SMLib's measures:
-    3254  newly refused: cylinder    the nearer measure within 1e-6
-    2301  newly refused: cylinder    the nearer measure within 1e-9
+    3253  newly refused: cylinder    the nearer measure within 1e-6
+    2298  newly refused: cylinder    the nearer measure within 1e-9
     1466  newly trusted: bspline     the nearer measure within 1e-6
      674  newly trusted: bspline     the nearer measure within 1e-9
      600  newly trusted: extrusion   the nearer measure within 1e-9
-     581  newly refused: cylinder    the nearer measure within 1e-4
+     580  newly refused: cylinder    the nearer measure within 1e-4
      553  newly refused: bspline     the nearer measure within 1e-6
      497  newly refused: cone        the nearer measure within 1e-6
      492  newly refused: torus       the nearer measure within 1e-6
-     408  newly refused: plane       the nearer measure within 1e-6
-     396  newly refused: plane       the nearer measure within 1e-9
+     407  newly refused: plane       the nearer measure within 1e-6
+     392  newly refused: plane       the nearer measure within 1e-9
      370  newly trusted: extrusion   the nearer measure within 1e-6
      360  newly refused: bspline     the nearer measure within 1e-4
      358  newly refused: cone        the nearer measure within 1e-4
@@ -479,7 +479,7 @@ The trust rule with the boundary's bound against the rule before it (no flags, t
        1  newly trusted: bspline     the nearer measure no measure
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1295: 593.4014989417603 vs , boundary 1.58e-11
 
-Faces judged (trusted) at each threshold, of 85918: 0.000001: 60746 (before the bound 68231); 0.0001: 69877 (before the bound 68234); 0.001: 78367 (before the bound 68234)
+Faces judged (trusted) at each threshold, of 85918: 0.000001: 60756 (before the bound 68231); 0.0001: 69881 (before the bound 68234); 0.001: 78367 (before the bound 68234)
 
 Free-form faces against OCCT's and SMLib's measures, past 1e-4 by OCCT's mesh:
     4697  not trusted (projectedBoundary): within 1e-6 of SMLib's measure only
@@ -584,4 +584,4 @@ Free-form faces against OCCT's and SMLib's measures, past 1e-4 by OCCT's mesh:
        1  trusted: the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
             gkv311-opencascade-dataset/step/bug31670_russian.stp #26312 face #15906: ours 0.03562203640 (+/- 3.6e-9), OCCT's 0.03562197812, SMLib's 0.03562195252, OCCT's mesh 0.035610277
   trusted, the nearer measure's relative difference: <= 1e-12: 780, <= 1e-9: 136, <= 1e-6: 1629, <= 1e-4: 102, <= 1e-2: 0, <= 1e-1: 0, <= inf: 0
-  the free-form faces' oracle time 655.4 s, the slowest 167583 ms (gkv311-opencascade-dataset/step/bug26889_export.step #33 face #1854); SMLib failed on 1 parts
+  the free-form faces' oracle time 426.7 s, the slowest 91942 ms (gkv311-opencascade-dataset/step/bug26889_export.step #33 face #1854); SMLib failed on 1 parts
