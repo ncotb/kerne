@@ -1111,7 +1111,8 @@ await check('hide others and transparency', async () => {
 // appearance's among them (its group's button left out), then Selection's group last: the node's own items alone
 // (else the whole menu, so it doesn't match).
 const SELECT_ITEMS = ['Selection', 'Select parent', 'Select children', 'Select none', 'Select all', 'Invert selection',
-  'Select by ID...', 'Hide selected', 'Show selected', 'Reveal selected', 'Selected details'];
+  'Select by ID...', 'Hide selected', 'Show selected', 'Make selected transparent', 'Restore selected opacity',
+  'Reveal selected', 'Selected details'];
 // (A node's problems item, last where it has any, healing's warnings among them, left out too.)
 const ownItems = (all: string[]) => {
   let items = /^\d+ Errors?, \d+ Warnings?\.\.\.$/.test(all.at(-1) ?? '') ? all.slice(0, -1) : all;
@@ -1382,8 +1383,9 @@ await check('tree menu others and selected', async () => {
     .includes(x));
   expect(JSON.stringify(items.slice(0, 6)) === '["Hide 2","Show 2","Reveal 2","Hide others",' +
       '"Show others","Show all"]' &&
-    JSON.stringify(items.slice(-4)) === '["Hide selected","Show selected","Reveal selected","Selected details"]' &&
-    items.at(-5) === 'Select by ID...',
+    JSON.stringify(items.slice(-6)) === '["Hide selected","Show selected","Make selected transparent",' +
+      '"Restore selected opacity","Reveal selected","Selected details"]' &&
+    items.at(-7) === 'Select by ID...',
   `the items: ${j}`);
   expect(same(a.othersSel, a.want.othersSel) && a.othersSel.hidden.length > 0 &&
     !a.othersSel.hidden.some((p: string) => a.paths.slice(0, 2).includes(p)), `Hide others on the selection: ${j}`);
@@ -2060,7 +2062,9 @@ await check('tree menu expand and collapse', async () => {
 });
 // The view's context menu and the tree's focus: a right-click on a part (the mouse unmoved) opens the tree's menu for
 // it, the selection unchanged, the tree's focus (outlined) on its row, revealed in a folded tree; its Hide hides that
-// part alone; on nothing, no menu and the focus where it was; a right-drag (a pan) no menu; a long press with a finger
+// part alone; on nothing, the selection's menu (its items on the selection) and the focus where it was, or with
+// nothing selected the view's (Show all, Select all, Select by ID..., Zoom all), by a long press too; a part's menu's
+// Make selected transparent on the selection, not the part; a right-drag (a pan) no menu; a long press with a finger
 // the menu, its lift no pick; a left click moves the focus to what it picks, and leaves it on nothing; at the detail
 // level, a face's, edge's or vertex's.
 await check('view context menu', async () => {
@@ -2112,6 +2116,36 @@ await check('view context menu', async () => {
     out.beforeEmpty = await look();
     rightClick(empty.x, empty.y);
     out.rightEmpty = await look();
+    const item = (key) => [...document.querySelectorAll('.cv-menu button[role=menuitem]')]
+      .find((b) => b.dataset.action === key);
+    const alphas = () => ({ part: m.ownOverride(part)?.alpha ?? null, other: m.ownOverride(other)?.alpha ?? null });
+    // The selection's menu (the background's, something selected): its Make transparent on the selection.
+    item('makeTransparent')?.click();
+    await frame();
+    out.emptyMade = alphas();
+    ui.setOverride(other, {});
+    await cadViewer.idle();
+    // A part's menu, the selection another part: Make selected transparent on the selection, not on the part.
+    rightClick(spot.x, spot.y);
+    await frame();
+    item('makeSelectedTransparent')?.click();
+    await frame();
+    out.selectedMade = alphas();
+    ui.setOverride(other, {});
+    await cadViewer.idle();
+    elsewhere();
+    // Nothing selected: the view's own menu, on a right-click and on a long press.
+    ui.select([]);
+    rightClick(empty.x, empty.y);
+    out.viewMenu = await look();
+    elsewhere();
+    send('pointerdown', empty.x, empty.y, { pointerType: 'touch', pointerId: 4, button: 0, buttons: 1 });
+    await new Promise((res) => setTimeout(res, 900));
+    out.viewPress = await look();
+    send('pointerup', empty.x, empty.y, { pointerType: 'touch', pointerId: 4, button: 0, buttons: 0 });
+    elsewhere();
+    ui.select([other]);
+    await frame();
     // A long press: the menu while the finger is down, no pick when it lifts, even at once (within a tap's time).
     send('pointerdown', spot.x, spot.y, { pointerType: 'touch', pointerId: 2, button: 0, buttons: 1 });
     const t0 = performance.now();
@@ -2148,7 +2182,7 @@ await check('view context menu', async () => {
     elsewhere();
     return out;
   })()`) as { after: Record<string, unknown> & Record<'right' | 'rightEmpty' | 'beforeEmpty' | 'drag' | 'press' |
-    'lifted' | 'turned' |
+    'lifted' | 'turned' | 'viewMenu' | 'viewPress' |
     'left' | 'leftEmpty' | 'detail', { menu: string[]; focused: number | null; selected: number[]; lit: number }> };
   const a = r.after, j = JSON.stringify(a);
   const other = JSON.stringify([a.other]);
@@ -2156,8 +2190,14 @@ await check('view context menu', async () => {
     && a.right.menu.includes('Select children') && a.right.focused === a.part &&
     JSON.stringify(a.right.selected) === other, `a right-click on a part: ${j}`);
   expect(JSON.stringify(a.hid) === '{"part":true,"other":false}', `its Hide: ${j}`);
-  expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.length === 0 && a.rightEmpty.focused === a.part
-    && a.rightEmpty.lit === 0, `a right-click on nothing: the cursor where it was, its highlight gone: ${j}`);
+  expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.slice(0, 2).join() === 'Details,Visibility and appearance' &&
+    !a.rightEmpty.menu.includes('Pick...') && a.rightEmpty.focused === a.part && a.rightEmpty.lit === 0,
+  `a right-click on nothing, something selected: the selection's menu, the cursor where it was, no highlight: ${j}`);
+  const made = (x: unknown) => JSON.stringify(x);
+  expect(made(a.emptyMade) === made({ part: null, other: 0.3 }), `the selection's menu's Make transparent: ${j}`);
+  expect(made(a.selectedMade) === made({ part: null, other: 0.3 }), `a part's menu's Make selected transparent: ${j}`);
+  expect(a.viewMenu.menu.join() === 'Show all,Select all,Select by ID...,Zoom all' &&
+    a.viewPress.menu.join() === a.viewMenu.menu.join(), `on nothing, nothing selected: the view's menu: ${j}`);
   expect(a.drag.menu.length === 0, `a right-drag: ${j}`);
   expect(a.press.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance' && a.press.focused === a.part
     && JSON.stringify(a.lifted.selected) === other &&
@@ -5135,7 +5175,8 @@ await check('selection buttons in the tree', async () => {
     o.exitReveal === false, `nothing selected, Selection's buttons greyed but Exit reveal: ${j}`);
   // (Hide or Show greyed where they'd change nothing: the root is shown.)
   expect(JSON.stringify(o.menuGreyed) === JSON.stringify(['Show', 'Select none', 'Invert selection', 'Hide selected',
-    'Show selected', 'Reveal selected', 'Selected details']) && JSON.stringify(o.menuUngreyed) === '["Show"]'
+    'Show selected', 'Make selected transparent', 'Restore selected opacity', 'Reveal selected', 'Selected details']) &&
+    JSON.stringify(o.menuUngreyed) === '["Show"]'
     && o.menuExitReveal === false,
   `nothing selected, the tree's menu's items on the selection greyed: ${j}`);
   return undefined;

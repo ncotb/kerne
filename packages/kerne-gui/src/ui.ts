@@ -1353,7 +1353,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const opacityRecorded = (ids: readonly number[], alpha: number | undefined) =>
     overridesRecorded(() => appearance((m) => m.setOpacity(ids, alpha ?? 'default')));
   // A node's menu (the tree's row's, or the view's for what was clicked: `header` then, the node as its row shows it).
-  const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void) => {
+  // With `selection`, the menu of the selection (the view's background clicked while something's selected), `id` one
+  // of it: its items act on all of it, its header says how many.
+  const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void, selection = false) => {
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!nodes) return;
     // Its errors and warnings, and everything's in it (problems.ts's itemDiagnostics): an item only if there are any.
@@ -1365,7 +1367,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (The target's warnings not counted, as the problems dialog's title doesn't: problems.ts.)
     const warnings = mine.filter((d) => d.severity === 'warning' && !targetWarning(d)).length;
     const name = nodes.nodes[id]!.name;
-    const targets = selected.length > 1 && selected.includes(id) ? [...selected] : [id];
+    const targets = selection || selected.length > 1 && selected.includes(id) ? [...selected] : [id];
     const each = (o: (t: number) => AppearanceOverride) => {
       const list = targets.map((t) => [t, o(t)] as const);
       appearance((m) => { for (const [t, v] of list) m.setOverride(t, v); });
@@ -1380,7 +1382,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     showMenu(x, y, [
       // What it's for first: everything along the line of sight (the view's), its details.
       ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
-      { key: 'details', label: 'Details', action: () => showDetailsOf([id], 'Details') },
+      { key: 'details', label: 'Details', action: () => selection ? showDetailsOf(targets, 'Selected')
+        : showDetailsOf([id], 'Details') },
       // Visibility and appearance, folded: Hide and Show first, Override Appearance... last.
       { key: 'appearanceGroup', label: 'Visibility and appearance', divider: true, items: [
         // Hide takes away a reveal first (a node can't be both).
@@ -1405,7 +1408,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           action: () => opacityRecorded(targets, undefined) },
         ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
           action: () => each(() => ({})) }] : []),
-        { key: 'overrideAppearance', label: 'Override Appearance...', action: () => editAppearance(id) },
+        ...(selection && targets.length > 1 ? [] : [{ key: 'overrideAppearance', label: 'Override Appearance...',
+          action: () => editAppearance(id) }]),
       ] },
       // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
       ...(!header && nodes.hasChildren(id) ? [
@@ -1423,15 +1427,37 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
         { key: 'hideSelected', label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
         { key: 'showSelected', label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
+        // (As Selection's Transparency buttons, whatever the menu was opened on: a part over the selection.)
+        { key: 'makeSelectedTransparent', label: 'Make selected transparent', disabled: !selected.length,
+          action: () => press(makeControl) },
+        { key: 'restoreSelectedOpacity', label: 'Restore selected opacity', disabled: !selected.length,
+          action: () => press(restoreControl) },
         { key: 'revealSelected', label: revealName(), disabled: !selected.length && !nodes.revealing,
           action: () => press(revealControl) },
         { key: 'selectedDetails', label: 'Selected details', disabled: !selected.length,
           action: () => showDetailsOf(selected, 'Selected') },
       ] },
-      ...(errors + warnings ? [{ key: 'problems', label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
+      ...(!selection && errors + warnings ? [{ key: 'problems',
+        label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
         divider: true, action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
           : `${name} and everything in it`) }] : []),
-    ], header ? nodeLabel(nodes, id) : undefined);
+    ], !header ? undefined : selection && targets.length > 1 ? selectionLabel(targets.length) : nodeLabel(nodes, id));
+  };
+  // The selection's menu's header: how many are selected.
+  const selectionLabel = (n: number) => {
+    const el = document.createElement('div');
+    el.textContent = `Selected: ${compact(n)}`;
+    return el;
+  };
+  // The view's menu on its background: the selection's, or with nothing selected what acts on the whole model.
+  const backgroundMenu = (x: number, y: number) => {
+    if (selected.length) return nodeMenu(selected[0]!, x, y, true, undefined, true);
+    showMenu(x, y, [
+      { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
+      { key: 'selectAll', label: 'Select all', action: () => ui.selectAll() },
+      { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
+      { key: 'zoomAll', label: 'Zoom all', action: () => press(zoomAll) },
+    ]);
   };
   viewer.onModel = (nodes) => {
     // Save... saves the file of the model shown (a load that fails before showing its model leaves the last one).
@@ -1512,7 +1538,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hover();
   };
   // A right-click or long press on the view: the node there gets the tree's menu and the tree's focus (outlined), the
-  // selection left as it is; on nothing, no menu, the cursor where it was, its node's highlight gone.
+  // selection left as it is; on nothing (the background), the selection's menu, or with nothing selected the view's
+  // (backgroundMenu), the cursor where it was, its node's highlight gone.
   const cursorOff = () => {
     cursorNode = undefined;
     hover();
@@ -1523,6 +1550,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const id = picked(nodes, panel, hit);
     if (id === undefined) {
       cursorOff();
+      backgroundMenu(at.clientX, at.clientY);
       return;
     }
     panel.setFocus(id);
