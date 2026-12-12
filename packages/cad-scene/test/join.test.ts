@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
 import { quads, withMesh, withPoint, withPolygon } from './meshes.ts';
-import { coded, FallbackTessellator, hasCode, JOIN_CORNER, JOIN_SNAP, joinEdges, openEdges, openEdgesError,
+import { coded, earsOf, FallbackTessellator, hasCode, JOIN_CORNER, JOIN_SNAP, joinEdges, openEdges, openEdgesError,
   openEdgesMessage, type Scene, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
   tidyJob, type TidyRequest } from '../src/index.ts';
 
@@ -372,7 +372,8 @@ test('join: splitFlips\' why, fanTurns: a sliver along the edge, the neighbour\'
   assert.deepEqual(j.flips.get(9), { moved: 'fanTurns', kept: 'fanTurns' });
 });
 
-test('join: splitFlips\' why, twoSplits: one triangle with two sides along the edge, each split', () => {
+test('join: one triangle with two sides along the edge, each split: cut as one polygon (its corners and the points '
+  + 'on its sides) into ears facing as it did', () => {
   // Face 21's side along edge 9 A, M, B, M 0.0005 outside (kept), all three one triangle; the neighbour's points q1
   // and q2 0.0004 outside at y = 0.25 and 0.75, so each of the triangle's two sides along the edge is split (each fan
   // facing -z as the triangle does).
@@ -384,8 +385,14 @@ test('join: splitFlips\' why, twoSplits: one triangle with two sides along the e
     [0, 1, 3, 1, 2, 3, 0, 3, 4, 0, 4, 5]);
   assert.deepEqual(openEdges(d, r).open, [9]);
   const j = joinEdges(d, r, D);
-  assert.equal(j.skipped.get(9), 'splitFlips');
-  assert.deepEqual(j.flips.get(9), { moved: 'twoSplits', kept: 'twoSplits' });
+  assert.deepEqual([j.joined, j.open, j.skipped.get(9)], [[9], [], undefined]);
+  // Face 21's triangle [A, M, B] now five points, A q1 M q2 B, in three triangles, none turned; its area grown by
+  // the slivers A q1 M and M q2 B (q1 and q2 outside its sides), each |(-0.0004)(0.5) - (-0.0005)(0.25)| / 2.
+  const f = j.result.faces.find((x) => x.entityId === 21)!;
+  assert.equal(f.count / 3, 3 + 2);
+  const before = areas(r), after = areas(j.result);
+  assert.equal(after.turned, 0);
+  assert.ok(Math.abs(after.out.get(21)! - before.out.get(21)! - 2 * 3.75e-5) < 1e-9);
 });
 
 test('join: splitFlips\' why, moveTurns: a point moved onto the neighbour\'s turns its thin triangles over', () => {
@@ -790,4 +797,100 @@ test('join: not an edge whose faces\' points can\'t be put in one order along it
   assert.deepEqual([j.skipped.get(edge), j.joined.includes(edge)], ['cornersApartSnap', false]);
   // Not moved: nothing open there.
   assert.ok(!openEdges(d, moved(0)).open.includes(edge));
+});
+
+test('join: a cut overlapping a triangle across the edge is refused (cutOverlaps); the same cut without it joins',
+  () => {
+  // The two-split fixture 100 times wider across the edge (M 0.05 outside, q1 and q2 0.04 outside: not moved, past
+  // the snap distance 0.001), so the cut's ears reach past the snap distance from the edge.
+  const M = [-0.05, 0.5, 0], q1 = [-0.04, 0.25, 0], q2 = [-0.04, 0.75, 0], W = [0.3, 0.5, 0];
+  const nbr = [...d.face.id].find((f) => f !== 21 && edgesOf(d, f).includes(9))!;
+  const face21 = withMesh(quads(d), 21, [A, M, B, C, DD], [0, 1, 2, 0, 2, 3, 0, 3, 4], new Map([[9, [A, M, B]]]));
+  const plain = withMesh(face21, nbr, [q1, q2, [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]],
+    [0, 1, 3, 1, 2, 3, 0, 3, 4, 0, 4, 5]);
+  assert.deepEqual(joinEdges(d, plain, D).joined, [9]);
+  // The neighbour's triangle [q1, q2, (0, 1, 1)] replaced by three about W, one of them [q1, q2, W] folded onto face
+  // 21's plane over its side of the edge: whatever ears the polygon A q1 M q2 B is cut into, one has its centroid
+  // inside [q1, q2, W] (A M B's at (-1/60, 1/2), A q2 B's at (-1/75, 7/12), q1 q2 B's at (-2/75, 2/3): each further
+  // than 0.0133 from its sides).
+  const folded = withMesh(face21, nbr, [q1, q2, [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0], W],
+    [0, 1, 6, 6, 1, 3, 0, 6, 3, 1, 2, 3, 0, 3, 4, 0, 4, 5]);
+  assert.deepEqual(openEdges(d, folded).open, [9]);
+  const j = joinEdges(d, folded, D);
+  assert.equal(j.skipped.get(9), 'splitFlips');
+  assert.deepEqual(j.flips.get(9), { moved: 'cutOverlaps', kept: 'cutOverlaps' });
+  // A small triangle across the edge under the cut: [q1, q2, W'] with W' 0.035 outside, its centroid (-0.03833, 1/2)
+  // inside whichever ear holds it (further than 0.0017 from its sides), while no ear's centroid is inside it.
+  const under = withMesh(face21, nbr, [q1, q2, [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0], [-0.035, 0.5, 0]],
+    [0, 1, 6, 6, 1, 3, 0, 6, 3, 1, 2, 3, 0, 3, 4, 0, 4, 5]);
+  assert.deepEqual(joinEdges(d, under, D).flips.get(9), { moved: 'cutOverlaps', kept: 'cutOverlaps' });
+  // The fold facing +z (its three triangles reversed) against face 21's -z: the two sides of a knife edge, not one
+  // covering the other: joined.
+  const knife = withMesh(face21, nbr, [q1, q2, [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0], W],
+    [1, 0, 6, 1, 6, 3, 6, 0, 3, 1, 2, 3, 0, 3, 4, 0, 4, 5]);
+  assert.deepEqual(joinEdges(d, knife, D).joined, [9]);
+});
+
+/** The ears' summed area in the z = 0 plane, each signed (anticlockwise positive), and the least of them. */
+function earAreas(p: [number, number, number][], ears: [number, number, number][]) {
+  let sum = 0, least = Infinity;
+  for (const [a, b, c] of ears) {
+    const s = ((p[b]![0] - p[a]![0]) * (p[c]![1] - p[a]![1]) - (p[b]![1] - p[a]![1]) * (p[c]![0] - p[a]![0])) / 2;
+    sum += s;
+    least = Math.min(least, s);
+  }
+  return { sum, least };
+}
+
+test('earsOf: a polygon cut into its ears, each facing as it does, their areas its area', () => {
+  const up: [number, number, number] = [0, 0, 1];
+  // A square: two ears, area 1.
+  const sq: [number, number, number][] = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
+  const e1 = earsOf(sq, up, 16)!;
+  assert.equal(e1.length, 2);
+  assert.equal(earAreas(sq, e1).sum, 1);
+  // An L (a 2 x 2 square less its 1 x 1 corner), its reflex corner at (1, 1): four ears, area 3, none turned.
+  const L: [number, number, number][] = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [1, 1, 0], [1, 2, 0], [0, 2, 0]];
+  const e2 = earsOf(L, up, 16)!;
+  assert.equal(e2.length, 4);
+  const a2 = earAreas(L, e2);
+  assert.equal(a2.sum, 3);
+  assert.ok(a2.least > 0);
+  // A triangle with three points along one side (a split side): four ears, area 1/2, none of no area.
+  const T: [number, number, number][] = [[0, 0, 0], [0.25, 0, 0], [0.5, 0, 0], [0.75, 0, 0], [1, 0, 0], [0, 1, 0]];
+  const e3 = earsOf(T, up, 16)!, a3 = earAreas(T, e3);
+  assert.equal(e3.length, 4);
+  assert.equal(a3.sum, 0.5);
+  assert.ok(a3.least > 0);
+  // The same triangle started at a point on its side (that point and its neighbours on a line: no ear there).
+  const T2 = [...T.slice(1), T[0]!], e4 = earsOf(T2, up, 16)!, a4 = earAreas(T2, e4);
+  assert.deepEqual([e4.length, a4.sum], [4, 0.5]);
+  assert.ok(a4.least > 0);
+  // One point on a side, the polygon started there: two ears, neither of no area.
+  const Q: [number, number, number][] = [[0.5, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0]];
+  const e6 = earsOf(Q, up, 16)!, a6 = earAreas(Q, e6);
+  assert.deepEqual([e6.length, a6.sum], [2, 0.5]);
+  assert.ok(a6.least > 0);
+  // As many points as allowed.
+  assert.equal(earsOf(sq, up, 4)!.length, 2);
+  // In a tilted plane (the L turned a quarter about x, facing -y): as in z = 0.
+  const tilt = L.map(([x, y]) => [x, 0, y] as [number, number, number]);
+  assert.equal(earsOf(tilt, [0, -1, 0], 16)!.length, 4);
+});
+
+test('earsOf: none where it can\'t be cut: turned, crossing itself, pinched, too many, on a line, no normal', () => {
+  const up: [number, number, number] = [0, 0, 1];
+  const sq: [number, number, number][] = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
+  // Clockwise seen from n.
+  assert.equal(earsOf([...sq].reverse(), up, 16), undefined);
+  assert.equal(earsOf(sq, [0, 0, -1], 16), undefined);
+  // A bow tie.
+  assert.equal(earsOf([[0, 0, 0], [1, 1, 0], [1, 0, 0], [0, 1, 0]], up, 16), undefined);
+  // Two triangles meeting at a point (the point twice): its four ears would need two of no area.
+  assert.equal(earsOf([[0, 0, 0], [1, -1, 0], [1, 1, 0], [0, 0, 0], [-1, 1, 0], [-1, -1, 0]], up, 16), undefined);
+  // More points than allowed.
+  assert.equal(earsOf(sq, up, 3), undefined);
+  // All on a line; no normal.
+  assert.equal(earsOf([[0, 0, 0], [1, 0, 0], [2, 0, 0]], up, 16), undefined);
+  assert.equal(earsOf(sq, [0, 0, 0], 16), undefined);
 });

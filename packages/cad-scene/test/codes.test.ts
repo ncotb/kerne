@@ -247,4 +247,6 @@ test('InvariantError: its code and id, its words', () => {
   assert.deepEqual([e instanceof Error, e.name, e.code, e.id], [true, 'InvariantError', 'openEdgeNoPolyline', 9]);
   assert.equal(e.message, 'invariant broken: an open edge (openEdges) without a polyline (#9)');
   assert.equal(INVARIANT_WORDS.runNoPolyline, 'a zip run\'s coedge, open or free, without a polyline');
+  assert.equal(INVARIANT_WORDS.segmentNoTriangle,
+    'a face\'s boundary segment along a joined edge on none of its triangles');
 });

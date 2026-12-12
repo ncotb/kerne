@@ -118,6 +118,7 @@ export const INVARIANT_WORDS = {
   openEdgeFaces: 'an open edge (openEdges) without two faces with triangles',
   openEdgeNoPolyline: 'an open edge (openEdges) without a polyline',
   runNoPolyline: 'a zip run\'s coedge, open or free, without a polyline',
+  segmentNoTriangle: 'a face\'s boundary segment along a joined edge on none of its triangles',
 } as const;
 
 /**
