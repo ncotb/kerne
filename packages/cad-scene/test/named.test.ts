@@ -65,8 +65,8 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'tessellation.failed': [[{ error: 'x', errorCode: 'cpuTimeout', timeoutMs: 5 }, []]],
   'face.verdict': [[{ face: 4, target, error: true, by: 'b', findings: [] }, face(4)]],
   'face.noTriangles': [[{ face: 5, by: ['b'], target }, face(5)]],
-  'target.summary': [[{ target, withheld: [1], warned: [2], errors: [{ criterion: 'a', faces: [3, 1] }],
-    warnings: [{ criterion: 'b', faces: [4] }] }, face(1, 2, 3, 4)]],
+  'target.summary': [[{ target, withheld: [1], warned: [2], errors: [{ criterion: 'crit-manifold', faces: [3, 1] }],
+    warnings: [{ criterion: 'crit-area', faces: [4] }] }, face(1, 2, 3, 4)]],
   'fallback.part': [[{ primary: 'p', fallback: 'f', problems: [{ kind: 'notManifold', shells: { open: 1,
     misoriented: 0, nonManifold: 0, vertices: 0, faces: [6], edges: [] } }, { kind: 'said', text: 't',
     code: 'mesh.facesFailed', data: { count: 1, faces: [9] } }], wires: { curves: [3], points: [4] } },
@@ -77,10 +77,21 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     code: 'brep.vertexPoint', data: { row: 1, id: 41 } }] }, [...face(7), ...vertex(41)]]],
   'fallback.wire': [[{ kind: 'point', id: 8, primary: 'p', fallback: 'f' }, point(8)]],
   'fallback.noBetter': [[{ primary: 'p', fallback: 'f', problems: [{ kind: 'threw', error: 'x' },
-    { kind: 'said', text: 't' }] }, []]],
+    { kind: 'said', text: 't', code: 'occt.printed', data: { text: 't', charsLeftOut: 0 } }] }, []]],
   'fallback.failedToo': [[{ fallback: 'f', error: 'x' }, []]],
   'smlib.retried': [[{ retried: 1, improved: 1 }, []]],
   'smlib.folded': [[{ count: 1 }, []]],
+  'smlib.tessellateStatus': [[{ statuses: [{ status: 1001, count: 2 }], faces: [5, 6] }, face(5, 6)],
+    [{ statuses: [{ status: 1001, count: 1 }], faces: [] }, []]],
+  'occt.printed': [[{ text: 't', charsLeftOut: 5 }, []]],
+  'occt.printedLeftOut': [[{ count: 1 }, []]],
+  'occt.facesUnmapped': [[{ count: 2 }, []]],
+  'occt.curvesUnmapped': [[{ count: 2 }, []]],
+  'occt.curvesNoPolygon': [[{ count: 2 }, []]],
+  'tessellation.brepRefused': [[{ count: 2, backend: 'b', formats: ['step'] }, []]],
+  'target.partsFailing': [[{ target: 'analysis', parts: [{ part: 0, id: 41 }, { part: 1 }] }, entity(41)]],
+  'pool.oracleFailed': [[{ error: 'x' }, []]],
+  'pool.recordInputsFailed': [[{ error: 'x' }, []]],
   'cache.cachedFailure': [[{ at: 'a' }, []]],
   'heal.facesTurned': [[{ faces: 3, shells: [row(4), row(0, 2)] }, shell(4)]],
   'heal.edgeTwiceLeft': [[{ shell: row(5), why: 'noTurning' }, shell(5)]],
@@ -157,7 +168,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     [{ nestedRepaired: { edge: 66, element: 67, curve: 68, vertices: [69, 70] } },
       [...coedge(66, 67), ...edge(68), ...vertex(69, 70)]],
     [{ text: 't', from: { code: 'brep.faceSegmentNoEnds', data: { id: 71 } } }, face(71)],
-    [{ text: 't' }, []]],
+    [{ text: 't', from: { code: 'step.syntax', data: {} } }, []]],
   'import.step': [[{ text: 't', code: 'step.duplicateId', data: { id: 72 } }, entity(72)],
     [{ text: 't', code: 'step.syntax', data: {} }, []]],
   'import.drawing': [[{}, []]],
@@ -185,6 +196,32 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'import.gltfLog': [[{ text: 't' }, []]],
   'import.srgbColours': [[{ generator: 'g' }, []]],
   'import.instancesNotRestored': [[{}, []]],
+  'import.not3mf': [[{ error: 'e' }, []]],
+  'import.noModel': [[{ path: 'm' }, []]],
+  'import.relationshipsUnread': [[{ error: 'e' }, []]],
+  'import.relationshipsNoModel': [[{ path: 'm' }, []]],
+  'import.modelPartMissing': [[{ path: 'm' }, []]],
+  'import.modelPartUnread': [[{ path: 'm', error: 'e' }, []]],
+  'import.noModelElement': [[{ path: 'm' }, []]],
+  'import.xml': [[{ path: 'm', kind: 'malformed', at: 4, text: '<' }, []]],
+  'import.xmlMore': [[{ path: 'm', count: 3 }, []]],
+  'import.unitUnknown': [[{ path: 'm', unit: 'u' }, []]],
+  'import.extensionRequired': [[{ path: 'm', prefix: 'p', namespace: 'n' }, []]],
+  'import.notRead': [[{ path: 'm', count: 2, kind: 'element', local: 'x' }, []]],
+  'import.idInvalid': [[{ path: 'm', element: 'object' }, []]],
+  'import.objectTwice': [[{ path: 'm', object: 3 }, entity(3)]],
+  'import.colourBad': [[{ path: 'm', element: 'base', text: 't' }, []]],
+  'import.transformBad': [[{ path: 'm', element: 'component', object: 4, text: 't' }, entity(4)]],
+  'import.meshBad': [[{ path: 'm', object: 5, problem: 'vertices', count: 2 }, entity(5)]],
+  'import.objectEmpty': [[{ path: 'm', object: 6 }, entity(6)]],
+  'import.objectCycle': [[{ path: 'm', object: 7 }, entity(7)]],
+  'import.referenceSkipped': [[{ path: 'm', element: 'component', why: 'undefined', object: 8 }, entity(8)],
+    [{ path: 'm', element: 'build item', why: 'notRoot', to: 'o' }, []]],
+  'import.noColour': [[{ path: 'm', group: 9, why: 'noEntry', entry: 2 }, entity(9)]],
+  'import.ourFaces': [[{ path: 'm', object: 10 }, entity(10)]],
+  'import.ourTree': [[{ problem: 'unread', count: 2 }, []]],
+  'import.ourProperties': [[{}, []]],
+  'import.buildEmpty': [[{}, []]],
   'export.stepWrite': [
     [{ problem: 'edgeRange', count: 7, ids: [9, 10, 11, 12, 13, 14] }, edge(9, 10, 11, 12, 13, 14)],
     [{ problem: 'coedgeInternal', count: 2, ids: [6], part: 1, partName: 'p' }, coedge(6)],
@@ -202,6 +239,11 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'export.faceMaterialMissing': [[{ part: 1, face: 30 }, face(30)]],
   'export.overrideUnplaced': [[{ path: [0, 2], ref: 1 }, []]],
   'export.overrideFaceMissing': [[{ part: 3, face: 8 }, face(8)]],
+  'export.notManifold': [[{ part: 3, name: 'p', problems: [{ kind: 'boundary', edges: 2 }], sourceClosed: true,
+    surface: true }, []]],
+  'export.hiddenLeftOut': [[{ count: 2, format: '3MF' }, []]],
+  'export.transparentOpaque': [[{ count: 2 }, []]],
+  'export.degenerateDropped': [[{ triangles: 2, parts: 1 }, []]],
 };
 
 const each = (f: (code: DiagnosticCode, data: never, want: Named[]) => void) => {
@@ -220,8 +262,9 @@ test('idsNamed: each code\'s entities from its data, carried diagnostics\' too; 
     assert.deepEqual(wrong, []);
   });
 
-test('idsNamed: none for a diagnostic without a code', () => {
-  assert.deepEqual(idsNamed({ severity: 'warning', message: 'face #3', source: { format: 'step', id: 3 } }), []);
+test('idsNamed: none for a code that names none, whatever its words and source', () => {
+  assert.deepEqual(idsNamed({ ...coded('warning', 'occt.printed', { text: 'face #3', charsLeftOut: 0 }),
+    source: { format: 'step', id: 3 } }), []);
 });
 
 // An independent check: every #id the builder's words name is among the ids named. The words of the carried

@@ -1,20 +1,20 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on Battery Power; load 3.1; speed 4852 on 1 thread, 25669 on 10
-517 files; extraction 1.1 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 10.7; speed 5351 on 1 thread, 57358 on 18
+517 files; extraction 1.0 s
 3732 product definitions, 2448 roots, 4549 shape representations reached
 2576 NAUO occurrences + 23 mapped-item occurrences, 2599 with a placement; 71 external documents
 38646 styled items, 3169 layers, 2713 validation properties
-    692   22 info: placement relationship with rep_1 and rep_2 swapped (rep_1 is the assembly)  e.g. gkv311-opencascade-dataset/step/trj7_as1-pe-203.stp #660
-    176   25 info: unsupported presentation style SYMBOL_STYLE  e.g. gkv311-opencascade-dataset/step/trj4_d2-pe-214.stp #627
-     58    1 info: colour component above 1; scaled by the largest component  e.g. gkv311-opencascade-dataset/step/trj5_k1-ct-214.stp #220
-     32    4 info: transformation items are in the opposite representations; swapped back  e.g. gkv311-opencascade-dataset/step/bug33410.step #53
+    692   22 info step.product kind=relationshipSwapped  e.g. gkv311-opencascade-dataset/step/trj7_as1-pe-203.stp #660: placement relationship with rep_1 and rep_2 swapped (rep_1 is the assembly)
+    176   25 info step.style kind=unsupportedStyle types=SYMBOL_STYLE  e.g. gkv311-opencascade-dataset/step/trj4_d2-pe-214.stp #627: unsupported presentation style SYMBOL_STYLE
+     58    1 info step.style kind=colourAbove1  e.g. gkv311-opencascade-dataset/step/trj5_k1-ct-214.stp #220: colour component above 1; scaled by the largest component
+     32    4 info step.placement kind=itemsOpposite kept=false  e.g. gkv311-opencascade-dataset/step/bug33410.step #53: transformation items are in the opposite representations; swapped back
      23   23 files with several roots  e.g. gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp
      14    7 product without a shape representation  e.g. gkv311-opencascade-dataset/step/trj10_ap209-td.stp #26
-     11    1 info: transformation items are in the opposite representations; kept as written (Alibre)  e.g. gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #32
-      6    1 warning: area unit 'INCH' converts from a length unit; read as its square  e.g. gkv311-opencascade-dataset/step/trj2_as1-pe-203.stp #788
-      6    1 warning: volume unit 'INCH' converts from a length unit; read as its cube  e.g. gkv311-opencascade-dataset/step/trj2_as1-pe-203.stp #796
-      4    1 warning: relating_product_definition is a product definition shape, not a product definition; using its definition  e.g. gkv311-opencascade-dataset/step/bug25167.stp #384
-      3    1 warning: expected a placement, got FEA_AXIS2_PLACEMENT_3D  e.g. gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #470
-      2    2 warning: area unit named .METRE.; read as square metres  e.g. gkv311-opencascade-dataset/step/trj1_t4m-pe.stp #577
-      2    1 warning: transformation item not in its representation  e.g. gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #16425
-      1    1 warning: volume unit named .METRE.; read as cubic metres  e.g. gkv311-opencascade-dataset/step/trj2_io1-pe-203.stp #1177
-      1    1 warning: product definition without a product  e.g. gkv311-opencascade-dataset/step/bug26461_test_ap227.stp #18087
+     11    1 info step.placement kind=itemsOpposite kept=true  e.g. gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #32: transformation items are in the opposite representations; kept as written (Alibre)
+      6    1 warning step.unit kind=convertsFrom declared=area read=true  e.g. gkv311-opencascade-dataset/step/trj2_as1-pe-203.stp #788: area unit 'INCH' converts from a length unit; read as its square
+      6    1 warning step.unit kind=convertsFrom declared=volume read=true  e.g. gkv311-opencascade-dataset/step/trj2_as1-pe-203.stp #796: volume unit 'INCH' converts from a length unit; read as its cube
+      4    1 warning step.product kind=shapeForDefinition  e.g. gkv311-opencascade-dataset/step/bug25167.stp #384: relating_product_definition is a product definition shape, not a product definition; using its definition
+      3    1 warning step.placement kind=notPlacement types=FEA_AXIS2_PLACEMENT_3D  e.g. gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #470: expected a placement, got FEA_AXIS2_PLACEMENT_3D
+      2    2 warning step.unit kind=namedAs declared=area read=true  e.g. gkv311-opencascade-dataset/step/trj1_t4m-pe.stp #577: area unit named .METRE.; read as square metres
+      2    1 warning step.placement kind=itemNotInRepresentation  e.g. gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #16425: transformation item not in its representation
+      1    1 warning step.unit kind=namedAs declared=volume read=true  e.g. gkv311-opencascade-dataset/step/trj2_io1-pe-203.stp #1177: volume unit named .METRE.; read as cubic metres
+      1    1 warning step.product kind=noProduct  e.g. gkv311-opencascade-dataset/step/bug26461_test_ap227.stp #18087: product definition without a product

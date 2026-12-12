@@ -18,6 +18,9 @@ export function resolveTheme(choice: ThemeChoice, systemLight: boolean): Theme {
   return choice === 'auto' ? (systemLight ? 'light' : 'dark') : choice;
 }
 
+/** The theme auto is now (the system's). */
+export const systemTheme = (): Theme => resolveTheme('auto', matchMedia(SYSTEM_LIGHT).matches);
+
 /** Sets the page's theme for a choice, and says which theme that is. */
 export function applyTheme(choice: ThemeChoice): Theme {
   const theme = resolveTheme(choice, matchMedia(SYSTEM_LIGHT).matches);

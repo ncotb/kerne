@@ -65,5 +65,7 @@ export type Outcome =
   | { op: 'export'; name: string; ok: false; lost?: true }
   /** Select by ID: the ids found, those not found, and the tokens that aren't ids. */
   | { op: 'selectById'; found: number[]; missing: number[]; bad: string[] }
+  /** About's Clear mesh cache: cleared or not. */
+  | { op: 'clearCache'; ok: boolean }
   /** A replay's report: its steps, those applied, its divergences, and why it stopped early if it did. */
   | { op: 'replay'; report: ReplayReport };

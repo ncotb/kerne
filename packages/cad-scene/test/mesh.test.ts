@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tagged, tagOf } from './models.ts';
-import { dropDegenerate, faceFailures, INSIDE_OUT, manifoldProblems, orientShells, scaleMesh, scalePart,
-  tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
+import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, manifoldWords, orientShells, scaleMesh,
+  scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
 
 // A box's corners and faces, each counter-clockwise seen from outside.
@@ -35,8 +35,9 @@ function boxes(...specs: Box[]): Mesh {
   return { origin: [0, 0, 0], positions: Float32Array.from(positions), normals: Float32Array.from(normals),
     indices: Uint32Array.from(indices), faces };
 }
+const INSIDE_OUT: ManifoldProblem = { kind: 'insideOut' };
 /** The welded mesh's problems, as 3MF's check sees them. */
-function problems(m: Mesh): string[] {
+function problems(m: Mesh): ManifoldProblem[] {
   const w = weld(m.positions);
   return manifoldProblems(w.positions, Uint32Array.from(m.indices, (v) => w.remap[v]!));
 }
@@ -173,7 +174,7 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     parts: ['key', 'cube'].map(
       (name, i) => ({ name, sources: [{ format: 'step', id: 10 + i }], properties: {}, unit: 1,
       origin: [0, 0, 0] as [number, number, number], lods: [],
-      brep: { format: 'step' as const, model: tagged(i) } })),
+      brep: { model: tagged(i) } })),
   };
   const key = boxes({ turned: true, normals: 'winding' }, { lo: [3, 0, 0], turned: true, normals: 'winding' });
   // The cube with a degenerate triangle in its last face.
@@ -222,13 +223,26 @@ test("manifoldProblems", () => {
     return a[t] !== a[t + 1] && a[t + 1] !== a[t + 2] && a[t + 2] !== a[t];
   });
   assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(tris)), []);
-  assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(tris.slice(3))), ['3 boundary edges']);
+  assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(tris.slice(3))),
+    [{ kind: 'boundary', edges: 3 }]);
   // A fin: a third triangle on one edge.
   const fin = Float32Array.from([...w.positions, 5, 5, 5]);
   assert.deepEqual(manifoldProblems(fin, Uint32Array.from([...tris, tris[0]!, tris[1]!, w.positions.length / 3])),
-    ['2 boundary edges', '1 non-manifold edge']);
+    [{ kind: 'boundary', edges: 2 }, { kind: 'nonManifold', edges: 1 }]);
   assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(tris.slice(0, 9))),
-    ['7 boundary edges', '3 triangles (a solid needs 4)']);
+    [{ kind: 'boundary', edges: 7 }, { kind: 'fewTriangles', triangles: 3 }]);
+  // Two triangles on one edge the same way.
+  const twin = [...tris];
+  [twin[0], twin[1]] = [twin[1]!, twin[0]!];
+  assert.deepEqual(manifoldProblems(w.positions, Uint32Array.from(twin)), [{ kind: 'misoriented', edges: 3 }]);
+});
+
+test('manifoldWords: each problem in words', () => {
+  assert.deepEqual([{ kind: 'boundary', edges: 1 }, { kind: 'nonManifold', edges: 2 },
+    { kind: 'misoriented', edges: 3 }, { kind: 'fewTriangles', triangles: 3 }, { kind: 'insideOut' }]
+    .map((p) => manifoldWords(p as ManifoldProblem)),
+  ['1 boundary edge', '2 non-manifold edges', '3 misoriented edges', '3 triangles (a solid needs 4)',
+    'inside out (negative volume)']);
 });
 
 

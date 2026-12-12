@@ -942,7 +942,7 @@ test('failedCauses, failedKinds and keptDefects read data, never words: each mes
   const causes = coded('info', 'mesh.causes', { causes: [{ face: 1, status: 'noConvergence', cause: 'its meshing '
     + 'stopped by an exception (bad; its cap 5 triangles)', kind: 'exception' }, { face: 30, status: 'singular',
     cause: 'a seam\'s side (u, v) 1 (#2)' }, { face: 7, status: 'invalidModel' }] });
-  const words = { severity: 'info' as const, message: causes.message };
+  const words = { ...coded('info', 'occt.printed', { text: 'x', charsLeftOut: 0 }), message: causes.message };
   assert.deepEqual([...failedCauses({ diagnostics: [words, causes] })], [[1, 'noConvergence: its meshing stopped by '
     + 'an exception (bad; its cap 5 triangles)'], [30, 'singular: a seam\'s side (u, v) 1 (#2)'],
   [7, 'invalidModel: cause not given']]);
@@ -957,7 +957,8 @@ test('failedCauses, failedKinds and keptDefects read data, never words: each mes
   assert.deepEqual([...keptDefects({ diagnostics: [], defects })], want);
   // (The result's own defects first: a diagnostic's copy may be another backend's after composition.)
   assert.deepEqual([...keptDefects({ diagnostics: [kept], defects: [defects[0]!] })], [want[0]]);
-  assert.equal(keptDefects({ diagnostics: [{ severity: 'warning', message: kept.message }] }).size, 0);
+  assert.equal(keptDefects({ diagnostics: [{ ...coded('warning', 'occt.printed', { text: 'x', charsLeftOut: 0 }),
+    message: kept.message }] }).size, 0);
 });
 
 test('progress: each face as it starts, throttled to one report per 100 ms; a real part reports its faces', { skip },
@@ -1508,10 +1509,10 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
   assert.deepEqual(over.result.diagnostics.filter((d) => hasCode(d, 'kerne.overBudget')).map((d) => [d.severity,
     d.data]), [['warning', { face: id, expected: ob[0]!.expected, budget: 1000 }]]);
   assert.deepEqual(over.withheld, [id]);
-  // (Withheld for its smallest angle: triage's verdict on it an error, criterion f.)
+  // (Withheld for its smallest angle: triage's verdict on it an error, crit-smallest-angle.)
   const error = over.diagnostics.find((d) => hasCode(d, 'face.verdict') && d.data.face === id);
   assert.ok(error && hasCode(error, 'face.verdict') && error.data.error, JSON.stringify(over.diagnostics));
-  assert.ok(error.data.findings.some((c) => c.criterion === 'f'));
+  assert.ok(error.data.findings.some((c) => c.criterion === 'crit-smallest-angle'));
   const within = await judged();
   assert.equal(STRETCH_BUDGET, 200_000);
   assert.deepEqual(within.withheld, []);

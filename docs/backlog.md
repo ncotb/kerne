@@ -1,6 +1,6 @@
 # Backlog
 
-Known work not yet scheduled. What is planned, in order, is the README's Roadmap. Work that belongs to one package is in that package's `docs/dev-notes.md`, under "Backlog"; this list holds the rest: new formats, work across packages, the tests', and open questions.
+Known work not yet scheduled. Work that belongs to one package is in that package's `docs/dev-notes.md`, under "Backlog"; this list holds the rest: new formats, work across packages, the tests', and open questions.
 
 ## Each package's
 

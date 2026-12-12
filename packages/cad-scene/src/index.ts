@@ -25,8 +25,10 @@ export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type Cri
 export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, type HealDiagnosticData, healFix,
   type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
-  type NestedRepaired, type StyleByContext, type TessellatedProblem } from './import-codes.ts';
-export { EXPORT_MESSAGES, type ExportDiagnosticData, type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
+  type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
+  type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
+export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type StepWriteProblem,
+  WRITE_IDS_NAMED } from './export-codes.ts';
 export { KERNE_MESSAGES, KERNE_REFUSAL_WORDS, type KerneDiagnosticData, type KerneRefusal } from './kerne-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
@@ -40,8 +42,8 @@ export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, 
   type CriterionClass, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
   resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
-export { JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult, type Joined }
-  from './join.ts';
+export { JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult, type Joined,
+  type SplitFlipsWhy } from './join.ts';
 export { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 export { partFeed, type PartFeed } from './feed.ts';
 export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';
@@ -54,7 +56,7 @@ export { againstHealedMessage, orientResult, shellsOriented, type Turned, turned
 export { tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';
 export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections,
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
-export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, INSIDE_OUT, manifoldProblems,
+export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, scaleMesh, scalePart, weld, type FaceFailure } from './mesh.ts';
 export { exportView, placedName, pruneView, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
@@ -70,7 +72,7 @@ export { countTransform, describeTransforms, noTransformCounts, TRANSFORM_KINDS,
 export { rigidPart, rigidPlacements, stretchMesh } from './rigid.ts';
 export { dropEmptyAssemblies, dropEmptyComponents } from './empty.ts';
 export { assertRigid, isRigid, SceneBuilder } from './scene-builder.ts';
-export { AUTHOR_PLACEHOLDERS, authorOf, standardMetadata, type StandardMetadata } from './file-metadata.ts';
+export { AUTHOR_PLACEHOLDERS, authorOf, GENERATORS, standardMetadata, type StandardMetadata } from './file-metadata.ts';
 export { around, boundScene, boxesSphere, boxMeshes, grow, meshBox, sceneBounds } from './bounds.ts';
 export { drain, paced } from './steps.ts';
 export { isLeaf, leafParts } from './leaf.ts';

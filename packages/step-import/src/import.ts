@@ -11,14 +11,13 @@
 import {
   closure, danglingRefs, extractSemantics, math, openModel, productRepresentations, readStep, Reader,
   type Diagnostic as StepDiagnostic, type Mat4, type OpenOptions, type Semantics, type StepFile, type StepModel,
-  type StepSource, type Style,
+  type StepSource, type Style, type TextEncoding,
 } from '@ncotb/step-parser';
 import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
-  type Brep, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
+  type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
   type Layer, type Lod, type Material, type Part, type Properties, type Scene,
   type Vec3 } from '@ncotb/cad-scene';
-import { stepBrep } from './brep.ts';
-import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
+import { largestIdOf, stepBrep } from './brep.ts';
 import type { GeomModule } from '@ncotb/cad-geom';
 import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions, type HealSceneProgress, healSceneProgressWords }
   from '@ncotb/cad-heal';
@@ -51,6 +50,12 @@ export interface ImportOptions extends OpenOptions {
    * `parts` the shape representations looked at so far, of all of them.
    */
   onProgress?: (p: ImportProgress) => void;
+  /**
+   * The text encoding raw non-ASCII bytes in the file's strings are read in (Part 21 asks for ASCII with escapes, but
+   * writers put names in their system's encoding): `auto` (the default) guesses it per file (step-parser's
+   * detectTextEncoding), said in a step.textEncoding warning. Only where the input is bytes, not a parsed StepFile.
+   */
+  encoding?: TextEncoding | 'auto';
 }
 
 /**
@@ -80,7 +85,8 @@ export interface ImportResult {
 /** Read, bind, extract and import a STEP file, then heal its models (`heal`). */
 export async function importStep(input: StepSource | StepFile, opts: ImportOptions = {}): Promise<ImportResult> {
   if (!('index' in input)) opts.onProgress?.({ phase: 'reading' });
-  const file = 'index' in input ? input : await readStep(input as StepSource);
+  const file = 'index' in input ? input
+    : await readStep(input as StepSource, opts.encoding ? { encoding: opts.encoding } : {});
   opts.onProgress?.({ phase: 'structure' });
   const model = await openModel(file, opts);
   const result = sceneFromStep(model, extractSemantics(model), opts);
@@ -323,15 +329,13 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         ...(context?.uncertainty !== undefined ? { uncertainty: context.uncertainty * 1000 } : {}) },
       (_message, severity, data) => say(severity, 'import.brep', data, rep.id)).brep;
       for (const x of own.diagnostics) say(x.severity, 'import.brep', { text: x.message,
-        ...(x.code ? { from: { code: x.code, data: x.data } } : {}) }, x.id ?? rep.id);
+        from: { code: x.code, data: x.data } }, x.id ?? rep.id);
     }
     const part: Part = {
       ...(read ? {} : { brep: {
-        model: brepModel!, format: 'step',
+        model: brepModel!,
         // Where it is before it's meshed (no bound: the model's first sphere, sceneBounds).
         ...(lo[0] === Infinity ? {} : { vertexBox: { min: [...lo] as Vec3, max: [...hi] as Vec3 } }),
-        // Faces' outlines from the model, for faces that fail to mesh (cad-brep's outlines.ts).
-        outline: outlineOf(brepModel!, origin),
       } }),
       lods: read ? [{ mesh: read.mesh, from: 'source', ...accuracy(rep.id, root) }] : [],
       name: rep.name, sources: [src(rep.id)], properties: { representation: rep.types.join('+') },
@@ -617,8 +621,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
 
   // (A parser's coded diagnostic carried as import.step, its code and data kept.)
   const convert = (d: StepDiagnostic): Diagnostic => ({
-    ...(d.code ? coded(d.severity, 'import.step', { text: d.message, code: d.code,
-      ...(d.data !== undefined ? { data: d.data } : {}) }) : { severity: d.severity, message: d.message }),
+    ...coded(d.severity, 'import.step', { text: d.message, code: d.code, data: d.data }),
     ...(d.id === undefined ? {} : { source: src(d.id) }) });
   // The header as written (FILE_DESCRIPTION, FILE_NAME), lists as arrays of their strings; `author` the names that
   // aren't placeholders (authorOf).
@@ -643,6 +646,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   // representation's, else its first part's.
   const top = s.roots[0] !== undefined ? s.products[s.roots[0]]?.shapes[0] : undefined;
   scene.sourceUnit = mmOf(top !== undefined && s.representations.get(top)?.context?.lengthUnit ? top : partRep[0]);
+  // Rows made after import (healing's) take ids above the file's, as the builder's copies do.
+  scene.firstFreshId = largestIdOf(r) + 1;
   // (A product with one shape and nothing else a part reference where it's placed: cad-scene's leafParts.)
   leafParts(scene);
   // Placements a rotation and a translation, their stretches baked into copies (cad-scene's rigid.ts).
@@ -651,15 +656,6 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
   boundScene(scene);
   return { scene, model, semantics: sem, partOf };
-}
-
-/**
- * A part's `outline`, made here rather than in sceneFromStep: a closure there shares that scope's context with its
- * other closures, which reach the file, its index and the semantics, so every part's outline would keep them alive
- * (LMP1: 2.5 GB of heap after the import, against 21 MB).
- */
-function outlineOf(model: BrepData, origin: Vec3): NonNullable<Brep['outline']> {
-  return ({ faces: only, ...o }) => faceOutlines(model, origin, o, only);
 }
 
 /** A product's name, else (blank) its part number. */

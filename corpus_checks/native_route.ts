@@ -9,7 +9,9 @@
 //   (b) OCCT's points on every face's surface and every edge's curve at the same parameters, unhealed, from both
 //       routes' shapes (kerne-occt's probe, build-probe.sh, skipped unbuilt: the written part read without shape
 //       processing, the model built by the builder), apart by bucket relative to the part's size, over 1e-9 listed;
-//       each face's orientation in the two shapes, unfixed, faces apart listed.
+//       each face's orientation in the two shapes (in its shell and solid), unfixed, faces apart listed; faces and
+//       edges in one shape only listed, but for edges written only as a curve-bounded face's segments and rows
+//       without an id (healing's), whose ids the writer made: each on its own line.
 //       The parameters are the STEP route's (each face's box from its vertices, each edge's range); the builder takes
 //       OCCT's parameterizations, so equal geometry gives equal points.
 // (a) differing with (b) the same points to the builder's topology or tolerances, or to healing; (b) differing to its
@@ -17,8 +19,10 @@
 // PLANT=angle converts the part's cones' semi-angles twice (their faces must show in (a) and (b)); PLANT=nudge moves
 // the part's first elementary surface along its axis by 1e-7 of the part's size (its faces must show in (b));
 // PLANT=sense turns over the part's first face (it must show in (b), oriented apart; in (a), as inverted, only where
-// OCCT's fixing doesn't turn it back to agree with its closed shell). Several files at once (runner.ts: CHILDREN,
-// MESH_WORKERS).
+// OCCT's fixing doesn't turn it back to agree with its closed shell); PLANT=unid clears the part's first face's id (its
+// points must show in (b) as the STEP route's only, not as a row's without an id). Several files at once (runner.ts:
+// CHILDREN, MESH_WORKERS).
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=12000 corpus_checks/native_route.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,8 +38,8 @@ import { runFiles, type FileCheck } from './runner.ts';
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
 const PLANT_EVERY = 10;
 const plant = process.env.PLANT;
-if (plant && !['angle', 'nudge', 'sense'].includes(plant)) {
-  throw new Error(`PLANT=${plant}: expected angle, nudge or sense`);
+if (plant && !['angle', 'nudge', 'sense', 'unid'].includes(plant)) {
+  throw new Error(`PLANT=${plant}: expected angle, nudge, sense or unid`);
 }
 /** (b)'s buckets: the farthest apart of a point's two positions, relative to the part's size. */
 const PROBE_BINS = [0, 1e-15, 1e-12, 1e-9, 1e-6, 1e-3, Infinity];
@@ -127,11 +131,34 @@ function merge(all: Result, r: Result): void {
   for (const k of ['faces', 'seenA', 'seenB'] as const) for (const x of r.planted[k]) all.planted[k].add(x);
 }
 
+/**
+ * The ids of a written file's COMPOSITE_CURVE_SEGMENTs (step-export writes each instance as `#id=TYPE(`), found in its
+ * bytes: a large part's text can be past the longest string V8 makes.
+ */
+function writtenSegments(data: Uint8Array): Set<number> {
+  const out = new Set<number>(), bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  const needle = Buffer.from('=COMPOSITE_CURVE_SEGMENT(');
+  for (let at = bytes.indexOf(needle); at >= 0; at = bytes.indexOf(needle, at + needle.length)) {
+    let k = at, id = 0, scale = 1;
+    while (k > 0 && bytes[k - 1]! >= 48 && bytes[k - 1]! <= 57) {
+      id += (bytes[--k]! - 48) * scale;
+      scale *= 10;
+    }
+    if (k > 0 && bytes[k - 1] === 35 && scale > 1) out.add(id);
+  }
+  return out;
+}
+
 /** The native route's model with a bug planted, and the face ids it should show at. */
 function plantModel(m: BrepData, pick: boolean): { m: BrepData; faces: number[] } {
   if (!plant || !pick) return { m, faces: [] };
   const c = openBrep(m.buffer.slice(0));
   const surfaces = new Set<number>();
+  if (plant === 'unid' && rowCount(c, 'face') && c.face.id[0]) {
+    const id = c.face.id[0]!;
+    c.face.id[0] = 0;
+    return { m: c, faces: [id] };
+  }
   if (plant === 'sense' && rowCount(c, 'face')) {
     c.face.sameSense[0] = 1 - c.face.sameSense[0]!;
     return { m: c, faces: [c.face.id[0]!] };
@@ -249,7 +276,7 @@ export const check: FileCheck<undefined, Result> = {
     if (bytes.length > maxBytes) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(bytes));
+    const { scene } = await importStep(new Uint8Array(bytes), { heal: { heal: true } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
       if (!m0) continue;
@@ -383,7 +410,10 @@ export const check: FileCheck<undefined, Result> = {
       const skipped = new Set<number>();
       let size = 0;
       for (const v of pa) if (Number.isFinite(v)) size = Math.max(size, Math.abs(v));
-      let over = 0, worst = 0, worstAt = '', missing = 0;
+      // Ids the writer made for rows that have none (healing's, such as poleClose's edges): above the model's ids, and
+      // standing for no source id (sourceIds names those that do). The native route keys nothing without an id.
+      const made = (id: number) => id > w.largest && !w.sourceIds.has(id);
+      let over = 0, worst = 0, worstAt = '', missing = 0, madeUp = 0;
       for (let k = 0; k < pa.length; k += 3) {
         if (![0, 1, 2].every((c) => Number.isFinite(pa[k + c]!))) continue;
         const kind = qs[(k / 3) * 4]!, id = qs[(k / 3) * 4 + 1]!;
@@ -396,7 +426,11 @@ export const check: FileCheck<undefined, Result> = {
         if (![0, 1, 2].every((c) => Number.isFinite(pb[k + c]!))) {
           if (rb.has(kind * 1e12 + id)) note('(b) a point the native route\'s shape can\'t evaluate', `${where} `
             + `${kind ? 'edge' : 'face'} #${id}`);
-          else missing++;
+          else if (made(id)) madeUp++;
+          else {
+            missing++;
+            if (kind === 0 && R.planted.faces.has(`${where} #${id}`)) R.planted.seenB.add(`${where} #${id}`);
+          }
           continue;
         }
         R.probePoints++;
@@ -414,12 +448,18 @@ export const check: FileCheck<undefined, Result> = {
         + `(the farthest ${worst.toExponential(1)} on ${worstAt})`);
       if (missing) note('(b) faces or edges the STEP route\'s shape has that the native route\'s hasn\'t (points)',
         `${where}: ${missing}`, missing);
-      // A curve-bounded face's edges (without vertices in the model) have their segments' ids natively; OCCT's reader
-      // binds no shape to a segment.
-      const bare = new Set<number>();
-      for (let e = 0; e < rowCount(m, 'edge'); e++) if (m.edge.start[e]! < 0) bare.add(1e12 + m.edge.id[e]!);
-      let only = 0, boundary = 0;
-      for (const x of rb) if (!ra.has(x)) bare.has(x) ? boundary++ : only++;
+      if (madeUp) note('(b) faces or edges of rows without an id, by ids the writer made (points; the STEP route\'s '
+        + 'only)', `${where}: ${madeUp}`, madeUp);
+      // An edge written only as a segment of a curve-bounded face's boundary (all its faces written so: vertexless, or
+      // loose) has the segment's id natively; OCCT's reader binds no shape to a segment. Which they are is read from
+      // the written file, only where the native route has ids the STEP route's hasn't.
+      let only = 0, boundary = 0, segments: Set<number> | undefined;
+      for (const x of rb) {
+        if (ra.has(x)) continue;
+        segments ??= writtenSegments(w.data);
+        if (x >= 1e12 && segments.has(x - 1e12)) boundary++;
+        else only++;
+      }
       if (only) note('(b) faces or edges the native route\'s shape has that the STEP route\'s hasn\'t', where, only);
       if (boundary) note('(b) curve-bounded faces\' edges, by their segments\' ids natively (none read)', where,
         boundary);
@@ -461,7 +501,7 @@ if (import.meta.main) {
       + `at ${seenB.size}, by either at ${[...fs_].filter((x) => seenA.has(x) || seenB.has(x)).length}`);
     console.log(`  not seen by (a): ${[...fs_].filter((x) => !seenA.has(x)).slice(0, 10).join('; ') || 'none'}`);
     console.log(`  not seen by (b): ${[...fs_].filter((x) => !seenB.has(x)).slice(0, 10).join('; ') || 'none'}`);
-    // Seen where the plant must show: nudge and sense in (b), angle in both.
+    // Seen where the plant must show: nudge, sense and unid in (b), angle in both.
     plantVerdict(fs_.size, [...fs_].filter((x) => (plant === 'angle' ? seenA.has(x) && seenB.has(x)
       : seenB.has(x))).length);
   }

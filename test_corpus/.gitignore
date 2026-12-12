@@ -1,4 +1,5 @@
 third_party/*
 !third_party/pull.sh
+/content-listing.json
 /demos/*
 !/demos/pull.sh

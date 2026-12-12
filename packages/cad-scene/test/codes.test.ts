@@ -35,7 +35,37 @@ test('codes: each builder\'s message from its data', () => {
     + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
   assert.equal(messageOf('smlib.folded', { count: 4 }),
     '4 triangles SMLib made twice or folded back on themselves removed');
+  assert.equal(messageOf('smlib.tessellateStatus', { statuses: [{ status: 1001, count: 1 }], faces: [] }),
+    'SMLib\'s tessellator returned status 1001');
+  assert.equal(messageOf('smlib.tessellateStatus', { statuses: [{ status: 1001, count: 2 }], faces: [] }),
+    'SMLib\'s tessellator returned status 1001 (2 times)');
+  assert.equal(coded('warning', 'smlib.tessellateStatus', { statuses: [{ status: 1001, count: 3 },
+    { status: 1003, count: 1 }], faces: [17] }).message,
+  'SMLib\'s tessellator returned status 1001 (3 times), status 1003: #17');
   assert.equal(namedIds([]), '');
+  assert.equal(messageOf('occt.printed', { text: 'ERR StepFile : x', charsLeftOut: 0 }), 'OCCT: ERR StepFile : x');
+  assert.equal(messageOf('occt.printed', { text: 'ab', charsLeftOut: 1 }), 'OCCT: ab...');
+  assert.equal(messageOf('occt.printedLeftOut', { count: 3 }), 'OCCT: 3 more messages left out');
+  assert.equal(messageOf('occt.facesUnmapped', { count: 3 }), '3 faces without a STEP entity id');
+  assert.equal(messageOf('occt.curvesUnmapped', { count: 4 }), '4 curves without a STEP entity id');
+  assert.equal(messageOf('occt.curvesNoPolygon', { count: 5 }), '5 curves failed to discretize');
+  assert.equal(messageOf('tessellation.brepRefused', { count: 1, backend: 'b', formats: ['step', 'iges'] }),
+    '1 B-rep part not meshed: the backend (b) takes step, iges, not B-rep models (cad-brep)');
+  assert.equal(messageOf('tessellation.brepRefused', { count: 2, backend: 'b', formats: ['step'] }),
+    '2 B-rep parts not meshed: the backend (b) takes step, not B-rep models (cad-brep)');
+  const fails = 'the analysis target (a face in error, a mesh not a closed manifold where the target says so, or no '
+    + 'mesh), so nothing is written (--exclude-failing writes the rest): ';
+  assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: [{ part: 0, id: 41 }] }),
+    `1 part fails ${fails}#41`);
+  const parts11 = Array.from({ length: 11 }, (_, i) => (i === 1 ? { part: i } : { part: i, id: 100 + i }));
+  assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: parts11 }),
+    `11 parts fail ${fails}#100, #part 1, #102, #103, #104, #105, #106, #107, #108, #109, ...`);
+  assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: parts11.slice(0, 10) }),
+    `10 parts fail ${fails}#100, #part 1, #102, #103, #104, #105, #106, #107, #108, #109`);
+  assert.equal(messageOf('pool.oracleFailed', { error: 'E: x' }),
+    'the area oracle (cad-oracle) failed to load, cad-scene\'s used: E: x');
+  assert.equal(messageOf('pool.recordInputsFailed', { error: 'E: y' }),
+    'triage records without part size and expected counts: E: y');
   assert.equal(messageOf('cache.cachedFailure', { at: '2026-12-07T00:00:00.000Z' }),
     'a cached failure from 2026-12-07T00:00:00.000Z; retryFailures retries it');
 });
@@ -63,8 +93,11 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
     'mesh.partFailed',
-    'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped',
-    'smlib.folded', 'smlib.retried', 'target.summary', 'tessellation.failed']);
+    'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'occt.curvesNoPolygon',
+    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.oracleFailed',
+    'pool.recordInputsFailed',
+    'smlib.folded', 'smlib.retried', 'smlib.tessellateStatus', 'target.partsFailing', 'target.summary',
+    'tessellation.brepRefused', 'tessellation.failed']);
 });
 
 test('codes: the mesh notes\' and the tessellation\'s messages from their data', () => {
@@ -114,33 +147,37 @@ test('codes: the mesh notes\' and the tessellation\'s messages from their data',
 test('codes: the verdicts\' and the fallback\'s messages from their data', () => {
   const m = messageOf, target = { name: 'rendering', minAngle: Math.PI / 18 };
   // (Problems as carried words: problemsWords's own words are pinned below.)
-  const x: MeshProblem[] = [{ kind: 'said', text: 'x' }];
-  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'c', value: 0.5,
-    limit: 0.1 }, { criterion: 'a', value: 1 }, { criterion: 'b', value: 0.9, limit: 1, ratio: 0.1 }],
-  fallback: { by: 'b', criteria: ['k', 'b'] } }), 'face #3: up to 0.5 mm off its surface, past 0.1; 1 edge not '
-    + 'manifold or not sewn; its mesh\'s area 0.9 against 1 (10 % short) (a\'s mesh; an error under the rendering '
-    + 'target\'s limits, so withheld); the fallback\'s (b) mesh of it is in error too (no triangles, its area off the '
-    + 'measured area)');
-  assert.equal(m('face.verdict', { face: 3, target, error: false, by: 'a', findings: [{ criterion: 'c', limit: 0.1,
-    unmeasured: true }] }), 'face #3: off its surface past 0.1 mm (by how much not measured) (a\'s mesh; a warning '
-    + 'under the rendering target\'s limits)');
+  const x: MeshProblem[] = [{ kind: 'said', text: 'x', code: 'c', data: {} }];
+  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-distance',
+    value: 0.5, limit: 0.1 }, { criterion: 'crit-manifold', value: 1 },
+    { criterion: 'crit-area', value: 0.9, limit: 1, ratio: 0.1 }],
+  fallback: { by: 'b', criteria: ['crit-complete', 'crit-area'] } }),
+    'face #3: up to 0.5 mm off its surface, past 0.1; 1 edge not manifold or not sewn; its mesh\'s area 0.9 '
+    + 'against 1 (10 % short) (a\'s mesh; an error under the rendering target\'s limits, so withheld); the '
+    + 'fallback\'s (b) mesh of it is in error too (no triangles, its area off the measured area)');
+  assert.equal(m('face.verdict', { face: 3, target, error: false, by: 'a', findings: [{ criterion: 'crit-distance',
+    limit: 0.1, unmeasured: true }] }),
+    'face #3: off its surface past 0.1 mm (by how much not measured) (a\'s mesh; a warning under the rendering '
+    + 'target\'s limits)');
   assert.equal(m('face.noTriangles', { face: 3, by: ['a', 'b'], target }), 'face #3: no triangles (neither a nor b '
     + 'meshed it)');
-  assert.equal(m('face.noTriangles', { face: 3, by: ['a'], target, fallback: { by: 'b', criteria: ['c'] } }),
+  assert.equal(m('face.noTriangles', { face: 3, by: ['a'], target, fallback: { by: 'b',
+    criteria: ['crit-distance'] } }),
     'face #3: no triangles (a didn\'t mesh it); the fallback\'s (b) mesh of it is in error too (off its surface past '
     + 'the linear deflection)');
   assert.equal(m('face.noTriangles', { face: 3, by: ['a'], target, fallback: { by: 'b', criteria: [] } }),
     'face #3: no triangles (a didn\'t mesh it)');
   const seven = [3, 4, 5, 6, 7, 8, 9];
-  assert.equal(m('target.summary', { target, withheld: [1, 2], warned: seven, errors: [{ criterion: 'k', faces: [1,
-    2] }], warnings: [{ criterion: 'f', faces: seven }, { criterion: 'c', faces: [3] }] }), '2 faces withheld as '
-    + 'errors under the rendering target\'s limits (no triangles 2); 7 faces warned of under the rendering '
-    + 'target\'s limits (a triangle angle under 10 deg 7: #3, #4, #5, #6, #7, ... (2 more); off its surface past '
-    + 'the linear deflection 1)');
+  assert.equal(m('target.summary', { target, withheld: [1, 2], warned: seven,
+    errors: [{ criterion: 'crit-complete', faces: [1, 2] }],
+    warnings: [{ criterion: 'crit-smallest-angle', faces: seven }, { criterion: 'crit-distance', faces: [3] }] }),
+    '2 faces withheld as errors under the rendering target\'s limits (no triangles 2); 7 faces warned of under the '
+    + 'rendering target\'s limits (a triangle angle under 10 deg 7: #3, #4, #5, #6, #7, ... (2 more); off its '
+    + 'surface past the linear deflection 1)');
   assert.equal(m('target.summary', { target: { ...target, maxEdge: 0.1 }, withheld: [], warned: [3], errors: [],
-    warnings: [{ criterion: 'g', faces: [3] }, { criterion: 'k', faces: [3] }] }), '1 face warned of under the '
-    + 'rendering target\'s limits (an edge longer than 10 % of the part\'s size 1: #3; meshed only by the sliver fill '
-    + '1)');
+    warnings: [{ criterion: 'crit-longest-edge', faces: [3] }, { criterion: 'crit-complete', faces: [3] }] }),
+    '1 face warned of under the rendering target\'s limits (an edge longer than 10 % of the part\'s size 1: #3; '
+    + 'meshed only by the sliver fill 1)');
   assert.equal(m('fallback.part', { primary: 'a', fallback: 'b', problems: x, wires: { curves: [4], points: [] } }),
     'meshed by the fallback backend (b), since a\'s mesh had problems: x; 1 wireframe curve (#4) left out of a\'s '
     + 'result');
@@ -184,7 +221,7 @@ test('problemsWords: each kind of a mesh\'s problems in words, joined', () => {
     [{ kind: 'target', count: 1, on: 'error', target: 'rendering' }, '1 face in error under the rendering target'],
     [{ kind: 'target', count: 2, on: 'warn', target: 'analysis' }, '2 faces missing a true limit under the analysis '
       + 'target'],
-    [{ kind: 'said', text: 'it broke' }, 'it broke'],
+    [{ kind: 'said', text: 'it broke', code: 'c', data: {} }, 'it broke'],
   ];
   for (const [p, w] of cases) assert.equal(problemsWords([p]), w, p.kind);
   assert.equal(problemsWords(cases.slice(1, 3).map(([p]) => p)), 'no triangles; 1 face without triangles');

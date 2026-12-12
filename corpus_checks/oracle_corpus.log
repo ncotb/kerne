@@ -1,99 +1,63 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 19.9; speed 4334 on 1 thread, 42050 on 18
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 19.9; speed 4672 on 1 thread, 40716 on 18
-517 files (0 over the size limit), 3258 parts, 86142 faces; the oracle 650.0 s, today's 74.3 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 12.9; speed 5100 on 1 thread, 50261 on 18
+517 files (0 over the size limit), 3258 parts, 85918 faces; the oracle 464.7 s, today's 61.4 s
 
 Coverage (every face of every part), by surface kind:
-   26851  plane       trusted
-   21108  cylinder    trusted
-   12562  bspline     flagged projectedBoundary
+   26882  plane       trusted
+   21596  cylinder    trusted
+   13055  bspline     flagged projectedBoundary
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #974
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #1871
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #4440
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #4636
             gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295
             gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3304
-    5828  cylinder    error estimate past 1e-9
+    6225  cylinder    error estimate past 1e-9
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #701
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #723
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #778
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #816
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #370
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #382
-    3437  cone        trusted
-    2578  torus       trusted
-    2567  bspline     trusted
-    1858  sphere      trusted
-    1141  bspline     error estimate past 1e-9
+    3801  cone        trusted
+    2737  torus       trusted
+    2648  bspline     trusted
+    1863  sphere      trusted
+    1217  bspline     error estimate past 1e-9
             gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 face #5564
             gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 face #5635
             gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 face #5664
             gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 face #5735
             gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 face #5764
             gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 face #5835
-    1080  extrusion   trusted
-    1028  cone        error estimate past 1e-9
+    1166  cone        error estimate past 1e-9
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #999
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #1012
             gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #243
             gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #378
             gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61566
             gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61567
-     735  torus       error estimate past 1e-9
+    1097  plane       error estimate past 1e-9
+            gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #655
+            gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6042
+            gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6112
+            gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4085 face #3800
+            gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4085 face #3935
+            gkv311-opencascade-dataset/step/sp7_04-dx-242.stp #13456 face #6042
+    1080  extrusion   trusted
+     812  torus       error estimate past 1e-9
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #327
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #339
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1459
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1476
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1884
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1901
-     673  plane       error estimate past 1e-9
-            gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #655
-            gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4085 face #3800
-            gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4085 face #3935
-            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17
-            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #714
-            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #896
-     523  bspline     flagged loose, projectedBoundary
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #544
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #578
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #612
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #701
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #790
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #817
-     467  cylinder    flagged loose
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #98359 face #97476
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #98359 face #97487
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #98359 face #97498
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #98359 face #97509
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #98359 face #97520
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #98359 face #97531
-     436  cylinder    flagged orientation, loose
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #558
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #640
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #727
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #785
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1711
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1793
-     372  plane       flagged loose
-            gkv311-opencascade-dataset/step/tr8_ha1_ug.stp #2510 face #2420
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #489
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #525
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #561
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #597
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #774
-     320  sphere      error estimate past 1e-9
+     363  sphere      error estimate past 1e-9
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1417
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1437
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1767
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1803
             gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1079
             gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1093
-     310  cone        flagged loose
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #93984
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #94062
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #94141
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #94163
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #94350
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #94361
      288  revolution  flagged winds, projectedBoundary
             gkv311-opencascade-dataset/step/bug30790.step #2448 face #3501
             gkv311-opencascade-dataset/step/bug30790.step #2448 face #6243
@@ -101,126 +65,63 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/bug30790.step #2448 face #4437
             gkv311-opencascade-dataset/step/bug30790.step #2448 face #2737
             gkv311-opencascade-dataset/step/bug30790.step #2448 face #2621
-     248  plane       flagged orientation, loose
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #98359 face #97465
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #95602 face #95482
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #95602 face #95588
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #95321 face #95285
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #95136 face #95001
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94717 face #94681
-     235  extrusion   flagged projectedBoundary
+     241  extrusion   flagged projectedBoundary
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #296
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1281
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1619
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1693
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #2766
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #3622
-     187  cone        flagged orientation, loose
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #669
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #95602 face #95493
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #95602 face #95504
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #93995
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #94006
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #94529 face #94073
-     160  torus       unsupported: a degenerate torus
-            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #762
-            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #7367
-            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136
-            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68339
-            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #93962
-            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #94758
-     153  revolution  flagged projectedBoundary
+     168  revolution  flagged projectedBoundary
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #26
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #885
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #4549
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5573
             gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #5416 face #5285
             gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #5416 face #5301
-     146  revolution  trusted
-     123  torus       flagged loose
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1405
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1512
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #102
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #243
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #331
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #611
-     122  torus       flagged orientation, loose
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3615
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3666
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4694
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4741
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #3619
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #3670
-     105  bspline     flagged orientation, loose, projectedBoundary
+     160  torus       unsupported: degenerateTorus
+            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #762
+            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #7367
+            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136
+            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68339
+            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #93962
+            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #94758
+     149  revolution  trusted
+     107  bspline     flagged orientation, projectedBoundary
+            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #794022
+            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793880
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #29186
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30163
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30213
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30344
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30417
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30767
-      97  bspline     flagged loose
-            gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245 face #235
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #347
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #394
-            gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #244
-            gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #460
-            gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #611
-      66  bspline     flagged orientation, loose
-            gkv311-opencascade-dataset/step/trj9_c2-pe-203.stp #113 face #67
-            gkv311-opencascade-dataset/step/trj9_c2-pe-214.stp #113 face #67
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2404
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3246
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3565
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3802
-      53  bspline     flagged offSurface, projectedBoundary
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #311928
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #128930
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #334072
-            gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #12620
-            gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #12650
-            gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #22147
-      40  cone        unsupported: an edge without a 3D curve
+      85  bspline     flagged offSurface, projectedBoundary
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #2487
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #2563
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #4006
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #4082
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5356
+      40  cone        unsupported: edgeNo3dCurve
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525 face #21069
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485 face #21053
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17475 face #21049
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17415 face #21025
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17395 face #21017
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17345 face #20997
-      31  sphere      flagged loose
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1087
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1160
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1868
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4646
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #4650
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #803
-      25  sphere      flagged sphereSide
+      24  sphere      flagged sphereSide
             gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3140 face #1931
             gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3140 face #1933
             gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3139 face #1920
             gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3139 face #1922
             gkv311-opencascade-dataset/step/bug31685_2.stp #17 face #7564
             gkv311-opencascade-dataset/step/bug31685_2.stp #17 face #7916
-      23  sphere      flagged sphereSide, loose
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2055
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2116
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2059
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2120
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #302
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #582
-      21  plane       unsupported: an edge's vertices against its curve's sense
+      21  plane       unsupported: edgeAgainstSense
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #394
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #644
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #682
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #727
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #743
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #1198
-      18  revolution  flagged loose, projectedBoundary
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #453
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #686
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #962
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #1234
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #1359
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #1477
       15  revolution  error estimate past 1e-9
             gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699 face #2774
             gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699 face #4125
@@ -228,13 +129,6 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp #5753 face #4175
             gkv311-opencascade-dataset/step/OCC8228.stp #10 face #75942
             gkv311-opencascade-dataset/step/OCC8228.stp #10 face #85332
-      12  cylinder    unsupported: an edge's parameters not found
-            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197
-            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90296
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #89629 face #89605
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #89629 face #89616
       12  extrusion   error estimate past 1e-9
             gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1452
             gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1453
@@ -242,13 +136,13 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/trj6_k1-md-214.stp #10 face #1187
             gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1391
             gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3913
-       9  cylinder    flagged orientation
-            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8480
-            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8400
-            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8428
-            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8454
-            gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #9574
-            gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #10732
+       9  torus       flagged loose
+            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1405
+            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1512
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #3666
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #4694
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #3670
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #4698
        8  bspline     flagged sphereSide, projectedBoundary
             gkv311-opencascade-dataset/step/trj6_k1-id-203.stp #127 face #1363
             gkv311-opencascade-dataset/step/trj6_k1-id-203.stp #127 face #1461
@@ -256,20 +150,6 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/trj4_k1_top-id-214.stp #44 face #1419
             gkv311-opencascade-dataset/step/trj5_k1-id-214.stp #44 face #1321
             gkv311-opencascade-dataset/step/trj5_k1-id-214.stp #44 face #1419
-       6  bspline     flagged orientation, projectedBoundary
-            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #794022
-            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793880
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1311
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1317
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1323
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1329
-       6  plane       flagged offSurface
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #195244
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #94
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #125
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #156
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #216
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #342
        6  plane       flagged orientation
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504
@@ -277,71 +157,60 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #463 face #304
             gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462 face #190
             gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462 face #304
-       6  sphere      noConvergence: 
+       6  sphere      noConvergence
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1481
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1533
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #105 face #108
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #105 face #156
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #13 face #16
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #13 face #53
-       5  extrusion   flagged loose, projectedBoundary
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #1114
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #3078
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #3683
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #4544
-            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #4679
-       5  extrusion   invalidModel: a p-curve's range off its domain
+       5  plane       flagged offSurface
+            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #94
+            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #125
+            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #156
+            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #216
+            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #342
+       4  extrusion   invalidModel: pcurveOffDomain
             gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1529
             gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1759
             gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2269
             gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4421
-            gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4586
-       4  plane       unsupported: an edge's parameters not found
-            gkv311-opencascade-dataset/step/bug31292.stp #62 face #65
-            gkv311-opencascade-dataset/step/bug31292.stp #62 face #423
-            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
-            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132
-       3  cone        unsupported: an edge's parameters not found
-            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92597
-       3  cylinder    flagged offSurface
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #36207
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #271606
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #35147
-       3  cylinder    unsupported: an edge's vertices against its curve's sense
-            gkv311-opencascade-dataset/step/trj6_k1-md-214.stp #10 face #581
-            gkv311-opencascade-dataset/step/trj4_k1_top-md-203.stp #10 face #581
-            gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #581
-       3  plane       flagged orientation, offSurface
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #367230
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #54
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #238
-       3  sphere      flagged offSurface
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #131755
-            gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #5297
-            nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #1929
+       2  bspline     flagged loose
+            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #52
+            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #53
        2  bspline     flagged offSurface
             gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 face #21309
             gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 face #18763
-       2  bspline     invalidModel: a coedge's p-curve range not found
-            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413
-            gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763
-       2  bspline     invalidModel: a p-curve's range off its domain
+       2  bspline     invalidModel: pcurveOffDomain
             gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3441
             gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3620
-       2  cone        flagged orientation
-            gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #10986
-            gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18689
-       2  plane       unsupported: an edge without a 3D curve
+       2  cylinder    flagged orientation
+            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8428
+            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8454
+       2  plane       flagged orientation, offSurface
+            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #54
+            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #238
+       2  plane       unsupported: edgeNo3dCurve
             gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3530
             gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3742
+       2  plane       unsupported: edgeParams
+            gkv311-opencascade-dataset/step/bug31292.stp #62 face #65
+            gkv311-opencascade-dataset/step/bug31292.stp #62 face #423
        2  revolution  flagged loose
             gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #2517
             gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #3753
        2  revolution  flagged sphereSide, loose, projectedBoundary
             gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #2028
             gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #4241
+       2  sphere      flagged loose
+            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1868
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #803
+       2  sphere      flagged offSurface
+            gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #5297
+            nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #1929
+       2  sphere      flagged sphereSide, loose
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #302
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #582
        1  bspline     flagged orientation, offSurface, projectedBoundary
             gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793922
        1  plane       flagged noLoops
@@ -352,42 +221,42 @@ Coverage (every face of every part), by surface kind:
             gkv311-opencascade-dataset/step/bug28414_bug_toroidal_surface.stp #163 face #329
 
 Against today's area oracle (area-oracle.ts):
-   54305  perimeters agree (vertices on curves)
+   53524  perimeters agree (vertices on curves)
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #341: 521.5043803987516 vs 521.5043803745561
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #551: 603.1857894013758 vs 603.1857892900416
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #574: 288.46015346433626 vs 288.4601534515578
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #581: 288.46015346433626 vs 288.4601534515578
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #862: 376.991160158875 vs 376.99116014116936
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #908: 376.991160158875 vs 376.9911601411697
-   54106  both trust, areas agree
-    8442  today's trusts, ours doesn't (ok)
+   53502  both trust, areas agree
+    8969  today's trusts, ours doesn't (ok)
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #655
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #701
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #723
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #778
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #816
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #999
-    1153  both trust, areas agree (vertices off their curves)
+    1852  ours trusts, today's doesn't (loose)
+            gkv311-opencascade-dataset/step/tr8_ha1_ug.stp #2510 face #2420
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #489
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #525
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #561
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #597
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #774
+    1149  both trust, areas agree (vertices off their curves)
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5075: 1.2885490326694018 vs 1.2885489756037383 (+/- 5.6e-8, vertex gap 8.6e-8, OCCT 1.2885464772593296)
             gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5099: 1.2885490313643995 vs 1.2885489742987002 (+/- 5.6e-8, vertex gap 8.6e-8, OCCT 1.2885511791189843)
+            gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #920: 133073.7446439285 vs 133073.77708360687 (+/- 0.00018, vertex gap 0.00025, OCCT 133073.95316395664)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp #390426 face #390564: 46412.469448089 vs 46412.46944846402 (+/- 3.7e-7, vertex gap 0.000015, OCCT 46412.46944809873)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp #389484 face #389622: 46412.472897101514 vs 46412.472897475884 (+/- 3.7e-7, vertex gap 0.000015, OCCT 46412.47289711509)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp #389484 face #389673: 1539.6594362482272 vs 1539.6594358739837 (+/- 3.7e-7, vertex gap 0.000015, OCCT 1539.6582865701666)
-            gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #410: 67.66824025465212 vs 67.6682372267448 (+/- 0.000021, vertex gap 0.0000013, OCCT 67.668240040998)
-     283  ours trusts, today's doesn't (its error)
+     267  ours trusts, today's doesn't (its error)
             gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #1157 face #1148
             gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #80 face #634
             gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #75 face #703
             gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #1795 face #1588
             gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #4775
             gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #7908
-     186  both trust, areas DISAGREE within the tolerance strip, OCCT nearer ours
-            gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #627: 3.4081233291986623 vs 3.4081240601069545 (+/- 7.3e-7, vertex gap 5.0e-12, OCCT 3.4081233292036464)
-            gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #803: 3.408123329198663 vs 3.4081240601069536 (+/- 7.3e-7, vertex gap 5.0e-12, OCCT 3.408123329198663)
-            gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1794: 3.408123329169893 vs 3.408124060078108 (+/- 7.3e-7, vertex gap 2.3e-13, OCCT 3.408123329169891)
-            gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1853: 3.4081233291698934 vs 3.40812406007811 (+/- 7.3e-7, vertex gap 2.3e-13, OCCT 3.4081233291697717)
-            gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 face #647: 3.4081233291986623 vs 3.4081240601069545 (+/- 7.3e-7, vertex gap 5.0e-12, OCCT 3.4081233292036464)
-            gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 face #823: 3.408123329198663 vs 3.4081240601069536 (+/- 7.3e-7, vertex gap 5.0e-12, OCCT 3.408123329198663)
       48  ours trusts, today's doesn't (orientation)
             gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #509
             gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10288
@@ -395,13 +264,20 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11604
             gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11694
             gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11784
-      21  today's trusts, ours doesn't (an edge's vertices against its curve's sense)
+      21  today's trusts, ours doesn't (edgeAgainstSense)
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #394
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #644
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #682
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #727
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #743
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #1198
+      11  both trust, areas DISAGREE within the tolerance strip, OCCT nearer ours
+            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #11008: 423.3609965469186 vs 423.3609328536468 (+/- 0.0000093, vertex gap 3.1e-12, OCCT 423.36099654695886)
+            gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #37172: 201.43126781005066 vs 201.43137657168737 (+/- 0.000083, vertex gap 6.3e-12, OCCT 201.4312678100268)
+            gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #38383: 379.07034393172756 vs 379.07044589985486 (+/- 0.000055, vertex gap 5.9e-11, OCCT 379.061775718117)
+            gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #39072: 201.43126781626606 vs 201.43137657795614 (+/- 0.000083, vertex gap 8.7e-12, OCCT 201.43126781637255)
+            gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #40412: 197.7453464892096 vs 197.74537506539835 (+/- 0.0000078, vertex gap 9.7e-12, OCCT 197.74534648909122)
+            gkv311-opencascade-dataset/step/bug30014.stp #41105 face #53376: 140.3007723018664 vs 140.30071872357178 (+/- 1.2e-10, vertex gap 8.7e-10, OCCT 140.38189182729144)
        8  ours trusts, today's doesn't (no-loops)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024
             gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #1361 face #1364
@@ -416,13 +292,6 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10975 face #18449: 118.6042995510376 vs 118.6040679866516 (+/- 2.7e-11, vertex gap 9.0e-10, OCCT 118.60429955126091)
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10930 face #18431: 132.27913525617637 vs 132.2792109348029 (+/- 4.1e-10, vertex gap 4.1e-10, OCCT 132.2791352476885)
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10775 face #18369: 147.15360462126046 vs 147.15370833854988 (+/- 6.1e-12, vertex gap 4.7e-10, OCCT 147.15360283479038)
-       6  both trust, areas DISAGREE within the tolerance strip, OCCT nearer today's
-            gkv311-opencascade-dataset/step/bug30014.stp #41105 face #107300: 140.30076690213005 vs 140.30071332396915 (+/- 1.2e-10, vertex gap 2.1e-9, OCCT 140.2176748516884)
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #375337 face #468490: 26800.253636576534 vs 26800.253868961136 (+/- 0.000073, vertex gap 9.5e-13, OCCT 26800.254001750887)
-            gkv311-opencascade-dataset/step/OCC8228.stp #10 face #36830: 842.488506353466 vs 842.4885101056202 (+/- 0.0000027, vertex gap 1.6e-11, OCCT 842.5647187522707)
-            gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #4521: 0.6380108378161606 vs 0.63801232882623 (+/- 7.7e-15, vertex gap 2.2e-13, OCCT 0.6380118318234647)
-            gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #12576: 0.6380108378189266 vs 0.6380123288261524 (+/- 1.4e-13, vertex gap 1.8e-13, OCCT 0.6380118318234645)
-            gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #21877: 0.6380108378164733 vs 0.6380123288261705 (+/- 1.5e-13, vertex gap 1.4e-13, OCCT 0.6380118318234722)
        6  today's trusts, ours doesn't (noConvergence)
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1481
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1533
@@ -436,6 +305,11 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #156
             gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #216
             gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #342
+       4  both trust, areas DISAGREE within the tolerance strip, OCCT nearer today's
+            gkv311-opencascade-dataset/step/bug30014.stp #41105 face #107300: 140.30076690213005 vs 140.30071332396915 (+/- 1.2e-10, vertex gap 2.1e-9, OCCT 140.2176748516884)
+            gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #4521: 0.6380108378161606 vs 0.63801232882623 (+/- 7.7e-15, vertex gap 2.2e-13, OCCT 0.6380118318234647)
+            gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #12576: 0.6380108378189266 vs 0.6380123288261524 (+/- 1.4e-13, vertex gap 1.8e-13, OCCT 0.6380118318234645)
+            gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #21877: 0.6380108378164733 vs 0.6380123288261705 (+/- 1.5e-13, vertex gap 1.4e-13, OCCT 0.6380118318234722)
        4  ours trusts, today's doesn't (minor-winding)
             gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2757 face #16227
             gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2757 face #14965
@@ -449,38 +323,38 @@ Against today's area oracle (area-oracle.ts):
        2  today's trusts, ours doesn't (orientation, offSurface)
             gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #54
             gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #238
-  the largest agreeing difference: 9.42e-7 (gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #24052)
+  the largest agreeing difference: 9.52e-7 (gkv311-opencascade-dataset/step/bug33398.step #13688 face #185)
 
 Against OCCT's measures, where ours is trusted and OCCT's valid:
-   25648  plane       within 1e-6
-   18173  cylinder    within 1e-6
-    3332  cone        within 1e-6
-    2537  torus       within 1e-6
-    1700  bspline     within 1e-6
-    1387  sphere      within 1e-6
-     778  plane       within 1e-4
+   25728  plane       within 1e-6
+   18651  cylinder    within 1e-6
+    3667  cone        within 1e-6
+    2692  torus       within 1e-6
+    1757  bspline     within 1e-6
+    1389  sphere      within 1e-6
+     733  plane       within 1e-4
      631  extrusion   within 1e-6
-     482  bspline     within 0.01
-     400  plane       within 0.01
-     376  bspline     within 1e-4
-     354  cylinder    within 0.01
-     342  sphere      within 1e-4
-     339  cylinder    within 1e-4
+     511  bspline     within 0.01
+     396  plane       within 0.01
+     372  bspline     within 1e-4
+     355  cylinder    within 0.01
+     349  cylinder    within 1e-4
+     343  sphere      within 1e-4
      305  extrusion   within 0.01
      144  extrusion   within 1e-4
-     114  revolution  within 1e-6
-      96  sphere      within 0.01
-      57  cone        within 0.01
-      48  cone        within 1e-4
+     117  revolution  within 1e-6
+      98  sphere      within 0.01
+      74  cone        within 1e-4
+      60  cone        within 0.01
+      36  torus       within 1e-4
       33  sphere      past 0.01
       32  revolution  within 1e-4
-      32  torus       within 1e-4
        9  cylinder    past 0.01
+       9  plane       past 0.01
        9  torus       within 0.01
-       8  plane       past 0.01
        2  bspline     past 0.01
-  relative difference of the area: <= 1e-12: 44689, <= 1e-9: 4835, <= 1e-6: 3998, <= 1e-4: 2091, <= 1e-2: 1703, <= 1e-1: 46, <= inf: 6
-  of the perimeter, planes only: <= 1e-12: 25771, <= 1e-9: 428, <= 1e-6: 345, <= 1e-4: 255, <= 1e-2: 29, <= 1e-1: 2, <= inf: 4
+  relative difference of the area: <= 1e-12: 45441, <= 1e-9: 5194, <= 1e-6: 3997, <= 1e-4: 2083, <= 1e-2: 1734, <= 1e-1: 47, <= inf: 6
+  of the perimeter, planes only: <= 1e-12: 25793, <= 1e-9: 424, <= 1e-6: 361, <= 1e-4: 253, <= 1e-2: 29, <= 1e-1: 2, <= inf: 4
 
 OCCT's measure more than 1 % off ours, by its own mesh:
       31  sphere      its mesh nearer ours
@@ -497,7 +371,7 @@ OCCT's measure more than 1 % off ours, by its own mesh:
             gkv311-opencascade-dataset/step/bug32239.STEP #89905 face #42230: ours 3.9346152, OCCT's 3.9740232, its mesh 3.9334575
             gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10168: ours 0.61059272, OCCT's 0.63074607, its mesh 0.61114209
             gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10180: ours 0.61059272, OCCT's 0.63074607, its mesh 0.61114189
-       8  plane       its mesh nearer ours
+       9  plane       its mesh nearer ours
             gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61662: ours 169.08035, OCCT's 165.95082, its mesh 169.08023
             gkv311-opencascade-dataset/step/bug30014.stp #41105 face #36193: ours 774.51899, OCCT's 764.58724, its mesh 773.25200
             gkv311-opencascade-dataset/step/bug30014.stp #41105 face #82870: ours 774.52219, OCCT's 764.21747, its mesh 773.53126
@@ -512,88 +386,91 @@ OCCT's measure more than 1 % off ours, by its own mesh:
             gkv311-opencascade-dataset/step/trj3_s1-db-214.stp #4045 face #3850: ours 107.88788, OCCT's 344.50154, its mesh 342.44603
 
 The trust rule with the boundary's bound against the rule before it (no flags, the error alone): faces newly trusted or refused, by the nearer of OCCT's and SMLib's measures:
-    3034  newly refused: cylinder    the nearer measure within 1e-6
-    2209  newly refused: cylinder    the nearer measure within 1e-9
-    1469  newly trusted: bspline     the nearer measure within 1e-6
-     675  newly trusted: bspline     the nearer measure within 1e-9
+    3253  newly refused: cylinder    the nearer measure within 1e-6
+    2298  newly refused: cylinder    the nearer measure within 1e-9
+    1466  newly trusted: bspline     the nearer measure within 1e-6
+     674  newly trusted: bspline     the nearer measure within 1e-9
      600  newly trusted: extrusion   the nearer measure within 1e-9
-     523  newly refused: cone        the nearer measure within 1e-6
-     522  newly refused: bspline     the nearer measure within 1e-6
-     497  newly refused: cylinder    the nearer measure within 1e-4
-     437  newly refused: torus       the nearer measure within 1e-6
+     580  newly refused: cylinder    the nearer measure within 1e-4
+     553  newly refused: bspline     the nearer measure within 1e-6
+     497  newly refused: cone        the nearer measure within 1e-6
+     492  newly refused: torus       the nearer measure within 1e-6
+     407  newly refused: plane       the nearer measure within 1e-6
+     392  newly refused: plane       the nearer measure within 1e-9
      370  newly trusted: extrusion   the nearer measure within 1e-6
-     322  newly refused: bspline     the nearer measure within 1e-4
-     316  newly refused: cone        the nearer measure within 1e-4
-     277  newly refused: plane       the nearer measure within 1e-6
-     253  newly refused: plane       the nearer measure within 1e-9
+     360  newly refused: bspline     the nearer measure within 1e-4
+     358  newly refused: cone        the nearer measure within 1e-4
+     234  newly refused: plane       the nearer measure within 1e-4
      204  newly refused: torus       the nearer measure within 1e-9
-     158  newly refused: sphere      the nearer measure within 1e-6
-     152  newly refused: bspline     the nearer measure within 1e-2
+     183  newly refused: sphere      the nearer measure within 1e-6
+     171  newly refused: cone        the nearer measure within 1e-2
+            gkv311-opencascade-dataset/step/bug32745_pmi1.stp #791 face #291: 6.760020011189753 vs 6.75772713528801, boundary 0.000991
+            gkv311-opencascade-dataset/step/bug32745_pmi1.stp #791 face #581: 6.760020011189487 vs 6.757727135288148, boundary 0.000991
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #324164 face #323301: 4.484784398371253 vs 4.4843143858715635, boundary 0.00364
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #324164 face #170938: 4.484784398371206 vs 4.484314385871499, boundary 0.00364
+            gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16409: 20.26306734558404 vs 20.259913235834496, boundary 0.0194
+            gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16420: 20.263067345584044 vs 20.259913235834496, boundary 0.0194
+     155  newly refused: bspline     the nearer measure within 1e-2
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #14: 5490.160933006111 vs 5488.544408213709, 5487.917244143194, boundary 11.4
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #2612: 5490.160933028078 vs 5488.544408237606, 5487.917244164594, boundary 11.4
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #319: 7.951037253323186 vs 7.975683677421095, 7.953339286089996, boundary 0.0157
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #589: 173.47171325176222 vs 181.66584249502364, 173.541240287291, boundary 0.0185
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #698: 173.46413864935798 vs 170.97838183521952, 173.5321688652318, boundary 0.0185
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #765: 7.950979817770828 vs 7.768600066152765, 7.953974709734365, boundary 0.0186
-     145  newly refused: bspline     the nearer measure within 1e-9
-     125  newly refused: cone        the nearer measure within 1e-9
-     116  newly refused: sphere      the nearer measure within 1e-4
-     107  newly refused: plane       the nearer measure within 1e-4
-     106  newly trusted: revolution  the nearer measure within 1e-9
-      90  newly refused: torus       the nearer measure within 1e-4
+     149  newly refused: bspline     the nearer measure within 1e-9
+     139  newly refused: cone        the nearer measure within 1e-9
+     134  newly refused: sphere      the nearer measure within 1e-4
+     111  newly refused: torus       the nearer measure within 1e-4
+     109  newly trusted: revolution  the nearer measure within 1e-9
       84  newly trusted: extrusion   the nearer measure within 1e-4
-      79  newly trusted: bspline     the nearer measure within 1e-4
-      74  newly refused: cylinder    the nearer measure within 1e-2
+      82  newly refused: cylinder    the nearer measure within 1e-2
+            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #8554: 176.77246275863527 vs 174.13505531864303, 176.60085592625344, boundary 0.172
             gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1446: 0.7835527412118384 vs 0.7833296881799832, 0.6470034934961595, boundary 0.000630
             gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2126 face #2055: 8455.385670661119 vs 8454.285981276253, boundary 0.0910
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17100 face #20899: 248.8390283444272 vs 248.91004959315902, boundary 0.315
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14210 face #19743: 4.199723698639538 vs 4.200951171859724, boundary 0.00429
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12590 face #19095: 7.481499361240403 vs 7.484188335938067, boundary 0.00177
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11385 face #18613: 4.199723698628418 vs 4.20095117184956, boundary 0.00429
-      63  newly refused: cone        the nearer measure within 1e-2
-            gkv311-opencascade-dataset/step/bug32745_pmi1.stp #791 face #291: 6.760020011189601 vs 6.75772713528801, boundary 0.000991
-            gkv311-opencascade-dataset/step/bug32745_pmi1.stp #791 face #581: 6.760020011189347 vs 6.757727135288148, boundary 0.000991
-            gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16409: 20.26306734558404 vs 20.259913235834496, boundary 0.0194
-            gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16420: 20.263067345584044 vs 20.259913235834496, boundary 0.0194
-            gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16443: 20.26306734558404 vs 20.259913235834496, boundary 0.0194
-            gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16454: 20.263067345584044 vs 20.259913235834496, boundary 0.0194
-      34  newly refused: plane       the nearer measure within 1e-2
-            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11627: 0.03158157827964105 vs 0.03143443124783063, 0.031088790469843457, boundary 0.00328
-            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11657: 0.03158158074923813 vs 0.03143443354212172, 0.03108868305203971, boundary 0.00328
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #469441: 41.25650302221663 vs 41.26495571383885, 41.26458022071074, boundary 0.0164
-            gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #354: 0.161046504859532 vs 0.16170320772518482, boundary 0.00193
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16505 face #20661: 0.0005655543924010931 vs 0.0005654214641145753, boundary 0.0000461
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15510 face #20263: 21.790644471938197 vs 21.795695078498195, boundary 0.00167
+      77  newly trusted: bspline     the nearer measure within 1e-4
+      61  newly refused: plane       the nearer measure within 1e-2
+            gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #309: 0.00006901274121713767 vs 0.000069422927297981, boundary 0.000138
+            gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #318: 0.00006901274121723141 vs 0.00006942292729793012, boundary 0.000138
+            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #1606: 2.1514147347641965 vs 2.147964790748694, 2.149141433322784, boundary 0.00393
+            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #2057: 2.151414734764244 vs 2.1479647907465553, 2.149141434111659, boundary 0.00393
+            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #3039: 2.151422260667637 vs 2.1489632323521413, 2.149144350923363, boundary 0.00393
+            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #3184: 2.151422260667741 vs 2.148963232960586, 2.1491443512008335, boundary 0.00393
       30  newly refused: sphere      the nearer measure within 1e-9
       28  newly trusted: revolution  the nearer measure within 1e-6
       13  newly refused: revolution  the nearer measure within 1e-6
-      13  newly refused: sphere      the nearer measure within 1e-2
+      12  newly refused: sphere      the nearer measure within 1e-2
             gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2126 face #1885: 2421.26054793573 vs 2421.7165138770706, boundary 0.0316
             gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2126 face #1970: 2421.2603125423484 vs 2422.694705929859, boundary 0.00877
-            gkv311-opencascade-dataset/step/bug25013_25013face.stp #2003 face #4157: 0.44303520111968586 vs 0.44521323031043997, boundary 0.0923
             nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #9598: 13.080630478135163 vs 13.100237884388346, boundary 0.0000630
             nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #11067: 8.157745920915204 vs 8.178402770726667, boundary 0.0000335
             nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #11222: 8.15774592091509 vs 8.178402776298604, boundary 0.0000335
-      12  newly refused: cylinder    the nearer measure past 1e-2
-            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #8554: 176.77246275863527 vs 174.13505531864303, 165.17575756411242, boundary 0.172
-            gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #25814: 0.005134895747874957 vs 0.0031822843986775693, 0.005013460880106093, boundary 6.62e-9
+            gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #593 face #243: 10788.755284848936 vs 10786.321513164934, boundary 0.0190
+      12  newly trusted: revolution  the nearer measure within 1e-4
+      10  newly refused: cylinder    the nearer measure past 1e-2
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1203: 0.16144709291405832 vs 0.15568112530998482, boundary 0.0103
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1205: 0.021246273259903768 vs 0.020740409610858428, boundary 0.000717
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1209: 0.17931704451894576 vs 0.1750475910780186, boundary 0.0104
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1211: 0.02675644316570716 vs 0.026119384995094974, boundary 0.000751
-      12  newly trusted: revolution  the nearer measure within 1e-4
+            nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1215: 0.13622405170122853 vs 0.13135890699760439, boundary 0.00528
+            nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1217: 0.2668183149460242 vs 0.25728908941223744, boundary 0.0303
        8  newly trusted: torus       the nearer measure within 1e-9
        7  newly refused: extrusion   the nearer measure within 1e-4
        5  newly refused: extrusion   the nearer measure within 1e-6
-       3  newly refused: sphere      the nearer measure past 1e-2
+       4  newly refused: sphere      the nearer measure past 1e-2
             gkv311-opencascade-dataset/step/trj3_s1-ct-203.stp #2255 face #1939: 10788.75519457314 vs 34449.91600850475, boundary 0.0358
+            gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10152: 3.2016119861518133 vs 2.9238188826033693, boundary 0.000340
             gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp #2221 face #1905: 10788.75519457314 vs 34449.91600850475, boundary 0.0358
             gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #593 face #314: 10788.756691833907 vs 34438.80693473831, boundary 0.0180
-       3  newly refused: torus       the nearer measure within 1e-2
+       4  newly refused: torus       the nearer measure within 1e-2
             gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4623: 26.337227778967012 vs 26.340439318422305, 26.34427430449635, boundary 0.122
-            gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #607: 81.21871232845423 vs 81.22853644461925, boundary 0.0226
-            gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #709: 81.2187123268561 vs 81.22853644521446, boundary 0.0226
-       2  newly refused: plane       the nearer measure past 1e-2
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #78193 face #77610: 129.46691913909703 vs 129.48121131478803, boundary 0.000301
+            gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #607: 81.21871232845436 vs 81.22853644461925, boundary 0.0226
+            gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #709: 81.21871232685608 vs 81.22853644521446, boundary 0.0226
+       3  newly refused: plane       the nearer measure past 1e-2
+            gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #21363: 0.00033252543634197033 vs 0.00033680200689310575, boundary 0.000665
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1204: 0.31250071057811635 vs 0.30320009419186295, boundary 0.00930
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1210: 0.28900286405369685 vs 0.28212184348098945, boundary 0.00688
        2  newly refused: revolution  the nearer measure within 1e-4
@@ -602,152 +479,109 @@ The trust rule with the boundary's bound against the rule before it (no flags, t
        1  newly trusted: bspline     the nearer measure no measure
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1295: 593.4014989417603 vs , boundary 1.58e-11
 
-Faces judged (trusted) at each threshold, of 86142: 0.000001: 59625 (before the bound 65942); 0.0001: 67855 (before the bound 65945); 0.001: 76003 (before the bound 65945)
+Faces judged (trusted) at each threshold, of 85918: 0.000001: 60756 (before the bound 68231); 0.0001: 69881 (before the bound 68234); 0.001: 78367 (before the bound 68234)
 
 Free-form faces against OCCT's and SMLib's measures, past 1e-4 by OCCT's mesh:
-    4669  not trusted (projectedBoundary): within 1e-6 of SMLib's measure only
-    3220  not trusted (projectedBoundary): within 1e-4 of a measure
-    2226  not trusted (projectedBoundary): within 1e-6 of both measures
-    1570  trusted: within 1e-6 of both measures
-    1352  not trusted (projectedBoundary): within 1e-6 of OCCT's measure only
-     773  trusted: within 1e-6 of SMLib's measure only
-     672  not trusted (projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
+    4697  not trusted (projectedBoundary): within 1e-6 of SMLib's measure only
+    3401  not trusted (projectedBoundary): within 1e-4 of a measure
+    2261  not trusted (projectedBoundary): within 1e-6 of both measures
+    1630  trusted: within 1e-6 of both measures
+    1355  not trusted (projectedBoundary): within 1e-6 of OCCT's measure only
+     805  not trusted (projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
             gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1900 face #2795: ours 3.024894580 (+/- 0.0047), OCCT's 3.025828560, SMLib's 3.025831873, OCCT's mesh 3.0775711
-            gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #40: ours 63.52552493 (+/- 0.34), OCCT's 63.55333536, SMLib's 63.55270263, OCCT's mesh 64.201110
-            gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #134: ours 63.52599113 (+/- 0.34), OCCT's 63.55369912, SMLib's 63.55345800, OCCT's mesh 64.166365
+            gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #40: ours 63.52567387 (+/- 0.35), OCCT's 63.55174185, SMLib's 63.55234867, OCCT's mesh 64.196513
+            gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #134: ours 63.52614008 (+/- 0.35), OCCT's 63.54041756, SMLib's 63.55310403, OCCT's mesh 64.161768
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #138: ours 63.11269145 (+/- 0.77), OCCT's 62.69655757, SMLib's 63.19105407, OCCT's mesh 61.362687
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #139: ours 2.974651462 (+/- 0.033), OCCT's 2.976602882, SMLib's 2.975898008, OCCT's mesh 2.9633323
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #140: ours 2.971834833 (+/- 0.038), OCCT's 2.973863843, SMLib's 2.973422040, OCCT's mesh 2.9625678
-     341  not trusted (projectedBoundary): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
+     783  trusted: within 1e-6 of SMLib's measure only
+     458  not trusted (projectedBoundary): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
             gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1578 face #5507: ours 510.1133817 (+/- 0.55), OCCT's 510.1165811, SMLib's 510.1166843, OCCT's mesh 508.98767
             gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1374 face #5860: ours 1965.995539 (+/- 0.80), OCCT's 1966.005671, SMLib's 1966.006841, OCCT's mesh 1962.8110
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #38: ours 940.4100942 (+/- 0.086), OCCT's 940.4012425, SMLib's 940.4008153, OCCT's mesh 938.93826
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #41: ours 4178.862395 (+/- 1.9), OCCT's 4178.650479, SMLib's 4178.648402, OCCT's mesh 4177.8833
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #45: ours 1424.381406 (+/- 0.50), OCCT's 1424.373296, SMLib's 1424.373112, OCCT's mesh 1425.1991
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #69: ours 61.71994150 (+/- 0.045), OCCT's 61.72154788, SMLib's 61.72155425, OCCT's mesh 61.562674
-     311  not trusted (its error): within 1e-4 of a measure
-     270  not trusted (its error): within 1e-6 of SMLib's measure only
-     255  not trusted (its error): within 1e-6 of both measures
-     167  not trusted (loose, projectedBoundary): within 1e-4 of a measure
-     148  not trusted (its error): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
+     347  not trusted (its error): within 1e-4 of a measure
+     285  not trusted (its error): within 1e-6 of SMLib's measure only
+     274  not trusted (its error): within 1e-6 of both measures
+     151  not trusted (its error): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #14: ours 5490.160933 (+/- 11), OCCT's 5488.544408, SMLib's 5487.917244, OCCT's mesh 5488.9437
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #2612: ours 5490.160933 (+/- 11), OCCT's 5488.544408, SMLib's 5487.917244, OCCT's mesh 5488.9437
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #319: ours 7.951037253 (+/- 0.016), OCCT's 7.975683677, SMLib's 7.953339286, OCCT's mesh 7.9511848
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #589: ours 173.4717133 (+/- 0.019), OCCT's 181.6658425, SMLib's 173.5412403, OCCT's mesh 173.56731
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #698: ours 173.4641386 (+/- 0.019), OCCT's 170.9783818, SMLib's 173.5321689, OCCT's mesh 173.50947
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #765: ours 7.950979818 (+/- 0.019), OCCT's 7.768600066, SMLib's 7.953974710, OCCT's mesh 7.9517045
-     137  not trusted (its error): within 1e-6 of OCCT's measure only
-     126  trusted: within 1e-6 of OCCT's measure only
-     115  not trusted (loose, projectedBoundary): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30290: ours 96.44611105 (+/- 0.59), OCCT's 96.42407925, SMLib's 96.42407889, OCCT's mesh 96.383087
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30554: ours 16.13649987 (+/- 0.10), OCCT's 16.12342237, SMLib's 16.12342865, OCCT's mesh 16.148946
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #31036: ours 406.1230883 (+/- 0.93), OCCT's 406.1052079, SMLib's 406.1051392, OCCT's mesh 405.31917
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #33285: ours 52.55885575 (+/- 0.076), OCCT's 52.55938780, SMLib's 52.55941237, OCCT's mesh 52.614493
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #36012: ours 16.13608429 (+/- 0.10), OCCT's 16.12323412, SMLib's 16.12323871, OCCT's mesh 16.148818
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #36265: ours 16.16507196 (+/- 0.14), OCCT's 16.13738552, SMLib's 16.13738335, OCCT's mesh 16.164535
-     110  not trusted (loose, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
-            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1923: ours 286.3751402 (+/- 0.0012), OCCT's 286.1035571, SMLib's 155.8050375, OCCT's mesh 286.30820
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #31192: ours 31.39507366 (+/- 0.62), OCCT's 31.44345263, SMLib's 31.44309148, OCCT's mesh 31.267811
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #31315: ours 547.7714651 (+/- 8.4), OCCT's 548.1838269, SMLib's 548.1876493, OCCT's mesh 542.80140
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #31405: ours 31.34729505 (+/- 0.70), OCCT's 31.44264572, SMLib's 31.44170103, OCCT's mesh 31.338720
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #31444: ours 1.891830385 (+/- 0.019), OCCT's 1.891577095, SMLib's 1.899809902, OCCT's mesh 1.9013018
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #31520: ours 27.56852880 (+/- 0.13), OCCT's 27.57255568, SMLib's 27.57278053, OCCT's mesh 27.552235
-      84  trusted: within 1e-4 of a measure
+     138  not trusted (its error): within 1e-6 of OCCT's measure only
+     127  trusted: within 1e-6 of OCCT's measure only
+     101  trusted: within 1e-4 of a measure
       72  not trusted (projectedBoundary): within 1e-6 of SMLib's measure
-      64  not trusted (loose, projectedBoundary): within 1e-6 of both measures
-      54  not trusted (orientation, loose): within 1e-6 of both measures
-      52  not trusted (loose): within 1e-4 of a measure
-      52  not trusted (orientation, loose, projectedBoundary): within 1e-4 of a measure
-      39  not trusted (offSurface, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #311928: ours 121.5247356 (+/- 1.5e+3), SMLib's 121.0548022, OCCT's mesh 716.77404
-            gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #12620: ours 0.000004413926059 (+/- 0.000016), OCCT's 0.000004429835565, SMLib's 0.000004349442830, OCCT's mesh 0.0000049878529
-            gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #12650: ours 0.000003888597890 (+/- 0.0000027), OCCT's 0.000004241609084, SMLib's 0.000003963087183, OCCT's mesh 0.0000041436065
-            gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #22147: ours 0.000004413926113 (+/- 0.000016), OCCT's 0.000004429835470, SMLib's 0.000004349442837, OCCT's mesh 0.0000049878952
-            gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #22170: ours 0.000003888597991 (+/- 0.0000027), OCCT's 0.000004278048338, SMLib's 0.000003963087103, OCCT's mesh 0.0000041434932
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1344: ours 71.80485291 (+/- 1.0e+2), OCCT's 70.85685783, SMLib's 58.43536130, OCCT's mesh 53.985371
-      34  not trusted (loose, projectedBoundary): within 1e-6 of OCCT's measure only
-      33  not trusted (loose, projectedBoundary): within 1e-6 of SMLib's measure only
-      32  not trusted (loose): within 1e-6 of both measures
-      24  not trusted (orientation, loose, projectedBoundary): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
+      52  not trusted (orientation, projectedBoundary): within 1e-4 of a measure
+      48  not trusted (offSurface, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64: ours 19.02678618 (+/- 0.60), OCCT's 19.17294571, SMLib's 18.92725388, OCCT's mesh 18.773558
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #4006: ours 35.48165948 (+/- 3.7), OCCT's 35.37404694, SMLib's 35.53154149, OCCT's mesh 35.412032
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5356: ours 19.02678617 (+/- 0.60), OCCT's 16.53582519, SMLib's 18.92804435, OCCT's mesh 18.773557
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #13781: ours 1.411743807 (+/- 0.73), OCCT's 1.403371427, SMLib's 1.259592053, OCCT's mesh 1.2415990
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #15748: ours 1.411743803 (+/- 0.73), OCCT's 1.412479646, SMLib's 1.259592060, OCCT's mesh 1.2422658
+            gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18496: ours 18.49237537 (+/- 0.42), OCCT's 16.67809992, SMLib's 18.48297116, OCCT's mesh 18.369570
+      24  not trusted (orientation, projectedBoundary): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30213: ours 131.8830550 (+/- 0.14), OCCT's 131.8836473, SMLib's 131.8836468, OCCT's mesh 131.78504
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30767: ours 1631.005419 (+/- 0.19), OCCT's 1631.002519, SMLib's 1631.002372, OCCT's mesh 1631.7216
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30947: ours 257.1194807 (+/- 0.28), OCCT's 257.1127417, SMLib's 257.1127378, OCCT's mesh 256.93299
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #30985: ours 131.6655346 (+/- 0.26), OCCT's 131.6451122, SMLib's 131.6451243, OCCT's mesh 131.54230
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #35304: ours 131.6655593 (+/- 0.26), OCCT's 131.6451096, SMLib's 131.6451243, OCCT's mesh 131.53521
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #35347: ours 257.1144849 (+/- 0.28), OCCT's 257.1078257, SMLib's 257.1078132, OCCT's mesh 256.91371
-      14  not trusted (orientation, loose, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
+      16  not trusted (orientation, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
+            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #794022: ours 0.004867647984 (+/- 0.0013), OCCT's 0.004879011782, SMLib's 0.004906692274, OCCT's mesh 0.0050778353
+            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793880: ours 0.1108918026 (+/- 0.042), OCCT's 0.1100849960, SMLib's 0.1103011437, OCCT's mesh 0.10882506
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #41125: ours 60.01514721 (+/- 0.63), OCCT's 60.05578119, SMLib's 60.05566669, OCCT's mesh 60.048503
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #43150: ours 148.1189703 (+/- 0.71), OCCT's 148.0699013, SMLib's 148.0687541, OCCT's mesh 147.91325
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #49416: ours 60.00685490 (+/- 0.97), OCCT's 60.01696254, SMLib's 60.01669429, OCCT's mesh 60.001565
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #50066: ours 55.83018749 (+/- 0.22), OCCT's 56.15523856, SMLib's 55.82143278, OCCT's mesh 55.502289
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #52927: ours 67.73896112 (+/- 1.2), OCCT's 67.75654098, SMLib's 67.75426919, OCCT's mesh 67.384903
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #54267: ours 30.03314693 (+/- 0.12), OCCT's 30.02509239, SMLib's 30.02502580, OCCT's mesh 29.993720
-      11  not trusted (its error): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
+      13  not trusted (its error): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
             gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699 face #1705: ours 3.131811362 (+/- 0.0022), OCCT's 3.131766229, SMLib's 3.131763833, OCCT's mesh 3.1228604
             gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp #5753 face #1755: ours 3.131811362 (+/- 0.0022), OCCT's 3.131766229, SMLib's 3.131763833, OCCT's mesh 3.1228604
             gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #2357: ours 46.64453154 (+/- 30), OCCT's 46.64418862, SMLib's 46.64417724, OCCT's mesh 46.392259
             gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #4954: ours 46.64453154 (+/- 30), OCCT's 46.64418862, SMLib's 46.64417724, OCCT's mesh 46.392260
             gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #2357: ours 46.64453154 (+/- 30), OCCT's 46.64418862, SMLib's 46.64417724, OCCT's mesh 46.392259
             gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #4954: ours 46.64453154 (+/- 30), OCCT's 46.64418862, SMLib's 46.64417724, OCCT's mesh 46.392260
-      10  not trusted (loose): within 1e-6 of SMLib's measure only
-      10  not trusted (orientation, loose): within 1e-6 of OCCT's measure only
-       9  not trusted (orientation, loose, projectedBoundary): within 1e-6 of OCCT's measure only
-       6  trusted: within 1e-6 of SMLib's measure
+      13  not trusted (offSurface, projectedBoundary): within 1e-6 of SMLib's measure only
+      11  not trusted (offSurface, projectedBoundary): within 1e-6 of both measures
+       9  not trusted (offSurface, projectedBoundary): within 1e-6 of OCCT's measure only
+       9  not trusted (orientation, projectedBoundary): within 1e-6 of OCCT's measure only
        5  not trusted (its error): within 1e-6 of SMLib's measure
        5  not trusted (sphereSide, projectedBoundary): within 1e-4 of a measure
+       5  trusted: within 1e-6 of SMLib's measure
        4  not trusted (its error): past 1e-4 of the measures, OCCT's mesh nearer ours
             gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #2491: ours 23166.74276 (+/- 1.9e+3), OCCT's 22974.66631, SMLib's 22995.55421, OCCT's mesh 23303.310
             gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3502: ours 56706.90690 (+/- 2.0e+3), OCCT's 56517.89620, SMLib's 56535.78264, OCCT's mesh 57018.178
             gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3629: ours 23166.74276 (+/- 1.9e+3), OCCT's 22974.66631, SMLib's 22995.54983, OCCT's mesh 23303.310
             gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4061: ours 23166.74276 (+/- 2.0e+3), OCCT's 22974.85845, SMLib's 22995.27668, OCCT's mesh 23303.230
-       4  not trusted (orientation, projectedBoundary): past 1e-4 of the measures, OCCT has no mesh of it
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1311: ours 0.05559355101 (+/- 0.13), SMLib's 0.02417804152, OCCT's mesh 0.0000000
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1317: ours 0.05559355101 (+/- 0.13), SMLib's 0.02417804152, OCCT's mesh 0.0000000
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1323: ours 0.05559355101 (+/- 0.13), SMLib's 0.02417804152, OCCT's mesh 0.0000000
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1329: ours 0.05559355101 (+/- 0.13), SMLib's 0.02417804152, OCCT's mesh 0.0000000
-       4  not trusted (projectedBoundary): past 1e-4 of the measures, OCCT has no mesh of it
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1312: ours 2.040143016 (+/- 0.13), SMLib's 0.02121069242, OCCT's mesh 0.0000000
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1318: ours 2.040143016 (+/- 0.13), SMLib's 0.02121069242, OCCT's mesh 0.0000000
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1324: ours 2.040143016 (+/- 0.13), SMLib's 0.02121069242, OCCT's mesh 0.0000000
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1330: ours 2.040143016 (+/- 0.13), SMLib's 0.02121069241, OCCT's mesh 0.0000000
-       4  trusted: within 1e-6 of OCCT's measure
-       3  not trusted (loose): within 1e-6 of OCCT's measure only
-       3  not trusted (offSurface, projectedBoundary): within 1e-6 of both measures
-       3  not trusted (orientation, loose, projectedBoundary): within 1e-6 of SMLib's measure only
-       3  not trusted (orientation, loose, projectedBoundary): within 1e-6 of both measures
+       3  not trusted (orientation, projectedBoundary): within 1e-6 of SMLib's measure only
+       3  not trusted (orientation, projectedBoundary): within 1e-6 of both measures
        3  not trusted (sphereSide, projectedBoundary): within 1e-6 of SMLib's measure only
-       3  trusted: the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #172901: ours 3.394636605 (+/- 0.0000031), OCCT's 3.394628861, SMLib's 3.394631832, OCCT's mesh 3.3659633
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #90290: ours 3.394616083 (+/- 0.0000031), OCCT's 3.394608332, SMLib's 3.394611269, OCCT's mesh 3.3659460
-            gkv311-opencascade-dataset/step/bug31670_russian.stp #26312 face #15906: ours 0.03562203640 (+/- 4.7e-15), OCCT's 0.03562197812, SMLib's 0.03562195252, OCCT's mesh 0.035610277
+       2  not trusted (loose): within 1e-6 of both measures
        2  not trusted (offSurface): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
             gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 face #21309: ours 0.8185489551 (+/- 0.11), OCCT's 0.8197534230, SMLib's 0.8187487857, OCCT's mesh 0.83137542
-            gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 face #18763: ours 0.8176877694 (+/- 0.12), OCCT's 0.8195108913, SMLib's 0.8184653549, OCCT's mesh 0.83022821
+            gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 face #18763: ours 0.8176877695 (+/- 0.12), OCCT's 0.8195108913, SMLib's 0.8184653549, OCCT's mesh 0.83022821
        2  not trusted (offSurface, projectedBoundary): within 1e-4 of a measure
-       2  not trusted (offSurface, projectedBoundary): within 1e-6 of OCCT's measure only
-       2  not trusted (offSurface, projectedBoundary): within 1e-6 of SMLib's measure
-       2  not trusted (offSurface, projectedBoundary): within 1e-6 of SMLib's measure only
-       2  not trusted (orientation, loose): within 1e-4 of a measure
-       2  not trusted (orientation, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
-            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #794022: ours 0.004867647984 (+/- 0.0013), OCCT's 0.004879011782, SMLib's 0.004906692274, OCCT's mesh 0.0050778353
-            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793880: ours 0.1108918026 (+/- 0.042), OCCT's 0.1100849960, SMLib's 0.1103011437, OCCT's mesh 0.10882506
        2  not trusted (projectedBoundary): no referee (neither measured it)
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #16311
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18168
        2  not trusted (projectedBoundary): past 1e-4 of the measures, OCCT's mesh nearer ours
-            gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1808: ours 104316975.5 (+/- 8.9e+2), OCCT's 104369924.9, OCCT's mesh 1.0431627e+8
+            gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1808: ours 104316975.5 (+/- 9.0e+2), OCCT's 104369924.9, OCCT's mesh 1.0431627e+8
             gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2933: ours 104316599.5 (+/- 2.2e+3), OCCT's 104335299.5, OCCT's mesh 1.0431588e+8
        2  not trusted (projectedBoundary): past 1e-4, OCCT's mesh nearer SMLib's measure: DISAGREE
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #206982: ours 0.004288769220 (+/- 0.0019), OCCT's 3.296041636, SMLib's 3.295903773, OCCT's mesh 3.2857877
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #206982: ours 0.004288769232 (+/- 0.0019), OCCT's 3.296041636, SMLib's 3.295903773, OCCT's mesh 3.2857877
             gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2022 face #21557: ours 3512.197717 (+/- 0.13), SMLib's 637.0415120, OCCT's mesh 401.50621
        1  not trusted (offSurface, projectedBoundary): no referee (neither measured it)
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1299
-       1  not trusted (offSurface, projectedBoundary): past 1e-4, OCCT's mesh nearer SMLib's measure, within the tolerance strip: DISAGREE
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #334072: ours 2126.589738 (+/- 1.2e+3), SMLib's 3485.891132, OCCT's mesh 3241.9806
-       1  not trusted (offSurface, projectedBoundary): within 1e-6 of OCCT's measure
+       1  not trusted (offSurface, projectedBoundary): within 1e-6 of SMLib's measure
        1  not trusted (orientation, offSurface, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
-            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793922: ours 0.005912987969 (+/- 0.0020), OCCT's 0.006113869952, SMLib's 0.005851602489, OCCT's mesh 0.0062451773
+            gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793922: ours 0.005866160681 (+/- 0.0019), OCCT's 0.005730924640, SMLib's 0.005851602489, OCCT's mesh 0.0062239557
        1  trusted: no referee (neither measured it)
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1295
-  trusted, the nearer measure's relative difference: <= 1e-12: 724, <= 1e-9: 125, <= 1e-6: 1630, <= 1e-4: 87, <= 1e-2: 0, <= 1e-1: 0, <= inf: 0
-  the free-form faces' oracle time 575.8 s, the slowest 93525 ms (gkv311-opencascade-dataset/step/bug26889_export.step #33 face #1854); SMLib failed on 2 parts
+       1  trusted: the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
+            gkv311-opencascade-dataset/step/bug31670_russian.stp #26312 face #15906: ours 0.03562203640 (+/- 3.6e-9), OCCT's 0.03562197812, SMLib's 0.03562195252, OCCT's mesh 0.035610277
+  trusted, the nearer measure's relative difference: <= 1e-12: 780, <= 1e-9: 136, <= 1e-6: 1629, <= 1e-4: 102, <= 1e-2: 0, <= 1e-1: 0, <= inf: 0
+  the free-form faces' oracle time 426.7 s, the slowest 91942 ms (gkv311-opencascade-dataset/step/bug26889_export.step #33 face #1854); SMLib failed on 1 parts

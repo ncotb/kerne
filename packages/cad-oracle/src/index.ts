@@ -66,6 +66,41 @@ const whyOf = (k: number): OracleWhy | undefined => (k > 0 && k < WHYS.length ? 
 const API_VERSION = 9;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
+/** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
+export interface OracleErrorData {
+  /** Used after dispose(). */
+  disposed: Record<string, never>;
+  /** faceMoments' degree, not a whole number from 0 to MAX_MOMENT_DEGREE. */
+  degree: { degree: number };
+  /**
+   * The module isn't the one this layer speaks to (stale, or its glue from another build): co_api_version missing,
+   * or its API version and this layer's.
+   */
+  module: { missing?: string; version?: { have: number; want: number } };
+}
+export type OracleErrorCode = keyof OracleErrorData;
+
+const ORACLE_ERROR_MESSAGES: { readonly [C in OracleErrorCode]: (d: OracleErrorData[C]) => string } = {
+  disposed: () => 'cad-oracle: the Oracle is disposed',
+  degree: (d) => `cad-oracle: a moment's degree is a whole number from 0 to ${MAX_MOMENT_DEGREE}, not ${d.degree}`,
+  module: (d) => `cad-oracle: the module ${d.missing !== undefined ? `lacks ${d.missing}`
+    : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-oracle/build.sh `
+    + 'module), with its glue from the same build',
+};
+
+/** An Oracle's refusal: `code` its kind, `data` its facts, the message made from them. */
+export class OracleError<C extends OracleErrorCode = OracleErrorCode> extends Error {
+  readonly code: C;
+  readonly data: OracleErrorData[C];
+
+  constructor(code: C, data: OracleErrorData[C]) {
+    super((ORACLE_ERROR_MESSAGES[code] as (x: OracleErrorData[C]) => string)(data));
+    this.name = 'OracleError';
+    this.code = code;
+    this.data = data;
+  }
+}
+
 export interface Estimate {
   value: number;
   error: number;
@@ -175,10 +210,9 @@ async function load(opts: OracleInitOptions): Promise<OracleModule> {
     printErr: () => {},
   }), failed])) as OracleExports;
   const version = exports._co_api_version;
-  if (typeof version !== 'function' || version() !== API_VERSION) {
-    throw new Error(`cad-oracle: the module's API isn't version ${API_VERSION}: rebuild it (packages/cad-oracle/`
-      + 'build.sh module), with its glue from the same build');
-  }
+  if (typeof version !== 'function') throw new OracleError('module', { missing: 'co_api_version' });
+  const have = version();
+  if (have !== API_VERSION) throw new OracleError('module', { version: { have, want: API_VERSION } });
   return { exports };
 }
 
@@ -320,7 +354,7 @@ export class Oracle {
   }
 
   private live(): number {
-    if (this.h < 0) throw new Error('cad-oracle: the Oracle is disposed');
+    if (this.h < 0) throw new OracleError('disposed', {});
     return this.h;
   }
 
@@ -346,7 +380,7 @@ export class Oracle {
   faceMoments(face: number, opts: { center?: [number, number, number]; degree?: number } = {}): Moment[] {
     const [cx, cy, cz] = opts.center ?? [0, 0, 0], degree = opts.degree ?? 1;
     if (!Number.isInteger(degree) || degree < 0 || degree > MAX_MOMENT_DEGREE) {
-      throw new Error(`cad-oracle: a moment's degree is 0 to ${MAX_MOMENT_DEGREE}, not ${degree}`);
+      throw new OracleError('degree', { degree });
     }
     const exponents: [number, number, number][] = [];
     for (let t = 0; t <= degree; t++)

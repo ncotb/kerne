@@ -44,6 +44,7 @@ import { AXIS_VIEWS, interpolateCamera, legacyIso, upIso } from './camera.ts';
 import { clientInfo, type ClientInfo } from './client-info.ts';
 import { formatOf } from './formats.ts';
 import { nodeForPick } from './selection.ts';
+import { settingPath } from './settings-store.ts';
 import { setSideWidth, sideWidth } from './side-handle.ts';
 import { withEdgeAngle, type TessellationSettings } from './tessellation.ts';
 import type { Ui, UiEvent } from './ui.ts';
@@ -70,6 +71,8 @@ export type RecordedEvent = { t: number } & (
   | { type: 'detection'; detection: EdgeDetection }
   /** A view along a corner or an edge of the view cube (its direction and up in the world), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift?: true }
+  /** The view rolled by a click on the gnomon's origin box: degrees, counterclockwise as seen (negative, clockwise). */
+  | { type: 'roll'; degrees: number }
   /**
    * A run of Mesh edge detection; once done, what it did: `found` as data (what replay compares), `result` in words
    * (an older recording's alone, not compared). `on`: absent in older recordings, whose runs worked on every part.
@@ -287,6 +290,7 @@ export class Recorder {
     else if (e.type === 'look') {
       this.push({ type: 'look', dir: e.dir, up: e.up, ...(e.shift ? { shift: true as const } : {}) });
     }
+    else if (e.type === 'roll') this.push({ type: 'roll', degrees: e.degrees });
     else if (e.type === 'detect') {
       // What it did, once done, into its event (already in its place).
       const ev: Untimed<Extract<RecordedEvent, { type: 'detect' }>> = { type: 'detect', detection: e.detection,
@@ -460,7 +464,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       if (c.$button && e.shift) c.$button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true,
         shiftKey: true }));
       else if (c.$button) await (c.getValue() as () => unknown).call(c.object);
-      else c.setValue(e.value);
+      else c.setValue(legacyValue(path, e.value));
       applied++;
     } else if (e.type === 'api') {
       await session.call(e.method, e.args);
@@ -477,6 +481,9 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'look') {
       ui.lookToward(e.dir, e.up, !!e.shift);
+      applied++;
+    } else if (e.type === 'roll') {
+      ui.roll(e.degrees);
       applied++;
     } else if (e.type === 'detect') {
       // Done before the next event, whatever the pace; what it did compared with what it did then.
@@ -599,14 +606,26 @@ const FOLDERS_MOVED: readonly [RegExp, string][] = [
   [/^Section\//, 'View/Section/'],
 ];
 
+/** A control's recorded value as the control takes it now: Selected details' on or off, once a checkbox. */
+export function legacyValue(path: string, value: unknown): unknown {
+  if (path === 'Settings/Interaction/Selected details' && typeof value === 'boolean') return value ? 'on' : 'off';
+  return value;
+}
+
 /**
- * A recorded control's path now: one renamed or moved (MOVED, FOLDERS_MOVED) at its new place; Look Along an Axis's
- * Iso (recordings before 2026-11-27: `iso`, the world's) and Iso X, Y and Z (before 2026-11-29: the file's axis up) the
- * button that looks the same (legacyIso), where one does.
+ * A recorded control's path now: one renamed or moved (MOVED, FOLDERS_MOVED; then a setting moved within Settings
+ * since, settings-store.ts's settingPath) at its new place; Look Along an Axis's Iso (recordings before 2026-11-27:
+ * `iso`, the world's) and Iso X, Y and Z (before 2026-11-29: the file's axis up) the button that looks the same
+ * (legacyIso), where one does.
  */
 export function legacyPath(path: string, viewer?: Viewer): string {
-  if (MOVED[path]) return MOVED[path];
-  for (const [from, to] of FOLDERS_MOVED) if (from.test(path)) return path.replace(from, to);
+  let p = MOVED[path] ?? path;
+  if (p === path) {
+    const f = FOLDERS_MOVED.find(([from]) => from.test(p));
+    if (f) p = p.replace(f[0], f[1]);
+  }
+  if (p.startsWith('Settings/')) p = `Settings/${settingPath(p.slice('Settings/'.length))}`;
+  if (p !== path) return p;
   const old = { Iso: 'iso', 'Iso X': 'isoX', 'Iso Y': 'isoY', 'Iso Z': 'isoZ' } as const;
   const m = /^View\/Look Along an Axis\/(Iso|Iso X|Iso Y|Iso Z)$/.exec(path);
   if (!m || !viewer) return path;
@@ -619,7 +638,7 @@ export function legacyPath(path: string, viewer?: Viewer): string {
 
 /** The events replay applies (and so waits for the viewer before). */
 const APPLIED = new Set<RecordedEvent['type']>(['load', 'control', 'api', 'select', 'camera', 'pick', 'state',
-  'detection', 'detect', 'look']);
+  'detection', 'detect', 'look', 'roll']);
 
 /** What a replay in real time shows besides the events themselves: the pointer, and the camera turning in drags. */
 class Show {

@@ -12,6 +12,18 @@ npm install @ncotb/tess-kerne
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
 
+## Dependencies
+
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the `Tessellator` interface it implements, the result and diagnostic types, and the oracle's measures where asked for.
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the buffer format its C++ reads (cad-brep's C headers, at build time); at run time `BrepFormatError`.
+
+Compiled into its WebAssembly module:
+
+- [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md)'s library: the interrogation it meshes by: derivative bounds, projection and inversion, classification in (u, v), folds and creases.
+- [Eigen](https://gitlab.com/libeigen/eigen) (MPL-2.0, header-only): through cad-geom.
+
+Its tests also use [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md).
+
 ## WebAssembly
 
 Its WebAssembly module (`dist/tess_kerne.{mjs,wasm}`) is built from the C++ in kerne's `packages/tess-kerne` and `packages/cad-geom` with Eigen's headers (MPL-2.0). In the repository, `./build.sh module` builds it, `./build.sh test` runs the C++ tests natively (under AddressSanitizer and UBSan) and as WebAssembly, `./build.sh test-build` builds them without running them (as `npm test` does first), and `./build.sh` alone builds the static library (`T=native` for the host's compiler); each does nothing when what it builds is fresh (kerne's `scripts/check-dist.ts`; `FORCE=1` rebuilds).
@@ -62,7 +74,7 @@ cad-scene's `Tessellator` interface.
 - **`info`**: `{ name: 'tess-kerne', version, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true, supportsCurves: true, readsAnalysis: true }`. After `init`, `version` is `VERSION` and the module's name, `"0.4.1, wasm <12 hex digits>"` (the first 6 bytes of the module's SHA-256) or `init`'s `version`; caches key on it, so a rebuilt module misses the cache.
 - **`init(options?)`**: loads the module and keeps the options (below) for every later request. Throws a `TypeError` where `wasm` is a compiled `WebAssembly.Module` and no `version` is given (it has no bytes to hash), and an `Error` where the module's C API isn't the version this layer speaks (`tc_api_version`, 23: rebuild the module and its glue together); fetch and compile errors propagate. Calling it again loads a fresh module.
 - **`tessellate(request, onProgress?)`**: meshes one part (below) and resolves to a `TessellationResult`. Throws where `init` wasn't called, or the request's `format` isn't `'cad-brep'`. A buffer that isn't a model gives no throw but a result with no triangles and the error diagnostic `tess-kerne: not a cad-brep model`; a part whose meshing runs out of memory past its faces (the rounds, the checks, the output) gives the same with `tess-kerne: out of memory meshing the part (...)`, the module usable for the next request (a face that runs out of memory fails alone: below). `onProgress` gets `TessellationProgress` reports (through `progressReporter`, at most one every 100 ms).
-- **`expectedCounts(request)`**: each face's expected triangle count by id, as tess-kerne would cap its first meshing of the part with this tessellator's options and the request's deflections, limits and analysis (the cap's count, `PartOptions::expectedOnly`; triage's (h) for any backend's mesh). Faces that fail before the count are left out (no count, not 0). Throws where `init` wasn't called or the buffer isn't a model. Costs about the edge phase of a meshing.
+- **`expectedCounts(request)`**: each face's expected triangle count by id, as tess-kerne would cap its first meshing of the part with this tessellator's options and the request's deflections, limits and analysis (the cap's count, `PartOptions::expectedOnly`; triage's crit-triangles for any backend's mesh). Faces that fail before the count are left out (no count, not 0). Throws where `init` wasn't called or the buffer isn't a model. Costs about the edge phase of a meshing.
 - **`partSize(data)`**: the part's size as tess-kerne estimates it (`part_size.h`'s `partSize`: about its bounding box's diagonal, faces' surfaces included), the length `maxEdge` is a fraction of. Throws where `init` wasn't called or the buffer isn't a model.
 - **`memoryBytes()`**: the module's memory in bytes (0 before `init`), for a pool to replace a worker that has grown.
 - **`dispose()`**: drops the module; `init` again before further use.
@@ -120,7 +132,7 @@ Every option is set once for the tessellator and passed to the module before eac
 - **`edges`** and **`edgePositions`** (with `edges`): a polyline per model edge, `{ entityId, start, count, kind, dihedral? }`, `kind` `'shared'`, `'seam'` or `'free'`, `dihedral` the angle between the faces' normals across it in radians where it has two faces. The edges are always meshed (the open-edges check needs them); `edges` only says whether they're returned.
 - **`curves`** and **`curvePositions`**: the model's curve items and wire bodies' edges as polylines (`{ entityId, start, count }`), sampled within the deflections; a composite curve's segments each a polyline; unbounded curves left out, said in a warning. **`points`** and **`pointIds`**: the model's point items.
 - **`defects`**: each face kept with a defect, `{ entityId, pastLimits, what }`, `what` in words (`"3 triangles turned, at its point cap"`, `"edge #2622 3.775 mm off its surface, past the limits"`).
-- **`reported`**: each meshed face's own checks for its triage record, `{ entityId, deviationCheck, deviation, normalCheck, normalAngle, expected }` (cad-scene's `records.ts`: (c) and (d) passed, failed with a value, or failed unmeasured; `expected` the count its point cap meshed it to).
+- **`reported`**: each meshed face's own checks for its triage record, `{ entityId, deviationCheck, deviation, normalCheck, normalAngle, expected }` (cad-scene's `records.ts`: crit-distance and crit-angle passed, failed with a value, or failed unmeasured; `expected` the count its point cap meshed it to).
 - **`oracle`** (with `measures`): the area oracle's area, perimeter and error per face, measured through the projections this mesh made of uses without p-curves (`tc_projections`), so the oracle needn't project them again.
 - **`diagnostics`**, below.
 
@@ -160,7 +172,7 @@ Each `{ severity, message, code, data }`, the code and its data cad-scene's (`co
 
 ### Other exports
 
-- From `@ncotb/tess-kerne`: `VERSION` (`'0.4.1'`, the package's version); `progressReporter(onProgress, everyMs = 100, now?)`, which turns the module's progress (its phase: surfaces, edges, criteria, meshing, splitting, deviation; the face's id and row, the round, faces done of how many) into `TessellationProgress` messages at most every `everyMs`, so a timeout names the face it stopped in; `INSERTED_KINDS` (`kerne.inserted`'s kinds); the types `KerneInitOptions` and `KerneFactory` (Emscripten's module factory).
+- From `@ncotb/tess-kerne`: `VERSION` (`'0.5.0'`, the package's version); `progressReporter(onProgress, everyMs = 100, now?)`, which turns the module's progress (its phase: surfaces, edges, criteria, meshing, splitting, deviation; the face's id and row, the round, faces done of how many) into `TessellationProgress` messages at most every `everyMs`, so a timeout names the face it stopped in; `INSERTED_KINDS` (`kerne.inserted`'s kinds); the types `KerneInitOptions` and `KerneFactory` (Emscripten's module factory).
 - From `@ncotb/tess-kerne/options`: `DEFAULT_MIN_ANGLE_DEGREES` (10), `MAX_MIN_ANGLE_DEGREES` (30), `KEEP_FAILING`.
 - From `@ncotb/tess-kerne/causes`: `failedCauses(result)` (each failed face's id to its `"<status>: <cause>"`), `failedKinds(result)` (to its cause's kind) and `keptDefects(result)` (each kept face's id to its defects in words), reading data only (`mesh.causes`' data; the result's `defects`, else `mesh.keptDefects`' data), never a message's words, so they work on cached results, other threads' results and a scene's diagnostics; `CAUSES_HEAD` and `KEPT_HEAD` (cad-scene's) for their current users.
 
@@ -178,10 +190,10 @@ The module (`native/src/tess_kerne_api.cpp`, its functions exported with a leadi
 
 ## Its part in triage
 
-How meshes are judged and chosen by target (rendering, manufacturing, analysis), whoever made them, is cad-scene's: [its README](https://github.com/ncotb/kerne/tree/main/packages/cad-scene#targets-judging-meshes-and-the-fallback-triage). tess-kerne is the default primary backend there, and gives triage more than the others: it aims at the true limits each request carries (the deflections, the smallest angle, the longest edge, elementary faces' stretch cap and shape flips), reports its own distance and angle (c, d), which other backends leave unchecked, and records the count its cap meshed each face to, so it can't fail the triangle count (h). It delivers its best manifold mesh of every face it can, with its record, and leaves the choice to triage.
+How meshes are judged and chosen by target (rendering, manufacturing, analysis), whoever made them, is cad-scene's: [its README](https://github.com/ncotb/kerne/tree/main/packages/cad-scene#targets-judging-meshes-and-the-fallback-triage). tess-kerne is the default primary backend there, and gives triage more than the others: it aims at the true limits each request carries (the deflections, the smallest angle, the longest edge, elementary faces' stretch cap and shape flips), reports its own distance and angle (crit-distance, crit-angle), which other backends leave unchecked, and records the count its cap meshed each face to, so it can't fail the triangle count (crit-triangles). It delivers its best manifold mesh of every face it can, with its record, and leaves the choice to triage.
 ## Documentation
 
-The [kerne README](https://github.com/ncotb/kerne#readme) documents the packages (its "Package APIs" section), the tools and the architecture. This package's design rules, with their alternatives, and the design of triage are in [`docs/dev-notes.md`](docs/dev-notes.md).
+The [kerne README](https://github.com/ncotb/kerne#readme) documents the packages (its "Packages" section), the tools and the architecture. This package's design rules, with their alternatives, and the design of triage are in [`docs/dev-notes.md`](docs/dev-notes.md).
 
 ## License
 

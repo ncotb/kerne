@@ -4,9 +4,9 @@
 // (other kinds, made from parameters, are skipped with a warning); materials give a colour (sRGB, as the file holds it)
 // and opacity; textures aren't supported (said, and ignored).
 
-import { boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, rigidPlacements, identity, sceneFromTree,
-  transformKinds, type Diagnostic, type Properties, type Scene, type TreeMaterial, type TreeMesh, type TreeNode }
-  from '@ncotb/cad-scene';
+import { boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, GENERATORS, rigidPlacements, identity,
+  sceneFromTree, transformKinds, type Diagnostic, type Properties, type Scene, type TreeMaterial, type TreeMesh,
+  type TreeNode } from '@ncotb/cad-scene';
 
 export interface ThreejsImport {
   scene: Scene;
@@ -151,8 +151,10 @@ export function importThreejs(input: string | Uint8Array | object, opts: Threejs
   // (A Scene object holds the roots, as toJSON writes a scene and our exporter without extras: not an assembly.)
   // (The file's metadata: its writer, the format's version and type.)
   const own = { format: 'threejs', ...(obj(json.metadata) ? { metadata: obj(json.metadata) as Properties } : {}) };
+  // (Our exporter's file without our extras: its generator says so, and its parts' lines are read by their objects'
+  // names.)
   const { scene } = sceneFromTree(tree, { ...(old ? { frame: identity() } : {}), container: root.type === 'Scene',
-    properties: own });
+    properties: own, ourLayout: obj(json.metadata)?.generator === GENERATORS.threejs });
   // The reader's, then the tree's (the scene's own list).
   // (In place, without spread arguments: a scene's diagnostics can be many.)
   const after = scene.diagnostics.splice(0);

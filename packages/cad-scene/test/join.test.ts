@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
-import { quads, withPoint, withPolygon } from './meshes.ts';
+import { quads, withMesh, withPoint, withPolygon } from './meshes.ts';
 import { coded, FallbackTessellator, hasCode, JOIN_CORNER, JOIN_SNAP, joinEdges, openEdges, openEdgesError,
   openEdgesMessage, type Scene, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
   tidyJob, type TidyRequest } from '../src/index.ts';
@@ -204,7 +204,7 @@ test('join: an edge\'s polyline in pieces (either way round) made one; nothing o
   assert.equal(joinEdges(d, plain, D).result, plain);
   const bare = { ...r, edges: undefined, edgePositions: undefined };
   assert.deepEqual(joinEdges(d, bare, D),
-    { result: bare, joined: [], open: [], skipped: new Map(), culprits: new Map(), visited: 0 });
+    { result: bare, joined: [], open: [], skipped: new Map(), flips: new Map(), culprits: new Map(), visited: 0 });
 });
 
 test('join: normals for the new points; a face in two ranges made one; faces without an id kept as they are', () => {
@@ -345,14 +345,68 @@ test('join: where moving the point would turn a triangle over and inserting it w
   assert.deepEqual(openEdges(d, r).open, [side]);
   const j = joinEdges(d, r, 0.5);
   assert.equal(j.skipped.get(side), 'splitFlips');
+  assert.deepEqual(j.flips.get(side), { moved: 'moveTurns', kept: 'fanTurns' });
   assert.ok(!j.joined.includes(side));
+});
+
+// (Face 21 is the cube's z = 0 face, (0, 0) to (1, 1), its triangles facing -z; edge 9 its side at x = 0, which it
+// shares with the x = 0 face. At deflection D the snap distance is JOIN_SNAP x D = 0.001: points closer to the edge's
+// polyline than that aren't moved onto it.)
+const [A, B, C, DD] = [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]];
+/** The x = 0 face meshed as a fan from `n`, a point of its own along edge 9 (its corners the cube's). */
+function nbrAt(r: TessellationResult, n: number[]): TessellationResult {
+  const nbr = [...d.face.id].find((f) => f !== 21 && edgesOf(d, f).includes(9))!;
+  return withMesh(r, nbr, [n, [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]], [0, 2, 1, 0, 3, 2, 0, 4, 3]);
+}
+
+test('join: splitFlips\' why, fanTurns: a sliver along the edge, the neighbour\'s point beyond its third corner',
+  () => {
+  // Face 21's side along edge 9 one triangle with its third corner c 0.0005 inside; the neighbour's point p 0.0008
+  // inside (within the snap distance, so kept where it is either way), between A and c along the edge: the fan's
+  // [A, p, c] faces +z.
+  const c = [0.0005, 0.5, 0];
+  const r = nbrAt(withMesh(quads(d), 21, [A, B, C, DD, c], [0, 1, 4, 4, 1, 2, 4, 2, 3, 4, 3, 0]), [0.0008, 0.3, 0]);
+  assert.deepEqual(openEdges(d, r).open, [9]);
+  const j = joinEdges(d, r, D);
+  assert.equal(j.skipped.get(9), 'splitFlips');
+  assert.deepEqual(j.flips.get(9), { moved: 'fanTurns', kept: 'fanTurns' });
+});
+
+test('join: splitFlips\' why, twoSplits: one triangle with two sides along the edge, each split', () => {
+  // Face 21's side along edge 9 A, M, B, M 0.0005 outside (kept), all three one triangle; the neighbour's points q1
+  // and q2 0.0004 outside at y = 0.25 and 0.75, so each of the triangle's two sides along the edge is split (each fan
+  // facing -z as the triangle does).
+  const M = [-0.0005, 0.5, 0];
+  const nbr = [...d.face.id].find((f) => f !== 21 && edgesOf(d, f).includes(9))!;
+  // (Edge 9's polyline through M, so its open sides are seen: openEdges judges mesh edges between its points.)
+  let r = withMesh(quads(d), 21, [A, M, B, C, DD], [0, 1, 2, 0, 2, 3, 0, 3, 4], new Map([[9, [A, M, B]]]));
+  r = withMesh(r, nbr, [[-0.0004, 0.25, 0], [-0.0004, 0.75, 0], [0, 1, 0], [0, 1, 1], [0, 0, 1], [0, 0, 0]],
+    [0, 1, 3, 1, 2, 3, 0, 3, 4, 0, 4, 5]);
+  assert.deepEqual(openEdges(d, r).open, [9]);
+  const j = joinEdges(d, r, D);
+  assert.equal(j.skipped.get(9), 'splitFlips');
+  assert.deepEqual(j.flips.get(9), { moved: 'twoSplits', kept: 'twoSplits' });
+});
+
+test('join: splitFlips\' why, moveTurns: a point moved onto the neighbour\'s turns its thin triangles over', () => {
+  // Face 21 a fan from c (0.0002 outside at y = 0.75) with M on its side along edge 9, 0.0005 outside and 0.0005 past
+  // the neighbour's point N at y = 0.5: M and N one point, N's (the first along the edge), and moving M there turns
+  // [M, B, c] and [A, M, c] to face +z; no segment is split.
+  const M = [-0.0005, 0.5005, 0], c = [-0.0002, 0.75, 0];
+  // (Edge 9's polyline through N.)
+  const r = nbrAt(withMesh(quads(d), 21, [A, M, B, C, DD, c], [0, 1, 5, 1, 2, 5, 2, 3, 5, 3, 4, 5, 4, 0, 5],
+    new Map([[9, [A, [0, 0.5, 0], B]]])), [0, 0.5, 0]);
+  assert.deepEqual(openEdges(d, r).open, [9]);
+  const j = joinEdges(d, r, D);
+  assert.equal(j.skipped.get(9), 'splitFlips');
+  assert.deepEqual(j.flips.get(9), { moved: 'moveTurns', kept: 'moveTurns' });
 });
 
 
 /** A one-part scene of the cube. */
 const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
   properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-    origin: [0, 0, 0], lods: [], brep: { format: 'step', model: d } }] });
+    origin: [0, 0, 0], lods: [], brep: { model: d } }] });
 
 /** A backend answering with `r` and the open-edge error its open edges make (as every backend gives it). */
 function backend(r: TessellationResult) {

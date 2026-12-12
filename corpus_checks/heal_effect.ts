@@ -6,8 +6,9 @@
 //     files, parts whose healing failed (kept as imported: heal.failed) by why, the CPU cap, the wall timeout, or the
 //     pool's error code;
 //   - per backend: faces meshed (with triangles) as imported and healed, faces gained and lost (each listed with its
-//     cause), parts failed (an error, a timeout, a crash, no triangles) either way, each named with its errors,
-//     triangles, OCCT's measure's validity;
+//     cause; a face the healed model doesn't have, healing removed or merged it, counted lost as that), parts
+//     failed (an error, a timeout, a crash, no triangles) either way, each named with its errors (parts without faces
+//     apart: nothing to mesh), triangles, OCCT's measure's validity;
 //   - cad-oracle: faces whose area it trusts as imported and healed;
 //   - healing's diagnostics: by severity and by message (numbers and ids folded), the parts with a tolerance error;
 //   - the files with the most faces lost or gained per backend, and with the largest change in triangles;
@@ -56,7 +57,7 @@ const healOn = Object.fromEntries((process.env.HEAL_ON ?? '').split(',').filter(
 const INSIDE_EXAMPLES = 60;
 const backends = [...(process.env.BACKENDS ?? 'occt,smlib').split(',') as Backend[],
   ...hybrid ? ['occtHybrid' as const] : []];
-const side = () => ({ parts: 0, failed: 0, faces: 0, triangles: 0, measuresValid: 0, ms: 0,
+const side = () => ({ parts: 0, noFaces: 0, failed: 0, faces: 0, triangles: 0, measuresValid: 0, ms: 0,
   failedEx: [] as string[] });
 const fresh = () => ({
   files: 0, skipped: 0, parts: 0, faces: 0, healCpuMs: 0, healWallMs: 0, importCpuMs: 0,
@@ -92,6 +93,13 @@ const add = (t: Tally, k: string, ex: string) => {
 let maxBytes = 1e9, module: OracleModule;
 const pools = {} as Partial<Record<Backend | 'heal', WorkerTessellator>> & { heal: WorkerTessellator };
 let workers = 1;
+/**
+ * Each part's meshing limit, in its worker thread's CPU time, so what else runs changes less which parts time out
+ * (efficiency cores still take more CPU time than performance cores for the same work); the wall timeout a backstop,
+ * at least 60 s: the CPU limit is checked only at progress and on the pool's poll, so a backstop of a few ms would fire
+ * first on a loaded host.
+ */
+const MESH_CPU_MS = 120_000, MESH_WALL_MS = Math.max(4 * MESH_CPU_MS, 60_000);
 
 /** The mesher's cause for a face failed, where it gives one ("status: cause", tess-kerne's mesh.causes data). */
 const causes = (r: TessellationResult | Error): Map<number, string> =>
@@ -111,7 +119,8 @@ export const check: FileCheck<undefined, Result> = {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
     const pool = (pkg?: string, cls?: string) => new WorkerTessellator({ ...pkg ? { backend: {
-      module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls! } } : {}, workers: meshWorkers });
+      module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls! },
+    cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS } : {}, workers: meshWorkers });
     if (backends.includes('occt') || hybrid) pools.occt = pool('kerne-occt', 'OcctTessellator');
     if (backends.includes('smlib')) pools.smlib = pool('kerne-smlib', 'SmlibTessellator');
     if (backends.includes('kerne')) pools.kerne = pool('tess-kerne', 'KerneTessellator');
@@ -200,8 +209,10 @@ export const check: FileCheck<undefined, Result> = {
       })));
       for (const [k, b] of backends.entries()) {
         const M = R.mesh[b], rb = runs[2 * k]!, ra = runs[2 * k + 1]!;
-        const meshed = (r: TessellationResult | Error, s: ReturnType<typeof side>) => {
+        const meshed = (r: TessellationResult | Error, s: ReturnType<typeof side>, d: typeof db) => {
           s.parts++;
+          // A part without faces (wires, points) has nothing to mesh: its own class, not a failure.
+          if (rowCount(d, 'face') === 0) { s.noFaces++; return new Map<number, number>(); }
           if (r instanceof Error || failedPart(r) || !r.indices.length) {
             s.failed++;
             // (Every failed part named with what it said: a throw's message, else its errors, else nothing meshed.)
@@ -216,10 +227,12 @@ export const check: FileCheck<undefined, Result> = {
           s.measuresValid += (r.measures ?? []).filter((x) => x.valid).length;
           return m;
         };
-        const mb = meshed(rb, M.before), ma = meshed(ra, M.after);
+        const mb = meshed(rb, M.before, db), ma = meshed(ra, M.after, da);
         M.before.ms += times[2 * k]!, M.after.ms += times[2 * k + 1]!;
-        const partFailedBefore = rb instanceof Error || failedPart(rb) || !rb.indices.length;
-        const partFailedAfter = ra instanceof Error || failedPart(ra) || !ra.indices.length;
+        const partFailedBefore = rowCount(db, 'face') > 0
+          && (rb instanceof Error || failedPart(rb) || !rb.indices.length);
+        const partFailedAfter = rowCount(da, 'face') > 0
+          && (ra instanceof Error || failedPart(ra) || !ra.indices.length);
         if (partFailedBefore && !partFailedAfter) M.partsGained++;
         if (!partFailedBefore && partFailedAfter) M.partsLost++;
         const pf = (R.perFile[b] ??= {})[name] ??= { lost: 0, gained: 0, tb: 0, ta: 0 };
@@ -233,9 +246,12 @@ export const check: FileCheck<undefined, Result> = {
           M.gainedEx.push(`${where} face #${id}${cbOf(id)}`);
         }
         const ca = causes(ra), ka = ra instanceof Error ? new Map<number, string>() : failedCauseKeys(ra);
+        // (A face the healed model doesn't have, healing removed or merged into another: not one the mesher lost.)
+        const healedFaces = new Set(Array.from({ length: rowCount(da, 'face') }, (_, f) => da.face.id[f]!));
         for (const id of mb.keys()) if (!ma.has(id)) {
           M.lost++;
-          const why = ra instanceof Error ? `the part: ${errorKey(ra)}` : partFailedAfter ? 'the part failed'
+          const why = !healedFaces.has(id) ? 'not in the healed model (healing removed it or merged it into another)'
+            : ra instanceof Error ? `the part: ${errorKey(ra)}` : partFailedAfter ? 'the part failed'
             : ka.get(id) ?? 'no cause given';
           const words = ra instanceof Error ? ra.message.split('\n')[0]! : ca.get(id) ?? why;
           M.lostEx.push(`${where} face #${id}: ${words}`);
@@ -278,7 +294,9 @@ function merge(all: Result, r: Result) {
   for (const b of backends) {
     const A = all.mesh[b], B = r.mesh[b];
     for (const s of ['before', 'after'] as const) {
-      for (const k of ['parts', 'failed', 'faces', 'triangles', 'measuresValid', 'ms'] as const) A[s][k] += B[s][k];
+      for (const k of ['parts', 'noFaces', 'failed', 'faces', 'triangles', 'measuresValid', 'ms'] as const) {
+        A[s][k] += B[s][k];
+      }
       for (const x of B[s].failedEx) A[s].failedEx.push(x);
     }
     for (const k of ['gained', 'lost', 'partsGained', 'partsLost'] as const) A[k] += B[k];
@@ -335,7 +353,7 @@ if (import.meta.main) {
   for (const b of backends) {
     const M = all.mesh[b];
     console.log(`\n${b}: as imported / healed: parts failed ${M.before.failed} / ${M.after.failed} `
-      + `(of ${M.before.parts}),`
+      + `(of ${M.before.parts}; without faces, so not meshed: ${M.before.noFaces} / ${M.after.noFaces}),`
       + ` faces meshed ${M.before.faces} / ${M.after.faces}, triangles ${M.before.triangles} / ${M.after.triangles},`
       + ` valid measures ${M.before.measuresValid} / ${M.after.measuresValid}, meshing ${s(M.before.ms)} / `
       + `${s(M.after.ms)} (each request's wall time, summed)`);

@@ -98,8 +98,8 @@ export type MeshProblem =
   | { kind: 'pastDeflection'; count: number; primary: string }
   /** Faces the target wants replaced: in error (`on` 'error'), or missing a true limit. */
   | { kind: 'target'; count: number; on: 'error' | 'warn'; target: string }
-  /** An error the result said: its words, and its code and data where it has one. */
-  | { kind: 'said'; text: string; code?: string; data?: unknown };
+  /** An error the result said: its words, code and data. */
+  | { kind: 'said'; text: string; code: string; data: unknown };
 
 export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData, ExportDiagnosticData,
   KerneDiagnosticData {
@@ -161,6 +161,14 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'mesh.outlineFailed': Thrown;
   /** A part's tessellation threw (a backend's failure or time limit): its error (Thrown). */
   'tessellation.failed': Thrown;
+  /** B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. */
+  'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
+  /** Parts failing a target, so nothing written (stepconv): each part and its source id where it has one. */
+  'target.partsFailing': { target: string; parts: { part: number; id?: number }[] };
+  /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (tess-workers): its error. */
+  'pool.oracleFailed': { error: string };
+  /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (tess-workers). */
+  'pool.recordInputsFailed': { error: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];
     fallback?: { by: string; criteria: Criterion[] } };
@@ -192,13 +200,32 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'smlib.retried': { retried: number; improved: number };
   /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
   'smlib.folded': { count: number };
+  /**
+   * SMLib's tessellator (SmApiTessellate) returned statuses other than success (kerne-smlib): each status with how many
+   * of the part's calls returned it, and the faces whose call was theirs alone (a face meshed again alone); a shell's
+   * call names no face.
+   */
+  'smlib.tessellateStatus': { statuses: { status: number; count: number }[]; faces: number[] };
+  /**
+   * A message OCCT printed while meshing a part (kerne-occt), as printed less the asterisks around it: `text` what's
+   * kept of it, `charsLeftOut` how many characters past the part's limit were left out.
+   */
+  'occt.printed': { text: string; charsLeftOut: number };
+  /** Messages OCCT printed past the part's limit, left out (kerne-occt). */
+  'occt.printedLeftOut': { count: number };
+  /** Faces OCCT meshed that it couldn't map to a STEP entity id (kerne-occt's STEP route). */
+  'occt.facesUnmapped': { count: number };
+  /** Wireframe curves OCCT made that it couldn't map to a STEP entity id (kerne-occt's STEP route). */
+  'occt.curvesUnmapped': { count: number };
+  /** Wireframe curves OCCT failed to discretize, left out (kerne-occt). */
+  'occt.curvesNoPolygon': { count: number };
   /** A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). */
   'cache.cachedFailure': { at: string };
 }
 
 /**
- * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `import.`,
- * an importer's; `cache.`, a mesh cache's).
+ * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `occt.`,
+ * kerne-occt's; `pool.`, tess-workers'; `import.`, an importer's; `cache.`, a mesh cache's).
  */
 export type DiagnosticCode = keyof DiagnosticData;
 
@@ -252,32 +279,32 @@ const num = (x: number) => String(+x.toPrecision(3));
 const pct = (x: number) => `${num(100 * x)} %`;
 
 /** Criteria whose warnings are counted in the part's summary alone: most faces of most meshes have them. */
-export const SUMMARY_ONLY: ReadonlySet<Criterion> = new Set(['f', 'g']);
+export const SUMMARY_ONLY: ReadonlySet<Criterion> = new Set(['crit-smallest-angle', 'crit-longest-edge']);
 /** How many faces a summary names for a criterion counted there alone (SUMMARY_ONLY). */
 export const SUMMARY_NAMED = 5;
 
 /**
  * Each criterion in a few words with its limit under `target`, as a summary counts faces by it and as a withheld face
- * names what the fallback's mesh of it fails; `warn`, the class counted is warnings ((k) warned of: only the sliver
- * fill meshed it).
+ * names what the fallback's mesh of it fails; `warn`, the class counted is warnings (crit-complete warned of: only
+ * the sliver fill meshed it).
  */
 function criterionWords(x: Criterion, target: TargetWords, warn = false): string {
   const deg = (r: number) => num(r * 180 / Math.PI);
   switch (x) {
-    case 'k': return warn ? 'meshed only by the sliver fill' : 'no triangles';
-    case 'a': return 'not manifold or not sewn into its shell';
-    case 'j': return 'its shell faced in (turned over)';
-    case 'b': return 'its area off the measured area';
-    case 'c': return 'off its surface past the linear deflection';
-    case 'd': return 'normals off past the angular deflection';
-    case 'e': return 'triangles turned against its normals';
-    case 'm': return 'folded';
-    case 'f': return `a triangle angle under ${deg(target.minAngle)} deg`;
-    case 'g': return target.maxEdge !== undefined
+    case 'crit-complete': return warn ? 'meshed only by the sliver fill' : 'no triangles';
+    case 'crit-manifold': return 'not manifold or not sewn into its shell';
+    case 'crit-oriented': return 'its shell faced in (turned over)';
+    case 'crit-area': return 'its area off the measured area';
+    case 'crit-distance': return 'off its surface past the linear deflection';
+    case 'crit-angle': return 'normals off past the angular deflection';
+    case 'crit-turned': return 'triangles turned against its normals';
+    case 'crit-folds': return 'folded';
+    case 'crit-smallest-angle': return `a triangle angle under ${deg(target.minAngle)} deg`;
+    case 'crit-longest-edge': return target.maxEdge !== undefined
       ? `an edge longer than ${num(100 * target.maxEdge)} % of the part's size` : 'an edge too long';
-    case 'h': return 'too many triangles';
-    case 'l': return 'degenerate triangles';
-    case 'i': return 'self-intersecting';
+    case 'crit-triangles': return 'too many triangles';
+    case 'crit-degenerate': return 'degenerate triangles';
+    case 'crit-self-intersection': return 'self-intersecting';
   }
 }
 
@@ -285,22 +312,24 @@ function criterionWords(x: Criterion, target: TargetWords, warn = false): string
 function reason(c: CriterionFinding, who: string): string {
   const v = c.value ?? NaN, l = c.limit ?? NaN;
   switch (c.criterion) {
-    case 'k': return v > 0 ? 'meshed only by the sliver fill' : 'no triangles';
-    case 'a': return `${v} ${v === 1 ? 'edge' : 'edges'} not manifold or not sewn`;
-    case 'j': return 'its shell faced in (turned over)';
-    case 'b': return c.unmeasured ? `its mesh can't be checked against its area (${who} finds its geometry unsound)`
+    case 'crit-complete': return v > 0 ? 'meshed only by the sliver fill' : 'no triangles';
+    case 'crit-manifold': return `${v} ${v === 1 ? 'edge' : 'edges'} not manifold or not sewn`;
+    case 'crit-oriented': return 'its shell faced in (turned over)';
+    case 'crit-area': return c.unmeasured
+      ? `its mesh can't be checked against its area (${who} finds its geometry unsound)`
       : `its mesh's area ${num(v)} against ${num(l)} (${pct(c.ratio ?? 0)} ${v < l ? 'short' : 'over'})`;
-    case 'c': return c.unmeasured ? `off its surface past ${num(l)} mm (by how much not measured)`
+    case 'crit-distance': return c.unmeasured ? `off its surface past ${num(l)} mm (by how much not measured)`
       : `up to ${num(v)} mm off its surface, past ${num(l)}`;
-    case 'd': return c.unmeasured ? `its normals off past ${num(l * 180 / Math.PI)} deg (by how much not measured)`
+    case 'crit-angle': return c.unmeasured
+      ? `its normals off past ${num(l * 180 / Math.PI)} deg (by how much not measured)`
       : `its normals up to ${num(v * 180 / Math.PI)} deg off, past ${num(l * 180 / Math.PI)}`;
-    case 'e': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
-    case 'm': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
-    case 'f': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;
-    case 'g': return `longest edge ${num(v)} mm, past ${num(l)}`;
-    case 'h': return `${v} triangles, past ${l}`;
-    case 'l': return `${v} degenerate ${v === 1 ? 'triangle' : 'triangles'}`;
-    case 'i': return 'self-intersecting';
+    case 'crit-turned': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
+    case 'crit-folds': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
+    case 'crit-smallest-angle': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;
+    case 'crit-longest-edge': return `longest edge ${num(v)} mm, past ${num(l)}`;
+    case 'crit-triangles': return `${v} triangles, past ${l}`;
+    case 'crit-degenerate': return `${v} degenerate ${v === 1 ? 'triangle' : 'triangles'}`;
+    case 'crit-self-intersection': return 'self-intersecting';
   }
 }
 
@@ -399,6 +428,15 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'build.warning': ({ builder, reason }) => `${builder}: ${reason}`,
   'mesh.outlineFailed': ({ error }) => `outlining the faces that failed: ${error}`,
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,
+  'tessellation.brepRefused': ({ count: n, backend, formats }) => `${n} B-rep ${n === 1 ? 'part' : 'parts'} not `
+    + `meshed: the backend (${backend}) takes ${formats.join(', ')}, not B-rep models (cad-brep)`,
+  'target.partsFailing': ({ target, parts }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
+    + `the ${target} target (a face in error, a mesh not a closed manifold where the target says so, or no mesh), so `
+    + 'nothing is written (--exclude-failing writes the rest): '
+    + parts.slice(0, 10).map(({ part, id }) => `#${id ?? `part ${part}`}`).join(', ')
+    + (parts.length > 10 ? ', ...' : ''),
+  'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,
+  'pool.recordInputsFailed': ({ error }) => `triage records without part size and expected counts: ${error}`,
   'face.verdict': ({ face, target, error, by, findings, fallback }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `
     + `${target.name} target's limits${error ? ', so withheld' : ''})` + fallbackToo(fallback, target),
@@ -429,6 +467,14 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
     + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
   'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
+  'smlib.tessellateStatus': ({ statuses, faces }) => 'SMLib\'s tessellator returned '
+    + statuses.map(({ status, count }) => `status ${status}${count > 1 ? ` (${count} times)` : ''}`).join(', ')
+    + (faces.length ? `: ${namedIds(faces)}` : ''),
+  'occt.printed': ({ text, charsLeftOut }) => `OCCT: ${text}${charsLeftOut ? '...' : ''}`,
+  'occt.printedLeftOut': ({ count }) => `OCCT: ${count} more messages left out`,
+  'occt.facesUnmapped': ({ count }) => `${count} faces without a STEP entity id`,
+  'occt.curvesUnmapped': ({ count }) => `${count} curves without a STEP entity id`,
+  'occt.curvesNoPolygon': ({ count }) => `${count} curves failed to discretize`,
   'cache.cachedFailure': ({ at }) => `a cached failure from ${at}; retryFailures retries it`,
 };
 

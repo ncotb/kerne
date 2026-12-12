@@ -231,7 +231,7 @@ test('accuracy parameters as the level\'s deflections; bad indices warned of; it
     assert.deepEqual(scene.diagnostics.flatMap((d) => (d.source?.id === 101 && hasCode(d, 'import.tessellated')
       ? [d.data] : [])), [1, 2].map(() => ({ kind: 'indexOutside', index: 9, points: 3 })));
     // Curved triangles aren't read: left out, with a warning naming them; another item not read, named.
-    assert.equal(bezier!.brep?.format, 'step');
+    assert.ok(bezier!.brep);
     assert.deepEqual(bezier!.lods, []);
     assert.deepEqual(scene.diagnostics.flatMap((d) => (hasCode(d, 'import.tessellationUnread')
       ? [[d.severity, d.source?.id, d.data]] : [])), [

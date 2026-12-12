@@ -19,10 +19,11 @@
 // design); PLANT=angle converts the part's cones' semi-angles twice (their areas must differ
 // in (d)); PLANT=text flips the first ADVANCED_FACE's same_sense in the part's written text (each must show in (c)
 // and in (d)). Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
+// Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=12000 corpus_checks/step_route.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, openBrep, rowCount, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
-import { meshDeflections, type TessellationRequest, type TessellationResult, type Vec3 }
+import { failedPart, meshDeflections, type TessellationRequest, type TessellationResult, type Vec3 }
   from '../packages/cad-scene/src/index.ts';
 import { openModel, parseStep } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -136,13 +137,18 @@ function faces(r: TessellationResult, k = 1) {
   return out;
 }
 
-/** A meshing's result, or its error's words and its class and code (`why`, what tallies read). */
+/**
+ * A meshing's result, or its failure's words and what it tallies by (`why`: the failing diagnostic's code and kind,
+ * or the thrown error's class and code), as native_route's.
+ */
 async function mesh(req: TessellationRequest):
   Promise<{ r?: TessellationResult; error?: string; why?: string; ms: number }> {
   const t0 = performance.now();
   try {
     const r = await pool.tessellate(req);
-    return { r, ms: performance.now() - t0 };
+    const e = failedPart(r) ? r.diagnostics.find((d) => d.severity === 'error') : undefined;
+    const ms = performance.now() - t0;
+    return e ? { error: e.message, why: diagnosticKey(e), ms } : { r, ms };
   } catch (e) {
     return { error: (e as Error).message, why: errorKey(e), ms: performance.now() - t0 };
   }
@@ -169,10 +175,10 @@ export const check: FileCheck<undefined, Result> = {
     if (bytes.length > maxBytes) return R;
     R.files++;
     const name = shortName(path);
-    const { scene, model, semantics } = await importStep(new Uint8Array(bytes));
+    const { scene, model, semantics } = await importStep(new Uint8Array(bytes), { heal: { heal: true } });
     for (const part of scene.parts) {
       const m0 = part.brep?.model;
-      if (!m0 || part.brep!.format !== 'step') continue;
+      if (!m0) continue;
       R.parts++;
       const repId = part.sources[0]!.id, where = `${name} #${repId}`;
       const { m, faces: plantedFaces } = plantModel(m0, chosen(where));

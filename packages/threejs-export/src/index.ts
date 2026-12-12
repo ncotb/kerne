@@ -20,9 +20,9 @@
 // source (CAD files are usually Z-up), which the Scene's userData says with extras (in each top object). Format 4 holds
 // numbers as JSON arrays, so output is produced in chunks: a large model's JSON can exceed V8's maximum string length.
 
-import { assertRigid, multiply, partExtras, placedName, placementJson, pruneView, sceneJson, Y_UP_METRES, yUpFrame,
-  type ExportNode, type ExportPart, type ExportView, type Look, type Mat4, type Mesh, type PropertyValue, type Scene,
-  type SourceId, type Vec3 } from '@ncotb/cad-scene';
+import { assertRigid, GENERATORS, multiply, partExtras, placedName, placementJson, pruneView, sceneJson, Y_UP_METRES,
+  yUpFrame, type ExportNode, type ExportPart, type ExportView, type Look, type Mat4, type Mesh, type PropertyValue,
+  type Scene, type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
 /** Millimetres to metres, and Z up to Y up: (x, y, z) mm -> (x, z, -y) m. Column-major (cad-scene's `Y_UP_METRES`). */
 export const ROOT_TRANSFORM: Mat4 = Y_UP_METRES;
@@ -70,7 +70,7 @@ export function threejsChunks(scene: Scene, view: ExportView, opts: ThreejsOptio
 function* chunks(scene: Scene, view: ExportView, opts: ThreejsOptions): Generator<string> {
   const w = new Writer(scene, opts.keepEmpty ? view : pruneView(view), opts);
   const root = w.root();
-  yield `{"metadata":{"version":4.7,"type":"Object","generator":"kerne threejs-export"},"geometries":[`;
+  yield `{"metadata":{"version":4.7,"type":"Object","generator":${JSON.stringify(GENERATORS.threejs)}},"geometries":[`;
   let first = true;
   for (const g of w.geometries) {
     if (!first) yield ',';

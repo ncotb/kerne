@@ -34,10 +34,10 @@ export interface Diagnostic {
   /** For people; logic tests `code` and reads `data` (codes.ts), never this. */
   message: string;
   source?: SourceId;
-  /** What it says, for code (codes.ts); none for diagnostics no logic reads. */
-  code?: DiagnosticCode;
+  /** What it says, for code (codes.ts). */
+  code: DiagnosticCode;
   /** The code's data (DiagnosticData; `hasCode` narrows it). */
-  data?: DiagnosticData[DiagnosticCode];
+  data: DiagnosticData[DiagnosticCode];
 }
 
 export interface Scene {
@@ -70,6 +70,12 @@ export interface Scene {
    * (not carried in our extras). Absent: the scene's own axes (STEP, 3MF).
    */
   fileAxes?: Mat4;
+  /**
+   * The least id a fresh row in a part's B-rep model may take: one above every id in the source file (STEP's instance
+   * ids), so a row made later (healing's split edges: cad-heal's HealOptions.firstFreshId) takes no other entity's id.
+   * Absent: the models' own ids are the only ones.
+   */
+  firstFreshId?: number;
   /** File-level metadata. */
   properties: Properties;
   diagnostics: Diagnostic[];
@@ -231,9 +237,6 @@ export interface FaceMeasures {
   oracle?: { area: number; error: number };
 }
 
-/** The formats a part's exact geometry can come from, grown as importers are added. */
-export type BrepFormat = 'step' | 'iges' | 'brep';
-
 /**
  * A part's exact geometry: its B-rep model, parsed at import into one buffer (cad-brep, its README.md), what
  * backends mesh and exporters write. Nothing in it refers to the source file, which its importer's caller can drop.
@@ -252,21 +255,11 @@ export interface Brep {
    * model or its analysis: it changes with the host's load.
    */
   healMs?: number;
-  /** The format it came from. */
-  format: BrepFormat;
   /**
    * The box of the part's vertices (STEP: its VERTEX_POINTs, else all its points), in its coordinates: not a bound
    * (curved faces bulge past their vertices), an estimate of where it is before it's meshed (sceneBounds).
    */
   vertexBox?: Box;
-  /**
-   * The outlines of the part's faces drawn from the source itself (STEP: their edges along their curves), for faces
-   * that fail to mesh or a part that does (tessellateScene's `outlines`): every face's id, in order, and the outlines
-   * of `faces` (all if absent), minus the part's origin. Optional; a function, since it's work only needed
-   * on demand.
-   */
-  outline?: (o: { linearDeflection: number; angularDeflection: number; faces?: ReadonlySet<number> }) =>
-    { faces: number[]; positions: Float32Array; outlines: { source: number; start: number; count: number }[] };
 }
 
 /** One level of detail of a part: a mesh, where it came from, and how fine it is where that's known. */
@@ -324,7 +317,7 @@ export interface Mesh {
   pointSources?: (number | null)[];
   /**
    * Outlines of faces that failed to mesh (faceFailures), from the backend (a failed piece's edges) or else the
-   * source (BrepPart.outline): polylines, all concatenated, one or more a face (its edges).
+   * B-rep model (cad-brep's faceOutlines): polylines, all concatenated, one or more a face (its edges).
    */
   faceOutlinePositions?: Float32Array;
   faceOutlines?: { source: number; start: number; count: number }[];

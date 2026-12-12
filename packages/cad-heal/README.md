@@ -12,6 +12,13 @@ npm install @ncotb/cad-heal
 
 ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes. Two entry points: `@ncotb/cad-heal` (the pass, `src/index.ts`) and `@ncotb/cad-heal/options` (the fixes' names, the defaults and the constants without the geometry, `src/options.ts`: for a host's settings page or flags, importable without loading cad-geom's WebAssembly module).
 
+## Dependencies
+
+- [`cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md): the models it heals and the analysis buffers it writes beside them: reading, writing and hashing them, and outlines of faces.
+- [`cad-geom`](https://github.com/ncotb/kerne/blob/main/packages/cad-geom/README.md): the interrogation each fix decides by: projection and inversion, p-curves fitted and checked, points classified on faces.
+- [`cad-oracle`](https://github.com/ncotb/kerne/blob/main/packages/cad-oracle/README.md): exact measures and point classification: shells' signed volumes and which side of its shell a face faces, for orienting shells, and judging fixes.
+- [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene it heals, the diagnostics it reports with their codes and data, and the pool's errors, meters and part order when healing runs in workers.
+
 ## Documentation
 
 This README is the package's documentation for its users: what healing is for, every export, every fix, what it writes and says. The [kerne README](https://github.com/ncotb/kerne#readme) documents the other packages, the tools and the whole architecture. For developers of this package: [`docs/dev-notes.md`](docs/dev-notes.md) (the rules behind each fix, with the alternatives, and what's open) and [`docs/reference-healers.md`](docs/reference-healers.md) (what OCCT's and SMLib's healers do, in detail).
@@ -60,7 +67,7 @@ Each fix is on by default but those in `FIXES_OFF_BY_DEFAULT` (the three pcurveM
 | `pcurveEnds` | on | `fix/ends.ts` | a vertex's and an edge's tolerance grown to bridge the gaps between the source's p-curves' ends (through the surface) and their vertices |
 | `edgeTolerance` | on | `fix/tolerance.ts` | an edge's tolerance grown to 1.1 x what's measured: its p-curves' deviation from its curve, or for a bare use its curve's distance from the surface (by the face API's projection, a grid bound, else a trace, whose p-curve is stored where the edge grows) |
 | `vertexTolerance` | on | `fix/ends.ts` | a vertex's tolerance grown to 1.1 x the gaps to its edges' curves' ends |
-| `coincidentEdges` | on | `fix/coincident.ts` | two consecutive edges of a loop in trouble, leaving their vertex under 0.1 rad apart and within their tolerance of each other for over 10 x it and 0.005 mm (or whose images on the face retrace each other): merged up to where they part, both split there, the stretch one edge shared by the faces that used either, the spike removed, a face left with no area removed (rows added, removed, renumbered) |
+| `coincidentEdges` | on | `fix/coincident.ts` | two consecutive edges of a loop in trouble, leaving their vertex under 0.1 rad apart and within their tolerance of each other for over 10 x it and 0.005 mm (or whose images on the face retrace each other): merged up to where they part, both split there, the stretch one edge shared by the faces that used either, the spike removed, a face left with no area removed (rows added, removed, renumbered); not where a face using one edge and a face using the other lie back to back along the stretch (within 0.1 rad) but not on each other whole, which the merge would fold onto each other |
 | `trimOvershoot` | on | `fix/overshoot.ts` | two consecutive edges of a loop in trouble whose curves cross within the part's uncertainty near their vertex and run on past it: both trimmed at the crossing, their p-curves with them, the vertex moved there and its tolerance measured again |
 | `vertexOnEdge` | on | `fix/touch.ts` | two loops of one face meeting at a point to rounding (1e-6 x the tolerance) without a shared vertex: the edge split at the other loop's vertex, or the two coincident vertices merged |
 | `orientShells` | on | `fix/shells.ts` | faces turned whole where a shell uses an edge twice the same way; a face's sense flipped to its loops' where they run against it, its neighbours agree and the loops' 3D winding confirms; a solid's closed shell facing the wrong way for its nesting turned, by its exact signed volume and point classification |
@@ -69,7 +76,7 @@ Each fix is on by default but those in `FIXES_OFF_BY_DEFAULT` (the three pcurveM
 How they interact:
 
 - **Order matters.** vertexSplit runs on the source's tolerances, before vertexTolerance would grow the vertex to cover the gap it splits. segmentJoin runs first of the topology fixes, since the face API derives no range for an edge with a curve and no vertices. poleClose, shortEdgeCollapse and sliverCollapse run before the curves' fixes so those measure the new lines and merged vertices. pcurveTight's fits are taken by the curves' walk. coincidentEdges, trimOvershoot and vertexOnEdge run on the curves' ranges and grown tolerances, in that order, each on the last one's rows; where any acted, every edge's curve's ends and every use's p-curve's ends are measured again and tolerances grown by vertexTolerance's and pcurveEnds' rules where those are on (`fix/settle.ts`, said as "after the topology fixes: ..."). orientShells runs on the healed model, and looseSide after it.
-- **"A loop in trouble"** gates coincidentEdges and trimOvershoot: the face API sees the loop cross or overlap itself, or the pair crosses in the face's (u, v) away from its vertex. Elsewhere a merge or trim gains nothing and can break the face or a neighbour; a merge that makes another face cross itself more is left.
+- **"A loop in trouble"** gates coincidentEdges and trimOvershoot: the face API sees the loop cross or overlap itself, or the pair crosses in the face's (u, v) away from its vertex. Elsewhere a merge or trim gains nothing and can break the face or a neighbour; a merge that makes another face cross itself more is left, and so is one whose neighbours across the pair face opposite ways along the stretch but don't lie on each other whole (tangent there only: merged, they would cover each other there; lying on each other whole, they are a slit, which the merge closes and flatPieceDrop removes).
 - **A bare use** (no p-curve) stays bare unless healing changes its edge: where the face API's projection finds its curve within the edge's tolerance, nothing is stored or traced; past it (or where it can't project), the trace's p-curve is stored and the edge grown to cover it. With `edgeTolerance` off, bare uses aren't measured at all. The pcurveMissing fixes store a p-curve for every bare use of their surface kind (independent of each other, so they compose) for consumers that want them all (B-rep operations, experiments).
 - **Every p-curve a fix writes** (a trace's or a projection's fit, a reparameterized one) is kept on its surface's domain: where it's past a side of a direction that isn't periodic as consumers read the face (the surface's period, the face API's, or the surface closing there in fact) (a fit overshooting the iso-line it runs along, which the face API and every consumer refuse to evaluate), its poles are clamped onto it (`fix/domain.ts`), where that moves it by at most 10 x its edge's tolerance; the move is covered by the edge's tolerance and reported under that fix.
 - **Topology changes** (segmentJoin, vertexSplit, poleClose, shortEdgeCollapse, sliverCollapse, loopSense, coincidentEdges, vertexOnEdge) and trimOvershoot's moved vertex make the analysis keep the source model whole, and healing again starts from it.
@@ -89,7 +96,7 @@ Returns a `HealedPart`: `model` (the healed model, or the one given where nothin
 
 ### `healScene(scene, opts?, module?): Promise<void>`
 
-Heals every part with a B-rep model in place: `part.brep.model` replaced where it changed, `part.brep.analysis` set, `part.brep.outline` redrawn from the healed model (a moved pole moves it), `part.brep.healMs` set to the part's `ms` (deleted where healing failed), and the parts' diagnostics appended to `scene.diagnostics` in the parts' order however many heal at once. With healing off, only the parts healed before (with an analysis) are visited, put back as their sources. `opts` a `HealSceneOptions`: `HealOptions` plus
+Heals every part with a B-rep model in place: `part.brep.model` replaced where it changed, `part.brep.analysis` set, `part.brep.healMs` set to the part's `ms` (deleted where healing failed), and the parts' diagnostics appended to `scene.diagnostics` in the parts' order however many heal at once. With healing off, only the parts healed before (with an analysis) are visited, put back as their sources. `opts` a `HealSceneOptions`: `HealOptions` plus
 
 - `healer`: a `PartHealer`, where each part heals (default: `healPart` here, with `module`);
 - `concurrency`: parts at once (default 1);
@@ -109,6 +116,7 @@ Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): fr
 | `heal` | true | the master switch; false leaves every model as it is, but puts a healed one given its analysis back as its source |
 | `fixes` | each on but `FIXES_OFF_BY_DEFAULT` | `Partial<Record<HealFix, boolean>>`, each fix on or off by its name in `HEAL_FIXES` (aliases aren't taken here) |
 | `pcurveFitTolerance` | `PCURVE_FIT_TOLERANCE` | mm: what a p-curve healing makes for a bare use (a trace's, a pcurveMissing fix's) is fitted within where the curve allows and that's tighter than its edge's tolerance, else at the edge's |
+| `firstFreshId` | one above every id in the model | the least id a row healing makes (a split edge's second piece and its uses') takes: one above the source file's largest id, so none is another entity's in the file (a STEP writer keeps ids). `healScene` gives the scene's `firstFreshId` (STEP's importer sets it) where this is absent |
 | `progress` | none | `(p: HealProgress) => void`, told where healing is: each fix as it starts (`{fix}`), a stage within one (`{fix, stage}`: loopSense's `faceBounds`, orientShells' `faces` and `shells`, at most every `PROGRESS_MS` with `done` and `total` from within), and the stages no one fix's (`curves` every 200 coedges with the face's row and the coedge's and edge's ids, `ranges`, `judging`, `finishing`); consumers read the data, `healProgressWords(p)` gives its words |
 
 ### Constants and helpers (`@ncotb/cad-heal/options`, re-exported by `@ncotb/cad-heal`)
@@ -119,7 +127,7 @@ Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): fr
 - `fixesOn(opts)`: the fixes the options turn on, in `HEAL_FIXES` order (none where `heal` is false); throws on an unknown name. `fixesMask(fixes)`: the healing row's bitmask.
 - `HEAL_BY_DEFAULT` (true): whether importers heal unless told (step-import, `stepconv`, kerne-gui).
 - `PCURVE_FIT_TOLERANCE` (0.0025 mm): `MESH_FIT` (0.05, tess-kerne's own fraction of the deflection for projecting a bare use) x the fine profile's linear deflection, so a stored p-curve is as good as the mesher's own at every profile.
-- `HEAL_VERSION` (15): bumped whenever the same model and options heal to other bytes, so a model healed by another version heals again from its source.
+- `HEAL_VERSION` (30): bumped whenever the same model and options heal to other bytes, so a model healed by another version heals again from its source.
 
 ### Workers
 
@@ -143,11 +151,12 @@ pool.dispose();
 ### Lower level
 
 - `compactCurves(model, sourceCurves)`: the model without the curve rows from `sourceCurves` on (healing's) that nothing references, references renumbered (itself where there are none); the source's rows are always kept. healPart calls it.
+- `trimsAsBases(model)`: cad-brep's rule 4 (`trimAsBasis`) on every use of a model edited in place: `{model, based}`, the model itself where no use takes its basis. healPart calls it last.
 - `traceRows(traces)`: the analysis's trace rows from the curves' walk's record, in coedge order.
 
 ## What healing writes
 
-The healed model holds the repairs themselves (p-curves made or reparameterized, tolerances grown, edges split and merged, faces turned, poles moved); healing only appends curve rows, so the source's stay. Its analysis (cad-brep's analysis buffer, `analysis-layout.ts`, tied to the healed model by its SHA-256) holds:
+The healed model holds the repairs themselves (p-curves made or reparameterized, tolerances grown, edges split and merged, faces turned, poles moved); healing only appends curve rows, so the source's stay. It's the builder's own model, a fixed point of cad-brep's rules: where healing gives an edge the range a use's trimmed p-curve is trimmed to, the use takes the trim's basis as rule 4 has it (`trimsAsBases`, last), so a rebuild (a JSON round trip) gives the same bytes. Its analysis (cad-brep's analysis buffer, `analysis-layout.ts`, tied to the healed model by its SHA-256) holds:
 
 - **per coedge:** `pcurveFrom` (none, given, healed), `deviation` (its p-curve's measured deviation), `givenPcurve` and `givenRange` (the source's);
 - **per edge and vertex:** `toleranceFrom`, `givenTolerance`, `toleranceError` (1 where healing grew the tolerance past its error limit: input beyond repair); per edge `rangeFrom` and `givenRange`;

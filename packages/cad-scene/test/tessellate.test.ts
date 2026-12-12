@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
 import { tagged, tagOf } from './models.ts';
-import { dispatchOrder, failedPart, hasCode, tessellateScene, type Scene, type TessellationRequest,
+import { coded, dispatchOrder, failedPart, hasCode, tessellateScene, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
+/** A fake backend's note (a neutral code). */
+const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOut: 0 });
 
 // Five brep parts and a mesh part; the fake backend takes longer for earlier parts, so they
 // finish in reverse order, and fails part 2.
 function scene(): Scene {
   const brep = (i: number) => ({
-    brep: { format: 'step' as const, model: tagged(i) }, lods: [],
+    brep: { model: tagged(i) }, lods: [],
     name: `p${i}`, sources: [{ format: 'step', id: 100 + i }], properties: {},
     origin: [i, 0, 0] as [number, number, number],
   });
@@ -38,7 +40,7 @@ function fake() {
       inFlight--;
       if (i === 2) throw new Error('boom');
       return { origin: req.origin!, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [{ severity: 'info', message: `part ${i}` }] };
+        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [note(`part ${i}`)] };
     },
   };
   return t satisfies Tessellator;
@@ -57,10 +59,11 @@ for (const concurrency of [1, 3]) {
     assert.deepEqual(r.meshes.get(4)!.origin, [3, 0, 0]);
     assert.deepEqual(t.seen.map((q) => [100 + tagOf(q.data), q.linearDeflection]).sort(),
       [[100, 0.254], [101, 0.254], [102, 0.254], [103, 0.254], [104, 0.254]]);
-    // (The fake's own words, and the part that threw by its code and data.)
-    assert.deepEqual(r.diagnostics.map((d) => [d.code ?? d.message, d.data, d.source?.id]),
-      [['part 0', undefined, 100], ['part 1', undefined, 101], ['tessellation.failed', { error: 'boom' }, 102],
-        ['part 3', undefined, 103], ['part 4', undefined, 104]]);
+    // (The fake's notes, and the part that threw, by their codes and data.)
+    const said = (text: string) => ['occt.printed', { text, charsLeftOut: 0 }];
+    assert.deepEqual(r.diagnostics.map((d) => [d.code, d.data, d.source?.id]),
+      [[...said('part 0'), 100], [...said('part 1'), 101], ['tessellation.failed', { error: 'boom' }, 102],
+        [...said('part 3'), 103], [...said('part 4'), 104]]);
     if (concurrency > 1) assert.notDeepEqual(finished, [0, 1, 2, 4, 5]);
   });
 }
@@ -207,17 +210,9 @@ test('tessellateScene: a part\'s analysis (healed) passed with its request, its 
 
 test('tessellateScene outlines: faces with no triangles or no range outlined; a failed part all outlines', async () => {
   const s = scene();
-  const asked: { part: number; faces: number[]; linearDeflection: number }[] = [];
-  for (const i of [0, 1, 2, 4]) {
-    const p = s.parts[i]!;
-    // Faces 10, 11, 12 of each brep part; an outline of 2 points for each face asked for.
-    p.brep!.outline = ({ faces, linearDeflection }) => {
-      const want = [10, 11, 12].filter((f) => !faces || faces.has(f));
-      asked.push({ part: i, faces: want, linearDeflection });
-      return { faces: [10, 11, 12], positions: Float32Array.from(want.flatMap((f) => [f, 0, 0, f, 1, 0])),
-        outlines: want.map((f, k) => ({ source: f, start: 2 * k, count: 2 })) };
-    };
-  }
+  // Faces 10, 11, 12 of each brep part (models.ts: face f the unit square at x = 2f), the source's outlines their
+  // four edges each.
+  for (const i of [0, 1, 2, 4]) s.parts[i]!.brep = { model: tagged(i === 4 ? 3 : i, [10, 11, 12]) };
   const t = fake();
   const tessellate = t.tessellate.bind(t);
   // Face 10 meshed, 11 a range of none, 12 left out; part 0 all three meshed (11 split, one piece empty).
@@ -244,26 +239,25 @@ test('tessellateScene outlines: faces with no triangles or no range outlined; a 
   assert.equal(r.meshes.get(0)!.faceOutlinePositions, undefined);
   // Part 1: 11 and 12 outlined (11 by the backend); 12 given a range of none at the end.
   const m1 = r.meshes.get(1)!;
-  assert.deepEqual(m1.faceOutlines!.map((o) => o.source), [11, 12]);
-  // 11's the backend's polyline, 12's the source's after it.
-  assert.deepEqual(Array.from(m1.faceOutlinePositions!), [7, 7, 7, 8, 8, 8, 12, 0, 0, 12, 1, 0]);
-  assert.deepEqual(m1.faceOutlines!.map((o) => [o.start, o.count]), [[0, 2], [2, 2]]);
+  assert.deepEqual(m1.faceOutlines!.map((o) => o.source), [11, 12, 12, 12, 12]);
+  // 11's the backend's polyline, 12's the source's after it: its square's edges, minus the origin (1, 0, 0).
+  assert.deepEqual(Array.from(m1.faceOutlinePositions!), [7, 7, 7, 8, 8, 8,
+    23, 0, 0, 24, 0, 0, 24, 0, 0, 24, 1, 0, 24, 1, 0, 23, 1, 0, 23, 1, 0, 23, 0, 0]);
+  assert.deepEqual(m1.faceOutlines!.map((o) => [o.start, o.count]), [[0, 2], [2, 2], [4, 2], [6, 2], [8, 2]]);
   assert.deepEqual(m1.faces.map((f) => [f.source, f.count]), [[10, 3], [11, 0], [12, 0]]);
   assert.equal(m1.faces[2]!.start, m1.indices.length);
   // Part 2 failed: a mesh of its faces, no triangles, all outlined; the error still said.
   const m2 = r.meshes.get(2)!;
   assert.deepEqual([m2.indices.length, m2.faces.map((f) => [f.source, f.count])], [0, [[10, 0], [11, 0], [12, 0]]]);
-  assert.deepEqual(m2.faceOutlines!.map((o) => o.source), [10, 11, 12]);
+  assert.deepEqual(m2.faceOutlines!.map((o) => o.source), [10, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12]);
   assert.deepEqual(m2.origin, [2, 0, 0]);
   assert.deepEqual(r.diagnostics.filter((d) => hasCode(d, 'tessellation.failed')).map((d) => [d.severity, d.data]),
     [['error', { error: 'boom' }]]);
-  // The deflection asked for, as the backend's request.
-  assert.ok(asked.every((a) => a.linearDeflection === 0.2), JSON.stringify(asked));
   // Off by default: no outlines, failed parts absent.
   const plain = await tessellateScene(s, fake(), { linearDeflection: 0.2 });
   assert.ok(!plain.meshes.has(2) && [...plain.meshes.values()].every((m) => !m.faceOutlines));
-  // A part that can't outline: as before.
-  delete s.parts[2]!.brep!.outline;
+  // A part without faces to outline: as before.
+  s.parts[2]!.brep = { model: tagged(2) };
   assert.ok(!(await tessellateScene(s, fake(), { outlines: true })).meshes.has(2));
 });
 
@@ -275,11 +269,7 @@ test('tessellateScene measures: asked for and kept per part (who measured), not 
   const s = scene();
   s.parts = [s.parts[0]!, s.parts[1]!];
   const asked: boolean[] = [];
-  for (const p of s.parts) p.brep!.outline = ({ faces }) => {
-    const want = [10, 11, 12, 13].filter((f) => !faces || faces.has(f));
-    return { faces: [10, 11, 12, 13], positions: Float32Array.from(want.flatMap((f) => [f, 0, 0, f, 1, 0])),
-      outlines: want.map((f, k) => ({ source: f, start: 2 * k, count: 2 })) };
-  };
+  s.parts.forEach((p, i) => { p.brep = { model: tagged(i, [10, 11, 12, 13]) }; });
   const t = fake();
   t.tessellate = async (req) => {
     asked.push(!!req.measures);
@@ -302,11 +292,12 @@ test('tessellateScene measures: asked for and kept per part (who measured), not 
   assert.equal(s.parts[1]!.measures, theirs);
   // 11 partly (whole outline from the source, not the backend's), 12 failed (the source's), 13 unverified.
   const m = r.meshes.get(0)!;
-  assert.deepEqual(m.faceOutlines!.map((o) => o.source).sort(), [11, 12, 13]);
+  assert.deepEqual([...new Set(m.faceOutlines!.map((o) => o.source))].sort(), [11, 12, 13]);
+  assert.equal(m.faceOutlines!.length, 12);
   assert.ok(!Array.from(m.faceOutlinePositions!).includes(7), 'the backend\'s outline of a partly failed face');
   assert.deepEqual(m.faces.map((f) => [f.source, f.count]), [[10, 6], [11, 6], [13, 6], [12, 0]]);
   // Part 1 judged by its own measures: only face 10 measured, meshed whole; the rest by the no-triangles rule.
-  assert.equal(r.meshes.get(1)!.faceOutlines!.map((o) => o.source).join(), '12');
+  assert.equal(r.meshes.get(1)!.faceOutlines!.map((o) => o.source).join(), '12,12,12,12');
   // Off: not asked for.
   asked.length = 0;
   const plain = scene();
@@ -337,8 +328,7 @@ test('tessellateScene measures: a face several shells use counted (its uses), so
     b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   }
   const s = scene();
-  s.parts = [{ ...s.parts[0]!, brep: { format: 'step', model: b.finish(),
-    outline: () => ({ faces: [10], positions: new Float32Array(), outlines: [] }) } }];
+  s.parts = [{ ...s.parts[0]!, brep: { model: b.finish() } }];
   const t = fake();
   t.tessellate = async (req) => ({ origin: req.origin!, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0),
     indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2),
@@ -355,8 +345,8 @@ test('a backend that takes no B-rep models: nothing meshed, an error saying so',
     { linearDeflection: 0.2, angularDeflection: 0.5 });
   assert.equal(r.meshes.size, 0);
   assert.equal(t.seen.length, 0);
-  assert.deepEqual(r.diagnostics, [{ severity: 'error',
-    message: '5 B-rep parts not meshed: the backend (fake 1) takes step, not B-rep models (cad-brep)' }]);
+  assert.deepEqual(r.diagnostics, [coded('error', 'tessellation.brepRefused',
+    { count: 5, backend: 'fake 1', formats: ['step'] })]);
   // A scene without B-rep parts: nothing to say.
   const none = await tessellateScene({ ...scene(), parts: [scene().parts[3]!] }, { ...t, info: { ...t.info,
     formats: ['step'] } });
@@ -365,7 +355,7 @@ test('a backend that takes no B-rep models: nothing meshed, an error saying so',
 
 test('a failed part: an error and no triangles; faces that failed beside triangles, or no triangles without an error, '
   + 'are not', () => {
-  const error = { severity: 'error' as const, message: 'm' }, warning = { severity: 'warning' as const, message: 'm' };
+  const error = { ...note('m'), severity: 'error' as const }, warning = { ...note('m'), severity: 'warning' as const };
   const none = new Uint32Array(), some = new Uint32Array([0, 1, 2]);
   assert.equal(failedPart({ indices: none, diagnostics: [warning, error] }), true);
   assert.equal(failedPart({ indices: some, diagnostics: [error] }), false);
@@ -376,7 +366,9 @@ test('a failed part: an error and no triangles; faces that failed beside triangl
 test('tessellateScene outlines: a part whose outlining throws keeps its mesh, with a warning from the part',
   async () => {
   const s = scene();
-  s.parts = [{ ...s.parts[0]!, brep: { ...s.parts[0]!.brep!, outline: () => { throw new RangeError('lost'); } } }];
+  // (A model whose edges can't be read: outlining it throws; meshing it doesn't, the fake backend reading its tag.)
+  const model = Object.create(tagged(0, [10]), { edge: { get() { throw new RangeError('lost'); } } });
+  s.parts = [{ ...s.parts[0]!, brep: { model } }];
   const r = await tessellateScene(s, fake(), { linearDeflection: 0.01, angularDeflection: 0.5, outlines: true });
   assert.ok(r.meshes.get(0)?.indices.length, 'its mesh kept');
   assert.deepEqual(r.diagnostics.flatMap((d) => (hasCode(d, 'mesh.outlineFailed') ? [[d.severity, d.data.error,

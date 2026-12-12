@@ -1,6 +1,6 @@
 {
   "name": "@ncotb/vite",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "The Vite setup for apps built on kerne's packages: browser stubs, module workers, no pre-bundling of kerne, precaching of its WebAssembly modules, a licenses.md",
   "license": "AGPL-3.0-only",
   "type": "module",

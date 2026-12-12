@@ -33,6 +33,7 @@ import { KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import { HEAL_BY_DEFAULT, HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { healTestScene, stepOf } from '../../cad-heal/test/scene.ts';
 import { hostLine } from '../../../scripts/host.ts';
+import { writeContentListing } from '../../../scripts/content-listing.ts';
 import { main } from '../bin/viewer.ts';
 import { defaultChrome, launchChrome } from '../server/headless.ts';
 
@@ -119,6 +120,9 @@ fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-data
 // (test_corpus/demos/pull.sh); and one it fails by construction, whatever its mesher's progress: conical-surface's #77
 // at 1.2e-6 mm, past its point cap.)
 fs.copyFileSync(path.join(repo, 'test_corpus/demos/6dof-arm-concept.stpZ'), path.join(content, 'arm.stpZ'));
+// A part whose mesh isn't a closed manifold, healed (#7827: mesh edges used four times).
+fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/'
+  + 'bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp'), path.join(content, 'sheet.stp'));
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/occt-import-js/test/testfiles/conical-surface/'
   + 'conical-surface.step'), path.join(content, 'conical-surface.step'));
 // as1 with its nut-bolt assemblies' nut (its occurrence: the tree's name for it, three levels down, so no row of it is
@@ -130,6 +134,13 @@ const longName = 'nut_3-with-a-name-long-enough-to-be-the-widest-row-in-any-font
   if (text.split(occurrence).length !== 2) throw new Error(`as1: not one ${occurrence}`);
   fs.writeFileSync(path.join(content, 'as1-long-name.stp'),
     text.replace(occurrence, `NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','${longName}'`), 'latin1');
+}
+// as1 with nut_3 named in GBK, its bytes raw as a Chinese CAD system writes them (D7F3 D0CD: \u5de6 \u578b), for
+// STEP text encoding.
+{
+  const text = fs.readFileSync(step, 'latin1'), occurrence = "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_3'";
+  fs.writeFileSync(path.join(content, 'as1-gbk.stp'),
+    text.replace(occurrence, "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_\xd7\xf3T\xd0\xcd'"), 'latin1');
 }
 // as1 with an author of its own beside a placeholder, and a model with no metadata but its format (Model Details).
 fs.writeFileSync(path.join(content, 'as1-authored.stp'), fs.readFileSync(step, 'latin1').replace("('Author')",
@@ -356,7 +367,8 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
   if (!opts.keepSettings) await send('Page.addScriptToEvaluateOnNewDocument', { source: FRESH_SETTINGS }, sessionId);
   if (opts.noDetails) {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('kerne-gui.settings',
-      JSON.stringify({ ...JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'), 'Selected details': false }));
+      JSON.stringify({ ...JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'),
+        'Interaction/Selected details': 'off' }));
     } catch {}` }, sessionId);
   }
   if (opts.first) await send('Page.addScriptToEvaluateOnNewDocument', { source: opts.first }, sessionId);
@@ -1095,14 +1107,18 @@ await check('hide others and transparency', async () => {
 // the page stays usable; closed by its x, not by Escape (nor the menu, which a press elsewhere closes: desktop
 // browsers leave fullscreen on Escape); a long press on a touch screen opening the menu too; recorded
 // and replayed in a fresh page with the same overrides.
-// The tree's context menu ends with Selection's actions: what's before them (else the whole menu, so it doesn't match).
-const SELECT_ITEMS = ['Select parent', 'Select children', 'Select none', 'Select all', 'Invert selection',
-  'Select by ID...', 'Hide selected', 'Show selected', 'Reveal selected'];
+// The tree's context menu: Pick... (the view's) and Details first, then the node's own items, Visibility and
+// appearance's among them (its group's button left out), then Selection's group last: the node's own items alone
+// (else the whole menu, so it doesn't match).
+const SELECT_ITEMS = ['Selection', 'Select parent', 'Select children', 'Select none', 'Select all', 'Invert selection',
+  'Select by ID...', 'Hide selected', 'Show selected', 'Reveal selected', 'Selected details'];
 // (A node's problems item, last where it has any, healing's warnings among them, left out too.)
 const ownItems = (all: string[]) => {
-  const items = /^\d+ Errors?, \d+ Warnings?\.\.\.$/.test(all.at(-1) ?? '') ? all.slice(0, -1) : all;
-  return JSON.stringify(items.slice(-SELECT_ITEMS.length)) === JSON.stringify(SELECT_ITEMS)
-    ? items.slice(0, -SELECT_ITEMS.length) : items;
+  let items = /^\d+ Errors?, \d+ Warnings?\.\.\.$/.test(all.at(-1) ?? '') ? all.slice(0, -1) : all;
+  if (JSON.stringify(items.slice(-SELECT_ITEMS.length)) !== JSON.stringify(SELECT_ITEMS)) return items;
+  items = items.slice(0, -SELECT_ITEMS.length);
+  const first = items.indexOf('Details');
+  return items.slice(first + 1).filter((x) => x !== 'Visibility and appearance');
 };
 await check('override appearance', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&record`, `(async () => {
@@ -1120,12 +1136,12 @@ await check('override appearance', async () => {
       const allowed = row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true,
         clientX: b.left + 20, clientY: b.top + 5 }));
       // (The browser's own menu not shown.)
-      return [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent).concat(allowed ? ['shown']
+      return [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent).concat(allowed ? ['shown']
         : []);
     };
     const panel = async (id) => {
       await menuFor(id);
-      [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === 'overrideAppearance')
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === 'overrideAppearance')
         .click();
       await frame();
       const d = document.querySelector('dialog.cv-dialog.floating');
@@ -1209,7 +1225,7 @@ await check('override appearance', async () => {
     const cb = childRow.getBoundingClientRect();
     childRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: cb.left + 20,
       clientY: cb.top + 5 }));
-    [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === 'overrideAppearance')
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === 'overrideAppearance')
       .click();
     await frame();
     follows.push(titled(), ui.selected().join() === String(other) ? 'other selected' : 'selection changed');
@@ -1223,7 +1239,7 @@ await check('override appearance', async () => {
     row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: b.left + 20,
       clientY: b.top + 5 }));
     await new Promise((res) => setTimeout(res, 700));
-    const pressed = [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
+    const pressed = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent);
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     // (The rows were selected here through the interface, which replay doesn't repeat: none at the end.)
     ui.select([]);
@@ -1239,7 +1255,7 @@ await check('override appearance', async () => {
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
   expect(JSON.stringify(ownItems(a.items as string[])) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity","Expand all",' +
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Expand all",' +
       '"Collapse all"]' && !!a.closed, `the menu (an assembly's: its subtree's folding too): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
@@ -1268,8 +1284,8 @@ await check('override appearance', async () => {
   // (The child has an override of its own by then.)
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
     '["Hide","Show","Reveal","Hide others",' +
-        '"Show others","Show all","Override Appearance...","Remove Appearance Override",' +
-        '"Make transparent","Restore opacity"]',
+        '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
+        '"Override Appearance..."]',
     `a long press: ${j}`);
   // Recorded once each change was made (the box's input not, its change yes), Hide and Show selected as buttons.
   expect(a.rec.events.filter((e) => e.type === 'appearance').length === 7, `recorded: ${JSON.stringify(
@@ -1312,8 +1328,8 @@ await check('tree menu others and selected', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      const items = [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
-      [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === choose).click();
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent);
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === choose).click();
       await frame();
       const st = cadViewer.state();
       return { items, hidden: [...st.hidden].sort(), shown: [...st.shown].sort() };
@@ -1361,11 +1377,13 @@ await check('tree menu others and selected', async () => {
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined });
   const same = (x: { hidden: string[]; shown: string[] }, y: { hidden: string[]; shown: string[] }) =>
     JSON.stringify([x.hidden, x.shown]) === JSON.stringify([y.hidden, y.shown]);
-  const items = a.othersSel.items as string[];
+  // (The node's own items: Details and the groups' buttons left out.)
+  const items = (a.othersSel.items as string[]).filter((x) => !['Details', 'Visibility and appearance', 'Selection']
+    .includes(x));
   expect(JSON.stringify(items.slice(0, 6)) === '["Hide 2","Show 2","Reveal 2","Hide others",' +
       '"Show others","Show all"]' &&
-    JSON.stringify(items.slice(-3)) === '["Hide selected","Show selected","Reveal selected"]' &&
-    items.at(-4) === 'Select by ID...',
+    JSON.stringify(items.slice(-4)) === '["Hide selected","Show selected","Reveal selected","Selected details"]' &&
+    items.at(-5) === 'Select by ID...',
   `the items: ${j}`);
   expect(same(a.othersSel, a.want.othersSel) && a.othersSel.hidden.length > 0 &&
     !a.othersSel.hidden.some((p: string) => a.paths.slice(0, 2).includes(p)), `Hide others on the selection: ${j}`);
@@ -1411,9 +1429,11 @@ await check('reveal', async () => {
     // A node's menu (the tree's): its items, greyed or not; one chosen.
     const menu = async (id, choose) => {
       ui.panel().onContextMenu(id, 100, 100);
-      const items = [...document.querySelectorAll('.cv-menu button')].map((b) => (b.disabled ? '-' : '') +
-        b.textContent);
-      if (choose) [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === choose).click();
+      // (The node's own items: Details and the groups' buttons left out.)
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].filter((b) => !['details',
+        'pick', 'appearanceGroup', 'selectionGroup'].includes(b.dataset.action)).map((b) => (b.disabled ? '-' : '')
+        + b.textContent);
+      if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === choose).click();
       else document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       await frame();
       await cadViewer.idle();
@@ -1538,7 +1558,7 @@ await check('reveal', async () => {
     // gone, the selection's or not; then Reveal selected again, r revealing the selection.
     const names = () => {
       ui.panel().onContextMenu(rod, 100, 100);
-      const items = [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => b.textContent);
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       const c = ui.controls().find((x) => x.object === ui && x.property === 'revealSelected');
       return [items.find((x) => /^(Reveal selected|Exit reveal)$/.test(x)) ?? null, c._name, c.$name.textContent];
@@ -1679,8 +1699,8 @@ await check('tree menu hide and show', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      const items = [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
-      if (choose) [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === choose).click();
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent);
+      if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === choose).click();
       await frame();
       return { items, open: !!document.querySelector('.cv-menu'), own: m.ownOverride(part) ?? null,
         hidden: m.hiddenInTree(part), drawn: viewer.nodes.nodes[part].object.visible };
@@ -1724,27 +1744,27 @@ await check('tree menu hide and show', async () => {
   const a = r.after;
   const j = JSON.stringify({ ...a, rec: undefined });
   expect(JSON.stringify(ownItems(a.plain!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]' && !a.plain!.open &&
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' && !a.plain!.open &&
     JSON.stringify(a.plain!.own) === '{"hidden":true}' && a.plain!.hidden && !a.plain!.drawn, `Hide: ${j}`);
   expect(JSON.stringify(ownItems(a.shown!.items)) ===
     '["Hide","Show","Reveal","Hide others",' +
-        '"Show others","Show all","Override Appearance...","Remove Appearance Override",' +
-        '"Make transparent","Restore opacity"]' &&
+        '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
+        '"Override Appearance..."]' &&
     JSON.stringify(a.shown!.own) === '{"hidden":false}' && !a.shown!.hidden && a.shown!.drawn, `Show: ${j}`);
   expect(JSON.stringify(a.hidden!.own) === '{"transparent":true,"alpha":0.5,"triangleEdges":true,"hidden":true}' &&
     a.hidden!.panel === 'hide', `Hide keeping the rest, the panel following: ${j}`);
   expect(a.removed!.own === null && !a.removed!.hidden && a.removed!.drawn && a.removed!.panel === 'inherit',
     `removed: ${j}`);
   expect(JSON.stringify(ownItems(a.after!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]',
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]',
     `no Remove without: ${j}`);
   type Several = { items: string[]; open: boolean; owns: unknown[]; selected: number[]; focused: number };
   const mu = a.multi as unknown as { hide: Several; show: Several; remove: Several; outside: Several; opened: Several;
     panel: string; name: string; p: number[] };
   // (How many, on several: Remove's those with an override, one of the two at first.)
   const all = '["Hide 2","Show 2","Reveal 2","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Remove Appearance Override 1",' +
-      '"Make transparent 2","Restore opacity 2"]';
+      '"Show others","Show all","Make transparent 2","Restore opacity 2","Remove Appearance Override 1",' +
+      '"Override Appearance..."]';
   const both = JSON.stringify(mu.p.slice(0, 2));
   expect(JSON.stringify(ownItems(mu.hide.items)) === all && JSON.stringify(mu.hide.owns) ===
     '[{"hidden":true},{"transparent":true,"alpha":0.5,"hidden":true},null]' && JSON.stringify(mu.hide.selected) ===
@@ -1753,12 +1773,11 @@ await check('tree menu hide and show', async () => {
     `Show on the selection: ${j}`);
   expect(mu.panel === `Override Appearance: ${mu.name}`, `Override Appearance... on the one clicked: ${j}`);
   expect(JSON.stringify(ownItems(mu.remove.items)) === '["Hide 2","Show 2","Reveal 2","Hide others",' +
-      '"Show others","Show all","Override Appearance...",' +
-    '"Remove Appearance Override 2",' +
-    '"Make transparent 2","Restore opacity 2"]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
+      '"Show others","Show all","Make transparent 2","Restore opacity 2",' +
+    '"Remove Appearance Override 2","Override Appearance..."]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
     `Remove on the selection: ${j}`);
   expect(JSON.stringify(ownItems(mu.outside.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Override Appearance...","Make transparent","Restore opacity"]' &&
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
   // The focus (the outlined row) moved to each row right-clicked, the selection kept.
@@ -1795,7 +1814,7 @@ await check('menu transparency', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === choose).click();
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === choose).click();
       await frame();
       return [p1, p2, p3].map((p) => m.ownOverride(p) ?? null);
     };
@@ -1826,6 +1845,96 @@ await check('menu transparency', async () => {
     JSON.stringify(a.restored), `replayed: ${j}`);
   return undefined;
 });
+// The context menu's x (top left) closes it; its groups (Visibility and appearance, Selection) start closed and open
+// in place; Details shows the node right-clicked's details, whatever Selected details says, the selection as it was,
+// until the selection changes; Selected details (Selection's, greyed with nothing selected) shows the selection's.
+await check('menu details and groups', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const m = viewer.nodes, details = document.getElementById('details');
+    const parts = m.nodes.filter((n) => n.kind === 'part').map((n) => n.id);
+    const open = async (id) => { ui.panel().onContextMenu(id, 100, 100); await frame(); };
+    const menu = () => document.querySelector('.cv-menu');
+    const item = (key) => menu().querySelector('[data-action="' + key + '"]');
+    const shown = (b) => !!b && b.offsetParent !== null;
+    ui.control('Settings/Interaction/Selected details').setValue('off');
+    ui.select([parts[0]]);
+    await frame();
+    const out = { hiddenAtFirst: details.hidden };
+    await open(parts[1]);
+    out.groupsClosed = !shown(item('selectParent')) && !shown(item('overrideAppearance')) && !shown(item('hide'))
+      && item('selectionGroup').getAttribute('aria-expanded') === 'false';
+    // (Its closed triangle the tree's closed expander's, as drawn.)
+    const tri = (el) => { const c = getComputedStyle(el, '::before');
+      return [c.borderLeftWidth, c.borderTopWidth, c.borderLeftColor]; };
+    const expander = document.querySelector('#tree .tree-expander.closed');
+    out.triangle = expander ? [tri(item('appearanceGroup')), tri(expander)] : null;
+    item('appearanceGroup').click();
+    await frame();
+    // (Hide and Show first in their group, Override Appearance... last.)
+    const inGroup = [...item('appearanceGroup').nextElementSibling.querySelectorAll('button')].map((b) =>
+      b.dataset.action);
+    out.appearance = [inGroup[0], inGroup[1], inGroup.at(-1)];
+    item('appearanceGroup').click();
+    // Dragged by its top row: the menu follows the pointer.
+    const top = menu().querySelector('.cv-menu-top'), before = menu().getBoundingClientRect();
+    const tr = top.getBoundingClientRect(), x0 = tr.right - 8, y0 = tr.top + tr.height / 2;
+    const send = (type, x, y) => top.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7,
+      isPrimary: true, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x,
+      clientY: y }));
+    send('pointerdown', x0, y0);
+    send('pointermove', x0 + 30, y0 + 20);
+    send('pointerup', x0 + 30, y0 + 20);
+    const after = menu().getBoundingClientRect();
+    out.dragged = [Math.round(after.left - before.left), Math.round(after.top - before.top), !!menu()];
+    item('selectionGroup').click();
+    await frame();
+    out.opened = shown(item('selectParent')) && !!menu() && item('selectionGroup').getAttribute('aria-expanded')
+      === 'true' && !shown(item('overrideAppearance'));
+    out.selectedDetailsOn = !item('selectedDetails').disabled;
+    item('close').click();
+    await frame();
+    out.closed = !menu();
+    await open(parts[1]);
+    item('details').click();
+    await frame();
+    out.details = { shown: !details.hidden, text: details.textContent, selected: [...ui.selected()] };
+    await open(parts[1]);
+    item('selectedDetails').click();
+    await frame();
+    out.selectedDetails = { shown: !details.hidden, text: details.textContent };
+    ui.select([parts[2]]);
+    await frame();
+    out.afterSelecting = details.hidden;
+    ui.select([]);
+    await open(parts[1]);
+    out.greyed = item('selectedDetails').disabled;
+    item('close').click();
+    out.names = [m.nodes[parts[0]].name, m.nodes[parts[1]].name];
+    out.ids = parts.slice(0, 3);
+    return out;
+  })()`) as { after: { hiddenAtFirst: boolean; groupsClosed: boolean; opened: boolean; selectedDetailsOn: boolean;
+    appearance: string[]; dragged: [number, number, boolean]; triangle: string[][] | null;
+    closed: boolean; details: { shown: boolean; text: string; selected: number[] };
+    selectedDetails: { shown: boolean; text: string }; afterSelecting: boolean; greyed: boolean; names: string[];
+    ids: number[] } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.hiddenAtFirst && a.groupsClosed && a.opened && a.selectedDetailsOn, `the groups, closed at first: ${j}`);
+  expect(a.closed, `the x closes the menu: ${j}`);
+  expect(JSON.stringify(a.appearance) === '["hide","show","overrideAppearance"]', `Visibility and appearance: ${j}`);
+  expect(JSON.stringify(a.dragged) === '[30,20,true]', `dragged by its top row: ${j}`);
+  expect(!!a.triangle && JSON.stringify(a.triangle[0]) === JSON.stringify(a.triangle[1]),
+    `a group's triangle the tree's: ${j}`);
+  // (The details' Name line names the node: Details', the one right-clicked; Selected details', the selection's.)
+  expect(a.details.shown && a.details.text.includes(`Name: ${a.names[1]} `) && JSON.stringify(a.details.selected)
+    === JSON.stringify([a.ids[0]]), `Details: the node right-clicked's, with Selected details off: ${j}`);
+  expect(a.selectedDetails.shown && a.selectedDetails.text.includes(`Name: ${a.names[0]} `),
+    `Selected details: the selection's: ${j}`);
+  expect(a.afterSelecting, `gone (Selected details off) once the selection changes: ${j}`);
+  expect(a.greyed, `Selected details greyed with nothing selected: ${j}`);
+  return undefined;
+});
 // A context menu taller than the window: within it, scrolling to its last item, its header kept at the top; a wheel
 // over it doesn't close it, one elsewhere does. In a window it fits, no scrolling.
 await check('menu scrolls', async () => {
@@ -1848,9 +1957,13 @@ await check('menu scrolls', async () => {
     await frame();
     const menu = document.querySelector('.cv-menu'), h = menu?.querySelector('.cv-menu-header');
     if (!menu || !h) return { spot, menu: !!menu };
+    // (Its groups opened: the menu at its tallest, kept in the window as it grows.)
+    for (const g of menu.querySelectorAll('button.group')) g.click();
+    await frame();
     const box = () => { const r = menu.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
     const out = { spot, inner: innerHeight, box: box(), scrolls: menu.scrollHeight > menu.clientHeight };
-    const last = [...menu.querySelectorAll('button')].at(-1);
+    // (The last shown: a closed group's items aren't.)
+    const last = [...menu.querySelectorAll('button')].filter((b) => b.offsetParent !== null).at(-1);
     last.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
     out.wheelInside = !!document.querySelector('.cv-menu');
     menu.scrollTop = menu.scrollHeight;
@@ -1859,7 +1972,8 @@ await check('menu scrolls', async () => {
     out.scrolled = menu.scrollTop;
     out.last = { top: lr.top - mr.top, bottom: mr.bottom - lr.bottom,
       seen: document.elementFromPoint(lr.left + 10, (lr.top + lr.bottom) / 2) === last };
-    out.header = { top: hr.top - mr.top, seen: document.elementFromPoint(hr.left + 10, (hr.top + hr.bottom) / 2)
+    // (The top row's: the x and the header, kept at the top together.)
+    out.header = { top: menu.querySelector('.cv-menu-top').getBoundingClientRect().top - mr.top, seen: document.elementFromPoint(hr.left + 10, (hr.top + hr.bottom) / 2)
       ?.closest('.cv-menu-header') === h };
     canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
     out.wheelOutside = !document.querySelector('.cv-menu');
@@ -1884,7 +1998,7 @@ await check('tree menu expand and collapse', async () => {
     await cadViewer.idle();
     const m = viewer.nodes, p = ui.panel();
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
-    const items = () => [...document.querySelectorAll('.cv-menu button')].map((x) => x.textContent);
+    const items = () => [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((x) => x.textContent);
     const close = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     // Every assembly at or below a node (the parts have no rows below them without the detail).
     const below = (id) => { const n = m.nodes[id]; return n.kind === 'assembly' && n.children?.length
@@ -1900,7 +2014,7 @@ await check('tree menu expand and collapse', async () => {
     const menu = async (id, choose) => {
       p.onContextMenu(id, 100, 100);
       const got = items();
-      if (choose) [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === choose).click();
+      if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === choose).click();
       else close();
       await frame();
       return got.filter((t) => /^(Expand|Collapse) all$/.test(t));
@@ -1965,7 +2079,7 @@ await check('view context menu', async () => {
       send('pointerup', x, y, { button: 0, buttons: 0 }); };
     const look = async () => {
       await frame();
-      const menu = [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
+      const menu = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => b.textContent);
       const f = document.querySelector('#tree .tree-row.focused');
       const h = viewer.highlights.highlight;
       return { menu, focused: f ? +f.dataset.id : null, selected: [...ui.selected()],
@@ -1987,7 +2101,7 @@ await check('view context menu', async () => {
     await frame();
     rightClick(spot.x, spot.y);
     out.right = await look();
-    [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'hide').click();
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'hide').click();
     await frame();
     out.hid = { part: !!m.ownOverride(part)?.hidden, other: !!m.ownOverride(other)?.hidden };
     ui.setOverride(part, {});
@@ -2038,19 +2152,22 @@ await check('view context menu', async () => {
     'left' | 'leftEmpty' | 'detail', { menu: string[]; focused: number | null; selected: number[]; lit: number }> };
   const a = r.after, j = JSON.stringify(a);
   const other = JSON.stringify([a.other]);
-  expect(a.right?.menu[0] === 'Hide' && a.right.menu.includes('Select children') && a.right.focused === a.part &&
+  expect(a.right?.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance'
+    && a.right.menu.includes('Select children') && a.right.focused === a.part &&
     JSON.stringify(a.right.selected) === other, `a right-click on a part: ${j}`);
   expect(JSON.stringify(a.hid) === '{"part":true,"other":false}', `its Hide: ${j}`);
   expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.length === 0 && a.rightEmpty.focused === a.part
     && a.rightEmpty.lit === 0, `a right-click on nothing: the cursor where it was, its highlight gone: ${j}`);
   expect(a.drag.menu.length === 0, `a right-drag: ${j}`);
-  expect(a.press.menu[0] === 'Hide' && a.press.focused === a.part && JSON.stringify(a.lifted.selected) === other &&
+  expect(a.press.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance' && a.press.focused === a.part
+    && JSON.stringify(a.lifted.selected) === other &&
     (a.liftedAfter as number) < 600,
     `a long press: ${j}`);
   expect(a.turned.menu.length === 0, `a finger that moves: ${j}`);
   expect(a.left.focused === a.part && JSON.stringify(a.left.selected) === JSON.stringify([a.part]) &&
     a.leftEmpty.focused === a.part && a.leftEmpty.selected.length === 0, `left clicks: ${j}`);
-  expect(a.detail.menu[0] === 'Hide' && ['face', 'edge', 'curve', 'vertex', 'point'].includes(a.detailKind as string) &&
+  expect(a.detail.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance'
+    && ['face', 'edge', 'curve', 'vertex', 'point'].includes(a.detailKind as string) &&
     a.detail.selected.length === 0, `at the detail level: ${j}`);
   return undefined;
 });
@@ -2123,7 +2240,7 @@ await check('pick list', async () => {
       if (spot.ids.length >= 3) break;
     }
     const out = { peeled: spot.ids };
-    const items = () => [...document.querySelectorAll('.cv-menu button')].map((b) => ({ text: b.textContent,
+    const items = () => [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => ({ text: b.textContent,
       divider: b.classList.contains('divider') }));
     // The tree's menu: no Pick....
     ui.panel().onContextMenu(spot.ids[0], 100, 100);
@@ -2151,7 +2268,7 @@ await check('pick list', async () => {
     send('pointerup', spot.x, spot.y, { button: 2, buttons: 0 });
     await frame();
     out.viewMenu = items();
-    [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'pick').click();
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'pick').click();
     await frame();
     await frame();
     const dialog = document.querySelector('dialog.cv-dialog[open]');
@@ -2289,7 +2406,7 @@ await check('pick list', async () => {
     send('pointerdown', spot.x, spot.y, { button: 2, buttons: 2 });
     send('pointerup', spot.x, spot.y, { button: 2, buttons: 0 });
     await frame();
-    [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'pick').click();
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'pick').click();
     await frame();
     await frame();
     out.again = { panels: document.querySelectorAll('dialog.cv-dialog[open]').length, same: document.querySelector(
@@ -2340,9 +2457,12 @@ await check('pick list', async () => {
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined });
   const ids = (x: number[]) => JSON.stringify(x);
   const menu = a.viewMenu as { text: string; divider: boolean }[];
-  const at = menu.findIndex((i) => i.text === 'Pick...');
-  expect(at > 0 && menu[at + 1]?.text === 'Select parent' && menu[at]!.divider && !menu[at + 1]!.divider &&
-    !(a.treeMenu as string[]).includes('Pick...'), `the menus: ${j}`);
+  // (Pick... first in the view's, Details after it, then a line before Visibility and appearance; Details first in
+  // the tree's.)
+  expect(menu.slice(0, 3).map((i) => i.text).join() === 'Pick...,Details,Visibility and appearance'
+    && !menu[0]!.divider
+    && menu[2]!.divider && !(a.treeMenu as string[]).includes('Pick...') && (a.treeMenu as string[])[0] === 'Details',
+  `the menus: ${j}`);
   const rows = a.rows as { id: number; name: string; icon: string }[];
   const n = rows.length;
   expect(a.peeled.length >= 3 && ids(rows.map((x) => x.id)) === ids(a.peeled), `the rows, nearest first: ${j}`);
@@ -2689,7 +2809,7 @@ await check('tree cursor drag', async () => {
       send('pointerdown', { button: 2, buttons: 2 });
       send('pointerup', { button: 2, buttons: 0 });
       await frame();
-      [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'pick').click();
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'pick').click();
       await frame();
       await frame();
       const d = document.querySelector('dialog.cv-dialog[open]');
@@ -2833,7 +2953,7 @@ await check('dialog drag', async () => {
     const b = row.getBoundingClientRect();
     row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
       clientY: b.top + 5 }));
-    [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === 'overrideAppearance')
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === 'overrideAppearance')
       .click();
     await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     return true;
@@ -2901,7 +3021,7 @@ await check('double tap', async () => {
     await cadViewer.idle();
     // (No details: shown once something is hovered or selected, at the top and on a phone nearly the view's width, they
     // take the pointer there.)
-    ui.controls().find((c) => c.key === 'Selected details').setValue(false);
+    ui.controls().find((c) => c.key === 'Selected details').setValue('off');
     viewer.zoomAll();
     const b = viewer.renderer.domElement.getBoundingClientRect();
     let on, off;
@@ -3154,22 +3274,27 @@ await check('tap marks and cube faces', async () => {
             by.set(f, [...by.get(f) ?? [], [x, y]]);
           }
         }
+        // (A finger takes the gnomon's labels and origin too, where they're over the cube: not faces.)
         for (const [f, ps] of by) {
+          if (!/^-?[01],-?[01],-?[01]$/.test(f)) continue;
           const mid = ps.reduce((s, p) => [s[0] + p[0] / ps.length, s[1] + p[1] / ps.length], [0, 0]);
           const far = [(p) => p[0], (p) => -p[0], (p) => p[1], (p) => -p[1], (p) => p[0] + p[1], (p) => p[0] - p[1],
             (p) => -p[0] + p[1], (p) => -p[0] - p[1]].map((g) => ps.reduce((a, p) => g(p) > g(a) ? p : a));
           const near = ps.reduce((a, p) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) <
             Math.hypot(a[0] - mid[0], a[1] - mid[1]) ? p : a);
-          out.push({ pose, face: f, points: [near, ...far], count: ps.length });
+          // (From the box's lower left: the box moves as the status below it changes height, a tap's message too.)
+          const rel = [near, ...far].map(([x, y]) => [x - b.left, y - b.bottom]);
+          out.push({ pose, face: f, points: rel, count: ps.length });
         }
       }
       return out;
     })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
     const results: { face: string; at: number[]; back: number[] }[] = [];
     for (const f of faces) for (const p of f.points) {
-      await evaluate(sid, `(async () => { viewer.setCamera(${JSON.stringify(f.pose)});
-        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))); })()`);
-      await touch('touchStart', [p]);
+      const b = await evaluate(sid, `(async () => { viewer.setCamera(${JSON.stringify(f.pose)});
+        await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        const b = viewer.gnomonBox.getBoundingClientRect(); return [b.left, b.bottom]; })()`) as number[];
+      await touch('touchStart', [[p[0]! + b[0]!, p[1]! + b[1]!]]);
       await touch('touchEnd', []);
       const back = await evaluate(sid, `(async () => { await cadViewer.idle();
         const s = viewer.cameraState(), v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v);
@@ -3194,7 +3319,8 @@ await check('tap marks and cube faces', async () => {
     // Remembered in this browser (as the last change left them).
     const s = JSON.parse(await evaluate(sid, `localStorage.getItem('kerne-gui.settings')`) as string) as
       Record<string, unknown>;
-    const stored = { marks: s['Tap marks'], markMs: s['Tap mark ms'] } as { marks: boolean; markMs: number };
+    const stored = { marks: s['Interaction/Tap marks'], markMs: s['Interaction/Tap mark ms'] } as { marks: boolean;
+      markMs: number };
     await control('Tap marks', true);
     // A long press last (its menu then open).
     await touch('touchStart', [[x, y + 120]]);
@@ -4255,7 +4381,7 @@ await check('item errors and warnings', async () => {
       // (A face's id is its part's too.)
       return hs.some((h) => !h.face && under(h.id, n.id)) || n.parent < 0 && hs.filter((h) => !h.face).length === 0;
     });
-    const items = () => [...document.querySelectorAll('.cv-menu button')].map((b) => b.textContent);
+    const items = () => [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => b.textContent);
     const close = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     const label = (e, w) => e + ' Error' + (e === 1 ? '' : 's') + ', ' + w + ' Warning' + (w === 1 ? '' : 's') + '...';
     const out = { nodes: [], counts: { errors: diagnostics.filter((d) => d.severity === 'error').length,
@@ -4301,9 +4427,9 @@ await check('item errors and warnings', async () => {
       const row = document.querySelector('#tree .tree-row[data-id="' + spot.id + '"] .tree-content');
       out.view = { id: spot.id, selectable: h ? getComputedStyle(h).userSelect : null,
         header: h ? { icon: h.querySelector('.tree-icon')?.outerHTML,
-        name: h.querySelector('.tree-name')?.textContent, first: h === document.querySelector('.cv-menu')
+        name: h.querySelector('.tree-name')?.textContent, first: h.parentElement === document.querySelector('.cv-menu')
           .firstElementChild } : null, rowIcon: row?.querySelector('.tree-icon')?.outerHTML ?? null,
-        name: m.nodes[spot.id].name, focused: document.querySelector('.cv-menu button') === document.activeElement };
+        name: m.nodes[spot.id].name, focused: document.querySelector('.cv-menu button[role=menuitem]') === document.activeElement };
       close();
     }
     return out;
@@ -4667,7 +4793,7 @@ await check('selection buttons in the tree', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      const off = [...document.querySelectorAll('.cv-menu button')].filter((x) => x.disabled).map((x) => x.textContent);
+      const off = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].filter((x) => x.disabled).map((x) => x.textContent);
       document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       return off;
     };
@@ -4691,7 +4817,7 @@ await check('selection buttons in the tree', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      const items = [...document.querySelectorAll('.cv-menu button')];
+      const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')];
       const divided = items.find((x) => x.dataset.action === 'selectParent')?.classList.contains('divider');
       items.find((x) => x.dataset.action === choose).click();
       return { divided, selected: [...ui.selected()] };
@@ -4701,7 +4827,8 @@ await check('selection buttons in the tree', async () => {
     const other = m.nodes.find((n) => n.kind === 'part' && n.parent !== asm && n.parent >= 0).id;
     ui.select([other]);
     const mp = await menu(part, 'selectParent');
-    out.menuParent = mp.divided && JSON.stringify(mp.selected) === JSON.stringify([asm]);
+    // (No line above it: Selection's group has none.)
+    out.menuParent = !mp.divided && JSON.stringify(mp.selected) === JSON.stringify([asm]);
     ui.select([other]);
     const mc = await menu(asm, 'selectChildren');
     out.menuChildren = JSON.stringify(mc.selected) === JSON.stringify(m.children(asm));
@@ -4727,7 +4854,8 @@ await check('selection buttons in the tree', async () => {
     o.exitReveal === false, `nothing selected, Selection's buttons greyed but Exit reveal: ${j}`);
   // (Hide or Show greyed where they'd change nothing: the root is shown.)
   expect(JSON.stringify(o.menuGreyed) === JSON.stringify(['Show', 'Select none', 'Invert selection', 'Hide selected',
-    'Show selected', 'Reveal selected']) && JSON.stringify(o.menuUngreyed) === '["Show"]' && o.menuExitReveal === false,
+    'Show selected', 'Reveal selected', 'Selected details']) && JSON.stringify(o.menuUngreyed) === '["Show"]'
+    && o.menuExitReveal === false,
   `nothing selected, the tree's menu's items on the selection greyed: ${j}`);
   return undefined;
 });
@@ -5234,7 +5362,7 @@ await check('phone', async () => {
       const b = row.getBoundingClientRect();
       row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
         clientY: b.top + 5 }));
-      [...document.querySelectorAll('.cv-menu button')].find((x) => x.dataset.action === 'overrideAppearance')
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === 'overrideAppearance')
         .click();
       await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
       const d = document.querySelector('dialog.cv-dialog.floating');
@@ -5369,9 +5497,10 @@ await check('settings', async () => {
     a.closed, `the dialog: ${j}`);
   expect(a.set.profile === 'custom' && !a.set.deflectionOff && a.set.mm === 0.07 && a.set.markMs === 1200 &&
     !a.set.smaa && a.set.classes.join() === 'cv-narrow,cv-coarse' && a.set.heal, `set: ${j}`);
-  expect(JSON.stringify(a.set.stored) === JSON.stringify({ Theme: 'dark', Layout: 'narrow', 'Touch behaviours': 'on',
-    'Shortcut hints': 'off', 'Tap mark ms': 1200, 'Antialiasing (SMAA)': false, 'B-Rep Meshing/Profile': 'custom',
-    'B-Rep Meshing/Deflection (mm)': 0.07 }), `remembered: what the user set, not the address's healing: ${j}`);
+  expect(JSON.stringify(a.set.stored) === JSON.stringify({ Theme: 'dark', Layout: 'narrow',
+    'Interaction/Touch behaviours': 'on', 'Interaction/Shortcut hints': 'off', 'Interaction/Tap mark ms': 1200,
+    'Lighting/Antialiasing (SMAA)': false, 'B-Rep Meshing/Profile': 'custom', 'B-Rep Meshing/Deflection (mm)': 0.07 }),
+  `remembered: what the user set, not the address's healing: ${j}`);
   expect(a.replayed.shininess === 77 && JSON.stringify(a.replayed.stored) === JSON.stringify(a.set.stored),
     `a replay's setting not remembered: ${j}`);
   const re = t.reloaded;
@@ -5406,11 +5535,13 @@ await check('about buttons', async () => {
     let a = await about();
     const button = (value) => a.d.querySelector('button[value="' + value + '"]');
     const buttons = a.buttons;
+    const label = button('clear').textContent;
     button('clear').click();
-    // (Its label says so for a while: the dialog's own words.)
-    for (let i = 0; i < 100 && button('clear').textContent !== 'Mesh cache cleared'; i++) await frame();
-    const cleared = { label: button('clear').textContent === 'Mesh cache cleared', open: a.d.open, said: document.getElementById('status')
-      .textContent };
+    const done = () => ui.outcomes().at(-1)?.op === 'clearCache';
+    for (let i = 0; i < 100 && !done(); i++) await frame();
+    // (Disabled, its label as it was: nothing in the row moves.)
+    const cleared = { outcome: ui.outcomes().at(-1), disabled: button('clear').disabled,
+      label: button('clear').textContent === label, open: a.d.open };
     cadViewer.record(true);
     const load = viewer.nextLoad();
     button('meshAgain').click();
@@ -5432,7 +5563,8 @@ await check('about buttons', async () => {
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify(a);
   expect(['Mesh again', 'Clear mesh cache', 'Close'].every((b) => a.buttons.includes(b)), `its buttons: ${j}`);
-  expect(a.cleared.label && a.cleared.open && a.cleared.said === 'mesh cache cleared', `Clear mesh cache: ${j}`);
+  expect(a.cleared.outcome?.ok === true && a.cleared.disabled && a.cleared.label && a.cleared.open,
+    `Clear mesh cache: disabled, its label kept, the dialog left open: ${j}`);
   expect(a.closed && a.paths.join() === 'About/Mesh again', `Mesh again: About closed, recorded: ${j}`);
   expect(a.now.divergences.length === 0 && a.now.meshed && a.old.divergences.length === 0 && a.old.meshed,
     `replayed, as older recordings' too: ${j}`);
@@ -5537,7 +5669,7 @@ await check('mesh again', async () => {
     cadViewer.apply({ cut: { x: { at: 10, flip: false } } });
     ui.setHidden([parts[0].id], true);
     ui.select([parts[1].id]);
-    button('Selected details').setValue(true);
+    button('Selected details').setValue('on');
     const enabledSelected = !zoom._disabled;
     ui.setTree({ open: true, detail: true });
     ui.panel().expandAll();
@@ -5794,8 +5926,8 @@ await check('re-heal in place', async () => {
     return { rec: r, events: r.events.filter((e) => e.type === 'control').map((e) => /Mesh again/.test(e.path)
       ? 'press' : e.path + '=' + e.value), triangles: viewer.stats().triangles };
   })()`) as { after: { rec: unknown; events: string[]; triangles: number } };
-  expect(rec.after.events.join() === 'Settings/B-Rep Meshing/Heal B-reps=false,press,' +
-    'Settings/B-Rep Meshing/Heal B-reps=true,press',
+  expect(rec.after.events.join() === 'Settings/B-Rep Healing/Heal B-reps=false,press,' +
+    'Settings/B-Rep Healing/Heal B-reps=true,press',
     `recorded: ${JSON.stringify(rec.after.events)}`);
   const played = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check`, `(async () => {
     await cadViewer.idle();
@@ -5889,7 +6021,8 @@ await check('heal pcurveMissing', async () => {
 });
 // Our own tessellator in the browser (tess-kerne's module in the pool's workers, as Vite bundles it): the assembly
 // with backend=kerne and no fallback, its triangles those it gives here in Node, at the controls' default min angle and
-// at 0 (fewer, the request's minAngle) after Mesh again, in meshedWith; the controls, closed; healing in the same
+// at 0 (fewer, the request's minAngle) after Mesh again, in meshedWith; its two controls in B-Rep Meshing (no folder
+// of tess-kerne's); healing in the same
 // workers before kerne meshes, on (heal.stp's fixes said) and off; keepFailing=1, a face that kerne fails by
 // construction (conical-surface's #77 at a deflection of 1.2e-6 mm, past its point cap, set in the page: the address
 // sets no deflection)
@@ -5919,22 +6052,23 @@ await check('tess-kerne', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&backend=kerne&fallback=none&check`,
     `(async () => {
     await cadViewer.idle();
-    const folder = ui.folders().find((f) => f.key === 'tess-kerne');
-    const debug = folder.foldersRecursive().find((f) => f.key === 'Debugging');
+    const folder = ui.folders().find((f) => f.key === 'B-Rep Meshing');
+    const own = ['Min triangle corner (degrees)', 'Keep faces that would fail']
+      .map((k) => folder.controllers.find((c) => c.key === k));
     const first = { triangles: viewer.stats().triangles, parts: viewer.model.parts, meshing: viewer.model.meshing,
-      meshedWith: viewer.model.meshedWith, closed: folder._closed, debugClosed: debug._closed,
-      controls: folder.controllersRecursive().map((c) => [c.key, c.getValue()]) };
-    folder.controllersRecursive().find((c) => c.key === 'Min angle (degrees)').setValue(0);
+      meshedWith: viewer.model.meshedWith, noFolder: !ui.folders().some((f) => f.key === 'tess-kerne'),
+      controls: own.map((c) => [c.key, c.getValue()]) };
+    own[0].setValue(0);
     await ${again}();
     const zero = { triangles: viewer.stats().triangles, parts: viewer.model.parts,
       minAngle: viewer.model.meshedWith.minAngle };
     // The debugging switch ticked in the page: a pool of its own, its backend saying so.
-    debug.controllers.find((c) => c.key === 'Keep faces that would fail').setValue(true);
+    own[1].setValue(true);
     await ${again}();
     return { first, zero, kept: { backend: viewer.model.meshing.backend, keep: viewer.model.meshedWith.keepFailing } };
   })()`) as { after: { first: { triangles: number; parts: { done: number; failed: number };
     meshing: { backend: string }; meshedWith: { backend: string; fallback: string; minAngle: number;
-      keepFailing: boolean }; closed: boolean; debugClosed: boolean; controls: [string, unknown][] };
+      keepFailing: boolean }; noFolder: boolean; controls: [string, unknown][] };
     zero: { triangles: number; parts: { done: number; failed: number }; minAngle: number };
     kept: { backend: string; keep: boolean } } };
   const a = r.after, j = JSON.stringify(a);
@@ -5944,8 +6078,8 @@ await check('tess-kerne', async () => {
   expect(a.first.triangles === plain, `${a.first.triangles} triangles, expected ${plain} (Node's): ${j}`);
   expect(a.first.meshedWith.backend === 'kerne' && a.first.meshedWith.fallback === 'none'
     && a.first.meshedWith.minAngle === 10 && !a.first.meshedWith.keepFailing, `meshedWith: ${j}`);
-  expect(a.first.closed && a.first.debugClosed && JSON.stringify(a.first.controls)
-    === '[["Min angle (degrees)",10],["Keep faces that would fail",false]]', `the controls: ${j}`);
+  expect(a.first.noFolder && JSON.stringify(a.first.controls)
+    === '[["Min triangle corner (degrees)",10],["Keep faces that would fail",false]]', `the controls: ${j}`);
   expect(none < plain && a.zero.triangles === none && a.zero.parts.failed === 0 && a.zero.minAngle === 0,
     `min angle 0: ${a.zero.triangles} triangles, expected ${none}: ${j}`);
   expect(a.kept.keep && a.kept.backend.endsWith('(debugging: tess-kerne keeps the faces it would fail)'),
@@ -6075,11 +6209,11 @@ await check('fallback tidied in the pool', async () => {
     `meshed, a face by SMLib, tidied in the pool: ${JSON.stringify(a)}`);
   return undefined;
 });
-// Mesh edges at a defect (Mesh.defectEdgePositions: the bicycle's part #1948, healed, has edges used more than
+// Mesh edges at a defect (Mesh.defectEdgePositions: sheet.stp's part #7827, healed, has edges used more than
 // twice): under manufacturing, where a mesh not a closed manifold is an error, each part's drawn as alerts, as many as
 // its error counts; under rendering, a warning, nothing drawn and no faces marked.
 await check('defect edges', async () => {
-  const see = (target: string) => page(`?url=${encodeURIComponent('/content/bicycle.stp')}&target=${target}&heal=1`
+  const see = (target: string) => page(`?url=${encodeURIComponent('/content/sheet.stp')}&target=${target}&heal=1`
     + '&check',
     `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -6098,9 +6232,9 @@ await check('defect edges', async () => {
     counted: number; marked: number; parts: number[] } }>;
   const m = (await see('manufacturing')).after, r = (await see('rendering')).after;
   const j = JSON.stringify({ m, r });
-  expect(m.parts.includes(1948) && m.severities.every((x) => x === 'error') && m.objects > 0 && m.alerted
+  expect(m.parts.includes(7827) && m.severities.every((x) => x === 'error') && m.objects > 0 && m.alerted
     && m.segments === m.counted && m.marked > 0, `manufacturing: drawn as alerts, as counted: ${j}`);
-  expect(r.parts.includes(1948) && r.severities.every((x) => x === 'warning') && r.objects === 0 && r.marked === 0,
+  expect(r.parts.includes(7827) && r.severities.every((x) => x === 'warning') && r.objects === 0 && r.marked === 0,
     `rendering: a warning, nothing drawn or marked: ${j}`);
   return undefined;
 });
@@ -6240,9 +6374,10 @@ await check('go to a face', async () => {
   expect(f.selected.length === 1 && f.selected[0]!.endsWith('/face#77') && f.detail, `face=77 selected: ${j}`);
   expect(f.height < f.all, `zoomed to it: ${j}`);
   // (At its point cap there, tess-kerne keeps the face with its mesh, keepDefects, a warning; but its triangles are
-  // past the rendering target's ceiling, (h), so the target withholds it: failed, its error the cause.)
+  // past the rendering target's ceiling, `crit-triangles`, so the target withholds it: failed, its error the cause.)
   expect(f.details.includes('Failed to mesh: its outline is drawn in red') && !!f.verdict
-    && f.verdict.data.by === 'tess-kerne' && f.verdict.data.findings.map((x) => x.criterion).join() === 'h'
+    && f.verdict.data.by === 'tess-kerne'
+    && f.verdict.data.findings.map((x) => x.criterion).join() === 'crit-triangles'
     && f.details.includes(`Cause: ${f.verdict.message}`), `its Details: ${j}`);
   expect(f.rows.length === 1 && f.rows[0]![0] === 'error #77' && f.kept.length === 1
     && f.kept[0]!.severity === 'warning' && JSON.stringify(f.kept[0]!.defects) === '[{"face":77,"capped":true}]',
@@ -6987,7 +7122,7 @@ await check('look along an axis and fit', async () => {
     const ctl = (name) => ui.controls().find((c) => c.key === name);
     const folder = ui.folders().find((f) => f.key === 'Look Along an Axis');
     const out = { order: folder.controllers.map((c) => c.key), fit: ctl('Fit').getValue(),
-      motion: ctl('Look and fit').getValue(), motionIn: ui.control('Settings/Look and fit') === ctl('Look and fit'),
+      motion: ctl('Look and fit').getValue(), motionIn: ui.control('Settings/Interaction/Look and fit') === ctl('Look and fit'),
       options: [...ctl('Look and fit').$select.options].map((o) => o.textContent) };
     const press = (name, shiftKey = false) => ctl(name).$button.dispatchEvent(new MouseEvent('click',
       { bubbles: true, cancelable: true, shiftKey }));
@@ -7135,7 +7270,7 @@ await check('look along an axis and fit', async () => {
     Record<string, unknown>) => `${e.path}${e.value === undefined ? '' : '=' + e.value}${e.shift ? ' shift' : ''}`);
   const states = a.rec.events.filter((e: Record<string, unknown>) => e.type === 'state').map((e:
     Record<string, any>) => e.state.views);
-  expect(controls.join('|') === 'View/Look Along an Axis/Front|Settings/Look and fit=together|' +
+  expect(controls.join('|') === 'View/Look Along an Axis/Front|Settings/Interaction/Look and fit=together|' +
     'View/Look Along an Axis/Top|View/Look Along an Axis/Iso (top, right, back) shift' && JSON.stringify(states) ===
     '[{"fit":true,"motion":"steps"},{"fit":true,"motion":"together"}]',
   `recorded: ${JSON.stringify({ controls, states })}`);
@@ -7170,20 +7305,19 @@ await check('look along an axis and fit', async () => {
   expect(b.tampered.length === 1 && b.tampered[0].kind === 'end' && b.tampered[0].key === 'views'
     && (b.tampered[0].now as { fit?: boolean })?.fit === true,
     `the end's Fit otherwise: ${k}`);
-  // A Y-up file: the isos the world's, the first what the gnomon's origin asks for.
+  // A Y-up file: the isos the world's.
   const glb = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
     await cadViewer.ready;
     await cadViewer.idle();
     viewer.setView('front', { instant: true });
-    const asked = viewer.gnomonView('iso');
     ui.controls().find((c) => c.key === 'Fit').setValue(false);
     ui.controls().find((c) => c.key === 'Iso (top, front, right)').$button.click();
     const s = viewer.cameraState();
     const d = s.position.map((x, i) => x - s.target[i]), n = Math.hypot(...d);
-    return { asked, dir: d.map((x) => x / n), up: s.up };
-  })()`) as { after: { asked: string; dir: number[]; up: number[] } };
+    return { dir: d.map((x) => x / n), up: s.up };
+  })()`) as { after: { dir: number[]; up: number[] } };
   // (Fit off: the view's up as given, not made perpendicular.)
-  expect(glb.after.asked === 'isoFrontRight' && near(glb.after.dir, [s3, -s3, s3]) && near(glb.after.up, [0, 0, 1]),
+  expect(near(glb.after.dir, [s3, -s3, s3]) && near(glb.after.up, [0, 0, 1]),
     `a Y-up file: the world's iso: ${JSON.stringify(glb.after)}`);
   return undefined;
 });
@@ -7384,7 +7518,8 @@ await check('keyboard shortcuts', async () => {
   expect(a.ignored.every((x) => !x) && a.ignoredCalls.length === 0,
     `none in a text field, with a modifier, repeated, or unbound: ${j}`);
   expect(a.hints.map((h) => h.slice(0, 2).join(' ')).join() === 'Show the tree t,Faces, edges, curves, vertices e,'
-    + 'Render vertices e,Triangle edges g,Zoom all f,Zoom selected f,Front 1,Back 2,Left 3,'
+    + 'Render vertices e,Triangle edges g,Zoom all f,Zoom selected f,Roll +45 [,Roll -45 ],Front 1,'
+    + 'Back 2,Left 3,'
     + 'Right 4,Top 5,Bottom 6,Iso (top, front, right) 7,Iso (top, right, back) 8,Iso (top, back, left) 9,'
     + 'Iso (top, left, front) 0,Pick e,'
     + 'Select none Space,Hide selected h,Show selected s,Reveal selected r'
@@ -7410,8 +7545,240 @@ await check('control keys', async () => {
   expect(new Set(r.after).size === r.after.length, `each key once: ${JSON.stringify(r.after)}`);
   return undefined;
 });
-// The focus as Settings opens: on a touch screen the dialog itself (iOS opens a focused <select>'s picker, so focusing
-// Theme popped its list open), elsewhere Theme, its first control (the keyboard changes it at once).
+// Selected details by default (Auto) on but on phones, whichever way they're held (Device's class: the screen's short
+// side), where the panel covers much of the view: on a phone, a selection says nothing there; Device Desktop, or the
+// setting On, shows it.
+await check('selected details by device', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const details = document.getElementById('details');
+    const shown = async () => {
+      await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+      return !details.hidden;
+    };
+    const part = viewer.nodes.nodes.find((n) => n.kind === 'part').id;
+    ui.select([part]);
+    // (Its Auto's label, in the list and shown: the setting's own words, saying what Auto does here.)
+    const c = ui.control('Settings/Interaction/Selected details');
+    const label = () => [c.$select.options[0].textContent, c.$display.textContent];
+    const out = { device: viewer.device, setting: c.getValue(), phone: await shown(), phoneLabel: label() };
+    ui.control('Settings/Device').setValue('desktop');
+    out.desktop = await shown();
+    out.desktopLabel = label();
+    ui.control('Settings/Device').setValue('phone');
+    out.phoneAgain = await shown();
+    ui.control('Settings/Interaction/Selected details').setValue('on');
+    out.on = await shown();
+    return out;
+  })()`, { phone: true }) as { after: { device: string; setting: string; phone: boolean; desktop: boolean;
+    phoneAgain: boolean; on: boolean; phoneLabel: string[]; desktopLabel: string[] } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.device === 'phone' && a.setting === 'auto' && !a.phone, `a phone: auto, none shown: ${j}`);
+  expect(a.desktop && !a.phoneAgain, `Auto follows Device: ${j}`);
+  expect(a.phoneLabel.join() === 'Auto (off),Auto (off)' && a.desktopLabel.join() === 'Auto (on),Auto (on)',
+    `Auto says what it does for the device: ${j}`);
+  expect(a.on, `On: shown on a phone too: ${j}`);
+  return undefined;
+});
+// STEP text encoding (keyed Text encoding (STEP)): Detect guesses GBK for raw Chinese names and says so in its label
+// and a warning; another chosen, the file is read again in it (said as chosen); Detect again, the guess back.
+await check('text encoding', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1-gbk.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const c = ui.control('Settings/Text encoding (STEP)');
+    const look = () => ({ names: viewer.nodes.nodes.filter((n) => n.name.startsWith('nut_')).map((n) => n.name)
+      .filter((n) => n !== 'nut_1' && n !== 'nut_2'), label: c.$select.options[0].textContent,
+      said: viewer.model.diagnostics.filter((d) => d.code === 'import.step' && d.data.code === 'step.textEncoding')
+        .map((d) => d.data.data) });
+    const out = { auto: look() };
+    c.setValue('iso-8859-1');
+    await new Promise((res) => setTimeout(res, 0));
+    await cadViewer.idle();
+    out.latin = look();
+    c.setValue('auto');
+    await new Promise((res) => setTimeout(res, 0));
+    await cadViewer.idle();
+    out.again = look();
+    return out;
+  })()`) as { after: Record<'auto' | 'latin' | 'again', { names: string[]; label: string; said: unknown[] }> };
+  const a = r.after, j = JSON.stringify(a);
+  const gbk = '{"encoding":"gbk","guessed":true}';
+  expect(a.auto.names.includes('nut_\u5de6T\u578b') && a.auto.label === 'Detect (GBK (Chinese))'
+    && JSON.stringify(a.auto.said) === `[${gbk}]`, `guessed GBK: ${j}`);
+  expect(a.latin.names.includes('nut_\u00d7\u00f3T\u00d0\u00cd') && a.latin.label === 'Detect'
+    && JSON.stringify(a.latin.said) === '[{"encoding":"iso-8859-1","guessed":false}]', `ISO 8859-1 chosen: ${j}`);
+  expect(a.again.names.includes('nut_\u5de6T\u578b') && JSON.stringify(a.again.said) === `[${gbk}]`,
+    `Detect again: ${j}`);
+  return undefined;
+});
+// Each folder's defaults button sets its own settings alone, to the app's defaults (a check page starts with healing
+// off): Use Meshing Defaults the desktop's profile, medium, healing left as set; Use Healing Defaults healing on and
+// strayPole on (cad-heal's defaults), the profile left as set.
+await check('meshing and healing defaults', async () => {
+  const r = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const c = (k) => ui.settings.controllersRecursive().find((x) => x.key === k);
+    const now = () => ({ profile: c('Profile').getValue(), heal: c('Heal B-reps').getValue(),
+      stray: c('strayPole').getValue() });
+    const start = now();
+    // (Away from every default: fine, healing and strayPole off.)
+    const set = () => {
+      c('Profile').setValue('fine');
+      c('Heal B-reps').setValue(false);
+      c('strayPole').setValue(false);
+    };
+    set();
+    const changed = now();
+    c('Defaults').$button.click();
+    const meshing = now();
+    set();
+    c('Use Healing Defaults').$button.click();
+    const healing = now();
+    return { start, changed, meshing, healing };
+  })()`) as { after: Record<'start' | 'changed' | 'meshing' | 'healing', { profile: string; heal: boolean;
+    stray: boolean }> };
+  const { start, changed, meshing, healing } = r.after, j = JSON.stringify(r.after);
+  expect(start.profile === 'medium' && changed.profile === 'fine' && !changed.heal && !changed.stray, `set: ${j}`);
+  expect(meshing.profile === 'medium' && !meshing.heal && !meshing.stray,
+    `Use Meshing Defaults: medium, healing as set: ${j}`);
+  expect(healing.heal === true && healing.stray === true && healing.profile === 'fine',
+    `Use Healing Defaults: healing and strayPole on, the profile as set: ${j}`);
+  return undefined;
+});
+// Settings' Autos say what they are: Theme's the system's, Layout's, Touch behaviours' and Shortcut hints' by the
+// media (a desktop's window: wide, no touch, hints), each again as the media change (a dark system, a narrow window).
+await check('settings autos', async () => {
+  const labels = `['Theme', 'Layout', 'Interaction/Touch behaviours', 'Interaction/Shortcut hints']
+    .map((k) => ui.control('Settings/' + k).$select.options[0].textContent)`;
+  const evaluate = async (sid: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sid)) as { result: { value: unknown } }).result.value;
+  const r = await page('?check', `(async () => { await cadViewer.ready; return ${labels}; })()`, {
+    then: async (sid) => {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }, sid);
+      const { width, height } = await evaluate(sid, '({ width: innerWidth, height: innerHeight })') as
+        { width: number; height: number };
+      await send('Emulation.setDeviceMetricsOverride', { width: 500, height, deviceScaleFactor: 1, mobile: false },
+        sid);
+      // (The media's change events come when the page next renders: until the labels change, at most 3 s.)
+      const changed = await evaluate(sid, `(async () => {
+        const first = JSON.stringify(${labels});
+        for (let t = 0; t < 60 && JSON.stringify(${labels}) === first; t++) {
+          await new Promise((res) => requestAnimationFrame(() => setTimeout(res, 50)));
+        }
+        return ${labels};
+      })()`);
+      await send('Emulation.setEmulatedMedia', { features: [] }, sid);
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sid);
+      return changed;
+    } }) as { after: string[]; then: string[] };
+  const j = JSON.stringify(r);
+  expect(r.after.join() === 'Auto (light),Auto (wide),Auto (off),Auto (on)', `as loaded: ${j}`);
+  expect(r.then.join() === 'Auto (dark),Auto (narrow),Auto (off),Auto (on)', `a dark system, a narrow window: ${j}`);
+  return undefined;
+});
+// The browser's Back (back.ts), by the browser's own history (DevTools' navigateToHistoryEntry, as the button does),
+// after a real click (Chrome skips entries a page pushes before any): Back closes the latest dialog (Settings, by its
+// x); with typed text, asks first (Keep: open still; Discard: closed); with nothing open, asks to leave (Stay: still
+// here, guarded again; Leave: the page before); with Confirm before leaving off, leaves at once. Closing or reloading
+// with a model asks (beforeunload's default prevented) only while confirming.
+await check('back button', async () => {
+  const evaluate = async (sid: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sid)) as { result: { value: unknown } }).result.value;
+  const look = (sid: string) => evaluate(sid, `(async () => {
+    await new Promise((res) => setTimeout(res, 300));
+    return { dialogs: [...document.querySelectorAll('dialog[open]')].map((d) => d.dataset.key), href: location.href };
+  })()`) as Promise<{ dialogs: string[]; href: string }>;
+  const back = async (sid: string) => {
+    const h = await send('Page.getNavigationHistory', {}, sid) as { currentIndex: number;
+      entries: { id: number }[] };
+    await send('Page.navigateToHistoryEntry', { entryId: h.entries[h.currentIndex - 1]!.id }, sid);
+  };
+  const entries = async (sid: string) => (await send('Page.getNavigationHistory', {}, sid) as { currentIndex: number })
+    .currentIndex;
+  const click = async (sid: string, x: number, y: number) => {
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sid);
+    }
+  };
+  // (Where the tab is once it may have left the page: the browser's history, not the page, which may be gone.)
+  const where = async (sid: string) => {
+    await new Promise((res) => setTimeout(res, 1000));
+    const h = await send('Page.getNavigationHistory', {}, sid) as { currentIndex: number; entries: { url: string }[] };
+    return h.entries[h.currentIndex]!.url;
+  };
+  // A dialog's button pressed by a real click (a press while Back is handled mustn't push the guard back); false if
+  // that dialog or button isn't there.
+  const press = async (sid: string, key: string, value: string) => {
+    const at = await evaluate(sid, `(() => { const b = document.querySelector(
+      'dialog[open][data-key="${key}"] button[value="${value}"]');
+      if (!b) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    })()`) as [number, number] | null;
+    if (!at) return false;
+    await click(sid, at[0], at[1]);
+    return true;
+  };
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    ui.control('Settings/Interaction/Confirm before leaving').setValue(true);
+    return true;
+  })()`, { then: async (sid) => {
+    const out: Record<string, unknown> = { start: await entries(sid) };
+    // A click on the status line (nothing picked): the guard pushed.
+    await click(sid, 3, 3);
+    out.armed = await entries(sid);
+    out.unload = await evaluate(sid, `(() => { const e = new Event('beforeunload', { cancelable: true });
+      dispatchEvent(e); return e.defaultPrevented; })()`);
+    await evaluate(sid, 'void ui.showSettings(), true');
+    await back(sid);
+    out.settings = { ...await look(sid), at: await entries(sid) };
+    await evaluate(sid, `void ui.controls().find((c) => c.key === 'Load Demo or URL...').$button.click(), true`);
+    await evaluate(sid, `(() => { const f = document.querySelector('dialog[open] input[type="text"]');
+      f.value = 'x.stp'; f.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await back(sid);
+    out.typed = await look(sid);
+    if (!await press(sid, 'discardTyped', 'cancel')) return out;
+    out.kept = await look(sid);
+    await back(sid);
+    if (!await press(sid, 'discardTyped', 'discard')) return out;
+    out.discarded = { ...await look(sid), at: await entries(sid) };
+    await back(sid);
+    out.asked = await look(sid);
+    if (!await press(sid, 'leave', 'cancel')) return out;
+    out.stayed = { ...await look(sid), at: await entries(sid) };
+    await back(sid);
+    if (!await press(sid, 'leave', 'leave')) return out;
+    out.left = { href: await where(sid) };
+    return out;
+  } }) as { then: { start: number; armed: number; unload: boolean; settings: { dialogs: string[]; at: number };
+    typed: { dialogs: string[] }; kept?: { dialogs: string[] }; discarded?: { dialogs: string[]; at: number };
+    asked?: { dialogs: string[] }; stayed?: { dialogs: string[]; href: string; at: number };
+    left?: { href: string } } };
+  const a = r.then, j = JSON.stringify(a);
+  expect(!!a.left, `every step taken: ${j}`);
+  if (!a.kept || !a.discarded || !a.asked || !a.stayed || !a.left) return undefined;
+  expect(a.armed === a.start + 1 && a.unload, `guarded at the first click; closing asks: ${j}`);
+  expect(!a.settings.dialogs.length && a.settings.at === a.armed, `Back closes Settings, guarded again: ${j}`);
+  expect(a.typed.dialogs.join() === 'url,discardTyped' && a.kept.dialogs.join() === 'url' &&
+    !a.discarded.dialogs.length && a.discarded.at === a.armed, `typed: asked; Keep, Discard: ${j}`);
+  expect(a.asked.dialogs.join() === 'leave' && !a.stayed.dialogs.length && a.stayed.at === a.armed &&
+    a.stayed.href.includes('as1.stp'), `nothing open: asked; Stay: here, guarded again: ${j}`);
+  expect(!a.left.href.includes('as1.stp'), `Leave: the page before: ${j}`);
+  // Confirm before leaving off (a check page's default): Back leaves at once, closing doesn't ask.
+  const off = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle(); return true; })()`, { then: async (sid) => {
+    await click(sid, 3, 3);
+    const unload = await evaluate(sid, `(() => { const e = new Event('beforeunload', { cancelable: true });
+      dispatchEvent(e); return e.defaultPrevented; })()`);
+    await back(sid);
+    return { unload, after: { href: await where(sid) } };
+  } }) as { then: { unload: boolean; after: { href: string } } };
+  expect(!off.then.unload && !off.then.after.href.includes('as1.stp'), `off: Back leaves at once: ${JSON.stringify(
+    off.then)}`);
+  return undefined;
+});
+// The focus as Settings opens: the dialog itself, on a touch screen and elsewhere (iOS opens a focused <select>'s
+// picker, so focusing Theme popped its list open; an iPad with a keyboard isn't a touch screen to the page), its first
+// control being a pulldown.
 await check('settings focus on touch screens', async () => {
   const look = `(async () => {
     await cadViewer.ready;
@@ -7425,8 +7792,8 @@ await check('settings focus on touch screens', async () => {
   const onPhone = (await page('?check', look, { phone: true })).after as { dialog: boolean; select: boolean };
   const onDesk = (await page('?check', look)).after as { dialog: boolean; select: boolean };
   const j = JSON.stringify({ onPhone, onDesk });
-  expect(onPhone.dialog && !onPhone.select, `on a phone the dialog has the focus, not Theme: ${j}`);
-  expect(!onDesk.dialog && onDesk.select, `on a desktop Theme has it: ${j}`);
+  expect(onPhone.dialog && !onPhone.select, `on a phone the dialog has the focus, not a pulldown: ${j}`);
+  expect(onDesk.dialog && !onDesk.select, `on a desktop too (its first control a pulldown): ${j}`);
   return undefined;
 });
 // The keys' hints on a touch screen with no mouse or trackpad (an emulated phone): hidden, until a key is pressed
@@ -7519,7 +7886,7 @@ await check('control folders', async () => {
     const control = (name) => ui.controls().find((c) => c.key === name);
     ui.select([viewer.nodes.nodes.find((n) => n.kind === 'part').id]);
     cadViewer.record(true);
-    control('Selected details').setValue(false);
+    control('Selected details').setValue('off');
     control('Selected details')._callOnFinishChange();
     control('Opacity').setValue(0.3);
     control('Opacity')._callOnFinishChange();
@@ -7529,10 +7896,13 @@ await check('control folders', async () => {
     const paths = rec.events.filter((e) => e.type === 'control').map((e) => e.path);
     for (const e of rec.events) {
       if (e.type === 'control') {
-        e.path = e.path.replace('Settings/Selected details', 'Selection/Details').replace('Transparency/', '');
+        // (Then a checkbox: its value true or false.)
+        if (e.path === 'Settings/Interaction/Selected details') e.value = e.value === 'on';
+        e.path = e.path.replace('Settings/Interaction/Selected details', 'Selection/Details')
+          .replace('Transparency/', '');
       }
     }
-    control('Selected details').setValue(true);
+    control('Selected details').setValue('on');
     control('Opacity').setValue(0.6);
     const old = await cadViewer.replay(rec);
     const replayed = [control('Selected details').getValue(), control('Opacity').getValue()];
@@ -7549,13 +7919,15 @@ await check('control folders', async () => {
         const f = ui.settings.folders.find((x) => x.domElement === el);
         if (f) return [f.key, f._closed, f.controllers.map((x) => x.key + (x._disabled ? ' (off)' : ''))];
         return ui.settings.controllers.find((x) => x.domElement === el).key;
-      }), enabled: !!b && !b._disabled && document.fullscreenEnabled };
+      }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults', 'Reset lighting to defaults'].map((k) =>
+        ui.settings.controllersRecursive()
+        .find((x) => x.key === k).$name.textContent), enabled: !!b && !b._disabled && document.fullscreenEnabled };
   })()`, { then: async (sessionId) => {
     const on = await evaluate(sessionId, press);
     const off = await evaluate(sessionId, press);
     return { on, off };
   } }) as { after: { file: string[]; view: string[]; selection: string[]; rendering: boolean; settings: unknown[];
-    enabled: boolean;
+    enabled: boolean; renamed: string[];
     transparency: { list: string[]; closed: boolean; parent: boolean; last: boolean }; paths: string[];
     old: { divergences: Div[]; applied: number; steps: number }; replayed: unknown[] };
     then: { on: { full: boolean; label: string; shown: string }; off: { full: boolean; label: string;
@@ -7565,32 +7937,39 @@ await check('control folders', async () => {
     `File: ${j}`);
   expect(a.view.join() === 'Show the tree,Faces, edges, curves, vertices,Render edges,Render vertices,' +
     'Triangle edges,Mesh edge detection...,Screenshot...,Link to this view...,Enter fullscreen,Zoom all,' +
-    'Zoom selected,Section,Look Along an Axis', `View: the tree's checkboxes, what's drawn, the view's buttons, ` +
-    `the zooms, Section, the views: ${j}`);
+    'Zoom selected,Roll +45,Roll -45,Section,Look Along an Axis', `View: the tree's checkboxes, what's ` +
+    `drawn, the view's buttons, the zooms, the rolls, Section, the views: ${j}`);
   expect(a.selection.join() === 'Pick,Multi-select,All instances,Select parent,Select children,' +
     'Select none,Select all,Invert selection,Select by ID...,Hide selected,Show selected,Reveal selected,' +
     'Hide others,Show others,Show all', `Selection: ${j}`);
   expect(a.transparency.list.join() === 'Opacity,Make transparent,Restore opacity' && a.transparency.closed &&
     a.transparency.parent && a.transparency.last, `Selection's Transparency, last, folded: ${j}`);
-  expect(a.paths.join() === 'Settings/Selected details,Selection/Transparency/Opacity,' +
+  expect(a.paths.join() === 'Settings/Interaction/Selected details,Selection/Transparency/Opacity,' +
     'Selection/Transparency/Make transparent,Selection/Transparency/Restore opacity' &&
-    a.old.divergences.length === 0 && a.old.applied === a.old.steps && a.replayed.join() === 'false,0.3',
+    a.old.divergences.length === 0 && a.old.applied === a.old.steps && a.replayed.join() === 'off,0.3',
   `older recordings' Details and opacity controls replayed: ${j}`);
   expect(!a.rendering, `no Rendering: ${j}`);
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
-  expect(JSON.stringify(a.settings) === JSON.stringify(['Theme', 'Device', 'Layout', 'Touch behaviours',
-    'Shortcut hints', 'Axes', 'Cube', 'Look and fit', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms',
-    'Selected details', 'Antialiasing (SMAA)',
-    ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)']],
+  // (By their keys: four reworded keep their old ones, shown as reworded.)
+  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use lighting defaults',
+    `reworded: ${j}`);
+  expect(JSON.stringify(a.settings) === JSON.stringify(['Text encoding (STEP)', 'Theme', 'Device', 'Layout',
+    ['Interaction', true, ['Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube',
+      'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving',
+      'Use interaction defaults']],
+    ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)', 'Use section defaults']],
     ['Appearances', true, ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour',
-      'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)']],
-    ['Lighting', true, ['Shininess', 'Specular', 'Ambient light', 'Headlight', 'Reset lighting to defaults']],
-    ['Ambient Occlusion', true, ['Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality']],
+      'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)',
+      'Use appearance defaults']],
+    ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
+      'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality', 'Reset lighting to defaults']],
+    ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
-      'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Timeout (s, 0: none)', 'Cache (IndexedDB)',
-      'Heal B-reps', 'Defaults']]]),
-    `Settings: its controls, then Section, Appearances, Lighting, Ambient Occlusion and B-Rep Meshing, folded: ${j}`);
+      'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Min triangle corner (degrees)',
+      'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)', 'Defaults']]]),
+    `Settings: its controls, then Interaction, Section, Appearances, Lighting (antialiasing first, its defaults ` +
+    `last), B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
     && !t.off.full && t.off.label === 'Enter fullscreen' && t.off.shown === 'Enter fullscreen',
     `one fullscreen button, saying which way it goes: ${j}`);
@@ -8075,16 +8454,16 @@ await check('auto hide and select all', async () => {
     ui.say('y'.repeat(80));
     await wait(5600);
     out.eightyAt56 = faded(status);
-    // On by default.
+    // By the device by default (Auto: on, a desktop's).
     out.detailsDefault = button('Selected details').getValue();
-    button('Selected details').setValue(false);
-    button('Selected details').setValue(true);
+    button('Selected details').setValue('off');
+    button('Selected details').setValue('on');
     out.detailsShown = !details.hidden && !faded(details);
     await wait(5600);
     out.detailsNothing = faded(details);
     // Off and on again, faded, the text the same: shown again.
-    button('Selected details').setValue(false);
-    button('Selected details').setValue(true);
+    button('Selected details').setValue('off');
+    button('Selected details').setValue('on');
     out.detailsReshown = !faded(details);
     const m = viewer.nodes;
     const parts = m.nodes.filter((n) => n.kind === 'part');
@@ -8129,7 +8508,7 @@ await check('auto hide and select all', async () => {
     `the status line: ${j}`);
   expect(a.detailsShown === true && a.detailsNothing === true && a.detailsSelected === false &&
     a.detailsKept === false && a.detailsReshown === true, `the details: ${j}`);
-  expect(a.detailsDefault === true, `details on by default: ${j}`);
+  expect(a.detailsDefault === 'auto', `details by the device by default (on, a desktop's): ${j}`);
   expect(JSON.stringify(a.inverted) === JSON.stringify(a.shown.slice(1).sort()) &&
     JSON.stringify(a.invertedBack) === JSON.stringify([a.shown[0]]), `invert selection: ${j}`);
   expect(JSON.stringify([...a.part].sort()) === JSON.stringify([...a.shown].sort()), `select all, parts: ${j}`);
@@ -8529,6 +8908,92 @@ await check('transforms', async () => {
 // with a chooser, AP242 first; a row clicked or its format chosen fills the URL field, a double-click loads it; Cancel
 // loads nothing; a catalog that can't be fetched is said, the field still there; a demo link of old
 // (?model=demo/<file>) loads the dataset's model.
+// The content root's files in Load Demo or URL... (its listing, content/content-listing.json, a static file:
+// scripts/content-listing.ts's), below the demo models: a row per file listed, its path and size, in the listing's
+// order; chosen as a demo's (its URL in the field), a double-click loading it; without a listing, none.
+await check('content root listing', async () => {
+  const listed = writeContentListing(content);
+  const look = `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const wait = async (f, ms = 60000) => { for (let t = 0; t < ms / 50; t++) { const v = f(); if (v) return v;
+      await new Promise((res) => setTimeout(res, 50)); } return undefined; };
+    const got = await fetch('content/content-listing.json');
+    const listing = got.ok ? await got.json() : { files: [] };
+    ui.controls().find((c) => c.key === 'Load Demo or URL...').$button.click();
+    const d = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
+    // (The demos' fetch over, whether or not it found them, and the listing's after it.)
+    await wait(() => !d.querySelector('.demos p').textContent.startsWith('Fetching'), 15000);
+    if (listing.files.length) await wait(() => d.querySelector('.demo.content'), 15000);
+    else await new Promise((res) => setTimeout(res, 1000));
+    const rows = [...d.querySelectorAll('.demo.content')];
+    const out = { status: got.status, listed: listing.files.map((f) => f.path), rows: rows.map((x) => x.dataset.path),
+      texts: rows.slice(0, 1).map((x) => [...x.children].map((c) => c.textContent)),
+      head: d.querySelector('.demo-head')?.textContent ?? null,
+      said: d.querySelector('.demos p').textContent, demoRows: d.querySelectorAll('.demo:not(.content)').length,
+      after: [...d.querySelector('.demo-list').children].indexOf(d.querySelector('.demo-head')) ===
+        d.querySelectorAll('.demo:not(.content)').length,
+      expected: new URL('content/as1.stp', document.baseURI).href,
+      shown: !d.querySelector('.demo-list').hidden };
+    // Filtered, ignoring case: the rows (demos' and files') with it, the heading counting them; nothing, no heading;
+    // Enter in it loads nothing; cleared, all again.
+    const filter = d.querySelector('input.demo-filter');
+    out.typing = ['autocapitalize', 'autocorrect', 'autocomplete', 'spellcheck'].map((k) => filter.getAttribute(k));
+    const type = (text) => { filter.value = text; filter.dispatchEvent(new Event('input')); };
+    const visible = () => [...d.querySelectorAll('.demo')].filter((x) => !x.hidden);
+    type('AS1');
+    out.filtered = { rows: visible().map((x) => x.dataset.path ?? x.dataset.name),
+      head: d.querySelector('.demo-head')?.textContent ?? null };
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    out.enterKept = d.isConnected;
+    type('no-such-file-anywhere');
+    out.nothing = { rows: visible().length, head: !!d.querySelector('.demo-head') && !d.querySelector('.demo-head')
+      .hidden };
+    type('');
+    out.cleared = visible().length === d.querySelectorAll('.demo').length;
+    const as1 = rows.find((x) => x.dataset.path === 'as1.stp');
+    if (!as1) {
+      d.querySelector('.buttons button:not(.primary)').click();
+      return out;
+    }
+    as1.click();
+    out.value = d.querySelector('input[type="text"]').value;
+    out.selected = as1.getAttribute('aria-selected');
+    as1.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    out.loaded = !!await wait(() => viewer.model?.name === 'as1.stp' && !viewer.loading);
+    await cadViewer.idle();
+    return out;
+  })()`;
+  type Looked = { status: number; listed: string[]; rows: string[]; texts: string[][]; head: string | null;
+    said: string; demoRows: number;
+    after: boolean; expected: string; shown: boolean; value?: string; selected?: string; loaded?: boolean;
+    filtered: { rows: string[]; head: string | null }; typing: (string | null)[]; enterKept: boolean;
+    nothing: { rows: number; head: boolean };
+    cleared: boolean };
+  const a = ((await page('?check', look)) as { after: Looked }).after, j = JSON.stringify(a);
+  // Without it (deleted): no rows.
+  fs.rmSync(listed.file);
+  const none = ((await page('?check', look)) as { after: Looked }).after;
+  expect(a.listed.length === listed.count && a.listed.includes('as1.stp') && a.listed.includes('bare.json'),
+    `the listing as written: ${j}`);
+  expect(JSON.stringify(a.rows) === JSON.stringify(a.listed) && a.head === `Content root (${a.listed.length} files):`
+    && a.after && a.shown, `a row per file, below the demo models: ${j}`);
+  // (The demos are the dataset's here, fetched or not: where they couldn't be, that's what's said.)
+  expect(a.said === `Demo models (${a.demoRows + a.listed.length}):` || a.said.startsWith('Could not fetch'),
+    `the count, of the demos and the files: ${j}`);
+  expect(a.texts[0]?.[0] === a.listed[0] && /^\d+(\.\d)?[BkMG]$/.test(a.texts[0]?.[1] ?? ''), `path and size: ${j}`);
+  expect(a.value === a.expected && a.selected === 'true' && !!a.loaded,
+    `chosen: its URL; a double-click loads it: ${j}`);
+  const as1s = a.listed.filter((p) => p.toLowerCase().includes('as1'));
+  expect(as1s.length > 1 && a.filtered.rows.length === as1s.length && a.filtered.rows.every((p) => as1s.includes(p))
+    && a.filtered.head === `Content root (${as1s.length} of ${a.listed.length} files):`,
+  `filtered by AS1, ignoring case: ${j}`);
+  expect(JSON.stringify(a.typing) === '["off","off","off","false"]', `no capitals or corrections: ${j}`);
+  expect(a.enterKept && a.nothing.rows === 0 && !a.nothing.head && a.cleared,
+    `Enter loads nothing; nothing matching, no rows nor heading; cleared, all: ${j}`);
+  expect(none.status === 404 && !none.rows.length && none.head === null,
+    `no listing, no rows: ${JSON.stringify(none)}`);
+  return undefined;
+});
 await check('demo models', async () => {
   const mcad = path.join(content, 'mcad');
   fs.mkdirSync(path.join(mcad, 'models'), { recursive: true });
@@ -8572,7 +9037,7 @@ await check('demo models', async () => {
       await new Promise((res) => requestAnimationFrame(res));
       const filled = size(d);
       const field = d.querySelector('input[type="text"]');
-      const rows = [...d.querySelectorAll('.demo')];
+      const rows = [...d.querySelectorAll('.demo:not(.content)')];
       const form = d.querySelector('form');
       return { d, said, field, rows, key: d.dataset.key, opened, filled, fetching, listAtOpen,
         listHidden: d.querySelector('.demo-list').hidden,
@@ -8585,6 +9050,12 @@ await check('demo models', async () => {
       who: row.querySelector('.demo-who').textContent, figures: row.querySelector('.demo-figures').textContent,
       img: row.querySelector('img').src, formats: [...row.querySelectorAll('option')].map((o) => o.textContent),
       format: row.querySelector('select')?.value }));
+    // The filter on what a demo's row says, ignoring case: its license, a format, its figures; cleared, both.
+    const filter = first.d.querySelector('input.demo-filter');
+    const shownFor = (text) => { filter.value = text; filter.dispatchEvent(new Event('input'));
+      return first.rows.filter((x) => !x.hidden).map((x) => x.dataset.name).join(); };
+    const filtered = { license: shownFor('cc by-sa'), format: shownFor('ap203'), figures: shownFor('2.0M'),
+      name: shownFor('BOLTS'), none: shownFor('x-y-z'), all: shownFor('') };
     first.rows[0].click();
     const clicked = { value: first.field.value, selected: first.rows.map((x) => x.getAttribute('aria-selected')) };
     const select = first.rows[1].querySelector('select');
@@ -8612,7 +9083,7 @@ await check('demo models', async () => {
     const catalogs = fetched.filter((f) => f.url.endsWith('${demos}'));
     return { key: first.key, said: first.said(), layout: first.layout, opened: first.opened,
       filled: first.filled, fetching: first.fetching, listAtOpen: first.listAtOpen,
-      described, clicked, chosen, loaded: !!loaded,
+      described, filtered, clicked, chosen, loaded: !!loaded,
       url: cadViewer.state().model?.url, againRows: again.rows.length, modelFetches, missingSaid,
       catalogs: catalogs.length, noStore: catalogs.every((f) => f.cache === 'no-store') };
   })()`) as { after: { key: string; said: string; opened: number[]; filled: number[]; fetching: string;
@@ -8620,6 +9091,7 @@ await check('demo models', async () => {
     focused: boolean; primaryFocused: boolean }; described: { title: string; who: string; figures: string;
     img: string; formats: string[]; format?: string }[]; clicked: { value: string; selected: string[] };
     chosen: { value: string; selected: string[]; figures: string }; loaded: boolean; url?: string; againRows: number;
+    filtered: Record<'license' | 'format' | 'figures' | 'name' | 'none' | 'all', string>;
     modelFetches: number; missingSaid: { said: string; failed: boolean; hidden: boolean; field: boolean;
     load: boolean }; catalogs: number; noStore: boolean } };
   const a = r.after;
@@ -8630,6 +9102,8 @@ await check('demo models', async () => {
   expect(a.fetching === 'Fetching the demo models...' && Math.abs(a.listAtOpen - 1) < 0.01 &&
     a.opened.every((v, k) => Math.abs(v - a.filled[k]!) < 0.5),
     `the dialog's size as it opens kept once the list is in: ${j}`);
+  expect(JSON.stringify(a.filtered) === JSON.stringify({ license: 'as1', format: 'bolts', figures: 'bolts',
+    name: 'bolts', none: '', all: 'as1,bolts' }), `the filter on what a demo's row says, ignoring case: ${j}`);
   expect(a.layout.second && a.layout.label === '' && a.layout.aria === 'URL' && !a.layout.focused &&
     a.layout.primaryFocused, `the URL field at the top, unlabelled, not focused: ${j}`);
   // (The figures written here independently: 12.3k, 1,234 triangles as 1.2k, 2 x 100 mm.)
@@ -9816,8 +10290,12 @@ await check('axes gnomon', async () => {
       viewer.showGnomon = was;
       // (The box's corners lie outside the gnomon's sphere: as they'd be without it, nothing cleared there.)
       const kept = on.corners.every((c, i) => c === off.corners[i]);
+      // The status line below it, as shown (an earlier message can wrap to more lines).
+      const st = document.getElementById('status');
+      const status = { text: st.textContent, faded: st.classList.contains('faded'),
+        height: st.classList.contains('faded') || !st.textContent ? 0 : st.getBoundingClientRect().height };
       return { axes: on.axes, box: on.box, outside: on.outside - off.outside, kept, colours: on.colours,
-        canvas: [canvas.width, canvas.height, dpr] };
+        canvas: [canvas.width, canvas.height, dpr], status };
     };
     const drawn = () => {
       viewer.draw();
@@ -9945,9 +10423,12 @@ await check('axes gnomon', async () => {
     const d = Math.abs(Math.atan2(Math.sin(got - want), Math.cos(got - want)));
     return d < 6 * Math.PI / 180;
   };
-  const box = (a.iso as unknown as { box: { x0: number; y0: number; x1: number } }).box;
-  expect(box.x0 < 20 && box.y0 >= 24 && box.y0 < 60 && box.x1 - box.x0 >= 60, `the box in the lower left, above a ` +
-    `line of status: ${j}`);
+  const iso = a.iso as unknown as { box: { x0: number; y0: number; x1: number }; canvas: number[];
+    status: { height: number } };
+  // index.html's #gnomon: 28 px up, or 3 px above the status while it shows, however many lines it wraps to.
+  const box = iso.box, above = Math.max(28, iso.status.height + 3) * iso.canvas[2]!;
+  expect(box.x0 < 20 && Math.abs(box.y0 - above) <= 1.5 && box.x1 - box.x0 >= 60, `the box in the lower left, ` +
+    `above the status: ${j}`);
   expect(counts(a.iso!).every((n) => n > 20) && a.iso!.outside === 0 && (a.iso as unknown as { kept: boolean }).kept,
     `iso: every axis drawn, in its box, the view kept around it: ${j}`);
   expect(turned(a.iso!, 0, 1) && turned(a.iso!, 1, 2) && turned(a.iso!, 2, 0), `iso: the axes as the camera turns: ${
@@ -9973,10 +10454,11 @@ await check('axes gnomon', async () => {
   return undefined;
 });
 // Clicks on the gnomon, by real mouse input: a label looks along its axis, that axis pointing at the viewer, or away
-// when it already does; the origin's box looks iso (in a view along an axis too) and does nothing in the iso view;
-// each a press of the View menu's button (recorded as that control), never a pick; the pointer a hand over a label;
-// a finger's tap reaches further than a click. A GLB's labels are its own axes (its y the world's Z). Expectations
-// are the world's directions, the view's back read from the camera.
+// when it already does; the origin's box rolls the view 90 degrees clockwise, with an axis's symbol in it (a view along
+// an axis) or not (recorded as a roll); [ and ] roll it 45 degrees counterclockwise and clockwise; a label's a press of
+// the View menu's button (recorded as that control), never a pick; the pointer a hand over a label; a finger's tap
+// reaches further than a click. A GLB's labels are its own axes (its y the world's Z). Expectations are the world's
+// directions, the view's back read from the camera.
 await check('axes gnomon clicks', async () => {
   const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
@@ -10006,8 +10488,27 @@ await check('axes gnomon clicks', async () => {
     };
     const out: Record<string, unknown> = { front: await back() };
     for (const [k, t] of ['z', 'z', 'x', 'y', 'y'].entries()) out[`${k} ${t}`] = await click(t);
-    // The origin's box in a view along an axis (front): iso too.
-    out.alongOrigin = await click('o');
+    const up = async () => await evaluate(sid,
+      'viewer.camera.up.toArray().map((v) => Math.round(v * 1000) / 1000)') as number[];
+    // The origin's box in a view along an axis (front, the y symbol there): rolled 90 degrees clockwise, still front.
+    out.alongOrigin = { back: await click('o'), up: await up() };
+    // [ and ]: counterclockwise, then clockwise.
+    for (const [key, code] of [['[', 'BracketLeft'], [']', 'BracketRight']] as const) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, text: key }, sid);
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code }, sid);
+      await evaluate(sid, 'cadViewer.idle()');
+      out[key] = { back: await back(), up: await up() };
+    }
+    // [ twice during one flight (flights on for it): the second from where the first was going, 90 degrees in all.
+    await evaluate(sid, 'viewer.flightMs = 1000');
+    for (let i = 0; i < 2; i++) {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: '[', code: 'BracketLeft', text: '[' }, sid);
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: '[', code: 'BracketLeft' }, sid);
+    }
+    await evaluate(sid, 'cadViewer.idle()');
+    out.twice = await up();
+    await evaluate(sid, 'viewer.flightMs = 0');
+    await evaluate(sid, `(async () => { viewer.setView('front', { instant: true }); await cadViewer.idle(); })()`);
     // A finger's tap 12 pixels above the z label (past its drawn box): top; a click there: nothing (a pick).
     await evaluate(sid, `(async () => { viewer.setView('front', { instant: true }); await cadViewer.idle(); })()`);
     const above = async () => { const [x, y] = await at('z') as [number, number]; return [x, y - 12]; };
@@ -10030,17 +10531,16 @@ await check('axes gnomon clicks', async () => {
       out.tapNear = await back();
       await evaluate(sid, `(async () => { viewer.setView('front', { instant: true }); await cadViewer.idle(); })()`);
     }
-    // A turn off every axis, then the origin: iso; again: nothing.
+    // A turn off every axis (no symbol), then the origin: rolled 90 degrees clockwise; again: 180 in all.
     await evaluate(sid, `(() => { const c = viewer.camera, t = viewer.controls.target;
       const off = c.position.clone().sub(t).applyAxisAngle(c.up.clone().set(0.3, 0.2, 1).normalize(), 0.5);
       c.position.copy(t).add(off);
       c.lookAt(t); viewer.redraw(); return cadViewer.idle(); })()`);
-    out.oblique = await back();
-    out.iso = await click('o');
-    const controls = 'cadViewer.recording().events.filter((e) => e.type === "control").length';
-    out.controlsBefore = await evaluate(sid, controls);
-    out.isoAgain = await click('o');
-    out.controlsAfter = await evaluate(sid, controls);
+    out.oblique = { back: await back(), up: await up() };
+    out.rolled = { back: await click('o'), up: await up() };
+    out.rolledAgain = { back: await click('o'), up: await up() };
+    out.rolls = await evaluate(sid, `cadViewer.recording().events.filter((e) => e.type === 'roll')
+      .map((e) => e.degrees)`);
     // A hand over a label, none away from the gnomon.
     const [x, y] = await at('x') as [number, number];
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' }, sid);
@@ -10079,20 +10579,66 @@ await check('axes gnomon clicks', async () => {
   expect(is(a['0 z'], [0, 0, 1]) && is(a['1 z'], [0, 0, -1]), `z: top, then bottom: ${j}`);
   expect(is(a['2 x'], [1, 0, 0]), `x: right: ${j}`);
   expect(is(a['3 y'], [0, 1, 0]) && is(a['4 y'], [0, -1, 0]), `y: back, then front: ${j}`);
-  expect(is(a.alongOrigin, [s3, -s3, s3]), `the origin's box in a view along an axis: iso: ${j}`);
+  const s2 = Math.SQRT1_2, along = a.alongOrigin as { back: number[]; up: number[] };
+  // (Clockwise as seen from the front: the camera's up turns to the screen's left, -X.)
+  expect(is(along.back, [0, -1, 0]) && is(along.up, [-1, 0, 0]),
+    `the origin's box in a view along an axis: rolled 90 degrees clockwise: ${j}`);
+  const keyed = (k: string) => a[k] as { back: number[]; up: number[] };
+  expect(is(keyed('[').back, [0, -1, 0]) && is(keyed('[').up, [-s2, 0, s2]) && is(keyed(']').up, [-1, 0, 0]),
+    `[ and ]: rolled counterclockwise and clockwise: ${j}`);
+  expect(is(a.twice as number[], [0, 0, 1]), `[ twice in one flight: 90 degrees: ${j}`);
   expect(is(a.clickNear, [0, -1, 0]) && is(a.tapNear, [0, 0, 1]), `a tap reaches further than a click: ${j}`);
-  expect(!is(a.oblique, [s3, -s3, s3]) && is(a.iso, [s3, -s3, s3]), `the origin's box: iso: ${j}`);
-  expect(is(a.isoAgain, [s3, -s3, s3]) && a.controlsAfter === a.controlsBefore, `iso again: nothing: ${j}`);
+  // (Clockwise as seen: the up across the view turns toward the screen's left, so old x new = the view's back. The
+  // ups compared across the view: a camera's up needn't be square to its line of sight.)
+  type Cam = { back: number[]; up: number[] };
+  const ob = a.oblique as Cam, ro = a.rolled as Cam, ro2 = a.rolledAgain as Cam;
+  const across = (u: number[]) => {
+    const d = u.reduce((n, x, i) => n + x * ob.back[i]!, 0), w = u.map((x, i) => x - d * ob.back[i]!);
+    const n = Math.hypot(...w);
+    return w.map((x) => x / n);
+  };
+  const cross = (u: number[], v: number[]) => [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!,
+    u[0]! * v[1]! - u[1]! * v[0]!];
+  expect(!is(ob.back, [s3, -s3, s3]) && is(ro.back, ob.back) && is(cross(across(ob.up), across(ro.up)), ob.back),
+    `the origin's box off every axis: rolled 90 degrees clockwise, the same back: ${j}`);
+  expect(is(ro2.back, ob.back) && is(across(ro2.up), across(ob.up).map((x) => -x)),
+    `again: 180 degrees in all: ${j}`);
+  expect(JSON.stringify(a.rolls) === '[-90,-90,-90]', `the origin's rolls recorded as rolls: ${j}`);
   expect(a.hand === 'pointer' && a.away === '', `the pointer: ${j}`);
-  const views = ['Top', 'Bottom', 'Right', 'Back', 'Front', 'Iso (top, front, right)', 'Top',
-    'Iso (top, front, right)'].map((v) =>
-    `View/Look Along an Axis/${v}`);
+  const views = ['Top', 'Bottom', 'Right', 'Back', 'Front', 'Roll +45', 'Roll -45', 'Roll +45', 'Roll +45', 'Top']
+    .map((v) => v.startsWith('Roll') ? `View/${v}` : `View/Look Along an Axis/${v}`);
   expect(JSON.stringify(a.recorded) === JSON.stringify(views) && a.picks === 1,
     `recorded as the views' buttons, one pick (the click near z): ${j}`);
   expect(is(a.glbY, [0, 0, 1]), `a GLB's y: the world's Z, top: ${j}`);
   const sh = a.shifted as { back: number[]; kept: boolean; fit: boolean; last: string };
   expect(is(sh.back, [0, 0, 1]) && sh.kept && sh.fit && sh.last === 'View/Look Along an Axis/Top shift',
     `shift-clicked: Fit the other way, recorded so: ${j}`);
+  return undefined;
+});
+// The gnomon origin's roll as a recording holds it (a roll event, Ui.roll) and replayed: the same up at the end, no
+// divergences.
+await check('axes gnomon roll replayed', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    viewer.setView('front', { instant: true });
+    await cadViewer.idle();
+    cadViewer.record(true);
+    ui.roll(-90);
+    await cadViewer.idle();
+    return { rec: cadViewer.record(false), up: viewer.camera.up.toArray() };
+  })()`) as { after: { rec: { events: { type: string; degrees?: number }[] }; up: number[] } };
+  const b = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const report = await cadViewer.replay(${JSON.stringify(r.after.rec)});
+    return { report, up: viewer.camera.up.toArray() };
+  })()`) as { after: { report: { divergences: unknown[]; applied: number; steps: number }; up: number[] } };
+  const is = (v: number[], w: number[]) => v.every((x, i) => Math.abs(x - w[i]!) < 1e-3);
+  const j = JSON.stringify({ rolls: r.after.rec.events.filter((e) => e.type === 'roll'), up: r.after.up,
+    replayed: b.after });
+  expect(JSON.stringify(r.after.rec.events.filter((e) => e.type === 'roll').map((e) => e.degrees)) === '[-90]' &&
+    is(r.after.up, [-1, 0, 0]), `recorded: a roll of -90, front's up turned to -X: ${j}`);
+  expect(b.after.report.divergences.length === 0 && b.after.report.applied === b.after.report.steps &&
+    is(b.after.up, [-1, 0, 0]), `replayed: the same up: ${j}`);
   return undefined;
 });
 // The gnomon's labels in a flight (iso to front, a second, eased): every frame, each label moves a little (no jump);
@@ -10366,8 +10912,42 @@ await check('axes gnomon beside the phone tree', async () => {
     `following the panel's width: ${j}`);
   return undefined;
 });
+// The gnomon above the status: a line of it under the gnomon's usual place; one wrapped over several lines lifts the
+// gnomon just above its top (drawn where its box is), back down once it fades or empties.
+await check('axes gnomon above a long status', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&gnomon=1`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const status = document.getElementById('status');
+    const at = async () => {
+      // (Its frame drawn too: at most 30 a second.)
+      await frame(); await cadViewer.idle(); await frame();
+      const g = document.getElementById('gnomon').getBoundingClientRect(), s = status.getBoundingClientRect();
+      const c = viewer.renderer.domElement.getBoundingClientRect();
+      return { bottom: g.bottom, statusTop: s.top, shown: !!status.textContent && !status.classList.contains('faded'),
+        drawn: viewer.gnomonDrawn ? c.bottom - viewer.gnomonDrawn.y : null };
+    };
+    const show = (text) => { status.classList.remove('faded'); status.textContent = text; };
+    const out = {};
+    show(''); out.empty = await at();
+    show('as1.stp: 3 parts'); out.line = await at();
+    show(Array.from({ length: 40 }, (_, k) => 'word' + k).join(' ')); out.long = await at();
+    status.classList.add('faded'); out.faded = await at();
+    show('as1.stp: 3 parts'); out.lineAgain = await at();
+    return out;
+  })()`, { phone: true }) as { after: Record<string, { bottom: number; statusTop: number; shown: boolean;
+    drawn: number }> };
+  const a = r.after, j = JSON.stringify(a);
+  expect(Object.values(a).every((x) => Math.abs(x.drawn - x.bottom) < 0.5), `drawn where its box is: ${j}`);
+  expect(a.line!.bottom === a.empty!.bottom && a.line!.bottom <= a.line!.statusTop, `a line: its usual place: ${j}`);
+  expect(a.long!.statusTop < a.line!.statusTop - 40 && a.long!.bottom <= a.long!.statusTop &&
+    a.long!.statusTop - a.long!.bottom < 6, `a long status: just above it: ${j}`);
+  expect(a.faded!.bottom === a.empty!.bottom && a.lineAgain!.bottom === a.empty!.bottom,
+    `faded, or a line again: back down: ${j}`);
+  return undefined;
+});
 // The view cube (View's Cube, after Axes, on by default, shown with or without the axes: alone, no lines, labels or
-// clicks at the labels' places; a finger's tap at a label the cube's, not the label's; off on check pages unless
+// clicks at the labels' places; a finger's tap at a label the label's, as a click's; off on check pages unless
 // ?cube=1, remembered as its own): drawn in the gnomon, its fill the labels' backing's colour, the labels clear of it
 // (in views where they'd fall on it without it); each face lettered for the face view facing it, upright and not
 // mirrored as that view shows it, a Y-up file's too (the cube made again for its axes); a face's tooltip its view's
@@ -10501,7 +11081,7 @@ await check('view cube', async () => {
       const box = viewer.gnomonDrawn, c = canvas.getBoundingClientRect(), l = g.layout[k];
       return { x: c.left + box.x + l.x, y: c.bottom - box.y - l.y };
     };
-    // A finger at the Z label with the cube shown: not the label (the cube's alone); a mouse there, the label.
+    // A finger at the Z label with the cube shown: the label, as a mouse's.
     viewer.draw();
     out.fingerOnZ = { touch: viewer.gnomonTarget(labelAt(2).x, labelAt(2).y, true) ?? null,
       mouse: viewer.gnomonTarget(labelAt(2).x, labelAt(2).y) ?? null };
@@ -10649,7 +11229,8 @@ await check('view cube', async () => {
       out.fill = { got: [0, 1, 2].map((i) => withCube[4 * (y * w + x) + i]), want: [0, 2, 4].map((i) =>
         parseInt(want.slice(i, i + 2), 16)) };
     }
-    const stored = () => (({ Cube: cube, Axes: axes }) => ({ cube: cube ?? null, axes: axes ?? null }))(
+    const stored = () => (({ 'Interaction/Cube': cube, 'Interaction/Axes': axes }) =>
+      ({ cube: cube ?? null, axes: axes ?? null }))(
       JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}'));
     const storedBefore = stored();
     control('Cube').setValue(false);
@@ -10674,7 +11255,7 @@ await check('view cube', async () => {
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined, shots: undefined });
   expect(a.cubeOn, `the control: ${j}`);
-  expect(a.fingerOnZ.touch !== 'z' && a.fingerOnZ.mouse === 'z', `a finger at the Z label, the cube shown: ${j}`);
+  expect(a.fingerOnZ.touch === 'z' && a.fingerOnZ.mouse === 'z', `a finger at the Z label, the cube shown: ${j}`);
   const ca = a.cubeAlone;
   expect(ca.enabled && ca.drawn && !ca.lines && !ca.labels && ca.atLabels.every((t: unknown) => typeof t !== 'string')
     && ca.cube && !ca.symbol && JSON.stringify(ca.face) === '{"cube":[0,-1,0]}', `the cube alone: ${j}`);
@@ -10785,7 +11366,7 @@ await check('gnomon menu', async () => {
     const control = (name) => ui.controls().find((x) => x.key === name);
     const send = (type, p, o = {}) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1,
       isPrimary: true, pointerType: 'mouse', clientX: p.x, clientY: p.y, ...o }));
-    const menu = () => [...document.querySelectorAll('.cv-menu button')].map((b) => ({ text: b.textContent,
+    const menu = () => [...document.querySelectorAll('.cv-menu button[role=menuitem]')].map((b) => ({ text: b.textContent,
       disabled: b.disabled, divider: b.classList.contains('divider') }));
     const header = () => !!document.querySelector('.cv-menu .cv-menu-header');
     const elsewhere = () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -10810,7 +11391,7 @@ await check('gnomon menu', async () => {
     out.onFace = await rightClick(face);
     out.cursorKept = ui.panel().cursor() === cursor && ui.selected().length === 0;
     // Front, from the menu: the Front button's camera.
-    [...document.querySelectorAll('.cv-menu button')].find((b) => b.dataset.action === 'view.front').click();
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'view.front').click();
     await cadViewer.idle();
     out.fromMenu = viewer.cameraState();
     cadViewer.view('isoZ');
@@ -10818,6 +11399,14 @@ await check('gnomon menu', async () => {
     control('Front').$button.click();
     await cadViewer.idle();
     out.fromButton = viewer.cameraState();
+    // Roll -45 from the menu, in the front view: clockwise, recorded as the button.
+    cadViewer.record(true);
+    await rightClick(face);
+    [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === 'rollMinus')
+      .click();
+    await cadViewer.idle();
+    out.rolled = { up: viewer.camera.up.toArray().map((v) => Math.round(v * 1000) / 1000),
+      recorded: cadViewer.recording().events.filter((e) => e.type === 'control').map((e) => e.path) };
     cadViewer.view('isoZ');
     await cadViewer.idle();
     viewer.draw();
@@ -10845,11 +11434,14 @@ await check('gnomon menu', async () => {
   const a = r.after, j = JSON.stringify(a);
   const views = ['Front', 'Back', 'Left', 'Right', 'Top', 'Bottom', 'Iso (top, front, right)', 'Iso (top, right, back)',
     'Iso (top, back, left)', 'Iso (top, left, front)'];
-  const want = ['Zoom all', 'Zoom selected', ...views];
+  const want = ['Zoom all', 'Zoom selected', 'Roll +45\u00b0', 'Roll -45\u00b0', ...views];
   const items = (m: { items: { text: string }[] }) => m?.items.map((i) => i.text).join(' | ');
   expect(JSON.stringify(a.targets.face) === '{"cube":[0,-1,0]}' && a.targets.z === 'z', `the targets: ${j}`);
   expect(items(a.onFace) === want.join(' | ') && a.onFace.items[1].disabled && !a.onFace.items[0].disabled &&
-    a.onFace.items[2].divider && !a.onFace.header, `on the cube: ${j}`);
+    a.onFace.items[4].divider && !a.onFace.items[2].divider && !a.onFace.header, `on the cube: ${j}`);
+  const s2 = Math.SQRT1_2;
+  expect(a.rolled.up.every((v: number, k: number) => Math.abs(v - [-s2, 0, s2][k]!) < 1e-3) &&
+    JSON.stringify(a.rolled.recorded) === '["View/Roll -45"]', `Roll -45 from the menu: ${j}`);
   expect(a.cursorKept, `nothing picked: ${j}`);
   const near = (x: any, y: any) => ['position', 'target', 'up'].every((k) => x[k].every((v: number, i: number) =>
     Math.abs(v - y[k][i]) < 1e-6)) && Math.abs(x.height - y.height) < 1e-6;
@@ -10857,7 +11449,7 @@ await check('gnomon menu', async () => {
   expect(items(a.onZ) === want.join(' | '), `on the Z label: ${j}`);
   expect(items(a.selected) === want.join(' | ') && !a.selected.items[1].disabled, `something selected: ${j}`);
   expect(items(a.press) === want.join(' | '), `a long press: ${j}`);
-  expect(!!a.model && a.model.items[0]?.text === 'Hide' && a.model.header, `the model's own menu: ${j}`);
+  expect(!!a.model && a.model.items[0]?.text === 'Pick...' && a.model.header, `the model's own menu: ${j}`);
   return undefined;
 });
 // The lights and specular (Settings): the ambient light's and the headlight's intensities and every Phong face's
@@ -10894,12 +11486,21 @@ await check('lights and specular', async () => {
     await cadViewer.load('/content/as1.glb');
     await cadViewer.idle();
     const loaded = look();
-    // Reset lighting to defaults: those four back, nothing else (the edges' width, set too, kept); the sliders show it.
-    ui.setRender({ ...viewer.render, shininess: 80, edgeWidth: 3 });
+    // Use lighting defaults: every one of Lighting's back, antialiasing and ambient occlusion too, nothing else (the
+    // edges' width, set too, kept); the controls show it.
     const control = (name) => ui.controls().find((c) => c.key === name);
+    const aaAo = () => ({ smaa: viewer.render.smaa, ao: viewer.render.ao, aoIntensity: viewer.render.aoIntensity,
+      aoRadius: viewer.render.aoRadius, aoQuality: viewer.render.aoQuality,
+      shown: [control('Antialiasing (SMAA)').$input.checked, control('Ambient occlusion').$input.checked,
+        control('AO quality').$select.value] });
+    const aaAoBefore = aaAo();
+    ui.setRender({ ...viewer.render, shininess: 80, edgeWidth: 3, smaa: !aaAoBefore.smaa, ao: !aaAoBefore.ao,
+      aoIntensity: aaAoBefore.aoIntensity + 1, aoRadius: aaAoBefore.aoRadius + 7, aoQuality: 'Ultra' });
+    const aaAoSet = aaAo();
     control('Reset lighting to defaults').$button.click();
     const reset = { ...look(), shininess: viewer.render.shininess, edgeWidth: viewer.render.edgeWidth,
-      shown: ['Shininess', 'Specular', 'Ambient light', 'Headlight'].map((n) => parseFloat(control(n).$input.value)) };
+      shown: ['Shininess', 'Specular', 'Ambient light', 'Headlight'].map((n) => parseFloat(control(n).$input.value)),
+      label: control('Reset lighting to defaults').$name.textContent, aaAoBefore, aaAoSet, aaAo: aaAo() };
     return { before, after, loaded, light, reset };
   })()`, { asIs: true }) as { after: Record<string, { lights: [string, number][]; speculars: number[] }> };
   const a = r.after;
@@ -10914,11 +11515,102 @@ await check('lights and specular', async () => {
     JSON.stringify(a.after!.speculars) === JSON.stringify([grey(0.8)]), `changed: ${j}`);
   expect(JSON.stringify(a.loaded!.speculars) === JSON.stringify([grey(0.8)]), `a model loaded after: ${j}`);
   const reset = a.reset as unknown as { lights: [string, number][]; speculars: number[]; shininess: number;
-    edgeWidth: number; shown: number[] };
-  expect(JSON.stringify(reset.lights) === JSON.stringify(a.before!.lights) &&
+    edgeWidth: number; shown: number[]; label: string; aaAoBefore: Record<string, unknown>;
+    aaAoSet: Record<string, unknown>; aaAo: Record<string, unknown> };
+  expect(reset.label === 'Use lighting defaults' && JSON.stringify(reset.lights) === JSON.stringify(a.before!.lights) &&
     JSON.stringify(reset.speculars) === JSON.stringify(a.before!.speculars) && reset.shininess === 30 &&
     reset.edgeWidth === 3 && JSON.stringify(reset.shown) === JSON.stringify([30, 0.2, 1, 2.5]),
-    `Reset lighting to defaults: ${JSON.stringify(reset)}`);
+    `Use lighting defaults: ${JSON.stringify(reset)}`);
+  // (The antialiasing and ambient occlusion set away from where the page started, every one, then back.)
+  const differs = (x: Record<string, unknown>, y: Record<string, unknown>) => ['smaa', 'ao', 'aoIntensity', 'aoRadius',
+    'aoQuality'].every((k) => x[k] !== y[k]);
+  expect(differs(reset.aaAoSet, reset.aaAoBefore) && JSON.stringify(reset.aaAo) === JSON.stringify(reset.aaAoBefore),
+    `Use lighting defaults: antialiasing and ambient occlusion too: ${JSON.stringify(reset)}`);
+  return undefined;
+});
+// Settings' Interaction, Section and Appearances each set back by their own defaults button at their bottom: every
+// setting in the folder as the page built it, the folder's remembered values forgotten, the other folders' and
+// Settings' own kept; Appearances' Edge lines the device's (as Device sets them), not the detected one's.
+await check('settings folder defaults', async () => {
+  // (The axes and the cube asked for, as a page that isn't a check's shows them, and the edge lines as they are: as
+  // built.)
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&gnomon=1&cube=1`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const c = (path) => ui.control('Settings/' + path);
+    const folders = { Interaction: ['Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes',
+      'Cube', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving'],
+      Section: ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)'],
+      Appearances: ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour', 'Alert colour',
+        'Custom background', 'Background', 'Edge lines', 'Edge width (pixels)'] };
+    const values = () => Object.fromEntries(Object.entries(folders).flatMap(([f, keys]) => keys.map((k) =>
+      [f + '/' + k, c(f + '/' + k).getValue()])));
+    const set = (path, v) => { c(path).setValue(v); c(path)._callOnFinishChange(); };
+    const stored = () => JSON.parse(localStorage.getItem('kerne-gui.settings') ?? '{}');
+    const classes = () => ['cv-coarse', 'cv-hints'].filter((k) => document.documentElement.classList.contains(k));
+    const start = { values: values(), classes: classes(), theme: c('Theme').getValue(),
+      shininess: c('Lighting/Shininess').getValue() };
+    // Each one away from where it started (outside the three: Theme, Shininess).
+    const away = { 'Interaction/Touch behaviours': 'on', 'Interaction/Shortcut hints': 'off',
+      'Interaction/Selected details': 'off', 'Interaction/Look and fit': 'together',
+      'Interaction/Axes': !start.values['Interaction/Axes'], 'Interaction/Cube': !start.values['Interaction/Cube'],
+      'Interaction/Tap marks': !start.values['Interaction/Tap marks'], 'Interaction/Tap mark ms': 1234,
+      'Interaction/Wait for double tap': !start.values['Interaction/Wait for double tap'],
+      'Interaction/Limit ms': 321,
+      'Interaction/Confirm before leaving': !start.values['Interaction/Confirm before leaving'],
+      'Section/Caps on closed parts': !start.values['Section/Caps on closed parts'],
+      'Section/Cap style': start.values['Section/Cap style'] === 'parts' ? 'drawing' : 'parts',
+      'Section/Hatch width (pixels)': 2.5, 'Appearances/Highlight colour': '#123456',
+      'Appearances/Highlight width (pixels)': 5, 'Appearances/Reveal alpha': 0.5,
+      'Appearances/Selection colour': '#234567', 'Appearances/Alert colour': '#345678',
+      'Appearances/Custom background': true, 'Appearances/Background': '#456789',
+      'Appearances/Edge lines': start.values['Appearances/Edge lines'] === 'fat' ? 'thin' : 'fat',
+      'Appearances/Edge width (pixels)': 4.5 };
+    for (const [path, v] of Object.entries(away)) set(path, v);
+    set('Theme', 'dark');
+    set('Lighting/Shininess', 80);
+    const moved = { values: values(), stored: stored(), classes: classes() };
+    for (const b of ['Interaction/Use interaction defaults', 'Section/Use section defaults',
+      'Appearances/Use appearance defaults']) c(b).$button.click();
+    const back = { values: values(), stored: stored(), classes: classes(), theme: c('Theme').getValue(),
+      shininess: c('Lighting/Shininess').getValue() };
+    // A phone chosen: its edge lines thin; set fat, Appearances' defaults gives the phone's.
+    set('Device', 'phone');
+    const phone = c('Appearances/Edge lines').getValue();
+    set('Appearances/Edge lines', 'fat');
+    c('Appearances/Use appearance defaults').$button.click();
+    return { start, away, moved, back, phone, phoneDefault: c('Appearances/Edge lines').getValue() };
+  })()`, { asIs: true }) as { after: Record<string, any> };
+  const a = r.after, j = JSON.stringify(a);
+  const keys = Object.keys(a.away);
+  expect(keys.length === 23 && keys.every((k) => a.moved.values[k] === a.away[k] && a.moved.values[k] !==
+    a.start.values[k] && a.moved.stored[k] === a.away[k]) && a.moved.classes.join() === 'cv-coarse',
+  `each set away from its default, remembered: ${j}`);
+  expect(JSON.stringify(a.back.values) === JSON.stringify(a.start.values) &&
+    a.back.classes.join() === a.start.classes.join(), `each back as the page built it: ${j}`);
+  expect(JSON.stringify(a.back.stored) === JSON.stringify({ Theme: 'dark', 'Lighting/Shininess': 80 }) &&
+    a.back.theme === 'dark' && a.back.shininess === 80, `the three's forgotten, the rest kept: ${j}`);
+  expect(a.phone === 'thin' && a.phoneDefault === 'thin', `Edge lines' default the device's: ${j}`);
+  return undefined;
+});
+// Interaction's Touch behaviours and Shortcut hints, remembered, set the page's classes from its first paint
+// (index.html's inline script's alone, before the app's modules run): at their paths now, and where older builds
+// remembered them, at Settings' top.
+await check('interaction from the first paint', async () => {
+  const early = (stored: Record<string, string>) => `try { localStorage.setItem('kerne-gui.settings',
+    ${JSON.stringify(JSON.stringify(stored))}); } catch {}
+    document.addEventListener('readystatechange', () => { if (document.readyState === 'interactive')
+      window.earlyClasses = ['cv-coarse', 'cv-hints'].filter((k) => document.documentElement.classList.contains(k));
+    });`;
+  const classes = async (stored: Record<string, string>) => (await page('?check',
+    `(async () => { await cadViewer.ready; return window.earlyClasses; })()`, { first: early(stored) }) as
+    { after: string[] }).after;
+  const none = await classes({});
+  const now = await classes({ 'Interaction/Touch behaviours': 'on', 'Interaction/Shortcut hints': 'off' });
+  const older = await classes({ 'Touch behaviours': 'on', 'Shortcut hints': 'off' });
+  const j = JSON.stringify({ none, now, older });
+  expect(none?.join() === 'cv-hints', `nothing remembered: the media's (a mouse, no touch): ${j}`);
+  expect(now?.join() === 'cv-coarse' && older?.join() === 'cv-coarse', `remembered, now and older: ${j}`);
   return undefined;
 });
 // Caps tinted with the selection: a part selected, its caps drawn with as much of the selection's colour added as its
@@ -13069,6 +13761,7 @@ if (staticServer) {
         setTimeout(() => r(!!navigator.serviceWorker.controller), 500))), new Promise((r) => setTimeout(() => r(false),
         20000))])`);
       if (!controlled) {
+        await evaluate('delete document.body.dataset.report');
         await send('Page.reload', {}, sessionId);
         await ready();
         controlled = await evaluate('!!navigator.serviceWorker.controller');
@@ -13140,6 +13833,7 @@ if (staticServer) {
       expect(seen.latest === next && seen.ready, `seen: ${JSON.stringify(seen)}`);
       const badge = await evaluate("document.querySelector('.lil-gui .title .update-badge').title") as string;
       expect(badge.includes(next), `the badge: ${badge}`);
+      await evaluate('delete document.body.dataset.report');
       await send('Page.reload', {}, sessionId);
       expect(await ready(), 'the page did not come back');
       expect(await evaluate(title) === `kerne ${next}`, `after one reload: ${await evaluate(title)}`);
@@ -13176,9 +13870,11 @@ if (staticServer) {
       if (e.exceptionDetails) throw new Error(e.exceptionDetails.exception?.description ?? e.exceptionDetails.text);
       return e.result.value;
     };
+    // (Reported, and its globals there: the report is made in buildUi, before main.ts sets them.)
     const ready = async () => {
       for (let t = 0; t < 600; t++) {
-        if (await evaluate('document.body?.dataset.report ?? null').catch(() => null)) return true;
+        if (await evaluate(`typeof viewer === 'object' && typeof cadViewer === 'object' &&
+          !!document.body?.dataset.report`).catch(() => false)) return true;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       return false;
@@ -13193,6 +13889,7 @@ if (staticServer) {
         setTimeout(() => r(!!navigator.serviceWorker.controller), 500))), new Promise((r) => setTimeout(() => r(false),
         20000))])`);
       if (!controlled) {
+        await evaluate('delete document.body.dataset.report');
         await send('Page.reload', {}, sessionId);
         await ready();
         controlled = await evaluate('!!navigator.serviceWorker.controller');
@@ -13202,6 +13899,8 @@ if (staticServer) {
       const down = !(await new Promise<boolean>((resolve) => net.connect(port, '127.0.0.1').once('connect',
         function (this: net.Socket) { this.destroy(); resolve(true); }).once('error', () => resolve(false))));
       expect(down, 'the server is still up');
+      // (The page before the reload unreported, so only the one after it answers ready.)
+      await evaluate('delete document.body.dataset.report');
       await send('Page.reload', {}, sessionId);
       expect(await ready(), 'the page did not come back offline');
       const bytes = fs.readFileSync(step).toString('base64');

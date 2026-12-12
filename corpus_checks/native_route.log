@@ -1,31 +1,32 @@
-host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 24.5.0; lowpowermode 0, on AC; load 4.5; speed 4871 on 1 thread, 25802 on 10
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.0; speed 6109 on 1 thread, 73366 on 18
 517 files, 3258 B-rep parts, 3255 built by the native route
-(a) 83903 faces meshed by both routes, 83771 with the same triangles, areas, measures, validity and orientation; 3705 curves, 3705 with the same points; 59 parts with loose points, 59 the same; meshing 763.1 s by the STEP route, 688.0 s natively
-(b) OCCT's points at the same parameters: 3257 parts, 1140789 points; apart by (relative to the part's size) <= 0: 1126335, <= 1e-15: 14410, <= 1e-12: 44, <= 1e-9: 0, <= 0.000001: 0, <= 0.001: 0, <= inf: 0; the farthest none
-   14675 (b) faces or edges the native route's shape has that the STEP route's hasn't  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/tr8_ha1_ug.stp #2510; gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542; gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298
+(a) 83679 faces meshed by both routes, 83518 with the same triangles, areas, measures, validity and orientation; 3705 curves, 3705 with the same points; 59 parts with loose points, 59 the same; meshing 491.8 s by the STEP route, 708.3 s natively
+(b) OCCT's points at the same parameters: 3257 parts, 1140294 points; apart by (relative to the part's size) <= 0: 1125798, <= 1e-15: 14452, <= 1e-12: 44, <= 1e-9: 0, <= 0.000001: 0, <= 0.001: 0, <= inf: 0; the farthest none
+   14756 (b) curve-bounded faces' edges, by their segments' ids natively (none read)  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/tr8_ha1_ug.stp #2510; gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542; gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298
      199 (b) composite curve items not compared (their segments' edges share its id)  e.g. gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829 edge #457; gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829 edge #485; gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829 edge #529; gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829 edge #641
-      81 (b) curve-bounded faces' edges, by their segments' ids natively (none read)  e.g. gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877; gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610; gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309; gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #89629
-      51 triangle counts differ (mesh areas within 1e-3)  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448 face #2737; gkv311-opencascade-dataset/step/bug30790.step #2445 face #2627; gkv311-opencascade-dataset/step/bug30790.step #2442 face #4595; gkv311-opencascade-dataset/step/bug30790.step #2442 face #4231
-      50 OCCT's measured area differs (over 1e-6)  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448 face #4265; gkv311-opencascade-dataset/step/bug30790.step #2448 face #6535; gkv311-opencascade-dataset/step/bug30790.step #2445 face #7139; gkv311-opencascade-dataset/step/bug30790.step #2445 face #5827
-      48 triangle counts and mesh areas (over 1e-3) differ  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448 face #4265; gkv311-opencascade-dataset/step/bug30790.step #2448 face #6535; gkv311-opencascade-dataset/step/bug30790.step #2448 face #2803; gkv311-opencascade-dataset/step/bug30790.step #2445 face #7139
-      38 native warning: native builder: edge #: its line moved through its vertices (as OCCT's STEP reader moves it)  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592
-      20 native error: N faces failed to mesh  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10; gkv311-opencascade-dataset/step/bug30790.step #2448; gkv311-opencascade-dataset/step/bug30790.step #2445; gkv311-opencascade-dataset/step/bug30790.step #2442
-      13 native error: N edges along which the meshes of the faces they join don't meet: the mesh is open there  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10; gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10; gkv311-opencascade-dataset/step/bug28118_18547.stp #11; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483
+      68 OCCT's measured area differs (over 1e-6)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18496; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5356; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18817
+      65 triangle counts differ (mesh areas within 1e-3)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5356; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #16921; gkv311-opencascade-dataset/step/bug30790.step #2448 face #2737
+      53 triangle counts and mesh areas (over 1e-3) differ  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448 face #4265; gkv311-opencascade-dataset/step/bug30790.step #2448 face #6535; gkv311-opencascade-dataset/step/bug30790.step #2448 face #2803; gkv311-opencascade-dataset/step/bug30790.step #2445 face #7139
+      37 native warning build.warning kind=lineMoved  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: native builder: edge #522684: its line moved through its vertices (as OCCT's STEP reader moves it); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: native builder: edge #409499: its line moved through its vertices (as OCCT's STEP reader moves it); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: native builder: edge #41388: its line moved through its vertices (as OCCT's STEP reader moves it); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: native builder: edge #45174: its line moved through its vertices (as OCCT's STEP reader moves it)
+      24 (b) faces or edges of rows without an id, by ids the writer made (points; the STEP route's only)  e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704: 24
+      16 native error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: 1 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2448: 15 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2445: 12 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2442: 14 faces failed to mesh
+      10 failed by STEP only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #5551; gkv311-opencascade-dataset/step/bug30790.step #2445 face #2751; gkv311-opencascade-dataset/step/bug30790.step #2436 face #5445; gkv311-opencascade-dataset/step/bug30790.step #2421 face #3145
+       9 native error mesh.openEdges  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: 1 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/bug28118_18547.stp #11: 2 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/bug32596_abc_0_13.step #113: 4 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964: 2 edges along which the meshes of the faces they join don't meet: the mesh is open there
        9 mesh areas differ  e.g. gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10276; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10280; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10283; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10284
        8 failed natively only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448 face #6535; gkv311-opencascade-dataset/step/bug30790.step #2442 face #5389; gkv311-opencascade-dataset/step/bug30790.step #2430 face #5719; gkv311-opencascade-dataset/step/bug30790.step #2421 face #6477
-       8 failed by STEP only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #5551; gkv311-opencascade-dataset/step/bug30790.step #2445 face #2751; gkv311-opencascade-dataset/step/bug30790.step #2436 face #5445; gkv311-opencascade-dataset/step/bug30790.step #2421 face #3145
        8 validity: STEP route true, native false  e.g. gkv311-opencascade-dataset/step/bug30790.step #2433 face #3203; gkv311-opencascade-dataset/step/bug30790.step #2433 face #3031; gkv311-opencascade-dataset/step/bug30790.step #2421 face #6477; gkv311-opencascade-dataset/step/bug30790.step #2421 face #4943
-       5 validity: STEP route false, native true  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #2751; gkv311-opencascade-dataset/step/bug30790.step #2433 face #3051; gkv311-opencascade-dataset/step/bug30790.step #2418 face #3329; gkv311-opencascade-dataset/step/bug30790.step #2409 face #5563
+       6 validity: STEP route false, native true  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #2751; gkv311-opencascade-dataset/step/bug30790.step #2433 face #3051; gkv311-opencascade-dataset/step/bug30790.step #2418 face #3329; gkv311-opencascade-dataset/step/bug30790.step #2409 face #5563
        4 face from the native route only  e.g. gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #463 face #190; gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #463 face #304; gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462 face #190; gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462 face #304
-       2 native warning: native builder: edge #: of no length along its curve; a line between its vertices (as OCCT's STEP reader makes it)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10
-       2 native warning: native builder: face #: a vertex loop on a torus left out (as OCCT's STEP reader leaves it out)  e.g. gkv311-opencascade-dataset/step/pr1sy.stp #293; gkv311-opencascade-dataset/step/pr_3-sy.stp #303
-       2 native warning: N curves failed to discretize  e.g. gkv311-opencascade-dataset/step/OCC22459-TEST2.stp #48; gkv311-opencascade-dataset/step/bug27333_simple.stp #12
+       2 native warning build.warning kind=noLengthLine  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: native builder: edge #12239: of no length along its curve; a line between its vertices (as OCCT's STEP reader makes it); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: native builder: edge #16332: of no length along its curve; a line between its vertices (as OCCT's STEP reader makes it)
+       2 native warning build.warning kind=vertexLoop fields.on=torus  e.g. gkv311-opencascade-dataset/step/pr1sy.stp #293: native builder: face #206: a vertex loop on a torus left out (as OCCT's STEP reader leaves it out); gkv311-opencascade-dataset/step/pr_3-sy.stp #303: native builder: face #185: a vertex loop on a torus left out (as OCCT's STEP reader leaves it out)
+       2 native warning occt.curvesNoPolygon  e.g. gkv311-opencascade-dataset/step/OCC22459-TEST2.stp #48: 6 curves failed to discretize; gkv311-opencascade-dataset/step/bug27333_simple.stp #12: 1 curves failed to discretize
        2 ranges with no face id: counts differ  e.g. gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #463: 6, 0; gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462: 6, 0
-       1 both fail: STEP route OCCT: no shape; native native builder: not built yet: an edge without a vertex  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62
-       1 (b) the probe can't read the written part: no shape  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62
-       1 both fail: STEP route N faces failed to mesh; native N faces failed to mesh  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210
-       1 native warning: native builder: surface #: unbounded; left out (as OCCT's STEP reader leaves it out)  e.g. gkv311-opencascade-dataset/step/tr8_ha1_db.stp #346
-       1 both fail: STEP route tessellation timed out after N ms; native RuntimeError: memory access out of bounds  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247
+       1 both fail: STEP route error mesh.partFailed kind=noShape; native error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: OCCT: no shape; native builder: not built yet: an edge without a vertex
+       1 (b) the probe can't read the written part: noShape  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: {"kind":"noShape","error":"no shape","root":735}
+       1 both fail: STEP route error mesh.facesFailed; native error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh; 1 faces failed to mesh
+       1 native warning build.warning kind=surfaceUnbounded  e.g. gkv311-opencascade-dataset/step/tr8_ha1_db.stp #346: native builder: surface #20: unbounded; left out (as OCCT's STEP reader leaves it out)
+       1 inverted  e.g. gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp #5203 face #4679
+       1 both fail: STEP route TessellationError timeout; native error mesh.partFailed kind=aborted  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: tessellation timed out after 120000 ms; OCCT: aborted inside OCCT
 
 (a) faces differing, by file:
       77 gkv311-opencascade-dataset/step/bug30790.step
@@ -106,20 +107,49 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #4387 failed by STEP only, OCCT's measured area differs (over 1e-6), triangle counts and mesh areas (over 1e-3) differ
             #6129 validity: STEP route true, native false
             #5563 validity: STEP route false, native true
-       8 gkv311-opencascade-dataset/step/bug24383_224013.stp
+      14 gkv311-opencascade-dataset/step/bug24383_224013.stp
             #9940 validity: STEP route true, native false, triangle counts differ (mesh areas within 1e-3)
             #9942 validity: STEP route false, native true, triangle counts and mesh areas (over 1e-3) differ
+            #9976 triangle counts differ (mesh areas within 1e-3)
+            #9979 triangle counts differ (mesh areas within 1e-3)
+            #9982 triangle counts differ (mesh areas within 1e-3)
+            #10260 triangle counts differ (mesh areas within 1e-3)
+            #10262 triangle counts differ (mesh areas within 1e-3)
+            #10265 triangle counts differ (mesh areas within 1e-3)
             #10276 mesh areas differ
             #10280 mesh areas differ
             #10283 mesh areas differ
             #10284 mesh areas differ
             #12142 triangle counts differ (mesh areas within 1e-3)
             #12144 triangle counts differ (mesh areas within 1e-3)
+       5 gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+            #64 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
+            #18496 OCCT's measured area differs (over 1e-6)
+            #5356 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
+            #16921 triangle counts differ (mesh areas within 1e-3)
+            #18817 OCCT's measured area differs (over 1e-6)
+       5 gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+            #64 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
+            #18472 OCCT's measured area differs (over 1e-6)
+            #5349 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
+            #16899 triangle counts differ (mesh areas within 1e-3)
+            #18793 OCCT's measured area differs (over 1e-6)
+       5 gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp
+            #1114 failed by STEP only, triangle counts and mesh areas (over 1e-3) differ
+            #3078 triangle counts and mesh areas (over 1e-3) differ
+            #3683 failed by STEP only, triangle counts and mesh areas (over 1e-3) differ
+            #4544 OCCT's measured area differs (over 1e-6), validity: STEP route false, native true, triangle counts and mesh areas (over 1e-3) differ
+            #4679 OCCT's measured area differs (over 1e-6), inverted, triangle counts and mesh areas (over 1e-3) differ
        4 gkv311-opencascade-dataset/step/trj9_ap209-mp.stp
             #102 triangle counts and mesh areas (over 1e-3) differ
             #136 triangle counts and mesh areas (over 1e-3) differ
             #102 triangle counts and mesh areas (over 1e-3) differ
             #136 triangle counts and mesh areas (over 1e-3) differ
+       4 gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
+            #15243 OCCT's measured area differs (over 1e-6)
+            #20653 OCCT's measured area differs (over 1e-6)
+            #20837 OCCT's measured area differs (over 1e-6)
+            #16057 OCCT's measured area differs (over 1e-6)
        4 gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
             #36159 mesh areas differ
             #42934 triangle counts differ (mesh areas within 1e-3)
@@ -131,17 +161,13 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
             #12832 OCCT's measured area differs (over 1e-6)
             #13282 OCCT's measured area differs (over 1e-6)
        3 gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp
+            #797 OCCT's measured area differs (over 1e-6)
             #1705 OCCT's measured area differs (over 1e-6)
-            #2425 OCCT's measured area differs (over 1e-6)
-            #2836 OCCT's measured area differs (over 1e-6)
+            #4701 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
        3 gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp
+            #847 OCCT's measured area differs (over 1e-6)
             #1755 OCCT's measured area differs (over 1e-6)
-            #2475 OCCT's measured area differs (over 1e-6)
-            #2886 OCCT's measured area differs (over 1e-6)
-       3 gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp
-            #1556 OCCT's measured area differs (over 1e-6)
-            #2195 OCCT's measured area differs (over 1e-6)
-            #2569 OCCT's measured area differs (over 1e-6)
+            #4751 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
        3 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp
             #13897 OCCT's measured area differs (over 1e-6)
             #14302 OCCT's measured area differs (over 1e-6)
@@ -161,22 +187,34 @@ host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darw
        2 gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp
             #3530 failed by STEP only, OCCT's measured area differs (over 1e-6), validity: STEP route true, native false, triangle counts and mesh areas (over 1e-3) differ
             #3742 failed by STEP only, OCCT's measured area differs (over 1e-6), validity: STEP route true, native false, triangle counts and mesh areas (over 1e-3) differ
+       2 gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp
+            #2313 OCCT's measured area differs (over 1e-6)
+            #2398 OCCT's measured area differs (over 1e-6)
+       2 gkv311-opencascade-dataset/step/bug31685_1.stp
+            #19539 triangle counts differ (mesh areas within 1e-3)
+            #19727 triangle counts differ (mesh areas within 1e-3)
        2 gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp
             #50786 triangle counts differ (mesh areas within 1e-3)
             #94461 triangle counts differ (mesh areas within 1e-3)
        2 gkv311-opencascade-dataset/step/nist/bug29531_nist_ctc_02_asme1_ap242-2.stp
             #50786 triangle counts differ (mesh areas within 1e-3)
             #94461 triangle counts differ (mesh areas within 1e-3)
+       1 gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+            #458803 OCCT's measured area differs (over 1e-6)
        1 gkv311-opencascade-dataset/step/bug30053.stp
             #944 triangle counts differ (mesh areas within 1e-3)
-       1 gkv311-opencascade-dataset/step/bug31685_1.stp
-            #19539 triangle counts differ (mesh areas within 1e-3)
-       1 gkv311-opencascade-dataset/step/bug23202_Leuchte.stp
-            #28183 triangle counts differ (mesh areas within 1e-3)
        1 gkv311-opencascade-dataset/step/screw.step
             #944 triangle counts differ (mesh areas within 1e-3)
+       1 gkv311-opencascade-dataset/step/trj6_k1-md-214.stp
+            #1187 OCCT's measured area differs (over 1e-6)
        1 gkv311-opencascade-dataset/step/OCC5157.stp
             #4355 triangle counts differ (mesh areas within 1e-3)
+       1 gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
+            #13275 OCCT's measured area differs (over 1e-6)
+       1 gkv311-opencascade-dataset/step/trj4_k1_top-md-203.stp
+            #1187 OCCT's measured area differs (over 1e-6)
+       1 gkv311-opencascade-dataset/step/trj5_k1-md-203.stp
+            #1187 OCCT's measured area differs (over 1e-6)
        1 nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp
             #11486 OCCT's measured area differs (over 1e-6)
        1 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp

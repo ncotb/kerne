@@ -190,7 +190,7 @@ test('an analysis of another model is the caller\'s bug: a throw', async () => {
 
 test('healScene heals a healed scene again from its parts\' analyses: as healing the source with the options',
   async () => {
-  const m = MODELS.bare!(), scene = { parts: [{ brep: { model: m, format: 'step' }, sources: [] }], diagnostics: [] };
+  const m = MODELS.bare!(), scene = { parts: [{ brep: { model: m }, sources: [] }], diagnostics: [] };
   await healScene(scene as unknown as Scene, SETS.freeForm!, module);
   assert.notEqual(scene.parts[0]!.brep.model, m, 'p-curves made');
   await healScene(scene as unknown as Scene, SETS.defaults!, module);
@@ -226,8 +226,8 @@ test('healing off on a healed model: the source as it was, but for moved poles (
 
 test('healScene with healing off puts back the parts healed before, the others as they are', async () => {
   const healed = MODELS.bare!(), plain = MODELS.replaced!();
-  const scene = { parts: [{ brep: { model: healed, format: 'step' }, sources: [] },
-    { brep: { model: plain, format: 'step' }, sources: [] }], diagnostics: [] };
+  const scene = { parts: [{ brep: { model: healed }, sources: [] },
+    { brep: { model: plain }, sources: [] }], diagnostics: [] };
   await healScene({ ...scene, parts: [scene.parts[0]!] } as unknown as Scene, SETS.allOn!, module);
   assert.notEqual(scene.parts[0]!.brep.model, healed);
   await healScene(scene as unknown as Scene, { heal: false }, module);

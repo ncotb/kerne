@@ -13,7 +13,10 @@
 // - \N\ and \T\ are a line feed and a tab.
 // - A backslash that doesn't start a valid escape is kept literally (Windows paths written unescaped).
 // - Line breaks inside a string are dropped: Part 21 line ends are not significant, and writers wrap long lines.
-// - Raw bytes >= 0x80 are decoded as UTF-8 when valid (edition 3 allows it), and as ISO 8859-1 otherwise.
+// - Raw bytes >= 0x80 (Part 21 asks for ASCII, with escapes): read in the file's text encoding (`TextEncoding`),
+//   given or guessed per file (`detectTextEncoding`); without one, as UTF-8 when valid (edition 3 allows it), and as
+//   ISO 8859-1 otherwise. A multi-byte encoding's character keeps its second byte, an ASCII one included (Shift_JIS's
+//   backslash), so no escape is read inside it.
 
 const QUOTE = 0x27, BACKSLASH = 0x5c, CR = 0x0d, LF = 0x0a, COMMA = 0x2c, RPAREN = 0x29, SLASH = 0x2f, STAR = 0x2a;
 const WS = new Uint8Array(256);
@@ -21,6 +24,93 @@ for (const c of [0x20, 0x09, 0x0a, 0x0d, 0x0c, 0x0b]) WS[c] = 1;
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 const pageDecoders = new Map<number, TextDecoder | null>();
+
+/**
+ * The text encodings a file's raw non-ASCII bytes may be read in: UTF-8 (edition 3's), GBK (Chinese), Shift_JIS
+ * (Japanese), EUC-KR (Korean), Windows-1250 (Central European), Windows-1251 (Cyrillic), ISO 8859-1 (Western).
+ */
+export const TEXT_ENCODINGS = ['utf-8', 'gbk', 'shift_jis', 'euc-kr', 'windows-1250', 'windows-1251', 'iso-8859-1'] as
+  const;
+export type TextEncoding = (typeof TEXT_ENCODINGS)[number];
+
+/** Each encoding in words, with what it's for. */
+export const ENCODING_NAMES: Readonly<Record<TextEncoding, string>> = { 'utf-8': 'UTF-8', gbk: 'GBK (Chinese)',
+  shift_jis: 'Shift_JIS (Japanese)', 'euc-kr': 'EUC-KR (Korean)', 'windows-1250': 'Windows-1250 (Central European)',
+  'windows-1251': 'Windows-1251 (Cyrillic)', 'iso-8859-1': 'ISO 8859-1 (Western)' };
+
+/** How a file's raw non-ASCII bytes are read: its encoding's decoder, and a multi-byte encoding's lead bytes. */
+export interface RawText {
+  encoding: TextEncoding;
+  decoder: TextDecoder;
+  /** A byte that starts a two-byte character (its second byte taken with it, whatever it is). */
+  lead?: (b: number) => boolean;
+}
+
+const LEADS: Partial<Record<TextEncoding, (b: number) => boolean>> = {
+  gbk: (b) => b >= 0x81 && b <= 0xfe,
+  'euc-kr': (b) => b >= 0x81 && b <= 0xfe,
+  shift_jis: (b) => (b >= 0x81 && b <= 0x9f) || (b >= 0xe0 && b <= 0xfc),
+};
+
+/** Reading raw text in `encoding` (malformed bytes as U+FFFD). */
+export function rawText(encoding: TextEncoding): RawText {
+  const lead = LEADS[encoding];
+  return { encoding, decoder: new TextDecoder(encoding), ...(lead ? { lead } : {}) };
+}
+
+/** At most this many runs of raw non-ASCII bytes are looked at to guess a file's encoding. */
+const RUNS_LOOKED_AT = 4000;
+
+/**
+ * The encoding a file's raw non-ASCII bytes are most plausibly in, or undefined where it has none: UTF-8 where every
+ * run of them is valid UTF-8; else GBK where they're all GBK's two-byte characters, mostly GB2312's (Chinese text);
+ * else Shift_JIS where they read cleanly as it with kana among them (Japanese text: its kanji alone would read as
+ * GBK's rarer characters); else Windows-1251 where they come in runs of three or more that read as Cyrillic letters
+ * (whole words: Western text's accented letters come one or two at a time); else ISO 8859-1. A guess: Part 21 gives no
+ * way to say.
+ */
+export function detectTextEncoding(bytes: Uint8Array): TextEncoding | undefined {
+  const runs: [number, number][] = [];
+  for (let i = 0; i < bytes.length && runs.length < RUNS_LOOKED_AT; i++) {
+    if (bytes[i]! < 0x80) continue;
+    let j = i + 1;
+    while (j < bytes.length && bytes[j]! >= 0x80) j++;
+    runs.push([i, j]);
+    i = j;
+  }
+  if (!runs.length) return undefined;
+  const decodes = (d: TextDecoder) => runs.every(([i, j]) => {
+    try { d.decode(bytes.subarray(i, j)); return true; } catch { return false; }
+  });
+  if (decodes(utf8)) return 'utf-8';
+  // GBK: every byte a lead with its trail (which may be ASCII: taken past the run), most in GB2312's rows.
+  let pairs = 0, common = 0, broken = 0;
+  for (const [i0, j0] of runs) {
+    for (let i = i0; i < j0;) {
+      const a = bytes[i]!, b = bytes[i + 1];
+      if (a < 0x81 || a > 0xfe || b === undefined || b < 0x40 || b === 0x7f || b > 0xfe) { broken++; i++; continue; }
+      pairs++;
+      if (a >= 0xa1 && a <= 0xf7 && b >= 0xa1) common++;
+      i += 2;
+    }
+  }
+  if (!broken && pairs && common >= 0.8 * pairs) return 'gbk';
+  const strict = (e: TextEncoding) => new TextDecoder(e, { fatal: true });
+  const text = (e: TextEncoding) => {
+    const d = strict(e);
+    try { return runs.map(([i, j]) => d.decode(bytes.subarray(i, Math.min(bytes.length, j + 1)))).join(''); }
+    catch { return undefined; }
+  };
+  const jp = text('shift_jis');
+  if (jp !== undefined && /[\u3041-\u30ff]/.test(jp)) return 'shift_jis';
+  const long = runs.reduce((n, [i, j]) => n + j - i, 0) / runs.length >= 3;
+  const cyr = long ? text('windows-1251') : undefined;
+  if (cyr !== undefined) {
+    const letters = [...cyr].filter((c) => /[\u0400-\u04ff]/.test(c)).length;
+    if (letters >= 0.8 * runs.reduce((n, [i, j]) => n + j - i, 0)) return 'windows-1251';
+  }
+  return 'iso-8859-1';
+}
 
 /**
  * The offset just past the closing quote of the string literal whose opening quote is at `start`, or -1 if it is
@@ -62,14 +152,15 @@ export interface DecodedString {
 }
 
 /** Decode the string literal whose opening quote is at `start`. Returns undefined if it is unterminated. */
-export function decodeString(bytes: Uint8Array, start: number, limit = bytes.length): DecodedString | undefined {
+export function decodeString(bytes: Uint8Array, start: number, limit = bytes.length, raw?: RawText):
+  DecodedString | undefined {
   const end = stringEnd(bytes, start, limit);
   if (end < 0) return undefined;
-  return { value: decodeStringBody(bytes, start + 1, end - 1), end };
+  return { value: decodeStringBody(bytes, start + 1, end - 1, raw), end };
 }
 
-/** Decode the text between the quotes, bytes[start, end). */
-export function decodeStringBody(bytes: Uint8Array, start: number, end: number): string {
+/** Decode the text between the quotes, bytes[start, end); raw non-ASCII bytes in `raw`'s encoding where given. */
+export function decodeStringBody(bytes: Uint8Array, start: number, end: number, raw?: RawText): string {
   let i = start;
   // Fast path: printable ASCII without escapes, quotes or line breaks.
   while (i < end) {
@@ -89,12 +180,16 @@ export function decodeStringBody(bytes: Uint8Array, start: number, end: number):
     }
     if (c === CR || c === LF) { i++; continue; }
     if (c >= 0x80) {
-      let j = i + 1;
-      while (j < end && bytes[j]! >= 0x80) j++;
-      try {
-        out += utf8.decode(bytes.subarray(i, j));
-      } catch {
-        out += latin1(bytes, i, j);
+      let j = i;
+      // (A lead byte's character with its second byte, whatever it is: escapes aren't read inside it.)
+      while (j < end && bytes[j]! >= 0x80) j += raw?.lead?.(bytes[j]!) && j + 1 < end ? 2 : 1;
+      if (raw) out += raw.decoder.decode(bytes.subarray(i, j));
+      else {
+        try {
+          out += utf8.decode(bytes.subarray(i, j));
+        } catch {
+          out += latin1(bytes, i, j);
+        }
       }
       i = j;
       continue;

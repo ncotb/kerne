@@ -12,8 +12,8 @@
 import { VIEW_BACKGROUNDS, type Theme } from './theme.ts';
 import * as THREE from 'three';
 import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
-import { around, chooseLod, describeStretched, meshDeflections, type Diagnostic, type Mesh, type Properties,
-  type Vec3 } from '@ncotb/cad-scene';
+import { around, chooseLod, describeStretched, hasCode, meshDeflections, type Diagnostic, type Mesh,
+  type Properties, type Vec3 } from '@ncotb/cad-scene';
 import { AXIS_VIEWS, clipTo, cornerView, cubeLook, fitCamera, fitSphere, interpolateCamera, legCamera, lookLegs,
   setAspect, smoothstep, turnOf, viewCamera, VIEWS, type Leg, type Look, type LookMotion, type ViewName }
   from './camera.ts';
@@ -48,12 +48,12 @@ import { partModelBuffers, type PartModel } from './part-model.ts';
 import type { Exported } from './export-model.ts';
 import type { ExportRequest } from './export-formats.ts';
 
-import type { ImportProgress } from '@ncotb/step-import';
+import type { ImportProgress, TextEncoding } from '@ncotb/step-import';
 import { capCeilingOf, clearCache, defaultSettings, deflectionsOf, wantedOf, workerCount, type TessellationSettings }
   from './tessellation.ts';
 import { touchUi } from './input-modes.ts';
 import { classifyDevice, DEVICE_PROFILES, deviceSignals, type DeviceClass } from './device.ts';
-import { axisView, Gnomon, sameTurn, type GnomonTarget } from './gnomon.ts';
+import { axisView, Gnomon, type GnomonTarget } from './gnomon.ts';
 import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
@@ -96,6 +96,12 @@ export interface ModelInfo {
   meshing?: Meshing;
   /** The meshing settings it was meshed with (the controls' may have changed since, until Mesh again). */
   meshedWith?: MeshedWith;
+  /**
+   * The text encoding asked for when it was read (Viewer.encoding then: Mesh again reads the file again where that's
+   * changed), and, for a STEP file with raw non-ASCII text, the one it was read in (its step.textEncoding diagnostic).
+   */
+  encoding: TextEncoding | 'auto';
+  textEncoding?: { encoding: TextEncoding; guessed: boolean };
   /** Its load's (or last Mesh again's) summary, once it's done (ui.ts: load-summary.ts). */
   summary?: string;
 }
@@ -386,6 +392,8 @@ export class Viewer {
   private gnomonDrawn?: { x: number; y: number; width: number; height: number };
   /** A click on the gnomon asks for a view (the View menu's own button, so recordings have it); else setView. */
   onGnomonView?: (view: ViewName, shift: boolean) => void;
+  /** A click on the gnomon's origin box: a roll, in degrees (Viewer.roll's sense); else roll. */
+  onGnomonRoll?: (degrees: number) => void;
   /** A click on a corner or an edge of the view cube asks for a view along it (camera.ts's cubeLook); else setView. */
   onCubeLook?: (look: { dir: readonly [number, number, number]; up: readonly [number, number, number] },
     shift: boolean) => void;
@@ -424,6 +432,11 @@ export class Viewer {
   readonly detectedDevice: DeviceClass = classifyDevice(deviceSignals());
   /** The class used: detected, or Settings' Device (ui.ts); it caps the workers (from the next load). */
   device: DeviceClass = this.detectedDevice;
+  /**
+   * The text encoding a STEP file's raw non-ASCII text is read in (step-import's `encoding`): auto guesses it per file.
+   * Taken at a load; Mesh again reads the file again where it's changed since.
+   */
+  encoding: TextEncoding | 'auto' = 'auto';
   /** The meshing settings: the device's profile at first. */
   settings: TessellationSettings = defaultSettings(DEVICE_PROFILES[this.device]);
   /**
@@ -603,8 +616,14 @@ export class Viewer {
       if (e.button > 0 || performance.now() - d.t > 600) return;
       // A tap that registered, marked where it was (tap-mark.ts: a finger hides what it touches).
       if (finger) this.tapMark(e.clientX, e.clientY);
-      // On the gnomon: its view (or nothing, if the view is that already), not a pick.
+      // On the gnomon: its view (or nothing, if the view is that already), not a pick; the origin's box (an axis's
+      // symbol in it or not), the view rolled 90 degrees clockwise about the line of sight.
       const target = this.gnomonTarget(e.clientX, e.clientY, finger);
+      if (target === 'origin') {
+        if (this.onGnomonRoll) this.onGnomonRoll(-90);
+        else this.roll(-90);
+        return;
+      }
       if (target) {
         const view = this.gnomonView(target);
         if (view) {
@@ -1004,7 +1023,7 @@ export class Viewer {
   }
 
   /**
-   * What of the gnomon is at a point (client pixels) as last drawn: a label, or the origin's box (iso); `touch`, a
+   * What of the gnomon is at a point (client pixels) as last drawn: a label, or the origin's box; `touch`, a
    * finger's tap, which reaches further.
    */
   gnomonTarget(clientX: number, clientY: number, touch = false): GnomonTarget | undefined {
@@ -1033,18 +1052,13 @@ export class Viewer {
 
   /**
    * The view a click on the gnomon asks for: along the axis clicked, that axis pointing at the viewer (away if it
-   * already does), or from the origin's box Iso (top, front, right); undefined if the view is that already (iso) or
-   * there's none.
+   * already does), a face of the view cube's; undefined for the origin's box (a roll) or a corner or edge of the cube
+   * (none of the named views).
    */
   gnomonView(target: GnomonTarget): ViewName | undefined {
     if (typeof target === 'object') return this.gnomon.cubeView(target.cube);
-    if (target !== 'iso') return axisView('xyz'.indexOf(target), this.gnomon.axesInWorld, this.back());
-    const iso: ViewName = 'isoFrontRight';
-    const to = viewCamera(this.cameraState(), iso, this.gnomon.axesInWorld);
-    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(
-      new THREE.Vector3().fromArray(to.position), new THREE.Vector3().fromArray(to.target),
-      new THREE.Vector3().fromArray(to.up)));
-    return sameTurn(turn, this.camera.quaternion) ? undefined : iso;
+    if (target === 'origin') return undefined;
+    return axisView('xyz'.indexOf(target), this.gnomon.axesInWorld, this.back());
   }
 
   /**
@@ -1669,6 +1683,7 @@ export class Viewer {
     if (gen !== this.generation) return;
     // What it's meshed with: the settings now, which the model worker is given.
     const meshedWith = meshedWithOf(this.settings);
+    const encoding = this.encoding;
     let graph: SceneGraph | undefined;
     let model: ModelInfo | undefined;
     const edgesAdded = (part: number) => {
@@ -1699,7 +1714,7 @@ export class Viewer {
     try {
       const msg: ToModelWorker = { type: 'load', load: gen, input, settings: { ...this.settings,
         capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
-        edges: { ...this.edgeDetection } };
+        edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}) };
       for await (const ev of this.events(gen, msg, [input.bytes.buffer as ArrayBuffer,
         ...Object.values(input.resources ?? {}).map((r) => r.buffer as ArrayBuffer)])) {
         if (gen !== this.generation) return;
@@ -1720,10 +1735,13 @@ export class Viewer {
           graph = new SceneGraph(scene, src.name, this.render.shininess, this.render.specular);
           this.modelsFor(gen, graph);
           const brep = scene.parts.flatMap((p, i) => p.brep && graph!.placements.has(i) ? [i] : []);
+          const read = scene.diagnostics.find((d) => hasCode(d, 'import.step') && d.data.code === 'step.textEncoding')
+            ?.data as { data?: { encoding: TextEncoding; guessed: boolean } } | undefined;
           model = { name: src.name, format, properties: scene.properties,
             stretched: describeStretched(scene), ...(published ? { published } : {}),
             parts: { total: brep.length, done: 0, failed: 0 },
-            diagnostics: [...scene.diagnostics], meshedWith };
+            diagnostics: [...scene.diagnostics], meshedWith, encoding,
+            ...(read?.data ? { textEncoding: { ...read.data } } : {}) };
           // (Not told: the tree is new, drawn after, and nothing meshed has changed.)
           this.setPending(brep, false);
           if (this.healExpected) this.setUnhealed(brep, false);
@@ -1825,7 +1843,10 @@ export class Viewer {
    */
   async meshAgain(): Promise<boolean> {
     const graph = this.graph, model = this.model;
-    if (!graph || !model || !this.worker || this.shown !== this.generation) return false;
+    // (Another text encoding asked for: the file read again.)
+    if (!graph || !model || !this.worker || this.shown !== this.generation || model.encoding !== this.encoding) {
+      return false;
+    }
     const gen = ++this.generation;
     this.shown = gen;
     if (this.meshing) {
@@ -2218,6 +2239,19 @@ export class Viewer {
     const c = Object.assign(document.createElement('canvas'), { width: px.width, height: px.height });
     c.getContext('2d')!.putImageData(new ImageData(matte(black.data, white.data), px.width, px.height), 0, 0);
     return scaledCanvas(c, { left: 0, top: 0, width: px.width, height: px.height }, width);
+  }
+
+  /**
+   * Turns the view `degrees` about the line of sight through the orbit centre, counterclockwise as seen (the model
+   * turning so on the screen; negative, clockwise), flying there; from where a flight was going, so presses during one
+   * add up.
+   */
+  roll(degrees: number): void {
+    const s = this.flight?.to ?? this.cameraState();
+    const back = new THREE.Vector3().fromArray(s.position).sub(new THREE.Vector3().fromArray(s.target)).normalize();
+    // (The camera turns the other way from the picture.)
+    const up = new THREE.Vector3().fromArray(s.up).applyAxisAngle(back, -degrees * Math.PI / 180);
+    this.fly({ ...s, up: up.toArray() });
   }
 
   /**

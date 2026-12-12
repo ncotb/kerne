@@ -9,13 +9,15 @@ import type { Coedge, Loop } from '../src/types.ts';
 
 const XY = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
 /** A square's corners, its sides as line edges (k from corner k to k + 1), ids 1-4 and 11-14 from `base`. */
-function square(b: BrepBuilder, z = 0, base = 0) {
+/** A unit square's sides, each edge's range its line's parameters, 0 to 1, where `ranged`. */
+function square(b: BrepBuilder, z = 0, base = 0, ranged = false) {
   const c = [[0, 0, z], [1, 0, z], [1, 1, z], [0, 1, z]];
   const vs = c.map((point, k) => b.addVertex({ point, id: base + 1 + k }));
   const es = c.map((p, k) => {
     const q = c[(k + 1) % 4]!;
     const line = b.addCurve({ kind: 'line', point: p, direction: q.map((x, j) => x - p[j]!), magnitude: 1 });
-    return b.addEdge({ curve: line, start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: true, id: base + 11 + k });
+    return b.addEdge({ curve: line, start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: true, id: base + 11 + k,
+      ...(ranged ? { range: [0, 1] as [number, number] } : {}) });
   });
   return { vs, es, plane: b.addSurface({ kind: 'plane', position: { ...XY, origin: [0, 0, z] } }) };
 }
@@ -428,6 +430,88 @@ test('rule 4: an edge with both vertices on a trimmed curve is on its basis, tur
   assert.deepEqual(decode.edge(d, e[2]!), { curve: back, sameSense: true });
 });
 
+test('rule 4 for p-curves: a use of an edge with both vertices whose trimmed p-curve runs over the edge\'s range has '
+  + 'its basis instead, the trim\'s parameters its range from the edge\'s start (a range given kept); a trim over '
+  + 'other parameters, of an edge without a range or without both vertices kept', () => {
+  const b = new BrepBuilder();
+  const { vs, es, plane } = square(b, 0, 0, true);
+  // The bottom side's p-curve (u, v) = (t, 0), a trim of it, and a trim of that against its sense; the second face's
+  // segment, an edge without vertices, on a trim of its own.
+  const line = b.addCurve({ kind: 'line', point: [0, 0], direction: [1, 0], magnitude: 1 });
+  const trim = b.addCurve({ kind: 'trimmed', basis: line, trim1: { parameter: 0 }, trim2: { parameter: 1 },
+    sense: true, preference: 'parameter' });
+  const twice = b.addCurve({ kind: 'trimmed', basis: trim, trim1: { parameter: 1 }, trim2: { parameter: 0 },
+    sense: false, preference: 'parameter' });
+  const loose = b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [0, 2], direction: [1, 0],
+    magnitude: 1 }), trim1: { parameter: 0 }, trim2: { parameter: 1 }, sense: true, preference: 'parameter' });
+  const segment = b.addEdge({ curve: b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line',
+    point: [0, 2, 0], direction: [1, 0, 0], magnitude: 1 }), trim1: { parameter: 0 }, trim2: { parameter: 1 },
+  sense: true, preference: 'parameter' }), sameSense: true });
+  const coedges = forward(es);
+  coedges[0] = { ...coedges[0]!, pcurve: trim };
+  coedges[1] = { ...coedges[1]!, pcurve: trim, range: [0.25, 0.75] };
+  coedges[2] = { ...coedges[2]!, pcurve: twice };
+  const f = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges }] });
+  const g = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'unknown', sense: true,
+    coedges: [{ edge: segment, orientation: 'forward', pcurve: loose }] }] });
+  // A third face's edge with its start vertex only.
+  const half = b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [0, 3], direction: [1, 0],
+    magnitude: 1 }), trim1: { parameter: 0 }, trim2: { parameter: 1 }, sense: true, preference: 'parameter' });
+  const h = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'unknown', sense: true,
+    coedges: [{ edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [0, 0, 1],
+      magnitude: 1 }), start: vs[0]!, sameSense: true }), orientation: 'forward', pcurve: half }] }] });
+  // A fourth face's edge from (1, 0) to (0, 0) against its curve, its use's p-curve the bottom side's trim: the range
+  // from the edge's start, (1, 0), at 1.
+  const back = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1 }),
+    start: vs[1]!, end: vs[0]!, sameSense: false, range: [1, 0] });
+  // Edges as the bottom side's, their uses on its trim: one over [0, 2] (a p-curve parameterized otherwise than its
+  // edge, as trj4_k1_geo-pe-203's lines over [0, 1] on arcs over [0, 1.16]; one from another start), one without a
+  // range, one over its edge's but for rounding.
+  const other = (range?: [number, number]) => b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge',
+    bound: 'unknown', sense: true, coedges: [{ edge: b.addEdge({ curve: b.addCurve({ kind: 'line',
+      point: [0, 0, 0], direction: [0.5, 0, 0], magnitude: 1 }), start: vs[0]!, end: vs[1]!, sameSense: true,
+    ...(range ? { range } : {}) }), orientation: 'forward', pcurve: trim }] }] });
+  const longer = other([0, 2]), shifted = other([-1, 1]), bare = other(), near = other([0, 1 + 4e-16]);
+  const k = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'unknown', sense: true,
+    coedges: [{ edge: back, orientation: 'forward', pcurve: trim }] }] });
+  // A fifth's from (1, 0) to (0, 0) along its curve, a trim of a line against its sense, so rule 4 turns its sense;
+  // its use's p-curve runs as that trim does, from (1, 0): the range from the edge's start at 1 still.
+  const along = b.addEdge({ curve: b.addCurve({ kind: 'trimmed', basis: b.addCurve({ kind: 'line', point: [0, 0, 0],
+    direction: [1, 0, 0], magnitude: 1 }), trim1: { parameter: 1 }, trim2: { parameter: 0 }, sense: false,
+  preference: 'parameter' }), start: vs[1]!, end: vs[0]!, sameSense: true });
+  const against = b.addCurve({ kind: 'trimmed', basis: line, trim1: { parameter: 1 }, trim2: { parameter: 0 },
+    sense: false, preference: 'parameter' });
+  const j = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'unknown', sense: true,
+    coedges: [{ edge: along, orientation: 'forward', pcurve: against }] }] });
+  b.addItem({ kind: 'face', ref: f });
+  b.addItem({ kind: 'face', ref: g });
+  b.addItem({ kind: 'face', ref: h });
+  b.addItem({ kind: 'face', ref: k });
+  b.addItem({ kind: 'face', ref: j });
+  b.addItem({ kind: 'face', ref: longer });
+  b.addItem({ kind: 'face', ref: bare });
+  b.addItem({ kind: 'face', ref: near });
+  b.addItem({ kind: 'face', ref: shifted });
+  const d = b.finish();
+  const uses = (face: number) => {
+    const l = decode.face(d, face).loops[0]!;
+    return l.kind === 'edge' ? l.coedges.map((c) => [c.pcurve, c.range]) : [];
+  };
+  // (The trim of a trim against its sense runs against the line, from 1 to 0, so not over its edge's 0 to 1: kept.)
+  assert.deepEqual(uses(f), [[line, [0, 1]], [line, [0.25, 0.75]], [twice, undefined], [undefined, undefined]]);
+  assert.deepEqual(uses(longer), [[trim, undefined]]);
+  assert.deepEqual(uses(shifted), [[trim, undefined]]);
+  assert.deepEqual(uses(bare), [[trim, undefined]]);
+  // Within rounding of the edge's: its basis.
+  assert.deepEqual(uses(near), [[line, [0, 1]]]);
+  assert.deepEqual(uses(g), [[loose, undefined]]);
+  assert.deepEqual(uses(h), [[half, undefined]]);
+  assert.deepEqual(uses(k), [[line, [1, 0]]]);
+  assert.deepEqual(decode.edge(d, along).sameSense, false);
+  assert.deepEqual(uses(j), [[line, [1, 0]]]);
+});
+
 test('rule 5: a face with loops on a rectangular trim is on its basis; a trim reversing a direction, or a face '
   + 'without loops, kept', () => {
   const b = new BrepBuilder();
@@ -782,6 +866,24 @@ test('rule 12: an edge ending at the junction is not split, its range written as
   assert.deepEqual(decode.body(d, 0).members.map((m) => m.ref), [into, from, bare, arc, across, 6]);
   assert.equal(b.diagnostics.length, 1);
   sameBytes(d, rebuilt(d));
+});
+
+test('rule 4 for p-curves on an edge ending at a closed curve\'s junction: its use\'s trim measured against the '
+  + 'edge\'s range as given, not as rule 12 writes it', () => {
+  const b = new BrepBuilder();
+  const { curve, A, plane } = closedSquare(b);
+  const J = b.addVertex({ point: [0, 0, 0] });
+  const into = b.addEdge({ curve, start: A, end: J, sameSense: true, range: [3.5, 0] });
+  const line = b.addCurve({ kind: 'line', point: [0, 0], direction: [1, 0], magnitude: 1 });
+  const down = b.addCurve({ kind: 'trimmed', basis: line, trim1: { parameter: 3.5 }, trim2: { parameter: 0 },
+    sense: false, preference: 'parameter' });
+  const f = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'unknown', sense: true,
+    coedges: [{ edge: into, orientation: 'forward', pcurve: down }] }] });
+  b.addItem({ kind: 'face', ref: f });
+  const d = b.finish();
+  assert.deepEqual(decode.edge(d, into).range, [3.5, 4]);
+  const l = decode.face(d, f).loops[0]!;
+  assert.deepEqual(l.kind === 'edge' ? l.coedges.map((c) => [c.pcurve, c.range]) : [], [[line, [3.5, 0]]]);
 });
 
 test('rule 12: an edge with one vertex on the curve off its junction runs a whole turn from it: split at the '

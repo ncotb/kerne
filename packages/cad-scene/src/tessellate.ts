@@ -12,7 +12,7 @@ import { openEdgesCount } from './open-edges.ts';
 import { poolErrorIs, thrownData } from './errors.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
-import type { BrepData } from '@ncotb/cad-brep';
+import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
 import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene } from './scene.ts';
 import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
@@ -68,14 +68,14 @@ export interface TessellateOptions {
   /**
    * Check each part's mesh, as kept (after dropDegenerate and orient), is a closed, oriented manifold over its model's
    * closed shells (manifold.ts's shellDefects), with a diagnostic per part where it isn't (an error; a warning under a
-   * target whose (a) only warns, rendering's) and its defects on the mesh (Mesh.defectFaces, defectEdgePositions).
-   * Default true.
+   * target whose crit-manifold only warns, rendering's) and its defects on the mesh (Mesh.defectFaces,
+   * defectEdgePositions). Default true.
    */
   manifold?: boolean;
   /**
-   * Where faces fail to mesh (no triangles), or a whole part does (an error, a timeout), and the part can outline its
-   * faces from the source (Brep.outline): the outlines of those faces in the mesh (`faceOutlines`), and for a part that
-   * failed a mesh of its faces with no triangles, only outlines (so a viewer can show where they are). Default false.
+   * Where faces fail to mesh (no triangles), or a whole part does (an error, a timeout): the outlines of those faces in
+   * the mesh (`faceOutlines`), and for a part that failed a mesh of its faces with no triangles, only outlines (so a
+   * viewer can show where they are). Default false.
    */
   outlines?: boolean;
   /**
@@ -192,13 +192,13 @@ export function toMesh(r: TessellationResult): Mesh {
 }
 
 /**
- * A part's mesh with the outlines of its faces that failed (faceFailures, against the part's own face list from the
- * source where it has one, the faces left out given a range of none, and by the part's measures where it has them): a
+ * A part's mesh with the outlines of its faces that failed (faceFailures, against the part's own face list from its
+ * model, the faces left out given a range of none, and by the part's measures where it has them): a
  * face that failed wholly by the backend's polylines where it gave them (a failed piece's own edges, meeting its
- * neighbours' meshes), else the source's; one that failed otherwise (partly, excess, unverified) by the source's whole
- * outline. For a part that failed (no mesh), a mesh of its faces with only their outlines. As it was if nothing failed,
- * less any backend outlines of faces that didn't. Outlining is approximate and must never fail a part: its errors are
- * diagnostics.
+ * neighbours' meshes), else the model's (cad-brep's faceOutlines); one that failed otherwise (partly, excess,
+ * unverified) by the model's whole outline. For a part that failed (no mesh), a mesh of its faces with only their
+ * outlines. As it was if nothing failed, less any backend outlines of faces that didn't. Outlining is approximate and
+ * must never fail a part: its errors are diagnostics.
  */
 function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh | undefined, linearDeflection: number,
   edgeAngularDeflection: number, diagnostics: Diagnostic[], source: Diagnostic['source'],
@@ -206,12 +206,12 @@ function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh |
   try {
     // (Outlines are edges' curves: at the edges' angle.)
     const d = { linearDeflection, angularDeflection: edgeAngularDeflection };
-    // (The face list alone first: outlines of none.)
-    const all = part.brep.outline?.({ ...d, faces: new Set() }).faces;
-    if (!mesh && !all?.length) return mesh;
+    // (Every face of the model by its id, in row order; a face without one (0) can't be told in the mesh, so none.)
+    const all = Array.from(part.brep.model.face.id).filter((id) => id !== 0);
+    if (!mesh && !all.length) return mesh;
     const base: Mesh = mesh ?? { origin: part.origin, positions: new Float32Array(), indices: new Uint32Array(),
       faces: [] };
-    const failures = faceFailures(base, { ...(all ? { expected: all } : {}),
+    const failures = faceFailures(base, { expected: all,
       ...(measures ? { measured: { measures, deflection: linearDeflection } } : {}) });
     const { faceOutlinePositions: bp, faceOutlines: bo, ...bare } = base;
     // (The backend's outlines are its empty pieces' edges: for a face that failed wholly.)
@@ -219,7 +219,7 @@ function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh |
     if (!failures.size) return bo ? bare : mesh;
     const covered = new Set(backend.map((o) => o.source));
     const fromSource = new Set([...failures.keys()].filter((f) => !covered.has(f)));
-    const o = fromSource.size && part.brep.outline ? part.brep.outline({ ...d, faces: fromSource })
+    const o = fromSource.size ? faceOutlines(part.brep.model, part.origin, d, fromSource)
       : { positions: new Float32Array(), outlines: [] };
     // The backend's polylines, then the source's, in one array.
     const counts = backend.reduce((n, l) => n + l.count, 0);
@@ -235,7 +235,7 @@ function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh |
     for (const l of o.outlines) outlines.push({ ...l, start: l.start + at });
     const end = base.indices.length;
     const present = new Set(base.faces.map((f) => f.source));
-    const absent = (all ?? []).filter((f) => !present.has(f)).map((f) => ({ source: f, start: end, count: 0 }));
+    const absent = all.filter((f) => !present.has(f)).map((f) => ({ source: f, start: end, count: 0 }));
     return { ...bare, faces: [...base.faces, ...absent],
       ...(outlines.length ? { faceOutlinePositions: positions, faceOutlines: outlines } : {}) };
   } catch (e) {
@@ -256,14 +256,15 @@ function finding(x: Criterion, c: CriterionClass): CriterionFinding {
 }
 
 /**
- * A result judged by a target (tessellateScene's `target`): each face classed by its record (classifyAll), the faces
- * in error withheld (their triangles left out, their ranges kept with none). Each face in error gets an error and
- * each face warned of a warning of its own, but for (f) and (g) (smallest angles and longest edges, warned of on most
- * faces of most meshes: counted in the part's warning alone), its source the face (`format`'s id), saying why and
- * whose mesh it is (TessellationResult.meshedBy, else `backend`) and, where the fallback meshed a withheld face too,
- * how its mesh fails; and the part a warning counting the faces withheld and warned of by criterion. The backend's
- * own errors that faces failed to mesh leave out the faces judged here (one diagnostic per face: a face without
- * triangles is in error under every target). The records stay the meshes' as judged, the withheld faces' included.
+ * A result judged by a target (tessellateScene's `target`): each face classed by its record (classifyAll), the faces in
+ * error withheld (their triangles left out, their ranges kept with none). Each face in error gets an error and each
+ * face warned of a warning of its own, but for crit-smallest-angle and crit-longest-edge (smallest angles and longest
+ * edges, warned of on most faces of most meshes: counted in the part's warning alone), its source the face (`format`'s
+ * id), saying why and whose mesh it is (TessellationResult.meshedBy, else `backend`) and, where the fallback meshed a
+ * withheld face too, how its mesh fails; and the part a warning counting the faces withheld and warned of by criterion.
+ * The backend's own errors that faces failed to mesh leave out the faces judged here (one diagnostic per face: a face
+ * without triangles is in error under every target). The records stay the meshes' as judged, the withheld faces'
+ * included.
  */
 export function judgeByTarget(r: TessellationResult, target: Target, ctx: { linearDeflection: number;
   angularDeflection: number; backend?: string; format?: string }): { result: TessellationResult; withheld: number[];
@@ -286,11 +287,11 @@ export function judgeByTarget(r: TessellationResult, target: Target, ctx: { line
     const err = f.overall === 'error', cls = err ? 'error' : 'warn', w = who(f.entityId);
     const theirs = err ? also.get(f.entityId) : undefined;
     // A face without triangles: that alone (its other criteria follow from it), and who didn't mesh it.
-    if (err && f.criteria.k.class === 'error' && !(f.criteria.k.value! > 0)) {
-      const names = fe && theirs?.includes('k') ? [w, fe.by] : [w];
+    if (err && f.criteria['crit-complete'].class === 'error' && !(f.criteria['crit-complete'].value! > 0)) {
+      const names = fe && theirs?.includes('crit-complete') ? [w, fe.by] : [w];
       diagnostics.push({ ...coded('error', 'face.noTriangles', { face: f.entityId, by: names, target: words,
-        ...(fe && theirs && !theirs.includes('k') && theirs.length ? { fallback: { by: fe.by, criteria: theirs } }
-          : {}) }), source: { format, id: f.entityId } });
+        ...(fe && theirs && !theirs.includes('crit-complete') && theirs.length
+          ? { fallback: { by: fe.by, criteria: theirs } } : {}) }), source: { format, id: f.entityId } });
       continue;
     }
     const findings = CRITERIA.filter((x) => f.criteria[x].class === cls && (err || !SUMMARY_ONLY.has(x)))
@@ -496,8 +497,9 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
             ...(source ? { source } : {}) });
         }
       }
-      // (Under a target whose (a) only warns, rendering's, the mesh's open edges and its other defects are warnings.)
-      const warnOnly = !!target && target.levels.a.error === undefined;
+      // (Under a target whose crit-manifold only warns, rendering's, the mesh's open edges and its other defects are
+      // warnings.)
+      const warnOnly = !!target && target.levels['crit-manifold'].error === undefined;
       if (mesh && (opts.manifold ?? true)) {
         const all = shellDefects(brep.model, mesh), openSaid = openEdgesCount(diagnostics) > 0;
         const x = reported(all, openSaid);
@@ -630,8 +632,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   });
   // The model's sphere again from the meshes alone, which can shrink an estimate (decision 3); a file's kept.
   if (scene.bounds?.from !== 'source') scene.bounds = sceneBounds(scene, { meshesOnly: true }) ?? scene.bounds;
-  const refused: Diagnostic[] = takes || !breps.length ? [] : [{ severity: 'error', message: `${breps.length} B-rep `
-    + `${breps.length === 1 ? 'part' : 'parts'} not meshed: the backend (${backend}) takes ${tess.info.formats
-      .join(', ')}, not B-rep models (cad-brep)` }];
+  const refused: Diagnostic[] = takes || !breps.length ? [] : [coded('error', 'tessellation.brepRefused',
+    { count: breps.length, backend, formats: [...tess.info.formats] })];
   return { meshes, diagnostics: [...refused, ...perPart.flat()] };
 }

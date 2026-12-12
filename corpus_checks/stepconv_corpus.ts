@@ -3,11 +3,12 @@
 // imported and tessellated here (as stepconv's defaults: tess-workers pools of tess-kerne with SMLib its fallback, each
 // cached, the medium profile, no edges or curves) for the export view each output should come from; then, per format:
 //   - the exit code the format's default target asks (rendering for three.js and glTF, manufacturing for 3MF:
-//     packages/cad-scene/README.md): 4 with nothing written where a part fails it (a face withheld, or no mesh),
-//     else 0; nothing on standard output; and its summary, as data (StepconvSummary, never its text), saying the
-//     scene's parts, B-rep parts and tessellated parts, the target's view's placed parts and triangles, the parts
-//     without a mesh and those failing the target, the faces withheld (each counted under a criterion), healing as
-//     the default heals, and a tessellation time with healing's in it;
+//     packages/cad-scene/README.md): 4 with nothing written where a part fails it (a face withheld, no mesh, or,
+//     under manufacturing, a mesh not a closed, oriented manifold over its closed shells: Mesh.defectFaces), else 0;
+//     nothing on standard output; and its summary, as data (StepconvSummary, never its text), saying the scene's
+//     parts, B-rep parts and tessellated parts, the target's view's placed parts and triangles, the parts without a
+//     mesh, those failing the target and those failing it for their mesh, the faces withheld (each counted under a
+//     criterion), healing as the default heals, and a tessellation time with healing's in it;
 //   - the output read back with that format's own tools: three.js's ObjectLoader; the Khronos glTF-Validator (its
 //     errors are problems; it knows no Draco) and glTF-Transform with the Draco decoder for GLB and for glTF with its
 //     .bin; lib3mf in strict mode for 3MF;
@@ -17,9 +18,19 @@
 //     welded mesh is a closed, oriented manifold of positive volume (the others are left out with warnings);
 //   - in the sample, the bin's outputs byte-identical to main's, its exit code, standard output and summary
 //     (--summary-json, but for times and caches' counts) the same; its wall time against its times gives the startup.
-// Prints, per format, sizes and the summary's import, tessellation and export times, the exits by code, and the
-// runs exiting 4 with the criteria their withheld faces are in error by. Several files at once
-// (runner.ts: CHILDREN, MESH_WORKERS), stepconv given --workers to fit (its outputs don't depend on it; its times do).
+// A part failed on a pool's time limit (an error whose data's errorCode is cpuTimeout or timeout: the summary's
+// parts.failed errors, and this process's own meshing's) fails or not by the host's load and which core it ran on:
+// where such parts differ between stepconv's run and this process's expectation, the format's comparison is left out
+// and the parts named as timing-dependent, not a problem; where both have the same, compared as usual, parts named.
+// Prints, per format, sizes and the summary's import, tessellation and export times, what the fallback meshed (the
+// summary's: parts whole by why, a time limit's errorCode among them, and faces in parts), the exits by code, and the
+// runs exiting 4 with the criteria their withheld faces are in error by, the parts not manifold and without a mesh;
+// the parts over a time limit.
+// PLANT=cap: in about one file in 10 (corpus.ts's plantedPart), the expectation's first B-rep part made failed on the
+// CPU cap: each must be named timing-dependent, none a problem. PLANT=fail: the same failed for another reason: each a
+// problem.
+// Several files at once (runner.ts: CHILDREN, MESH_WORKERS), stepconv given --workers to fit (its outputs don't
+// depend on it; its times do).
 // Usage:
 //   node corpus_checks/stepconv_corpus.ts [file-list.txt] [max MB, default 2] [sample size, default 20]
 //   (progress on standard error)
@@ -36,15 +47,14 @@ import * as THREE from 'three';
 import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type TargetName, manifoldProblems,
   meshDeflections, placedName, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef,
   type Scene } from '../packages/cad-scene/src/index.ts';
-import { stepconv, type StepconvSummary } from '../packages/kerne-cli/src/stepconv.ts';
+import { stepconv, type FallbackCounts, type StepconvSummary } from '../packages/kerne-cli/src/stepconv.ts';
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
 import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
 import { cachedMesher, reportMeshCache, stepconvCacheArgs } from './mesh-cache.ts';
-import { corpusFiles, repoDir, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/stepconv.ts');
 const FORMATS = ['json', 'glb', 'gltf', '3mf'] as const;
@@ -61,7 +71,21 @@ interface Result {
   /** Each format's exit code; and where it was 4, the criteria the withheld faces are in error by, or "no mesh". */
   exits: [Format, number][];
   failing: [Format, string][];
+  /** Parts failed on a time limit: the format, whether the run's and the expectation's differ, and the parts. */
+  timed: [Format, boolean, string][];
+  /** Each run's fallback counts, from its summary (exit 0 and 4 alike). */
+  fallback: [Format, FallbackCounts][];
   runs: [number, Format][];
+  /** Planted (PLANT), and seen: under cap, timing-dependent in every format and no problem; under fail, a problem. */
+  planted: boolean; seen: boolean;
+}
+
+const PLANT = process.env.PLANT;
+
+/** Whether an error says a pool's time limit (CPU or wall): its data's errorCode, whatever the code carrying it. */
+function timeLimited(d: { data?: unknown }): boolean {
+  const c = (d.data as { errorCode?: unknown } | undefined)?.errorCode;
+  return c === 'cpuTimeout' || c === 'timeout';
 }
 
 // The process's own: its meshing pool and workers, its glTF reader, its directory for outputs.
@@ -200,7 +224,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
   async file(f, job) {
     const r: Result = { placed: 0, hidden: 0, notSolid: 0, triangles: 0, sampled: 0, startup: [],
       totals: Object.fromEntries(FORMATS.map((x) => [x, zero()])) as Result['totals'], issues: [], problems: [],
-      tooLarge: [], runs: [], exits: [], failing: [] };
+      tooLarge: [], runs: [], exits: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
@@ -212,24 +236,40 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     const TARGET: Record<Format, TargetName> = { json: 'rendering', glb: 'rendering', gltf: 'rendering',
       '3mf': 'manufacturing' };
     const byTarget = new Map<TargetName, { meshed: number; view: ExportView; failing: number[]; failed: number[];
-      withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number; viewTriangles: number }>();
+      notManifold: number[]; withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number;
+      viewTriangles: number; timed: number[] }>();
+    const planted = PLANT !== undefined && plantedPart(shortName(f)) && scene.parts.some((p) => p.brep);
+    r.planted = planted;
     for (const target of new Set(Object.values(TARGET))) {
-      const { meshes } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target });
+      const { meshes, diagnostics } = await tessellateScene(scene, tess,
+        { ...deflections, concurrency: workers, target });
+      // (The parts without a mesh whose errors say a pool's time limit; the plant's part one, or failed otherwise.)
+      const timed = scene.parts.flatMap((p, i) => (p.brep && !meshes.has(i) && diagnostics.some((d) =>
+        d.severity === 'error' && d.source === p.sources[0] && timeLimited(d)) ? [i] : []));
+      const first = scene.parts.findIndex((p) => p.brep);
+      if (planted && first >= 0 && meshes.has(first)) {
+        meshes.delete(first);
+        if (PLANT === 'cap') timed.push(first);
+      }
       const minAngle = TARGETS[target].meshing.minAngle;
       const view = exportView(scene, { ...deflections, minAngle, target, edges: false, curves: false });
-      // (The parts without a mesh, and those failing the target: without one, or with faces withheld.)
+      // (The parts without a mesh, and those failing the target: without one, with faces withheld, or, where the
+      // target makes it an error (its level a), with a mesh not a closed, oriented manifold.)
       const level = (i: number) => scene.parts[i]!.lods.find((l) => l.target === target && l.minAngle === minAngle);
       const breps = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
       const failed = breps.filter((i) => !meshes.has(i));
-      const failing = breps.filter((i) => !meshes.has(i) || level(i)?.withheld?.length);
+      const manifoldError = TARGETS[target].levels['crit-manifold'].error !== undefined;
+      const notManifold = breps.filter((i) => meshes.has(i) && manifoldError && level(i)?.mesh.defectFaces?.length);
+      const failing = breps.filter((i) => !meshes.has(i) || level(i)?.withheld?.length || notManifold.includes(i));
       const withheld = breps.reduce((n, i) => n + (meshes.has(i) ? level(i)?.withheld?.length ?? 0 : 0), 0);
       let viewPlaced = 0, viewTriangles = 0;
       const walk = (n: ExportNode) => {
         for (const p of n.parts) { viewPlaced++;
         viewTriangles += view.looks[p.look]!.indices.length / 3; } n.children.forEach(walk); };
       walk({ parts: view.parts, children: view.roots } as ExportNode);
-      byTarget.set(target, { meshed: meshes.size, view, failing, failed, withheld, placed: placedParts(view, scene),
-        viewPlaced, viewTriangles });
+      byTarget.set(target, { meshed: meshes.size, view, failing, failed, notManifold, withheld,
+        placed: placedParts(view, scene),
+        viewPlaced, viewTriangles, timed: timed.sort((a, b) => a - b) });
     }
     const rendering = byTarget.get('rendering')!;
     r.placed = rendering.placed.length;
@@ -246,7 +286,12 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       '3mf': placedOf('3mf').filter((p) => p.visible && p.solid).map((p) => ({ triangles: p.triangles })),
     };
 
+    // (Emptied before each format, whichever way the last one's comparison ended: a sidecar left over is another's.)
+    const clear = () => {
+      for (const d of [dir, binDir]) for (const x of fs.readdirSync(d)) if (x !== 'bin') fs.rmSync(path.join(d, x));
+    };
     for (const format of FORMATS) {
+      clear();
       const out = path.join(dir, `model.${format}`);
       const stdout = sink(), stderr = sink();
       const t = performance.now();
@@ -257,6 +302,16 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const fp = (m: string) => problem(`${format}: ${m}`);
       const tv = byTarget.get(TARGET[format])!;
       r.exits.push([format, code]);
+      // (Parts failed on a time limit: by their errors' data, in the run and here.)
+      const ranTimed = (s?.parts.failed ?? []).filter((x) => x.errors.some(timeLimited)).map((x) => x.part)
+        .sort((a, b) => a - b);
+      if (ranTimed.length || tv.timed.length) {
+        const differ = ranTimed.join() !== tv.timed.join();
+        const ids = (xs: number[]) => xs.map((i) => `#${scene.parts[i]!.sources[0]?.id ?? `part ${i}`}`).join(' ')
+          || 'none';
+        r.timed.push([format, differ, differ ? `run ${ids(ranTimed)}, expected ${ids(tv.timed)}` : ids(ranTimed)]);
+        if (differ) continue;
+      }
       const wantCode = tv.failing.length ? 4 : 0;
       if (code !== wantCode) fp(`exit ${code}, expected ${wantCode}: ${stderr.text().split('\n')[0]}`);
       if (stdout.text()) fp('standard output not empty');
@@ -267,22 +322,25 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const said = { exit: s.exit, parts: s.parts.total, meshed: s.parts.tessellated, brep: s.parts.brep,
         placed: s.parts.placed, triangles: s.triangles, healed: s.healed,
         failed: s.parts.failed.map((x) => x.part).join(), failing: s.parts.failing.map((x) => x.part).join(),
-        withheld: s.withheld?.faces ?? 0, counted: byCriterion >= (s.withheld?.faces ?? 0) };
+        notManifold: s.parts.notManifold.map((x) => x.part).join(), withheld: s.withheld?.faces ?? 0,
+        counted: byCriterion >= (s.withheld?.faces ?? 0) };
       const want = { exit: code, parts: scene.parts.length, meshed: tv.meshed, brep, placed: tv.viewPlaced,
         triangles: tv.viewTriangles, healed: HEAL_BY_DEFAULT, failed: tv.failed.join(), failing: tv.failing.join(),
-        withheld: tv.withheld, counted: true };
+        notManifold: tv.notManifold.join(), withheld: tv.withheld, counted: true };
       for (const [k, v] of Object.entries(want)) if (said[k as keyof typeof said] !== v) fp(
         `summary ${k} ${said[k as keyof typeof said]}, expected ${v}`);
       // (Every run here meshes: tessellation's time given, healing's in it.)
       const st = secs(s);
       if (!(st.tessellate > 0) || s.times.heal !== undefined) fp(`summary times ${JSON.stringify(s.times)}`);
+      if (s.fallback) r.fallback.push([format, s.fallback]);
+      else fp('summary without the fallback\'s counts');
       if (code === 4) {
         // (Nothing written; the criteria the withheld faces fail, counted over the parts, and parts with no mesh.)
         if (fs.existsSync(out)) fp('exit 4 with the output written');
         const crit = Object.entries(s.withheld?.byCriterion ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-        const none = s.parts.failed.length;
-        r.failing.push([format, [...crit.map(([c, n]) => `${c} ${n}`), ...(none ? [`no mesh ${none}`] : [])]
-          .join(', ')]);
+        const none = s.parts.failed.length, open = s.parts.notManifold.length;
+        r.failing.push([format, [...crit.map(([c, n]) => `${c} ${n}`), ...(open ? [`not manifold ${open}`] : []),
+          ...(none ? [`no mesh ${none}`] : [])].join(', ')]);
         continue;
       }
       const tt = r.totals[format];
@@ -327,9 +385,14 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         }
         if (format === FORMATS[0]) r.sampled++;
       }
-      for (const d of [dir, binDir]) for (const x of fs.readdirSync(d)) if (x !== 'bin') fs.rmSync(path.join(d, x));
     }
+    clear();
     r.issues = [...issues];
+    if (planted) {
+      const differ = FORMATS.filter((x) => r.timed.some(([y, d]) => y === x && d)).length;
+      r.seen = PLANT === 'cap' ? differ === FORMATS.length && !r.problems.length
+        : FORMATS.every((x) => r.problems.some((m) => m.startsWith(`${x}: `)));
+    }
     return r;
   },
   teardown() {
@@ -340,7 +403,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
 };
 
 if (import.meta.main) {
-  console.log(await hostLine());
+  console.log(await checkHeader());
   const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
   const sampleSize = Number(process.argv[4] ?? 20);
   const files = corpusFiles(process.argv[2]).filter((f) => fs.statSync(f).size <= maxBytes);
@@ -357,6 +420,9 @@ if (import.meta.main) {
   const slowest: [number, string, Format][] = [];
   const exits = new Map<string, number>();
   const failing: string[] = [];
+  const timed: string[] = [];
+  const fallback = new Map(FORMATS.map((x) => [x, { whole: 0, wholeBy: {}, parts: 0, faces: 0 } as FallbackCounts]));
+  let timedDiffer = 0, planted = 0, seen = 0;
   const t0 = Date.now();
   await runFiles(import.meta.url, check, files.map((f) => ({ path: f, job: { sample: sample.has(f) } })),
     process.argv.slice(2), (f, out) => {
@@ -378,6 +444,16 @@ if (import.meta.main) {
       for (const [ms, x] of r.runs) slowest.push([ms, name, x]);
       for (const [x, code] of r.exits) exits.set(`${x} ${code}`, (exits.get(`${x} ${code}`) ?? 0) + 1);
       for (const [x, why] of r.failing) failing.push(`${name} ${x}: ${why}`);
+      if (r.planted) { planted++; if (r.seen) seen++; }
+      for (const [x, c] of r.fallback) {
+        const t = fallback.get(x)!;
+        t.whole += c.whole; t.parts += c.parts; t.faces += c.faces;
+        for (const [why, n] of Object.entries(c.wholeBy)) t.wholeBy[why] = (t.wholeBy[why] ?? 0) + n;
+      }
+      for (const [x, differ, parts] of r.timed) {
+        if (differ) timedDiffer++;
+        timed.push(`${name} ${x}: ${differ ? 'timing-dependent (not compared): ' : 'in both: '}${parts}`);
+      }
     });
 
   const s1 = (x: number) => `${x.toFixed(1)} s`;
@@ -390,6 +466,10 @@ if (import.meta.main) {
     console.log(`${format}: ${(t.bytes / 1e6).toFixed(1)} MB, ${t.parts} placed parts, ${t.triangles} triangles; `
       + `import ${s1(t.import)}, ${t.healed ? 'healing and ' : ''}tessellation ${s1(t.tessellate)}, `
       + `export ${s1(t.export)}, main ${s1(t.wall)}`);
+    const fb = fallback.get(format)!;
+    const by = Object.entries(fb.wholeBy).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    console.log(`  by the fallback: ${fb.whole} parts whole${by.length ? ` (${by.map(([w, n]) => `${w} ${n}`)
+      .join(', ')})` : ''}; ${fb.faces} faces in ${fb.parts} parts`);
   }
   const st = counts.startup.sort((a, b) => a - b);
   if (st.length) console.log(`bin sample: ${counts.sampled} files x ${FORMATS.length} formats; startup (wall time less `
@@ -403,8 +483,14 @@ if (import.meta.main) {
   console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits].filter(([k]) => k.startsWith(`${x} `))
     .map(([k, n]) => `${k.split(' ')[1]}: ${n}`).sort().join(', ')}`).join('; ')}`);
   console.log(`runs exiting 4, a file in a format (its default target failed: the withheld faces by criterion, over `
-    + `the parts, and the parts without a mesh): ${failing.length} of ${counts.files * FORMATS.length}`);
+    + `the parts, the parts not a closed manifold, and those without a mesh): ${failing.length} of `
+    + `${counts.files * FORMATS.length}`);
   for (const x of failing.sort()) console.log(`  ${x}`);
+  console.log(`parts failed on a time limit (CPU cap or wall timeout), a file in a format: ${timed.length}; `
+    + `the run's and the expectation's differing, so the format not compared: ${timedDiffer}`);
+  for (const x of timed.sort()) console.log(`  ${x}`);
+  if (PLANT) console.log(`PLANT=${PLANT}: ${planted} files planted, ${seen} seen`);
   console.log(`problems ${counts.problems}`);
   for (const p of problems) console.log(`  ${p}`);
+  if (PLANT) plantVerdict(planted, seen);
 }
