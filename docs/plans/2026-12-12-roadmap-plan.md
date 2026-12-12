@@ -24,7 +24,7 @@ Contents:
 | [parity](2026-12-08-parity-plan.md) | the viewer's and the CLI's workflows the same; `stepconv` renamed `kerne-cli` | the kerne-workers rename (one rename after the other); its phase 4 (the target at export) after the slots | kerne-cli, cad-scene, the viewer |
 | [api-docs](2026-12-10-api-docs-plan.md) | generated API documentation for every library package | its toolchain decision; each package's docs after that package's API settles | every package's sources (TSDoc) |
 | [scene-format evaluation](2026-12-10-scene-format-evaluation.md) | our own exact scene format | an evaluation, not yet a plan: it must write the slots and the persistent ids, so it becomes a plan after both | step-export or a new package |
-| [tess-kerne-failures](2026-12-12-tess-kerne-failures-plan.md) | a round on the faces tess-kerne still leaves to the fallback (the appendix) | the refreshed list from the integration tree | tess-kerne, cad-geom's face API, cad-heal |
+| [tess-kerne-failures](2026-12-12-tess-kerne-failures-plan.md) | a round on the faces tess-kerne still leaves to the fallback (the appendix) | late in the roadmap (wave 4), the user's choice; its list refreshed when it starts | tess-kerne, cad-geom's face API, cad-heal |
 
 ## The order
 
@@ -71,6 +71,10 @@ It touches the most packages, so it goes alone: the lanes take the library and t
 | parity phases 2-5 (alignments, every input format in kerne-cli, the target at export, appearance overrides) | the viewer agent or a lane | the slots' `meshForExport` (phase 4) |
 | api-docs: filling TSDoc package by package | the viewer agent, the lanes for their packages | each package's API settled |
 | the scene format, written as a plan from its evaluation | the user's call | the slots and the persistent ids |
+
+### Wave 4: tess-kerne's remaining failures
+
+The [tess-kerne-failures](2026-12-12-tess-kerne-failures-plan.md) round, late by the user's choice (2026-12-12): other work first. Its failure list is refreshed again when it starts (the appendix below dates from before the slots), and its decisions taken then.
 
 ### Release points
 

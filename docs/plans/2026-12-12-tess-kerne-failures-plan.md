@@ -86,10 +86,10 @@ Each its own case, one probe and one fix:
 - **T5:** step 0 (the set, the runner, the probes), then the corpus checks of each step.
 - **sandbox3 or T5:** step 2 (b) in cad-geom's face API.
 
-Step 0 first; then steps 1-4 in parallel, each merging when it passes. Where this falls in the roadmap is decision 2.
+Step 0 first; then steps 1-4 in parallel, each merging when it passes. The round is the roadmap's wave 4.
 
 ## Decisions for the user
 
 1. **Huge parts under manufacturing and analysis** (as1_motor #1070: 76 m at 0.1 mm): (a) mesh them at the asked deflection whatever the time, the CPU limit raised for parts above a size; (b) a size-relative floor for those targets too, larger than rendering's (each target's own factor); (c) leave them to the fallback and the memory budget as now.
-2. **Where this round goes:** (a) before the roadmap's wave 1, all lanes on it for a few days; (b) beside wave 1, sandbox3 taking the judge after; (c) after the mesh slots.
+2. **Where this round goes:** decided (the user, 2026-12-12): late in the roadmap, its wave 4, after the slots and what builds on them.
 3. **Bad input that crosses in 3D** (step 2 (c)): (a) healing splits or merges it, a diagnostic and an opt-out as every fix; (b) the mesher meshes it anyway as `meshCurls` does (the crossing covered twice), a warning; (c) it stays a failure for the fallback.
