@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **cad-geom's face API**: a coedge whose p-curve lies wholly off its surface's domain (a sphere's v a period above the latitude; an extrusion's p-curve in another parameterization) has its edge's curve projected, as one without a p-curve, so such faces are classified and measured (cad-oracle, healing's checks) rather than `pcurveRangeOff`; `FaceInfo.offDomain` counts those coedges. Its C API version 3 -> 4 (`cg_face_info` gives 11 values), so the module must match.
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.

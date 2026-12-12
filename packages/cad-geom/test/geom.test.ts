@@ -6,11 +6,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BrepBuilder, BrepFormatError, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from '../../cad-brep/src/index.ts';
+import { BrepBuilder, type BrepData, BrepFormatError, LOOP_KIND, openBrep, rowCount, SURFACE_KIND }
+  from '../../cad-brep/src/index.ts';
 import { curveEvaluator, surfaceEvaluator } from '../../cad-brep/src/geometry.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
+import { extrusionRectangle, sphereTriangle } from './off-domain.ts';
 import { CERTAINTY, type GeomFactory, Geometry, GeometryError, type GeometryErrorData, type GeomModule, init,
-  meshDeviationJudge, STATUS } from '../src/index.ts';
+  meshDeviationJudge, SIDE, STATUS } from '../src/index.ts';
 
 const dist = path.join(import.meta.dirname, '../dist');
 const built = fs.existsSync(path.join(dist, 'cad_geom.wasm')) && fs.existsSync(path.join(dist, 'cad_geom.mjs'));
@@ -1339,4 +1341,52 @@ test('a module this layer doesn\'t speak to: GeometryError \'module\', with the 
   // A module that answers its version but lacks a function a query needs.
   const fake = { exports: { HEAPU8: new Uint8Array(8), _malloc: () => 0, _free: () => {} } } as unknown as GeomModule;
   assert.throws(() => new Geometry(fake, new Uint8Array(8)), (e) => module(e)?.missing === 'cg_model_new');
+});
+
+test('faces: p-curves wholly off the surface\'s domain give way to their edges\' curves projected, counted',
+  { skip }, async () => {
+  const module = await init();
+  const PI = Math.PI;
+  // (A sphere's triangle with v a period above the latitude; an extrusion's p-curves in u from pi to 2 pi on a profile
+  // over [0, 1]. Each against the same face with its p-curves in the domain; points by the surface's own (u, v).)
+  const cases: [string, (off: boolean) => BrepData, number[], string[]][] = [
+    ['sphere', (off) => sphereTriangle(2, off), [3 * PI / 4, -PI / 4, PI / 4, -PI / 4, 3 * PI / 4, 0.3,
+      3 * PI / 4, -1.4], ['in', 'out', 'out', 'in']],
+    ['extrusion', (off) => extrusionRectangle(0.5, off), [0.5, 0.25, 0.5, 0.75, 0.5, -0.1, 0.05, 0.45],
+      ['in', 'out', 'out', 'in']]];
+  const side = (r: { sides: Uint8Array }) => [...r.sides].map((x) => SIDE[x]);
+  for (const [name, make, uv, sides] of cases) {
+    for (const off of [false, true]) {
+      using g = new Geometry(module, new Uint8Array(make(off).buffer));
+      const info = g.faceInfo(0);
+      assert.equal(info.status, 'ok', `${name} ${off}`);
+      const n = name === 'sphere' ? 3 : 4;
+      assert.deepEqual([info.projected, info.offDomain], off ? [n, n] : [0, 0], `${name} ${off}`);
+      assert.deepEqual(side(g.classifyOnFace(0, uv)), sides, `${name} ${off}`);
+      // Coedge 0's p-curve as the face API takes it, off the domain its projection, by its edge's curve's parameter:
+      // the sphere's meridian at u = pi halfway up (v = -pi/4); the extrusion's bottom at x = 1, where the profile's
+      // x(u) = u + u^2 (u = (sqrt 5 - 1) / 2). Within 1e-5: a fit within the edge's tolerance.
+      if (off) {
+        const at = g.evalCoedge(0, [name === 'sphere' ? -PI / 4 : 1], 0);
+        const want = name === 'sphere' ? [PI, -PI / 4] : [(Math.sqrt(5) - 1) / 2, 0];
+        assert.ok(at.status === 'ok' && Math.abs(at.values[0]! - want[0]!) < 1e-5
+          && Math.abs(at.values[1]! - want[1]!) < 1e-5, `${name}: ${at.status} ${at.values}`);
+      }
+    }
+    if (name === 'sphere') {
+      // One coedge without a p-curve: projected, not off the domain.
+      using bare = new Geometry(module, new Uint8Array(sphereTriangle(2, true, 0, true).buffer));
+      const bi = bare.faceInfo(0);
+      assert.deepEqual([bi.status, bi.projected, bi.offDomain], ['ok', 3, 2]);
+      // A period over in u, which is periodic: on the domain, its p-curves taken (their copies a period on).
+      using g = new Geometry(module, new Uint8Array(sphereTriangle(2, false, 2 * PI).buffer));
+      const info = g.faceInfo(0);
+      assert.deepEqual([info.status, info.projected, info.offDomain], ['ok', 0, 0]);
+      assert.deepEqual(side(g.classifyOnFace(0, uv)), sides);
+    }
+    // Projection off: the face as it was, its p-curves' range off (not "no p-curve").
+    using g = new Geometry(module, new Uint8Array(make(true).buffer));
+    g.setProjectMissingPcurves(false);
+    assert.equal(g.faceInfo(0).status, 'pcurveRangeOff', name);
+  }
 });

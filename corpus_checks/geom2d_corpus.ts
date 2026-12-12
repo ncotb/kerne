@@ -188,6 +188,10 @@ export const check: FileCheck<undefined, Result> = {
           continue;
         }
         if (!info.loops) { tally(R.skipped, 'no edge loops (natural bounds)'); continue; }
+        if (info.offDomain) {
+          tally(R.skipped, `judged, with p-curves wholly off the surface's domain, their edges' curves projected: `
+            + `${SKIND[sk]}`, at);
+        }
         if (info.ownRanges) {
           tally(R.skipped, `judged, with p-curves parameterized otherwise than their curves (their ranges their own, `
             + `by inverting the vertices; the source against Part 42): ${SKIND[sk]}`, at);
