@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- cad-scene: the rendering target floors a part's linear deflection at 1e-5 of its size (the diagonal of its B-rep vertices' box), so very large parts mesh coarser under rendering alone (`Target.meshing.deflectionFloor`, `deflectionFor`, `modelSize`); requests, triage's judgement, `chooseLod` and stepconv's summary take the floored value. Manufacturing and analysis are unchanged.
+- tess-cache: the key's format is 11 (rendering's requests changed for large parts), so entries written before are cleared.
+
 ## 0.5.0 (2026-12-11)
 
 Tagged `V0.5.0`; not published to npm (the packages there are at 0.4.1). Breaking changes for a caller written against 0.4.x are marked **B**.

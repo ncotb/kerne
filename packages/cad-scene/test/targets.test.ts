@@ -167,7 +167,7 @@ test('a face\'s overall class its worst criterion\'s; unverified and unchecked d
 
 test('the targets as tess-kerne\'s README has them; describeTarget names each criterion\'s limit, the meshing '
   + 'limits and the fallback\'s trigger', () => {
-  assert.deepEqual(TARGETS.rendering.meshing, { minAngle: deg(10) });
+  assert.deepEqual(TARGETS.rendering.meshing, { minAngle: deg(10), deflectionFloor: 1e-5 });
   assert.deepEqual(TARGETS.manufacturing.meshing, { minAngle: deg(10), elementaryStretchCap: 16 });
   assert.deepEqual(TARGETS.analysis.meshing, { minAngle: deg(10), maxEdge: 0.05, elementaryStretchCap: 1,
     elementaryWidthSize: 1, freeFormStretchCap: 1, elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000,
