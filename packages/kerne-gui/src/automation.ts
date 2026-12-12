@@ -278,10 +278,9 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   const link = (): string => {
     const s = state();
     // (Include device defaults: the settings whose defaults depend on the device spelled out, so the link shows the
-    // same on another: the edge style and the peeled layers here, the deflections below.)
+    // same on another: the edge style here, the deflections below.)
     const spell = ui.linkDeviceDefaults();
-    const render = { ...renderChanges(s.render), ...(spell ? { edgeStyle: s.render.edgeStyle,
-      peelLayers: s.render.peelLayers } : {}) };
+    const render = { ...renderChanges(s.render), ...(spell ? { edgeStyle: s.render.edgeStyle } : {}) };
     const view: ViewState = { camera: s.camera, cut: s.cut, caps: s.caps, render, tree: s.tree, pick: s.pick,
       instances: s.instances, hidden: s.hidden, shown: s.shown, opacity: s.opacity, triangleEdges: s.triangleEdges,
       revealed: s.revealed, unrevealed: s.unrevealed,

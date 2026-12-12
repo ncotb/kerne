@@ -96,7 +96,7 @@ Contents:
 - **Back faces:** transparent faces stay front-face only (no far walls shown); a closed part costs one layer per crossing, not two.
 - **Maximum layers:** exposed as a setting, default 5.
 - **The folder:** Settings, Lighting (since renamed Rendering, its key still `Lighting`): **Depth-peeled transparency** (a checkbox) and **Maximum layers** (a number).
-- **Defaults** (after step 5's measurements, the dev notes): on, Maximum layers 4 on desktops and 3 on phones and tablets; frames one after another, whatever draws them (the pointer's hover too), count as moving, so they drop toward one layer, with a whole-depth frame after.
+- **Defaults** (after step 5's measurements, the dev notes): on, Maximum layers 8 on every device (first 4 on desktops and 3 on phones and tablets; raised once it was clear the depth costs only still frames, which are one-offs); frames one after another, whatever draws them (the pointer's hover too), count as moving, so they drop toward one layer, with a whole-depth frame after.
 - **The benchmark:** a viewer feature, About's rendering benchmark, covering rendering in general (AO, SMAA, edges, transparency), not only peeling.
 
 ## Steps

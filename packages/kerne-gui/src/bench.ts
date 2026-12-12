@@ -2,7 +2,7 @@
 // shown costs, as it's shown and with each of rendering's costly parts taken away or added: the defaults (the
 // device's) with no opacity overrides; without ambient occlusion, SMAA or edges, with the other edge lines, AO at its
 // fastest quality, and with none of AO, SMAA and edges; every part at 0.3 sorted and depth-peeled at 1 to 8 layers;
-// half the parts at 0.3, sorted and peeled (the device's maximum). Each case's frame drawn and waited for 30 times
+// half the parts at 0.3, sorted and peeled (at the default maximum). Each case's frame drawn and waited for 30 times
 // (Viewer.timeFrames) once it's settled (the peel's layers take a few frames). After, the render settings and the
 // opacity overrides as they were.
 

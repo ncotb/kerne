@@ -1104,9 +1104,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   });
   peelLayers.enable(look.peel);
   // (Keyed by its old label; it set the four lights alone then.)
-  // (Maximum layers' default the device's, as Device sets it.)
-  keyed(lighting.add({ defaults: () => useDefaults(lighting, (path) => path !== 'Lighting/Maximum layers' ? undefined
-    : renderFor(viewer.device).peelLayers ?? DEFAULT_RENDER.peelLayers) }, 'defaults').name('Use rendering defaults'),
+  keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use rendering defaults'),
     'Reset lighting to defaults');
   sectionLook.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
     .name('Cap style').onChange(restyle);
@@ -1128,16 +1126,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (healFixes) Object.assign(settings.healFixes, healFixes);
     shown();
   };
-  // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile, its edge lines
-  // and its peeled layers (style.ts's renderFor).
+  // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile and its edge
+  // lines (style.ts's renderFor).
   const device = { choice: 'auto' as DeviceClass | 'auto' };
   const deviceControl = sgui.add(device, 'choice', { [`Auto (${viewer.detectedDevice})`]: 'auto', Phone: 'phone',
     Tablet: 'tablet', Desktop: 'desktop' }).name('Device').onChange((c: DeviceClass | 'auto') => {
     viewer.device = c === 'auto' ? viewer.detectedDevice : c;
     Object.assign(settings, profileSettings(DEVICE_PROFILES[viewer.device]));
-    const own = { ...DEFAULT_RENDER, ...renderFor(viewer.device) };
-    look.edgeStyle = own.edgeStyle;
-    look.peelLayers = own.peelLayers;
+    look.edgeStyle = renderFor(viewer.device).edgeStyle ?? DEFAULT_RENDER.edgeStyle;
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();

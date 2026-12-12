@@ -4227,7 +4227,7 @@ await check('depth peeling', async () => {
   return undefined;
 });
 // The rendering benchmark (bench.ts): every case in order, the sorted and opaque ones peeling nothing, the peeled
-// ones 1 to their maximum (the device's, 4 on a desktop, for half the parts); after it, the render settings and the
+// ones 1 to their maximum (the default, 8, for half the parts); after it, the render settings and the
 // opacity overrides as they were (one set before it kept); About links to it; `?bench` shows its results.
 await check('bench', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
@@ -4253,11 +4253,11 @@ await check('bench', async () => {
     'AO quality Performance', 'no AO, SMAA or edges'];
   const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all at 0.3, peeled:${k}`);
   expect(a.cases.join() === [...general, 'all at 0.3, sorted', ...peeledCases, 'half at 0.3, sorted',
-    'half at 0.3, peeled:4'].join(), `the cases: ${j}`);
-  // ('as shown' has a part at 0.5: peeled, up to the default 4.)
-  expect(a.peeled[0]! >= 1 && a.peeled[0]! <= 4 && a.peeled.slice(1, 9).every((p) => p === 0) &&
+    'half at 0.3, peeled:8'].join(), `the cases: ${j}`);
+  // ('as shown' has a part at 0.5: peeled, up to the default 8.)
+  expect(a.peeled[0]! >= 1 && a.peeled[0]! <= 8 && a.peeled.slice(1, 9).every((p) => p === 0) &&
     a.peeled.slice(9, 17).every((p, i) => p >= 1 && p <= i + 1) && a.peeled[17] === 0 && a.peeled[18]! >= 1 &&
-    a.peeled[18]! <= 4, `the layers peeled: ${j}`);
+    a.peeled[18]! <= 8, `the layers peeled: ${j}`);
   expect(a.times && a.parts === 18 && a.triangles === 17706 && a.device === 'desktop', `the timings and model: ${j}`);
   expect(a.render && a.overrides, `the settings and overrides as they were: ${j}`);
   expect(a.link, `About's link to it: ${j}`);
