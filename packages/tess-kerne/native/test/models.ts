@@ -539,7 +539,7 @@ export function polylineEdge(): BrepBuilder {
  * and the polyline's sample before it (1.03, 0.011, 0.02 away: within min(0.1, d / 10) at d = 0.5) lie past its
  * u = 1 side: both feet clamped onto it, the side then run up to (1.05, 0.5), so the loop would reverse there in
  * (u, v) though it turns in 3D (LMP1 #1044101's corner). clampedCornerTight: the same under an uncertainty of 0.01,
- * the sample past it.
+ * the sample past it in 3D.
  */
 export function clampedCorner(uncertainty = 0.1): BrepBuilder {
   const b = new BrepBuilder({ uncertainty });
