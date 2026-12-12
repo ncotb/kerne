@@ -2,6 +2,18 @@
 
 Written 2026-12-10 on viewer-refinement (after 079dbbab). **Deferred until after the 0.5.0 release** (the user): TSDoc added across the sources now would conflict with the merge from own-tessellator. Nothing written or changed yet.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [The problem](#the-problem)
+* [What exists (measured 2026-12-10)](#what-exists-measured-2026-12-10)
+* [The toolchain question: TypeScript 7](#the-toolchain-question-typescript-7)
+* [C and C++ surfaces (measured 2026-12-10)](#c-and-c-surfaces-measured-2026-12-10)
+* [Decisions to make (each to the user, one at a time)](#decisions-to-make-each-to-the-user-one-at-a-time)
+* [Steps](#steps)
+* [Checks](#checks)
+<!--typst-end-exclude-->
+
 ## The problem
 
 The READMEs' API sections (cad-scene's "The API"; the `## API` sections of cad-geom, cad-heal, cad-oracle and tess-kerne; the name lists in several `## Usage` sections) list exported names with no parameters, no description per name, and no links to the code or to a full description. They aren't usable as reference documentation.

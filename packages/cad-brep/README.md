@@ -4,6 +4,27 @@
 
 A part's exact geometry, its B-rep model (curves, surfaces, topology), as one typed buffer: the format, its builder, views, validation, geometry and JSON, and C headers for backends and kernels.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [The model in brief](#the-model-in-brief)
+* [Usage](#usage)
+* [The buffer](#the-buffer)
+* [Rules every model keeps](#rules-every-model-keeps)
+* [The canonical model](#the-canonical-model)
+* [Geometry](#geometry)
+* [Topology](#topology)
+* [Items](#items)
+* [What real data looks like](#what-real-data-looks-like)
+* [Models in a scene](#models-in-a-scene)
+* [Creating and editing models](#creating-and-editing-models)
+* [Geometry in TypeScript](#geometry-in-typescript)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -133,7 +154,7 @@ Each kind with its pool layout (reals; ints), its definition $C(t)$, natural ran
 - ![polyline icon](https://raw.githubusercontent.com/ncotb/kerne/main/packages/cad-brep/icons/curve-polyline.svg) **`polyline`** (ints: point count $n \geq 2$; reals: the points). Segment $k$ runs from point $k$ to point $k+1$ over $t \in [k, k+1]$; range $[0, n-1]$. (Part 42 doesn't define a polyline's parameterization; this one is OCCT's, and the library's.)
 - **`trimmed`** (ints: basis curve, sense agreement 0/1, master representation (`TRIM_PREFERENCES`: unspecified, parameter, cartesian); reals: trim 1 parameter, trim 2 parameter, trim 1 point ($d$), trim 2 point ($d$), each `NaN` if not given). A piece of the basis curve from trim 1 to trim 2. Each trim may be given by a parameter on the basis, a point on it, or both; where both are given they should agree, and the master representation says which to believe (unspecified: either; OCCT's reader takes the parameter where given). A point is turned into a parameter by projection onto the basis. With sense agreement true the trimmed curve runs from trim 1 to trim 2 in the basis's direction (on a closed basis, the arc reached by increasing parameter, $t_2$ taken one period on if $t_2 \leq t_1$); with false it runs from trim 1 to trim 2 against the basis's direction (the other arc on a closed basis), and the trimmed curve's own direction is the basis's reversed. Parameters on a trimmed curve (an edge's range) are the basis's: the evaluator keeps the basis's parameter and gives the range sorted, $[\min(t_1, t_2), \max(t_1, t_2)]$, so its `d1` points along the basis even when the trimmed curve runs against it. Equal trims on a closed basis mean the whole curve once round. Trims on circles and ellipses are in radians.
 - ![composite icon](https://raw.githubusercontent.com/ncotb/kerne/main/packages/cad-brep/icons/curve-composite.svg) **`composite`** (ints: segment count $n \geq 1$, self-intersecting (LOGICAL), then per segment: curve, same sense 0/1, transition (`TRANSITIONS`: discontinuous, continuous, same gradient, same curvature)). Segments joined end to end, each run with or against its own direction as `same sense` says. Part 42 requires each segment to be a bounded curve; the library requires only that each has a finite range (see "Curves and surfaces made of others"). The library parameterizes segment $k$ over $[k, k+1]$, mapped linearly onto the segment's own range (reversed where it runs against itself); range $[0, n]$. (The library's choice, not taken from Part 42; it is not affine in any segment's parameter, so p-curves and trims can't refer to a composite through a fixed parameter map.) Transitions are the source's claims. In the corpus, composites occur as loose curves and as the boundaries of curve-bounded surfaces, never as an edge's curve.
-- **`offset`** (ints: basis curve, self-intersecting (LOGICAL); reals: distance $\delta$, then in 3D a unit reference direction $V$). 3D: $C(t) = B(t) + \delta\,\widehat{B'(t) \times V}$; 2D: $C(t) = B(t) + \delta\,\widehat{(B'_2(t), -B'_1(t))}$ (the tangent turned -90 degrees, to the right). Parameter and range the basis's; the library's derivative is numerical. (Part 42's `OFFSET_CURVE_3D` and `OFFSET_CURVE_2D`; the formulas are OCCT's, which the library follows.)
+- **`offset`** (ints: basis curve, self-intersecting (LOGICAL); reals: distance $\delta$, then in 3D a unit reference direction $V$). 3D: $C(t) = B(t) + \delta\,\dfrac{B'(t) \times V}{\lVert B'(t) \times V \rVert}$; 2D: $C(t) = B(t) + \delta\,\dfrac{(B'_2(t), -B'_1(t))}{\lVert B'(t) \rVert}$ (the tangent turned -90 degrees, to the right). Parameter and range the basis's; the library's derivative is numerical. (Part 42's `OFFSET_CURVE_3D` and `OFFSET_CURVE_2D`; the formulas are OCCT's, which the library follows.)
 
 ### Surfaces
 
@@ -147,7 +168,7 @@ Each kind with its pool layout, its definition $S(u, v)$, natural ranges and nor
 - ![bspline icon](https://raw.githubusercontent.com/ncotb/kerne/main/packages/cad-brep/icons/surface-bspline.svg) **`bspline`** (ints: u degree $p$, v degree $q$, pole counts $n_u$, $n_v$, knot counts $k_u$, $k_v$, rational 0/1, u closed, v closed, self-intersecting (LOGICAL each), form, then $k_u$ u multiplicities, $k_v$ v multiplicities; reals: $k_u$ u knots, $k_v$ v knots, poles $n_u \times n_v \times 3$ u-major (pole $(i, j)$ at $i\,n_v + j$), then weights $n_u \times n_v$ if rational). $S(u, v) = \sum_{i,j} N_{i,p}(u)N_{j,q}(v)\,w_{ij}P_{ij} / \sum_{i,j} N_{i,p}(u)N_{j,q}(v)\,w_{ij}$; ranges the knot intervals as for curves; clamped as curves are, positive weights, no periodic flag. A surface closed in u or v (said so, or in fact) has a seam there; some kernels need it in periodic form to treat the seam as one (OCCT does: `ConvertToPeriodic`).
 - ![extrusion icon](https://raw.githubusercontent.com/ncotb/kerne/main/packages/cad-brep/icons/surface-extrusion.svg) **`extrusion`** (ints: swept curve (3D); reals: unit direction $D$, magnitude $m$). $S(u, v) = C(u) + v\,m\,D$: $u$ the curve's parameter (its range and period), $v$ in units of the magnitude; normal $C'(u) \times m D$.
 - ![revolution icon](https://raw.githubusercontent.com/ncotb/kerne/main/packages/cad-brep/icons/surface-revolution.svg) **`revolution`** (ints: swept curve (3D); reals: axis point $A$, unit axis direction $a$). $S(u, v)$ is $C(v)$ turned by angle $u$ about the axis through $A$ along $a$ (right-handed about $a$, Rodrigues' formula): $u \in [0, 2\pi)$ periodic, $v$ the curve's parameter. Note the roles: u is the angle, v the profile's parameter.
-- **`offset`** (ints: basis surface, self-intersecting (LOGICAL); reals: distance $\delta$). $S(u, v) = B(u, v) + \delta\,\widehat{B_u \times B_v}$: the basis's parameters and ranges, moved along its unit normal. The basis's parameter map (if a kernel needs one) carries over unchanged. Where the basis's normal vanishes (a pole) the offset is undefined.
+- **`offset`** (ints: basis surface, self-intersecting (LOGICAL); reals: distance $\delta$). $S(u, v) = B(u, v) + \delta\,\dfrac{B_u \times B_v}{\lVert B_u \times B_v \rVert}$: the basis's parameters and ranges, moved along its unit normal. The basis's parameter map (if a kernel needs one) carries over unchanged. Where the basis's normal vanishes (a pole) the offset is undefined.
 - **`rectangularTrimmed`** (ints: basis surface, u sense 0/1, v sense 0/1; reals: $u_1, u_2, v_1, v_2$, with $u_1 \neq u_2$, $v_1 \neq v_2$). The basis restricted to $[u_1, u_2] \times [v_1, v_2]$ in its own parameters (angles in radians); `u sense` and `v sense` say whether the trimmed surface's parameters run with the basis's (Part 42's `RECTANGULAR_TRIMMED_SURFACE`; the library's evaluator keeps the basis's parameters and sorts the bounds). A face with loops is on one only where it reverses a direction (the canonical model's rule 5); a face without loops on one is bounded by the rectangle.
 - ![swept surface icon](https://raw.githubusercontent.com/ncotb/kerne/main/packages/cad-brep/icons/node-face.svg) **`curveSwept`** (ints: swept curve, directrix curve, reference surface) and **`fixedReferenceSwept`** (ints: swept curve, directrix curve; reals: fixed reference direction): Part 42's `SURFACE_CURVE_SWEPT_SURFACE` and `FIXED_REFERENCE_SWEPT_SURFACE`, a profile moved along a directrix with a frame from a reference surface or direction. Held but **not evaluated** by the library (their evaluators are undefined); OCCT has no counterpart, and OCCT's STEP reader and kerne-occt's builder drop faces on them (the builder with a warning). None in the corpus. A backend may support them from Part 42's definitions or drop their faces with a warning.
 

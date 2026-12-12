@@ -2,6 +2,18 @@
 
 The user's redesign of a part's meshes (2026-12-11): a part's levels (`Part.lods`, `Lod`, `MeshedBy`, `addLod`, `chooseLod`) give way to the meshes read from the file and one mesh per purpose (rendering, manufacturing, analysis, export), each mesh carrying the parameters it was made with and the model it was made from. Chosen by triage on full face records, tessellated only where nothing read from the file will do. The current implementation and its problems are audited in the appendix. The findings below are from viewer-refinement f76e9e38 (2026-12-11). Check them against the branch the work starts from.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Order](#order)
+* [Decided (the user, 2026-12-11)](#decided-the-user-2026-12-11)
+* [sourceBrepHash covers the model and its analysis (the user, 2026-12-11)](#sourcebrephash-covers-the-model-and-its-analysis-the-user-2026-12-11)
+* [Steps (after the order above)](#steps-after-the-order-above)
+* [Who does it](#who-does-it)
+* [Backlog from this plan](#backlog-from-this-plan)
+* [Appendix: audit of mesh levels of detail (Part.lods) as implemented](#appendix-audit-of-mesh-levels-of-detail-partlods-as-implemented)
+<!--typst-end-exclude-->
+
 ## Order
 
 1. [`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md) first: every tessellation has a target, so every tessellated mesh has a slot.
@@ -18,7 +30,7 @@ The user's redesign of a part's meshes (2026-12-11): a part's levels (`Part.lods
 - `target`: `rendering | manufacturing | analysis` (no `none`: the always-target plan comes first);
 - `deflectionLimitMillimeters`, `surfaceAngleLimitDegrees`, `edgeAngleLimitDegrees`, `minTriCornerLimitDegrees`;
 - `keepFailingFaces`;
-- `capCeiling`, `memoryBudget`: tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way.
+- `capCeiling`, `memoryBudget`: tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way. The memory budget covers SMLib too, which coarsens a part's faces to fit it, or refuses the part, rather than running out of memory.
 
 Not included:
 - what the target derives (`maxEdge`, the stretch caps and budgets), which stay functions of the target alone. Changing those functions is a redeploy, and a redeploy clears the cache;
@@ -47,7 +59,7 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 ### 2. Face records
 
 - `deviation` -> `maxSurfaceDeflectionMillimeters`; `normalAngle` (radians today) -> `maxSurfaceAngleDeviationDegrees`. Each always has a value where it can be found, `NaN` where it can't.
-- `deviationCheck` -> `deflectionCheck`; `normalCheck` -> `surfaceAngleCheck`.
+- `deviationCheck` -> `deflectionCheck`; `normalCheck` -> `surfaceAngleCheck`. For rendering, `deflectionCheck` judges against the floored deflection, the one the backend was asked for.
 - `CHECK` becomes `measured | bounded | sampled | unmeasured | not-applicable`:
   - **`bounded`**: the value is an upper bound on the face's worst (tess-kerne's derivative bounds, exact on spheres); under the limit it proves a pass.
   - **`sampled`**: the value is a lower bound (the judge's samples, tess-kerne's sampled faces and its normals); over the limit it proves a failure.
@@ -94,7 +106,7 @@ This part doesn't depend on the slots, so it can be built ahead of the rest of t
 ### 4. Loading (the viewer and the CLI) and Mesh again (the viewer)
 
 0. The importers put every mesh read into `meshesFromFile`. glTF, GLB and three.js give exactly one a part, 3MF at most one, STEP zero or more beside at most one B-rep.
-1. **Choosing from the file's meshes.** For each part, triage picks from `meshesFromFile`, by their records and the profile in effect (the settings' or the arguments' deflection and surface angle), at most one for each of `meshForRendering`, `meshForManufacturing` and `meshForAnalysis`.
+1. **Choosing from the file's meshes.** For each part, triage picks from `meshesFromFile`, by their records and the profile in effect (the settings' or the arguments' deflection and surface angle; for rendering, the deflection after its floor, 1e-5 x the diagonal of the B-rep's vertex box, so a mesh from the file isn't refused for missing a deflection no backend would be asked for), at most one for each of `meshForRendering`, `meshForManufacturing` and `meshForAnalysis`.
    - Records for a B-rep part's file meshes need the judge and the oracle against its model (pool jobs), so such parts show nothing until judged. The user accepts that: STEP files with both are uncommon, and our own exports will carry their records (finish-meshDeviationJudge, section 6).
    - A part without a B-rep is drawn at once. Its diagnostics follow when its records are made.
 2. **The CLI's export mesh.** `meshForExport` is the slot of `--target` (or its default), which may be empty.

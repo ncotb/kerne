@@ -4,6 +4,18 @@
 
 ISO 10303-21 (STEP Part 21) parser and writer.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [How it works](#how-it-works)
+* [What it does with files](#what-it-does-with-files)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

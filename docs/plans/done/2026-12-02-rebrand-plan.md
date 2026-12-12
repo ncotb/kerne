@@ -2,6 +2,16 @@
 
 The repository is now `ncotb/kerne` (git remote already `git@github.com:ncotb/kerne.git`; the working directory `~/src/mine/kerne`). GitHub redirects git and web URLs of the old repository, but not GitHub Pages: `https://martyvona.github.io/cad-io-js/` is a 404 and `https://ncotb.github.io/kerne/` serves the last deploy (c3ebe232).
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [What carries the old name (survey, 2026-12-02)](#what-carries-the-old-name-survey-2026-12-02)
+* [Decided (the user, 2026-12-02)](#decided-the-user-2026-12-02)
+* [Decisions for the user (one at a time, in this order)](#decisions-for-the-user-one-at-a-time-in-this-order)
+* [The work, once those are decided](#the-work-once-those-are-decided)
+* [Order and size](#order-and-size)
+<!--typst-end-exclude-->
+
 ## What carries the old name (survey, 2026-12-02)
 
 - `cad-io-js` in 51 tracked files (outside the corpus and its logs): README (16), CLAUDE.md, CONTRIBUTING.md, CLA.md, LICENSE.txt, packages/tess-occt/LICENSE.txt, env.sh, the root package.json and package-lock.json (name, homepage, bugs, repository), every package.json description, docs/backends.md, brep-model.md, viewer.md, .github/workflows/cla.yml (the CLA's URL), two images at the root (`cad-io-js-lightarm.jpg`, `cad-io-js-vw.jpg`).

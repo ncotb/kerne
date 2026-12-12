@@ -4,6 +4,17 @@
 
 Scene model to glTF 2.0 (GLB, or .gltf with a .bin), written with glTF-Transform.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [What it writes](#what-it-writes)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

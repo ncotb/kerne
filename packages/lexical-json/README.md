@@ -4,6 +4,16 @@
 
 JSON that keeps integers and reals apart by their lexical form: 5 is an integer, 5.0 a real.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

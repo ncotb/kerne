@@ -4,6 +4,19 @@
 
 Command-line tools: step2json and stepconv.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Commands](#commands)
+* [step2json: STEP to JSON](#step2json-step-to-json)
+* [stepconv: STEP to three.js, glTF, 3MF or STEP](#stepconv-step-to-threejs-gltf-3mf-or-step)
+* [As functions](#as-functions)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

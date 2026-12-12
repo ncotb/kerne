@@ -2,6 +2,17 @@
 
 Evaluated 2026-12-10 on viewer-refinement (after a05c0726). The question: should three.js JSON grow into a format that writes and reads the whole cad-scene structure exactly, including B-rep and analysis buffers, while staying loadable by generic three.js loaders; and what does text cost against binary?
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Decisions so far (the user)](#decisions-so-far-the-user)
+* [Measurements](#measurements)
+* [Findings](#findings)
+* [Options for our own format](#options-for-our-own-format)
+* [What any exact format needs](#what-any-exact-format-needs)
+* [three.js JSON today](#threejs-json-today)
+<!--typst-end-exclude-->
+
 ## Decisions so far (the user)
 
 - The user agrees with the findings below.

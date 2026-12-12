@@ -4,6 +4,17 @@
 
 STEP importer: a parsed STEP file to the cad-scene model.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [What it does with files](#what-it-does-with-files)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

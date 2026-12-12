@@ -4,6 +4,25 @@
 
 kerne's in-memory scene: a CAD model as a tree of components and placed parts, each part with its exact geometry (a B-rep model), its meshes, or both, and with names, materials, layers and per-instance overrides. Every kerne importer produces a scene, every exporter writes one, and the kernel backends work on its parts through one interface (today tessellation alone). This package holds the scene's types, the functions that build, walk and check it, the `Tessellator` interface and `tessellateScene`, which meshes a scene's B-rep parts, judges the meshes and repairs what it can.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [The scene model](#the-scene-model)
+* [Files: importing and exporting](#files-importing-and-exporting)
+* [Backends: the Tessellator interface](#backends-the-tessellator-interface)
+* [Tessellating (tessellateScene)](#tessellating-tessellatescene)
+* [Faces that fail to mesh](#faces-that-fail-to-mesh)
+* [The repairs](#the-repairs)
+* [The fallback (FallbackTessellator)](#the-fallback-fallbacktessellator)
+* [The area oracle](#the-area-oracle)
+* [Targets: judging meshes and the fallback (triage)](#targets-judging-meshes-and-the-fallback-triage)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

@@ -4,6 +4,17 @@
 
 Caches kerne tessellation results per part, in memory, in a directory (Node) or in IndexedDB (browsers).
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [How it keeps entries](#how-it-keeps-entries)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
