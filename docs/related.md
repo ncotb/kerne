@@ -18,6 +18,14 @@ Contents:
   * [Numerics and Spatial Indexes](#numerics-and-spatial-indexes)
   * [Viewers](#viewers)
 * [Tools](#tools)
+* [Standards, Specifications and File Formats](#standards-specifications-and-file-formats)
+  * [STEP (ISO 10303)](#step-iso-10303)
+  * [Implementer Guidance](#implementer-guidance)
+  * [Other CAD Exchange Formats](#other-cad-exchange-formats)
+  * [Mesh and Web Formats](#mesh-and-web-formats)
+  * [Native and Kernel Formats](#native-and-kernel-formats)
+  * [Codecs](#codecs)
+  * [Documentation](#documentation)
 * [Datasets](#datasets)
 <!--typst-end-exclude-->
 
@@ -162,6 +170,66 @@ Contents:
 - [TypeDoc](https://github.com/TypeStrong/typedoc): API documentation from TypeScript. Apache-2.0. Free. Tried for the API reference, waiting for TypeScript 7's API (`docs/plans/2026-12-10-api-docs-plan.md`).
 - [mkcert](https://github.com/FiloSottile/mkcert): locally trusted development certificates. BSD-3-Clause. Free. The viewer's `--https mkcert`.
 - [Hugging Face](https://huggingface.co): a hub for models and datasets. Free for public datasets. Hosts kerne's demo models.
+
+## Standards, Specifications and File Formats
+
+ISO's prices are list prices in Swiss francs as its store showed them in December 2026, read from search results rather than the store itself (which refuses automated reads): unconfirmed. National bodies and resellers sell the same documents at other prices.
+
+### STEP (ISO 10303)
+
+- [Part 21](https://www.iso.org/standard/63141.html): ISO 10303-21:2016, the clear text encoding of the exchange structure: the `.stp`/`.step` file format for EXPRESS-defined data (edition 3 added anchors, references, signatures and UTF-8). ISO, about CHF 44. kerne's step-parser reads it and step-export writes it; [`docs/step_tutorial.md`](step_tutorial.md) explains it as real files use it, its strings' encodings (ISO 8859-1 and UTF-8 in practice) included.
+- [EXPRESS](https://www.iso.org/standard/38047.html): ISO 10303-11:2004, the data modelling language STEP's schemas are written in. ISO, about CHF 227. step-schemas' dictionaries are generated from the APs' EXPRESS schemas.
+- [Part 42](https://www.iso.org/standard/91386.html): ISO 10303-42:2025 (edition 9), geometric and topological representation: curves, surfaces, B-rep and CSG. ISO (price not found). cad-brep's model follows its parameterizations ([`packages/cad-brep/README.md`](../packages/cad-brep/README.md)).
+- [Part 41](https://www.iso.org/standard/91380.html): ISO 10303-41:2025, product description and support fundamentals: products, contexts, units and measures every AP uses. ISO (price not found).
+- [Part 46](https://www.iso.org/search.html?q=10303-46): ISO 10303-46, visual presentation: the styles that give STEP files their colours and layers. ISO. step-import reads its styles.
+- [SDAI](https://www.iso.org/standard/25097.html): ISO 10303-22:1998, the standard data access interface to EXPRESS-defined data (language bindings in Parts 23, 24 and 27). ISO, about CHF 227. Not used.
+- [Part 28](https://www.iso.org/standard/40646.html): ISO 10303-28:2007, XML representations of EXPRESS schemas and data. ISO, about CHF 227. AP242's XML (`.stpx`) is defined otherwise, by the AP's domain model (ISO/TS 10303-4442); both are out of kerne's scope.
+- [AP203](https://www.iso.org/standard/44305.html): ISO 10303-203, configuration controlled 3D design of mechanical parts and assemblies, editions 1 (1994) and 2 (2011), both withdrawn for AP242. Resellers. Still common in files; kerne reads both.
+- [AP214](https://www.iso.org/standard/43669.html): ISO 10303-214:2010 (edition 3), core data for automotive mechanical design processes, colours and layers included; withdrawn for AP242. Resellers. The most common AP in kerne's corpus.
+- [AP242](https://www.iso.org/standard/84300.html): ISO 10303-242:2025 (edition 4; editions 1 to 3 from 2014, 2020 and 2022), managed model-based 3D engineering: product data, assemblies, B-rep, tessellation, PMI, kinematics. ISO, about CHF 204. kerne reads editions 1 to 4, its tessellated geometry included, and step-export writes it.
+- [AP209](https://www.iso.org/standard/59780.html) (ISO 10303-209:2014, multidisciplinary analysis and design) and [AP227](https://www.iso.org/standard/34006.html) (ISO 10303-227:2005, plant spatial configuration): ISO, about CHF 227 each. Their files in the corpus are bound with AP242's dictionary ([`docs/testing.md`](testing.md)).
+- [STEP Tools' schema documentation](https://www.steptools.com/stds/stp_aim/html/): hyperlinked EXPRESS of AP242, AP203 and AP214, with diagrams. Free to browse.
+- [SMRL](https://www.iso.org/publication/PUB100495.html): ISO's STEP Module and Resource Library, the modules the APs are built from; its EXPRESS schemas are free in [sc4-express](https://github.com/steptools/sc4-express). The library from ISO (about CHF 352, unconfirmed); the schemas free.
+
+### Implementer Guidance
+
+- [CAx-IF recommended practices](https://www.mbx-if.org/home/cax/recpractices/): the MBx Interoperability Forum's (AFNeT, PDES, Inc. and prostep ivip) guides to writing AP203, AP214 and AP242 data so systems agree: assembly structure, validation properties, PMI, colours and layers, tessellation, persistent ids. Free. kerne's semantic extraction follows them (`third_party/README.md`); the [CAx-IF](https://www.mbx-if.org/home/) runs the test rounds whose files are in kerne's corpus.
+
+### Other CAD Exchange Formats
+
+- [IGES](https://web.archive.org/web/20120821190122/http://www.uspro.org/documents/IGES5-3_forDownload.pdf): the Initial Graphics Exchange Specification, version 5.3 (ANSI US PRO/IPO-100-1996), the last: fixed-column ASCII, trimmed surfaces and B-rep solids. US PRO's free download, all rights reserved (fetched, not redistributed). An importer considered, not a priority ([`docs/file_format_research.md`](file_format_research.md)).
+- [JT](https://www.siemens.com/en-us/products/plm-components/jt/jt-open-program/): Siemens' visualization format (scene graph, levels of detail, PMI, B-rep mostly as Parasolid's XT); ISO 14306 ([2017](https://www.iso.org/standard/62770.html), about CHF 227; a multi-part 2024 edition is appearing), the free v10.6 reference from Siemens (read and write software freely, the document not redistributable). Researched, not a priority: nothing we have meshes XT exactly.
+- [QIF](https://qifstandards.org): the Quality Information Framework 3.0 (ANSI/DMSC QIF 3.0-2018; [ISO 23952:2020](https://www.iso.org/standard/77461.html), about CHF 227), XML for metrology and quality data, model-based definition geometry and product structure included. Free from DMSC (a form), its schemas under BSL-1.0. An importer considered.
+- [Parasolid XT](https://www.plm.automation.siemens.com/global/en/products/plm-components/parasolid.html): Parasolid's transmit format (`.x_t`, `.x_b`). No current public reference except as JT v10.6's Annex F. Read for JT; not reproducible without Parasolid.
+
+### Mesh and Web Formats
+
+- [glTF 2.0](https://registry.khronos.org/glTF/): Khronos' runtime 3D asset format, JSON with binary buffers ([ISO/IEC 12113:2022](https://www.iso.org/standard/83990.html)). Free. kerne's gltf-import and gltf-export.
+- [glTF extensions](https://github.com/KhronosGroup/glTF/tree/main/extensions): the registry of Khronos' and vendors' extensions. Free. kerne uses [KHR_draco_mesh_compression](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_draco_mesh_compression), [EXT_meshopt_compression](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_meshopt_compression) with [KHR_mesh_quantization](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_mesh_quantization), [EXT_mesh_gpu_instancing](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing), [KHR_node_visibility](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_node_visibility) and [KHR_materials_unlit](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_unlit); [EXT_mesh_manifold](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_manifold) (from the Manifold library's author) is planned ([`docs/plans/2026-12-12-topological-manifold-plan.md`](plans/2026-12-12-topological-manifold-plan.md)).
+- [3MF](https://github.com/3MFConsortium/spec_core): the 3MF Consortium's 3D manufacturing format, a zip of XML meshes, components and build items; core 1.4.0, with the [Materials and Properties](https://github.com/3MFConsortium/spec_materials) and [Production](https://github.com/3MFConsortium/spec_production) extensions ([ISO/IEC 25422:2025](https://www.iso.org/standard/90283.html) for the suite). BSD-2-Clause, free. kerne's 3mf-import and 3mf-export (core, the Materials extension's colours, and on import the Production extension's parts).
+- [three.js JSON](https://github.com/mrdoob/three.js/wiki/JSON-Object-Scene-format-4): three.js' object and scene format 4, what `toJSON` writes and `ObjectLoader` reads (the wiki page is stale; three.js' source is the reference). Free. kerne's threejs-import and threejs-export.
+- [X3D](https://www.web3d.org/specifications/X3Dv4/ISO-IEC19775-1v4-IS/index.html): the Web3D Consortium's successor to VRML (ISO/IEC 19775-1:2023). Free. NIST's STP2X3D translates STEP to it.
+- [OpenUSD](https://aousd.org/usd-core-specification/): Pixar's Universal Scene Description, its core specification 1.0 from the Alliance for OpenUSD (2025); the [software](https://github.com/PixarAnimationStudios/OpenUSD) under the Tomorrow Open Source Technology License (Apache-2.0 modified). Free. SMLib comes to kerne in NVIDIA's USD BRep release, whose USD parts kerne doesn't use.
+
+### Native and Kernel Formats
+
+- [OCCT BREP](https://dev.opencascade.org/doc/overview/html/specification__brep_format.html): OCCT's shape serialization (`.brep`), one shape with no names, colours or units. Free. An importer considered, nearly free with FreeCAD's.
+- [OCCT XCAF documents](https://dev.opencascade.org/doc/overview/html/occt_user_guides__xde.html): OCCT's documents with assemblies, names, colours and layers (`.xbf`), defined by OCCT's source. Free. Readable through OCCT in WebAssembly.
+- [FreeCAD FCStd](https://wiki.freecad.org/File_Format_FCStd): FreeCAD's documents, a zip of `Document.xml`, `GuiDocument.xml` and a BREP file per shape. The wiki CC BY 3.0. kerne's next importer by the research's order.
+- [DXF](https://help.autodesk.com/cloudhelp/2018/ENU/AutoCAD-DXF/files/index.htm) and [DWG](https://opendesign.com/files/guestdownloads/OpenDesign_Specification_for_.dwg_files.pdf): AutoCAD's drawing formats, DXF documented by Autodesk, DWG by the Open Design Alliance's reverse-engineered specification. Free. What mlightcad reads.
+- [3DM](https://developer.rhino3d.com/guides/opennurbs/what-is-opennurbs/): Rhino's files, documented only by the openNURBS toolkit that reads and writes them. Free.
+- [IFC](https://technical.buildingsmart.org/standards/ifc/): buildingSMART's Industry Foundation Classes for building information, STEP-based (ISO 16739-1:2024). Free from buildingSMART; the ISO edition sold. What web-ifc reads.
+- [URDF](https://wiki.ros.org/urdf/XML): ROS' Unified Robot Description Format, XML of links, joints and meshes. Free. What urdf-loaders reads.
+
+### Codecs
+
+- [Draco bitstream](https://google.github.io/draco/spec/): Google's mesh and point cloud compression, version 2.2. Free. In kerne's glTF.
+- [meshopt](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_meshopt_compression): meshoptimizer's vertex, index and attribute codecs, specified in the glTF extension's appendix. Free. In kerne's glTF.
+
+### Documentation
+
+- [CommonMark](https://spec.commonmark.org/) and [GitHub Flavored Markdown](https://github.github.com/gfm/): the Markdown kerne's documents are written in, CC BY-SA 4.0. Free.
+- [Mermaid](https://mermaid.js.org/intro/syntax-reference.html): the diagram language of kerne's diagrams, documented by its syntax reference (no formal specification). MIT. Free.
 
 ## Datasets
 
