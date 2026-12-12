@@ -47,8 +47,8 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
       offSurface: { kind: 'vertex', id: 4, distance: 0.25 } }];
     r.backend = 'a 1, with 1 face by b 1';
     // A backend's account of its run (kerne-smlib's).
-    r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, folded: 4, unjoined: 5,
-      times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
+    r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, remeasured: 2, remeasuredFine: 1, folded: 4,
+      unjoined: 5, times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
     // tess-kerne's account of its run.
     r.kerne = { failedFaces: [{ entityId: 13, status: 'invalidModel', kind: 'boundaryCrossing', cause: 'x; y' }],
       unsplit: [12], capped: [], unsettled: [], sampled: [12], splitsDropped: [{ entityId: 12, count: 2 }],

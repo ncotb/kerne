@@ -1350,7 +1350,8 @@ test('the wrong module for the glue (OCCT\'s): instantiation fails, and init rej
 test('result.smlib: SMLib\'s counts, 0 where nothing happened; its times only with the times option', { skip },
   async () => {
     const r = await (await backend()).tessellate(request(MODELS.cube().finish()));
-    assert.deepEqual(r.smlib, { failures: 0, leftOut: 0, retried: 0, improved: 0, folded: 0, unjoined: 0 });
+    assert.deepEqual(r.smlib, { failures: 0, leftOut: 0, retried: 0, improved: 0, remeasured: 0, remeasuredFine: 0,
+      folded: 0, unjoined: 0 });
     assert.ok(!r.diagnostics.some((d) => d.code), JSON.stringify(r.diagnostics));
     const t = new SmlibTessellator();
     await t.init({ times: true });

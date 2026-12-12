@@ -234,6 +234,10 @@ export interface SmlibStats {
   /** Faces meshed badly in their shells and meshed again alone (the retry), and those of them better so. */
   retried: number;
   improved: number;
+  /** Faces whose meshes were off their areas measured coarsely (to 1e-3), measured again finely (to 1e-6) before being
+   * judged, and those of them no longer off. */
+  remeasured: number;
+  remeasuredFine: number;
   /** Triangles SMLib made twice or folded back on themselves, removed. */
   folded: number;
   /** Model edges along which the meshes of the faces they join don't meet. */
