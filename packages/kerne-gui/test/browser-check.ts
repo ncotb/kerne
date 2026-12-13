@@ -630,7 +630,8 @@ await check('tree spinners', async () => {
 // assembly was meshed above); and with OCCT, then SMLib, when that's the backend chosen.
 // Zooming while a model loads (docs/dev-notes.md): the bicycle, meshed without the cache, is fitted to its
 // estimated sphere before its first mesh is drawn, then only zooms out, at most once a second, ending fitted to all
-// that loaded; zoom all then fits the sphere made from the meshes. Moving the view stops it.
+// that loaded; zoom all then fits the sphere made from the meshes. Moving the view stops it. Its zooms timed by the
+// viewer's own clock as they're made (load-fit.ts's zoom), so a loaded host's late ticks can't bring two closer.
 await check('zoom while loading', async () => {
   const r = await page('?check', `(async () => {
     const v = globalThis.viewer;
@@ -640,23 +641,29 @@ await check('zoom while loading', async () => {
     const height = () => (cam.top - cam.bottom) / cam.zoom;
     // The height a sphere is fitted at: its diameter plus the margins, by the narrower side.
     const fitted = (s) => 2 * s.radius * (1 + 2 * 0.05) * Math.max(1, 1 / v.fitAspect());
-    const out = { heights: [], at: [] };
-    // At the scene, before any mesh (the status then says none is meshed).
-    let first;
-    const status = v.onStatus;
-    v.onStatus = (t) => {
-      status?.(t);
-      if (!first && / meshed 0 of /.test(t)) first = { height: height(), target: v.controls.target.toArray(),
+    // Each zoom the load makes: when (the fit's clock), the sphere's radius, the height after, and whether a load's
+    // start or end made it (at once, whenever) or a mesh (at most once a second). The first, the start's with the
+    // model's sphere, before any mesh.
+    const out = { zooms: [] };
+    const fit = v.fit, zoom = fit.zoom, start = fit.start, end = fit.end;
+    let edge = false, first;
+    fit.zoom = (s) => {
+      zoom(s);
+      out.zooms.push({ at: fit.now(), radius: s.radius, height: height(), edge });
+    };
+    fit.start = (b) => {
+      edge = true;
+      try { start.call(fit, b); } finally { edge = false; }
+      if (b && !first) first = { height: height(), target: v.controls.target.toArray(),
         sphere: v.modelSphere().radius, centre: v.modelSphere().center.toArray() };
     };
+    fit.end = (b) => { edge = true; try { end.call(fit, b); } finally { edge = false; } };
     const before = v.onMeshes;
     const t0 = performance.now();
-    const timer = setInterval(() => {
-      const h = height();
-      if (h !== out.heights.at(-1)) { out.heights.push(h); out.at.push(performance.now() - t0); }
-    }, 20);
     await v.load({ name: 'bicycle.stp', bytes: bytes.slice(0) });
-    clearInterval(timer);
+    // (zoom is the fit's own field; start and end its class's, found again once these go.)
+    fit.zoom = zoom;
+    delete fit.start; delete fit.end;
     out.first = first;
     // Every mesh drawn inside the sphere fitted (from the camera: its target the centre, the view's narrower side
     // its diameter and margins), in space, not only on the screen.
@@ -685,25 +692,26 @@ await check('zoom while loading', async () => {
     await v.load({ name: 'bicycle.stp', bytes: bytes.slice(0) });
     out.moved = { set: moved, end: height() };
     v.onMeshes = before;
-    v.onStatus = status;
     out.duration = performance.now() - t0;
     return out;
-  })()`) as { after?: { heights: number[]; at: number[]; first: { height: number; target: number[]; sphere: number;
+  })()`) as { after?: { zooms: { at: number; radius: number; height: number; edge: boolean }[]; first: { height: number; target: number[]; sphere: number;
     centre: number[] }; end: { height: number; sphere: number; outside: number; meshes: number;
       fitted: number };
     zoomAll: { height: number; fitted: number; sphere: number }; moved: { set: number; end: number } } };
   const a = r.after!;
-  const j = JSON.stringify({ ...a, heights: a.heights.length, at: a.at.map((t) => Math.round(t)) });
+  const j = JSON.stringify({ ...a, zooms: a.zooms.map((z) => ({ ...z, at: Math.round(z.at) })) });
   // Fitted before the first mesh: about the final size (the estimate was 1,058 mm against 1,066), centred on it.
   expect(a.first.height > 0.95 * a.zoomAll.height && a.first.height < 1.05 * a.zoomAll.height,
     `not fitted before the first mesh: ${j}`);
   expect(a.first.target.every((x, k) => Math.abs(x - a.first.centre[k]!) < 1e-6 * a.first.sphere),
     `not centred on the sphere: ${j}`);
-  // Only out, and the changes a second apart (the first two, the empty page's and the estimate's, at once).
-  const loading = a.heights.slice(1);
-  expect(loading.every((h, i) => i === 0 || h >= loading[i - 1]!), `zoomed back in while loading: ${j}`);
-  const times = a.at.slice(2);
-  expect(times.every((t, i) => i === 0 || t - times[i - 1]! > 900), `zoomed more than once a second: ${j}`);
+  // Only out, and a mesh's zooms a second after the zoom before (the fit's clock read at each: the same instants it
+  // decides by, so no slack beyond a timer's millisecond).
+  const z = a.zooms;
+  expect(z.length > 2 && z[0]!.edge && z.at(-1)!.edge, `the start's and the end's zooms: ${j}`);
+  expect(z.every((x, i) => i === 0 || x.radius >= z[i - 1]!.radius && x.height >= z[i - 1]!.height),
+    `zoomed back in while loading: ${j}`);
+  expect(z.every((x, i) => i === 0 || x.edge || x.at - z[i - 1]!.at >= 999), `zoomed more than once a second: ${j}`);
   // At the end, all that loaded in view; zoom all to the meshes' sphere (made again, so smaller or larger).
   expect(a.end.meshes > 0 && a.end.outside === 0, `not all in view at the end: ${j}`);
   // Zoom all fits the sphere made again from the meshes, not the one grown while loading (on this model, larger
@@ -5144,19 +5152,37 @@ await check('sub-trees', async () => {
 });
 await check('step ids', async () => {
   const copy = (await page(`?url=${encodeURIComponent('/content/broken.stp')}&check=dialogs`, `(async () => {
+    // (Each step waits for what it needs, not a fixed time: a loaded host is slower.)
+    const until = async (f, what) => {
+      for (const end = Date.now() + 60000; Date.now() < end;) {
+        const v = f();
+        if (v) return v;
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      throw new Error('timed out waiting for ' + what);
+    };
     await cadViewer.ready; await cadViewer.idle();
     let copied; navigator.clipboard.writeText = async (t) => { copied = t; };
-    await new Promise((r) => setTimeout(r, 200));
-    const d = document.querySelector('dialog.cv-dialog');
+    const d = await until(() => document.querySelector('dialog.cv-dialog[open]'), 'the errors dialog');
     const b = d.querySelector('button[value=copy-errors]');
     const rows = [...d.querySelectorAll('.table.errors tr')].map((r) => r.cells[0].textContent);
+    const label = b.textContent;
     b.click();
-    await new Promise((r) => setTimeout(r, 100));
+    await until(() => copied !== undefined && b.textContent !== label, 'the ids copied');
     const out = { copied, label: b.textContent, open: d.open, rows };
     d.querySelector('button.primary').click();
     return out;
   })()`) as { after: { copied: string; label: string; open: boolean; rows: string[] } }).after;
   const sel = (await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    // (Each step waits for what it needs, not a fixed time: a loaded host is slower.)
+    const until = async (f, what) => {
+      for (const end = Date.now() + 60000; Date.now() < end;) {
+        const v = f();
+        if (v) return v;
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      throw new Error('timed out waiting for ' + what);
+    };
     await cadViewer.ready; await cadViewer.idle();
     const m = viewer.nodes;
     const nuts = m.nodes.filter((n) => n.kind === 'part' && partOf(n) === 'nut');
@@ -5168,11 +5194,12 @@ await check('step ids', async () => {
     // (Every branch folded first: the selection must unfold what it needs.)
     ui.panel().collapseAll();
     ui.controls().find((c) => c.key === 'Select by ID...').$button.click();
-    await new Promise((r) => setTimeout(r, 100));
-    const d = document.querySelector('dialog.cv-dialog');
+    const d = await until(() => document.querySelector('dialog.cv-dialog[open] textarea')?.closest('dialog'),
+      'the Select by ID dialog');
     d.querySelector('textarea').value = '  #' + partId + '\\n' + face + ' bogus 999999 ';
+    // (Outcomes are capped, so not counted: this page selects by id only here.)
     d.querySelector('button.primary').click();
-    await new Promise((r) => setTimeout(r, 100));
+    await until(() => ui.outcomes().at(-1)?.op === 'selectById', 'the selection');
     // (What it found and didn't: the outcome, as data.)
     const status = ui.outcomes().at(-1);
     const s = ui.selected();
