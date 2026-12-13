@@ -18,6 +18,7 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
   formatFromName: [[{ name: '.obj' }, "can't tell the format from '.obj'; use --format"]],
   unknownFormat: [[{ format: 'stl' }, "unknown format 'stl'"]],
   notAllowed: [
+    [{ option: 'run-as', given: 'jit', allowed: ['native', 'wasm'] }, "--run-as must be native or wasm, not 'jit'"],
     [{ option: 'gltf-compression', given: 'zip', allowed: ['draco', 'meshopt', 'none'] },
       "--gltf-compression must be draco, meshopt or none, not 'zip'"],
     [{ option: 'step-schema', given: 'ap203', allowed: ['ap242', 'ap214'] },

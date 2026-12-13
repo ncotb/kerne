@@ -148,6 +148,9 @@ Options:
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them; not with --cache
+      --run-as <build>     kerne: wasm, its WebAssembly module (the default), or native, its Node-API binding for
+                           this platform (build.sh native), the WebAssembly module where it can't be loaded (each
+                           part warned of)
       --coarse, --medium, --fine
                            the meshing profile (default medium), with its deflections:
                              coarse  0.2 mm, 30 deg, edges 15 deg

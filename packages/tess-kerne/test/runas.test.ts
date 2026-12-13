@@ -1,0 +1,99 @@
+// KerneTessellator's builds: the native binding (runAs 'native', build.sh native) where it loads, else the
+// WebAssembly module with kerne.nativeUnavailable on each result; each result's ranAs. Where the binding is built:
+// both builds mesh every cad-brep test model alike (the same triangles, positions within a few float steps: libm
+// may differ), report progress, and stop when the progress function throws.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { hasCode, MESH_PROFILES, type TessellationResult } from '@ncotb/cad-scene';
+import { MODELS } from '../../cad-brep/test/models.ts';
+import { bindingOf, KerneTessellator } from '../src/index.ts';
+
+const pkg = path.join(import.meta.dirname, '..');
+const binding = path.join(pkg, 'dist', `tess_kerne-${process.platform}-${process.arch}.node`);
+const notBuilt = 'tess-kerne\'s native binding not built (run packages/tess-kerne/build.sh native)';
+const req = (data: Uint8Array) => ({ format: 'cad-brep' as const, data, ...MESH_PROFILES.medium });
+const cube = () => new Uint8Array(MODELS.cube().finish().buffer);
+
+const unavailable = (r: TessellationResult) => r.diagnostics.find((d) => hasCode(d, 'kerne.nativeUnavailable'));
+
+test('runAs: the WebAssembly module by default, saying so on each result, nothing said of the native build',
+  async () => {
+  const t = new KerneTessellator();
+  await t.init();
+  const r = await t.tessellate(req(cube()));
+  assert.deepEqual([r.ranAs, unavailable(r)], ['wasm', undefined]);
+  assert.ok(r.indices.length > 0);
+});
+
+test('runAs native: a binding missing or failing to load leaves the WebAssembly module meshing, each result saying '
+  + 'why', async () => {
+  const missing = new KerneTessellator();
+  await missing.init({ runAs: 'native', native: path.join(pkg, 'dist', 'no-such.node') });
+  const r = await missing.tessellate(req(cube()));
+  const d = unavailable(r)!;
+  assert.ok(d && hasCode(d, 'kerne.nativeUnavailable'));
+  assert.deepEqual([r.ranAs, d.severity, d.data.kind, d.data.file], ['wasm', 'warning', 'missing', 'no-such.node']);
+  assert.ok(r.indices.length > 0);
+  // Said again on the next result, and a failed part's too.
+  const again = await missing.tessellate(req(cube()));
+  assert.ok(unavailable(again));
+  const failed = await missing.tessellate(req(new Uint8Array(64)));
+  assert.deepEqual([failed.indices.length, failed.ranAs, !!unavailable(failed)], [0, 'wasm', true]);
+  // A file that isn't a binding: loadFailed, with the loader's words.
+  const broken = new KerneTessellator();
+  await broken.init({ runAs: 'native', native: path.join(pkg, 'package.json') });
+  const b = unavailable(await broken.tessellate(req(cube())))!;
+  assert.ok(hasCode(b, 'kerne.nativeUnavailable'));
+  assert.equal(b.data.kind, 'loadFailed');
+  assert.ok(b.data.reason.length > 0);
+  // Init again without asking for it: nothing said.
+  await broken.init();
+  assert.equal(unavailable(await broken.tessellate(req(cube()))), undefined);
+});
+
+test('bindingOf: another addon\'s exports aren\'t the binding', () => {
+  assert.deepEqual(bindingOf({ hello: () => 1 }), { kind: 'loadFailed', reason: 'not tess-kerne\'s binding' });
+  assert.equal('kind' in bindingOf({ apiVersion: () => 30 }), true);
+  const b = { apiVersion: () => 30, tessellate: () => 0 };
+  assert.equal(bindingOf(b), b);
+});
+
+test('runAs native: the binding meshes each model as the WebAssembly module does', async (t) => {
+  if (!fs.existsSync(binding)) return t.skip(notBuilt);
+  const n = new KerneTessellator(), w = new KerneTessellator();
+  await n.init({ runAs: 'native' });
+  await w.init({ runAs: 'wasm' });
+  for (const [name, make] of Object.entries(MODELS)) {
+    const data = new Uint8Array(make().finish().buffer);
+    const a = await n.tessellate({ ...req(data), edges: true, records: true }), b = await w.tessellate({ ...req(data),
+      edges: true, records: true });
+    assert.deepEqual([a.ranAs, b.ranAs, unavailable(a)], ['native', 'wasm', undefined], name);
+    assert.deepEqual(a.indices, b.indices, name);
+    assert.deepEqual(a.faces, b.faces, name);
+    assert.deepEqual(a.edges, b.edges, name);
+    assert.deepEqual(a.diagnostics.map((d) => d.code), b.diagnostics.map((d) => d.code), name);
+    assert.equal(a.positions.length, b.positions.length, name);
+    const f = new Float32Array(2), i = new Int32Array(f.buffer);
+    for (let k = 0; k < a.positions.length; k++) {
+      f[0] = a.positions[k]!, f[1] = b.positions[k]!;
+      assert.ok(Math.abs(i[0]! - i[1]!) <= 4 || Math.abs(f[0] - f[1]) < 1e-6, `${name}: position ${k}`);
+    }
+  }
+});
+
+test('runAs native: progress reported; a progress function that throws stops the call, the error the caller\'s, '
+  + 'and the next call meshes', async (t) => {
+  if (!fs.existsSync(binding)) return t.skip(notBuilt);
+  const n = new KerneTessellator();
+  await n.init({ runAs: 'native' });
+  const data = new Uint8Array(MODELS.seamCylinder().finish().buffer);
+  let seen = 0;
+  await n.tessellate(req(data), () => { seen++; });
+  assert.ok(seen > 0);
+  class Stop extends Error {}
+  await assert.rejects(n.tessellate(req(data), () => { throw new Stop(); }), Stop);
+  const r = await n.tessellate(req(data));
+  assert.ok(r.indices.length > 0 && !unavailable(r));
+});

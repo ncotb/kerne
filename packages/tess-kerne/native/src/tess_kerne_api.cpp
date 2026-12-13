@@ -28,7 +28,16 @@ EM_JS(void, js_progress, (int phase, uint32_t id, int row, int round, int done, 
   if (Module['tcProgress']) Module['tcProgress'](phase, id, row, round, done, total);
 });
 #else
-static void js_progress(int, uint32_t, int, int, int, int) {}
+// Natively, the hook the Node-API binding sets when it loads (native/node/tess_kerne_node.cpp), which may throw to
+// stop the call; none set: nothing.
+static void (*progressHook)(void*, int, uint32_t, int, int, int, int) = nullptr;
+static void* progressData = nullptr;
+static void js_progress(int phase, uint32_t id, int row, int round, int done, int total) {
+  if (progressHook) progressHook(progressData, phase, id, row, round, done, total);
+}
+extern "C" void tesskerne_set_progress_hook(void (*hook)(void*, int, uint32_t, int, int, int, int), void* data) {
+  progressHook = hook, progressData = data;
+}
 #endif
 
 using namespace tesskerne;
@@ -55,40 +64,40 @@ struct Result {
   std::vector<double> projections;
   std::string diag;
 };
-Result result;
+thread_local Result result;
 /** tc_expected_counts' last answer: face id, expected count (0: none), 2 numbers each. */
-std::vector<double> expectedOut;
+thread_local std::vector<double> expectedOut;
 /** records.ts's CHECK codes. */
 enum : int { kUnchecked = 0, kMeasured = 1, kLowerBound = 2, kPassed = 3, kFailedUnmeasured = 4 };
-bool project = true;
+thread_local bool project = true;
 // PartOptions::checkDeviation and maxPointsPerFace for the next calls.
-bool checkDeviation = PartOptions{}.checkDeviation;
-int maxPoints = PartOptions{}.maxPointsPerFace;
+thread_local bool checkDeviation = PartOptions{}.checkDeviation;
+thread_local int maxPoints = PartOptions{}.maxPointsPerFace;
 // PartOptions::capFloor, capMultiple and capCeiling for the next calls.
-double capFloor = PartOptions{}.capFloor, capMultiple = PartOptions{}.capMultiple,
+thread_local double capFloor = PartOptions{}.capFloor, capMultiple = PartOptions{}.capMultiple,
   capCeiling = PartOptions{}.capCeiling;
 // PartOptions::minAngle for the next calls (radians).
-double minAngle = PartOptions{}.minAngle;
+thread_local double minAngle = PartOptions{}.minAngle;
 // Deflections::maxEdge for the next calls, a fraction of each part's partSize (0: none).
-double maxEdgeFraction = 0;
+thread_local double maxEdgeFraction = 0;
 // PartOptions::elementaryStretchCap for the next calls (0: none).
-double elementaryStretchCap = 0;
+thread_local double elementaryStretchCap = 0;
 // PartOptions::elementaryWidthSize for the next calls (0: none).
-double elementaryWidthSize = 0;
+thread_local double elementaryWidthSize = 0;
 // PartOptions::freeFormStretchCap for the next calls (0: none).
-double freeFormStretchCap = 0;
+thread_local double freeFormStretchCap = 0;
 // PartOptions::elementaryStretchBudget and freeFormStretchBudget for the next calls (0: none).
-double elementaryStretchBudget = PartOptions{}.elementaryStretchBudget;
-double freeFormStretchBudget = PartOptions{}.freeFormStretchBudget;
+thread_local double elementaryStretchBudget = PartOptions{}.elementaryStretchBudget;
+thread_local double freeFormStretchBudget = PartOptions{}.freeFormStretchBudget;
 // PartOptions::flipShape for the next calls.
-bool flipShape = PartOptions{}.flipShape;
+thread_local bool flipShape = PartOptions{}.flipShape;
 // PartOptions::memoryBudget's default here: WebAssembly's 4 GB less half a GB for what the account doesn't count (the
 // model, the edges' meshes, the allocator's slack, the caller's copies).
 constexpr double kDefaultMemoryBudget = 3.5 * 1073741824.0;
 // PartOptions::memoryBudget for the next calls (0: none).
-double memoryBudget = kDefaultMemoryBudget;
+thread_local double memoryBudget = kDefaultMemoryBudget;
 // PartOptions::edgeAngle for the next calls (radians; negative: the faces' angle).
-double edgeAngle = -1;
+thread_local double edgeAngle = -1;
 // x in JSON, round-tripping.
 std::string num(double x) {
   char b[32];
@@ -96,39 +105,39 @@ std::string num(double x) {
   return b;
 }
 // PartOptions::countInsertions for the next calls.
-bool countInsertions = false;
+thread_local bool countInsertions = false;
 // PartOptions::countAngles for the next calls.
-bool countAngles = false;
+thread_local bool countAngles = false;
 // Whether the next calls list each face's poles in the diagnostics ("poles").
-bool listPoles = false;
-bool giveProjections = false;
+thread_local bool listPoles = false;
+thread_local bool giveProjections = false;
 // PartOptions::countExpected for the next calls.
-bool countExpected = false;
+thread_local bool countExpected = false;
 // PartOptions::failCapped and failTurnedOver for the next calls.
-bool failCapped = true, failTurnedOver = true;
+thread_local bool failCapped = true, failTurnedOver = true;
 // PartOptions::keepDefects for the next calls.
-bool keepDefects = PartOptions{}.keepDefects;
+thread_local bool keepDefects = PartOptions{}.keepDefects;
 // PartOptions::develop for the next calls.
-bool develop = PartOptions{}.develop;
+thread_local bool develop = PartOptions{}.develop;
 // PartOptions::areaBalance for the next calls (0: none).
-double areaBalance = PartOptions{}.areaBalance;
+thread_local double areaBalance = PartOptions{}.areaBalance;
 // PartOptions::thinTiltLimit for the next calls (0: never).
-double thinTiltLimit = PartOptions{}.thinTiltLimit;
+thread_local double thinTiltLimit = PartOptions{}.thinTiltLimit;
 // PartOptions::collapseNeedles for the next calls.
-bool collapseNeedles = PartOptions{}.collapseNeedles;
+thread_local bool collapseNeedles = PartOptions{}.collapseNeedles;
 // PartOptions::stepOverTangles for the next calls.
-bool stepOverTangles = PartOptions{}.stepOverTangles;
+thread_local bool stepOverTangles = PartOptions{}.stepOverTangles;
 // PartOptions::fanUnderTolerance for the next calls.
-bool fanUnderTolerance = PartOptions{}.fanUnderTolerance;
+thread_local bool fanUnderTolerance = PartOptions{}.fanUnderTolerance;
 // PartOptions::meshCurls for the next calls.
-bool meshCurls = PartOptions{}.meshCurls;
+thread_local bool meshCurls = PartOptions{}.meshCurls;
 // PartOptions::failFoldedFans for the next calls.
-bool failFoldedFans = PartOptions{}.failFoldedFans;
+thread_local bool failFoldedFans = PartOptions{}.failFoldedFans;
 // PartOptions::consistentFans and apexCorners for the next calls.
-bool consistentFans = true, apexCorners = true;
+thread_local bool consistentFans = true, apexCorners = true;
 // PartOptions::analysis for the next calls: the caller's buffer, kept alive by it until set again.
-const uint8_t* analysis = nullptr;
-size_t analysisSize = 0;
+thread_local const uint8_t* analysis = nullptr;
+thread_local size_t analysisSize = 0;
 
 void put(std::vector<float>& out, Vec3 p, const double* o) {
   out.insert(out.end(), {static_cast<float>(p.x - o[0]), static_cast<float>(p.y - o[1]),

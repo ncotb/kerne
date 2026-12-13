@@ -11,6 +11,10 @@
 #                         natively with AddressSanitizer and UBSan (cad-geom's sources compiled again with them) and
 #                         as WebAssembly against cad-geom's wasm library, run by node
 #   ./build.sh test-build the test binaries only, not run (npm test builds them so, then runs them itself)
+#   ./build.sh native     the Node-API binding src/index.ts loads with runAs 'native':
+#                         dist/tess_kerne-<platform>-<arch>.node, native/node/tess_kerne_node.cpp with the C API and
+#                         cad-geom's sources, at the module's -O3 -flto, with the host's compiler and the running
+#                         Node's Node-API headers
 #   J=<parallel jobs> (default 4)
 # Reproducible as cad-geom's, and the same arithmetic on every target (no fused multiply-adds; libm's functions
 # can still differ, so native and WebAssembly results needn't be the same bits): C collation, objects
@@ -26,8 +30,8 @@ E=$ROOT/third_party/eigen
 J=${J:-4}
 MODE=${1:-lib}
 case $MODE in
-  lib | module | test | test-build) ;;
-  *) echo "usage: build.sh [module | test | test-build]" >&2; exit 2 ;;
+  lib | module | native | test | test-build) ;;
+  *) echo "usage: build.sh [module | native | test | test-build]" >&2; exit 2 ;;
 esac
 NODE=$(command -v node || true)
 # -ffp-contract=off: no fused multiply-adds (clang fuses by default on arm64, WebAssembly can't), so every target
@@ -85,6 +89,34 @@ if [ "$MODE" = module ]; then
   )
   record tess_kerne.wasm "$inputs"
   echo "$PWD/dist/tess_kerne.mjs"
+  exit
+fi
+
+if [ "$MODE" = native ]; then
+  [ -n "$NODE" ] || { echo "no node on PATH, for its Node-API headers" >&2; exit 1; }
+  out=dist/tess_kerne-$("$NODE" -p "process.platform + '-' + process.arch").node
+  if fresh tess_kerne.node inputs; then echo "$PWD/$out"; exit; fi
+  NAPI=$(dirname "$(dirname "$(command -v node)")")/include/node
+  [ -f "$NAPI/node_api.h" ] || NAPI=$("$NODE" -p "require('path').join(process.execPath, '../../include/node')")
+  [ -f "$NAPI/node_api.h" ] || { echo "no Node-API headers beside node (node_api.h in $NAPI)" >&2; exit 1; }
+  b=build/tess-kerne-node
+  mkdir -p $b dist
+  "$NODE" native/node/setters.ts native/src/tess_kerne_api.cpp $b/setters.h
+  FLAGS=(-O3 -flto -fPIC -DNDEBUG)
+  compile $b/obj c++ "${FLAGS[@]}" "${COMMON[@]}" -isystem "$NAPI" -I$b -- $(gsrcs) $(srcs) \
+    native/node/tess_kerne_node.cpp
+  for c in $(find $G/native/third_party -name '*.c' | sort); do
+    cc "${FLAGS[@]}" -std=gnu11 -w -ffp-contract=off "-ffile-prefix-map=$ROOT/=kerne/" -c "$c" \
+      -o "$b/obj/c_$(basename "$c" .c).o"
+  done
+  # (Node-API's functions are the running Node's: left undefined, resolved when it loads the binding.)
+  case $(uname) in
+    Darwin) SHARED=(-bundle -undefined dynamic_lookup) ;;
+    *) SHARED=(-shared) ;;
+  esac
+  c++ "${FLAGS[@]}" "${SHARED[@]}" $b/obj/*.o -o "$out"
+  record tess_kerne.node "$inputs"
+  echo "$PWD/$out"
   exit
 fi
 

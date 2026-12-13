@@ -170,6 +170,20 @@ test('convert: --strict exits 3 when a part fails, with the output written', { s
   assert.deepEqual(counted(whole), [1, 1, 1, 1, 12]);
 });
 
+test('convert: --run-as reaches tess-kerne, in the pool and on the main thread: native, where its binding can\'t be '
+  + 'loaded, the WebAssembly module, each part warned of; wasm, nothing said', { skip }, async () => {
+  const binding = path.join(root, 'packages/tess-kerne/dist', `tess_kerne-${process.platform}-${process.arch}.node`);
+  const out = path.join(tmp, 'runas.json');
+  const warned = (r: Run) => r.summary!.diagnostics.list.filter((d) => d.code === 'kerne.nativeUnavailable').length;
+  for (const j of ['0', '1']) {
+    const n = await run([cube, '-o', out, '--run-as', 'native', '--fallback', 'none', '-j', j]);
+    assert.equal(n.code, 0);
+    assert.equal(warned(n), fs.existsSync(binding) ? 0 : 1, `-j ${j}`);
+    const w = await run([cube, '-o', out, '--run-as', 'wasm', '--fallback', 'none', '-j', j]);
+    assert.deepEqual([w.code, warned(w)], [0, 0]);
+  }
+});
+
 test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 one per backend',
   { skip: skip || (!fs.existsSync(wireframe) && 'corpus not fetched') }, async () => {
   const out = path.join(tmp, 'wire.json');
@@ -441,7 +455,7 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', scratch, '-j', '1.5'], 'badNumber', { option: 'workers', rule: 'whole' });
   await usage([input, '-o', scratch, '--timeout=-3'], 'badNumber', nonNegative('timeout'));
   await usage([input, '-o', scratch, '--cache-size', '5'], 'needs', { option: 'cache-size', needs: 'cache' });
-  for (const f of [['--min-angle', '5'], ['--keep-failing']]) {
+  for (const f of [['--min-angle', '5'], ['--keep-failing'], ['--run-as', 'native']]) {
     const needs = { option: f[0]!.slice(2), needs: 'kerne' };
     await usage([input, '-o', scratch, '-b', 'occt', ...f], 'needs', needs);
     // (SMLib's fallback is tess-kerne by default, which takes them.)
@@ -456,6 +470,8 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', scratch, '-b', 'kerne', '--keep-failing', '--cache', tmp], 'together',
     { options: ['keep-failing', 'cache'] });
   await usage([input, '-o', scratch, '-b', 'kerne', '--fallback', 'kerne'], 'fallbackIsBackend', { backend: 'kerne' });
+  await usage([input, '-o', scratch, '--run-as', 'jit'], 'notAllowed', { option: 'run-as', given: 'jit',
+    allowed: ['native', 'wasm'] });
   await unknown([input, '-o', scratch, '--bogus']);
   const stp = path.join(tmp, 'usage.stp');
   await usage([input, '-o', scratch, '--step-meshes'], 'onlyFor', { option: 'step-meshes', format: 'step' });

@@ -265,16 +265,6 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
     license: 'A; B', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true, supportsCurves: false });
   assert.equal(t.timeoutMs, 1000);
   assert.equal(new FallbackTessellator(fake('a', sound), fake('a', sound)).info.license, 'A');
-  // (A memory budget an init gave: the primary's, else the fallback's, for a cache's key.)
-  const budgeted = (name: string, memoryBudget?: number) => {
-    const f = fake(name, sound);
-    if (memoryBudget !== undefined) f.info.memoryBudget = memoryBudget;
-    return f;
-  };
-  assert.equal(new FallbackTessellator(budgeted('a', 5), budgeted('b', 7)).info.memoryBudget, 5);
-  assert.equal(new FallbackTessellator(budgeted('a'), budgeted('b', 7)).info.memoryBudget, 7);
-  assert.equal(new FallbackTessellator(budgeted('a', 0), budgeted('b', 7)).info.memoryBudget, 0);
-  assert.equal('memoryBudget' in new FallbackTessellator(budgeted('a'), budgeted('b')).info, false);
   // (Either's reading the analysis, and both's mesh options, the fallback's under 'fallback.': both mesh.)
   const opted = (name: string, extra: Partial<TessellatorInfo>) => {
     const f = fake(name, sound);

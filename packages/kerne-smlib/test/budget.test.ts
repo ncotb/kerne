@@ -157,7 +157,6 @@ test('SmlibTessellator: the budget is the request\'s, else its init\'s, else the
     // which side of it.
     const at = ids.length * 1000 * KIND_RATIO[SURFACE_KIND.plane]! * BYTES_PER_TRIANGLE;
     const t = await smlib(at * (1 - 1e-9));
-    assert.equal(t.info.memoryBudget, at * (1 - 1e-9));
     const fromInit = await t.tessellate(request(0.1, 1000));
     assert.ok(fromInit.diagnostics.some((d) => hasCode(d, 'smlib.memoryCoarsened')
       && d.data.budget === at * (1 - 1e-9)));

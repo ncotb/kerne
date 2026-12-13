@@ -44,6 +44,12 @@ export interface KerneDiagnosticData {
    * budget. For the user, who chooses: defeature it, or raise the budget.
    */
   'kerne.overBudget': { face: number; expected: number; budget: number };
+  /**
+   * The native build was asked for (runAs 'native') and not loaded, so the WebAssembly module meshes: no binary for
+   * this platform, one that failed to load (`reason`, the loader's words), one of another API version, or not Node.
+   */
+  'kerne.nativeUnavailable': { kind: 'missing' | 'loadFailed' | 'apiVersion' | 'notNode'; file: string;
+    reason: string };
   /** Faces whose point cap memoryBudget (bytes) lowered: each one's cap from and to. */
   'kerne.memoryCapped': { faces: { face: number; from: number; to: number }[]; budget: number };
   /** Elementary faces meshed at a larger stretch cap (elementaryStretchBudget): each one's stretch. */
@@ -122,6 +128,10 @@ export const KERNE_MESSAGES: { readonly [C in keyof KerneDiagnosticData]: (data:
     + `mesh of it would take about ${count(expected)} triangles, past the free-form budget of ${count(budget)} `
     + '(freeFormStretchBudget); it will likely miss the smallest angle. A screw thread, say: defeature it, or raise '
     + 'the budget for a slow, heavy tessellation',
+  'kerne.nativeUnavailable': ({ kind, file, reason }) => 'tess-kerne meshed with its WebAssembly module, not its '
+    + `native build: ${kind === 'missing' ? `no ${file} for this platform` : kind === 'notNode' ? 'not in Node'
+      : kind === 'apiVersion' ? `${file} is of another API version: rebuild it (build.sh native)`
+        : `${file} failed to load (${reason})`}`,
   'kerne.memoryCapped': ({ faces, budget }) => `${faces.length} ${faces.length === 1 ? 'face' : 'faces'} whose point `
     + `cap was lowered to fit the part's memory budget (${(budget / 2 ** 30).toFixed(2)} GiB, memoryBudget), refined `
     + `only to it: ${faces.map((f) => `#${f.face} (${count(f.to)} triangles, not ${count(f.from)})`).join(', ')}. `

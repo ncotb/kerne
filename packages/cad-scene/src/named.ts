@@ -126,6 +126,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'kerne.curvesUnconverged': (x) => many('curve', x.curves),
   'kerne.ringBlocked': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.overBudget': (x) => named('face', x.face),
+  'kerne.nativeUnavailable': none,
   'kerne.memoryCapped': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.graded': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.splitsDropped': (x) => many('face', x.faces.map((f) => f.face)),

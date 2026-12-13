@@ -1554,12 +1554,8 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   await u.init({ memoryBudget: budget });
   const fromInit = await u.tessellate({ format: 'cad-brep', data, linearDeflection: 0.01, angularDeflection: 0.26 });
   assert.deepEqual(fromInit.indices, tight.indices);
-  // (In its info for a cache's key, init's; absent without one, the module's default.)
-  assert.equal(u.info.memoryBudget, budget);
-  assert.equal(t.info.memoryBudget, 0);
-  await u.init();
-  assert.equal('memoryBudget' in u.info, false);
-  assert.equal('meshOptions' in u.info, false);
+  // (Never in its info, nor its mesh options: a cache doesn't key on the budget.)
+  assert.deepEqual(['memoryBudget' in u.info, 'meshOptions' in u.info], [false, false]);
   // (The other options init was given that change meshes in its info too, by name in order; not the module, its
   // name, the counts or the budget; one given as undefined not given; a value not a scalar a caller's bug.)
   await u.init({ stepOverTangles: false, collapseNeedles: false, develop: false, minAngle: 0.1, failCapped: undefined,
@@ -1600,5 +1596,7 @@ test('a tangled edge (tangledEdge: its curve crossing itself) stepped over and s
 
 // (Last: the codes the tessellations above said, each checked against result.kerne: every one.)
 test('kerne.* diagnostics: every code said by a tessellation above, agreeing with result.kerne', { skip }, () => {
-  assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).sort());
+  // (kerne.nativeUnavailable says which build ran, not what the run did: runas.test.ts's.)
+  assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).filter((c) =>
+    c !== 'kerne.nativeUnavailable').sort());
 });

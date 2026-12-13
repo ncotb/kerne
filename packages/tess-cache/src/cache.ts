@@ -35,7 +35,7 @@ export interface CacheStore {
  * whenever what a request asks for changes for the same scene and options (cad-scene's targets: rendering's deflection
  * floor, its factor included).
  */
-const FORMAT = 12;
+const FORMAT = 13;
 const MAGIC = 0x38524354; // "TCR8", little-endian
 /**
  * The start of every key of this format. Keys of earlier formats never start so (those before 4 are lower case), so a
@@ -62,9 +62,9 @@ export async function keyPrefix(info: TessellatorInfo): Promise<{ backend: strin
  * The key for a request to a backend: the backend's prefix (`keyPrefix`), then SHA-256 (hex) over the cache format, the
  * backend's name and version, the request's deflections (both angles: the edges' as edgeAngle resolves it, so a request
  * without one keys as one naming its default), its options (its minAngle, maxEdge, elementaryStretchCap,
- * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and memoryBudget where given, the last also
- * where the backend's init gave one, TessellatorInfo.memoryBudget, and expectedTriangles where given; not its target,
- * which no backend reads), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions),
+ * elementaryWidthSize, freeFormStretchCap, the stretch budgets and flipShape where given; not its target, which no
+ * backend reads, nor its memory budget or the counts a budget is judged by, expectedTriangles: the package's README
+ * says why), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions),
  * its payload, and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's
  * meshes don't change). Not whether it asks for edges or measures: a backend's triangles don't depend on them
  * (`Tessellator`), so one entry serves requests with and without.
@@ -83,12 +83,6 @@ export async function cacheKey(info: TessellatorInfo, req: TessellationRequest):
     ...(req.elementaryStretchBudget !== undefined ? [['elementaryStretchBudget', req.elementaryStretchBudget]] : []),
     ...(req.freeFormStretchBudget !== undefined ? [['freeFormStretchBudget', req.freeFormStretchBudget]] : []),
     ...(req.flipShape !== undefined ? [['flipShape', req.flipShape]] : []),
-    // (The request's, else the one the backend's init set: TessellatorInfo.memoryBudget.)
-    ...((req.memoryBudget ?? info.memoryBudget) !== undefined
-      ? [['memoryBudget', req.memoryBudget ?? info.memoryBudget]] : []),
-    // (A fallback's counts from its primary, which its memory budget coarsens by; NaN, no count, as null.)
-    ...(req.expectedTriangles ? [['expectedTriangles', req.expectedTriangles.partSize,
-      Array.from(req.expectedTriangles.entityId), Array.from(req.expectedTriangles.expected)]] : []),
     // (The options the backend's init was given that change meshes, sorted by name: TessellatorInfo.meshOptions.)
     ...(info.meshOptions && Object.keys(info.meshOptions).length
       ? [['meshOptions', Object.keys(info.meshOptions).sort().map((k) => [k, info.meshOptions![k]])]] : []),
@@ -115,7 +109,7 @@ export type CacheEntry =
 
 type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'curves' | 'pointIds'
   | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'smlib' | 'kerne'
-  | 'splitOfBy'>> & {
+  | 'splitOfBy' | 'ranAs'>> & {
   at: number;
   /** What a result's request asked for. */
   asked?: { edges: boolean; measures: boolean; records?: number };
@@ -147,7 +141,8 @@ export function encodeEntry(e: CacheEntry): Uint8Array {
     Object.assign(header, r.curves ? { curves: r.curves } : {}, r.pointIds ? { pointIds: r.pointIds } : {},
       r.outlines ? { outlines: r.outlines } : {}, r.measures ? { measures: r.measures } : {},
       r.oracle ? { oracle: r.oracle } : {}, r.defects ? { defects: r.defects } : {},
-      r.backend !== undefined ? { backend: r.backend } : {}, r.reported ? { reported: r.reported } : {},
+      r.backend !== undefined ? { backend: r.backend } : {}, r.ranAs ? { ranAs: r.ranAs } : {},
+      r.reported ? { reported: r.reported } : {},
       r.kerne ? { kerne: r.kerne } : {}, r.smlib ? { smlib: r.smlib } : {},
       r.records ? { records: recordsJson(r.records) } : {});
   }
@@ -244,6 +239,7 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   if (header.oracle) r.oracle = header.oracle;
   if (header.defects) r.defects = header.defects;
   if (header.backend !== undefined) r.backend = header.backend;
+  if (header.ranAs) r.ranAs = header.ranAs;
   if (header.reported) r.reported = header.reported;
   if (header.smlib) r.smlib = header.smlib;
   if (header.kerne) r.kerne = header.kerne;

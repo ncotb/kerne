@@ -26,6 +26,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'kerne.curvesUnconverged': [[{ curves: [5] }, curve(5)]],
   'kerne.ringBlocked': [[{ faces: [{ face: 3, rounds: 1 }, { face: 4, rounds: 2 }] }, face(3, 4)]],
   'kerne.overBudget': [[{ face: 7, expected: 10, budget: 5 }, face(7)]],
+  'kerne.nativeUnavailable': [[{ kind: 'missing', file: 'a.node', reason: '' }, []]],
   'kerne.memoryCapped': [[{ faces: [{ face: 3, from: 2, to: 1 }], budget: 1 }, face(3)]],
   'kerne.graded': [[{ faces: [{ face: 2, stretch: 1.5 }] }, face(2)]],
   'kerne.splitsDropped': [[{ faces: [{ face: 6, count: 1 }] }, face(6)]],
