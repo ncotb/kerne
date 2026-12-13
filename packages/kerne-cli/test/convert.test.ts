@@ -813,6 +813,10 @@ test('convert: the summary as data, to --summary-json and onSummary', { skip }, 
   assert.deepEqual([x.data.exit, x.data.parts.placed, x.data.triangles, x.data.parts.failing.length,
     x.data.parts.failed.length], [0, 0, 0, 1, 0]);
   assert.ok(x.data.bytesWritten > 0 && x.data.times.export !== undefined);
+  // (Its faces withheld and the parts failing for their mesh counted as --all-or-nothing counts them, though its
+  // levels go before the output is written.)
+  assert.deepEqual([x.data.withheld, x.data.parts.withheld, x.data.parts.notManifold],
+    [d.withheld, d.parts.withheld, d.parts.notManifold]);
   // Rendering: nothing withheld, the triangles the output's.
   const r = await runs([cube, '-o', out, '-b', 'occt', '-j', '2']);
   assert.deepEqual([r.code, r.data.target, r.data.withheld, r.data.parts.placed, r.data.triangles],

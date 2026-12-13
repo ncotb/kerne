@@ -713,13 +713,17 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     // (glTF writes a part failing its target as a node without a mesh.)
     bare: format.gltf === true };
   const failing = target ? failingParts(scene, meshes, target.name, deflections, asked) : [];
-  // (Before the failing parts' levels go: those with faces withheld, for the summary and --strict.)
+  // (Before the failing parts' levels go, read from them: those with faces withheld, for the summary and --strict;
+  // the faces withheld by criterion and the parts failing for their mesh, for the summary.)
   const withheldParts = target ? scene.parts.flatMap((p, i) =>
     (levelOf(p, target.name, deflections, asked)?.withheld?.length ? [i] : [])) : [];
+  const withheldFaces = target ? withheldOf(scene, target.name, deflections, asked) : undefined;
+  const notManifold = target ? notManifoldParts(scene, failing, target.name, deflections, asked) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
-      deflections, diagnostics, failing, withheldParts, ...(target ? { target: target.name } : {}),
+      deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
+      ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
       ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
     opts.onSummary?.(data);
@@ -943,12 +947,13 @@ export function fallbackOf(diagnostics: readonly Diagnostic[]): FallbackCounts {
   return out;
 }
 
-/** The summary's facts, from the run. */
+/** The summary's facts, from the run; what it reads from the parts' levels read before the failing parts' go. */
 export function summaryOf(scene: Scene, r: { exit: number; meshed: number | undefined;
   meshes: ReadonlyMap<number, unknown>; view: ExportView;
   written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
   cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
-  failing: readonly number[]; withheldParts: readonly number[]; target?: string; minAngle?: number;
+  failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
+  withheldFaces?: ConvertSummary['withheld']; target?: string; minAngle?: number;
   keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
@@ -971,7 +976,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     parts: { total: scene.parts.length, brep, ...(meshed ? { tessellated: r.meshed } : {}), placed,
       failed: meshed ? failedParts(scene, r.meshes, r.diagnostics).map(([i, errors]) => ({ ...ref(i), errors })) : [],
       failing: r.failing.map(ref), withheld: r.withheldParts.map(ref),
-      notManifold: r.target ? notManifoldParts(scene, r.failing, r.target, r.deflections, r.minAngle).map(ref) : [] },
+      notManifold: r.notManifold.map(ref) },
     triangles,
     bytesWritten: r.written,
     profile: meshProfileOf(r.deflections) ?? 'custom',
@@ -987,7 +992,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     diagnostics: { errors: count('error'), warnings: count('warning'), notes: count('info'),
       list: r.diagnostics.map((d) => ({ severity: d.severity, code: d.code, data: d.data,
         ...(d.source ? { source: d.source } : {}) })) },
-    ...(r.target ? { withheld: withheldOf(scene, r.target, r.deflections, r.minAngle) } : {}),
+    ...(r.withheldFaces ? { withheld: r.withheldFaces } : {}),
     keptFailing: r.keptFailing,
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
