@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { identity, instances, partInstances, type Scene } from '../src/index.ts';
 import { escapeSegment, findPath, pathOf, segmentsOf, TreePaths, type TreeNodeRef } from '../src/tree-paths.ts';
 
-// The top: an assembly placed unnamed (named by its component), one named with every character escaped, a root part
-// with an empty name, one named by its part, one sharing a root occurrence's name. In top-asm: bolt-asm placed twice,
-// nut-asm unnamed, top-asm itself again (a cycle, left out), then the plate, a part reference named nut and one named
-// bolt-asm (after the occurrences of that name).
+// The top (the root parts first, then the roots): an assembly placed unnamed (named by its component), one named with
+// every character escaped, a root part with an empty name, one named by its part, one sharing a root occurrence's name
+// (so the occurrence is its second). In top-asm: bolt-asm placed twice, nut-asm unnamed, top-asm itself again (a cycle,
+// left out), then the plate, a part reference named nut and one named bolt-asm (after the occurrences of that name).
 function scene(): Scene {
   const occ = (component: number, name?: string) => ({ component, transform: identity(), ...(name !== undefined
     ? { name } : {}), sources: [], properties: {} });
@@ -44,19 +44,19 @@ test('segmentsOf: the k-th of a name with :k, counted on the escaped name', () =
 test('pathOf and findPath: names from the top, the k-th sibling, empty names as group, a cycle left out', () => {
   const s = scene();
   const cases: [TreeNodeRef, string | undefined][] = [
-    [{ path: [0] }, 'top-asm'],
-    [{ path: [0, 0] }, 'top-asm/bolt-asm'],
-    [{ path: [0, 1] }, 'top-asm/bolt-asm:2'],
-    [{ path: [0, 1], ref: 0 }, 'top-asm/bolt-asm:2/bolt'],
-    [{ path: [0, 2] }, 'top-asm/nut-asm'],
-    [{ path: [0], ref: 0 }, 'top-asm/plate'],
-    [{ path: [0], ref: 1 }, 'top-asm/nut'],
-    [{ path: [0], ref: 2 }, 'top-asm/bolt-asm:3'],
+    [{ path: [0] }, 'top-asm:2'],
+    [{ path: [0, 0] }, 'top-asm:2/bolt-asm'],
+    [{ path: [0, 1] }, 'top-asm:2/bolt-asm:2'],
+    [{ path: [0, 1], ref: 0 }, 'top-asm:2/bolt-asm:2/bolt'],
+    [{ path: [0, 2] }, 'top-asm:2/nut-asm'],
+    [{ path: [0], ref: 0 }, 'top-asm:2/plate'],
+    [{ path: [0], ref: 1 }, 'top-asm:2/nut'],
+    [{ path: [0], ref: 2 }, 'top-asm:2/bolt-asm:3'],
     [{ path: [1] }, 'a%2Fb%3Ac%25'],
     [{ path: [1], ref: 0 }, 'a%2Fb%3Ac%25/plate'],
     [{ path: [], ref: 0 }, 'group'],
     [{ path: [], ref: 1 }, 'plate'],
-    [{ path: [], ref: 2 }, 'top-asm:2'],
+    [{ path: [], ref: 2 }, 'top-asm'],
     // (Nothing there: the cycle's child, indices past the end, the empty path.)
     [{ path: [0, 3] }, undefined],
     [{ path: [0, 3, 0] }, undefined],
@@ -68,8 +68,10 @@ test('pathOf and findPath: names from the top, the k-th sibling, empty names as 
     assert.equal(pathOf(s, node), path, JSON.stringify(node));
     if (path !== undefined) assert.deepEqual(findPath(s, path), node, path);
   }
-  for (const p of ['', 'top-asm/bolt-asm:4', 'top-asm/nut/faces', 'top-asm/nut/faces/face#1', 'top-asm/nut/plate',
-    'nope', 'a/b:c%', 'top-asm/bolt-asm:1', 'top-asm/']) assert.equal(findPath(s, p), undefined, p);
+  for (const p of ['', 'top-asm:2/bolt-asm:4', 'top-asm:2/nut/faces', 'top-asm:2/nut/faces/face#1',
+    'top-asm:2/nut/plate', 'top-asm/nut', 'nope', 'a/b:c%', 'top-asm:2/bolt-asm:1', 'top-asm:2/']) {
+    assert.equal(findPath(s, p), undefined, p);
+  }
 });
 
 test('TreePaths: every component instance and placed part named once, found again by its path', () => {

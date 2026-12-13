@@ -64,6 +64,8 @@ export { exportView, placedName, pruneView, type ExportBare, type ExportNode, ty
 export { addLod, chooseLod, dropSourceDegenerate, type LodWanted } from './lod.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,
   type TreeMesh, type TreeNode } from './tree-import.ts';
+export { escapeSegment, findPath, pathOf, segmentsOf, TreePaths, type TreeNodeRef } from './tree-paths.ts';
+export { subScene } from './sub-scene.ts';
 export { viewDifferences, type CompareOptions } from './compare.ts';
 export { boundsFrom, boundsJson, sceneJson, levelFrom, levelJson, measuresFrom, measuresJson, partExtras, placementFrom,
   placementJson, unitFrom } from './measures.ts';

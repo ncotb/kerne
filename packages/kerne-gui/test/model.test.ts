@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { BrepBuilder } from '@ncotb/cad-brep';
+import type { Scene } from '@ncotb/cad-scene';
 import { rangeOf } from '../src/items.ts';
 import { NodeModel } from '../src/model.ts';
 import { SceneGraph } from '../src/scene-graph.ts';
@@ -734,4 +735,37 @@ test("a failure within: a failing part's assemblies but the root, worked out aga
   // Meshed again without the failure: none.
   mesh([{ source: 8, start: 0, count: 3 }, { source: 7, start: 3, count: 3 }]);
   assert.equal(model.failedWithin(left!), false);
+});
+
+// The tree's paths down to parts are cad-scene's tree paths (TreePaths), node for node: a scene with names repeated
+// between occurrences and parts, empty names, an unnamed occurrence (its component's name), root parts beside the
+// roots, and a cycle (left out by both).
+test("paths: the tree's, down to parts, cad-scene's tree paths", async () => {
+  const { identity, instances, TreePaths } = await import('@ncotb/cad-scene');
+  const occ = (component: number, name?: string) => ({ component, transform: identity(), ...(name !== undefined
+    ? { name } : {}), sources: [], properties: {} });
+  const ref = (part: number, name?: string) => ({ part, transform: identity(), ...(name !== undefined ? { name }
+    : {}) });
+  const comp = (name: string, parts: object[], children: object[]) => ({ name, sources: [], properties: {}, parts,
+    children });
+  const s = { unit: 'millimetre', components: [
+    comp('top', [ref(0), ref(1, 'sub'), ref(1, '')], [occ(1, 'sub'), occ(1, 'sub'), occ(2), occ(0)]),
+    comp('sub', [ref(1)], []), comp('', [ref(0, 'x/y:z')], []),
+  ], roots: [occ(0), occ(0, 'top')], rootParts: [ref(0), ref(0, 'top')],
+  parts: ['plate', 'bolt'].map((name) => ({ name, sources: [], properties: {}, origin: [0, 0, 0], lods: [] })),
+  materials: [], layers: [], overrides: [], properties: {}, diagnostics: [] } as unknown as Scene;
+  const graph = new SceneGraph(s, 'model');
+  const model = new NodeModel(graph.root, graph);
+  const viewer = model.nodes.filter((n) => n.kind === 'assembly' || n.kind === 'part').map((n) => model.pathOf(n.id))
+    .sort();
+  const t = new TreePaths(s);
+  const tops = [{ path: [] as number[], component: -1 }, ...instances(s)];
+  const ours = [...instances(s).map((i) => t.pathOf({ path: i.path })!),
+    ...tops.flatMap((i) => (i.component < 0 ? s.rootParts! : s.components[i.component]!.parts)
+      .map((_, r) => t.pathOf({ path: i.path, ref: r })!))].sort();
+  assert.deepEqual(viewer, ours);
+  // (The root parts first: plate, then top a part, the roots top:2 and top:3; in a component its children first.)
+  for (const p of ['top', 'top:2/sub:3', 'top:3/group/x%2Fy%3Az', 'top:2/group:2']) assert.ok(ours.includes(p), p);
+  assert.equal(model.nodes[model.find('top')!]!.kind, 'part');
+  for (const p of ours) assert.equal(model.pathOf(model.find(p)!), p);
 });

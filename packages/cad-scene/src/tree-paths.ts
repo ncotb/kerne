@@ -2,9 +2,9 @@
 // (links): each occurrence's name (its own, else its component's), each placed part's (placedName), an empty name as
 // `group`, `%`, `/` and `:` escaped as in URLs, joined by `/`; the k-th sibling of one name (k > 1) `name:k`. A node's
 // siblings are its parent component's children (those that don't close a cycle, as `instances` walks them) then its
-// part references; the tops, the roots then the root parts. kerne-gui's tree (model.ts) is built in that order and
-// names its nodes by segmentsOf, so a path names the same node in the viewer, in a link and in kerne-cli. Paths below a
-// part (`faces/face#12`) are the viewer's own.
+// part references; the tops, the root parts then the roots (kerne-gui's scene-graph.ts orders its tree so). kerne-gui's
+// tree (model.ts) is built in that order and names its nodes by segmentsOf, so a path names the same node in the
+// viewer, in a link and in kerne-cli. Paths below a part (`faces/face#12`) are the viewer's own.
 
 import { placedName } from './export.ts';
 import type { Occurrence, PartRef, Scene } from './scene.ts';
@@ -78,8 +78,8 @@ export class TreePaths {
       names.push(shown(placedName(s, ref)));
     });
     if (!path.length) {
-      s.roots.forEach((occ, i) => occurrence(occ, [i]));
       parts(s.rootParts ?? []);
+      s.roots.forEach((occ, i) => occurrence(occ, [i]));
     } else {
       // (The components along the path, so a child that closes a cycle is left out, as instances() leaves it.)
       const onPath = new Set<number>();
