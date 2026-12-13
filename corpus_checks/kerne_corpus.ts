@@ -21,7 +21,7 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { edgeUsers, MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, edgeUsers, MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -236,7 +236,8 @@ export const check: FileCheck<undefined, Tallies> = {
       return { r, ms: performance.now() - t0 };
     };
     const results = await Promise.all(parts.map(async (p) => {
-      const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+      const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
       const [a, b] = await Promise.all([run(kerne, req), run(occt, req)]);
       return { p, a, b };

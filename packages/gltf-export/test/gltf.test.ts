@@ -373,6 +373,56 @@ test('transforms written exactly, however close to identity; a scene with nothin
   }
 });
 
+test('bare parts (a view with bare): a node each, named and placed, without a mesh, with its extras; hidden ones '
+  + 'left out or hidden by the extension; valid', async () => {
+  const s = scene();
+  // The plate meshed, the wire not: the wire bare in each subassembly; the second instance hidden.
+  s.overrides = [{ path: [0, 1], visible: false, sources: [] }];
+  const view = viewOf(s, new Map([[0, plate()]]), { bare: true });
+  const nodes = async (o: GltfOptions) => {
+    const r = await glb(s, view, o);
+    // (The validator doesn't know KHR_node_visibility.)
+    assert.deepEqual(await issues(r.bytes), o.hidden ? ['UNSUPPORTED_EXTENSION /extensionsUsed/0'] : []);
+    return (await io.readBinary(r.bytes)).getRoot().listNodes();
+  };
+  const left = await nodes({});
+  // (The hidden instance left out with its parts; the shown one's wire a node without a mesh, children or matrix of
+  // its own, since its reference places it as it is.)
+  const wires = byName(left, 'wire');
+  assert.equal(wires.length, 1);
+  const [w] = wires;
+  assert.deepEqual([w!.getMesh(), w!.listChildren().length, w!.getMatrix()], [null, 0,
+    [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]);
+  assert.equal(w!.getParentNode()!.getName(), 'left');
+  assert.deepEqual(w!.getExtras(), { part: 1, partName: 'wire', sources: [{ format: 'step', id: 50 }],
+    properties: { pn: 'X-1' }, placement: { index: 1 } });
+  // With the extension: both, the second hidden.
+  const both = byName(await nodes({ hidden: 'extension' }), 'wire');
+  assert.deepEqual(both.map((n) => !!n.getExtension('KHR_node_visibility')), [false, true]);
+  // Without the view's bare: left out.
+  assert.deepEqual(byName((await io.readBinary((await glb(s, viewOf(s, new Map([[0, plate()]])))).bytes)).getRoot()
+    .listNodes(), 'wire'), []);
+  // (Hidden ones counted among the instances left out: the second instance's plate and wire.)
+  const said = (await glb(s, view)).diagnostics.filter((d) => d.code === 'export.hiddenLeftOut');
+  assert.deepEqual(said.map((d) => d.data), [{ count: 2, format: 'glTF' }]);
+  // A bare part placed off its node and hidden alone (its reference's override) in a node kept for its plate: left
+  // out, or hidden by the extension, placed by its reference.
+  const t = scene();
+  t.overrides = [{ path: [0, 0], ref: 1, visible: false, sources: [] }];
+  t.components[1]!.parts[1]!.transform = translation(0, 0, 7);
+  const tv = viewOf(t, new Map([[0, plate()]]), { bare: true });
+  assert.deepEqual(byName((await io.readBinary((await glb(t, tv)).bytes)).getRoot().listNodes(), 'wire')
+    .map((n) => n.getTranslation()), [[0, 0, 7]]);
+  const hid = byName((await io.readBinary((await glb(t, tv, { hidden: 'extension' })).bytes)).getRoot().listNodes(),
+    'wire');
+  assert.deepEqual(hid.map((n) => [n.getTranslation(), !!n.getExtension('KHR_node_visibility')]),
+    [[[0, 0, 7], true], [[0, 0, 7], false]]);
+  // A node with only a bare part kept as having something beneath it: the plate withheld too, the tree stays.
+  const onlyBare = (await io.readBinary((await glb(s, viewOf(s, new Map(), { bare: true }))).bytes)).getRoot()
+    .listNodes().map((n) => n.getName());
+  assert.deepEqual(onlyBare.sort(), ['asm', 'left', 'plate', 'wire']);
+});
+
 test('base64: as Node encodes it, across pieces', () => {
   for (const n of [0, 1, 2, 3, 24575, 24576, 24577, 100000]) {
     const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 37 + 11) & 255);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { AREA, EXPECTED } from '@ncotb/cad-scene';
+import { TARGETS, AREA, EXPECTED } from '@ncotb/cad-scene';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { cube, seamCylinder } from '../../cad-brep/test/models.ts';
 import { bsplineTrough } from '../../tess-kerne/native/test/models.ts';
@@ -14,7 +14,8 @@ import { KernePool, PooledTessellator } from '../src/node.ts';
 const skip = fs.existsSync(path.join(import.meta.dirname, '..', '..', 'tess-kerne', 'dist', 'tess_kerne.wasm')) ? false
   : 'tess-kerne\'s module not built';
 const model = cube().finish();
-const req = { format: 'cad-brep' as const, data: new Uint8Array(model.buffer), linearDeflection: 0.01,
+const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(model.buffer),
+  linearDeflection: 0.01,
   angularDeflection: 0.26, edges: true, measures: true };
 
 test('a foreign backend\'s results: each face\'s record, its part size, and its expected count unmeasured, or with '

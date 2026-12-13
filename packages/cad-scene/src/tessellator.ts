@@ -116,16 +116,16 @@ export interface TessellationRequest {
   memoryBudget?: number;
   /**
    * The part's expected triangles from the primary's meshing of it, which FallbackTessellator gives its fallback
-   * where the primary meshed the part under a target, for a backend's memory budget (kerne-smlib's); others ignore
+   * where the primary meshed the part, for a backend's memory budget (kerne-smlib's); others ignore
    * it. In a cache's key: a budget coarsens by it.
    */
   expectedTriangles?: ExpectedTriangles;
   /**
-   * The target (targets.ts) a tessellator choosing among backends chooses each face's mesh by (FallbackTessellator,
-   * which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing limits, the fields
-   * above, are).
+   * The target (targets.ts) the mesh is for, which a tessellator choosing among backends chooses each face's mesh by
+   * (FallbackTessellator, which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing
+   * limits, the fields above, are). Required: every mesh is made for a purpose.
    */
-  target?: Target;
+  target: Target;
   /**
    * The part's analysis buffer (cad-brep's analysis-layout.ts, `BrepAnalysis.buffer`), of `data`'s model, where
    * healing gave one: present only for a healed part, and may be absent for one (a caller that doesn't pass it, a

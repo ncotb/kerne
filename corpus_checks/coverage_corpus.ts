@@ -73,7 +73,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { coded, MESH_PROFILES, type Part, PoolError, TessellationError } from '../packages/cad-scene/src/index.ts';
+import { coded, MESH_PROFILES, type Part, PoolError, TARGETS,
+  TessellationError } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { type RequestTimes, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -513,7 +514,8 @@ export const check: FileCheck<string, Tallies> = {
     const { scene } = await imported(f);
     const parts = scene.parts.filter((p) => p.brep);
     const results = await Promise.all(parts.map(async (p) => {
-      const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+      const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
         ...analysisOf(p),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
       // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time.)
@@ -900,7 +902,8 @@ if (import.meta.main) {
       for (const [l, id, where, why, planted] of rows) {
         const p = scene.parts.find((q) => q.brep && q.sources[0]!.id === Number(id));
         if (!p) { aloneLines.push(`  ${where}: not found again`); continue; }
-        const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+        const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
           ...analysisOf(p), origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
         const ours = await pools.kerne.tessellate(req).catch((e: Error) => e);
         const [occt, smlib] = await Promise.all([pools.occt.tessellate(req).catch((e: Error) => e),
@@ -971,7 +974,8 @@ if (import.meta.main) {
       for (const [id, where, why] of rows) {
         const p = scene.parts.find((q) => q.brep && q.sources[0]!.id === Number(id));
         if (!p) { console.log(`  ${where}: not found again`); continue; }
-        const r = await alone.tessellate({ format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+        const r = await alone.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
           ...analysisOf(p),
           origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true }).catch((e: Error) => e);
         const ids = Array.from({ length: p.brep!.model.face.surface.length }, (_, i) => p.brep!.model.face.id[i]!);

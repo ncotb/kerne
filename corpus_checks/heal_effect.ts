@@ -29,7 +29,7 @@
 // Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
 //   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
-import {
+import { TARGETS,
   hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells,
 } from '../packages/cad-scene/src/index.ts';
 import { analysisRowCount, openBrep, rowCount } from '../packages/cad-brep/src/index.ts';
@@ -193,7 +193,8 @@ export const check: FileCheck<undefined, Result> = {
       ctx.progress(where);
       // The healed model with its analysis, as tessellateScene sends it to a backend that reads one (tess-kerne: its
       // healed p-curves placed as projected, edges and vertices grown past repair judged at their starting tolerances).
-      const req = (d: typeof db): TessellationRequest => ({ format: 'cad-brep', data: new Uint8Array(d.buffer),
+      const req = (d: typeof db): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(d.buffer),
         origin: pb.origin, linearDeflection: LIN, angularDeflection: ANG, measures: true, edges: true,
         ...d === da && pa.brep?.analysis ? { analysis: new Uint8Array(pa.brep.analysis.buffer) } : {} });
       // The hybrid: the healed model with the p-curves healing added taken out again.

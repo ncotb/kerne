@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
 import { quads } from './meshes.ts';
-import { type Diagnostic, FallbackTessellator, hasCode, oracleMeasures, tessellateScene, type Scene,
+import { TARGETS, type Diagnostic, FallbackTessellator, hasCode, oracleMeasures, tessellateScene, type Scene,
   type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { addWires, describeWires, missingWires } from '../src/wires.ts';
 
@@ -50,7 +50,8 @@ function fake(name: string, answer: () => TessellationResult | Error) {
   return t;
 }
 
-const request = (): TessellationRequest => ({ format: 'cad-brep', data: new Uint8Array(model.buffer),
+const request = (): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
+  data: new Uint8Array(model.buffer),
   linearDeflection: 0.01, angularDeflection: 0.5 });
 
 test('missingWires: the model\'s curve and point items a result has nothing for; unnamed ones fill in', () => {
@@ -166,15 +167,16 @@ test('tessellateScene: the curves and points no backend delivered said, per part
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
       properties: {}, origin: [0, 0, 0], lods: [], brep: { model } }] });
-  const lacking = await tessellateScene(scene(), fake('a', () => result([], [902])));
+  const R = { target: 'rendering' } as const;
+  const lacking = await tessellateScene(scene(), fake('a', () => result([], [902])), R);
   const missing = (x: { diagnostics: Diagnostic[] }) => x.diagnostics.filter((d) => hasCode(d, 'mesh.wiresMissing'))
     .map((d) => [d.severity, d.data, d.source]);
   const at = { format: 'step', id: 7 };
   assert.deepEqual(missing(lacking), [['warning', { curves: [901], points: [], backend: 'a' }, at]]);
-  const whole = await tessellateScene(scene(), fake('a', () => result([901], [902])));
+  const whole = await tessellateScene(scene(), fake('a', () => result([901], [902])), R);
   assert.deepEqual(missing(whole), []);
   // Behind a fallback that has none of them either: said once, by the chain's name.
   const chain = new FallbackTessellator(fake('a', () => result()), fake('f', () => result()));
-  const both = await tessellateScene(scene(), chain);
+  const both = await tessellateScene(scene(), chain, R);
   assert.deepEqual(missing(both), [['warning', { curves: [901], points: [902], backend: 'a+f' }, at]]);
 });

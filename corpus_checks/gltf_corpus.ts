@@ -32,7 +32,7 @@ import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, K
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { MeshoptDecoder } from 'meshoptimizer';
-import { meshDeflections, exportView, identity, multiply, tessellateScene, type ExportNode, type Look,
+import { TARGETS, meshDeflections, exportView, identity, multiply, tessellateScene, type ExportNode, type Look,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { glb } from '../packages/gltf-export/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -159,8 +159,10 @@ export const check: FileCheck<undefined, Tallies> = {
     const problem = (msg: string) => { totals.problems++; problems.push(`${name}: ${msg}`); };
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { ...MESHING, edges: true, concurrency: workers });
-    const view = exportView(scene, { ...MESHING, edges: true, curves: true });
+      { target: 'rendering', ...MESHING, edges: true, concurrency: workers });
+    const view = exportView(scene, { ...MESHING, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle,
+      edges: true,
+      curves: true });
 
     const te = performance.now();
     const out = await glb(scene, view, { hidden: 'extension', compression: 'none', extras: true });

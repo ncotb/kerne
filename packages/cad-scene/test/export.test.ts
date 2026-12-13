@@ -153,6 +153,41 @@ test('exportView: a mesh part without faces is one group; a component inside its
   assert.equal(flat(v.roots).length, 5);
 });
 
+test('exportView with bare: the placed parts with nothing to draw listed, each placed as its reference places it; '
+  + 'pruneView keeps a node for them unless told not to', () => {
+  const s = scene();
+  // Without bare: none listed.
+  const plain = viewOf(s, new Map([[0, plate()]]));
+  assert.deepEqual([plain.bare, flat(plain.roots).map((n) => n.bare)], [undefined, [undefined, undefined, undefined,
+    undefined, undefined]]);
+  // With it: the failed part (3, the subassembly's second reference) in each subassembly, the bolt (1, without its
+  // mesh) and the wire (2, without curves) in each bolt component; the plate drawn, so not listed.
+  const v = viewOf(s, new Map([[0, plate()]]), { bare: true });
+  const bares = (n: ExportNode) => n.bare?.map((b) => [b.part, b.index, b.visible, at(b.transform)]);
+  assert.deepEqual(flat(v.roots).map((n) => [n.path.join('/'), bares(n)]), [
+    ['0', undefined], ['0/0', [[3, 1, true, [0, 0, 0]]]], ['0/0/0', [[1, 0, true, [0, 0, 0]], [2, 1, true, [0, 0, 0]]]],
+    ['0/1', [[3, 1, true, [0, 0, 0]]]], ['0/1/0', [[1, 0, true, [0, 0, 0]], [2, 1, true, [0, 0, 0]]]]]);
+  // (Its reference's transform as it is, no origin: the part's own coordinates.)
+  assert.equal(v.roots[0]!.children[0]!.bare![0]!.ref, s.components[1]!.parts[1]);
+  // The drawn parts as without bare.
+  assert.deepEqual(summary(v.roots), summary(plain.roots));
+  // pruneView: the bolt components kept for their bare parts; dropped when those aren't to be kept.
+  assert.deepEqual(summary(pruneView(v).roots).map((n) => n[0]), ['0', '0/0', '0/0/0', '0/1', '0/1/0']);
+  assert.deepEqual(summary(pruneView(v, () => true, (b) => b.part !== 1 && b.part !== 2).roots).map((n) => n[0]),
+    ['0', '0/0', '0/1']);
+  assert.deepEqual(pruneView(v, () => false, () => false).roots, []);
+  // A hidden instance's bare parts are listed hidden.
+  s.overrides.push({ path: [0, 1], visible: false, sources: [] });
+  const h = viewOf(s, new Map([[0, plate()]]), { bare: true });
+  assert.deepEqual(flat(h.roots).map((n) => n.bare?.map((b) => b.visible)), [undefined, [true], [true, true],
+    [false], [false, false]]);
+  // Root parts: listed in the view's own bare.
+  s.rootParts = [{ part: 3, transform: translation(1, 2, 3) }];
+  const r = viewOf(s, new Map([[0, plate()]]), { bare: true });
+  assert.deepEqual(r.bare?.map((b) => [b.part, b.index, at(b.transform)]), [[3, 0, [1, 2, 3]]]);
+  assert.deepEqual(pruneView(r).bare, r.bare);
+});
+
 test('pruneView: nodes with nothing kept beneath them left out; kept nodes keep all their parts', () => {
   const s = scene();
   // Without the bolt's mesh, the bolt components have nothing to draw.

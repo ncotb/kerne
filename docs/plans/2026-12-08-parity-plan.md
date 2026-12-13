@@ -43,9 +43,9 @@ Decision 1 (before this phase), decided by the user: B, subcommands, and no `ste
 Each one makes one side do what the other already does.
 
 1. The viewer opens `.p21` files (`formats.ts`'s extensions).
-2. kerne-cli's `--keep-failing` turns the target off, as the viewer's debugging switch does (otherwise the faces it keeps are withheld unseen under the format's default target).
+2. Superseded by the target-always plan's decision 1 ([`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md)): the target stays, and tess-kerne's debug switch (kerne-cli's `--keep-failing`, the viewer's keepFailing) sets `keepFailingFaces`, so the faces it keeps are kept and said, not withheld.
 3. The viewer's fallback: SMLib as the backend gets tess-kerne as its fallback when the fallback was the default, as kerne-cli does.
-4. The viewer gets the `none` target (Target: None): settings, address, recordings, the browser check.
+4. Superseded by the target-always plan: no `none` target anywhere.
 5. The viewer's timeout defaults to the target's (`targetTimeoutMs`: longer under analysis), as kerne-cli's does, with 0 still none. This was already pending (my note on the analysis target).
 6. The viewer's ranges match kerne-cli's: any positive deflection (a box to type in as well as the slider), both angles up to 180 degrees.
 7. tess-kerne's most triangles per face: `--cap-ceiling` in kerne-cli; in the viewer, a tess-kerne setting with Auto (the device's) as its default.
@@ -175,7 +175,7 @@ Different:
 | STEP output | from any input: a mesh file's parts are written tessellated | only from STEP input |
 | Format chosen by | the dialog | the output's extension, or `--format` |
 | Where it writes | a save dialog | a path, or standard output |
-| Parts failing the target | exported anyway: their failed faces are left out, the rest of the part written | by default nothing is written and it exits with 4. `--exclude-failing` leaves those parts out. `--strict` exits with 3 if any part failed |
+| Parts failing the target | exported anyway: their failed faces are left out, the rest of the part written | by default nothing is written and it exits with 4. `--exclude-failing` leaves those parts out. `--strict` exits with 3 if any part failed. The target-always plan's decision 2 makes the CLI's default the viewer's (best effort, exit 0) |
 | Mesh not a closed manifold under manufacturing or analysis | not checked at export | fails the part, as in the row above |
 | Exporting while meshing | refused until meshing ends | n/a |
 | Choices remembered | for the page's session only, not across reloads | none |
