@@ -38,7 +38,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 - [`cad-heal`](https://github.com/ncotb/kerne/blob/main/packages/cad-heal/README.md): healing and its settings.
 - [`cad-kinematics`](https://github.com/ncotb/kerne/blob/main/packages/cad-kinematics/README.md): the camera's moves, along screw motions.
 - [`tess-kerne`](https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/README.md), [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md): the backends, loaded into Web Workers.
-- [`tess-workers`](https://github.com/ncotb/kerne/blob/main/packages/tess-workers/README.md): the pool of Web Workers that heal and mesh.
+- [`kerne-workers`](https://github.com/ncotb/kerne/blob/main/packages/kerne-workers/README.md): the pool of Web Workers that heal and mesh.
 - [`tess-cache`](https://github.com/ncotb/kerne/blob/main/packages/tess-cache/README.md): the mesh cache in IndexedDB.
 - [`@ncotb/vite`](https://github.com/ncotb/kerne/blob/main/packages/vite/README.md): the Vite preset it is built with, and the license list of what it bundles.
 - [`three`](https://www.npmjs.com/package/three): rendering, the trackball controls, wide lines, post-processing passes, and lil-gui for the controls.
