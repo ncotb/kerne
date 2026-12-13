@@ -34,7 +34,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 - [`cad-heal`](https://github.com/ncotb/kerne/blob/main/packages/cad-heal/README.md): the healing options and healing in the pool's workers.
 - [`tess-kerne`](https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/README.md): the default backend (its options' limits).
 - [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md): the other backends, loaded by name only when chosen (`--backend`, `--fallback`).
-- [`tess-workers`](https://github.com/ncotb/kerne/blob/main/packages/tess-workers/README.md): running the backends in a pool of workers.
+- [`kerne-workers`](https://github.com/ncotb/kerne/blob/main/packages/kerne-workers/README.md): running the backends in a pool of workers.
 - [`tess-cache`](https://github.com/ncotb/kerne/blob/main/packages/tess-cache/README.md): the mesh cache in a directory (`--cache`).
 - [`threejs-export`](https://github.com/ncotb/kerne/blob/main/packages/threejs-export/README.md), [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): `stepconv`'s outputs.
 

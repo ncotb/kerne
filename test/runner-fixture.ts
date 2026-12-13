@@ -3,12 +3,12 @@
 // in, and one to note its start and end in (`+path`, `-path`); `busy` keeps the process busy without yielding for `ms`,
 // saying where it is every `every` ms through its context's progress, then hangs where `hang`. Each result carries the
 // meshing workers its process's setup was given. FIXTURE_EXIT_HANG=1 blocks the process's exit forever (a futex wait,
-// as Node's exit can hang). FIXTURE_SETUP=pool makes setup start a pool of tess-workers' fake backend whose init throws
-// (through runner.ts's initAll, as a check's setup does), FIXTURE_SETUP=once:<file> the same in the one child that
-// creates the file; FIXTURE_SETUP=exit makes setup end the process.
+// as Node's exit can hang). FIXTURE_SETUP=pool makes setup start a pool of kerne-workers' fake backend whose init
+// throws (through runner.ts's initAll, as a check's setup does), FIXTURE_SETUP=once:<file> the same in the one child
+// that creates the file; FIXTURE_SETUP=exit makes setup end the process.
 import fs from 'node:fs';
 import { initAll, type FileCheck } from '../corpus_checks/runner.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 
 if (process.env.FIXTURE_EXIT_HANG === '1') {
   process.on('exit', () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); });
@@ -26,11 +26,11 @@ export const check: FileCheck<Job, { path: string; pid: number; setups: number; 
       try { fs.writeFileSync(once, '', { flag: 'wx' }); return true; } catch { return false; }
     })();
     if (process.env.FIXTURE_SETUP === 'pool' || first) {
-      const pool = new WorkerTessellator({ backend: { module: import.meta.resolve(
-        '../packages/tess-workers/test/fake-backend.ts'), export: 'FakeTessellator', options: { fail: true } },
-        workers: 1 });
+      const pool = new PooledTessellator(new KernePool({ backend: { module: import.meta.resolve(
+        '../packages/kerne-workers/test/fake-backend.ts'), export: 'FakeTessellator', options: { fail: true } },
+        workers: 1 }));
       try {
-        await initAll({ 'fake (tess-workers)': pool });
+        await initAll({ 'fake (kerne-workers)': pool });
       } finally {
         pool.dispose();
       }

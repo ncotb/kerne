@@ -71,12 +71,12 @@ export function tidyHere(d: BrepData, req: TidyRequest): Tidied {
   return { result, joined: { open: j.open, culprits: [...j.culprits] } };
 }
 
-/** tidyHere as a pool's job (tess-workers' `run`): the request's model opened in the worker. */
+/** tidyHere as a pool's job (kerne-workers' `run`): the request's model opened in the worker. */
 export function tidyJob(req: TidyRequest): Tidied {
   return tidyHere(openBrep(req.model), req);
 }
 
-/** What poolTidier needs of a pool: tess-workers' PoolTessellator, its `run` and its limits. */
+/** What poolTidier needs of a pool: kerne-workers' KernePool, its `run` and its limits. */
 export interface TidyRunner {
   run<T>(job: { module: string; export: string }, input: unknown,
     opts?: { meter?: WorkMeter; timeoutMs?: number; cpuTimeoutMs?: number }): Promise<T>;

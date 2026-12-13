@@ -1,6 +1,6 @@
 // Phase 4 step 5: 3MF for every corpus file, read back with lib3mf (the 3MF Consortium's reader, strict mode) and
 // compared with the export view it was written from. Each file is imported, tessellated with our OCCT backend (a
-// tess-workers pool, the coarse profile), and exported with open meshes as surface objects and hidden instances kept,
+// kerne-workers pool, the coarse profile), and exported with open meshes as surface objects and hidden instances kept,
 // so every placed part with triangles is written; then:
 //   - lib3mf's errors and warnings are problems;
 //   - parts build: one item per placed part with triangles, in tree order, at the view's world transform in the
@@ -22,7 +22,7 @@ import { meshDeflections, exportView, identity, multiply, scaling, tessellateSce
 import { modelUnit, threemf } from '../packages/3mf-export/src/index.ts';
 import { OBJECT_TYPE, read3mf, type Read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
@@ -31,7 +31,7 @@ import { hostLine } from '../scripts/host.ts';
 // Coarse: these checks only consume meshes, which need not be fine to check what's done with them.
 const MESHING = meshDeflections({ profile: 'coarse' });
 // The process's own: the size limit (from its command line), its meshing pool and workers.
-let maxBytes = 2e6, tess: WorkerTessellator, workers = 1;
+let maxBytes = 2e6, tess: PooledTessellator, workers = 1;
 
 // The expectations, written out here rather than taken from the exporter: 3MF's transform order (the rows of the
 // row-vector matrix, so our column-major columns), and colours as 8-bit sRGB with alpha.
@@ -77,8 +77,9 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 2) * 1e6;
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
   async file(f) {

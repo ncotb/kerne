@@ -33,7 +33,7 @@ Contents:
 - **Who uses it: tests only.**
   - Its only consumer is `FallbackTessellator` with `judgeDeviation` (off by default), through cad-scene's `setDeviationJudge`. No host calls that (the viewer, stepconv, the workers, the corpus checks); only cad-scene's and cad-geom's tests do.
   - Even when on, it fills no records. It only decides whether the per-face fallback takes another backend's mesh of a face tess-kerne kept past its limits.
-- **Where records are made for foreign backends:** in the pool's workers, `tess-workers/src/serve.ts`'s `withRecords`. It already loads tess-kerne lazily (`recordHelper`, "a few MB of WebAssembly") for the part's size and expected counts. tess-kerne's module is linked with cad-geom's library (`tess-kerne/build.sh`), so the judge's C++ is already in a module the workers load for records.
+- **Where records are made for foreign backends:** in the pool's workers, `kerne-workers/src/serve.ts`'s `withRecords`. It already loads tess-kerne lazily (`recordHelper`, "a few MB of WebAssembly") for the part's size and expected counts. tess-kerne's module is linked with cad-geom's library (`tess-kerne/build.sh`), so the judge's C++ is already in a module the workers load for records.
 - **Caching:** tess-cache keys records by `RECORDS_VERSION` (4). A cached result with older records is meshed again where records are asked for (`tess-cache/src/cache.ts`).
 
 ## 1. Recording that values were sampled
@@ -78,7 +78,7 @@ Slowness matters less than it would have: tess-kerne is the default primary and 
 
 ## 4. Where it runs
 
-- **Foreign backends' results:** in `withRecords` (`tess-workers/src/serve.ts`), beside `faceRecords`, wherever records are asked (any target: `tessellate.ts`, `records = opts.records || !!target`). Two ways:
+- **Foreign backends' results:** in `withRecords` (`kerne-workers/src/serve.ts`), beside `faceRecords`, wherever records are asked (any target: `tessellate.ts`, `records = opts.records || !!target`). Two ways:
   - (a) **C++ in tess-kerne's module**, a new C entry point (say `tc_judge_mesh`) beside `tc_expected_counts`. The workers load that module for records already, it has cad-geom inside, and the samples never cross into JS.
   - (b) **cad-geom's own module** (`dist/cad_geom.{mjs,wasm}`) through `meshDeviationJudge` as now. A second module to load in each worker, and the JS sample loop.
 
@@ -130,7 +130,7 @@ From the AP242 schema and the CAx-IF recommended practices in `third_party/mbx-i
 
 - cad-scene's README: the criteria table (`crit-distance`, `crit-angle` for every backend), `FaceRecords` (the sampled flag), `CHECK`, the deviation judge, the per-face fallback.
 - cad-scene's dev notes: the decision replacing "the backend's own deflection trusted".
-- cad-geom's README (the judge), tess-workers' README (records), tess-kerne's README (`reported`, a judge entry point if section 4 (a)).
+- cad-geom's README (the judge), kerne-workers' README (records), tess-kerne's README (`reported`, a judge entry point if section 4 (a)).
 - step-export's and step-import's READMEs if section 6 goes ahead.
 
 ## Out of scope

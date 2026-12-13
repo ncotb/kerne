@@ -5,7 +5,7 @@ import { healFix, partFeed, type Scene, tessellateScene, type TessellationReques
   from '../../cad-scene/src/index.ts';
 import { healScene, type PartHealer, poolHealer } from '../../cad-heal/src/index.ts';
 import { healTestScene } from '../../cad-heal/test/scene.ts';
-import { WorkerTessellator } from '../src/node.ts';
+import { KernePool, PooledTessellator } from '../src/node.ts';
 
 const healModule = new URL('../../cad-heal/src/index.ts', import.meta.url).href;
 const kerne = { module: new URL('../../tess-kerne/src/index.ts', import.meta.url).href, export: 'KerneTessellator' };
@@ -29,12 +29,12 @@ function outcome(s: Scene, r: Awaited<ReturnType<typeof tessellateScene>>) {
 
 test('healing and meshing overlapped in one pool (each part meshed once healed, random delays on both sides) give '
   + 'what healing all, then meshing, gives, byte for byte', async () => {
-  const pool = new WorkerTessellator({ backend: kerne, workers: 3 });
+  const pool = new KernePool({ backend: kerne, workers: 3 }), pooled = new PooledTessellator(pool);
   await pool.init();
   try {
     const serial = healTestScene();
     await healScene(serial);
-    const expected = outcome(serial, await tessellateScene(serial, pool, D));
+    const expected = outcome(serial, await tessellateScene(serial, pooled, D));
     assert.equal(expected.meshes.length, 4);
     assert.ok(expected.scene.some((d) => healFix(d) === 'strayPole'));
     for (const seed of [1, 2, 3]) {
@@ -42,7 +42,7 @@ test('healing and meshing overlapped in one pool (each part meshed once healed, 
       const delay = () => sleep((x = (x * 1103515245 + 12345) % 2 ** 31) % 40);
       const heal = poolHealer(pool, healModule);
       const healer: PartHealer = async (req, progress, meter) => { await delay(); return heal(req, progress, meter); };
-      const tess: Tessellator = Object.assign(Object.create(pool) as Tessellator, {
+      const tess: Tessellator = Object.assign(Object.create(pooled) as Tessellator, {
         tessellate: async (req: TessellationRequest) => { await delay(); return pool.tessellate(req); } });
       const s = healTestScene(), feed = partFeed();
       const healing = healScene(s, { healer, concurrency: 3, onReady: feed.push, order: 'largest' })
@@ -58,7 +58,7 @@ test('healing and meshing overlapped in one pool (each part meshed once healed, 
 test('the parts\' times: each phase\'s, by part, its jobs\' from a worker taking them, not their wait in the queue; '
   + 'meshing begins before healing ends', async () => {
   // (One worker: every job waits for the others; a time counting the wait would be far over its delay.)
-  const pool = new WorkerTessellator({ backend: fake, workers: 1 });
+  const pool = new KernePool({ backend: fake, workers: 1 });
   await pool.init();
   const heals = [60, 30, 90, 40], meshes = [50, 20, 70, 30];
   try {

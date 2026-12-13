@@ -1,5 +1,5 @@
 {
-  "name": "@ncotb/tess-workers",
+  "name": "@ncotb/kerne-workers",
   "version": "0.5.0",
   "description": "Runs a kerne tessellation backend in a pool of workers (worker_threads in Node, Web Workers in browsers), with a timeout and instance recycling",
   "license": "AGPL-3.0-only",

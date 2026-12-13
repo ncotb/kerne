@@ -1,14 +1,19 @@
-// A Tessellator that runs another backend in a pool of workers: one request per worker at a time, a per-request
-// timeout that terminates a stuck worker, and recycling (a fresh worker and backend instance) after a backend error,
-// after a number of parts or when the backend's memory grows too large. The same workers run jobs (`run`, protocol.ts:
-// cad-heal's healJob healing parts ahead of their meshing), queued with the requests; a pool without a backend runs
-// jobs only. Written against WorkerHandle; node.ts and browser.ts supply the workers.
+// A pool of workers running a backend: one request per worker at a time, a per-request timeout that terminates a
+// stuck worker, and recycling (a fresh worker and backend instance) after a backend error, after a number of parts or
+// when the backend's memory grows too large. The same workers run jobs (`run`, protocol.ts: cad-heal's healJob healing
+// parts ahead of their meshing), queued with the requests; a pool without a backend runs jobs only. PooledTessellator
+// is the Tessellator over a pool. Written against KerneWorker; node.ts and browser.ts each export a KernePool whose
+// workers are theirs by default.
 
 import { BackendError, PoolError, TessellationError, type TessellationProgress, type TessellationRequest,
   type TessellationResult, type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
-import type { BackendSpec, FromWorker, JobSpec, ToWorker, WorkerHandle } from './protocol.ts';
+import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ToWorker } from './protocol.ts';
 
-export interface PoolOptions {
+export interface KernePoolOptions {
+  /** None: the pool only runs jobs (`run`), and its info is serve.ts's NO_BACKEND. */
+  backend?: BackendSpec;
+  /** Starts a worker. Default: the platform's (node.ts: worker_threads; browser.ts: module Web Workers). */
+  spawn?: () => KerneWorker;
   /** Number of workers. Default: one less than the hardware concurrency, at least 1. */
   workers?: number;
   /**
@@ -33,11 +38,6 @@ export interface PoolOptions {
    * never. Default 256 MiB, above what all but the heaviest parts need (the package's README.md).
    */
   maxMemoryBytes?: number;
-}
-
-export interface WorkerTessellatorOptions extends PoolOptions {
-  /** None: the pool only runs jobs (`run`), and its info is serve.ts's NO_BACKEND. */
-  backend?: BackendSpec;
 }
 
 /**
@@ -72,7 +72,7 @@ interface Job {
 }
 
 /**
- * A request's times as the pool saw them (PoolTessellator.timesOf): wall, from its start in a worker to its result;
+ * A request's times as the pool saw them (KernePool.timesOf): wall, from its start in a worker to its result;
  * the worker thread's CPU time, where the host gives it.
  */
 export interface RequestTimes {
@@ -81,7 +81,7 @@ export interface RequestTimes {
 }
 
 interface Slot {
-  h: WorkerHandle;
+  h: KerneWorker;
   state: 'starting' | 'idle' | 'busy' | 'dead';
   parts: number;
   job?: Job;
@@ -105,9 +105,10 @@ export function defaultWorkers(): number {
   return Math.max(1, n - 1);
 }
 
-export class PoolTessellator implements Tessellator {
+/** The pool itself, its workers from `spawnWorker`; node.ts and browser.ts export it as KernePool. */
+export class KernePoolBase {
   readonly workers: number;
-  private readonly spawnWorker: () => WorkerHandle;
+  private readonly spawnWorker: () => KerneWorker;
   private readonly backend: BackendSpec | undefined;
   readonly timeoutMs: number;
   readonly cpuTimeoutMs: number;
@@ -124,7 +125,7 @@ export class PoolTessellator implements Tessellator {
   private initWait?: { resolve: () => void; reject: (e: Error) => void };
   private initPromise?: Promise<void>;
 
-  constructor(spawnWorker: () => WorkerHandle, opts: WorkerTessellatorOptions) {
+  constructor(spawnWorker: () => KerneWorker, opts: KernePoolOptions) {
     this.spawnWorker = spawnWorker;
     this.backend = opts.backend;
     this.workers = Math.max(1, Math.floor(opts.workers ?? defaultWorkers()));
@@ -137,7 +138,7 @@ export class PoolTessellator implements Tessellator {
 
   /** The backend's info, as its first worker reported it. */
   get info(): TessellatorInfo {
-    if (!this.infoValue) throw new BackendError('PoolTessellator: call init() first', 'notInitialized');
+    if (!this.infoValue) throw new BackendError('KernePool: call init() first', 'notInitialized');
     return this.infoValue;
   }
 
@@ -154,7 +155,7 @@ export class PoolTessellator implements Tessellator {
   tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult> {
     if (this.disposed) return Promise.reject(disposedError());
     if (!this.infoValue) {
-      return Promise.reject(new BackendError('PoolTessellator: call init() first', 'notInitialized'));
+      return Promise.reject(new BackendError('KernePool: call init() first', 'notInitialized'));
     }
     // (The meter stays here: it can't be sent.)
     const { meter, ...sent } = req;
@@ -174,7 +175,7 @@ export class PoolTessellator implements Tessellator {
   run<T>(job: JobSpec, input: unknown, opts: RunOptions = {}): Promise<T> {
     if (this.disposed) return Promise.reject(disposedError());
     if (!this.infoValue) {
-      return Promise.reject(new BackendError('PoolTessellator: call init() first', 'notInitialized'));
+      return Promise.reject(new BackendError('KernePool: call init() first', 'notInitialized'));
     }
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
@@ -185,7 +186,7 @@ export class PoolTessellator implements Tessellator {
     });
   }
 
-  /** A result's times (RequestTimes), for a result this pool returned. */
+  /** A result's times (RequestTimes), for a result this pool returned (to it or its PooledTessellator). */
   timesOf(r: TessellationResult): RequestTimes | undefined {
     return this.times.get(r);
   }
@@ -374,7 +375,29 @@ export class PoolTessellator implements Tessellator {
   }
 }
 
-const disposedError = () => new PoolError('PoolTessellator: disposed', 'disposed');
+/**
+ * A Tessellator whose requests run on a KernePool: what the scene, the fallback and the cache take as a backend.
+ * Disposing it disposes its pool.
+ */
+export class PooledTessellator implements Tessellator {
+  readonly pool: KernePoolBase;
+
+  constructor(pool: KernePoolBase) {
+    this.pool = pool;
+  }
+
+  get info(): TessellatorInfo { return this.pool.info; }
+  get timeoutMs(): number { return this.pool.timeoutMs; }
+  init(): Promise<void> { return this.pool.init(); }
+
+  tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult> {
+    return this.pool.tessellate(req, onProgress);
+  }
+
+  dispose(): void { this.pool.dispose(); }
+}
+
+const disposedError = () => new PoolError('KernePool: disposed', 'disposed');
 
 /** A job's name for its errors (none for a tessellation request). */
 const jobOf = (job: Job): { job?: string } => (job.msg.type === 'run' ? { job: job.msg.job.export } : {});

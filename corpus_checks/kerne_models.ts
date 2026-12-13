@@ -38,7 +38,7 @@ import { coded, type FaceDefect, FallbackTessellator, hasCode, type KerneCauseFi
 import { BODY_KIND, type BrepData, decode, ITEM_KIND } from '../packages/cad-brep/src/index.ts';
 import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
 import { checkHeader, corpusFiles, shortName } from './corpus.ts';
 
@@ -154,9 +154,9 @@ console.log(await checkHeader());
 console.log(`profile medium (linear ${PROFILE.linearDeflection} mm, angular ${PROFILE.angularDeflection}), healed, `
   + `chain ours -> SMLib -> OCCT; WORKERS=${WORKERS} CPU_MS=${CPU_MS}${PLANT ? ` PLANT=${PLANT}` : ''}`
   + `${Object.keys(healOn).length ? ` HEAL_ON=${Object.keys(healOn).join(',')}` : ''}`);
-const pool = (pkg: string, cls: string, cpu?: number) => new WorkerTessellator({
+const pool = (pkg: string, cls: string, cpu?: number) => new PooledTessellator(new KernePool({
   backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls }, workers: WORKERS,
-  timeoutMs: 4 * 3600e3, ...(cpu ? { cpuTimeoutMs: cpu } : {}) });
+  timeoutMs: 4 * 3600e3, ...(cpu ? { cpuTimeoutMs: cpu } : {}) }));
 const kernePool = pool('tess-kerne', 'KerneTessellator', CPU_MS);
 const ours = new Recorder(kernePool);
 const chain = new FallbackTessellator(ours, new FallbackTessellator(pool('kerne-smlib', 'SmlibTessellator'),
@@ -197,7 +197,7 @@ for (const f of corpusFiles(process.argv[2] ?? 'test_corpus/demos.txt')) {
   if (/\.stpZ$/i.test(f)) bytes = new Uint8Array(zlib.gunzipSync(bytes));
   const { scene } = await importStep(bytes, { heal: { heal: false } });
   await healImported(scene, { heal: { heal: true, concurrency: WORKERS, fixes: healOn,
-    healer: poolHealer(kernePool, import.meta.resolve('../packages/cad-heal/src/index.ts')) } });
+    healer: poolHealer(kernePool.pool, import.meta.resolve('../packages/cad-heal/src/index.ts')) } });
   process.stderr.write(`${name}: healed, meshing ${scene.parts.filter((p) => p.brep).length} parts\n`);
   ours.results.clear();
   planted.clear();
@@ -237,7 +237,7 @@ for (const f of corpusFiles(process.argv[2] ?? 'test_corpus/demos.txt')) {
       }
     }
     if (r && !(r instanceof Error)) {
-      const t = kernePool.timesOf(r);
+      const t = kernePool.pool.timesOf(r);
       if (t) {
         ourCpu += t.cpuMs ?? t.wallMs;
         slow.push({ cpu: t.cpuMs ?? NaN, wall: t.wallMs, what: `${name}\t#${p.sources[0]!.id}\t`

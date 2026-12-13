@@ -1,5 +1,5 @@
 // Phase 4 step 1: cad-scene's export view against the scene it is made from. Each corpus file is imported, its parts
-// tessellated with our OCCT backend (in a tess-workers pool, the coarse profile), and its export view (with edges and
+// tessellated with our OCCT backend (in a kerne-workers pool, the coarse profile), and its export view (with edges and
 // curves) checked against partInstances:
 //   - every placed part with something to draw appears once in the view's tree, at the same path;
 //   - its world transform (the view's node transforms multiplied down the tree) is partInstances' transform times
@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import { meshDeflections, exportView, identity, multiply, partInstances, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
@@ -22,7 +22,7 @@ import { hostLine } from '../scripts/host.ts';
 // Coarse: these checks only consume meshes, which need not be fine to check what's done with them.
 const MESHING = meshDeflections({ profile: 'coarse' });
 // The process's own: the size limit (from its command line), its meshing pool and workers.
-let maxBytes = 2e6, tess: WorkerTessellator, workers = 1;
+let maxBytes = 2e6, tess: PooledTessellator, workers = 1;
 
 const close = (a: Mat4, b: Mat4) => {
   const scale = Math.max(1, ...Array.from(b, Math.abs));
@@ -43,8 +43,9 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 2) * 1e6;
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
   async file(f) {

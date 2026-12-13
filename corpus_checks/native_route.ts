@@ -1,7 +1,7 @@
 // OCCT's two routes for a part's B-rep model over the corpus: the native route (kerne-occt's builder,
 // native/occt_build.cpp, then the STEP reader's healing) against the STEP route (the model written by step-export and
 // read by OCCT's reader), the library's two ways of giving OCCT a model. Per part:
-//   (a) both meshed by our OCCT backend (a tess-workers pool of the native route's backend, which takes both: the
+//   (a) both meshed by our OCCT backend (a kerne-workers pool of the native route's backend, which takes both: the
 //       model as cad-brep, the written part as STEP; the medium profile, measures): failures, faces by id (present in
 //       one only, triangles, failed, OCCT's measured area and validity, mesh area, the mesh's mean normal against the
 //       other's: inverted), wireframe curves by id (points), loose points by id and position, the native route's
@@ -30,7 +30,7 @@ import { type BrepData, CURVE_KIND, openBrep, rowCount, SURFACE_KIND } from '../
 import { failedPart, meshDeflections, type TessellationRequest, type TessellationResult }
   from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
@@ -44,7 +44,7 @@ if (plant && !['angle', 'nudge', 'sense', 'unid'].includes(plant)) {
 /** (b)'s buckets: the farthest apart of a point's two positions, relative to the part's size. */
 const PROBE_BINS = [0, 1e-15, 1e-12, 1e-9, 1e-6, 1e-3, Infinity];
 
-let maxBytes = 1000e6, pool: WorkerTessellator;
+let maxBytes = 1000e6, pool: PooledTessellator;
 
 // kerne-occt's probe (build-probe.sh), if built.
 interface ProbeModule { HEAPU8: Uint8Array; HEAPF64: Float64Array; _malloc(n: number): number; _free(p: number): void;
@@ -257,8 +257,9 @@ async function mesh(req: TessellationRequest):
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    pool = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers: meshWorkers });
+    pool = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
     if (fs.existsSync(PROBE)) {
       probe = await ((await import(PROBE)) as { default: () => Promise<ProbeModule> }).default();

@@ -405,7 +405,7 @@ export type FaceArea = { area: number; perimeter: number; error?: number };
 
 /**
  * Where judging and measures get faces' exact areas (oracleAreas): this file's oracle by default (planes and the four
- * quadrics), or one set by `setAreaOracle`, as tess-workers' worker sets cad-oracle's (B-splines and swept faces too).
+ * quadrics), or one set by `setAreaOracle`, as kerne-workers' worker sets cad-oracle's (B-splines and swept faces too).
  * `areas` gives the model's faces it trusts for judging, by face id, faces sharing an id left out; `name` says whose
  * they are (in measures' `by`).
  */

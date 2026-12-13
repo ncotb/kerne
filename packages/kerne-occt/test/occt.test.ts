@@ -569,10 +569,10 @@ test("a host's module: the glue and module given by URL, bytes, factory or compi
       backendError('moduleLacks', (e) => e.missing!.includes('_malloc')));
   }
   // In a worker pool: the options are posted to each worker, a compiled module included.
-  const { WorkerTessellator } = await import('@ncotb/tess-workers');
-  const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
+  const { KernePool, PooledTessellator } = await import('@ncotb/kerne-workers');
+  const pool = new PooledTessellator(new KernePool({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
     export: 'OcctTessellator',
-    options: { glue: glue.href, wasm: module, version: 'host OCCT 8.1 r7' } }, workers: 1 });
+    options: { glue: glue.href, wasm: module, version: 'host OCCT 8.1 r7' } }, workers: 1 }));
   await pool.init();
   try {
     // (Its version names the workers' area oracle.)

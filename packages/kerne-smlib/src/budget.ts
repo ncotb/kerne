@@ -1,6 +1,6 @@
 // The part's memory budget for SMLib, which has no point cap of its own and runs out of memory inside one call for a
 // shell: the part's memory estimated before meshing from tess-kerne's expected triangles (an injected
-// TriangleEstimator: tess-workers' worker's), scaled to SMLib's by surface kind and to bytes; past the budget the
+// TriangleEstimator: kerne-workers' worker's), scaled to SMLib's by surface kind and to bytes; past the budget the
 // part's linear deflection grows until the estimate fits, or the part is refused where even the coarsest deflection
 // (a hundredth of the part's size) doesn't fit.
 

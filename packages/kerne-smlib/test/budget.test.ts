@@ -1,7 +1,7 @@
 // The part's memory budget for SMLib (budget.ts) on fake estimators whose expected triangles go as 1/d (or don't
 // shrink at all), and through SmlibTessellator: the budget's source (request, init, default), the request's deflection
 // kept below it, coarsened past it, the part refused where even the coarsest doesn't fit, a part the estimator can't
-// estimate meshed as asked, and no budget without an estimator. (tess-workers' estimate.test.ts: the worker's.)
+// estimate meshed as asked, and no budget without an estimator. (kerne-workers' estimate.test.ts: the worker's.)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

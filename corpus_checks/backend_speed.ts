@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { failedPart, meshDeflections, poolErrorIs } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -23,10 +23,10 @@ const workers = Math.max(1, os.availableParallelism() - 1);
 const MESHING = meshDeflections({ profile: 'medium' });
 const BACKENDS = ['occt', 'kerne', 'smlib'] as const;
 type Backend = (typeof BACKENDS)[number];
-const pool = (pkg: string, name: string) => new WorkerTessellator({ backend: {
+const pool = (pkg: string, name: string) => new PooledTessellator(new KernePool({ backend: {
   module: new URL(`../packages/${pkg}/src/index.ts`, import.meta.url).href, export: name }, workers,
-  timeoutMs: 120_000 });
-const pools: Record<Backend, WorkerTessellator> = { occt: pool('kerne-occt', 'OcctTessellator'),
+  timeoutMs: 120_000 }));
+const pools: Record<Backend, PooledTessellator> = { occt: pool('kerne-occt', 'OcctTessellator'),
   kerne: pool('tess-kerne', 'KerneTessellator'), smlib: pool('kerne-smlib', 'SmlibTessellator') };
 for (const p of Object.values(pools)) await p.init();
 

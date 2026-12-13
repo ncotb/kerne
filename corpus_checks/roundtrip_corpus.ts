@@ -1,4 +1,4 @@
-// Importers' plan, phase 4: every corpus file imported, tessellated with our OCCT backend (a tess-workers pool, the
+// Importers' plan, phase 4: every corpus file imported, tessellated with our OCCT backend (a kerne-workers pool, the
 // coarse profile, edges), exported with extras in each form below, read back with our importers (threejs-import,
 // gltf-import), and compared with what was written by cad-scene's viewDifferences: placement by placement, names along
 // the tree, visibility, every triangle's corners in the world with its face id and colour, every shared and free edge,
@@ -41,13 +41,13 @@ import { threejsChunks } from '../packages/threejs-export/src/index.ts';
 import { importGltf } from '../packages/gltf-import/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { importThreejs } from '../packages/threejs-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 
 // The process's own meshing pool and workers.
-let tess: WorkerTessellator, workers = 1;
+let tess: PooledTessellator, workers = 1;
 const STRING_LIMIT = 2 ** 29 - 24;
 const plant = process.env.PLANT;
 const unitName = process.env.UNIT;
@@ -148,8 +148,9 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers }) {
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
   async file(f) {

@@ -9,7 +9,7 @@ import { hasCode, type TessellationRequest } from '@ncotb/cad-scene';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { BYTES_PER_TRIANGLE } from '../../kerne-smlib/src/index.ts';
-import { WorkerTessellator } from '../src/node.ts';
+import { KernePool, PooledTessellator } from '../src/node.ts';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const skip = !fs.existsSync(path.join(root, 'packages/kerne-smlib/dist/kerne_smlib.wasm'))
@@ -28,8 +28,8 @@ test('kerne-smlib in a pool: the worker\'s tess-kerne estimates its parts, so it
     for (const n of k.expectedCounts(req(0)).values()) tris += n;
     const bytes = tris * BYTES_PER_TRIANGLE, size = k.partSize(req(0).data);
     k.dispose();
-    const pool = new WorkerTessellator({ backend: { module: new URL('../../kerne-smlib/src/index.ts',
-      import.meta.url).href, export: 'SmlibTessellator' }, workers: 1 });
+    const pool = new PooledTessellator(new KernePool({ backend: { module: new URL('../../kerne-smlib/src/index.ts',
+      import.meta.url).href, export: 'SmlibTessellator' }, workers: 1 }));
     await pool.init();
     try {
       assert.equal(pool.info.takesEstimator, true);

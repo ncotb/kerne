@@ -7,7 +7,7 @@ import { healPart } from '@ncotb/cad-heal';
 import { AREA_ORACLE_ID } from '@ncotb/cad-oracle';
 import { oracleMeasures } from '@ncotb/cad-scene';
 import { bsplineCylinder, line2 } from '../../cad-heal/test/models.ts';
-import { WorkerTessellator } from '../src/node.ts';
+import { KernePool, PooledTessellator } from '../src/node.ts';
 
 test('a worker\'s results with measures carry cad-oracle\'s areas, its version naming it', async () => {
   // A B-spline cylinder of radius 2 and height 5, its face #9 (cad-scene's oracle doesn't take B-splines), its circles
@@ -15,8 +15,9 @@ test('a worker\'s results with measures carry cad-oracle\'s areas, its version n
   const model = (await healPart(bsplineCylinder(line2([1, 0], [0, 1])).finish(), { fixes: {
     pcurveMissingOnFreeForm: true } }, await initGeom())).model;
   assert.deepEqual(oracleMeasures(model), []);
-  const pool = new WorkerTessellator({ backend: { module: new URL('./oracle-backend.ts', import.meta.url).href,
-    export: 'OracleTessellator' }, workers: 1 });
+  const pool = new PooledTessellator(new KernePool({
+    backend: { module: new URL('./oracle-backend.ts', import.meta.url).href,
+      export: 'OracleTessellator' }, workers: 1 }));
   await pool.init();
   try {
     assert.equal(pool.info.version, `1, area oracle ${AREA_ORACLE_ID}`);

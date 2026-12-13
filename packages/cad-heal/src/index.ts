@@ -12,7 +12,7 @@
 // diagnostic per part it changes (a warning with its count and examples), and one for what it couldn't repair; the
 // tolerances grown (edgeTolerance's, vertexTolerance's, pcurveEnds') are said per part, an info for the small
 // growths and a warning or an error for the rest by how far they grew (fix/growth.ts). Parts heal one at a time
-// here, or in parallel through a PartHealer (a worker pool's, tess-workers). The geometry is cad-geom's (its
+// here, or in parallel through a PartHealer (a worker pool's, kerne-workers). The geometry is cad-geom's (its
 // WebAssembly module, `init`).
 
 import { analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, healingOf, LOOP_KIND, MEASURE_TRUST,
@@ -749,7 +749,7 @@ export interface HealRequest {
 export type PartHealer = (req: HealRequest, progress: (p: HealProgress) => void, meter?: WorkMeter) =>
   Promise<HealedPart>;
 
-/** healPart for a worker: tess-workers' pool runs it as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`. */
+/** healPart for a worker: kerne-workers' pool runs it as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`. */
 export function healJob(req: HealRequest, progress: (message: string, data: HealProgress) => void):
   Promise<HealedPart> {
   return healPart(req.model, { ...req.options, progress: (p) => progress(healProgressWords(p), p) }, undefined,
@@ -774,7 +774,7 @@ function ticker(progress: (p: HealProgress) => void): (what: () => HealProgress)
 /**
  * How long one part may heal in a worker before its worker is stopped and the part kept as imported, with a warning
  * naming where healing was, so a hung part can't hang a load: HEAL_CPU_TIMEOUT_MS of the worker thread's CPU time
- * (tess-workers' cpuTimeoutMs: checked at each progress message and on the pool's timer), so a loaded host doesn't
+ * (kerne-workers' cpuTimeoutMs: checked at each progress message and on the pool's timer), so a loaded host doesn't
  * change which parts finish; 15 minutes, 1.7 x the slowest part measured (bug29979_firetherm_12 #206858, 538 s).
  * HEAL_TIMEOUT_MS of wall time is the backstop where there's no thread CPU time (browsers). Healing on the caller's
  * own thread has no limit (it can't be stopped).
@@ -782,7 +782,7 @@ function ticker(progress: (p: HealProgress) => void): (what: () => HealProgress)
 export const HEAL_CPU_TIMEOUT_MS = 15 * 60_000;
 export const HEAL_TIMEOUT_MS = 2 * HEAL_CPU_TIMEOUT_MS;
 
-/** What poolHealer needs of a pool: tess-workers' PoolTessellator.run. */
+/** What poolHealer needs of a pool: kerne-workers' KernePool.run. */
 export interface JobRunner {
   run<T>(job: { module: string; export: string }, input: unknown,
     opts?: { onProgress?: (message: string, data?: unknown) => void; timeoutMs?: number; cpuTimeoutMs?: number;
@@ -832,7 +832,7 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
  * again from its source's values, and with healing off is put back as its source (healPart's rules). `progress` is told
  * each part as it starts, and where healing is in it after the part's name. A part a healer elsewhere fails on (its
  * worker crashed, a time limit) keeps its model as it was, with a warning; healing here throws, as does a pool disposed
- * (tess-workers' PoolError 'disposed') unless the signal stopped healing.
+ * (kerne-workers' PoolError 'disposed') unless the signal stopped healing.
  */
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
   // Healing off: only the parts healed before, put back as their sources.

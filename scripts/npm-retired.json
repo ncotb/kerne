@@ -1,1 +1,3 @@
-{}
+{
+  "@ncotb/tess-workers": "renamed @ncotb/kerne-workers"
+}

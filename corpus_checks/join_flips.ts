@@ -35,7 +35,7 @@ import { composeResults, edgeUsers, type JoinSkip, joinEdges, type Mesh, MESH_PR
   type TessellationResult, type TidyRequest, zipFaces } from '../packages/cad-scene/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, shortName } from './corpus.ts';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -136,10 +136,10 @@ if (import.meta.main) {
   console.log(await checkHeader());
   console.log(`runs ${runs.map(([p, t]) => `${p}:${t}`).join(', ')} (profile:target); healed, chain ours -> SMLib `
     + `per face; lists ${lists.join(', ')}; WORKERS=${WORKERS}${PLANT ? ` PLANT=${PLANT}` : ''}`);
-  const pool = (pkg: string, cls: string) => new WorkerTessellator({
+  const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({
     backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls }, workers: WORKERS,
-    timeoutMs: 4 * 3600e3, cpuTimeoutMs: 600_000 });
-  const jobs = new WorkerTessellator({ workers: WORKERS, timeoutMs: 4 * 3600e3 });
+    timeoutMs: 4 * 3600e3, cpuTimeoutMs: 600_000 }));
+  const jobs = new KernePool({ workers: WORKERS, timeoutMs: 4 * 3600e3 });
   await jobs.init();
   // A side: a cad-scene's tessellateScene through its fallback, whose tidies run that checkout's flipTidy, each
   // part's composites in order by its model's buffer (the fallback composes a part again where it puts a face back).

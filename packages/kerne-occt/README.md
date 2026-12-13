@@ -41,7 +41,7 @@ Its WebAssembly module (`dist/kerne_occt.{mjs,wasm}`) holds kerne's wrapper and 
 
 ## Usage
 
-`OcctTessellator` is a backend, a cad-scene `Tessellator`: give it one part's model (or STEP: a part's model as `step-export` writes it, or a subset of a file), get back its triangles with the face each came from. Usually it runs in a pool of workers ([`@ncotb/tess-workers`](https://github.com/ncotb/kerne/tree/main/packages/tess-workers)) behind a cache ([`@ncotb/tess-cache`](https://github.com/ncotb/kerne/tree/main/packages/tess-cache)), driven by cad-scene's `tessellateScene`.
+`OcctTessellator` is a backend, a cad-scene `Tessellator`: give it one part's model (or STEP: a part's model as `step-export` writes it, or a subset of a file), get back its triangles with the face each came from. Usually it runs in a pool of workers ([`@ncotb/kerne-workers`](https://github.com/ncotb/kerne/tree/main/packages/kerne-workers)) behind a cache ([`@ncotb/tess-cache`](https://github.com/ncotb/kerne/tree/main/packages/tess-cache)), driven by cad-scene's `tessellateScene`.
 
 The example uses `assembly.stp`, a STEP assembly, its shape representation #3812 a part (`as1-oc-214-mat.stp` in kerne's test corpus: [gkv311's OCCT dataset](https://github.com/gkv311/opencascade-dataset)).
 
@@ -75,8 +75,9 @@ It returns face and edge ids, edges (each with its polyline on the face triangul
 await occt.init({ glue: 'https://example.com/occt/host_occt.mjs', wasm: compiledModule,
   version: 'host-occt 2026.10' });
 // In a worker pool, the same as the backend's options (URLs or a compiled module; a function can't be posted).
-new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator',
-  options: { glue: glueUrl, wasm: compiledModule, version: 'host-occt 2026.10' } } });
+new PooledTessellator(new KernePool({
+  backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator',
+    options: { glue: glueUrl, wasm: compiledModule, version: 'host-occt 2026.10' } } }));
 ```
 
 - **An OCCT build must link our wrapper**, `native/occt_tess.cpp`, with the exports and settings [kerne's `third_party/README.md`](https://github.com/ncotb/kerne/blob/main/third_party/README.md#a-custom-occt-build-for-kerne-occt) lists (OCCT 8, `-fwasm-exceptions`, `-UOCC_CONVERT_SIGNALS`, a modular ES-module build, the wrapper's functions exported), as it is now: its id arrays are `uint32` with 0 for none (`occt_ids_u32` says so; a build whose ids are `int32` with -1 is refused). An OCCT module without it (`occt-import-js`, `opencascade.js`) can't be used: the backend calls the wrapper, not OCCT's classes. `init` checks the exports and fails naming what's missing.
