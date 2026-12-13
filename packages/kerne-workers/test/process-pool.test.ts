@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { PoolError, type PoolErrorCode, TARGETS, TessellationError, type TessellationRequest } from '@ncotb/cad-scene';
-import { KernePool, spawnProcessWorker } from '../src/node.ts';
+import { cpuReader, KernePool, type KernePoolOptions, spawnProcessWorker } from '../src/node.ts';
 
 // The pool over child processes: what a crash in a worker does to the pool, which worker threads can't test (a
 // worker thread's abort or segfault ends the test run).
@@ -16,7 +16,7 @@ const req = (...data: number[]): TessellationRequest => ({ target: TARGETS.rende
 const pooled = (code: PoolErrorCode) => (e: unknown) => e instanceof PoolError && e.code === code;
 const parts = (code: TessellationError['code']) => (e: unknown) => e instanceof TessellationError && e.code === code;
 
-async function pool(opts: { workers?: number; timeoutMs?: number } = {}) {
+async function pool(opts: Pick<KernePoolOptions, 'workers' | 'timeoutMs' | 'cpuTimeoutMs' | 'cpuPollMs'> = {}) {
   let spawns = 0;
   const t = new KernePool({ ...opts, backend, spawn: () => { spawns++; return spawnProcessWorker(); } });
   await t.init();
@@ -106,4 +106,28 @@ test("idle children don't keep Node running when the pool isn't disposed, with a
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
+});
+
+test('a child busy without reporting progress is killed at its CPU limit, read from its helper thread', async () => {
+  // (The wall-time limit only a backstop: past it, the code is 'timeout', not 'cpuTimeout'.)
+  const { t, spawns } = await pool({ workers: 1, timeoutMs: 5000, cpuTimeoutMs: 300, cpuPollMs: 50 });
+  try {
+    // (Mode 1 spins and never reports, so only the poll can stop it; mode 10 waits 600 ms on little CPU.)
+    await assert.rejects(t.tessellate(req(1)), (e) => parts('cpuTimeout')(e)
+      && (e as TessellationError).timeoutMs === 300);
+    assert.equal((await t.tessellate(req(10, 60))).positions.length, 9);
+    assert.equal(spawns(), 2);
+  } finally {
+    t.dispose();
+  }
+});
+
+test('cpuReader: the latest whole reading of each chunk, a reading split across chunks joined', () => {
+  const bytes = new Uint8Array(new Float64Array([1.5, 2.5, 3.5, 4.5]).buffer);
+  const read = cpuReader();
+  // (Two readings and half: the second; the rest of the third and the fourth: the fourth; then a lone byte.)
+  assert.equal(read(bytes.subarray(0, 20)), 2.5);
+  assert.equal(read(bytes.subarray(20, 22)), undefined);
+  assert.equal(read(bytes.subarray(22, 32)), 4.5);
+  assert.equal(read(new Uint8Array([0])), undefined);
 });

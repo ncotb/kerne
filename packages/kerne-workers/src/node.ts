@@ -1,6 +1,7 @@
 // Node: the pool over worker_threads, or over child processes for backends whose crash must not end the caller.
 
 import { fork } from 'node:child_process';
+import type { Socket } from 'node:net';
 import { Worker } from 'node:worker_threads';
 import { KernePoolBase, type KernePoolOptions } from './pool.ts';
 import type { FromWorker, KerneWorker } from './protocol.ts';
@@ -95,15 +96,46 @@ export function spawnNodeWorker(): KerneWorker {
 }
 
 /**
+ * A reader of a child's CPU reports (Float64 milliseconds, 8 bytes each, worker.process.ts): given each chunk as it
+ * comes, the latest whole reading in it, or undefined where none ended in it. A chunk may end inside a reading, whose
+ * rest comes with the next, and may hold several.
+ */
+export function cpuReader(): (chunk: Uint8Array) => number | undefined {
+  let partial = Buffer.alloc(0);
+  return (chunk) => {
+    const all = Buffer.concat([partial, chunk]);
+    const whole = all.length - (all.length % 8);
+    partial = Buffer.from(all.subarray(whole));
+    return whole >= 8 ? all.readDoubleLE(whole - 8) : undefined;
+  };
+}
+
+/**
  * A worker in a child process: a crash in it (a native backend's segfault or abort) ends the child, not the caller,
  * and the pool sees the worker lost; terminating it is SIGKILL, which stops it inside native code too. The child
- * takes the process's flags without its entry (fork's default would pass --input-type and `-e`'s code on). It reads
- * no CPU time from outside, so a CPU limit applies only at the progress the backend reports.
+ * takes the process's flags without its entry (fork's default would pass --input-type and `-e`'s code on). Its CPU
+ * time is the process's, as a helper thread in it reports on fd 3 (worker.process.ts), the latest reading.
  */
 export function spawnProcessWorker(): KerneWorker {
   const c = fork(processEntry, [], { serialization: 'advanced', execArgv: withoutEntry(process.execArgv),
-    stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    stdio: ['ignore', 'inherit', 'inherit', 'pipe', 'ipc'] });
   let failed = false;
+  let exited = false;
+  let cpu: number | undefined;
+  const waiting: { resolve: (ms: number) => void; reject: (e: Error) => void }[] = [];
+  const reports = c.stdio[3] as Socket;
+  const latest = cpuReader();
+  reports.on('data', (d: Buffer) => {
+    const ms = latest(d);
+    if (ms === undefined) return;
+    cpu = ms;
+    for (const w of waiting.splice(0)) w.resolve(ms);
+  });
+  reports.on('error', () => {});
+  c.on('exit', () => {
+    exited = true;
+    for (const w of waiting.splice(0)) w.reject(new Error('worker process exited'));
+  });
   const handle: KerneWorker = {
     post: (msg) => void c.send(msg),
     onMessage: (cb) => void c.on('message', (msg) => cb(msg as FromWorker)),
@@ -114,9 +146,11 @@ export function spawnProcessWorker(): KerneWorker {
       });
     },
     terminate: () => { failed = true; c.kill('SIGKILL'); },
-    // The IPC channel holds the process open apart from the child itself.
-    ref: () => { c.ref(); c.channel?.ref(); },
-    unref: () => { c.unref(); c.channel?.unref(); },
+    // The IPC channel and the reports' pipe hold the process open apart from the child itself.
+    ref: () => { c.ref(); c.channel?.ref(); reports.ref(); },
+    unref: () => { c.unref(); c.channel?.unref(); reports.unref(); },
+    cpuUsageMs: () => (exited ? Promise.reject(new Error('worker process exited'))
+      : cpu !== undefined ? Promise.resolve(cpu) : new Promise((resolve, reject) => waiting.push({ resolve, reject }))),
   };
   return handle;
 }
