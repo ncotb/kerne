@@ -4,6 +4,8 @@
 
 Shape interrogation for kerne's B-rep models (evaluation, inversion, projection, bounds, 2D classification), as a C++ library compiled to WebAssembly.
 
+**API reference:** [@ncotb/cad-geom](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-geom.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

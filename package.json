@@ -41,6 +41,7 @@
     "deploy-viewer": "scripts/deploy-viewer.sh",
     "npm-check": "node scripts/npm-check.ts",
     "api-docs": "node scripts/api-docs.ts",
+    "docs-pdf": "node scripts/docs-pdf.ts",
     "publish-npm": "node scripts/publish-npm.ts"
   },
   "engines": {

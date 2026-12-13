@@ -1,6 +1,6 @@
 # Plan: generated API documentation for every library package
 
-Written 2026-12-10 on viewer-refinement (after 079dbbab); started in the roadmap's wave 1. Done: decision 1 and step 2 (`scripts/api-docs.ts`, `npm run api-docs`: TypeDoc 0.28.20 on TypeScript 6.0.3, pinned in `scripts/api-docs/`; the root's TypeScript pinned exactly, 7.0.2). Measured 2026-12-13: the 29 entry points of 22 packages in 16 s, 1,064 HTML files (15 MB), no validation warnings, the same bytes run to run, every one of its 3,227 source links a line of a file here. Decision 2 done (hosted HTML, a local copy on the dev server). Next: decision 3 (the READMEs' API sections), then filling TSDoc in wave 2.
+Written 2026-12-10 on viewer-refinement (after 079dbbab); started in the roadmap's wave 1. Done: decision 1 and step 2 (`scripts/api-docs.ts`, `npm run api-docs`: TypeDoc 0.28.20 on TypeScript 6.0.3, pinned in `scripts/api-docs/`; the root's TypeScript pinned exactly, 7.0.2). Measured 2026-12-13: the 29 entry points of 22 packages in 16 s, 1,064 HTML files (15 MB), no validation warnings, the same bytes run to run, every one of its 3,227 source links a line of a file here. Decision 2 done (hosted HTML, a local copy on the dev server); each package's page links its README as a PDF, and each README its page (the user, 2026-12-13: the documents' PDFs deployed too, `scripts/docs-pdf.ts`). Next: decision 3 (the READMEs' API sections), then filling TSDoc in wave 2.
 
 <!--typst-begin-exclude-->
 Contents:

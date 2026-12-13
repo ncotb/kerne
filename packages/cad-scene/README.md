@@ -4,6 +4,8 @@
 
 kerne's in-memory scene: a CAD model as a tree of components and placed parts, each part with its exact geometry (a B-rep model), its meshes, or both, and with names, materials, layers and per-instance overrides. Every kerne importer produces a scene, every exporter writes one, and the kernel backends work on its parts through one interface (today tessellation alone). This package holds the scene's types, the functions that build, walk and check it, the `Tessellator` interface and `tessellateScene`, which meshes a scene's B-rep parts, judges the meshes and repairs what it can.
 
+**API reference:** [@ncotb/cad-scene](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-scene.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

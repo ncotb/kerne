@@ -4,6 +4,8 @@
 
 The `kerne-cli` command, with two subcommands: `convert` (STEP to glTF, 3MF or STEP) and `step2json` (STEP to JSON).
 
+**API reference:** [@ncotb/kerne-cli](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-cli.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

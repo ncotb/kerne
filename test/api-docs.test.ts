@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { entryPoints, sourceLinks } from '../scripts/api-docs.ts';
+import { apiPage, entryPoints, sourceLinks } from '../scripts/api-docs.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 
@@ -31,4 +31,12 @@ test('api-docs: a source link resolves only to a line of a file in the checkout'
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('api-docs: each library package\'s README links its page in the deployed reference', () => {
+  for (const e of entryPoints().filter((x) => !x.name.slice('@ncotb/'.length).includes('/'))) {
+    const readme = fs.readFileSync(path.join(path.dirname(path.dirname(e.file)), 'README.md'), 'utf8');
+    assert.ok(readme.includes(`](https://ncotb.github.io/kerne/${apiPage(e.name)})`), e.name);
+  }
+  assert.equal(apiPage('@ncotb/cad-heal/options'), 'api/modules/_ncotb_cad-heal_options.html');
 });

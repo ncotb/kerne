@@ -44,6 +44,9 @@ export function sourceLinks(dir: string, root = repo): { link: string; ok: boole
   return found;
 }
 
+/** An entry point's page in the reference, from the site's root (TypeDoc's name for a module's file). */
+export const apiPage = (name: string) => `api/modules/${name.replace(/[@/]/g, '_')}.html`;
+
 /** Every library package's entry points: the files its `exports` name, each with the specifier it's imported by. */
 export function entryPoints(root = repo): { file: string; name: string }[] {
   const found: { file: string; name: string }[] = [];
@@ -69,9 +72,11 @@ if (import.meta.main) {
     execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: tools, stdio: 'inherit' });
   }
   // (TypeDoc's own types live in its install, which the repository's typecheck doesn't see: what's used here.)
-  type Module = { name: string; sources?: { fullFileName: string }[] };
+  type Part = { kind: 'text'; text: string };
+  type Module = { name: string; sources?: { fullFileName: string }[]; comment?: { summary: Part[] } };
   type Project = { children?: Module[] };
-  const { Application } = await import(path.join(tools, 'node_modules/typedoc/dist/index.js')) as { Application: {
+  const { Application, Comment } = await import(path.join(tools, 'node_modules/typedoc/dist/index.js')) as {
+    Comment: new (summary: Part[]) => { summary: Part[] }; Application: {
     bootstrap(o: Record<string, unknown>): Promise<{ convert(): Promise<Project | undefined>;
       validate(p: Project): void; generateDocs(p: Project, out: string): Promise<void>;
       generateJson(p: Project, out: string): Promise<void>; logger: { warningCount: number } }> } };
@@ -93,18 +98,27 @@ if (import.meta.main) {
   });
   const project = await app.convert();
   if (!project) throw new Error('TypeDoc converted nothing (its errors above)');
-  // Each module named as it's imported, not by its file's path.
-  const byFile = new Map(entries.map((e) => [path.relative(repo, e.file), e.name]));
+  // Each module named as it's imported, not by its file's path, and linked to its package's README as a PDF
+  // (scripts/docs-pdf.ts: pdf/ beside api/ in the site, the dev server's /pdf/), before its own comment if any.
+  const byFile = new Map(entries.map((e) => [path.relative(repo, e.file), e]));
   for (const m of project.children ?? []) {
     const file = m.sources?.[0]?.fullFileName;
-    const name = file && byFile.get(path.relative(repo, file));
-    if (name) m.name = name;
+    const e = file && byFile.get(path.relative(repo, file));
+    if (!e) continue;
+    m.name = e.name;
+    const readme = `../../pdf/${path.relative(repo, path.dirname(path.dirname(e.file)))}/README.pdf`;
+    const link: Part = { kind: 'text', text: `The package's README: [README.pdf](${readme}).\n\n` };
+    if (m.comment) m.comment.summary.unshift(link);
+    else m.comment = new Comment([link]);
   }
   // (Names exported nowhere though an export's type names them, and links that don't resolve: said as warnings.)
   app.validate(project);
   fs.rmSync(out, { recursive: true, force: true });
   await app.generateDocs(project, out);
   if (o.json) await app.generateJson(project, path.resolve(o.json));
+  // (Each package's README links its main entry point's page: README.md's API reference line, the test's.)
+  const missing = entries.filter((e) => !fs.existsSync(path.join(out, apiPage(e.name).slice('api/'.length))));
+  if (missing.length) throw new Error(`no page for ${missing.map((e) => e.name)}: has TypeDoc named them otherwise?`);
   const bad = sourceLinks(out).filter((l) => !l.ok);
   if (bad.length) throw new Error(`source links naming no line of a file: ${bad.slice(0, 5).map((l) => l.link)}`);
   console.log(`${entries.length} entry points, ${project.children?.length ?? 0} modules, ${app.logger.warningCount} `
