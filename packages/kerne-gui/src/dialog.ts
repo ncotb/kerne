@@ -296,13 +296,34 @@ export function showBusy(key: string, title: string, text: string): () => void {
 /** Asks for a URL to load (typed or pasted); undefined if cancelled or left empty. */
 export async function askUrl(o: { title?: string; body?: DialogOptions['body']; value?: string;
   /** Below the field: demo.ts's picker, which fills it. */
-  content?: HTMLElement } = {}): Promise<string | undefined> {
-  const r = await showDialog({ key: 'url', title: o.title ?? 'Load Demo or URL', body: o.body ?? [],
+  content?: HTMLElement;
+  /**
+   * An optional Sub-tree field (a tree path: the node to load alone) under the URL's, starting with `value`; what it
+   * holds when the dialog is answered goes to `set` (trimmed; '' for none).
+   */
+  subtree?: { value: string; set: (path: string) => void } } = {}): Promise<string | undefined> {
+  let sub: HTMLInputElement | undefined;
+  const body = [...o.body ?? []];
+  if (o.subtree) {
+    const label = document.createElement('label');
+    label.textContent = 'Sub-tree (optional) ';
+    sub = document.createElement('input');
+    sub.type = 'text';
+    sub.dataset.key = 'subtree';
+    sub.value = o.subtree.value;
+    sub.placeholder = 'a tree path (Copy Tree Path): only that node and what\'s beneath it';
+    sub.spellcheck = false;
+    sub.autocomplete = 'off';
+    label.append(sub);
+    body.push(label);
+  }
+  const r = await showDialog({ key: 'url', title: o.title ?? 'Load Demo or URL', body,
     ...(o.content ? { content: o.content } : {}),
     // (At the top, unfocused: on a phone it stays above the keyboard, which comes up only when it's tapped, as most
     // will choose a demo model instead.)
     input: { label: 'URL', value: o.value, placeholder: 'https://..., or a path within the content root', top: true,
       noFocus: true },
     buttons: [{ label: 'Load', value: 'load', primary: true }, { label: 'Cancel', value: 'cancel' }] });
+  if (sub) o.subtree!.set(sub.value.trim());
   return r.button === 'load' && r.input ? r.input : undefined;
 }

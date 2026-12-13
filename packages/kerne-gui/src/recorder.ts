@@ -84,7 +84,7 @@ export type RecordedEvent = { t: number } & (
   | { type: 'camera'; camera: CameraState }
   | { type: 'api'; method: string; args: unknown[] }
   | { type: 'load'; url?: string; size?: number; sha256?: string; files?: { name: string; size: number;
-    sha256?: string }[] }
+    sha256?: string }[]; subtree?: string }
   | { type: 'loaded'; report: Record<string, unknown> }
   | { type: 'resize'; width: number; height: number; side?: number }
   | { type: 'status'; text: string; error: boolean }
@@ -234,8 +234,9 @@ export class Recorder {
     // The model already open, as a load, so replay opens it first.
     // (Its size and SHA-256 as it loaded: the page keeps no copy of the file.)
     const src = this.ui.source();
-    if (src?.url) this.push({ type: 'load', url: src.url, size: src.size, sha256: src.sha256 });
-    else if (src) this.push({ type: 'load', files: [{ name: src.name, size: src.size, sha256: src.sha256 }] });
+    const sub = src?.subtree !== undefined ? { subtree: src.subtree } : {};
+    if (src?.url) this.push({ type: 'load', url: src.url, size: src.size, sha256: src.sha256, ...sub });
+    else if (src) this.push({ type: 'load', files: [{ name: src.name, size: src.size, sha256: src.sha256 }], ...sub });
     this.push({ type: 'state', state: this.session.state(), link: this.session.link() });
   }
 
@@ -270,7 +271,8 @@ export class Recorder {
     if (e.type === 'load') {
       const files = e.files?.map((f) => ({ name: f.name, size: f.size } as { name: string; size: number;
         sha256?: string }));
-      this.push({ type: 'load', ...(e.url ? { url: e.url } : {}), ...(files ? { files } : {}) });
+      this.push({ type: 'load', ...(e.url ? { url: e.url } : {}), ...(files ? { files } : {}),
+        ...(e.subtree ? { subtree: e.subtree } : {}) });
       // Hashed meanwhile; the event is already in its place.
       e.files?.forEach((f, k) => void f.arrayBuffer().then((b) => sha256(new Uint8Array(b))).then((h) => {
         files![k]!.sha256 = hex(h);
@@ -396,10 +398,10 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   const controls = () => ui.controls() as unknown as Controller[];
   const resolve = (paths: string[]) => paths.map((p) => viewer.nodes?.find(p)).filter((x) => x !== undefined);
   const open = async (e: Extract<RecordedEvent, { type: 'load' }>, at: At) => {
-    if (e.url) return ui.openUrl(opts.urls?.[e.url] ?? e.url);
+    if (e.url) return ui.openUrl(opts.urls?.[e.url] ?? e.url, undefined, e.subtree);
     const wanted = e.files ?? [];
     const byUrl = wanted.map((f) => opts.urls?.[f.name]);
-    if (wanted.length && byUrl.every((u) => u)) return ui.openUrl(byUrl[0]!);
+    if (wanted.length && byUrl.every((u) => u)) return ui.openUrl(byUrl[0]!, undefined, e.subtree);
     const found: File[] = [];
     for (const f of wanted) {
       const candidates = (opts.files ?? []).filter((g) => g.name === f.name && g.size === f.size);
@@ -410,7 +412,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       if (match) found.push(match);
       else divergences.push({ kind: 'fileNotGiven', at, name: f.name, size: f.size });
     }
-    return found.length ? ui.openFiles(found) : undefined;
+    return found.length ? ui.openFiles(found, undefined, e.subtree) : undefined;
   };
   const last = rec.events.findLastIndex((e) => e.type === 'state');
   const steps = rec.events.filter(isStep).length;

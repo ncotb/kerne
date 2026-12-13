@@ -22,7 +22,8 @@ export const REPOSITORY = 'https://github.com/ncotb/kerne';
  * that closed it.
  */
 export async function showAbout(model?: { rows: [string, string][]; properties: Properties;
-  stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void;
+  stretched?: string; file?: { name: string; subtree?: string; published?: [string, string][] };
+  problems: () => void;
   benchmark?: () => void },
   updates?: UpdateCheck, reload: () => void = () => location.reload(), client?: () => void,
   clearCache?: () => Promise<void>): Promise<'meshAgain' | undefined> {

@@ -90,6 +90,8 @@ export interface ModelInfo {
   stretched: string;
   /** For a model of the mcad-step dataset, the provenance its header's comment gives (file-details.ts). */
   published?: [string, string][];
+  /** The node of the file's tree loaded alone (Source.subtree), as a tree path in the whole file. */
+  subtree?: string;
   /** The B-rep parts to mesh (none but in STEP), and how many are done and failed so far. */
   parts?: { total: number; done: number; failed: number };
   /** The importer's and the tessellation's diagnostics. */
@@ -1410,7 +1412,8 @@ export class Viewer {
     const push = (e: ModelEvent) => { queue.push(e); wake?.(); };
     const fail = (e: Error) => { error = e; wake?.(); };
     this.abortLoad = () => wake?.();
-    this.loadListeners.set(gen, (m) => (m.type === 'error' ? fail(new Error(m.message)) : push(m)));
+    this.loadListeners.set(gen, (m) => (m.type === 'error' ? fail(m.code ? new OpenError(m.code, m.message)
+      : new Error(m.message)) : push(m)));
     // (After waitBeforeMeshing's promise, while there's one.)
     const post = () => this.modelWorker().postMessage(msg, transfer);
     if (this.meshGate) void this.meshGate.then(post);
@@ -1753,7 +1756,8 @@ export class Viewer {
     try {
       const msg: ToModelWorker = { type: 'load', load: gen, input, settings: { ...this.settings,
         capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
-        edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}) };
+        edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}),
+        ...(src.subtree !== undefined ? { subtree: src.subtree } : {}) };
       for await (const ev of this.events(gen, msg, [input.bytes.buffer as ArrayBuffer,
         ...Object.values(input.resources ?? {}).map((r) => r.buffer as ArrayBuffer)])) {
         if (gen !== this.generation) return;
@@ -1778,6 +1782,7 @@ export class Viewer {
             ?.data as { data?: { encoding: TextEncoding; guessed: boolean } } | undefined;
           model = { name: src.name, format, properties: scene.properties,
             stretched: describeStretched(scene), ...(published ? { published } : {}),
+            ...(src.subtree !== undefined ? { subtree: src.subtree } : {}),
             parts: { total: brep.length, done: 0, failed: 0 },
             diagnostics: [...scene.diagnostics], meshedWith, encoding,
             ...(read?.data ? { textEncoding: { ...read.data } } : {}) };

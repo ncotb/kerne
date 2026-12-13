@@ -12,6 +12,7 @@ import './dispose-symbols.ts';
 import dracoWasm from 'draco3dgltf/draco_decoder_gltf.wasm?url';
 import dracoEncoderWasm from 'draco3dgltf/draco_encoder.wasm?url';
 import { chooseLod, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { OpenError, type OpenErrorCode } from './outcomes.ts';
 import type { TextEncoding } from '@ncotb/step-import';
 import type { EdgeDetection } from './edges.ts';
 import type { ExportRequest } from './export-formats.ts';
@@ -23,7 +24,7 @@ import { Tessellation, wantedOf, type TessellationSettings } from './tessellatio
 
 export type ToModelWorker =
   | { type: 'load'; load: number; input?: ModelInput; settings: TessellationSettings; workers: number;
-    edges?: EdgeDetection; encoding?: TextEncoding | 'auto' }
+    edges?: EdgeDetection; encoding?: TextEncoding | 'auto'; subtree?: string }
   /**
    * The last load's scene meshed again (its mesh events and end under `load`); an error if there's none. `models`: the
    * B-rep models (and analyses) the page holds, by part, lent back (each returned with its part's mesh).
@@ -39,7 +40,8 @@ export type ToModelWorker =
   | { type: 'export'; id: number; request: ExportRequest; meshes: [number, Mesh][]; models: [number, PartModel][] };
 
 /** Each export's answer, with the lent meshes and models handed back. */
-export type FromModelWorker = ((ModelEvent | { type: 'error'; message: string }) & { load: number })
+export type FromModelWorker = ((ModelEvent | { type: 'error'; message: string; code?: OpenErrorCode })
+  & { load: number })
   | { type: 'exported'; id: number; result: Exported; meshes: [number, Mesh][]; models: [number, PartModel][] }
   /** The export still going (Viewer.exportModel's watchdog: none for a while, the worker's lost). */
   | { type: 'beat'; id: number }
@@ -135,6 +137,8 @@ scope.onmessage = async (e) => {
       if (load === current) last = { scene, settings: msg.settings };
     });
   } catch (err) {
-    if (load === current) scope.postMessage({ type: 'error', message: (err as Error).message ?? String(err), load });
+    // (An open's failure of a known kind keeps its code: the page tells it apart by that.)
+    if (load === current) scope.postMessage({ type: 'error', message: (err as Error).message ?? String(err), load,
+      ...(err instanceof OpenError ? { code: err.code } : {}) });
   }
 };

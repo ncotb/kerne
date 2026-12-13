@@ -21,7 +21,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
   type Lod, type Diagnostic,
   type ExportView, hasCode, type LengthUnitName,
-  type MeshProfile, type Scene, type TargetName, type Tessellator, type Tidier, workTimes,
+  type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
@@ -239,6 +239,9 @@ ${PROFILE_LINES}
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
+      --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
+                           the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
+                           joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
       --heal, --no-heal    heal the parts' B-rep models before anything else reads them (cad-heal), or leave them
                            exactly as imported (default: ${HEAL_BY_DEFAULT ? 'healed' : 'as imported'}); what healing
                            changed is in the warnings, a tolerance grown past its limit an error
@@ -373,6 +376,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         '3mf-surfaces': { type: 'boolean', default: false },
         'step-schema': { type: 'string' },
         encoding: { type: 'string', default: 'auto' },
+        subtree: { type: 'string' },
         'step-meshes': { type: 'boolean', default: false },
         heal: { type: 'boolean', default: false },
         'no-heal': { type: 'boolean', default: false },
@@ -576,6 +580,12 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('read', { input, ...said(e) });
   }
   lap('import');
+  // (A sub-tree right after the import, so only it is healed and meshed.)
+  if (o.subtree !== undefined) {
+    const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);
+    if (!sub) return no('subtree', { given: o.subtree });
+    scene = sub;
+  }
 
   // The output is opened before the long part, so a bad path fails at once.
   let out: Writable;
