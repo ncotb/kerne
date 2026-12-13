@@ -4,7 +4,7 @@ import { fork } from 'node:child_process';
 import type { Socket } from 'node:net';
 import { Worker } from 'node:worker_threads';
 import { KernePoolBase, type KernePoolOptions } from './pool.ts';
-import type { FromWorker, KerneWorker } from './protocol.ts';
+import type { BackendSpec, FromWorker, KerneWorker } from './protocol.ts';
 
 export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase, type KernePoolOptions,
   PooledTessellator,
@@ -158,9 +158,63 @@ export function spawnProcessWorker(): KerneWorker {
   return handle;
 }
 
-/** A pool of workers, worker_threads unless `opts.spawn` gives others, running `opts.backend` and jobs. */
+/** Where a Node pool's workers run: worker threads, child processes, or as the backend asks ('auto'). */
+export type Isolation = 'thread' | 'process' | 'auto';
+
+export interface NodePoolOptions extends KernePoolOptions {
+  /**
+   * Where the workers run, unless `spawn` gives them: 'thread' (worker_threads), 'process' (child processes,
+   * spawnProcessWorker: a native crash ends only its child), or 'auto' (the default): as the backend's module asks
+   * through its optional export `workerIsolation(options)` (tess-kerne's says 'process' where it will run natively),
+   * else threads.
+   */
+  isolation?: Isolation;
+}
+
+/**
+ * What `backend` asks for: its module's `workerIsolation(backend.options)` where it exports one and answers
+ * 'process', else 'thread' (also for a pool without a backend, and where the module can't be imported here, whose
+ * worker then fails to load it and says why).
+ */
+export async function isolationOf(backend: BackendSpec | undefined): Promise<'thread' | 'process'> {
+  if (!backend) return 'thread';
+  let m: { workerIsolation?: unknown };
+  try {
+    m = await import(backend.module) as { workerIsolation?: unknown };
+  } catch {
+    return 'thread';
+  }
+  return typeof m.workerIsolation === 'function' && m.workerIsolation(backend.options) === 'process' ? 'process'
+    : 'thread';
+}
+
+/**
+ * A pool of workers, running `opts.backend` and jobs: on worker threads or child processes as `opts.isolation`
+ * says, unless `opts.spawn` gives others.
+ */
 export class KernePool extends KernePoolBase {
-  constructor(opts: KernePoolOptions = {}) {
-    super(opts.spawn ?? spawnNodeWorker, opts);
+  private readonly isolationAsked: Isolation;
+  private readonly backendSpec: BackendSpec | undefined;
+  private chosen: 'thread' | 'process' | undefined;
+  private choosing: Promise<void> | undefined;
+
+  constructor(opts: NodePoolOptions = {}) {
+    const box: { pool?: KernePool } = {};
+    super(opts.spawn ?? (() => (box.pool!.chosen === 'process' ? spawnProcessWorker() : spawnNodeWorker())), opts);
+    box.pool = this;
+    this.isolationAsked = opts.spawn ? 'thread' : opts.isolation ?? 'auto';
+    this.backendSpec = opts.backend;
+    if (!opts.spawn && this.isolationAsked !== 'auto') this.chosen = this.isolationAsked;
+  }
+
+  /** Where the workers run, once init has decided (undefined with a `spawn` of the caller's, or before). */
+  get isolation(): 'thread' | 'process' | undefined {
+    return this.chosen;
+  }
+
+  init(): Promise<void> {
+    if (this.chosen !== undefined || this.isolationAsked !== 'auto') return super.init();
+    this.choosing ??= isolationOf(this.backendSpec).then((c) => { this.chosen = c; });
+    return this.choosing.then(() => super.init());
   }
 }

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { hasCode, MESH_PROFILES, TARGETS, type TessellationResult } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
-import { bindingOf, KerneTessellator, VERSION } from '../src/index.ts';
+import { bindingOf, KerneTessellator, VERSION, workerIsolation } from '../src/index.ts';
 
 const pkg = path.join(import.meta.dirname, '..');
 const binding = path.join(pkg, 'dist', `tess_kerne-${process.platform}-${process.arch}.node`);
@@ -138,3 +138,14 @@ test('runAs: the memory budget each call is given: natively half the machine\'s 
   assert.deepEqual(await seen('native', { memoryBudget: 5e8 }, {}), [5e8]);
   assert.deepEqual(await seen('native', {}, { memoryBudget: 0 }), [0]);
 });
+
+test("workerIsolation: 'process' only where init would load the native binding: runAs native and its file there",
+  (t) => {
+    assert.equal(workerIsolation(), 'thread');
+    assert.equal(workerIsolation({ runAs: 'wasm' }), 'thread');
+    assert.equal(workerIsolation({ runAs: 'native', native: path.join(pkg, 'dist', 'no-such.node') }), 'thread');
+    // (Given explicitly, any file there: only its presence is checked, nothing loaded.)
+    assert.equal(workerIsolation({ runAs: 'native', native: path.join(pkg, 'package.json') }), 'process');
+    if (!fs.existsSync(binding)) return t.skip(notBuilt);
+    assert.equal(workerIsolation({ runAs: 'native' }), 'process');
+  });

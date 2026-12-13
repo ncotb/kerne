@@ -77,6 +77,11 @@ export class FakeTessellator implements Tessellator {
   dispose(): void {}
 }
 
+/** What a Node pool's 'auto' isolation asks the module: 'process' where the options say `isolate: 'process'`. */
+export function workerIsolation(options?: Record<string, unknown>): 'process' | 'thread' {
+  return options?.isolate === 'process' ? 'process' : 'thread';
+}
+
 /**
  * A job for the pool's `run`: `input.mode` 'echo' gives back its input with a Float64Array of its `n`, after
  * `input.progress` progress messages; 'throw' throws; 'hang' never ends (after its progress); 'wait' waits

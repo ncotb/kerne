@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import { FallbackTessellator, hasCode, PoolError, type PoolErrorCode, TARGETS, TessellationError,
   type TessellationProgress, type TessellationRequest } from '@ncotb/cad-scene';
 import { NATIVE_BINDING } from './native-fault-backend.ts';
-import { cpuReader, KernePool, type KernePoolOptions, spawnProcessWorker } from '../src/node.ts';
+import { cpuReader, KernePool, type KernePoolOptions, type NodePoolOptions, spawnNodeWorker, spawnProcessWorker }
+  from '../src/node.ts';
 
 // The pool over child processes: what a crash in a worker does to the pool, which worker threads can't test (a
 // worker thread's abort or segfault ends the test run).
@@ -196,3 +197,34 @@ test('real native faults in a child: a segfault and an abort fail the request wi
     for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
   }
 });
+
+test("isolation: 'auto' asks the backend's module, 'thread' and 'process' are as said, a caller's spawn is its own",
+  async () => {
+    const segfaults = async (t: KernePool) => {
+      await assert.rejects(t.tessellate(req(12)), pooled('workerLost', (e) => e.signal === 'SIGSEGV'));
+    };
+    const made: KernePool[] = [];
+    const start = async (o: NodePoolOptions) => {
+      const t = new KernePool({ workers: 1, ...o });
+      made.push(t);
+      assert.equal(t.isolation, o.spawn || (o.isolation ?? 'auto') === 'auto' ? undefined : o.isolation);
+      await t.init();
+      return t;
+    };
+    try {
+      const asked = await start({ backend: { ...backend, options: { isolate: 'process' } } });
+      assert.equal(asked.isolation, 'process');
+      // (A child's crash fails its request; on a thread it would end this test run.)
+      await segfaults(asked);
+      assert.equal((await start({ backend })).isolation, 'thread');
+      assert.equal((await start({ backend: { ...backend, options: { isolate: 'process' } }, isolation: 'thread' }))
+        .isolation, 'thread');
+      await segfaults(await start({ backend, isolation: 'process' }));
+      assert.equal((await start({ backend: { ...backend, options: { isolate: 'process' } },
+        spawn: spawnNodeWorker })).isolation, undefined);
+      // (No backend: a pool for jobs, on threads.)
+      assert.equal((await start({})).isolation, 'thread');
+    } finally {
+      for (const t of made) t.dispose();
+    }
+  });
