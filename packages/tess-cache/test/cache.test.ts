@@ -49,6 +49,8 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     r.defects = [{ entityId: 12, pastLimits: true, what: '3 triangles turned', turned: 3, deviation: 0, capped: false,
       offSurface: { kind: 'vertex', id: 4, distance: 0.25 } }];
     r.backend = 'a 1, with 1 face by b 1';
+    // Which build made it: kept, as provenance.
+    r.ranAs = 'native';
     // A backend's account of its run (kerne-smlib's).
     r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, remeasured: 2, remeasuredFine: 1, folded: 4,
       unjoined: 5, times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
@@ -131,22 +133,22 @@ test('keys are the same where crypto.subtle is missing (insecure contexts), and 
     assert.equal(await cacheKey(info, req), k);
     assert.deepEqual(await keyPrefix(info), p);
   } finally { Object.defineProperty(globalThis, 'crypto', own); }
-  const prefix = createHash('sha256').update(JSON.stringify([12, 'fake', '1'])).digest('hex').slice(0, 12);
-  assert.equal(p.version, `F12_fake_${prefix}_`);
-  assert.equal(FORMAT_TAG, 'F12_');
+  const prefix = createHash('sha256').update(JSON.stringify([13, 'fake', '1'])).digest('hex').slice(0, 12);
+  assert.equal(p.version, `F13_fake_${prefix}_`);
+  assert.equal(FORMAT_TAG, 'F13_');
 });
 
 test('the key changes with the backend, every request option and the payload, and only with them', async () => {
   const k = await cacheKey(info, req);
-  assert.match(k, /^F12_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
+  assert.match(k, /^F13_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
   const p = await keyPrefix(info);
-  assert.equal(p.backend, 'F12_fake_');
+  assert.equal(p.backend, 'F13_fake_');
   assert.ok(k.startsWith(p.version) && p.version.startsWith(p.backend));
-  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F12_fake_');
+  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F13_fake_');
   assert.notEqual((await keyPrefix({ ...info, version: '2' })).version, p.version);
-  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F12_occt-8-1-x-y_');
-  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F12_-_');
-  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F12_${'a'.repeat(32)}_`);
+  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F13_occt-8-1-x-y_');
+  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F13_-_');
+  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F13_${'a'.repeat(32)}_`);
   assert.equal(await cacheKey({ ...info }, { ...req, data: new Uint8Array([1, 2, 3]) }), k);
   // Nor do edges and measures (an entry records whether its request asked for them).
   assert.equal(await cacheKey(info, { ...req, measures: true }), k);
@@ -156,24 +158,13 @@ test('the key changes with the backend, every request option and the payload, an
   assert.equal(await cacheKey(info, { ...req, minAngle: undefined }), k);
   // Likewise the other meshing limits; and the target, which no backend reads (its limits are those fields).
   assert.equal(await cacheKey(info, { ...req, maxEdge: undefined, elementaryStretchCap: undefined,
-    flipShape: undefined, memoryBudget: undefined }), k);
+    flipShape: undefined }), k);
   assert.equal(await cacheKey(info, { ...req, target: TARGETS.analysis }), k);
-  // A memory budget the backend's init gave (TessellatorInfo.memoryBudget) keys as a request's; a request's wins.
-  const budgeted = await cacheKey(info, { ...req, memoryBudget: 2 ** 31 });
-  assert.equal(await cacheKey({ ...info, memoryBudget: 2 ** 31 }, req), budgeted);
-  assert.equal(await cacheKey({ ...info, memoryBudget: 2 ** 30 }, { ...req, memoryBudget: 2 ** 31 }), budgeted);
-  assert.notEqual(await cacheKey({ ...info, memoryBudget: 2 ** 30 }, req), budgeted);
-  // The primary's counts a fallback is given (expectedTriangles): absent keys as before; each id, count (NaN: none)
-  // and the part's size keys.
-  assert.equal(await cacheKey(info, { ...req, expectedTriangles: undefined }), k);
-  const counts = (entityId: number[], expected: number[], partSize = 10) => ({ ...req, expectedTriangles: {
-    entityId: new Uint32Array(entityId), expected: new Float64Array(expected), partSize } });
-  const counted = await cacheKey(info, counts([1, 2], [10, 20]));
-  assert.notEqual(counted, k);
-  assert.equal(await cacheKey(info, counts([1, 2], [10, 20])), counted);
-  for (const other of [counts([1, 3], [10, 20]), counts([1, 2], [10, 21]), counts([1, 2], [10, NaN]),
-    counts([1, 2], [10, 20], 11), counts([1], [10]), counts([1, 2, 3], [10, 20, 30])]) {
-    assert.notEqual(await cacheKey(info, other), counted, JSON.stringify(other.expectedTriangles));
+  // Never the memory budget, a request's or an init's, nor the counts a budget is judged by (expectedTriangles): the
+  // cache answers with the mesh it has.
+  for (const r of [{ ...req, memoryBudget: 2 ** 31 }, { ...req, memoryBudget: 0 }, { ...req, expectedTriangles:
+    { entityId: new Uint32Array([1, 2]), expected: new Float64Array([10, NaN]), partSize: 10 } }]) {
+    assert.equal(await cacheKey(info, r), k);
   }
   // Options the backend's init was given that change meshes (TessellatorInfo.meshOptions): each name and value keys,
   // in any order; none, or an empty set, keys as before.
@@ -219,8 +210,6 @@ test('the key changes with the backend, every request option and the payload, an
     [info, { ...req, freeFormStretchBudget: 1000 }],
     [info, { ...req, flipShape: true }],
     [info, { ...req, flipShape: false }],
-    [info, { ...req, memoryBudget: 2 ** 31 }],
-    [info, { ...req, memoryBudget: 0 }],
     [info, { ...req, minAngle: undefined, maxEdge: 0.2 }],
     [info, { ...req, data: new Uint8Array([1, 2, 4]) }],
     [info, { ...req, data: new Uint8Array([1, 2]) }],
@@ -422,7 +411,7 @@ test('an entry stored under format 8\'s key (diagnostics without the target\'s, 
     const store = new MemoryStore();
     const fake = new Fake();
     const now = await cacheKey(fake.info, r0());
-    const old = now.replace(/^F12_/, 'F11_');
+    const old = now.replace(/^F13_/, 'F12_');
     assert.notEqual(old, now);
     // (A well-formed entry, so only its key keeps it from being read.)
     await store.set(old, encodeEntry({ at: 1, result: result(true), edges: true, measures: true }));

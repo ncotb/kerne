@@ -39,6 +39,9 @@ const smlib = ['packages/kerne-smlib/native', 'packages/kerne-smlib/build.sh', .
 const oracle = ['packages/cad-oracle/native/include', 'packages/cad-oracle/native/src', 'packages/cad-oracle/build.sh'];
 const tess = ['packages/tess-kerne/native/include', 'packages/tess-kerne/native/src', 'packages/tess-kerne/build.sh'];
 
+/** A Node-API binding's file name for this host's platform and architecture. */
+export const nativeName = (name: string) => `${name}-${process.platform}-${process.arch}.node`;
+
 export type Artifact = {
   /** What build scripts and messages call it. */
   name: string;
@@ -83,6 +86,11 @@ export const ARTIFACTS: Artifact[] = [
     + 'changed)', [...occt, 'packages/kerne-occt/build-probe.sh', ...brep, ...toolchain]),
   module('kerne-smlib', 'kerne_smlib', 'kerne-smlib (build.sh; build-smlib.sh first if SMLib or its build changed)',
     [...smlib, ...brep, ...toolchain]),
+  // (tess-kerne's Node-API binding for this host: optional, so npm test doesn't refuse to run without it. The
+  // toolchain among its inputs as its buildId is the module's: build.sh's build_id.)
+  { name: 'tess_kerne.node', outputs: () => [`packages/tess-kerne/dist/${nativeName('tess_kerne')}`],
+    record: `packages/tess-kerne/dist/${nativeName('tess_kerne')}.inputs`, rebuild: 'tess-kerne (build.sh native)',
+    inputs: [...tess, 'packages/tess-kerne/native/node', ...geom, ...brep, ...toolchain], checked: false },
   tests('cad-geom', [...geom, ...testing, ...brep, ...toolchain]),
   tests('cad-oracle', [...oracle, 'packages/cad-oracle/native/test', ...geom, ...testing, ...brep, ...toolchain]),
   tests('tess-kerne', [...tess, 'packages/tess-kerne/native/test', ...geom, ...testing, ...brep, ...toolchain]),
