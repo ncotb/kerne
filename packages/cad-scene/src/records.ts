@@ -16,7 +16,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 4;
+export const RECORDS_VERSION = 5;
 
 /**
  * tess-kerne's smallest angle by default (its minAngle), the true limit of crit-smallest-angle where a request gives
@@ -30,11 +30,17 @@ export const DEFAULT_MIN_ANGLE = 10 * Math.PI / 180;
  */
 export const AREA = { pass: 0, short: 1, over: 2, unverified: 3, unmeasurable: 4 } as const;
 /**
- * crit-distance and crit-angle: unchecked (a foreign backend's, trusted); measured (the value the worst found, so the
- * face passes where it's within the limit); a lower bound (the measuring stopped at the first point past the limit);
- * passed with no value (nothing was past the limit, nothing measured); failed with no value.
+ * crit-distance and crit-angle: unchecked (no measure: a face that couldn't be judged); measured (the value the worst
+ * found, so the face passes where it's within the limit); a lower bound (the measuring stopped at the first point past
+ * the limit); passed with no value (nothing was past the limit, nothing measured); failed with no value; sampled (the
+ * worst at samples, so a lower bound on the face's worst: past the limit it fails, within it it passes unproven). Read
+ * whether a check carries its value with hasValue, never by comparing to one code.
  */
-export const CHECK = { unchecked: 0, measured: 1, lowerBound: 2, passed: 3, failedUnmeasured: 4 } as const;
+export const CHECK = { unchecked: 0, measured: 1, lowerBound: 2, passed: 3, failedUnmeasured: 4, sampled: 5 } as const;
+
+/** Whether a crit-distance or crit-angle check carries its value: measured, a lower bound or sampled. */
+export const hasValue = (check: number): boolean => check === CHECK.measured || check === CHECK.lowerBound
+  || check === CHECK.sampled;
 
 /**
  * crit-triangles' expected count: none (unmeasured: no count asked, or the face failed before tess-kerne's count);

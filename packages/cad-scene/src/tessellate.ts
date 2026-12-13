@@ -252,7 +252,7 @@ export const areaMessage = (ids: readonly number[]): string => messageOf('mesh.a
 function finding(x: Criterion, c: CriterionClass): CriterionFinding {
   return { criterion: x, ...(c.value !== undefined ? { value: c.value } : {}),
     ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(c.ratio !== undefined ? { ratio: c.ratio } : {}),
-    ...(c.unmeasured ? { unmeasured: true } : {}) };
+    ...(c.unmeasured ? { unmeasured: true } : {}), ...(c.sampled ? { sampled: true } : {}) };
 }
 
 /**
