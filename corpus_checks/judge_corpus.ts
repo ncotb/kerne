@@ -5,10 +5,14 @@
 //     reported crit-distance and crit-angle (its records): where tess-kerne passed a face it bounded (not in its
 //     sampled list) the judge's distance must be within the limit, max(d, the face's tolerance), up to float32's
 //     rounding (every such face past it listed); where tess-kerne sampled or measured, the two side by side (the
-//     judge over the limit where tess-kerne passed by samples: a tess-kerne finding). Faces the judge can't judge
-//     counted. The judge's time against tess-kerne's meshing, and the boundary test's (decision 4: each vertex's next
-//     and previous corners summed and XORed over its triangles) timed alone by the same loop in JavaScript on the same
-//     faces, a stand-in no faster than the module's, per part and summed, the largest parts listed.
+//     judge over the limit where tess-kerne passed by samples: a tess-kerne finding). The judge's angle past 1.1 x
+//     where tess-kerne passed it, by surface kind and by whether tess-kerne's record counts turned triangles on the
+//     face (a real turn, else to look at); faces the judge can't judge counted, the angle's by why (the judge's skips
+//     on the face alone: no area, a pole or apex, thin, the normal refused). Every part meshed under the rendering
+//     target (its deflection floor coarsens only parts past 10 m across). The judge's time against tess-kerne's
+//     meshing, and the boundary test's (decision 4: each vertex's next and previous corners summed and XORed over its
+//     triangles) timed alone by the same loop in JavaScript on the same faces, a stand-in no faster than the module's,
+//     per part and summed, the largest parts listed.
 //   MODE=foreign: SMLib and OCCT (its native route) with records, the judge filling crit-distance and crit-angle in
 //     their workers; each face classed by each target (cad-scene's classify, at the medium profile's deflections:
 //     the one mesh judged by each target's limits, not each target's own meshing) with and without those two values,
@@ -19,6 +23,7 @@
 import fs from 'node:fs';
 import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { CHECK, classify, failedPart, MESH_PROFILES, TARGET_NAMES, TARGETS } from '../packages/cad-scene/src/index.ts';
+import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
@@ -44,6 +49,9 @@ const fresh = () => ({
   // value where it has one; angles the same against the angular deflection.
   distanceBy: {} as Record<string, Bins>, angleBy: {} as Record<string, Bins>, ratioToKerne: {} as Bins,
   pastBound: 0, pastSampledPass: 0,
+  // The judge's angle past 1.1 x where tess-kerne passed it: by surface kind and whether tess-kerne's record counts
+  // turned triangles on the face; the faces whose angle isn't judged, by why (the judge's skips on the face alone).
+  highBy: {} as Bins, angleWhy: {} as Bins, windowed: 0,
   judgeMs: 0, meshMs: 0, boundaryMs: 0, samples: 0, local: 0, global: 0, boundaryWork: 0, triangles: 0,
   largest: [] as { where: string; triangles: number; judgeMs: number; boundaryMs: number; meshMs: number }[],
   // MODE=foreign: per backend and target, faces newly warn or error for crit-distance or crit-angle alone.
@@ -108,8 +116,9 @@ export const check: FileCheck<undefined, Tallies> = {
     await Promise.all(parts.map(async (p) => {
       const where = `${name} #${p.sources[0]!.id}`;
       const model = p.brep!.model;
-      const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(model.buffer), origin: p.origin,
-        linearDeflection: D, angularDeflection: ANG, records: true };
+      const req: TessellationRequest = { format: 'cad-brep', target: TARGETS.rendering,
+        data: new Uint8Array(model.buffer), origin: p.origin, linearDeflection: D, angularDeflection: ANG,
+        records: true };
       for (const { name: who, t } of pools) {
         const t0 = performance.now();
         const r = await t.tessellate(req).catch((e: Error) => e);
@@ -121,7 +130,7 @@ export const check: FileCheck<undefined, Tallies> = {
           note(`${who}: part not meshed`, where);
           continue;
         }
-        if (MODE === 'kerne') kerne(T, note, where, model.buffer, r, meshMs);
+        if (MODE === 'kerne') kerne(T, note, where, model, r, meshMs);
         else foreign(T, note, where, who, r.records);
       }
     }));
@@ -131,18 +140,26 @@ export const check: FileCheck<undefined, Tallies> = {
 
 type Note = (k: string, ex: string) => void;
 
-function kerne(T: Tallies, note: Note, where: string, buffer: ArrayBuffer, r: TessellationResult, meshMs: number) {
+/** A face's surface kind, an offset's or a trimmed surface's with its basis's. */
+function kindOf(model: BrepData, rows: Map<number, number>, id: number): string {
+  const row = rows.get(id);
+  if (row === undefined) return 'no face';
+  const s = decode.surface(model, decode.face(model, row).surface) as { kind: string; basis?: number };
+  return s.basis === undefined ? s.kind : `${s.kind}(${(decode.surface(model, s.basis) as { kind: string }).kind})`;
+}
+
+function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: TessellationResult, meshMs: number) {
   const rec = r.records!, sampled = new Set(r.kerne?.sampled ?? []);
+  const rows = new Map<number, number>();
+  for (let k = 0; k < model.face.id.length; k++) rows.set(model.face.id[k]!, k);
   const t0 = performance.now();
-  let j;
-  {
-    using o = new Oracle(oracleModule, buffer);
-    j = o.judgeMesh(r, D);
-  }
+  using o = new Oracle(oracleModule, model.buffer);
+  const j = o.judgeMesh(r, D);
   const judgeMs = performance.now() - t0, bMs = boundaryMs(r);
   const triangles = r.indices.length / 3;
   T.judgeMs += judgeMs, T.meshMs += meshMs, T.boundaryMs += bMs, T.triangles += triangles;
   T.samples += j.samples, T.local += j.local, T.global += j.global, T.boundaryWork += j.boundaryWork;
+  T.windowed += j.windowed;
   T.largest.push({ where, triangles, judgeMs, boundaryMs: bMs, meshMs });
   T.largest.sort((a, b) => b.triangles - a.triangles).splice(8);
   // Per face id: the judge's worst over its pieces.
@@ -182,11 +199,22 @@ function kerne(T: Tallies, note: Note, where: string, buffer: ArrayBuffer, r: Te
       const v = rec.deviation[k]!;
       if (Number.isFinite(v) && v > 0) bump(T.ratioToKerne, ratioBin(d / v));
     }
-    if (a === undefined) T.unjudged.angle++;
-    else {
+    if (a === undefined) {
+      T.unjudged.angle++;
+      const alone = o.judgeMesh({ ...r, faces: r.faces.filter((f) => f.entityId === id) }, D).skips;
+      const why = [alone.degenerate && 'no area', alone.singular && 'at a pole or apex', alone.thin && 'thin',
+        alone.noNormal && 'normal refused'].filter(Boolean).join(' + ') || 'no foot resolved';
+      bump(T.angleWhy, why);
+      note(`angle not judged: ${why}`, `${where} face #${id} (${kindOf(model, rows, id)})`);
+    } else {
       bump(T.angleBy[key(nc, sampled.has(id))] ??= {}, ratioBin(a / ANG));
-      if (nc === CHECK.passed && a > ANG * 1.1) note('the judge\'s angle past 1.1 x where tess-kerne passed it',
-        `${where} face #${id}: ${(a * 180 / Math.PI).toFixed(2)} deg`);
+      if (nc === CHECK.passed && a > ANG * 1.1) {
+        const turned = rec.turned[k]! > 0 ? 'counts turned' : 'no turned';
+        const k2 = `${kindOf(model, rows, id)}, tess-kerne's record ${turned}`;
+        bump(T.highBy, k2);
+        note(`the judge's angle past 1.1 x where tess-kerne passed it: ${k2}`,
+          `${where} face #${id}: ${(a * 180 / Math.PI).toFixed(2)} deg`);
+      }
     }
   }
 }
@@ -253,9 +281,12 @@ if (import.meta.main) {
     console.log(`  the judge's distance over tess-kerne's value where it has one: ${bins(T.ratioToKerne)}`);
     console.log('  the judge\'s angle over the angular deflection, by tess-kerne\'s normal check:');
     for (const [k, b] of Object.entries(T.angleBy).sort()) console.log(`    ${k}: ${bins(b)}`);
+    const sorted = (b: Bins) => Object.entries(b).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join('; ');
+    console.log(`  the judge's angle past 1.1 x where tess-kerne passed it, by surface: ${sorted(T.highBy)}`);
+    console.log(`  the angle not judged, by why: ${sorted(T.angleWhy)}`);
     console.log(`  time: the judge ${s(T.judgeMs)} against tess-kerne's meshing ${s(T.meshMs)} (wall per request, `
-      + `summed: ${(T.judgeMs / T.meshMs).toFixed(3)} x); ${T.samples} samples (${T.global} global searches, `
-      + `${T.local} local tries), ${T.triangles} triangles`);
+      + `summed: ${(T.judgeMs / T.meshMs).toFixed(3)} x); ${T.samples} samples (${T.local} local tries, `
+      + `${T.windowed} windows, ${T.global} searches over the domain), ${T.triangles} triangles`);
     console.log(`  the boundary test: ${T.boundaryWork} steps; its loop in JavaScript ${s(T.boundaryMs)}, `
       + `${(100 * T.boundaryMs / T.judgeMs).toFixed(2)} % of the judge's time`);
     for (const x of T.largest) console.log(`    ${x.where}: ${x.triangles} triangles, judge ${s(x.judgeMs)}, `

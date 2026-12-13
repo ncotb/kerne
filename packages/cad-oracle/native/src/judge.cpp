@@ -234,19 +234,31 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     count(cf);
     const Vec3 n = cross(p1 - p0, p2 - p0);
     const double twiceArea = norm(n);
-    if (!(twiceArea > 0)) continue;
+    if (!(twiceArea > 0)) {
+      out.skipDegenerate++;
+      continue;
+    }
     // (A fan at a pole or an apex judged by distance alone.)
-    if (vf[c[0]].singular || vf[c[1]].singular || vf[c[2]].singular) continue;
+    if (vf[c[0]].singular || vf[c[1]].singular || vf[c[2]].singular) {
+      out.skipSingular++;
+      continue;
+    }
     const double longest = std::fmax(norm(p1 - p0), std::fmax(norm(p2 - p1), norm(p0 - p2)));
     const bool thin = twiceArea / longest < floor;
     const Vec3 facet = (1 / twiceArea) * n;
     const auto judge = [&](const Foot& f) {
       if (std::isnan(f.distance) || f.singular) return;
       Vec3 N;
-      if (S->normal(f.uv.x, f.uv.y, N) != Status::ok) return;
+      if (S->normal(f.uv.x, f.uv.y, N) != Status::ok) {
+        out.skipNoNormal++;
+        return;
+      }
       const double a = std::acos(std::clamp(sense * dot(facet, N), -1.0, 1.0));
       // (A facet too thin to show its normal at the deflection, unless it's turned against the surface.)
-      if (thin && a <= M_PI / 2) return;
+      if (thin && a <= M_PI / 2) {
+        out.skipThin++;
+        return;
+      }
       angle = std::fmax(angle, a);
     };
     for (int i = 0; i < 3; i++) judge(vf[c[i]]);

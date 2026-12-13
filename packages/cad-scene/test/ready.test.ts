@@ -45,7 +45,7 @@ function fake(ms: (tag: number) => number = () => 5, check?: (tag: number, req: 
   };
   return t satisfies Tessellator;
 }
-const D = { linearDeflection: 0.254, angularDeflection: 0.5 };
+const D = { target: 'rendering' as const, linearDeflection: 0.254, angularDeflection: 0.5 };
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 /** What a run left that must not depend on how the parts arrived. */
 const outcome = (s: Scene, r: Awaited<ReturnType<typeof tessellateScene>>) => ({

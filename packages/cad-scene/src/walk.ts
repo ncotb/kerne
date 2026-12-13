@@ -6,7 +6,7 @@ import { isRigid } from './scene-builder.ts';
 
 /**
  * The scene's millimetres, Z up, to `unit` (millimetres per it), Y up: (x, y, z) mm -> (x, z, -y) / unit. Column-major.
- * The glTF and three.js exporters put it on their top nodes.
+ * The glTF exporter puts it on its top nodes.
  */
 export function yUpFrame(unit: number): Mat4 {
   const k = 1 / unit;
@@ -20,7 +20,7 @@ export function yUpFrame(unit: number): Mat4 {
 export const LENGTH_UNITS = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 } as const;
 export type LengthUnitName = keyof typeof LENGTH_UNITS;
 
-/** Millimetres, Z up, to metres, Y up: glTF's convention, and three.js's. */
+/** Millimetres, Z up, to metres, Y up: glTF's convention. */
 export const Y_UP_METRES: Mat4 = yUpFrame(1000);
 
 export function identity(): Mat4 {

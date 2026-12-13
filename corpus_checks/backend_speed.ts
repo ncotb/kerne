@@ -9,7 +9,7 @@
 //   (progress on standard error)
 import fs from 'node:fs';
 import os from 'node:os';
-import { failedPart, meshDeflections, poolErrorIs } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, failedPart, meshDeflections, poolErrorIs } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { corpusFiles, shortName } from './corpus.ts';
@@ -56,7 +56,8 @@ if (import.meta.main) {
           const t = performance.now();
           let status: Status = 'ok', triangles = 0;
           try {
-            const r = await pools[backend].tessellate({ format: 'cad-brep', data: b, origin: p.origin,
+            const r = await pools[backend].tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: b,
+              origin: p.origin,
               linearDeflection: MESHING.linearDeflection, angularDeflection: MESHING.angularDeflection });
             triangles = r.indices.length / 3;
             if (failedPart(r)) status = 'error';

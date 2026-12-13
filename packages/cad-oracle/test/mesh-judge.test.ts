@@ -261,8 +261,15 @@ test('judgeMesh: a triangle thinner than the refinement floor counts for the ang
       const thin = deflection === 0.1;
       if (thin && !turned) near(j.normalAngle[0]!, Math.PI / 24, 2e-6, 'exempt');
       else near(j.normalAngle[0]!, turned ? 2 * Math.PI / 3 : Math.PI / 3, 0.02, `counted ${turned} ${deflection}`);
+      // (The exempt sliver's seven samples skipped: corners, middles, centroid.)
+      assert.equal(j.skips.thin, thin && !turned ? 7 : 0);
+      assert.equal(j.skips.degenerate + j.skips.singular + j.skips.noNormal, 0);
     }
   }
+  // A triangle of no area (a corner given twice) skipped for the angle.
+  const p: V = [R, 0, 2], q: V = [R * Math.cos(0.1), R * Math.sin(0.1), 2];
+  const flat = o.judgeMesh(cylinderMesh(24, 3, { extra: { points: [p, p, q], tris: [[0, 1, 2]] } }).mesh, 0.1);
+  assert.equal(flat.skips.degenerate, 1);
 });
 
 /** spheres()'s hemisphere (centre (10, 0, 0), radius 1, z >= 0), its face given id 7. */
@@ -303,6 +310,7 @@ test('judgeMesh: a hemisphere whose fan at its pole is coarse: the fan judged by
   const ref = reference(mesh, interior, onSphere, 1, floorOf(0.05));
   near(j.deviation[0]!, ref.deviation, 1e-6);
   near(j.normalAngle[0]!, ref.angle, 1e-6);
+  assert.equal(j.skips.singular, n);
   // The fan's angles, were they counted: larger than the rest's.
   const fanOnly = { ...mesh, indices: mesh.indices.slice(3 * fan) };
   const withFan = reference(fanOnly, new Set(), (x) => ({ ...onSphere(x), normal: mul(1 / len(sub(x, C)),
@@ -350,6 +358,7 @@ test('judgeMesh: a cone meshed down to its apex, the apex reached from a neighbo
   const j = o.judgeMesh(mesh, 0.05);
   near(j.deviation[0]!, ref.deviation, 1e-6);
   near(j.normalAngle[0]!, ref.angle, 1e-6);
+  assert.equal(j.skips.singular, n);
 });
 
 test('judgeMesh: a symmetric triangle on a sphere, its corners 30 deg round an axis: its centroid the worst, 1 - '

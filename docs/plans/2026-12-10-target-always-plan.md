@@ -20,7 +20,21 @@ Contents:
   - the viewer: rendering;
   - stepconv: manufacturing for 3MF output and for STEP with `--step-meshes` (the user, 2026-12-11), rendering for every other format.
   - The viewer's STEP export with meshes writes the meshes it shows, made under its own target (rendering by default); whether it should mesh again under manufacturing for that export belongs to the user's coming replacement of the level (Lod) architecture, not this plan.
-- Best-effort output: stepconv's `--exclude-failing` splits in two, `--exclude-failing-parts` and `--exclude-failing-faces`.
+- **Best effort by default** (decision 2, the user, 2026-12-13), as the viewer already does: under the target, each face in error is withheld (its part written with a hole there), and a part failing for a part-level reason loses its meshes, written as its tree node and metadata alone where the format can hold that (below); warnings say each, exit 0. The part-level reasons: no mesh (tessellation failed), and under manufacturing and analysis a mesh not a closed manifold, the holes that withholding makes counted (so under those targets a part with a face withheld becomes a part-level failure). `--exclude-failing` goes, with no alias; no `--exclude-failing-faces` or `--exclude-failing-parts` either. `--strict` exits 3 when anything was withheld or left out (parts written with withheld faces included), the output still written. A new opt-in flag keeps the behaviour before: exit 4, nothing written, when any part fails its target (`--all-or-nothing`); `--keep-failing-faces` (decision 1) is the opposite opt-in, the two together a usage error. The viewer changes nothing. The summary's and `--json`'s fields (`failingParts`, the withheld faces, the parts written without meshes) follow; the CHANGELOG says it as a breaking change.
+  - What each format holds of a part without meshes:
+    - glTF and GLB: its node, with its name and placement and (with `--extras`) our extras, and no `mesh`; glTF allows a node without one.
+    - three.js JSON (to be removed by the mesh-formats plan's step A): an `Object3D` with its name and `userData`, no geometry.
+    - STEP with `--step-meshes`: the part's exact B-rep as always, its tessellated geometry beside it left out (STEP holds the part whole; without `--step-meshes` nothing is meshed, so nothing fails).
+    - 3MF: nothing. An object holds a mesh of at least one triangle or at least one component (the core specification's `CT_Object`, `CT_Triangles`, `CT_Components`), so the part's object, its build items and the components placing it are left out, and a component object left with no components goes the same way, up the tree; the warning names each part.
+  - Alternatives: for part-level failures, (ii) the run still failing unless a parts flag is also given, and (iii) the part written anyway with warnings; for the holes withholding makes, (ii) not counted (manifoldness judged before withholding, 3MF then needing a rule for open meshes) and (iii) withholding faces refused under manufacturing and analysis; and the opt-in flags first proposed (`--exclude-failing-faces`, `--exclude-failing-parts`, the run failing by default).
+- **Corpus checks by purpose** (decision 3, the user, 2026-12-13), with no check under analysis:
+  - rendering: gltf_corpus, threejs_corpus, export_view, roundtrip_corpus, scene_occt, and convert_corpus's (stepconv_corpus's) glTF and three.js runs, which take each format's default;
+  - manufacturing: threemf_corpus, weld_survey, manifold_corpus, area_occt, oracle_corpus and kerne_models; oracle_corpus also sets `keepFailingFaces`, since its meshes are only the referee for disagreements and no face's referee may be withheld;
+  - join_flips as it is (it gives its targets);
+  - checks that count faces (coverage, area) count withheld faces apart, from the data, not as losses.
+  - Each committed log is regenerated with its differences classified. Alternatives: (b) every check under rendering; (c) each under the target whose meshes are closest to the untargeted ones (measured first); and (a) with analysis for the B-rep measures (area_occt, oracle_corpus) and kerne_models, the strictest target.
+- **Levels' targets** (decision 4, the user, 2026-12-13): `Lod.target` required on the levels `tessellateScene` makes; our extras' level unchanged (no target written), so a level read back from our files has none and matches by its deflections, as now, until the mesh-slots plan replaces `Lod` (its `TessellationParameters.target` required). `'fallback.noBetter'`'s `target` required (the fallback always has one). Alternatives: (a) required on every tessellated level, our extras writing it and older files' levels read as rendering; (b) required on the levels `tessellateScene` makes, our extras writing it from now, older files' levels read without one.
+- **Faces in error kept: a flag of their own** (decision 1, the user, 2026-12-13): `keepFailingFaces`, an option of `tessellateScene` and of the request (the mesh-slots plan's `TessellationParameters.keepFailingFaces`, [`2026-12-11-mesh-slots-plan.md`](2026-12-11-mesh-slots-plan.md), the same field), `--exclude-failing-faces`' inverse: faces in error kept in the mesh and said, not withheld, the target otherwise as given. stepconv's flag maps to it. tess-kerne's debug switch (the viewer's keepFailing setting, stepconv's `--keep-failing`) sets it too, so the switch shows the faces it keeps as it does today, with nothing new in the viewer's Settings. Alternatives: (a) a target option that withholds nothing, used by the debug switch alone; (c) no special case, kept faces in error withheld (the debug switch then shows them only as records).
 - Criteria by name, not letter (added 2026-12-10; the `crit-` names 2026-12-11): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection`, in cad-scene's README (11c676ae) and, for 0.5.0, in the code (the Lead's t4-crit-names).
 
 ## What "no target" is today
@@ -37,10 +51,10 @@ Contents:
 
 ## Decisions still to make (each to the user, one at a time)
 
-1. **The keep-failing debug path.** With a target always given, tess-kerne's kept faces would be withheld unseen. Options: (a) a target option that withholds nothing (faces in error kept in the mesh and said, as no target does today), used by the debug switch alone; (b) `--exclude-failing-faces`'s inverse, a third flag; (c) drop the switch's special case and accept that kept faces in error are withheld (the debug switch then shows them only as records).
-2. **`--exclude-failing-faces`' semantics:** the faces in error withheld (as the viewer already withholds them) and their parts written with holes, exit 0 with warnings; and what it does with a part failing for a part-level reason (a mesh not a closed manifold under manufacturing and analysis: no face to withhold): left out, as `--exclude-failing-parts` does, or the run still failing.
-3. **What the corpus checks measure:** each check moved to a target chosen for what it checks (rendering for most format round trips; analysis or manufacturing where a check is about closed meshes), or to the target that matches today's meshes most closely. Their committed logs change either way (the 10-degree smallest angle alone changes meshes), so each log is regenerated with its differences classified.
-4. **`Lod.target` required**, and our extras' level carrying it always: older files of ours without one read as rendering (as the viewer reads older recordings), or as no match at all.
+1. **The keep-failing debug path.** Decided (b): above, "Faces in error kept".
+2. **Best-effort output** (decided: above, "Best effort by default"). Asked as `--exclude-failing-faces`' semantics: the faces in error withheld (as the viewer already withholds them) and their parts written with holes, exit 0 with warnings; and what it does with a part failing for a part-level reason (a mesh not a closed manifold under manufacturing and analysis: no face to withhold): left out, as `--exclude-failing-parts` does, or the run still failing.
+3. **What the corpus checks measure** (decided: above, "Corpus checks by purpose").
+4. **`Lod.target` required** (decided: above, "Levels' targets").
 
 ## Steps
 
@@ -48,8 +62,8 @@ Contents:
 2. **stepconv:**
    - `--target none` removed (a usage error naming the three);
    - STEP with `--step-meshes` defaults to manufacturing, as 3MF does;
-   - `--exclude-failing` split into `--exclude-failing-parts` (today's behaviour) and `--exclude-failing-faces` (decision 2); `--exclude-failing` itself removed, or kept for a while as `--exclude-failing-parts`' alias (to ask);
-   - `--keep-failing` per decision 1;
+   - best effort the default (decision 2): `--exclude-failing` removed, the opt-in flag for the behaviour before added, `--strict` counting withheld faces and parts written without meshes; each exporter writing a part without meshes as the format allows (decision 2's list);
+   - `keepFailingFaces`' flag (decision 1), and `--keep-failing` setting it too;
    - the summary, `--json` and exit codes (`failingParts`) updated; kerne-cli's README.
    - **Synonyms, both ways (the user, 2026-12-11):**
      - `--rendering`, `--manufacturing` and `--analysis` as synonyms of `--target rendering` and so on. Today the target is only `--target <name>` (`kerne-cli/src/convert.ts`).
@@ -57,7 +71,7 @@ Contents:
      - Two that disagree (`--manufacturing --target analysis`, `--coarse --profile fine`, two target switches) are a usage error naming both, as two profile switches are today; two that agree are fine.
      - The help lists each pair together. Both forms come from `TARGET_NAMES` and `MESH_PROFILE_NAMES`, so a new target or profile gets its switch without a change here.
      - Tests: each synonym gives the same request as its long form; each conflict is refused (exit status 1, no output written). stepconv's usage errors are text and an exit status only (`usage` in `stepconv.ts`), so a test can't tell one from another without matching words: give them a code (in `--json`, or a usage error class) if a test needs to.
-3. **The viewer:** `targetOf` never gives none (decision 1); its debug switch's tests; the browser check's cases with the switch on.
+3. **The viewer:** `targetOf` never gives none; its debug switch sets `keepFailingFaces` (decision 1); its debug switch's tests; the browser check's cases with the switch on.
 4. **cad-scene:**
    - `target` required in `tessellateScene`'s options and `TessellationRequest`;
    - `FallbackTessellator` chooses by triage alone: `judgeResult` and `compareVerdicts` retired as the choice (kept only where something else still uses them, e.g. a diagnostic's words);

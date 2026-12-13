@@ -17,7 +17,7 @@ test('convert: GLB and .gltf with its .bin, the same as the library; hidden inst
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  await tessellateScene(scene, new StepTessellator(tess), { edges: true });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true });
   tess.dispose();
   const view = exportView(scene, { ...meshDeflections({}), edges: true });
   const out = path.join(tmp, 'as1.glb');
@@ -90,11 +90,9 @@ test('convert: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-embe
       '-j', '0', '-q'], { cwd: tmp, encoding: 'utf8' });
   assert.equal(stdout.status, 0);
   assert.equal(JSON.parse(stdout.stdout).asset.version, '2.0');
-  // --gltf-embed with other formats; --unlit-lines is accepted for three.js, whose lines are always unlit.
-  const scratch = path.join(tmp, 'usage.json');
-  assert.deepEqual(refusal(await run([cube, '-o', scratch, '--gltf-embed'])), [1, 'onlyFor',
+  // --gltf-embed with other formats.
+  assert.deepEqual(refusal(await run([cube, '-o', path.join(tmp, 'usage.3mf'), '--gltf-embed'])), [1, 'onlyFor',
     { option: 'gltf-embed', format: 'gltf' }]);
-  assert.equal((await run([cube, '-o', scratch, '--with-edges', '--unlit-lines', '-j', '0'])).code, 0);
   assert.deepEqual(refusal(await run([cube, '-o', path.join(tmp, 'usage.glb'), '--gltf-embed'])), [1, 'onlyFor',
     { option: 'gltf-embed', format: 'gltfFile' }]);
 });
@@ -140,19 +138,8 @@ test('convert: --gltf-instancing; --keep-empty', { skip }, async () => {
   assert.ok(kept.nodes.length > j.nodes.length);
   assert.ok(kept.nodes.some((_: N, i: number) => !drawn(kept, i)));
   // Usage errors: instancing is glTF's; 3MF never writes empty nodes.
-  assert.deepEqual(refusal(await run([cube, '-j', '0', '-o', path.join(tmp, 'i.json'), '--gltf-instancing'])),
+  assert.deepEqual(refusal(await run([cube, '-j', '0', '-o', path.join(tmp, 'i.3mf'), '--gltf-instancing'])),
     [1, 'onlyFor', { option: 'gltf-instancing', format: 'gltf' }]);
   assert.deepEqual(refusal(await run([cube, '-j', '0', '-o', path.join(tmp, 'i.3mf'), '--keep-empty'])),
     [1, 'notFor', { option: 'keep-empty', format: '3mf' }]);
-  // three.js: dm1's tree has 3 assemblies with nothing beneath them, which the importer drops: nothing for
-  // --keep-empty to keep (the exporters' own tests keep nodes meshing leaves empty).
-  const dm1 = path.join(root, 'test_corpus/third_party/occt-import-js/test/testfiles/cax-if/dm1-pe-214.stp');
-  const three = async (args: string[]) => {
-    const r = await run([dm1, '-o', path.join(tmp, 'i.json'), '-j', '2', '-q', ...args]);
-    assert.equal(r.code, 0, r.stderr);
-    return JSON.parse(fs.readFileSync(path.join(tmp, 'i.json'), 'utf8'));
-  };
-  const objects = (o: { children?: object[] }): number => 1 + (o.children ?? []).reduce(
-    (a: number, c) => a + objects(c), 0);
-  assert.equal(objects((await three(['--keep-empty'])).object), objects((await three([])).object));
 });

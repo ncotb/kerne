@@ -95,7 +95,7 @@ On top of the contracts, `native/src/cad_geom_api.cpp` makes each face's loops i
 
 `cad_geom_api.cpp` is also the module's C API: `cg_*` functions (every one exported; `build.sh` reads the list from that file), a model's buffer copied in once (`cg_model_new` takes ownership) and its curves and surfaces made on first use per row, every query over a batch of parameters or points into flat arrays, statuses and certainties as one byte each, lists of varying length into one scratch array valid until the next call. `cg_api_version` names the API; `src/index.ts` checks it at `init`.
 
-`src/index.ts` wraps it: `init()` loads the module (or a host's, `init({glue, wasm})`), a `Geometry` holds one model's handle and turns each query's arrays into typed arrays and named statuses (`STATUS`, `CERTAINTY`, `SIDE`, ...), and `dispose()` (or `using`) frees it. `src/deviation.ts` is a mesh's sampled distance from its faces' surfaces, a judge a host can give its fallback tessellator. The API is listed in the kerne README.
+`src/index.ts` wraps it: `init()` loads the module (or a host's, `init({glue, wasm})`), a `Geometry` holds one model's handle and turns each query's arrays into typed arrays and named statuses (`STATUS`, `CERTAINTY`, `SIDE`, ...), and `dispose()` (or `using`) frees it. The API is listed in the kerne README.
 
 ### Building and testing
 

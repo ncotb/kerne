@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { type BrepData, CURVE_KIND, openBrep, rowCount, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
-import { failedPart, meshDeflections, type TessellationRequest, type TessellationResult }
+import { TARGETS, failedPart, meshDeflections, type TessellationRequest, type TessellationResult }
   from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -298,8 +298,8 @@ export const check: FileCheck<undefined, Result> = {
       // (a) Both meshed.
       const base = { origin: part.origin, linearDeflection: LINEAR_MM, angularDeflection: ANGULAR,
         measures: true };
-      const a = await mesh({ ...base, format: 'step', data: w.data, rootId: w.rootId });
-      const b = await mesh({ ...base, format: 'cad-brep', data: native });
+      const a = await mesh({ target: TARGETS.rendering, ...base, format: 'step', data: w.data, rootId: w.rootId });
+      const b = await mesh({ target: TARGETS.rendering, ...base, format: 'cad-brep', data: native });
       R.timeStep += a.ms;
       R.timeNative += b.ms;
       if (b.error && !a.error) note(`native route fails: ${b.why}`, `${where}: ${b.error}`);

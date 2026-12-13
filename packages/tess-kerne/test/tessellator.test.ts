@@ -110,6 +110,7 @@ async function tessellator(): Promise<KerneTessellator> {
   return t;
 }
 const req = (name: keyof typeof MODELS, extra: object = {}) => ({ format: 'cad-brep' as const,
+  target: TARGETS.rendering,
   data: new Uint8Array(MODELS[name]().finish().buffer), linearDeflection: 0.01, angularDeflection: 0.26,
   edges: true, ...extra });
 /** Each face range's triangles' area, by its id. */
@@ -169,10 +170,12 @@ test('measures: the uses it projected handed to the area oracle (one record each
   const seen: (Float64Array | undefined)[] = [];
   setAreaOracle({ name: 'spy', areas: (_m, _a, pr) => { seen.push(pr); return new Map(); } });
   try {
-    await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.01, angularDeflection: 0.26, measures: true });
+    await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.01,
+      angularDeflection: 0.26, measures: true });
     // (The seam cylinder's every use has a p-curve; without measures nothing is asked.)
     await t.tessellate({ ...req('seamCylinder'), measures: true });
-    await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.01, angularDeflection: 0.26 });
+    await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.01,
+      angularDeflection: 0.26 });
   } finally {
     setAreaOracle(undefined);
   }
@@ -326,7 +329,8 @@ test('loose items as the other backends give them: curve items and wire edges as
     radius: 1, id: 77 });
   b.addItem({ kind: 'curve', ref: ring });
   b.addItem({ kind: 'curve', ref: ring, id: 88 });
-  const ids = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(b.finish().buffer), linearDeflection: 0.01,
+  const ids = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(b.finish().buffer), linearDeflection: 0.01,
     angularDeflection: 0.26 });
   assert.deepEqual(ids.curves!.map((c) => c.entityId), [77, 88]);
   // A composite inside one reversed: its segments in reverse order, each reversed.
@@ -338,7 +342,8 @@ test('loose items as the other backends give them: curve items and wire edges as
   const outer = c.addCurve({ kind: 'composite', segments: [{ curve: inner, sameSense: false,
     transition: 'continuous' }], selfIntersect: false });
   c.addItem({ kind: 'curve', ref: outer, id: 5 });
-  const nested = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(c.finish().buffer),
+  const nested = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(c.finish().buffer),
     linearDeflection: 0.01, angularDeflection: 0.26 });
   assert.deepEqual(nested.curves!.map((x) => [x.entityId, x.count]), [[5, 2], [5, 2]]);
   assert.deepEqual(Array.from(nested.curvePositions!), [1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0]);
@@ -348,7 +353,8 @@ test('loose items as the other backends give them: curve items and wire edges as
     const u = new BrepBuilder();
     u.addItem({ kind: 'curve', ref: u.addCurve({ kind: 'circle', position: { origin: [0, 0, 0], axis: [0, 0, 1],
       xDir: [1, 0, 0] }, radius: 1 }) });
-    return t.tessellate({ format: 'cad-brep', data: new Uint8Array(u.finish().buffer), linearDeflection,
+    return t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(u.finish().buffer),
+      linearDeflection,
       angularDeflection });
   };
   assert.ok((await unit(0.26, 1)).curves![0]!.count - 1 >= Math.ceil(2 * Math.PI / 0.26));
@@ -359,7 +365,8 @@ test('loose items as the other backends give them: curve items and wire edges as
   const line = e.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1 });
   const edge = e.addEdge({ curve: line, start: v, end: v, sameSense: true, id: 9 });
   e.addItem({ kind: 'body', ref: e.addBody({ kind: 'wire', members: [{ ref: edge, sense: true }] }) });
-  const bad = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(e.finish().buffer),
+  const bad = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(e.finish().buffer),
     linearDeflection: 0.01, angularDeflection: 0.26 });
   assert.equal(bad.curves, undefined);
   assert.deepEqual(bad.kerne!.curvesLeftOut, [9], JSON.stringify(bad.diagnostics));
@@ -369,7 +376,8 @@ test('loose items as the other backends give them: curve items and wire edges as
   const big = new BrepBuilder({ uncertainty: 1e-9 });
   big.addItem({ kind: 'curve', id: 11, ref: big.addCurve({ kind: 'circle', position: { origin: [0, 0, 0],
     axis: [0, 0, 1], xDir: [1, 0, 0] }, radius: 1e6 }) });
-  const runOut = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(big.finish().buffer),
+  const runOut = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(big.finish().buffer),
     linearDeflection: 1e-6, angularDeflection: 0 });
   assert.deepEqual([runOut.kerne!.curvesUnconverged, runOut.kerne!.curvesLeftOut], [[11], []],
     JSON.stringify(runOut.diagnostics));
@@ -696,7 +704,8 @@ test('init({maxEdge}): no triangle edge longer than that fraction of the part\'s
   const longest = async (maxEdge?: number, own?: number) => {
     const t = new KerneTessellator();
     await t.init(maxEdge === undefined ? {} : { maxEdge });
-    const r = await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.1, angularDeflection: 0.26,
+    const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.1,
+      angularDeflection: 0.26,
       ...(own !== undefined ? { maxEdge: own } : {}) });
     assert.equal(r.faces.filter((f) => f.count === 0).length, 0);
     let l = 0;
@@ -730,7 +739,8 @@ test('elementaryStretchCap: elementary faces\' stretch capped from their first m
     d.face.id.forEach((_, k) => { d.face.id[k] = 100 + k; });
     return new Uint8Array(d.buffer);
   };
-  const tube = { format: 'cad-brep' as const, data: ided(TESS_MODELS.longBand().finish()), linearDeflection: 0.01,
+  const tube = { format: 'cad-brep' as const, target: TARGETS.rendering, data: ided(TESS_MODELS.longBand().finish()),
+    linearDeflection: 0.01,
     angularDeflection: 0.26 };
   const swept = { ...tube, data: ided(TESS_MODELS.longSweep().finish()) };
   const off = new KerneTessellator(), on = new KerneTessellator();
@@ -765,7 +775,8 @@ test('flipShape: off by default, on by init({flipShape}) (lanternBand5\'s facets
   async () => {
   const d = TESS_MODELS.lanternBand5().finish();
   d.face.id.forEach((_, k) => { d.face.id[k] = 100 + k; });
-  const band = { format: 'cad-brep' as const, data: new Uint8Array(d.buffer), linearDeflection: 0.03,
+  const band = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(d.buffer),
+    linearDeflection: 0.03,
     angularDeflection: 0.26 };
   const off = new KerneTessellator(), on = new KerneTessellator();
   await off.init();
@@ -786,7 +797,8 @@ test('elementaryStretchCap with the developed plane: the cap holds there as in (
   const mesh = async (develop: boolean, cap: number) => {
     const t = new KerneTessellator();
     await t.init({ develop, elementaryStretchCap: cap });
-    const r = await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.01, angularDeflection: 0.26 });
+    const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.01,
+      angularDeflection: 0.26 });
     assert.equal(r.faces.filter((f) => f.count === 0).length, 0);
     // The worst triangle's longest edge squared over twice its area (its longest edge over its height there).
     let worst = 0;
@@ -1399,7 +1411,7 @@ test('init({thinTiltLimit}): bug24383 #11\'s small tori, their thin triangles\' 
   const { init: initOracle, Oracle } = await import('../../cad-oracle/src/index.ts');
   const { scene } = await importStep(new Uint8Array(fs.readFileSync(B24383)));
   const p = scene.parts.find((q) => q.sources[0]?.id === 11 && q.brep)!;
-  const d = openBrep(p.brep!.model.buffer), rq = { format: 'cad-brep' as const,
+  const d = openBrep(p.brep!.model.buffer), rq = { format: 'cad-brep' as const, target: TARGETS.rendering,
     data: new Uint8Array(p.brep!.model.buffer), origin: p.origin, linearDeflection: 0.1,
     angularDeflection: 15 * Math.PI / 180 };
   using o = new Oracle(await initOracle(), p.brep!.model.buffer);
@@ -1438,7 +1450,8 @@ async function needlesOffOn(file: string, id: number) {
   const { importStep } = await import('../../step-import/src/index.ts');
   const { scene } = await importStep(new Uint8Array(fs.readFileSync(path.join(GKV, file))));
   const p = scene.parts.find((q) => q.sources[0]?.id === id && q.brep)!;
-  const rq = { format: 'cad-brep' as const, data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
+  const rq = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(p.brep!.model.buffer),
+    origin: p.origin,
     linearDeflection: 0.1, angularDeflection: 15 * Math.PI / 180 };
   const off = new KerneTessellator(), on = new KerneTessellator();
   await off.init({ collapseNeedles: false }), await on.init();
@@ -1456,7 +1469,8 @@ async function needlesOffOn(file: string, id: number) {
 const corpus = (file: string) => skip || (!fs.existsSync(path.join(GKV, file)) ? 'corpus not pulled' : false);
 test('init({fanUnderTolerance}): faces no wider than the part\'s tolerance fanned and said in a warning; off, '
   + 'meshed as any face, none said', { skip }, async () => {
-  const rq = { format: 'cad-brep' as const, data: new Uint8Array(TESS_MODELS.underToleranceTriangles().finish().buffer),
+  const rq = { format: 'cad-brep' as const, target: TARGETS.rendering,
+    data: new Uint8Array(TESS_MODELS.underToleranceTriangles().finish().buffer),
     linearDeflection: 0.1, angularDeflection: 0.26 };
   const on = new KerneTessellator(), off = new KerneTessellator();
   await on.init(), await off.init({ fanUnderTolerance: false });
@@ -1467,7 +1481,8 @@ test('init({fanUnderTolerance}): faces no wider than the part\'s tolerance fanne
 test('init({fanUnderTolerance}): a face narrower than the part\'s tolerance still failed after the rounds (aquarium\'s '
   + 'thread ribbon) zipped between two sides of its loop, said in a warning naming its width (not among the fanned); '
   + 'off, failed, none said', { skip }, async () => {
-  const rq = { format: 'cad-brep' as const, data: new Uint8Array(TESS_MODELS.ribbonCut().finish().buffer),
+  const rq = { format: 'cad-brep' as const, target: TARGETS.rendering,
+    data: new Uint8Array(TESS_MODELS.ribbonCut().finish().buffer),
     linearDeflection: 0.1, angularDeflection: 0.26 };
   const on = new KerneTessellator(), off = new KerneTessellator();
   await on.init(), await off.init({ fanUnderTolerance: false });
@@ -1480,7 +1495,8 @@ test('init({fanUnderTolerance}): a face narrower than the part\'s tolerance stil
 });
 test('init({meshCurls}): bug24383\'s curls #10152 and #10172 meshed as their two loops and said in a warning; off, '
   + 'failed, none said', { skip }, async () => {
-  const rq = { format: 'cad-brep' as const, data: new Uint8Array(TESS_MODELS.curlCut().finish().buffer),
+  const rq = { format: 'cad-brep' as const, target: TARGETS.rendering,
+    data: new Uint8Array(TESS_MODELS.curlCut().finish().buffer),
     linearDeflection: 0.1, angularDeflection: 0.26 };
   const on = new KerneTessellator(), off = new KerneTessellator();
   await on.init(), await off.init({ meshCurls: false });
@@ -1510,7 +1526,8 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
   const t = new KerneTessellator();
   await t.init();
   const judged = async (budget?: number) => {
-    const r = await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.1, angularDeflection: 0.26,
+    const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.1,
+      angularDeflection: 0.26,
       ...TARGETS.analysis.meshing, ...(budget !== undefined ? { freeFormStretchBudget: budget } : {}) });
     const records = faceRecords({ linearDeflection: 0.1, minAngle: TARGETS.analysis.meshing.minAngle }, r, model,
       { partSize: t.partSize(data) });
@@ -1541,7 +1558,8 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   const data = new Uint8Array(TESS_MODELS.sphereGrid().finish().buffer);
   const t = new KerneTessellator();
   await t.init({ memoryBudget: 0 });
-  const run = (extra: object = {}) => t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.01,
+  const run = (extra: object = {}) => t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data,
+    linearDeflection: 0.01,
     angularDeflection: 0.26, ...extra });
   const none = await run();
   const all = none.indices.length / 3;
@@ -1569,7 +1587,8 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   // (init's budget the same as a request's.)
   const u = new KerneTessellator();
   await u.init({ memoryBudget: budget });
-  const fromInit = await u.tessellate({ format: 'cad-brep', data, linearDeflection: 0.01, angularDeflection: 0.26 });
+  const fromInit = await u.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.01,
+    angularDeflection: 0.26 });
   assert.deepEqual(fromInit.indices, tight.indices);
   // (In its info for a cache's key, init's; absent without one, the module's default.)
   assert.equal(u.info.memoryBudget, budget);
@@ -1595,7 +1614,8 @@ test('elementaryStretchBudget: widthCylinder isotropic past a budget of 1 says i
   const data = new Uint8Array(TESS_MODELS.widthCylinder().finish().buffer);
   const t = new KerneTessellator();
   await t.init();
-  const said = async (budget?: number) => (await t.tessellate({ format: 'cad-brep', data, linearDeflection: 0.1,
+  const said = async (budget?: number) => (await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data,
+    linearDeflection: 0.1,
     angularDeflection: 0.26, elementaryStretchCap: 1, ...(budget !== undefined ? { elementaryStretchBudget: budget }
       : {}) })).kerne!.graded;
   const graded = await said(1);
@@ -1606,7 +1626,8 @@ test('elementaryStretchBudget: widthCylinder isotropic past a budget of 1 says i
 test('a tangled edge (tangledEdge: its curve crossing itself) stepped over and said, without the corpus: one tangle, '
   + 'on the edge both faces use, both faces named', { skip }, async () => {
   const t = await tessellator();
-  const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(TESS_MODELS.tangledEdge().finish().buffer),
+  const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(TESS_MODELS.tangledEdge().finish().buffer),
     linearDeflection: 0.01, angularDeflection: 0.26 });
   const tangles = r.kerne!.tangles ?? [];
   assert.equal(tangles.length, 1);

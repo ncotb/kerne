@@ -224,7 +224,7 @@ test('a STEP assembly through GLB and back, each compression, instanced or not: 
     const { scene: s } = await importStep(fs.readFileSync(assembly));
     const occt = new OcctTessellator();
     await occt.init();
-    await tessellateScene(s, new StepTessellator(occt), { edges: true });
+    await tessellateScene(s, new StepTessellator(occt), { target: 'rendering', edges: true });
     occt.dispose();
     for (const o of [{ compression: 'none' }, { compression: 'draco' }, { compression: 'meshopt' },
       { compression: 'none', instancing: true }] as GltfOptions[]) {

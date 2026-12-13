@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode, PoolError,
+import { TARGETS, BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode, PoolError,
   type PoolErrorCode, tessellateScene, TessellationError, type Scene, type TessellationRequest }
   from '@ncotb/cad-scene';
 
@@ -16,7 +16,8 @@ import { KernePool, PooledTessellator, spawnNodeWorker, type KernePoolOptions } 
 
 const backend = { module: new URL('./fake-backend.ts', import.meta.url).href, export: 'FakeTessellator' };
 const req = (...data: number[]): TessellationRequest => (
-  { format: 'step', data: new Uint8Array(data), rootId: 7, origin: [1, 2, 3], linearDeflection: 0.1,
+  { target: TARGETS.rendering, format: 'step', data: new Uint8Array(data), rootId: 7, origin: [1, 2, 3],
+    linearDeflection: 0.1,
   angularDeflection: 0.5 });
 const instance = (r: { backend?: string }) => r.backend;
 /** A PoolError with `code` (and whatever else `and` asks). */
@@ -589,10 +590,12 @@ test('a FallbackTessellator over two pools that both hang: each times out, and t
     const scene = { roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0], lods: [],
       brep: { model: cube().finish() } }], diagnostics: [], materials: [] } as
       unknown as Scene;
-    const s = await tessellateScene(scene, step as unknown as FallbackTessellator, { join: false, fill: false,
+    const s = await tessellateScene(scene, step as unknown as FallbackTessellator, { target: 'rendering', join: false,
+      fill: false,
       orient: false, measures: false, manifold: false });
     assert.equal(s.meshes.size, 0);
-    // (The fallback's two errors as they were, not wrapped in a tessellation failure of tessellateScene's own.)
+    // (The fallback's two errors as they were, not wrapped in a tessellation failure of tessellateScene's own; no face
+    // of a part that failed whole judged under the target.)
     assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.source?.id, d.code]),
       [['error', 5, 'tessellation.failed'], ['error', 5, 'fallback.failedToo']]);
     assert.deepEqual(s.diagnostics.map((d) => d.data), r.diagnostics.map((d) => d.data));

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { failedPart, type TessellationRequest, type TessellationResult, type Tessellator }
+import { TARGETS, failedPart, type TessellationRequest, type TessellationResult, type Tessellator }
   from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { parseStep } from '../packages/step-parser/src/index.ts';
@@ -61,7 +61,8 @@ if (import.meta.main) {
     const reps = solidReps(bytes), { scene } = await importStep(bytes);
     const parts = scene.parts.filter((p) => p.brep && reps.has(p.sources[0]?.id ?? -1));
     leftOut += reps.size - new Set(parts.map((p) => p.sources[0]!.id)).size;
-    return parts.map((p) => ({ format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer), linearDeflection: 0.05,
+    return parts.map((p) => ({ format: 'cad-brep', target: TARGETS.rendering,
+      data: new Uint8Array(p.brep!.model.buffer), linearDeflection: 0.05,
       angularDeflection: 0.5, edges: true }));
   }
   const chosen = corpusFiles().filter((f) => FILES.some((re) => re.test(f)));

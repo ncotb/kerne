@@ -88,7 +88,7 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   schema.dataset.key = 'stepSchema';
   schemaRow.append(schema);
   box.append(schemaRow);
-  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's and three.js's metres), or one chosen.
+  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's metres), or one chosen.
   const unitRow = document.createElement('label');
   unitRow.textContent = 'Unit';
   const unit = document.createElement('select');
@@ -110,9 +110,9 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
       (when === 'gltf' && f.gltf) || (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf)
       || (when === 'meshes' && !f.step) || (when === 'stepMeshes' && f.step && c.stepSchema === 'ap242'));
     schemaRow.hidden = !f.step;
-    const metres = f.gltf || c.format === 'threejs';
+    const metres = f.gltf;
     unit.options[0]!.text = metres ? 'Default: metre (the format\'s)' : 'Default: the source\'s, else millimetre';
-    unitNote.textContent = metres && c.unit !== 'default' && c.unit !== 'm' ? `${f.gltf ? 'glTF' : 'three.js'} `
+    unitNote.textContent = metres && c.unit !== 'default' && c.unit !== 'm' ? 'glTF '
       + 'readers take lengths for metres whatever is written: other applications will show the model at the wrong '
       + 'size.' : '';
     unitNote.hidden = !unitNote.textContent;
