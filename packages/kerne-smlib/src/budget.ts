@@ -1,12 +1,13 @@
 // The part's memory budget for SMLib, which has no point cap of its own and runs out of memory inside one call for a
-// shell: the part's memory estimated before meshing from tess-kerne's expected triangles (an injected
-// TriangleEstimator: kerne-workers' worker's), scaled to SMLib's by surface kind and to bytes; past the budget the
-// part's linear deflection grows until the estimate fits, or the part is refused where even the coarsest deflection
-// (a hundredth of the part's size) doesn't fit.
+// shell: the part's memory estimated before meshing from the expected triangles the request carries (tess-kerne's
+// counts from its own meshing of the part, which FallbackTessellator passes on: TessellationRequest's
+// expectedTriangles), scaled to SMLib's by surface kind and to bytes. Past the budget the part's linear deflection
+// is coarsened once, by the 1/d rule, or the part refused where even the coarsest deflection (a hundredth of the
+// part's size) wouldn't fit by that rule. A part without a count for every face and surface item has no budget.
 
-import type { Diagnostic, TessellationRequest, TriangleEstimate, TriangleEstimator } from '@ncotb/cad-scene';
+import { type BrepData, ITEM_KIND, SURFACE_KIND } from '@ncotb/cad-brep';
+import type { Diagnostic, ExpectedTriangles, TessellationRequest } from '@ncotb/cad-scene';
 import { coded } from '@ncotb/cad-scene';
-import { SURFACE_KIND } from '@ncotb/cad-brep';
 
 /** WebAssembly's 4 GB less half a GB, as tess-kerne's default (its tess_kerne_api.cpp). */
 export const DEFAULT_MEMORY_BUDGET = 3.5 * 2 ** 30;
@@ -36,8 +37,11 @@ export const UNMEASURED_RATIO = Object.values(KIND_RATIO).reduce<number>((a, b) 
 /** The coarsest linear deflection the budget may ask for, as a fraction of the part's size. */
 export const COARSEST = 0.01;
 
-/** The rounds of re-estimating at a coarser deflection before giving up on fitting. */
-const ROUNDS = 6;
+/**
+ * The deflection's growth past the 1/d rule's fit: triangles go a little slower than 1/d where the boundary's
+ * samples count, so a little coarser.
+ */
+const MARGIN = 1.05;
 
 export interface BudgetPlan {
   /** The linear deflection to mesh at: the request's, or coarser. */
@@ -49,39 +53,60 @@ export interface BudgetPlan {
   refused?: boolean;
 }
 
-/** An estimate's bytes: each face's expected triangles times its kind's ratio, times the bytes a triangle. */
-function bytesOf(e: TriangleEstimate): number {
+/**
+ * Each face's and surface item's surface kind (cad-brep's SURFACE_KIND) by the id tess-kerne counts it under: a face's
+ * own; a surface item's, else its surface's (tess_kerne_api.cpp's SurfaceFaces).
+ */
+export function surfaceKinds(m: BrepData): Map<number, number> {
+  const kinds = new Map<number, number>();
+  for (let f = 0; f < m.face.id.length; f++) kinds.set(m.face.id[f]!, m.surface.kind[m.face.surface[f]!]!);
+  for (let i = 0; i < m.item.kind.length; i++) {
+    if (m.item.kind[i] !== ITEM_KIND.surface) continue;
+    const s = m.item.ref[i]!;
+    kinds.set(m.item.id[i] || m.surface.id[s]!, m.surface.kind[s]!);
+  }
+  return kinds;
+}
+
+/**
+ * The counts' bytes at the request's deflection: each face's expected triangles times its kind's ratio, times the
+ * bytes a triangle; undefined where a face or surface item of `kinds` has no count (none given, NaN, or id 0).
+ */
+function bytesOf(e: ExpectedTriangles, kinds: ReadonlyMap<number, number>): number | undefined {
+  const count = new Map<number, number>();
+  for (let k = 0; k < e.entityId.length; k++) count.set(e.entityId[k]!, e.expected[k]!);
   let tris = 0;
-  for (const f of e.faces) tris += f.expected * (KIND_RATIO[f.surfaceKind] ?? UNMEASURED_RATIO);
+  for (const [id, kind] of kinds) {
+    const n = count.get(id);
+    if (!id || n === undefined || !(n >= 0)) return undefined;
+    tris += n * (KIND_RATIO[kind] ?? UNMEASURED_RATIO);
+  }
   return tris * BYTES_PER_TRIANGLE;
 }
 
 /**
- * The deflection SMLib meshes `req` at under `budget` bytes (0: none): the request's where its estimate fits, or
- * where the part can't be estimated; else coarser, each round growing it by how far the estimate is over (expected
- * triangles go about as 1/d where the chord height rules; 5 % more, to fit in one round where they go a little
- * slower), at most the coarsest, until it fits; else refused.
+ * The deflection SMLib meshes `req` at under `budget` bytes (0: none), its faces' and surface items' kinds `kinds`
+ * (surfaceKinds): the request's where its estimate fits, or where it has no count for each of them; else coarser by
+ * how far the estimate is over (expected triangles go about as 1/d where the chord height rules; MARGIN more), at
+ * most the coarsest; refused where the 1/d rule puts the estimate there past the budget. One round, not estimated
+ * again: where the angle rules a face's count, coarsening leaves it, and SMLib meshes past the budget.
  */
-export async function planBudget(req: TessellationRequest, budget: number, estimate: TriangleEstimator):
-  Promise<BudgetPlan> {
+export function planBudget(req: TessellationRequest, budget: number, kinds: ReadonlyMap<number, number>):
+  BudgetPlan {
   const from = req.linearDeflection, asAsked = { linearDeflection: from, estimate: 0 };
-  if (!(budget > 0)) return asAsked;
-  const first = await estimate(req);
-  if (!first) return asAsked;
-  let lin = from, bytes = bytesOf(first);
+  const e = req.expectedTriangles;
+  if (!(budget > 0) || !e) return asAsked;
+  const bytes = bytesOf(e, kinds);
+  if (bytes === undefined) return asAsked;
   if (bytes <= budget) return { linearDeflection: from, estimate: bytes };
-  // (A coarsest below the request's deflection: nothing coarser tried, refused at the request's.)
-  const coarsest = COARSEST * first.partSize;
-  for (let round = 0; round < ROUNDS && bytes > budget && lin < coarsest; round++) {
-    lin = Math.min(coarsest, lin * (bytes / budget) * 1.05);
-    const e = await estimate({ ...req, linearDeflection: lin });
-    if (!e) return asAsked;
-    bytes = bytesOf(e);
+  // (A coarsest below the request's deflection, or none known: nothing coarser, refused at the request's.)
+  const coarsest = COARSEST * e.partSize;
+  const lin = coarsest > from ? Math.min(coarsest, from * (bytes / budget) * MARGIN) : from;
+  const at = bytes * from / lin;
+  if (at <= budget) {
+    return { linearDeflection: lin, estimate: at,
+      diagnostic: coded('warning', 'smlib.memoryCoarsened', { budget, estimate: at, from, to: lin }) };
   }
-  if (bytes <= budget) {
-    return { linearDeflection: lin, estimate: bytes,
-      diagnostic: coded('warning', 'smlib.memoryCoarsened', { budget, estimate: bytes, from, to: lin }) };
-  }
-  return { linearDeflection: from, estimate: bytes, refused: true,
-    diagnostic: coded('error', 'smlib.memoryRefused', { budget, estimate: bytes, linearDeflection: lin }) };
+  return { linearDeflection: from, estimate: at, refused: true,
+    diagnostic: coded('error', 'smlib.memoryRefused', { budget, estimate: at, linearDeflection: lin }) };
 }

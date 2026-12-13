@@ -17,6 +17,7 @@ import { documentActivity, onReactivated, UpdateCheck, updateText } from './upda
 import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, systemTheme, type ThemeChoice,
   VIEW_BACKGROUNDS } from './theme.ts';
 import { askUrl, showBusy, showDialog } from './dialog.ts';
+import { bench, showBenchResults } from './bench.ts';
 import { installBack, reloadPage } from './back.ts';
 import { formatIds, modelIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from './step-ids.ts';
 import { count, faceCausesOf, itemDiagnostics, ofKind, problemCounts, showProblems, targetWarning }
@@ -26,7 +27,7 @@ import { AXES, DEFAULT_SECTIONS, type SectionSettings } from './section.ts';
 import { highlightForNode, highlightForPick, Highlighter, instancesOf, nodeForPick, nodesAlong, piecesOf, sphereOf,
   type PickLevel } from './selection.ts';
 import { addSideHandle } from './side-handle.ts';
-import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
+import { DEFAULT_RENDER, renderFor, type RenderSettings } from './style.ts';
 import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
 import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
@@ -208,6 +209,11 @@ export interface Ui {
   showSettings(): Promise<void>;
   /** Settings changed through their controls remembered (off while a replay sets them). */
   remember: boolean;
+  /**
+   * What acts on the selection leaves it selected rather than clearing it (`thenClear`): while an older recording,
+   * made before the selection was cleared after, replays.
+   */
+  keepSelection: boolean;
   /** Mesh again (About's button), recorded as `About/Mesh again`. */
   meshAgain(): Promise<void>;
   /** What happens, as it happens (for the recorder). */
@@ -220,7 +226,7 @@ export interface Ui {
 export type UiEvent =
   | { type: 'load'; url?: string; files?: File[] }
   | { type: 'loaded'; report: Record<string, unknown> }
-  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double'; ids: readonly number[] }
+  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared'; ids: readonly number[] }
   | { type: 'pick'; clientX: number; clientY: number; add: boolean; id?: number; point?: number[] }
   | { type: 'status'; text: string; error: boolean }
   | { type: 'appearance'; id: number; override: AppearanceOverride }
@@ -524,6 +530,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }
   };
   // (With the model open: its file and author, objects and triangles, as they are now; its metadata.)
+  // About's rendering benchmark (bench.ts): a busy note while it runs, its progress on the status line.
+  const benchmark = async () => {
+    const model = panel?.model;
+    if (!model || viewer.loading) return say('the benchmark needs the model loaded and meshed', true);
+    const done = showBusy('benchmarking', 'Rendering benchmark', 'Drawing the model in each case: up to a minute.');
+    let r;
+    try {
+      r = await bench(viewer, model, (k, n) => say(`benchmark: case ${k + 1} of ${n}`));
+    } finally {
+      done();
+    }
+    say('benchmark done');
+    await showBenchResults(r);
+  };
   const about = () => {
     const m = viewer.model, s = m && viewer.stats();
     const author = typeof m?.properties.author === 'string' ? ` (${m.properties.author})` : '';
@@ -531,7 +551,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
       ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
     file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
-    problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
+    problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary),
+    benchmark: () => void benchmark() } : undefined,
     updates, () => ui.reload ? ui.reload() : reloadPage(),
     () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)),
     () => viewer.clearCache().then(() => {
@@ -1066,8 +1087,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   edgeWidth.show(look.edgeStyle === 'fat');
   // (Edge lines' default the device's, chosen or detected, as Device sets it.)
   appearances.add({ defaults: () => useDefaults(appearances, (path) => path !== 'Appearances/Edge lines' ? undefined
-    : viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin') }, 'defaults').name('Use appearance defaults');
-  const lighting = sgui.addFolder('Lighting');
+    : renderFor(viewer.device).edgeStyle ?? DEFAULT_RENDER.edgeStyle) }, 'defaults').name('Use appearance defaults');
+  // (Keyed by its old title, Lighting: what's remembered and recorded keeps its paths.)
+  const lighting = keyed(sgui.addFolder('Rendering'), 'Lighting');
   lighting.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
   lighting.add(look, 'shininess', 0, 100, 1).name('Shininess').onChange(restyle);
   lighting.add(look, 'specular', 0, 1, 0.05).name('Specular').onChange(restyle);
@@ -1078,8 +1100,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
   lighting.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
     .onChange(restyle);
+  // Transparent faces depth-peeled (peel.ts); its layers' limit taken only while it's on.
+  const peelControl = lighting.add(look, 'peel').name('Depth-peeled transparency');
+  const peelLayers = lighting.add(look, 'peelLayers', 1, 16, 1).name('Maximum layers').onChange(restyle);
+  peelControl.onChange((on: boolean) => {
+    peelLayers.enable(on);
+    restyle();
+  });
+  peelLayers.enable(look.peel);
   // (Keyed by its old label; it set the four lights alone then.)
-  keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use lighting defaults'),
+  keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use rendering defaults'),
     'Reset lighting to defaults');
   sectionLook.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
     .name('Cap style').onChange(restyle);
@@ -1102,13 +1132,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     shown();
   };
   // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile and its edge
-  // lines (thin but on desktops: Viewer.render).
+  // lines (style.ts's renderFor).
   const device = { choice: 'auto' as DeviceClass | 'auto' };
   const deviceControl = sgui.add(device, 'choice', { [`Auto (${viewer.detectedDevice})`]: 'auto', Phone: 'phone',
     Tablet: 'tablet', Desktop: 'desktop' }).name('Device').onChange((c: DeviceClass | 'auto') => {
     viewer.device = c === 'auto' ? viewer.detectedDevice : c;
     Object.assign(settings, profileSettings(DEVICE_PROFILES[viewer.device]));
-    look.edgeStyle = viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin';
+    look.edgeStyle = renderFor(viewer.device).edgeStyle ?? DEFAULT_RENDER.edgeStyle;
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();
@@ -1272,7 +1302,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     describe();
   };
   /** Sets the selection; from the 3D view (or code), the tree follows. */
-  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' = 'api',
+  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared' =
+    'api',
     reveal = true) => {
     selected = [...new Set(ids)];
     asked = undefined;
@@ -1324,7 +1355,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const opacityRecorded = (ids: readonly number[], alpha: number | undefined) =>
     overridesRecorded(() => appearance((m) => m.setOpacity(ids, alpha ?? 'default')));
   // A node's menu (the tree's row's, or the view's for what was clicked: `header` then, the node as its row shows it).
-  const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void) => {
+  // With `selection`, the menu of the selection (the view's background clicked while something's selected), `id` one
+  // of it: its items act on all of it, its header says how many.
+  const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void, selection = false) => {
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!nodes) return;
     // Its errors and warnings, and everything's in it (problems.ts's itemDiagnostics): an item only if there are any.
@@ -1336,11 +1369,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (The target's warnings not counted, as the problems dialog's title doesn't: problems.ts.)
     const warnings = mine.filter((d) => d.severity === 'warning' && !targetWarning(d)).length;
     const name = nodes.nodes[id]!.name;
-    const targets = selected.length > 1 && selected.includes(id) ? [...selected] : [id];
+    const targets = selection || selected.length > 1 && selected.includes(id) ? [...selected] : [id];
+    // (On the selection, every node of it: cleared after, as Selection's buttons do: thenClear.)
+    const onSelected = selected.length > 0 && targets.length === selected.length &&
+      targets.every((t) => selected.includes(t));
     const each = (o: (t: number) => AppearanceOverride) => {
       const list = targets.map((t) => [t, o(t)] as const);
       appearance((m) => { for (const [t, v] of list) m.setOverride(t, v); });
       for (const [t, v] of list) hooks.onEvent?.({ type: 'appearance', id: t, override: v });
+      if (onSelected) thenClear();
+    };
+    const opacity = (alpha: number | undefined) => {
+      opacityRecorded(targets, alpha);
+      if (onSelected) thenClear();
     };
     // (On several: how many, `Hide 5`; Remove's those with an override, which it changes.)
     const many = (label: string, n: number) => (targets.length > 1 ? `${label} ${compact(n)}` : label);
@@ -1351,9 +1392,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     showMenu(x, y, [
       // What it's for first: everything along the line of sight (the view's), its details.
       ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
-      { key: 'details', label: 'Details', action: () => showDetailsOf([id], 'Details') },
+      { key: 'details', label: 'Details', action: () => selection ? showDetailsOf(targets, 'Selected')
+        : showDetailsOf([id], 'Details') },
+      // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
+      ...(!header && nodes.hasChildren(id) ? [
+        { key: 'expandAll', label: 'Expand all', action: () => panel?.expandAll(id) },
+        { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
       // Visibility and appearance, folded: Hide and Show first, Override Appearance... last.
-      { key: 'appearanceGroup', label: 'Visibility and appearance', divider: true, items: [
+      { key: 'appearanceGroup', label: 'Visibility and appearance', items: [
         // Hide takes away a reveal first (a node can't be both).
         { key: 'hide', label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden),
           action: () => each((t) => {
@@ -1371,17 +1417,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
         // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
         { key: 'makeTransparent', label: many('Make transparent', targets.length),
-          action: () => opacityRecorded(targets, transparency.opacity) },
+          action: () => opacity(transparency.opacity) },
         { key: 'restoreOpacity', label: many('Restore opacity', targets.length),
-          action: () => opacityRecorded(targets, undefined) },
+          action: () => opacity(undefined) },
         ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
           action: () => each(() => ({})) }] : []),
-        { key: 'overrideAppearance', label: 'Override Appearance...', action: () => editAppearance(id) },
+        ...(selection && targets.length > 1 ? [] : [{ key: 'overrideAppearance', label: 'Override Appearance...',
+          action: () => editAppearance(id) }]),
       ] },
-      // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
-      ...(!header && nodes.hasChildren(id) ? [
-        { key: 'expandAll', label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
-        { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
       // What acts on the selection, folded. (Those acting on it greyed while nothing is selected, as their buttons
       // are; Exit reveal not.)
       { key: 'selectionGroup', label: 'Selection', items: [
@@ -1394,15 +1437,37 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
         { key: 'hideSelected', label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
         { key: 'showSelected', label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
+        // (As Selection's Transparency buttons, whatever the menu was opened on: a part over the selection.)
+        { key: 'makeSelectedTransparent', label: 'Make selected transparent', disabled: !selected.length,
+          action: () => press(makeControl) },
+        { key: 'restoreSelectedOpacity', label: 'Restore selected opacity', disabled: !selected.length,
+          action: () => press(restoreControl) },
         { key: 'revealSelected', label: revealName(), disabled: !selected.length && !nodes.revealing,
           action: () => press(revealControl) },
         { key: 'selectedDetails', label: 'Selected details', disabled: !selected.length,
           action: () => showDetailsOf(selected, 'Selected') },
       ] },
-      ...(errors + warnings ? [{ key: 'problems', label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
-        divider: true, action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
+      ...(!selection && errors + warnings ? [{ key: 'problems',
+        label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
+        action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
           : `${name} and everything in it`) }] : []),
-    ], header ? nodeLabel(nodes, id) : undefined);
+    ], !header ? undefined : selection && targets.length > 1 ? selectionLabel(targets.length) : nodeLabel(nodes, id));
+  };
+  // The selection's menu's header: how many are selected.
+  const selectionLabel = (n: number) => {
+    const el = document.createElement('div');
+    el.textContent = `Selected: ${compact(n)}`;
+    return el;
+  };
+  // The view's menu on its background: the selection's, or with nothing selected what acts on the whole model.
+  const backgroundMenu = (x: number, y: number) => {
+    if (selected.length) return nodeMenu(selected[0]!, x, y, true, undefined, true);
+    showMenu(x, y, [
+      { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
+      { key: 'selectAll', label: 'Select all', action: () => ui.selectAll() },
+      { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
+      { key: 'zoomAll', label: 'Zoom all', action: () => press(zoomAll) },
+    ]);
   };
   viewer.onModel = (nodes) => {
     // Save... saves the file of the model shown (a load that fails before showing its model leaves the last one).
@@ -1483,7 +1548,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hover();
   };
   // A right-click or long press on the view: the node there gets the tree's menu and the tree's focus (outlined), the
-  // selection left as it is; on nothing, no menu, the cursor where it was, its node's highlight gone.
+  // selection left as it is; on nothing (the background), the selection's menu, or with nothing selected the view's
+  // (backgroundMenu), the cursor where it was, its node's highlight gone.
   const cursorOff = () => {
     cursorNode = undefined;
     hover();
@@ -1494,6 +1560,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const id = picked(nodes, panel, hit);
     if (id === undefined) {
       cursorOff();
+      backgroundMenu(at.clientX, at.clientY);
       return;
     }
     panel.setFocus(id);
@@ -1637,6 +1704,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (The open Override Appearance... shows its node's override as it now is.)
     if (!fromPanel) refreshAppearance();
   };
+  // What acts on the selection (Hide selected, Show selected, Reveal selected, Make transparent, Restore opacity, and
+  // the menus' items on it) clears it after: its effect is then seen as it is, not under the selection's highlight.
+  // Recorded as a selection (`cleared`), which replay applies (a menu's items replay as the overrides they set, not
+  // as themselves); an older recording's replay keeps the selection (`keepSelection`), as it was made.
+  const thenClear = () => {
+    if (!ui.keepSelection && selected.length) select([], 'cleared');
+  };
   const hide = (hidden: boolean, ids: readonly number[] = selected) => appearance((m) => m.setHidden(ids, hidden));
   // Hide others and Show others (Selection's, and the menu's): every reveal gone, then the others hidden or shown.
   const hideOthers = (hidden: boolean, others: readonly number[]) => appearance((m) => {
@@ -1681,12 +1755,21 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     selected: () => selected,
     select: (ids, source = 'api') => select(ids, source),
     selection,
-    hideSelected: () => hide(true),
-    showSelected: () => hide(false),
-    // (Exit reveal while anything is revealed: every reveal gone.)
+    hideSelected: () => {
+      hide(true);
+      thenClear();
+    },
+    showSelected: () => {
+      hide(false);
+      thenClear();
+    },
+    // (Exit reveal while anything is revealed: every reveal gone, the selection kept.)
     revealSelected: () => {
       if (viewer.nodes?.revealing) appearance((m) => m.clearReveal());
-      else if (selected.length) appearance((m) => m.setRevealed(selected));
+      else if (selected.length) {
+        appearance((m) => m.setRevealed(selected));
+        thenClear();
+      }
     },
     hideOthers: () => {
       const nodes = viewer.nodes;
@@ -1698,7 +1781,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     },
     // (Edges, curves and points aren't made transparent: a wireframe stays as it is.)
     setOpacity: (alpha) => {
-      if (selected.length) appearance((m) => m.setOpacity(selected, alpha ?? 'default'));
+      if (!selected.length) return;
+      appearance((m) => m.setOpacity(selected, alpha ?? 'default'));
+      thenClear();
     },
     // (Every reveal gone too, as with Hide others and Show others.)
     showAll: () => appearance((m) => {
@@ -1839,6 +1924,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ...sgui.controllersRecursive()].map(controlPath),
     showSettings: () => showSettings(),
     remember: true,
+    keepSelection: false,
     meshAgain: async () => {
       hooks.onEvent?.({ type: 'meshAgain' });
       await meshAgain();
@@ -2066,8 +2152,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     { key: 'zoomSelected', label: 'Zoom selected', disabled: !selected.length, action: () => press(zoomSelected) },
     { key: 'rollPlus', label: 'Roll +45\u00b0', action: () => press(rollPlus) },
     { key: 'rollMinus', label: 'Roll -45\u00b0', action: () => press(rollMinus) },
-    ...AXIS_VIEWS.map(({ view: v, name }, i) => ({ key: `view.${v}`, label: name, divider: i === 0,
-      action: () => pressView(v, false) })),
+    ...AXIS_VIEWS.map(({ view: v, name }) => ({ key: `view.${v}`, label: name, action: () => pressView(v, false) })),
   ]);
   hint(zoomAll, 'f');
   hint(zoomSelected, 'f');

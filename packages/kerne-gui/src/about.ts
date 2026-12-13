@@ -22,7 +22,8 @@ export const REPOSITORY = 'https://github.com/ncotb/kerne';
  * that closed it.
  */
 export async function showAbout(model?: { rows: [string, string][]; properties: Properties;
-  stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void },
+  stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void;
+  benchmark?: () => void },
   updates?: UpdateCheck, reload: () => void = () => location.reload(), client?: () => void,
   clearCache?: () => Promise<void>): Promise<'meshAgain' | undefined> {
   const update = document.createElement('p');
@@ -90,7 +91,9 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         ...(client ? [[{ text: 'Client details', action: client, key: 'clientDetails' }]] : []),
         ...(model ? [[{ text: 'Current model (' }, { text: 'details', key: 'modelDetails', action: () =>
           void showFileDetails(model.properties, model.stretched, model.file) }, { text: ', ' },
-        { text: 'errors/warnings', action: model.problems, key: 'problems' }, { text: '):' }], model.rows]
+        { text: 'errors/warnings', action: model.problems, key: 'problems' },
+        ...(model.benchmark ? [{ text: ', ' }, { text: 'rendering benchmark', action: model.benchmark,
+          key: 'benchmark' }] : []), { text: '):' }], model.rows]
           : ['No model open.']),
       ],
       buttons: [
