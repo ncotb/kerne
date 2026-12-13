@@ -133,8 +133,8 @@ const sphereOf = (viewer: Viewer) => {
 
 export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): CadViewer {
   let busy: Promise<unknown> = Promise.resolve();
-  const loadUrl = (url: string) => {
-    const p = ui.openUrl(url);
+  const loadUrl = (url: string, subtree?: string) => {
+    const p = ui.openUrl(url, undefined, subtree);
     busy = p;
     return p;
   };
@@ -258,6 +258,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     if (starting) return;
     const url = new URL(location.pathname, location.origin);
     if (src.url) url.searchParams.set('model', modelParam(src.url));
+    if (src.url && src.subtree !== undefined) url.searchParams.set('subtree', src.subtree);
     setAddress(withPageOptions(url));
     try {
       if (src.url) sessionStorage.removeItem(LOCAL_FILE_KEY);
@@ -288,6 +289,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     const url = new URL(location.pathname, location.origin);
     const from = ui.currentUrl();
     if (from) url.searchParams.set('model', modelParam(from));
+    const subtree = ui.source()?.subtree;
+    if (from && subtree !== undefined) url.searchParams.set('subtree', subtree);
     // Its deflections where they aren't the device's profile (or always, with Include device defaults), so the link
     // meshes it as it's shown.
     const m = viewer.model?.meshedWith;
@@ -374,7 +377,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
       return;
     }
     if (url) {
-      const r = await loadUrl(url);
+      // (subtree=: a node of the model's tree loaded alone.)
+      const r = await loadUrl(url, params.get('subtree') ?? undefined);
       if (r.error) return;
     } else {
       ui.empty();

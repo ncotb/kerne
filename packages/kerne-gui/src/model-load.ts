@@ -17,6 +17,8 @@ import { import3mf } from '@ncotb/3mf-import';
 import { importGltf, type GltfImportOptions } from '@ncotb/gltf-import';
 import { importStep, type ImportOptions, type ImportProgress, type TextEncoding } from '@ncotb/step-import';
 import type { Format } from './formats.ts';
+import { OpenError } from './outcomes.ts';
+import { subtreeOf } from './subtree.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
@@ -133,6 +135,11 @@ export async function importModel(input: ModelInput, gltf: GltfImportOptions = {
 /** What a load reads (its input, taken), and how edges are found for meshes without their own (else the defaults). */
 export interface ModelSource {
   input?: ModelInput;
+  /**
+   * The node of the file's tree to load alone, with what's beneath it (a tree path: cad-scene's tree-paths.ts), in its
+   * own frame (cad-scene's subScene); absent: the whole file.
+   */
+  subtree?: string;
   edges?: EdgeDetection;
   /** A STEP file's text encoding (step-import's `encoding`): auto where not given. */
   encoding?: TextEncoding | 'auto';
@@ -149,7 +156,13 @@ function importTaken(source: ModelSource, gltf: GltfImportOptions,
   const input = source.input;
   if (!input) throw new Error('loadModelIn: the source has no input (already taken)');
   source.input = undefined;
-  return importModel(input, gltf, step);
+  const subtree = source.subtree;
+  return importModel(input, gltf, step).then((scene) => {
+    if (subtree === undefined) return scene;
+    const sub = subtreeOf(scene, subtree);
+    if (!sub) throw new OpenError('noSubtree', `no node ${subtree} in the file's tree`);
+    return sub;
+  });
 }
 
 export type ModelEvent =

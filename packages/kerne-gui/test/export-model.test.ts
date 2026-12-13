@@ -117,3 +117,25 @@ test('exportModel: the unit asked for reaches every exporter, the format\'s defa
   assert.ok(Math.abs(await scale({ unit: 'cm' }) - 0.1) < 1e-7);
   assert.ok(Math.abs(await scale({}) - 1e-3) < 1e-10);
 });
+
+// A node exported alone (a node's Export..., the dialog's Sub-tree): only it and what's beneath it, in its own frame,
+// with the look it has in the whole model (asm/sub's override: the red at half opacity); a path naming nothing fails.
+test('exportModel: a sub-tree alone, in its own frame, its look kept', async () => {
+  const gltf = async (o: Partial<ExportRequest>) => JSON.parse(bytes((await exportModel(meshed(), at, ask({
+    format: 'gltf', compression: 'none', ...o }))).chunks).toString()) as { nodes: { name?: string;
+      matrix?: number[]; translation?: number[]; children?: number[]; mesh?: number }[];
+    scenes: { nodes: number[] }[]; materials: { pbrMetallicRoughness: { baseColorFactor: number[] } }[] };
+  const whole = await gltf({}), sub = await gltf({ subtree: 'asm/sub' });
+  // (glTF's top nodes carry the frame, millimetres, Z up, to metres, Y up: the sub-tree's root one, its translation
+  // none, where the whole model's asm is moved 5 mm up, 0.005 m along y.)
+  const tops = (g: typeof sub) => g.scenes[0]!.nodes.map((k) => g.nodes[k]!);
+  const moved = (n: { matrix?: number[]; translation?: number[] }) => n.matrix?.slice(12, 15) ?? n.translation
+    ?? [0, 0, 0];
+  assert.deepEqual(tops(sub).map((n) => [n.name, moved(n)]), [['sub', [0, 0, 0]]]);
+  assert.deepEqual(tops(whole).map((n) => [n.name, moved(n).map((x) => Math.round(x * 1e6) / 1e6)]),
+    [['asm', [0, 0.005, 0]]]);
+  assert.ok(sub.nodes.length < whole.nodes.length);
+  assert.ok(sub.nodes.every((n) => n.name !== 'left' && n.name !== 'hidden'));
+  assert.deepEqual(sub.materials.map((m) => m.pbrMetallicRoughness.baseColorFactor[3]), [0.5]);
+  await assert.rejects(exportModel(meshed(), at, ask({ format: 'glb', subtree: 'asm/nowhere' })), Error);
+});

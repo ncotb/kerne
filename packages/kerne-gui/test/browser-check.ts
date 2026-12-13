@@ -1289,7 +1289,8 @@ await check('override appearance', async () => {
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
   expect(JSON.stringify(ownItems(a.items as string[])) === '["Expand all","Collapse all","Hide","Show","Reveal",' +
-      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
+      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance...",' +
+      '"Copy Tree Path","Export..."]' &&
     !!a.closed, `the menu (an assembly's: its subtree's folding first): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
@@ -1319,7 +1320,7 @@ await check('override appearance', async () => {
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
     '["Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance..."]',
+        '"Override Appearance...","Copy Tree Path","Export..."]',
     `a long press: ${j}`);
   // Recorded once each change was made (the box's input not, its change yes), Hide and Show selected as buttons.
   expect(a.rec.events.filter((e) => e.type === 'appearance').length === 7, `recorded: ${JSON.stringify(
@@ -5067,6 +5068,73 @@ await check('operation notices', async () => {
 // dialog staying open; Select by ID (Selection) reads what's typed in its dialog: a part's id selects every placement,
 // a face's turns the tree's detail on and selects its face nodes, anything else is said; the details panel lists the
 // selection's ids, cut short past about 50 characters.
+// Sub-trees (cad-scene's tree paths and subScene): as1's rod assembly loaded alone by the address (subtree=), its tree
+// just it, the link carrying it; Copy Tree Path on a part of it copying the whole file's path; a part's Export... with
+// its Sub-tree filled in (the path in the model as loaded), the file holding that part alone; and a path the file's
+// tree has no node at, an open's failure of its own kind.
+await check('sub-trees', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&subtree=${encodeURIComponent(
+    'as1/rod-assembly_1')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const m = ui.panel().model;
+    const paths = m.nodes.filter((n) => n.kind === 'assembly' || n.kind === 'part').map((n) => m.pathOf(n.id)).sort();
+    ui.panel().setExpanded(m.nodes.filter((n) => n.kind === 'assembly').map((n) => n.id));
+    await frame();
+    const menu = async (path, action) => {
+      const id = m.find(path);
+      ui.panel().scrollToRow(id, 0);
+      await frame();
+      const row = [...document.querySelectorAll('#tree .tree-row')].find((x) => +x.dataset.id === id);
+      const b = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
+        clientY: b.top + 5 }));
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === action)
+        .click();
+      await frame();
+    };
+    let copied;
+    navigator.clipboard.writeText = async (t) => { copied = t; };
+    await menu('rod-assembly_1/nut_2', 'copyTreePath');
+    await new Promise((res) => setTimeout(res, 50));
+    const copy = { copied, outcome: ui.outcomes().at(-1) };
+    // A part's Export..., uncompressed GLB, its bytes kept.
+    let bytes;
+    window.showSaveFilePicker = async (o) => ({ name: o.suggestedName, createWritable: async () => ({
+      write: async (d) => { bytes = new Uint8Array(await d.arrayBuffer()); }, close: async () => {} }) });
+    await menu('rod-assembly_1/nut_1', 'exportNode');
+    let d;
+    for (let i = 0; i < 200 && !d; i++) { d = document.querySelector('dialog.cv-dialog'); if (!d) await frame(); }
+    const field = d.querySelector('input[data-key=subtree]').value;
+    const choose = (key, v) => { const x = d.querySelector('select[data-key=' + key + ']'); x.value = v;
+      x.dispatchEvent(new Event('change')); };
+    choose('format', 'glb');
+    choose('compression', 'none');
+    d.querySelector('button.primary').click();
+    for (let i = 0; i < 600 && ui.outcomes().at(-1)?.op !== 'export'; i++) await frame();
+    const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer,
+      bytes.byteOffset).getUint32(12, true))));
+    return { paths, subtree: viewer.model.subtree, link: cadViewer.link(), copy, field,
+      exported: { outcome: ui.outcomes().at(-1), names: json.nodes.map((n) => n.name) } };
+  })()`) as { after: { paths: string[]; subtree: string; link: string; copy: { copied: string; outcome: {
+    op: string; path: string; ok: boolean } }; field: string; exported: { outcome: { op: string; ok: boolean;
+      name: string }; names: string[] } } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(JSON.stringify(a.paths) === '["rod-assembly_1","rod-assembly_1/nut_1","rod-assembly_1/nut_2",' +
+    '"rod-assembly_1/rod_1"]' && a.subtree === 'as1/rod-assembly_1', `loaded alone: ${j}`);
+  expect(new URL(a.link, 'https://x').searchParams.get('subtree') === 'as1/rod-assembly_1', `the link: ${j}`);
+  expect(a.copy.copied === 'as1/rod-assembly_1/nut_2' && a.copy.outcome.op === 'copyPath' && a.copy.outcome.ok
+    && a.copy.outcome.path === a.copy.copied, `Copy Tree Path: ${j}`);
+  expect(a.field === 'rod-assembly_1/nut_1' && a.exported.outcome.op === 'export' && a.exported.outcome.ok
+    && a.exported.outcome.name === 'nut_1.glb' && a.exported.names.includes('nut_1')
+    && !a.exported.names.some((n) => n === 'nut_2' || n === 'rod_1'), `a part's Export...: ${j}`);
+  const missing = (await page(`?url=${encodeURIComponent('/content/as1.stp')}&subtree=${encodeURIComponent(
+    'as1/nope')}&check`, `(async () => { await cadViewer.ready; await cadViewer.idle();
+    return ui.outcomes().at(-1); })()`) as { after: { op: string; ok: boolean; code: string } }).after;
+  expect(missing.op === 'open' && !missing.ok && missing.code === 'noSubtree', `no such node: ${JSON.stringify(
+    missing)}`);
+  return undefined;
+});
 await check('step ids', async () => {
   const copy = (await page(`?url=${encodeURIComponent('/content/broken.stp')}&check=dialogs`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
