@@ -29,13 +29,8 @@ The viewer already has the hooks fixes need: `cadViewer.idle()`, `viewer.frames.
 
 ## Decisions for the user
 
-1. **A loaded run.** A script that runs the browser check (or chosen checks, several times each) while busy loops hold a set number of cores, to reproduce the failures and prove the fixes:
-   - (a) a tool only, run by hand when a check is suspected;
-   - (b) also part of the pre-deploy gate: one loaded run of the whole check, at a load of about the core count, beside the idle run. This catches new load-sensitive checks before a deploy, at the cost of a second run of the check (about as long as the first).
-2. **The corpus check's timeout.** `bug24024_slow_import.stp`'s part meshes near the worker's time limit:
-   - (a) the corpus checks give the workers a limit counted in work rather than time (where the backends can report work: tess-kerne can, SMLib and OCCT cannot without changes), so the outcome is the same on any host;
-   - (b) the corpus checks run that file with a time limit well above its idle time, and its row records the limit, so a timeout means a real regression;
-   - (c) the file's row is left out of the count comparison, with its time kept in the log.
+1. **A loaded run.** Decided (the user, 2026-12-13): **a tool only**, run by hand when a check is suspected; the pre-deploy gate stays as it is. The alternative was one loaded run of the whole check in the gate beside the idle run.
+2. **The corpus check's timeout.** Decided (the user, 2026-12-13): **a generous time limit**: the corpus checks run `bug24024_slow_import.stp` with a time limit well above its idle time, its row recording the limit, so a timeout means a real regression. The alternatives were a limit counted in work (only tess-kerne can count it) and the file's row left out of the count comparison.
 
 ## Steps
 
@@ -45,8 +40,8 @@ The viewer already has the hooks fixes need: `cadViewer.idle()`, `viewer.frames.
 4. **"zoom while loading":** the viewer reports each refit with its own `performance.now()` (a hook for checks, the way `onStatus` is), and the check reads those times rather than sampling the camera. The viewer's throttle is unchanged; only the measurement moves.
 5. **"replay in real time":** the replay's report gains each step's scheduled and actual time (as data). The check then asks that the gaps between scheduled times are kept and that the pause is cut to 1 s from the frame the drag ended in, both measured from actual times, and it judges lateness against the frames' own lateness rather than against 150 ms of wall time.
 6. **"shot"** and **"tap marks and cube faces":** find the cause with the harness (instrumenting the page: resize events and the fit's inputs for shot; the touch handlers' and cube's readiness for the first tap), then fix whichever side is wrong. If the viewer is wrong (a fit computed before the last resize, a first tap dropped), the fix is the viewer's and its check stays as it is.
-7. **The corpus check** by decision 2, in the lanes' code (cad-scene's tessellation and the corpus checks).
-8. **The dev notes and `docs/backlog.md`:** the entries removed as each is fixed; the harness described in kerne-gui's dev notes (the browser check), and in the pre-deploy gate if decision 1 is (b).
+7. **The corpus check** by decision 2 (that file's own time limit), in the lanes' code (the corpus checks).
+8. **The dev notes and `docs/backlog.md`:** the entries removed as each is fixed; the harness described in kerne-gui's dev notes (the browser check).
 
 ## Who and when
 

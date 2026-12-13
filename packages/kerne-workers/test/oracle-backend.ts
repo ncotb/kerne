@@ -8,7 +8,8 @@ export class OracleTessellator implements Tessellator {
     supportsFaceIds: true, supportsEdges: false, supportsCurves: false };
   async init(): Promise<void> {}
   async tessellate(req: TessellationRequest): Promise<TessellationResult> {
-    return { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics: [],
+    return { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+      splitOfBy: 'position', diagnostics: [],
       ...(req.measures ? { oracle: oracleMeasures(req.data) } : {}) };
   }
   dispose(): void {}

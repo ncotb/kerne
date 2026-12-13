@@ -9,7 +9,8 @@
 // corpus;
 // SHOTS=<dir> saves a screenshot of each page there; EXTRA=<file>,... also loads those files and prints what the
 // page reports, with no expectations; BUILD=1 checks a build instead of the dev server, served below a path,
-// /viewer/, by a plain static server, as a build would be deployed; ONLY=<check>,... runs only the checks named)
+// /viewer/, by a plain static server, as a build would be deployed; ONLY=<check>,... runs only the checks named;
+// RESULTS=<file> writes each check's name, whether it passed, its time in ms and its failure as JSON there)
 
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -443,7 +444,8 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
   }
 }
 
-const results: [string, string][] = [];
+/** Each check run: whether it passed, its time, and what failed (for people). */
+const results: { name: string; ok: boolean; ms: number; message?: string }[] = [];
 // ONLY=<name>,<name>: only those checks (for mutation runs).
 const only = process.env.ONLY?.split(',');
 const check = async (name: string, f: () => Promise<string | undefined>) => {
@@ -451,8 +453,15 @@ const check = async (name: string, f: () => Promise<string | undefined>) => {
   // Progress on standard error, so a check that hangs can be told from a slow one.
   const t0 = Date.now();
   process.stderr.write(`${name}...`);
-  try { results.push([name, (await f()) ?? 'ok']); } catch (e) { results.push([name, `FAIL ${(e as Error).message}`]); }
-  process.stderr.write(` ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
+  let ok = true, message: string | undefined;
+  try {
+    const said = await f();
+    // (A check that returns words without throwing failed with them.)
+    if (said !== undefined) [ok, message] = [false, said];
+  } catch (e) { [ok, message] = [false, (e as Error).message]; }
+  const ms = Date.now() - t0;
+  results.push({ name, ok, ms, ...(message !== undefined ? { message } : {}) });
+  process.stderr.write(` ${(ms / 1000).toFixed(1)} s\n`);
 };
 const expect = (c: boolean, m: string) => { if (!c) throw new Error(m); };
 
@@ -6540,7 +6549,7 @@ await check('tess-kerne', async () => {
   expect(!e.meshing.cache || (e.meshing.cache.misses === 0 && e.meshing.cache.hits === 0),
     `keepFailing=1, kerne cached: ${l}`);
   // A face tess-kerne folds (face-failed's #20019), its fallback none: withheld, its error the target's verdict; with
-  // keepFailing=1, kept as tess-kerne made it, unjudged.
+  // keepFailing=1, still in error under the target but kept in the mesh as tess-kerne made it (the verdict's `kept`).
   for (const keep of ['0', '1']) {
     const f = await page(`?url=${encodeURIComponent('/content/face-failed.stp')}&backend=kerne&fallback=none`
       + `&keepFailing=${keep}&check`, `(async () => {
@@ -6548,12 +6557,13 @@ await check('tess-kerne', async () => {
       await cadViewer.idle();
       const ds = viewer.model.diagnostics;
       return { parts: viewer.model.parts, keep: viewer.model.meshedWith.keepFailing,
-        withheld: ds.filter((d) => d.code === 'face.verdict' && d.data.error).map((d) => d.data.face) };
+        inError: ds.filter((d) => d.code === 'face.verdict' && d.data.error).map((d) => [d.data.face, !!d.data.kept]) };
     })()`) as { after: { parts: { total: number; done: number; failed: number }; keep: boolean;
-      withheld: number[] } };
+      inError: [number, boolean][] } };
     const g = f.after, m = JSON.stringify(g);
-    expect(g.parts.done === 1 && g.keep === (keep === '1') && (keep === '1' ? g.withheld.length === 0
-      : g.withheld.includes(20019)), `face-failed, its fallback none, keepFailing=${keep}: ${m}`);
+    expect(g.parts.done === 1 && g.keep === (keep === '1') && g.inError.length > 0
+      && g.inError.some(([face]) => face === 20019) && g.inError.every(([, kept]) => kept === (keep === '1')),
+    `face-failed, its fallback none, keepFailing=${keep}: ${m}`);
   }
   const o = await page(`?url=${encodeURIComponent('/content/as1.stp')}&backend=occt&minAngle=5&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -6758,10 +6768,10 @@ await check('link to this view', async () => {
 // from the address (linearDeflection=: custom, in meshedWith, in the page's link), face=20019 (face-failed's face that
 // tess-kerne folds, its fallback none): selected, the tree's detail on, revealed and zoomed to (the camera nearer than
 // the whole model's), its Details saying it failed and why (the target's cause, crit-folds), the problems dialog
-// (check=dialogs) with its error; with keepFailing=1 (no target then) and heal=1 the same link selects the face meshed
-// (triangles, no cause); on conical-surface, part=12 the part; an id matching nothing, one that isn't an id, and a
-// profile= that names none, said in the address's problems. (What happens at tess-kerne's point cap is cad-scene's
-// tests'.)
+// (check=dialogs) with its error; with keepFailing=1 (its faces in error kept, under the target) and heal=1 the same
+// link selects the face meshed (triangles, no cause); on conical-surface, part=12 the part; an id matching nothing, one
+// that isn't an id, and a profile= that names none, said in the address's problems. (What happens at tess-kerne's point
+// cap is cad-scene's tests'.)
 await check('go to a face', async () => {
   const look = `(async () => {
     await cadViewer.idle();
@@ -14360,5 +14370,6 @@ if (staticServer) {
 await shutdown();
 const rounded = [lo, hi].map((v) => v.map((x) => +x.toFixed(3)));
 console.log(`expected: ${triangles} triangles, ${segments} edge segments, box ${JSON.stringify(rounded)}`);
-for (const [name, r] of results) console.log(`${r === 'ok' ? 'ok  ' : 'FAIL'} ${name}${r === 'ok' ? '' : `: ${r}`}`);
-process.exit(results.every(([, r]) => r === 'ok') ? 0 : 1);
+for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.ok ? '' : `: FAIL ${r.message}`}`);
+if (process.env.RESULTS) fs.writeFileSync(process.env.RESULTS, `${JSON.stringify(results, null, 1)}\n`);
+process.exit(results.every((r) => r.ok) ? 0 : 1);

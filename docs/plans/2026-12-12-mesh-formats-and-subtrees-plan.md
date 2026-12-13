@@ -68,10 +68,7 @@ The scene-format evaluation already expected the format to be dropped ("likely .
 
 One at a time, in this order; each with the alternatives.
 
-1. **Where a sub-tree is placed.**
-   - **(a) As in the whole model:** the sub-tree's root keeps its world placement, so exported pieces line up when brought back together.
-   - **(b) Its own frame:** the root's placement becomes the identity, the usual wish for printing one part.
-   - **(c) Both, by an option:** then which is the default.
+1. **Where a sub-tree is placed.** Decided (the user, 2026-12-13): **its own frame**, the root's placement the identity, the usual wish for printing one part; no option. The alternatives were the root keeping its world placement (pieces line up when brought back together) and both by an option.
 2. **STL and OBJ units and axes on import.** Neither format states either.
    - **Units:** millimetres (3D printing's and CAD's convention) or metres (Blender's), with an option either way.
    - **Axes:** Z up (CAD, printing) or Y up (OBJ from most modelers).
@@ -89,13 +86,8 @@ One at a time, in this order; each with the alternatives.
 5. **The lossless round trip three.js JSON leaves:**
    - **(a)** OBJ written with each float32's shortest exact decimal takes its place in `roundtrip_corpus` (text, exact, no instancing).
    - **(b)** Drop the lossless form; GLB and 3MF stay.
-6. **The partial load's names:**
-   - **Open Part of File...**, beside **Open file...**: asks for the path, then shows the picker.
-   - **Sub-tree** as the optional field in **Load Demo or URL...** and the export dialog.
-   - `subtree=` as the URL parameter, and `--subtree` in kerne-cli.
-
-   Or other names.
-7. **One sub-tree or several.** A repeated `--subtree` (and a list in the viewer) gives a scene with several roots. Or one only, for a start.
+6. **The partial load's names.** Decided (the user, 2026-12-13): **Open File Subtree...** beside **Open file...** (asks for the path, then shows the picker); **Sub-tree** as the optional field in **Load Demo or URL...** and the export dialog; `subtree=` as the URL parameter, and `--subtree` in kerne-cli. The alternatives were "part" wording (`part=` is taken by the address) and "root" wording (`root=`, `--root`).
+7. **One sub-tree or several.** Decided (the user, 2026-12-13): **one only, for a start**: one path per load or export. The alternative was several (a repeated `--subtree`, a list in the viewer), each root in its own frame and so overlapping at the origin.
 
 ## Steps
 
@@ -117,7 +109,7 @@ One at a time, in this order; each with the alternatives.
 
 **B. Tree paths in the library.** cad-scene gets the name paths the viewer uses: a module with `pathOf(scene, indexPath)` and `findPath(scene, path)`, the grammar as kerne-gui's README states it (old forms read as `model.ts` reads them). The viewer's `model.ts` then uses it rather than its own. The node-level grammar is shared; the detail paths (`faces/face#<id>`) stay the viewer's, since sub-trees name nodes only. This is the parity plan's phase 5 step 1 ("stable keys ... the same in the viewer and kerne-cli"), and settles its decision 5's "two siblings of one name": `:k`, as the viewer does now.
 
-**C. Sub-trees in the library.** `subScene(scene, paths, {placement})` in cad-scene returns a scene with the named nodes as its only roots, at their placement per decision 1. It keeps:
+**C. Sub-trees in the library.** `subScene(scene, path)` in cad-scene returns a scene with the named node as its only root, in its own frame (decisions 1 and 7). It keeps:
 
 - the components and parts they reach (no others);
 - their overrides and materials, their index paths renumbered;
@@ -130,11 +122,11 @@ Partial import is the same call right after the importer, before tessellation: t
 **D. The viewer:**
 
 1. **Copy Tree Path** in `nodeMenu` (so in the tree's menu and the view's) copies the clicked node's path to the clipboard. For a face or an edge, it copies the detail path. In a partial load, the path copied is the whole file's (the sub-tree's path, then the node's below it), so it names the same node in the file whichever way it's loaded next.
-2. **Export...** in `nodeMenu`, for a component or a part, opens the export dialog with its **Sub-tree** field filled in. The dialog's own **Export...** shows the field empty (the whole model). The file name is suggested from the node's name. The placement choice is shown if decision 1 is (c).
-3. **Load Demo or URL...** gets the optional **Sub-tree** field. **Open Part of File...**, beside **Open file...**, asks for the path, then shows the picker. A partial load is in the link (`subtree=`, decision 6) and in recordings, so a link or a replay loads the same part.
+2. **Export...** in `nodeMenu`, for a component or a part, opens the export dialog with its **Sub-tree** field filled in. The dialog's own **Export...** shows the field empty (the whole model). The file name is suggested from the node's name.
+3. **Load Demo or URL...** gets the optional **Sub-tree** field. **Open File Subtree...**, beside **Open file...**, asks for the path, then shows the picker. A partial load is in the link (`subtree=`, decision 6) and in recordings, so a link or a replay loads the same part.
 4. After a partial load, the tree's paths and the URL's `hide=`/`select=`/... are the loaded scene's (the sub-tree's root is a root). The window title and the status line say a sub-tree was loaded, and from where.
 
-**E. kerne-cli:** `--subtree <path>` applies `subScene` right after the import, before tessellation, so only the sub-tree is meshed and written. It's repeatable if decision 7 says so; `--subtree-placement` follows decision 1.
+**E. kerne-cli:** `--subtree <path>` applies `subScene` right after the import, before tessellation, so only the sub-tree is meshed and written.
 
 **F. STL** (`packages/stl-import`, `packages/stl-export`; a package per format):
 

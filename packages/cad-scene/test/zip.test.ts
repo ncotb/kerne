@@ -10,6 +10,7 @@ import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator,
   manyFacesGap, manyFacesMessage, openEdges, openEdgesError, openEdgesMessage, oracleMeasures, partMeter, TARGETS,
   type TessellationRequest, type TessellationResult, type Tessellator, tidyJob, type TidyRequest, type WorkMeter,
   ZIP_WIDTH, zipFaces, zipJoin, zipResult } from '../src/index.ts';
+import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 
 const D = 0.1;
 /** Whether `x` is the note for `n` model edges zipped, `faces` made again. */
@@ -80,7 +81,8 @@ function fixture(name: string) {
   };
   const r: TessellationResult = { origin: j.origin, faces: j.faces, edges: j.edges,
     positions: arr(j.positions, Float32Array), normals: arr(j.normals, Float32Array),
-    indices: arr(j.indices, Uint32Array), edgePositions: arr(j.edgePositions, Float32Array), diagnostics: [] };
+    indices: arr(j.indices, Uint32Array), edgePositions: arr(j.edgePositions, Float32Array),
+      splitOfBy: 'position', diagnostics: [] };
   const n = openEdges(d, r).open.length;
   return { d, r: { ...r, diagnostics: [openEdgesError(n)] },
     taken: new Set<number>(j.taken), measured: j.measured as Record<string, number> };
@@ -175,6 +177,11 @@ test('zip: a face\'s corner off its edges\' end by more than JOIN_CORNER, within
   assert.deepEqual([m.turned, m.manifold], [0, true]);
   assert.ok(Math.abs(m.area - 1) < 1e-6, `${m.area}`);
   for (const f of z.result.faces) if (f.entityId !== 21) assert.equal(f.count, 6);
+  // Classes made again by position over the points it added: the cube closed over them.
+  assert.deepEqual([checkSplitOf(z.result), topologyProblems(z.result)], [[], { by: 'position', problems: [] }]);
+  // By topology: kept so, each point added made one with its neighbours' there; the cube closed over them.
+  const zt = zipFaces(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, D, new Set([21])).result;
+  assert.deepEqual([checkSplitOf(zt), topologyProblems(zt)], [[], { by: 'topology', problems: [] }]);
 });
 
 test('zip: not a face whose open run\'s polylines don\'t meet end to end', () => {
@@ -328,7 +335,7 @@ function curledStrip(sweep: number, taper = 0, cuts: number[] = [], start = 0, t
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   const r0: TessellationResult = { origin: [0, 0, 0], positions: Float32Array.from(positions),
     indices: Uint32Array.from(indices), faces: rFaces, edgePositions: Float32Array.from(edgePositions), edges,
-    diagnostics: [] };
+    splitOfBy: 'position', diagnostics: [] };
   // (Its exact area: the annulus' sector less the end's taper, the triangle between the outer end, the inner end and
   // the inner circle's point at the sweep, to first order.)
   return { d: b.finish(), r: r0, ids: loop.map((_, k) => 11 + k), area: ((R * R - r * r) * a) / 2 };
@@ -529,7 +536,7 @@ function ringModel(innerTol?: number) {
   }
   return { d: b.finish(), r: { origin: [0, 0, 0] as V3, positions: Float32Array.from(positions),
     indices: Uint32Array.from(indices), faces: faces2, edgePositions: Float32Array.from(edgePositions), edges,
-    diagnostics: [] } as TessellationResult, area: Math.PI * (R * R - r * r) };
+    splitOfBy: 'position', diagnostics: [] } as TessellationResult, area: Math.PI * (R * R - r * r) };
 }
 
 test('zip: not a ring whose outer loop\'s polyline doesn\'t close, or whose band faces no way throughout', () => {

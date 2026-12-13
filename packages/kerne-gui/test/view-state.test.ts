@@ -222,10 +222,11 @@ async () => {
     minAngle: TARGETS.analysis.meshing.minAngle, target: 'analysis' });
   const { target: _, ...older } = d;
   assert.equal(wantedOf(older as typeof d).target, 'rendering');
-  // The debugging switch on: no target (its kept faces shown, not withheld), so no smallest angle but one asked.
-  assert.deepEqual(wantedOf(s({ keepFailing: true })), { linearDeflection: 0.1, ...angles });
-  assert.deepEqual(wantedOf(s({ keepFailing: true, minAngle: 0 })), { linearDeflection: 0.1, ...angles,
-    minAngle: 0 });
+  // The debugging switch on: the target as without it (its faces in error kept in the mesh, not withheld: model-load's
+  // keepFailingFaces), so the same level wanted.
+  assert.deepEqual(wantedOf(s({ keepFailing: true })), wantedOf(d));
+  assert.deepEqual(wantedOf(s({ keepFailing: true, minAngle: 0 })), wantedOf(s({ minAngle: 0 })));
+  assert.deepEqual(wantedOf(s({ keepFailing: true, target: 'analysis' })).target, 'analysis');
   assert.equal(wantedOf(s({ backend: 'occt', keepFailing: true })).target, 'rendering');
   // A backend the viewer no longer has (in an older recording): the default's, quietly; the rest kept.
   const { knownBackends } = await import('../src/tessellation.ts');

@@ -4,6 +4,7 @@
 
 import type { Diagnostic, EdgeKind, Vec3 } from './scene.ts';
 import type { FaceDefect } from './codes.ts';
+import type { SplitOfBy } from './split.ts';
 import type { Criterion, Target } from './targets.ts';
 
 /** `cad-brep`: a B-rep model's buffer (cad-brep's BrepData.buffer) as bytes. */
@@ -391,6 +392,13 @@ export interface TessellationResult {
   positions: Float32Array;
   normals?: Float32Array;
   indices: Uint32Array;
+  /**
+   * Which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index, every vertex of a
+   * class at the same position (split.ts). Absent: every vertex its own.
+   */
+  splitOf?: Uint32Array;
+  /** How the classes were made: every Tessellator gives them (split.ts's splitByPosition where it knows no better). */
+  splitOfBy: SplitOfBy;
   /**
    * Index ranges per source face (STEP: ADVANCED_FACE); they partition `indices`. An entityId may repeat (a backend
    * can split one source face), and is null for ranges with no known source.

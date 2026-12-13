@@ -170,7 +170,7 @@ test('by target: both in error, the primary\'s kept (tessellateScene withholds i
   assert.equal((await e.t.tessellate(request())).backend, 'a 1');
   const broke = coded('error', 'mesh.partFailed', { backend: 'a', kind: 'readFailed', reason: 'it broke' });
   const failed = (): TessellationResult => ({ origin: [0, 0, 0], positions: new Float32Array(),
-    indices: new Uint32Array(), faces: [], diagnostics: [broke] });
+    indices: new Uint32Array(), faces: [], splitOfBy: 'position', diagnostics: [broke] });
   const f = await both(failed, sound);
   const r = await f.t.tessellate(request());
   assert.equal(r.backend, 'b 1');
@@ -260,7 +260,7 @@ test('by target: the fallback given the primary\'s expected counts from its reco
   assert.ok(Number.isNaN(given.partSize));
   const broke = coded('error', 'mesh.partFailed', { backend: 'a', kind: 'readFailed', reason: 'it broke' });
   const failed = (): TessellationResult => ({ ...reported({ origin: [0, 0, 0], positions: new Float32Array(),
-    indices: new Uint32Array(), faces: [], diagnostics: [broke] }) });
+    indices: new Uint32Array(), faces: [], splitOfBy: 'position', diagnostics: [broke] }) });
   for (const primary of [failed, () => new Error('timeout')]) {
     const f = await both(primary, sound);
     await f.t.tessellate(request());

@@ -71,7 +71,7 @@ function fake(delay = 0, name = 'fake', meshedBy: (FacesMeshedBy | undefined)[] 
       await new Promise((r) => setTimeout(r, delay));
       return { origin: req.origin ?? [0, 0, 0], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
         indices: Uint32Array.of(0, 1, 2), faces: [{ entityId: firstFace(req.data), start: 0, count: 3 }],
-        diagnostics: [], ...(by ? { meshedBy: by } : {}) };
+        splitOfBy: 'position', diagnostics: [], ...(by ? { meshedBy: by } : {}) };
     },
   };
   return { requests, runs, healed, tessellation: { get: async () => ({ tess, workers: 2, pool }),
@@ -145,7 +145,7 @@ test("defectsInError: a mesh's defects dropped under a target that only warns of
   assert.ok(!('defectFaces' in warned) && !('defectEdgePositions' in warned));
   assert.equal(warned.positions, m.positions);
   assert.deepEqual(m.defectFaces, [4], 'the mesh itself as it was');
-  for (const t of ['manufacturing', 'analysis', undefined] as const) assert.equal(defectsInError(m, t), m, String(t));
+  for (const t of ['manufacturing', 'analysis'] as const) assert.equal(defectsInError(m, t), m, String(t));
   const none = { ...m, defectFaces: undefined, defectEdgePositions: undefined };
   assert.equal(defectsInError(none, 'rendering'), none);
 });
@@ -726,7 +726,8 @@ test('countingFaces: the results passed on as they are and summed; the rest of t
     calls() { return this.#calls; }
     async tessellate(): Promise<TessellationResult> {
       this.#calls++;
-      return { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), diagnostics: [],
+      return { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), splitOfBy: 'position',
+        diagnostics: [],
         faces: [{ entityId: 1, start: 0, count: 0 }, { entityId: 2, start: 0, count: 0 }],
         meshedBy: this.#calls === 1 ? { primary: 'a', fallback: 'b', faces: [1, 2], whole: true }
           : { primary: 'a', fallback: 'b', faces: [2] } };

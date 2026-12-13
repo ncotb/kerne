@@ -106,7 +106,8 @@ function fakePool(): Tessellator & { calls: number } {
     async tessellate(req: TessellationRequest): Promise<TessellationResult> {
       t.calls++;
       return { origin: [0, 0, 0], positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, req.data[0]!, 0]),
-        indices: new Uint32Array([0, 1, 2]), faces: [{ entityId: 1, start: 0, count: 1 }], diagnostics: [] };
+        indices: new Uint32Array([0, 1, 2]), faces: [{ entityId: 1, start: 0, count: 1 }],
+        splitOfBy: 'position', diagnostics: [] };
     },
     dispose() {},
   };

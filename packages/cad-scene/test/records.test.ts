@@ -114,7 +114,7 @@ test('crit-folds: a fold, its facets wound consistently and more than 90 degrees
     indices.push(v, v + 1, v + 2, ...(consistent ? [v + 2, v + 1, v + 3] : [v + 1, v + 2, v + 3]));
   }
   const r: TessellationResult = { origin: [0, 0, 0], positions: Float32Array.from(positions),
-    indices: Uint32Array.from(indices), faces: ranges, diagnostics: [] };
+    indices: Uint32Array.from(indices), faces: ranges, splitOfBy: 'position', diagnostics: [] };
   const rec = faceRecords(req, r, undefined);
   assert.deepEqual([1, 2, 3, 4].map((id) => of(rec, id).folds), [1, 0, 0, 0]);
   // The folded triangle's area: |(1,-1,0) x (0.2,-0.8,0.1)| / 2, the smaller.
@@ -130,7 +130,7 @@ test('crit-folds: a fold, its facets wound consistently and more than 90 degrees
   // Two folds, across two of the triangle's edges: both areas.
   const two: TessellationResult = { origin: [0, 0, 0], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0.2,
     0.1, 0.2, 0.3, 0.1), indices: Uint32Array.of(0, 1, 2, 2, 1, 3, 0, 2, 4), faces: [{ entityId: 9, start: 0,
-    count: 9 }], diagnostics: [] };
+    count: 9 }], splitOfBy: 'position', diagnostics: [] };
   const t = of(faceRecords(req, two, undefined), 9);
   assert.equal(t.folds, 2);
   assert.ok(Math.abs(t.foldArea! - Math.hypot(0.1, 0.1, 0.6) / 2 - Math.hypot(0.1, 0, 0.2) / 2) < 1e-6);
@@ -154,7 +154,8 @@ test('crit-area: a face two shells use is meshed in each, judged against twice i
   const square = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
   const r: TessellationResult = { origin: [0, 0, 0], positions: new Float32Array([...square, ...square]),
     indices: new Uint32Array([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]), faces: [{ entityId: 5, start: 0, count: 6 },
-      { entityId: 5, start: 6, count: 6 }], oracle: [{ entityId: 5, area: 1, perimeter: 4 }], diagnostics: [] };
+      { entityId: 5, start: 6, count: 6 }], oracle: [{ entityId: 5, area: 1, perimeter: 4 }],
+        splitOfBy: 'position', diagnostics: [] };
   const rec = faceRecords(req, r, twice);
   assert.deepEqual([rec.area[0], rec.oracleArea[0], rec.areaClass[0]], [2, 2, AREA.pass]);
 });
@@ -204,7 +205,8 @@ test('crit-turned, crit-smallest-angle and crit-longest-edge: turned facets agai
   assert.equal(of(faceRecords(req, { ...r, normals }, model), 25).turned, 2);
   // A needle: corners (0, 0, 0), (10, 0, 0), (0, 1, 0), its smallest angle atan(0.1) (5.7 degrees).
   const needle: TessellationResult = { origin: [0, 0, 0], positions: new Float32Array([0, 0, 0, 10, 0, 0, 0, 1, 0]),
-    indices: new Uint32Array([0, 1, 2]), faces: [{ entityId: 7, start: 0, count: 3 }], diagnostics: [] };
+    indices: new Uint32Array([0, 1, 2]), faces: [{ entityId: 7, start: 0, count: 3 }],
+      splitOfBy: 'position', diagnostics: [] };
   const n = faceRecords(req, needle, undefined);
   assert.ok(Math.abs(n.minAngle[0]! - Math.atan(0.1)) < 1e-7);
   assert.equal(n.belowMinAngle[0], 1);
@@ -354,7 +356,7 @@ test('crit-area over judged by the boundary chords\' bulge where the model lets 
     const m = plateMesh([0, 0, 0], 10, n, radius);
     // (Used by several shells: meshed once in each.)
     const indices = Uint32Array.from({ length: uses * m.indices.length }, (_, i) => m.indices[i % m.indices.length]!);
-    const r: TessellationResult = { origin: m.origin, indices, diagnostics: [],
+    const r: TessellationResult = { origin: m.origin, indices, splitOfBy: 'position', diagnostics: [],
       positions: Float32Array.from(m.positions, (x, i) => (lift && i % 6 === 5 ? lift : x)),
       faces: Array.from({ length: uses }, (_, k) => ({ entityId: 10, start: k * m.indices.length,
         count: m.indices.length })),
@@ -378,7 +380,7 @@ test('crit-area over judged by the boundary chords\' bulge where the model lets 
   // The backend's own measure alone (a healed B-spline's can be short by half): not the oracle's, so crit-area is
   // unverified with the model too, the bulge not asked.
   const m = plateMesh([0, 0, 0], 10, 16, R);
-  const own: TessellationResult = { origin: m.origin, indices: m.indices, diagnostics: [],
+  const own: TessellationResult = { origin: m.origin, indices: m.indices, splitOfBy: 'position', diagnostics: [],
     positions: Float32Array.from(m.positions, (x, i) => (i % 6 === 5 ? 3.5 : x)),
     faces: [{ entityId: 10, start: 0, count: m.indices.length }],
     measures: [{ entityId: 10, area: 400 - Math.PI * R * R, perimeter: 80 + 2 * Math.PI * R, valid: true }] };

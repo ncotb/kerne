@@ -10,15 +10,16 @@
 //     asked for: Mesh edge detection...), shown and hidden apart from the B-rep edges. Edges, curves, vertices and
 //     points are items of their placement's line and point objects (items.ts).
 //
-// Paths name nodes stably, for links, the automation interface (automation.ts) and recordings: each node's
-// segment is its name (`/`, `:` and `%` escaped as in URLs), or below a part `faces`, `edges` or `vertices`, and
-// below those `face#<source id>`, `edge#<id>`, `curve#<id>`, `vertex#<id>`, `point#<id>` (the kind alone where
-// there's no id), or `detected` for the detected mesh edges (beside the groups), followed by `:k` for the k-th
-// sibling with that segment (k > 1); the
-// path joins the segments from the top node down with `/` (`as1/l-bracket-assembly:2/nut/faces/face#78`). A path
-// finds its node whether or not the tree shows detail. Older paths are read too (legacyDetail): a face's straight
-// below its part (`nut/face#78`), the one-node `curves` and `points`, read as the edges and vertices groups, and the
-// edges found from the triangles in the edges group (`edges/found`), read as `detected`.
+// Paths name nodes stably, for links, the automation interface (automation.ts) and recordings. Down to parts they are
+// cad-scene's tree paths (its tree-paths.ts: each node's name, `/`, `:` and `%` escaped as in URLs, `:k` for the k-th
+// sibling of one name (k > 1), the siblings in the tree's order), so a path names the same node in kerne-cli; the tree
+// is built in that order (scene-graph.ts). Below a part the paths are the viewer's own: `faces`, `edges` or `vertices`,
+// and below those `face#<source id>`, `edge#<id>`, `curve#<id>`, `vertex#<id>`, `point#<id>` (the kind alone where
+// there's no id), or `detected` for the detected mesh edges (beside the groups), numbered by the same `:k` rule
+// (`as1/l-bracket-assembly:2/nut/faces/face#78`). A path finds its node whether or not the tree shows detail. Older
+// paths are read too (legacyDetail): a face's straight below its part (`nut/face#78`), the one-node `curves` and
+// `points`, read as the edges and vertices groups, and the edges found from the triangles in the edges group
+// (`edges/found`), read as `detected`.
 //
 // Appearance (hiding and transparency one mechanism): a node may have an AppearanceOverride, whose slots (hidden,
 // alpha) hold for it and for every node below it that doesn't set the same slot itself; the file's hidden placements
@@ -35,6 +36,7 @@
 // curves and points not drawn; what's revealed draws as it would.
 
 import * as THREE from 'three';
+import { segmentsOf } from '@ncotb/cad-scene';
 import type { Geometry, GeometryKind } from './geometry-info.ts';
 import { DETECTED_EDGES, hideItems, itemsOf } from './items.ts';
 import { pushAll } from './arrays.ts';
@@ -175,10 +177,6 @@ const opacityOf = (o: AppearanceOverride | undefined): number | undefined | null
   : o.transparent ? o.alpha ?? 1 : undefined;
 
 
-/** A name as a path segment: `%`, `/` and `:` escaped as in URLs. */
-export function escapeSegment(name: string): string {
-  return name.replace(/[%/:]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
-}
 
 /** A detail node as a part's objects give it: its path below the part, kind and name, and its face or item. */
 interface DetailEntry {
@@ -449,18 +447,11 @@ export class NodeModel {
     return n.children;
   }
 
-  /** The segment of each of these siblings' nodes, cached. */
+  /** The segment of each of these siblings' nodes (cad-scene's segmentsOf, its tree paths' grammar), cached. */
   private segmentsOf(siblings: readonly number[]): void {
     if (!siblings.length || this.segments.has(siblings[0]!)) return;
-    const seen = new Map<string, number>();
-    for (const id of siblings) {
-      const n = this.nodes[id]!;
-      // (Detail nodes' are set as they're made: detailOf.)
-      const base = escapeSegment(n.name);
-      const k = (seen.get(base) ?? 0) + 1;
-      seen.set(base, k);
-      this.segments.set(id, k > 1 ? `${base}:${k}` : base);
-    }
+    const segs = segmentsOf(siblings.map((id) => this.nodes[id]!.name));
+    siblings.forEach((id, k) => this.segments.set(id, segs[k]!));
   }
 
   private siblingsOf(id: number): readonly number[] {

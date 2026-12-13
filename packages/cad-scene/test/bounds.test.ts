@@ -132,7 +132,7 @@ test('tessellateScene boxes its meshes (before onPart) and makes the sphere from
       // Part 1 fails.
       if (tagOf(req.data) === 1) throw new Error('no');
       return { origin: req.origin!, positions: Float32Array.of(0, 0, 0, 2, 0, 0, 0, 2, 0),
-        indices: Uint32Array.of(0, 1, 2), faces: [], diagnostics: [] };
+        indices: Uint32Array.of(0, 1, 2), faces: [], splitOfBy: 'position', diagnostics: [] };
     },
   };
   const seen: (Mesh | undefined)[] = [];

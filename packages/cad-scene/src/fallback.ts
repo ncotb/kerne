@@ -381,8 +381,8 @@ export class FallbackTessellator implements Tessellator {
    */
   private bothFailed(req: TessellationRequest, a: Error, b: Error): TessellationResult {
     return { origin: req.origin ?? [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
-      diagnostics: [coded('error', 'tessellation.failed', thrownData(a)), coded('error', 'fallback.failedToo',
-        { fallback: this.fallback.info.name, ...thrownData(b) })] };
+      splitOfBy: 'position', diagnostics: [coded('error', 'tessellation.failed', thrownData(a)),
+        coded('error', 'fallback.failedToo', { fallback: this.fallback.info.name, ...thrownData(b) })] };
   }
 
   /**
