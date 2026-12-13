@@ -39,7 +39,7 @@ Contents:
 
 1. **The scope of uniqueness.** Decided (b): "Decided (the user)", below.
 2. **What the first ids are.** Decided (a): "Decided (the user)", below.
-3. **Where the counter lives:** in the scene (scope (a)), or in each B-rep buffer's `part` row plus the scene for scene nodes (scope (b)); a layout change either way (cad-brep's `layout.ts`, the generated C headers, every reader's version check).
+3. **Where the counter lives.** Decided (a): "Decided (the user)", below.
 4. **Ids for mesh-only parts** (glTF, three.js, 3MF, AP242 tessellated): faces and lines numbered from the counter at import, in place of 0, 1, 2... and `null`.
 
 ## Decided (the user)
@@ -49,6 +49,9 @@ Contents:
   - (a) with deterministic blocks of ids reserved per part: gaps, a rerun where a part exhausts its block, and a part's bytes depending on its place in the scene.
 - **The source's ids first** (decision 2, the user, 2026-12-13): rows keep the source's ids (STEP `#` numbers, as today), and each part's counter starts above the file's largest `#`. Meshes, colours, diagnostics, the viewer's names and paths, and people keep seeing STEP ids; step-export keeps writing rows under them. Under ids per part, an entity reached by two parts' shape representations gives a row in each part with the same id, which is no collision (references carry the part id). Alternative:
   - (b) number every row ourselves, densely from 1 per part, keeping the source's id beside each row (a second column, or the copy table's role widened): one meaning for an id whatever the source, but every consumer that shows or keys by STEP id (viewer paths and saved links, recordings, colours, diagnostics, step-export) moves to the source column.
+
+- **The counter in the B-rep buffer** (decision 3, the user, 2026-12-13): a next-id column in the buffer's `part` row; the scene-wide counter for parts and scene nodes lives in the scene. The counter travels with the buffer (to workers, through cad-heal and the backends, into our zip format and the JSON dump), so code holding only a buffer makes fresh ids without reusing a retired one. A layout change (cad-brep's `layout.ts`, the generated C headers, a version bump every reader checks); each edit of a buffer raises the counter, and validateBrep checks every id is below it. Alternative:
+  - (b) the counter beside the buffer, in cad-scene's `Part` (`part.nextId`), passed with the buffer to workers and healing and returned with their results: no layout change, the buffer's bytes as they are, but every tool taking a bare buffer (cad-heal, step-export, `BrepBuilder`, a JSON dump, a third party) needs the counter passed separately, a buffer alone can't stop a retired id's reuse, and our zip format writes the counter as a field of its own beside each part.
 
 ## Steps
 
