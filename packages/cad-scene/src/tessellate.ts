@@ -9,7 +9,7 @@ import { dropDegenerate, faceFailures, orientShells } from './mesh.ts';
 import { notManifoldData, reported, shellDefects, shellsManifold } from './manifold.ts';
 import { coded, type CriterionFinding, hasCode, messageOf, SUMMARY_ONLY, type TargetWords } from './codes.ts';
 import { openEdgesCount } from './open-edges.ts';
-import { poolErrorIs, thrownData } from './errors.ts';
+import { failedPart, poolErrorIs, thrownData } from './errors.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
 import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
@@ -448,7 +448,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       by = r.backend ?? backend;
       whose[k] = r.meshedBy;
       recordsOf[k] = r.records;
-      {
+      // (A part that failed whole already says so, its error the part's: no face of it judged, nor counted.)
+      if (!failedPart(r)) {
         const judged = judgeByTarget(r, target, { linearDeflection: lin, angularDeflection, backend: tess.info.name,
           ...(source ? { format: source.format } : {}), ...(opts.keepFailingFaces ? { keepFailingFaces: true } : {}) });
         r = judged.result;

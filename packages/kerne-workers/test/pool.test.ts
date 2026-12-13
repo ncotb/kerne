@@ -594,14 +594,11 @@ test('a FallbackTessellator over two pools that both hang: each times out, and t
       fill: false,
       orient: false, measures: false, manifold: false });
     assert.equal(s.meshes.size, 0);
-    // (The fallback's two errors as they were, not wrapped in a tessellation failure of tessellateScene's own; under
-    // the target, each of the cube's six faces in error without triangles, and the part's summary.)
-    const own = s.diagnostics.filter((d) => d.code !== 'face.noTriangles' && d.code !== 'target.summary');
-    assert.deepEqual(own.map((d) => [d.severity, d.source?.id, d.code]),
+    // (The fallback's two errors as they were, not wrapped in a tessellation failure of tessellateScene's own; no face
+    // of a part that failed whole judged under the target.)
+    assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.source?.id, d.code]),
       [['error', 5, 'tessellation.failed'], ['error', 5, 'fallback.failedToo']]);
-    assert.deepEqual(own.map((d) => d.data), r.diagnostics.map((d) => d.data));
-    assert.deepEqual(s.diagnostics.filter((d) => d.code === 'face.noTriangles').map((d) => [d.severity, d.source?.id]),
-      [21, 22, 23, 24, 25, 26].map((f) => ['error', f]));
+    assert.deepEqual(s.diagnostics.map((d) => d.data), r.diagnostics.map((d) => d.data));
   } finally {
     a.dispose();
     b.dispose();
