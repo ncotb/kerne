@@ -1,6 +1,6 @@
-// The export formats and options the viewer offers (File's Export...), as stepconv's (packages/kerne-cli, its FORMATS):
-// no
-// exporter imported here, so the page can use it (the exporters run in the model worker: export-model.ts).
+// The export formats and options the viewer offers (File's Export...), as kerne-cli convert's (packages/kerne-cli, its
+// FORMATS): no exporter imported here, so the page can use it (the exporters run in the model worker:
+// export-model.ts).
 
 import type { InstanceOverride, LengthUnitName, Material } from '@ncotb/cad-scene';
 
@@ -9,7 +9,7 @@ export type Compression = 'draco' | 'meshopt' | 'none';
 
 export type ExportFormat = 'glb' | 'gltf' | 'threejs' | '3mf' | 'step';
 
-/** What the export dialog asks for (export-dialog.ts), as stepconv's options. */
+/** What the export dialog asks for (export-dialog.ts), as kerne-cli convert's options. */
 export interface ExportRequest {
   format: ExportFormat;
   /** The scene's name. */
@@ -58,7 +58,7 @@ export const EXPORT_FORMATS: Record<ExportFormat, { ext: string; mime: string; l
     step: true },
 };
 
-/** stepconv's defaults (its options all off; Draco at 14 bits; .gltf embedded here, as the dialog offers). */
+/** kerne-cli convert's defaults (its options all off; Draco at 14 bits; .gltf embedded here, as the dialog offers). */
 export const DEFAULT_EXPORT: Omit<ExportRequest, 'name'> = {
   format: 'glb', edges: false, curves: false, doubleSided: false, unlitLines: false, keepHidden: false,
   extras: false, keepEmpty: false, compression: 'draco', dracoBits: 14, instancing: false, embed: true,

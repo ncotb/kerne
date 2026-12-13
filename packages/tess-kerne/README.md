@@ -78,7 +78,7 @@ const result = await t.tessellate({ format: 'cad-brep', data: model, linearDefle
   angularDeflection: Math.PI / 12, edgeAngularDeflection: Math.PI / 24, edges: true });
 ```
 
-In kerne the tessellator is usually run in a worker pool behind a cache and a fallback (`tessellateScene`, `stepconv`), not called directly.
+In kerne the tessellator is usually run in a worker pool behind a cache and a fallback (`tessellateScene`, `kerne-cli convert`), not called directly.
 
 ### `KerneTessellator`
 

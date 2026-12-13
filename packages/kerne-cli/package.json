@@ -1,12 +1,11 @@
 {
   "name": "@ncotb/kerne-cli",
   "version": "0.5.0",
-  "description": "Command-line tools: step2json and stepconv",
+  "description": "The kerne-cli command: convert (STEP to glTF, 3MF, three.js or STEP) and step2json",
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
-    "step2json": "./bin/step2json.ts",
-    "stepconv": "./bin/stepconv.ts"
+    "kerne-cli": "./bin/kerne-cli.ts"
   },
   "exports": {
     ".": "./src/index.ts"

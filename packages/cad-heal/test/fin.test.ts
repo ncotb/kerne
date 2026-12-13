@@ -5,7 +5,8 @@ import { type BrepData, BrepBuilder, brepFromJson, brepToJson, LOOP_KIND, rowCou
 import { init } from '@ncotb/cad-geom';
 import { hasCode, healFix } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
-import { dropFins } from '../src/fix/fin.ts';
+import { dropFins, finWork } from '../src/fix/fin.ts';
+import { topoWork } from '../src/fix/coincident.ts';
 import { assertRebuiltBut } from './models.ts';
 
 const module = await init();
@@ -335,4 +336,108 @@ test('finDrop in healPart: on by default, said by its code, its switch, healed a
   const l = left.diagnostics.filter((x) => hasCode(x, 'heal.finLeft'));
   assert.equal(l.length, 1);
   assert.equal(healFix(l[0]!), 'finDrop');
+});
+
+/** k copies of a model as one, each its own shells and bodies (rows offset, ids as they were, no items). */
+function repeated(d: BrepData, k: number): BrepData {
+  const j = brepToJson(d), b = new BrepBuilder(j.uncertainty === undefined ? {} : { uncertainty: j.uncertainty });
+  for (let i = 0; i < k; i++) {
+    const [oc, os, ov, oe, of, osh] = [j.curves.length, j.surfaces.length, j.vertices.length, j.edges.length,
+      j.faces.length, j.shells.length].map((n) => i * n) as [number, number, number, number, number, number];
+    for (const c of j.curves) b.addCurve(c);
+    for (const x of j.surfaces) b.addSurface(x);
+    for (const v of j.vertices) b.addVertex(v);
+    for (const e of j.edges) {
+      const at = (v: number | undefined) => v === undefined || v < 0 ? v : v + ov;
+      b.addEdge({ ...e, curve: e.curve! + oc, start: at(e.start), end: at(e.end) });
+    }
+    for (const f of j.faces) {
+      b.addFace({ ...f, surface: f.surface + os, loops: f.loops.map((l) => {
+        assert.equal(l.kind, 'edge');
+        return { ...l, coedges: l.coedges!.map((c) => ({ ...c, edge: c.edge + oe })) };
+      }) });
+    }
+    for (const x of j.shells) b.addShell({ ...x, faces: x.faces.map((f) => ({ ...f, face: f.face + of })) });
+    for (const x of j.bodies) b.addBody({ ...x, members: x.members.map((m) => ({ ...m, ref: m.ref + osh })) });
+  }
+  return b.finish();
+}
+
+/**
+ * A prism over a regular n-gon (radius 1, height 1), closed: its bottom one face of n edges with n neighbours, every
+ * edge a candidate pair's, none a fin.
+ */
+function prism(n: number): BrepData {
+  const b = new BrepBuilder({ uncertainty: 0.01 });
+  const at = (k: number, z: number): V3 => [Math.cos(2 * Math.PI * k / n), Math.sin(2 * Math.PI * k / n), z];
+  const bot = Array.from({ length: n }, (_, k) => b.addVertex({ point: at(k, 0), id: 1 + k }));
+  const top = Array.from({ length: n }, (_, k) => b.addVertex({ point: at(k, 1), id: 1 + n + k }));
+  let id = 1;
+  const line = (p: V3, q: V3, s: number, t: number) => {
+    const dv: V3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], m = Math.hypot(dv[0], dv[1], dv[2]);
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: dv.map((c) => c / m) as V3,
+      magnitude: m }), start: s, end: t, sameSense: true, range: [0, 1], id: id++ });
+  };
+  const ring0 = bot.map((v, k) => line(at(k, 0), at(k + 1, 0), v, bot[(k + 1) % n]!));
+  const ring1 = top.map((v, k) => line(at(k, 1), at(k + 1, 1), v, top[(k + 1) % n]!));
+  const up = bot.map((v, k) => line(at(k, 0), at(k, 1), v, top[k]!));
+  const fw = (edge: number) => ({ edge, orientation: 'forward' as const });
+  const rv = (edge: number) => ({ edge, orientation: 'reversed' as const });
+  const plane = (origin: V3, axis: V3, xDir: V3) => b.addSurface({ kind: 'plane', position: { origin, axis, xDir } });
+  const loop = (coedges: { edge: number; orientation: 'forward' | 'reversed' }[]) =>
+    [{ kind: 'edge' as const, bound: 'outer' as const, sense: true, coedges }];
+  const faces = [
+    b.addFace({ surface: plane([0, 0, 0], [0, 0, -1], [1, 0, 0]), sameSense: true, id: 1,
+      loops: loop([...ring0].reverse().map(rv)) }),
+    b.addFace({ surface: plane([0, 0, 1], [0, 0, 1], [1, 0, 0]), sameSense: true, id: 2, loops: loop(ring1.map(fw)) }),
+    ...ring0.map((e, k) => {
+      const p = at(k, 0), q = at(k + 1, 0), m = 2 * Math.PI * (k + 0.5) / n, cx = q[0] - p[0], cy = q[1] - p[1];
+      return b.addFace({ surface: plane(p, [Math.cos(m), Math.sin(m), 0], [cx / Math.hypot(cx, cy),
+        cy / Math.hypot(cx, cy), 0]), sameSense: true, id: 3 + k,
+      loops: loop([fw(e), fw(up[(k + 1) % n]!), rv(ring1[k]!), rv(up[k]!)]) });
+    })];
+  const shell = b.addShell({ kind: 'closed', faces: faces.map((face) => ({ face, sense: true })) });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
+  return b.finish();
+}
+
+const work = (d: BrepData) => {
+  for (const k of Object.keys(finWork) as (keyof typeof finWork)[]) finWork[k] = 0;
+  topoWork.loopVisits = 0;
+  const r = dropFins(module, d);
+  // (Topo's own loop walks counted with the edits'.)
+  return { ...finWork, loopVisits: finWork.loopVisits + topoWork.loopVisits, fins: r?.fins.length ?? 0 };
+};
+
+test('finDrop\'s work grows with the model, not with a face\'s neighbours times its size: one face of n edges and n '
+  + 'neighbours, n doubled', () => {
+  const [w1, w2] = [prism(64), prism(128)].map((d) => {
+    assert.deepEqual(errors(d), []);
+    assert.deepEqual(unpaired(d), []);
+    return work(d);
+  });
+  assert.equal(w1!.fins + w2!.fins, 0);
+  // (Each face sampled at most once; at most three points projected for a pair (a vertex each way, then a sample)
+  // where none passes; 3n pairs: the bottom's, the top's, the sides'.)
+  assert.ok(w2!.sampled <= 128 + 2 && w2!.projected <= 3 * 3 * 128, JSON.stringify(w2));
+  for (const k of ['setVisits', 'projected', 'sampled', 'loopVisits'] as const) {
+    assert.ok(w2![k] <= 2.2 * w1![k] + 4, `${k}: ${w1![k]} at 64, ${w2![k]} at 128`);
+  }
+});
+
+test('finDrop samples no face where a vertex of one face, not the other\'s, lies off the other\'s surface: an '
+  + 'octagonal prism', () => {
+  // (Each pair's unshared vertices are well beyond the tolerance from the other face's plane, so the cheap vertex
+  // tests reject every pair before any face is sampled.)
+  const w = work(prism(8));
+  assert.deepEqual([w.fins, w.sampled], [0, 0], JSON.stringify(w));
+  assert.ok(w.projected <= 2 * 3 * 8, JSON.stringify(w));
+});
+
+test('finDrop\'s edits visit the loops a fin touches: k fins in one model, k doubled', () => {
+  const one = finned({ th: 0.005 });
+  const [w1, w2] = [8, 16].map((k) => work(repeated(one, k)));
+  assert.deepEqual([w1!.fins, w2!.fins], [8, 16]);
+  assert.ok(w2!.loopVisits <= 2.2 * w1!.loopVisits, `loops visited: ${w1!.loopVisits} for 8, ${w2!.loopVisits} for 16`);
+  assert.ok(w2!.setVisits <= 2.2 * w1!.setVisits, `edge sets: ${w1!.setVisits} for 8, ${w2!.setVisits} for 16`);
 });

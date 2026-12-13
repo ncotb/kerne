@@ -71,9 +71,9 @@ export const FIXES_OFF_BY_DEFAULT: readonly HealFix[] = ['pcurveMissingOnPlane',
   'pcurveMissingOnFreeForm', 'shortEdgeCollapse'];
 
 /**
- * Names a host's settings take for several fixes at once (a viewer's healOn=, stepconv's --heal-on): `pcurveMissing`,
- * the name of the one fix it was before planes, elementary and free-form surfaces each had their own, for the
- * surfaces other than planes. HealOptions' `fixes` takes HEAL_FIXES' names only.
+ * Names a host's settings take for several fixes at once (a viewer's healOn=, kerne-cli convert's --heal-on):
+ * `pcurveMissing`, the name of the one fix it was before planes, elementary and free-form surfaces each had their own,
+ * for the surfaces other than planes. HealOptions' `fixes` takes HEAL_FIXES' names only.
  */
 export const FIX_ALIASES: Readonly<Record<string, readonly HealFix[]>> = {
   pcurveMissing: ['pcurveMissingOnElementary', 'pcurveMissingOnFreeForm'],
@@ -85,7 +85,7 @@ export function fixesNamed(name: string): readonly HealFix[] {
 }
 
 /**
- * Whether importers heal unless told (step-import's ImportOptions.heal, stepconv, the viewer's Heal B-reps).
+ * Whether importers heal unless told (step-import's ImportOptions.heal, kerne-cli convert, the viewer's Heal B-reps).
  * healPart and healScene heal whenever called: their callers asked for it.
  */
 export const HEAL_BY_DEFAULT: boolean = true;

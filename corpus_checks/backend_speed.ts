@@ -1,6 +1,6 @@
-// Tessellation speed of tess-kerne and SMLib against our OCCT backend over the corpus, as stepconv runs them: each
-// file imported once, then every brep part through each backend's worker pool (cores - 1 workers, 120 s timeout, kept
-// warm across files), OCCT, tess-kerne and SMLib back to back per file; the medium profile, no edges.
+// Tessellation speed of tess-kerne and SMLib against our OCCT backend over the corpus, as kerne-cli convert runs them:
+// each file imported once, then every brep part through each backend's worker pool (cores - 1 workers, 120 s timeout,
+// kept warm across files), OCCT, tess-kerne and SMLib back to back per file; the medium profile, no edges.
 // Prints each backend's outcomes, run time (with and without the files where a backend times out or fails) and time in
 // the workers, and, over the parts OCCT and another backend both mesh, the time and triangles of each, by OCCT's time
 // per part; then the slowest parts. Timings only mean something on AC power with low power mode off and the CPU
@@ -20,7 +20,7 @@ if (import.meta.main) {
 
   const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
   const workers = Math.max(1, os.availableParallelism() - 1);
-  // Medium, the default, as stepconv runs them.
+  // Medium, the default, as kerne-cli convert runs them.
   const MESHING = meshDeflections({ profile: 'medium' });
   const BACKENDS = ['occt', 'kerne', 'smlib'] as const;
   type Backend = (typeof BACKENDS)[number];

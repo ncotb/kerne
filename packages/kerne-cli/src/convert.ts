@@ -1,5 +1,5 @@
-// stepconv: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's README.md
-// and each output format's package README.
+// kerne-cli convert: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's
+// README.md and each output format's package README.
 //
 //   import (step-import) -> heal the parts' models (cad-heal, --heal: in the pool's workers, or one without a backend
 //   when nothing is meshed) -> tessellate each part once it's healed, while others heal (a backend, in that pool
@@ -34,7 +34,7 @@ import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-ca
 import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator } from '@ncotb/kerne-workers';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import type { Io } from './step2json.ts';
-import { type RefusalCode, type RefusalData, StepconvRefusal } from './refusals.ts';
+import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
 
 interface Format {
   extensions: string[];
@@ -174,7 +174,7 @@ const FORMAT_LINES = Object.entries(FORMATS)
 const PROFILE_LINES = MESH_PROFILE_NAMES.map((n) => `${' '.repeat(29)}${n.padEnd(8)}${describe(MESH_PROFILES[n])}`)
   .join('\n');
 
-const USAGE = `Usage: stepconv [options] <file.stp | file.stpZ | -> -o <output>
+const USAGE = `Usage: kerne-cli convert [options] <file.stp | file.stpZ | -> -o <output>
 
 Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
 reads standard input; '-o -' writes standard output (with --format).
@@ -297,17 +297,12 @@ ${PROFILE_LINES}
   -q, --quiet              no summary on standard error
       --summary-json <file>
                            also write the summary as JSON to this file (the counts, times, failing parts and faces
-                           withheld by criterion: StepconvSummary), with --quiet too
+                           withheld by criterion: ConvertSummary), with --quiet too
   -h, --help               show this help
 `;
 
 /**
- * Run stepconv with these arguments; returns the exit code: 0 success, 1 usage error, 2 failure (nothing written), 3
- * with --strict, parts that failed to tessellate or were excluded (--exclude-failing), 4 parts failing the target
- * (nothing written).
- */
-/**
- * The scene of a STEP file, the file dropped. In a function of its own: a local of stepconv's, though dead, stays in
+ * The scene of a STEP file, the file dropped. In a function of its own: a local of convert's, though dead, stays in
  * its suspended frame's registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
  */
 async function importScene(source: Parameters<typeof readStep>[0], encoding: TextEncoding | 'auto'):
@@ -316,24 +311,29 @@ async function importScene(source: Parameters<typeof readStep>[0], encoding: Tex
 }
 
 /** --heal-on's or --heal-off's fixes (an alias, cad-heal's FIX_ALIASES, as its fixes), or the usage error. */
-function fixList(flag: 'heal-on' | 'heal-off', text: string | undefined): HealFix[] | StepconvRefusal {
+function fixList(flag: 'heal-on' | 'heal-off', text: string | undefined): HealFix[] | ConvertRefusal {
   if (text === undefined) return [];
   const names = text.split(',').map((s) => s.trim()).filter(Boolean);
   const bad = names.find((n) => !fixesNamed(n).length);
   if (bad !== undefined || !names.length) {
-    return new StepconvRefusal('notAllowed', { option: flag, given: bad ?? text, allowed: [...HEAL_FIXES] });
+    return new ConvertRefusal('notAllowed', { option: flag, given: bad ?? text, allowed: [...HEAL_FIXES] });
   }
   return [...new Set(names.flatMap((n) => fixesNamed(n)))];
 }
 
-export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {}): Promise<number> {
+/**
+ * Run kerne-cli convert with these arguments (those after the subcommand); returns the exit code: 0 success, 1 usage
+ * error, 2 failure (nothing written), 3 with --strict, parts that failed to tessellate or were excluded
+ * (--exclude-failing), 4 parts failing the target (nothing written).
+ */
+export async function convert(argv: string[], io: Io, opts: ConvertOptions = {}): Promise<number> {
   // A refusal told (onRefused) and said, the usage text after a usage refusal's words; its exit code.
-  const refuse = (r: StepconvRefusal) => {
+  const refuse = (r: ConvertRefusal) => {
     opts.onRefused?.(r);
-    io.stderr.write(`stepconv: ${r.message}\n${r.exit === 1 ? `\n${USAGE}` : ''}`);
+    io.stderr.write(`kerne-cli convert: ${r.message}\n${r.exit === 1 ? `\n${USAGE}` : ''}`);
     return r.exit;
   };
-  const no = <C extends RefusalCode>(code: C, data: RefusalData[C]) => refuse(new StepconvRefusal(code, data));
+  const no = <C extends RefusalCode>(code: C, data: RefusalData[C]) => refuse(new ConvertRefusal(code, data));
   // A thrown error as a failure's data: its words, and its code where it has one (the file system's).
   const said = (e: unknown) => {
     const nodeCode = (e as { code?: unknown }).code;
@@ -476,30 +476,30 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   }
   if (fallbackName === o.backend) return no('fallbackIsBackend', { backend: o.backend });
   // (The first number refused, said after all are read.)
-  let bad: StepconvRefusal | undefined;
+  let bad: ConvertRefusal | undefined;
   const number = (name: string, text: string | undefined, fallback: number, positive: boolean) => {
     const v = text === undefined ? fallback : Number(text);
     if (!(Number.isFinite(v) && (
       positive ? v > 0 : v >= 0))) {
-      bad ??= new StepconvRefusal('badNumber', { option: name, rule: positive ? 'positive' : 'nonNegative' });
+      bad ??= new ConvertRefusal('badNumber', { option: name, rule: positive ? 'positive' : 'nonNegative' });
     }
     return v;
   };
   // A profile's values, each replaced by --deflection, --angular-deflection or --edge-angular-deflection if given
   // (meshDeflections: each independently, so --angular-deflection alone keeps the profile's edges' angle).
   const named = MESH_PROFILE_NAMES.filter((n) => o[n]);
-  if (named.length > 1) bad ??= new StepconvRefusal('profiles', { profiles: named });
+  if (named.length > 1) bad ??= new ConvertRefusal('profiles', { profiles: named });
   const profile = MESH_PROFILES[named[0] ?? DEFAULT_MESH_PROFILE];
   const deflection = number('deflection', o.deflection, profile.linearDeflection, true);
   const angularText = o['angular-deflection'];
   const angularDegrees = number('angular-deflection', angularText, degrees(profile.angularDeflection), true);
   if (angularDegrees > 180) {
-    bad ??= new StepconvRefusal('badNumber', { option: 'angular-deflection', rule: 'atMost', max: 180 });
+    bad ??= new ConvertRefusal('badNumber', { option: 'angular-deflection', rule: 'atMost', max: 180 });
   }
   const edgeText = o['edge-angular-deflection'];
   const edgeDegrees = number('edge-angular-deflection', edgeText, degrees(profile.edgeAngularDeflection), true);
   if (edgeDegrees > 180) {
-    bad ??= new StepconvRefusal('badNumber', { option: 'edge-angular-deflection', rule: 'atMost', max: 180 });
+    bad ??= new ConvertRefusal('badNumber', { option: 'edge-angular-deflection', rule: 'atMost', max: 180 });
   }
   const deflections = meshDeflections({ profile: named[0] ?? DEFAULT_MESH_PROFILE, linearDeflection: deflection,
     ...(angularText !== undefined ? { angularDeflection: (angularDegrees * Math.PI) / 180 } : {}),
@@ -508,7 +508,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   const minAngleText = o['min-angle'];
   const minAngleDegrees = number('min-angle', minAngleText, 0, false);
   if (minAngleDegrees > MAX_MIN_ANGLE_DEGREES) {
-    bad ??= new StepconvRefusal('badNumber', { option: 'min-angle', rule: 'atMost', max: MAX_MIN_ANGLE_DEGREES });
+    bad ??= new ConvertRefusal('badNumber', { option: 'min-angle', rule: 'atMost', max: MAX_MIN_ANGLE_DEGREES });
   }
   const minAngle = minAngleText === undefined ? undefined : (minAngleDegrees * Math.PI) / 180;
   const timeout = number('timeout', o.timeout, DEFAULT_TIMEOUT_MS / 1000, false);
@@ -531,8 +531,8 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
     return no('notAllowed', { option: 'encoding', given: encoding, allowed: ['auto', ...TEXT_ENCODINGS] });
   }
   const healOn = fixList('heal-on', o['heal-on']), healOff = fixList('heal-off', o['heal-off']);
-  if (healOn instanceof StepconvRefusal) return refuse(healOn);
-  if (healOff instanceof StepconvRefusal) return refuse(healOff);
+  if (healOn instanceof ConvertRefusal) return refuse(healOn);
+  if (healOff instanceof ConvertRefusal) return refuse(healOff);
   if (o['no-heal'] && (healOn.length || healOff.length || o['heal-fit'] !== undefined)) {
     return no('together', { options: ['no-heal', `heal-${healOn.length ? 'on' : healOff.length ? 'off' : 'fit'}`] });
   }
@@ -692,7 +692,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   const wanted = { ...deflections, ...(asked !== undefined ? { minAngle: asked } : {}),
     ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'] };
   const failing = target ? failingParts(scene, meshes, target.name, deflections, asked) : [];
-  // The summary: as data (StepconvSummary, to --summary-json and onSummary) and as text from it on standard error.
+  // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, ...(target ? { target: target.name } : {}),
@@ -781,19 +781,19 @@ export function notManifoldParts(scene: Scene, failing: readonly number[], targe
   return failing.filter((i) => levelOf(scene.parts[i]!, target, d, minAngle)?.mesh.defectFaces?.length);
 }
 
-/** stepconv's options beyond its arguments, for callers in the same process. */
-export interface StepconvOptions {
+/** convert's options beyond its arguments, for callers in the same process. */
+export interface ConvertOptions {
   /** Told the run's summary as data, as --summary-json writes it (whatever --quiet). */
-  onSummary?: (s: StepconvSummary) => void;
+  onSummary?: (s: ConvertSummary) => void;
   /** Told why the run stopped before converting, where it did (its words standard error's). */
-  onRefused?: (r: StepconvRefusal) => void;
+  onRefused?: (r: ConvertRefusal) => void;
 }
 
 /**
- * A run's summary as data (--summary-json, StepconvOptions.onSummary): what its text says, for programs to read rather
+ * A run's summary as data (--summary-json, ConvertOptions.onSummary): what its text says, for programs to read rather
  * than parse. Parts by index into the scene, with their source's id where they have one; times in milliseconds.
  */
-export interface StepconvSummary {
+export interface ConvertSummary {
   /** The exit code. */
   exit: number;
   parts: { total: number; brep: number;
@@ -853,7 +853,7 @@ const LIST_HOLE = '\u0000list';
  * --summary-json's text in pieces: the summary as JSON, indented, its diagnostics' list one entry a line, so a
  * long list never makes one string.
  */
-export function* summaryJson(s: StepconvSummary): Generator<string> {
+export function* summaryJson(s: ConvertSummary): Generator<string> {
   const { list, ...counts } = s.diagnostics;
   const text = JSON.stringify({ ...s, diagnostics: { ...counts, list: LIST_HOLE } }, null, 2);
   const hole = `"list": ${JSON.stringify(LIST_HOLE)}`, at = text.indexOf(hole);
@@ -916,7 +916,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
   cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
   failing: readonly number[]; target?: string; minAngle?: number; keptFailing: boolean; timeoutMs?: number;
-  fallback?: boolean }): StepconvSummary {
+  fallback?: boolean }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
   const walk = (n: ExportView['roots'][number]) => {
@@ -974,7 +974,7 @@ function levelOf(part: Scene['parts'][number], target: string, d: Deflections, m
  * linear one floored as the target floors it).
  */
 export function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
-  StepconvSummary['withheld']> {
+  ConvertSummary['withheld']> {
   const t = TARGETS[target as TargetName]!;
   const by: Partial<Record<Criterion, number>> = {};
   let faces = 0;
@@ -1000,7 +1000,7 @@ export function withheldOf(scene: Scene, target: string, d: Deflections, minAngl
  * part with --verbose; with healing and meshing, their wall time together, then each one's parts' time (in workers,
  * without their waits) and its share.
  */
-export function summaryText(d: StepconvSummary, diagnostics: readonly Diagnostic[], verbose: boolean): string {
+export function summaryText(d: ConvertSummary, diagnostics: readonly Diagnostic[], verbose: boolean): string {
   const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   const p = d.parts, t = d.times;
   let text: string;

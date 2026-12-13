@@ -88,9 +88,13 @@ function closed(d: BrepData, faces: number[]): boolean {
   return true;
 }
 
-/** A face's points inside its loops (a grid over its (u, v) box), their outward normals, and the box; none if none. */
-function samples(g: Geometry, d: BrepData, f: number):
-  { uv: number[]; points: number[]; normals: number[]; box: [number, number, number, number] } | undefined {
+/** A face's points inside its loops (a grid over its (u, v) box), their outward normals, and the box. */
+export interface FaceSamples {
+  uv: number[]; points: number[]; normals: number[]; box: [number, number, number, number];
+}
+
+/** A face's samples (FaceSamples); none if none. */
+export function samples(g: Geometry, d: BrepData, f: number): FaceSamples | undefined {
   const p = g.facePieces(f);
   if (p.status !== 'ok' || !p.coedge.length) return undefined;
   const box: [number, number, number, number] = [Infinity, -Infinity, Infinity, -Infinity];
@@ -132,11 +136,15 @@ function samples(g: Geometry, d: BrepData, f: number):
   return { uv, points, normals, box };
 }
 
-/** Whether every face of the piece has its points each within tol of a point inside an opposite face of it. */
-export function onOpposites(g: Geometry, d: BrepData, faces: number[], tol: number): boolean {
-  const S = new Map<number, NonNullable<ReturnType<typeof samples>>>();
+/**
+ * Whether every face of the piece has its points each within tol of a point inside an opposite face of it. `cached`,
+ * optional: each face's samples, as samples() gives them, for a caller that asks of a face many times.
+ */
+export function onOpposites(g: Geometry, d: BrepData, faces: number[], tol: number,
+  cached?: (f: number) => FaceSamples | undefined): boolean {
+  const S = new Map<number, FaceSamples>();
   for (const f of faces) {
-    const s = samples(g, d, f);
+    const s = cached ? cached(f) : samples(g, d, f);
     if (!s) return false;
     S.set(f, s);
   }

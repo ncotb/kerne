@@ -1,4 +1,4 @@
-// Healing in stepconv: --heal, --no-heal, --heal-on and --heal-off, in workers and on the main thread. The meshed
+// Healing in convert: --heal, --no-heal, --heal-on and --heal-off, in workers and on the main thread. The meshed
 // output needs the built OCCT backend (packages/kerne-occt/build.sh); skipped without it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import { healFix } from '@ncotb/cad-scene';
 import { importStep } from '@ncotb/step-import';
 import { bsplineCylinder, line2 } from '../../cad-heal/test/models.ts';
 import { healTestScene, stepOf } from '../../cad-heal/test/scene.ts';
-import { occtBuilt, refusal, run, saidWith, tmp } from './stepconv-helpers.ts';
+import { occtBuilt, refusal, run, saidWith, tmp } from './convert-helpers.ts';
 
 const input = path.join(tmp, 'heal.stp');
 fs.writeFileSync(input, stepOf(healTestScene()));
@@ -27,7 +27,7 @@ const said = (r: Run) => (r.summary?.diagnostics.list ?? []).map(healFix).filter
 const grown = (r: Run) => saidWith(r, 'heal.tolerancesGrown').length
   + saidWith(r, 'heal.tolerancesGrownSmall').length > 0;
 
-test('stepconv --heal heals before writing (STEP: the stray pole moved), in workers and on the main thread, the same '
+test('convert --heal heals before writing (STEP: the stray pole moved), in workers and on the main thread, the same '
   + 'bytes either way, with healing timed in the summary', async () => {
   const bytes: string[] = [];
   for (const workers of ['3', '0']) {
@@ -41,7 +41,7 @@ test('stepconv --heal heals before writing (STEP: the stray pole moved), in work
   assert.equal(bytes[0], bytes[1]);
 });
 
-test('stepconv --no-heal, and the default (HEAL_BY_DEFAULT): the models as imported, no healing in the summary',
+test('convert --no-heal, and the default (HEAL_BY_DEFAULT): the models as imported, no healing in the summary',
   async () => {
   const r = await run([input, '-o', out, '--no-heal']);
   assert.equal(r.code, 0, r.stderr);
@@ -53,7 +53,7 @@ test('stepconv --no-heal, and the default (HEAL_BY_DEFAULT): the models as impor
   assert.equal(await farthest(out) < 10, HEAL_BY_DEFAULT);
 });
 
-test('stepconv --heal-off and --heal-on: those fixes off or on, healing on', async () => {
+test('convert --heal-off and --heal-on: those fixes off or on, healing on', async () => {
   const off = await run([input, '-o', out, '--heal-off', 'strayPole,pcurveReplace']);
   assert.equal(off.code, 0, off.stderr);
   assert.equal(off.summary?.healed, true);
@@ -67,7 +67,7 @@ test('stepconv --heal-off and --heal-on: those fixes off or on, healing on', asy
   assert.ok(!said(await run([input, '-o', out, '--heal'])).includes('pcurveMissingOnElementary'));
 });
 
-test('stepconv --heal-fit: healing on, its p-curves for bare uses fitted within it', async () => {
+test('convert --heal-fit: healing on, its p-curves for bare uses fitted within it', async () => {
   // The cylinder part a B-spline one, whose bare circles' projections are fits (a cylinder's are exact), its
   // uncertainty 0.01 (STEP gives no edge tolerances):
   // pcurveMissingOnFreeForm's diagnostic says how far off its p-curves are, within the fit asked where the edges
@@ -89,7 +89,7 @@ test('stepconv --heal-fit: healing on, its p-curves for bare uses fitted within 
   assert.equal((await run([input, '-o', out, '--heal-fit', '0.01'])).summary?.healed, true);
 });
 
-test('stepconv healing usage errors', async () => {
+test('convert healing usage errors', async () => {
   const fixes = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
     'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
     'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose', 'shortEdgeCollapse',
@@ -109,7 +109,7 @@ test('stepconv healing usage errors', async () => {
   }
 });
 
-test('stepconv --heal with meshing: healed in the backend\'s pool, meshed as each part is healed',
+test('convert --heal with meshing: healed in the backend\'s pool, meshed as each part is healed',
   { skip: !occtBuilt && 'kerne-occt not built' }, async () => {
   const glb = path.join(tmp, 'healed.glb');
   for (const workers of ['2', '0']) {
@@ -125,7 +125,7 @@ test('stepconv --heal with meshing: healed in the backend\'s pool, meshed as eac
   }
 });
 
-test('stepconv --help names every fix, and the default as HEAL_BY_DEFAULT has it', async () => {
+test('convert --help names every fix, and the default as HEAL_BY_DEFAULT has it', async () => {
   const { HEAL_FIXES, FIXES_OFF_BY_DEFAULT } = await import('@ncotb/cad-heal');
   const help = (await run(['-h'])).stdout.replace(/\s+/g, ' ');
   for (const f of HEAL_FIXES) assert.ok(help.includes(f), f);
