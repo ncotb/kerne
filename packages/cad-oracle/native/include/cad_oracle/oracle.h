@@ -330,8 +330,8 @@ struct FaceJudgement {
   int64_t skipDegenerate = 0, skipSingular = 0, skipThin = 0, skipNoNormal = 0, skipUncertain = 0;
   /**
    * The corners' allowances: corners taken at their feet for their facets by an edge's or a vertex's tolerance past
-   * the part's (`allowed`), and the work of finding those (`allowanceWork`: edges sampled, edges' boxes tried and
-   * edges' distances taken).
+   * the part's (`allowed`), and the work of finding those (`allowanceWork`: edges sampled, edges' boxes tried, the
+   * starts of edges' distances and their Newton steps that came nearer).
    */
   int64_t allowed = 0, allowanceWork = 0;
 };

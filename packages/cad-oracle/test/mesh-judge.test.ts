@@ -425,14 +425,18 @@ test('judgeMesh: a corner within its edge\'s or vertex\'s tolerance of the surfa
   }
   // A side's vertices inside its ends all 0.3 up, edge 2 tolerant: each allowed. The work: the four edges sampled;
   // the first corner tries edges 0 and 1 by their boxes, which don't reach it, then edge 2's box and its distance;
-  // each later corner edge 2 first, the edge that held the last one, its box and its distance.
+  // each later corner edge 2 first, the edge that held the last one, its box and its distance (one start: a line's
+  // samples come nearer to its one foot from both sides); and the Newton steps that came nearer, one for each corner
+  // (a line's first step is exact, a second can't come nearer) but those at a sample (the edge's 9, every 0.5 along
+  // it, so i a multiple of 5: no step). A guard that took steps not coming nearer would take more.
   using o = new Oracle(module, planeSquare(0.5, undefined, 2).buffer);
   const n = 40, move = new Map<string, V>();
   for (let i = 1; i < n; i++) move.set(`${i},${n}`, up);
   const jm = o.judgeMesh(squareMesh(n, move).mesh, 0.1);
   assert.equal(jm.allowed, n - 1);
   near(jm.normalAngle[0]!, 0, 1e-6, 'side');
-  assert.equal(jm.allowanceWork, 4 + 4 + 2 * (n - 2));
+  const atSamples = Array.from({ length: n - 1 }, (_, k) => k + 1).filter((i) => i % 5 === 0).length;
+  assert.equal(jm.allowanceWork, 4 + 4 + 2 * (n - 2) + (n - 1 - atSamples));
 });
 
 /**

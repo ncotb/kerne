@@ -119,7 +119,7 @@ double edgeDistance(const NearEdge& e, Vec3 x, int64_t& work) {
         const double tn = std::clamp(t + step, e.range.lo, e.range.hi);
         cadgeom::CurvePoint qn;
         if (e.curve->eval(tn, 0, qn) != Status::ok) continue;
-        if (const double dn = norm(qn.p - x); dn < d) d = dn, t = tn, nearer = true;
+        if (const double dn = norm(qn.p - x); dn < d) d = dn, t = tn, nearer = true, work++;
       }
       if (!nearer) break;
     }
