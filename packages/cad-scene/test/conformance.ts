@@ -5,7 +5,7 @@
 // paired) and the hemisphere open only along its equator. A backend's test runs `conformance` on its tessellator
 // and expects no failures.
 import type { BrepData } from '@ncotb/cad-brep';
-import { checkSplitOf, mergedIndices, splitByPosition, topologyProblems } from '../src/index.ts';
+import { checkSplitOf, mergedIndices, splitByPosition, TARGETS, topologyProblems } from '../src/index.ts';
 import type { SplitOfProblem, TessellationRequest, TessellationResult, Tessellator } from '../src/index.ts';
 import type { ManifoldProblem } from '../src/export-codes.ts';
 import { cube, seamCylinder, spheres, withVoid } from '../../cad-brep/test/models.ts';
@@ -19,7 +19,8 @@ export type ConformanceFailure = { model: string } & (
   | { kind: 'openElsewhere'; edges: number }
   | { kind: 'nothingMeshed' });
 
-const request = (d: BrepData): TessellationRequest => ({ format: 'cad-brep', data: new Uint8Array(d.buffer),
+const request = (d: BrepData): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
+  data: new Uint8Array(d.buffer),
   origin: [0, 0, 0], linearDeflection: 0.05, angularDeflection: 0.3, edgeAngularDeflection: 0.3 });
 
 /** The merged mesh's edges used once, as vertex pairs (a sort of typed keys; the test models are small). */

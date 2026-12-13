@@ -76,7 +76,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
     const r = await showDialog({ key: 'about',
       title: 'kerne',
       body: [
-        'Views STEP, glTF, three.js and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +
+        'Views STEP, glTF and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +
           'CAD files, STEP above all, from the command line and in the browser, and the libraries beneath it, in ' +
           'TypeScript. Nothing you open is uploaded.',
         ...(VERSION ? [`Version ${VERSION}.`] : []),

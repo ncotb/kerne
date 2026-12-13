@@ -1,7 +1,7 @@
 {
   "name": "@ncotb/kerne-cli",
   "version": "0.5.0",
-  "description": "The kerne-cli command: convert (STEP to glTF, 3MF, three.js or STEP) and step2json",
+  "description": "The kerne-cli command: convert (STEP to glTF, 3MF or STEP) and step2json",
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
@@ -15,7 +15,6 @@
     "@ncotb/cad-scene": "0.5.0",
     "@ncotb/3mf-export": "0.5.0",
     "@ncotb/gltf-export": "0.5.0",
-    "@ncotb/threejs-export": "0.5.0",
     "@ncotb/step-export": "0.5.0",
     "@ncotb/step-import": "0.5.0",
     "@ncotb/step-parser": "0.5.0",

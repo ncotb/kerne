@@ -15,10 +15,8 @@ test('content listing: the files the viewer opens below the root, sorted, links 
   put('a/model.gltf');
   put('a/model.bin');
   put('a/tex.png');
-  // A three.js scene (its `object`) listed; other JSON (a catalog, malformed) not.
+  // JSON not listed, whatever it holds.
   put('a/scene.json', '{"object":{"type":"Scene"}}');
-  put('a/catalog.json', '{"models":[]}');
-  put('a/broken.json', '{"object":');
   put('a/p.3mf');
   put('a/q.stpZ');
   put('notes.txt');
@@ -33,7 +31,7 @@ test('content listing: the files the viewer opens below the root, sorted, links 
   fs.symlinkSync(path.join(root, 'z.STP'), path.join(root, 'a', 'z-link.step'));
   const expected = [
     { path: 'a/model.gltf', size: 1 }, { path: 'a/p.3mf', size: 1 }, { path: 'a/q.stpZ', size: 1 },
-    { path: 'a/scene.json', size: 27 }, { path: 'a/z-link.step', size: 5 }, { path: 'b dir/deep/m.glb', size: 3 },
+    { path: 'a/z-link.step', size: 5 }, { path: 'b dir/deep/m.glb', size: 3 },
     { path: 'z.STP', size: 5 }];
   try {
     assert.deepEqual(contentListing(root).files, expected);

@@ -250,7 +250,7 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   const records = header.records ? recordsFromJson(header.records) : undefined;
   if (records) r.records = records;
   return { at: header.at, result: r, edges: header.asked!.edges, measures: header.asked!.measures,
-    ...(records && header.asked!.records ? { records: header.asked!.records } : {}) };
+    ...(header.asked!.records ? { records: header.asked!.records } : {}) };
 }
 
 const align = (n: number) => (n + 3) & ~3;
@@ -363,7 +363,7 @@ export class CachedTessellator implements Tessellator {
       throw e;
     }
     await this.put(key, { at: Date.now(), result: r, edges: req.edges ?? false, measures: req.measures ?? false,
-      ...(req.records && r.records ? { records: RECORDS_VERSION } : {}) }, took());
+      ...(req.records ? { records: RECORDS_VERSION } : {}) }, took());
     return r;
   }
 

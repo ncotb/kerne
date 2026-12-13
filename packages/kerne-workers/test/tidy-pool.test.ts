@@ -61,7 +61,7 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
   try {
     const slow = poolTidier(pool, new URL('./slow-tidy.ts', import.meta.url).href);
     const timedOut = 'tidying (join, fill, orient) timed out after 200 ms of CPU time';
-    const D = { linearDeflection: 0.1 };
+    const D = { target: 'rendering' as const, linearDeflection: 0.1 };
     const own = scene(), r = await tessellateScene(own, tess, { ...D, tidier: slow });
     assert.deepEqual(r.diagnostics, [{ severity: 'error', message: `tessellation failed: ${timedOut}`,
       code: 'tessellation.failed', data: { error: timedOut, errorCode: 'cpuTimeout', timeoutMs: 200 },

@@ -1792,7 +1792,7 @@ export class Viewer {
           // The model's sphere, the file's or the importer's estimate, fitted before any mesh is drawn.
           this.fit.start(scene.bounds);
           if (!this.fit.sphere.isEmpty()) this.bounds.copy(this.fit.sphere);
-          // Parts with a level from the file (every part of a glTF or three.js file, STEP's tessellated geometry)
+          // Parts with a level from the file (every part of a glTF or 3MF file, STEP's tessellated geometry)
           // shown at once, the level for these settings (chooseLod); a B-rep part's until ours comes.
           edges.total = ev.edgeParts;
           const wanted = wantedOf(this.settings);

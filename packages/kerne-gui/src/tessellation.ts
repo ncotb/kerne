@@ -15,7 +15,7 @@ import { FIXES_OFF_BY_DEFAULT, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, PCURVE
 import { DEFAULT_MIN_ANGLE_DEGREES, KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import type { DeviceClass } from './device.ts';
 import { CachedTessellator, IndexedDbStore, storageLimit, type CacheStats } from '@ncotb/tess-cache/browser';
-import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator, webWorkerHandle } from '@ncotb/kerne-workers/browser';
+import { DEFAULT_TIMEOUT_MS, KernePoolBase, PooledTessellator, webWorkerHandle } from '@ncotb/kerne-workers/browser';
 import { StepTessellator } from '@ncotb/step-export';
 
 export type Backend = 'occt' | 'smlib' | 'kerne';
@@ -236,7 +236,7 @@ export function capCeilingOf(device: DeviceClass): number | undefined {
 }
 
 export class Tessellation {
-  private current?: { key: string; tess: Tessellator; pool: KernePool; caches: CachedTessellator[];
+  private current?: { key: string; tess: Tessellator; pool: KernePoolBase; caches: CachedTessellator[];
     debug: boolean; limit?: number };
   /** Pools made so far. */
   private pools = 0;
@@ -246,7 +246,7 @@ export class Tessellation {
    * runs in the model worker, which can't see the screen); `pool` the backend's, whose workers also heal.
    */
   async get(s: TessellationSettings, workers: number): Promise<{ tess: Tessellator; workers: number;
-    pool: Pick<KernePool, 'run'> }> {
+    pool: Pick<KernePoolBase, 'run'> }> {
     // (A new pool for another timeout too: a pool's is fixed.)
     const timeout = s.timeout ?? DEFAULT_TIMEOUT;
     const fallback = fallbackOf(s);
@@ -263,8 +263,10 @@ export class Tessellation {
         const kept = debug && b === 'kerne';
         const options = b !== 'kerne' ? undefined : { ...(kept ? KEEP_FAILING : {}),
           ...(s.capCeiling !== undefined ? { capCeiling: s.capCeiling } : {}) };
-        const pool = new KernePool({
-          spawn: () => webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url), { type: 'module' })),
+        // (The base, spawn required: KernePool's default spawn would put kerne-workers' own worker entry in the build,
+        // a chunk without the dispose symbols' shim.)
+        const pool = new KernePoolBase(() => webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url),
+          { type: 'module' })), {
           backend: { ...BACKENDS[b], ...(options && Object.keys(options).length ? { options } : {}) }, workers,
           timeoutMs: Math.max(0, timeout) * 1000 });
         // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the

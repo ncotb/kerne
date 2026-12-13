@@ -10,7 +10,6 @@ import { drain, exportView, LENGTH_UNITS, paced, type Deflections, type Diagnost
   } from '@ncotb/cad-scene';
 import { threemf, threemfAsync } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
-import { threejsChunks } from '@ncotb/threejs-export';
 import { exportStep } from '@ncotb/step-export';
 import { EXPORT_FORMATS, type ExportRequest } from './export-formats.ts';
 
@@ -53,12 +52,6 @@ export async function exportModel(scene: Scene, deflections: Deflections, r: Exp
     case 'gltf': {
       const o = await gltfJson(s, view, r.embed ? undefined : r.bin ?? `${r.name}.bin`, gltf);
       return { chunks: [o.json], ...(r.embed ? {} : { bin: o.bin }), diagnostics: o.diagnostics };
-    }
-    case 'threejs': {
-      // (Its pieces as they're made, a step each.)
-      const steps = collect(threejsChunks(s, view, { name: r.name, doubleSided: r.doubleSided, extras: r.extras,
-        keepEmpty: r.keepEmpty, ...unit }));
-      return { chunks: pause ? await paced(steps, pause) : drain(steps), diagnostics: [] };
     }
     case '3mf': {
       const opts = { name: r.name, colors: r.colorgroup ? 'colorgroup' as const : 'basematerials' as const,

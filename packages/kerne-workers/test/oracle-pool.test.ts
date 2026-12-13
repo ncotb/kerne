@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { init as initGeom } from '@ncotb/cad-geom';
 import { healPart } from '@ncotb/cad-heal';
 import { AREA_ORACLE_ID } from '@ncotb/cad-oracle';
-import { oracleMeasures } from '@ncotb/cad-scene';
+import { TARGETS, oracleMeasures } from '@ncotb/cad-scene';
 import { bsplineCylinder, line2 } from '../../cad-heal/test/models.ts';
 import { KernePool, PooledTessellator } from '../src/node.ts';
 
@@ -21,7 +21,8 @@ test('a worker\'s results with measures carry cad-oracle\'s areas, its version n
   await pool.init();
   try {
     assert.equal(pool.info.version, `1, area oracle ${AREA_ORACLE_ID}`);
-    const req = { format: 'cad-brep' as const, data: new Uint8Array(model.buffer), linearDeflection: 0.1,
+    const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(model.buffer),
+      linearDeflection: 0.1,
       angularDeflection: 0.5 };
     assert.equal((await pool.tessellate(req)).oracle, undefined);
     const r = await pool.tessellate({ ...req, measures: true });

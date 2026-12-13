@@ -30,15 +30,14 @@ test('exportModel: each format, as kerne-cli convert writes it', async () => {
     bin: 'model.bin' }));
   assert.equal(JSON.parse(bytes(beside.chunks).toString()).buffers[0].uri, 'model.bin');
   assert.ok(beside.bin && beside.bin.length > 0);
-  const three = JSON.parse(bytes((await exportModel(meshed(), at, ask({ format: 'threejs' }))).chunks).toString());
-  assert.equal(three.metadata.type, 'Object');
   const mf = await exportModel(meshed(), at, ask({ format: '3mf' }));
   assert.equal(bytes(mf.chunks).subarray(0, 2).toString(), 'PK');
-  // Edges and curves only when asked: the three.js file's line objects.
-  const lines = (r: unknown) => JSON.stringify(r).split('"LineSegments"').length - 1;
-  const withLines = JSON.parse(bytes((await exportModel(meshed(), at, ask({ format: 'threejs', edges: true,
-    curves: true }))).chunks).toString());
-  assert.ok(lines(withLines) > lines(three));
+  // Edges and curves only when asked: the glTF file's line primitives (mode 1).
+  const lines = (r: { meshes: { primitives: { mode?: number }[] }[] }) => r.meshes.flatMap((m) => m.primitives)
+    .filter((p) => p.mode === 1).length;
+  const withLines = JSON.parse(bytes((await exportModel(meshed(), at, ask({ format: 'gltf', compression: 'none',
+    edges: true, curves: true }))).chunks).toString());
+  assert.ok(lines(withLines) > lines(json) && lines(json) === 0);
 });
 
 test("exportModel: the viewer's hiding applied when asked, else the scene's", async () => {
@@ -47,9 +46,9 @@ test("exportModel: the viewer's hiding applied when asked, else the scene's", as
   graph.addMesh(0, plate());
   const model = new NodeModel(graph.root, graph);
   model.setHidden([model.nodes.find((n) => n.kind === 'part' && n.name === 'plate')!.id], true);
-  // (three.js JSON writes hidden placements hidden; GLB leaves them out.)
-  const hidden = async (o: Partial<ExportRequest>) => (bytes((await exportModel(s, at, ask({ format: 'threejs',
-    ...o }))).chunks).toString().match(/"visible":false/g) ?? []).length;
+  // (glTF with Keep hidden instances writes them hidden, KHR_node_visibility; else they're left out.)
+  const hidden = async (o: Partial<ExportRequest>) => (bytes((await exportModel(s, at, ask({ format: 'gltf',
+    compression: 'none', keepHidden: true, ...o }))).chunks).toString().match(/"visible":false/g) ?? []).length;
   const plain = await hidden({});
   assert.equal(await hidden({ shown: shownEdits(s, model, graph) }), plain + 1);
   const size = async (o: Partial<ExportRequest>) => bytes((await exportModel(s, at, ask({ format: 'glb',
@@ -58,7 +57,7 @@ test("exportModel: the viewer's hiding applied when asked, else the scene's", as
 });
 
 test('exportModel: paused as it goes (the model worker\'s heartbeat), the same files', async () => {
-  for (const format of ['glb', 'gltf', 'threejs', '3mf', 'step'] as const) {
+  for (const format of ['glb', 'gltf', '3mf', 'step'] as const) {
     const plain = await exportModel(meshed(), at, ask({ format, compression: 'none' }));
     const paused = await exportModel(meshed(), at, ask({ format, compression: 'none' }), {}, async () => {});
     assert.deepEqual(bytes(paused.chunks), bytes(plain.chunks), format);
@@ -96,13 +95,6 @@ test('exportModel: the unit asked for reaches every exporter, the format\'s defa
   const s = meshed();
   s.sourceUnit = 25.4;
   const text = async (o: Partial<ExportRequest>) => bytes((await exportModel(s, at, ask(o))).chunks).toString('latin1');
-  // three.js: its top objects' matrices scale by 1 / unit (metres by default).
-  const scaleOf = (json: string) => {
-    const m = (JSON.parse(json) as { object: { children: { matrix: number[] }[] } }).object.children[0]!.matrix;
-    return Math.hypot(m[0]!, m[1]!, m[2]!);
-  };
-  assert.ok(Math.abs(scaleOf(await text({ format: 'threejs' })) - 1e-3) < 1e-12);
-  assert.ok(Math.abs(scaleOf(await text({ format: 'threejs', unit: 'cm' })) - 0.1) < 1e-12);
   // STEP: the source's by default (inches), else the one asked for.
   assert.match(await text({ format: 'step' }), /CONVERSION_BASED_UNIT\('INCH'/);
   assert.match(await text({ format: 'step', unit: 'ft' }), /CONVERSION_BASED_UNIT\('FOOT'/);
@@ -114,10 +106,14 @@ test('exportModel: the unit asked for reaches every exporter, the format\'s defa
     Buffer.alloc(0)))['3D/3dmodel.model']!);
   assert.match(await model({}), /<model unit="inch"/);
   assert.match(await model({ unit: 'm' }), /<model unit="meter"/);
-  const g = bytes((await exportModel(s, at, ask({ format: 'glb', compression: 'none', unit: 'cm' }))).chunks);
-  const json = JSON.parse(g.subarray(20, 20 + g.readUInt32LE(12)).toString()) as
-    { nodes: { matrix?: number[]; scale?: number[] }[]; scenes: { nodes: number[] }[] };
-  const top = json.nodes[json.scenes[0]!.nodes[0]!]!;
-  assert.ok(Math.abs((top.matrix ? Math.hypot(...top.matrix.slice(0, 3)) : top.scale?.[0] ?? 1) - 0.1) < 1e-7,
-    JSON.stringify(top));
+  // (glTF: metres by default, its top node scaling by 1 / unit.)
+  const scale = async (o: Partial<ExportRequest>) => {
+    const g = bytes((await exportModel(s, at, ask({ format: 'glb', compression: 'none', ...o }))).chunks);
+    const json = JSON.parse(g.subarray(20, 20 + g.readUInt32LE(12)).toString()) as
+      { nodes: { matrix?: number[]; scale?: number[] }[]; scenes: { nodes: number[] }[] };
+    const top = json.nodes[json.scenes[0]!.nodes[0]!]!;
+    return top.matrix ? Math.hypot(top.matrix[0]!, top.matrix[1]!, top.matrix[2]!) : top.scale?.[0] ?? 1;
+  };
+  assert.ok(Math.abs(await scale({ unit: 'cm' }) - 0.1) < 1e-7);
+  assert.ok(Math.abs(await scale({}) - 1e-3) < 1e-10);
 });
