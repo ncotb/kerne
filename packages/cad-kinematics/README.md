@@ -78,10 +78,10 @@ $$
 `so3Log(R)` finds $\omega$ with $\theta \in [0, \pi]$, the shortest turn. With
 
 $$
-\cos\theta = \frac{\operatorname{tr}R - 1}{2}, \qquad s = \tfrac12 \operatorname{vee}(R - R^T) = \tfrac12 \begin{bmatrix} R_{32} - R_{23} \cr R_{13} - R_{31} \cr R_{21} - R_{12} \end{bmatrix} = \sin\theta\thinspace \hat\omega,
+\cos\theta = \frac{\mathrm{tr}\thinspace R - 1}{2}, \qquad s = \tfrac12 \mathrm{vee}(R - R^T) = \tfrac12 \begin{bmatrix} R_{32} - R_{23} \cr R_{13} - R_{31} \cr R_{21} - R_{12} \end{bmatrix} = \sin\theta\thinspace \hat\omega,
 $$
 
-the angle is $\theta = \operatorname{atan2}(\lVert s\rVert, \cos\theta)$, which is well conditioned everywhere. The usual $\arccos$ loses about half the digits near $0$ and near $\pi$, where its slope is infinite.
+the angle is $\theta = \mathrm{atan2}(\lVert s\rVert, \cos\theta)$, which is well conditioned everywhere. The usual $\arccos$ loses about half the digits near $0$ and near $\pi$, where its slope is infinite.
 
 - **Up to a right angle** ($\cos\theta > 0$): $\omega = (\theta / \sin\theta)\thinspace s$.
 - **Past a right angle**, $s$ shrinks to nothing as $\theta \to \pi$ and stops saying the axis, so the axis comes from the symmetric part. Since $\tfrac12(R + R^T) = I + b[\omega]_\times^2 = I + (1 - \cos\theta)(\hat\omega\hat\omega^T - I)$, the matrix $M = \hat\omega\hat\omega^T = \bigl(\tfrac12(R + R^T) - I\bigr) / (1 - \cos\theta) + I$.

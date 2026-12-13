@@ -1,6 +1,7 @@
 // The Markdown documents' math written so GitHub renders it (CLAUDE.md, Markdown documents): GitHub's Markdown takes a
 // backslash before ASCII punctuation as an escape even inside $...$ and $$...$$ (`\,` becomes a comma, `\\` one
-// backslash: a matrix's rows run together), and finds no $$ block inside a list item. md2pdf.typ reads the forms used
+// backslash: a matrix's rows run together), finds no $$ block inside a list item, and its math renderer refuses some
+// macros (REFUSED: says so in place of the formula). md2pdf.typ reads the forms used
 // instead (`\thinspace`, `\negthinspace`, `\cr`).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -19,10 +20,17 @@ export function mathSpans(text: string): { tex: string; line: number }[] {
     line: plain.slice(0, m.index).split('\n').length }));
 }
 
+/** Macros GitHub's math renderer refuses ("The following macros are not allowed"): `\mathrm` in their place. */
+const REFUSED = ['operatorname'];
+
 /** What GitHub would mangle in a document: each problem's line and kind. */
-export function mathProblems(text: string): { line: number; kind: 'escape' | 'listBlock' }[] {
-  const out: { line: number; kind: 'escape' | 'listBlock' }[] = [];
-  for (const s of mathSpans(text)) if (/\\[!-/:-@[-`{-~]/.test(s.tex)) out.push({ line: s.line, kind: 'escape' });
+export function mathProblems(text: string): { line: number; kind: 'escape' | 'listBlock' | 'refused' }[] {
+  const out: { line: number; kind: 'escape' | 'listBlock' | 'refused' }[] = [];
+  for (const s of mathSpans(text)) {
+    if (/\\[!-/:-@[-`{-~]/.test(s.tex)) out.push({ line: s.line, kind: 'escape' });
+    const refused = REFUSED.some((m) => new RegExp(`\\\\${m}(?![A-Za-z])`).test(s.tex));
+    if (refused) out.push({ line: s.line, kind: 'refused' });
+  }
   text.split('\n').forEach((l, k) => { if (/^\s+\$\$/.test(l)) out.push({ line: k + 1, kind: 'listBlock' }); });
   return out;
 }
@@ -33,6 +41,7 @@ test('markdown math: the kinds GitHub mangles found, code left out', () => {
   assert.deepEqual(mathProblems(doc),
     [{ line: 1, kind: 'escape' }, { line: 9, kind: 'escape' }, { line: 5, kind: 'listBlock' },
       { line: 7, kind: 'listBlock' }]);
+  assert.deepEqual(mathProblems('$\\operatorname{tr} R$ and $\\operatornamex$'), [{ line: 1, kind: 'refused' }]);
   assert.deepEqual(mathProblems('$a\\thinspace b$, $\\lVert x\\rVert$, $\\begin{bmatrix} a \\cr b \\end{bmatrix}$'),
     []);
 });
