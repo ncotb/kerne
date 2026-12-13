@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import { SURFACE_KIND } from '@ncotb/cad-brep';
 import { failedPart, hasCode, type TessellationRequest, type TriangleEstimator } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
-import { BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, SmlibTessellator }
-  from '../src/index.ts';
+import { BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, SmlibTessellator,
+  UNMEASURED_RATIO } from '../src/index.ts';
 
 const built = fs.existsSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm'));
 const skip = built ? false : 'kerne-smlib not built (run packages/kerne-smlib/build-smlib.sh, then build.sh)';
@@ -21,18 +21,21 @@ const request = (lin = 0.1, memoryBudget?: number): TessellationRequest => ({ fo
   data: new Uint8Array(cube.buffer), linearDeflection: lin, angularDeflection: 0.5,
   ...(memoryBudget !== undefined ? { memoryBudget } : {}) });
 
-/** Each face `per` expected triangles at 1 mm, as `per / d` at d (`flat`: the same at any d); its calls counted. */
-function fake(per: number, size = 100, flat = false) {
+/**
+ * Each face `per` expected triangles at 1 mm, as `per / d` at d (`flat`: the same at any d); its calls counted. Its
+ * faces' kind one KIND_RATIO leaves out (offset), so they count UNMEASURED_RATIO each.
+ */
+function fake(per: number, size = 100, flat = false, surfaceKind: number = SURFACE_KIND.offset) {
   const asked: number[] = [];
   const est: TriangleEstimator = (req) => {
     asked.push(req.linearDeflection);
     return Promise.resolve({ faces: ids.map((face) => ({ face, expected: flat ? per : per / req.linearDeflection,
-      surfaceKind: SURFACE_KIND.plane })), partSize: size });
+      surfaceKind })), partSize: size });
   };
   return { est, asked };
 }
-/** The bytes a fake estimates at d: six faces. */
-const bytesAt = (per: number, d: number) => ids.length * (per / d) * BYTES_PER_TRIANGLE;
+/** The bytes a fake estimates at d: six faces, of a kind without a ratio of its own. */
+const bytesAt = (per: number, d: number) => ids.length * (per / d) * UNMEASURED_RATIO * BYTES_PER_TRIANGLE;
 /** a within a relative 1e-12 of b (sums in another order). */
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-12 * Math.abs(b);
 
@@ -49,7 +52,7 @@ test('planBudget: no budget, or an estimate within it, meshes at the request\'s 
     assert.deepEqual(within.asked, [0.1]);
     // An estimate exactly at the budget fits (the six faces' expected triangles summed in their order, as bytes).
     let tris = 0;
-    for (let i = 0; i < ids.length; i++) tris += 10 / 0.1;
+    for (let i = 0; i < ids.length; i++) tris += 10 / 0.1 * UNMEASURED_RATIO;
     const exact = await planBudget(request(0.1), tris * BYTES_PER_TRIANGLE, fake(10).est);
     assert.equal(exact.linearDeflection, 0.1);
     assert.equal(exact.diagnostic, undefined);
@@ -72,7 +75,7 @@ test('planBudget: past the budget, the deflection grows until the estimate fits,
   const slower: TriangleEstimator = (req) => {
     asked.push(req.linearDeflection);
     return Promise.resolve({ faces: ids.map((face) => ({ face, expected: per * req.linearDeflection ** -0.98,
-      surfaceKind: SURFACE_KIND.plane })), partSize: 100 });
+      surfaceKind: SURFACE_KIND.offset })), partSize: 100 });
   };
   const q = await planBudget(request(0.1), budget, slower);
   assert.ok(q.diagnostic && hasCode(q.diagnostic, 'smlib.memoryCoarsened'));
@@ -104,15 +107,24 @@ test('planBudget: refused, an error, where even a hundredth of the part\'s size 
 
 test('planBudget: each face\'s expected triangles scaled by its surface kind\'s ratio', async () => {
   const { est } = fake(10);
-  const was = KIND_RATIO[SURFACE_KIND.plane];
+  assert.equal(KIND_RATIO[SURFACE_KIND.offset], undefined);
   try {
-    KIND_RATIO[SURFACE_KIND.plane] = 3;
+    KIND_RATIO[SURFACE_KIND.offset] = 3;
     const p = await planBudget(request(0.1), 1e30, est);
-    assert.ok(near(p.estimate, 3 * bytesAt(10, 0.1)), String(p.estimate));
+    assert.ok(near(p.estimate, 3 / UNMEASURED_RATIO * bytesAt(10, 0.1)), String(p.estimate));
   } finally {
-    if (was === undefined) delete KIND_RATIO[SURFACE_KIND.plane];
-    else KIND_RATIO[SURFACE_KIND.plane] = was;
+    delete KIND_RATIO[SURFACE_KIND.offset];
   }
+  // A measured kind's ratio: plane faces as many again by the table's.
+  const plane = await planBudget(request(0.1), 1e30, fake(10, 100, false, SURFACE_KIND.plane).est);
+  assert.ok(KIND_RATIO[SURFACE_KIND.plane]! > 1);
+  assert.ok(near(plane.estimate, KIND_RATIO[SURFACE_KIND.plane]! / UNMEASURED_RATIO * bytesAt(10, 0.1)),
+    String(plane.estimate));
+  // A kind the table hasn't, or none (a face the model doesn't list): the table's largest ratio, the sphere's.
+  assert.equal(UNMEASURED_RATIO, KIND_RATIO[SURFACE_KIND.sphere]);
+  for (const kind of Object.values(KIND_RATIO)) assert.ok(kind! <= UNMEASURED_RATIO);
+  const none = await planBudget(request(0.1), 1e30, fake(10, 100, false, undefined as unknown as number).est);
+  assert.ok(near(none.estimate, bytesAt(10, 0.1)), String(none.estimate));
 });
 
 test('planBudget: a part the estimator can\'t estimate, at first or in a later round, meshed as asked', async () => {
