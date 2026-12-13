@@ -65,6 +65,13 @@ const placed = [...partInstances(scene)].filter((p) => p.visible);
 const coarseTriangles = [...(await tessellateScene(scene, viewerTess, { profile: 'coarse', target: 'rendering' }))
   .meshes].reduce((s, [part, m]) =>
   s + placed.filter((p) => p.part === part).length * m.indices.length / 3, 0);
+// Healed, as the pages that don't turn Heal B-reps off mesh it (kerne-gui shot's, a phone's): medium and coarse.
+const { scene: healedScene } = await importStep(fs.readFileSync(step));
+const healedPlaced = [...partInstances(healedScene)].filter((p) => p.visible);
+const healedCount = async (profile: 'medium' | 'coarse') => [...(await tessellateScene(healedScene, viewerTess,
+  { profile, target: 'rendering' })).meshes].reduce((s, [part, m]) =>
+  s + healedPlaced.filter((p) => p.part === part).length * m.indices.length / 3, 0);
+const healedTriangles = await healedCount('medium'), healedCoarseTriangles = await healedCount('coarse');
 viewerTess.dispose();
 const view = exportView(scene, { ...medium, edges: true });
 fs.writeFileSync(path.join(content, 'as1.glb'), (await glb(scene, view)).bytes);
@@ -5789,7 +5796,8 @@ await check('phone', async () => {
   expect(r.then?.focus.panel === true && !r.then.focus.select, `Override Appearance's focus on a touch screen: ${
     JSON.stringify(r.then?.focus)}`);
   expect(a.device.detected === 'phone' && a.device.used === 'phone' && a.device.profile === 'coarse' &&
-    a.triangles === coarseTriangles, `a phone, meshed coarse (${coarseTriangles} triangles): ${j}`);
+    a.triangles === healedCoarseTriangles,
+  `a phone, meshed coarse and healed (${healedCoarseTriangles} triangles): ${j}`);
   expect(a.overscroll === 'none' && a.touch > 0 && a.workers <= 3 && a.handle === 'none' && a.tab === 'flex' &&
     a.edgeStyle === 'thin', `phone settings (thin edges too; the tab, not the strip): ${j}`);
   expect(!!a.spot, `no part to tap: ${j}`);
@@ -12717,7 +12725,8 @@ if (!staticServer) await check('shot', async () => {
     `shot's page fits in the whole width: ${JSON.stringify(shotPage.after)}`);
   // Wider than a phone, where the tree would open with the model unless shot closes it.
   expect(bytes.subarray(1, 4).toString() === 'PNG' && w === 1000 && h === 600, `png ${w}x${h}`);
-  expect(report.state.model?.triangles === triangles && /[?&]model=as1\.stp(&|#|$)/.test(report.link),
+  // (Healed: shot's page doesn't turn Heal B-reps off.)
+  expect(report.state.model?.triangles === healedTriangles && /[?&]model=as1\.stp(&|#|$)/.test(report.link),
     JSON.stringify(report.state.model));
   expect(topLeftPixel(bytes).join() === '64,64,64', `dark by default: ${topLeftPixel(bytes)}`);
   const lightPng = path.join(tmp, 'shot-light.png');
