@@ -33,6 +33,7 @@ Contents:
   - join_flips as it is (it gives its targets);
   - checks that count faces (coverage, area) count withheld faces apart, from the data, not as losses.
   - Each committed log is regenerated with its differences classified. Alternatives: (b) every check under rendering; (c) each under the target whose meshes are closest to the untargeted ones (measured first); and (a) with analysis for the B-rep measures (area_occt, oracle_corpus) and kerne_models, the strictest target.
+- **Levels' targets** (decision 4, the user, 2026-12-13): `Lod.target` required on the levels `tessellateScene` makes; our extras' level unchanged (no target written), so a level read back from our files has none and matches by its deflections, as now, until the mesh-slots plan replaces `Lod` (its `TessellationParameters.target` required). `'fallback.noBetter'`'s `target` required (the fallback always has one). Alternatives: (a) required on every tessellated level, our extras writing it and older files' levels read as rendering; (b) required on the levels `tessellateScene` makes, our extras writing it from now, older files' levels read without one.
 - **Faces in error kept: a flag of their own** (decision 1, the user, 2026-12-13): `keepFailingFaces`, an option of `tessellateScene` and of the request (the mesh-slots plan's `TessellationParameters.keepFailingFaces`, [`2026-12-11-mesh-slots-plan.md`](2026-12-11-mesh-slots-plan.md), the same field), `--exclude-failing-faces`' inverse: faces in error kept in the mesh and said, not withheld, the target otherwise as given. stepconv's flag maps to it. tess-kerne's debug switch (the viewer's keepFailing setting, stepconv's `--keep-failing`) sets it too, so the switch shows the faces it keeps as it does today, with nothing new in the viewer's Settings. Alternatives: (a) a target option that withholds nothing, used by the debug switch alone; (c) no special case, kept faces in error withheld (the debug switch then shows them only as records).
 - Criteria by name, not letter (added 2026-12-10; the `crit-` names 2026-12-11): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection`, in cad-scene's README (11c676ae) and, for 0.5.0, in the code (the Lead's t4-crit-names).
 
@@ -53,7 +54,7 @@ Contents:
 1. **The keep-failing debug path.** Decided (b): above, "Faces in error kept".
 2. **Best-effort output** (decided: above, "Best effort by default"). Asked as `--exclude-failing-faces`' semantics: the faces in error withheld (as the viewer already withholds them) and their parts written with holes, exit 0 with warnings; and what it does with a part failing for a part-level reason (a mesh not a closed manifold under manufacturing and analysis: no face to withhold): left out, as `--exclude-failing-parts` does, or the run still failing.
 3. **What the corpus checks measure** (decided: above, "Corpus checks by purpose").
-4. **`Lod.target` required**, and our extras' level carrying it always: older files of ours without one read as rendering (as the viewer reads older recordings), or as no match at all.
+4. **`Lod.target` required** (decided: above, "Levels' targets").
 
 ## Steps
 
