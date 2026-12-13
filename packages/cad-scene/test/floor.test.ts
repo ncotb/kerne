@@ -72,9 +72,9 @@ test('modelSize: the diagonal of the B-rep vertices\' box; deflectionFor: render
 test('tessellateScene: a 140 m part\'s request floored under rendering alone, a 70 mm part\'s as asked; the level '
   + 'keeps the deflection asked', async () => {
   const asked = { linearDeflection: 0.1, angularDeflection: 0.5 };
-  const lin = async (model: ReturnType<typeof boxModel>, target?: 'rendering' | 'manufacturing' | 'analysis') => {
+  const lin = async (model: ReturnType<typeof boxModel>, target: 'rendering' | 'manufacturing' | 'analysis') => {
     const t = fake(() => sound(model)), s = sceneOf(model);
-    await tessellateScene(s, t, { ...asked, ...(target ? { target } : {}) });
+    await tessellateScene(s, t, { ...asked, target });
     assert.equal(s.parts[0]!.lods[0]!.linearDeflection, 0.1);
     return t.seen[0]!.linearDeflection;
   };
@@ -82,7 +82,6 @@ test('tessellateScene: a 140 m part\'s request floored under rendering alone, a 
   assert.equal(await lin(small, 'rendering'), 0.1);
   assert.equal(await lin(big, 'manufacturing'), 0.1);
   assert.equal(await lin(big, 'analysis'), 0.1);
-  assert.equal(await lin(big), 0.1);
 });
 
 test('tessellateScene: crit-distance judged against the floored deflection: 2 mm off on a 140 m part a warning '
@@ -140,14 +139,14 @@ const thinResult = (): TessellationResult => ({ ...quads(thin), oracle: stated,
 
 test('tessellateScene under rendering: a large part\'s records, its area check against its measures, its outlines '
   + 'and its tidy all at the floored deflection', async () => {
-  const run = async (target: 'rendering' | 'manufacturing' | undefined, measured: boolean) => {
+  const run = async (target: 'rendering' | 'manufacturing', measured: boolean, keepFailingFaces = false) => {
     const s = sceneOf(thin);
     if (measured) {
       s.parts[0]!.measures = { by: 'source', faces: new Map(stated.map((o) => [o.entityId,
         { area: o.area, perimeter: o.perimeter, valid: true }])) };
     }
     const tidied: number[] = [];
-    const out = await tessellateScene(s, fake(thinResult), { ...(target ? { target } : {}), linearDeflection: 0.1,
+    const out = await tessellateScene(s, fake(thinResult), { target, keepFailingFaces, linearDeflection: 0.1,
       angularDeflection: 0.5,
       join: false, fill: false, outlines: true,
       tidier: async (tr) => { tidied.push(tr.options.deflection); return { result: tr.result }; } });
@@ -167,8 +166,8 @@ test('tessellateScene under rendering: a large part\'s records, its area check a
   assert.equal(r.area, false);
   assert.equal(m.area, true);
   // Against the part's measures: the face short at 0.1 mm alone (mesh.areaOff), and outlined as failed there alone.
-  // (Without a target, so nothing is withheld: manufacturing withholds the face, 17.6% short past its 15%.)
-  const rm = await run('rendering', true), mm = await run(undefined, true);
+  // (The faces in error kept, so nothing is withheld: manufacturing withholds the face, 17.6% short past its 15%.)
+  const rm = await run('rendering', true), mm = await run('manufacturing', true, true);
   assert.equal(rm.areaOff, false);
   assert.deepEqual(mm.areaOff, [long.entityId]);
   assert.ok(!rm.outlined.includes(long.entityId));

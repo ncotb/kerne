@@ -289,14 +289,18 @@ export interface Lod {
    */
   records?: FaceRecords;
   /**
-   * The target it was made for (tessellateScene's `target`: its name), where one was given: its meshing limits asked
-   * and its faces in error withheld. chooseLod takes it as an exact match only for that target; by deflection alone it
-   * may take any level.
+   * The target it was made for (tessellateScene's `target`: its name): its meshing limits asked and its faces in error
+   * withheld. Every level tessellateScene makes has one (TessellatedLod); a level read back from a file (our extras
+   * write none) has none. chooseLod takes it as an exact match only for that target; by deflection alone it may take
+   * any level.
    */
   target?: string;
   /** The faces withheld from `mesh`, in error under `target` (their records still in `records`), by id. */
   withheld?: number[];
 }
+
+/** A level tessellateScene made: always for a target. */
+export type TessellatedLod = Lod & { from: 'tessellated'; target: string };
 
 /** A triangle mesh, with any wireframe curves and points, in the part's coordinates minus `origin`. */
 export interface Mesh {

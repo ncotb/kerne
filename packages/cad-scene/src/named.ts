@@ -99,7 +99,6 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'fallback.part': (x) => [...problems(x.problems), ...many('curve', x.wires?.curves ?? []),
     ...many('point', x.wires?.points ?? [])],
   'fallback.faces': (x) => [...many('face', x.faces), ...problems(x.problems)],
-  'fallback.face': (x) => [...named('face', x.face), ...problems(x.problems)],
   'fallback.wire': (x) => named(x.kind, x.id),
   'fallback.noBetter': (x) => problems(x.problems),
   'fallback.failedToo': none,

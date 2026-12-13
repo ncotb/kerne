@@ -120,11 +120,11 @@ export interface TessellationRequest {
    */
   memoryBudget?: number;
   /**
-   * The target (targets.ts) a tessellator choosing among backends chooses each face's mesh by (FallbackTessellator,
-   * which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing limits, the fields
-   * above, are).
+   * The target (targets.ts) the mesh is for, which a tessellator choosing among backends chooses each face's mesh by
+   * (FallbackTessellator, which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing
+   * limits, the fields above, are). Required: every mesh is made for a purpose.
    */
-  target?: Target;
+  target: Target;
   /**
    * The part's analysis buffer (cad-brep's analysis-layout.ts, `BrepAnalysis.buffer`), of `data`'s model, where
    * healing gave one: present only for a healed part, and may be absent for one (a caller that doesn't pass it, a
