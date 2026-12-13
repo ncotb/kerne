@@ -21,13 +21,16 @@ const request = (lin = 0.1, memoryBudget?: number): TessellationRequest => ({ fo
   data: new Uint8Array(cube.buffer), linearDeflection: lin, angularDeflection: 0.5,
   ...(memoryBudget !== undefined ? { memoryBudget } : {}) });
 
-/** Each face `per` expected triangles at 1 mm, as `per / d` at d (`flat`: the same at any d); its calls counted. */
-function fake(per: number, size = 100, flat = false) {
+/**
+ * Each face `per` expected triangles at 1 mm, as `per / d` at d (`flat`: the same at any d); its calls counted. Its
+ * faces' kind one KIND_RATIO leaves out (offset), so they count 1 whatever the measured ratios.
+ */
+function fake(per: number, size = 100, flat = false, surfaceKind: number = SURFACE_KIND.offset) {
   const asked: number[] = [];
   const est: TriangleEstimator = (req) => {
     asked.push(req.linearDeflection);
     return Promise.resolve({ faces: ids.map((face) => ({ face, expected: flat ? per : per / req.linearDeflection,
-      surfaceKind: SURFACE_KIND.plane })), partSize: size });
+      surfaceKind })), partSize: size });
   };
   return { est, asked };
 }
@@ -72,7 +75,7 @@ test('planBudget: past the budget, the deflection grows until the estimate fits,
   const slower: TriangleEstimator = (req) => {
     asked.push(req.linearDeflection);
     return Promise.resolve({ faces: ids.map((face) => ({ face, expected: per * req.linearDeflection ** -0.98,
-      surfaceKind: SURFACE_KIND.plane })), partSize: 100 });
+      surfaceKind: SURFACE_KIND.offset })), partSize: 100 });
   };
   const q = await planBudget(request(0.1), budget, slower);
   assert.ok(q.diagnostic && hasCode(q.diagnostic, 'smlib.memoryCoarsened'));
@@ -104,15 +107,18 @@ test('planBudget: refused, an error, where even a hundredth of the part\'s size 
 
 test('planBudget: each face\'s expected triangles scaled by its surface kind\'s ratio', async () => {
   const { est } = fake(10);
-  const was = KIND_RATIO[SURFACE_KIND.plane];
+  assert.equal(KIND_RATIO[SURFACE_KIND.offset], undefined);
   try {
-    KIND_RATIO[SURFACE_KIND.plane] = 3;
+    KIND_RATIO[SURFACE_KIND.offset] = 3;
     const p = await planBudget(request(0.1), 1e30, est);
     assert.ok(near(p.estimate, 3 * bytesAt(10, 0.1)), String(p.estimate));
   } finally {
-    if (was === undefined) delete KIND_RATIO[SURFACE_KIND.plane];
-    else KIND_RATIO[SURFACE_KIND.plane] = was;
+    delete KIND_RATIO[SURFACE_KIND.offset];
   }
+  // A measured kind's ratio: plane faces as many again by the table's.
+  const plane = await planBudget(request(0.1), 1e30, fake(10, 100, false, SURFACE_KIND.plane).est);
+  assert.ok(KIND_RATIO[SURFACE_KIND.plane]! > 1);
+  assert.ok(near(plane.estimate, KIND_RATIO[SURFACE_KIND.plane]! * bytesAt(10, 0.1)), String(plane.estimate));
 });
 
 test('planBudget: a part the estimator can\'t estimate, at first or in a later round, meshed as asked', async () => {

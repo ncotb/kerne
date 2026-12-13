@@ -6,15 +6,27 @@
 
 import type { Diagnostic, TessellationRequest, TriangleEstimate, TriangleEstimator } from '@ncotb/cad-scene';
 import { coded } from '@ncotb/cad-scene';
+import { SURFACE_KIND } from '@ncotb/cad-brep';
 
 /** WebAssembly's 4 GB less half a GB, as tess-kerne's default (its tess_kerne_api.cpp). */
 export const DEFAULT_MEMORY_BUDGET = 3.5 * 2 ** 30;
 
-/** The bytes SMLib's module holds per triangle of a part at its peak (its B-rep copy and poly B-rep). */
-export const BYTES_PER_TRIANGLE = 6000;
+/**
+ * The bytes SMLib's module holds per triangle of a part at its peak (its B-rep copy and poly B-rep), over what it
+ * holds after init: the largest measured on the parts of 50,000 triangles or more of a sample of the corpus (39
+ * files, the medium profile: dev-notes.md), so the estimate errs high.
+ */
+export const BYTES_PER_TRIANGLE = 9000;
 
-/** SMLib's triangles per tess-kerne expected triangle, by surface kind (cad-brep's SURFACE_KIND); else 1. */
-export const KIND_RATIO: Partial<Record<number, number>> = {};
+/**
+ * SMLib's triangles per tess-kerne expected triangle, by surface kind (cad-brep's SURFACE_KIND): each kind's sum over
+ * the same sample's faces (2,207 parts, the medium profile: dev-notes.md); kinds it had none of, 1.
+ */
+export const KIND_RATIO: Partial<Record<number, number>> = {
+  [SURFACE_KIND.plane]: 1.26, [SURFACE_KIND.cylinder]: 1.37, [SURFACE_KIND.cone]: 1.11, [SURFACE_KIND.sphere]: 2.79,
+  [SURFACE_KIND.torus]: 1.93, [SURFACE_KIND.bspline]: 1.76, [SURFACE_KIND.extrusion]: 0.51,
+  [SURFACE_KIND.revolution]: 1.65,
+};
 
 /** The coarsest linear deflection the budget may ask for, as a fraction of the part's size. */
 export const COARSEST = 0.01;
