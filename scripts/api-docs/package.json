@@ -1,0 +1,9 @@
+{
+  "name": "kerne-api-docs-tools",
+  "private": true,
+  "description": "TypeDoc on a TypeScript of its own (scripts/api-docs.ts): no TypeDoc release reads TypeScript 7 yet",
+  "devDependencies": {
+    "typedoc": "0.28.20",
+    "typescript": "6.0.3"
+  }
+}
