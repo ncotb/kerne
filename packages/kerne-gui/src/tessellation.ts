@@ -15,7 +15,7 @@ import { FIXES_OFF_BY_DEFAULT, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, PCURVE
 import { DEFAULT_MIN_ANGLE_DEGREES, KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import type { DeviceClass } from './device.ts';
 import { CachedTessellator, IndexedDbStore, storageLimit, type CacheStats } from '@ncotb/tess-cache/browser';
-import { DEFAULT_TIMEOUT_MS, PoolTessellator, webWorkerHandle } from '@ncotb/tess-workers/browser';
+import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator, webWorkerHandle } from '@ncotb/kerne-workers/browser';
 import { StepTessellator } from '@ncotb/step-export';
 
 export type Backend = 'occt' | 'smlib' | 'kerne';
@@ -236,7 +236,7 @@ export function capCeilingOf(device: DeviceClass): number | undefined {
 }
 
 export class Tessellation {
-  private current?: { key: string; tess: Tessellator; pool: PoolTessellator; caches: CachedTessellator[];
+  private current?: { key: string; tess: Tessellator; pool: KernePool; caches: CachedTessellator[];
     debug: boolean; limit?: number };
   /** Pools made so far. */
   private pools = 0;
@@ -246,7 +246,7 @@ export class Tessellation {
    * runs in the model worker, which can't see the screen); `pool` the backend's, whose workers also heal.
    */
   async get(s: TessellationSettings, workers: number): Promise<{ tess: Tessellator; workers: number;
-    pool: Pick<PoolTessellator, 'run'> }> {
+    pool: Pick<KernePool, 'run'> }> {
     // (A new pool for another timeout too: a pool's is fixed.)
     const timeout = s.timeout ?? DEFAULT_TIMEOUT;
     const fallback = fallbackOf(s);
@@ -263,13 +263,13 @@ export class Tessellation {
         const kept = debug && b === 'kerne';
         const options = b !== 'kerne' ? undefined : { ...(kept ? KEEP_FAILING : {}),
           ...(s.capCeiling !== undefined ? { capCeiling: s.capCeiling } : {}) };
-        const pool = new PoolTessellator(
-          () => webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url), { type: 'module' })),
-          { backend: { ...BACKENDS[b], ...(options && Object.keys(options).length ? { options } : {}) }, workers,
-            timeoutMs: Math.max(0, timeout) * 1000 });
+        const pool = new KernePool({
+          spawn: () => webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url), { type: 'module' })),
+          backend: { ...BACKENDS[b], ...(options && Object.keys(options).length ? { options } : {}) }, workers,
+          timeoutMs: Math.max(0, timeout) * 1000 });
         // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
         // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
-        const step = new StepTessellator(pool);
+        const step = new StepTessellator(new PooledTessellator(pool));
         const cached = store && !kept ? new CachedTessellator(step, store) : undefined;
         if (cached) caches.push(cached);
         return { pool, tess: cached ?? step };

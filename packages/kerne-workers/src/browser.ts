@@ -10,7 +10,7 @@ export { NO_BACKEND } from './serve.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 /** A pool's handle on a module Web Worker whose entry serves the protocol (serveWebWorker). */
-export function webKerneWorker(w: Worker): KerneWorker {
+export function webWorkerHandle(w: Worker): KerneWorker {
   return {
     post: (msg) => w.postMessage(msg),
     onMessage: (cb) => { w.onmessage = (e: MessageEvent) => cb(e.data); },
@@ -24,7 +24,7 @@ export function webKerneWorker(w: Worker): KerneWorker {
 
 export function spawnWebWorker(): KerneWorker {
   // In one expression, as bundlers (Vite) recognize a worker entry.
-  return webKerneWorker(new Worker(new URL('./worker.browser.ts', import.meta.url), { type: 'module' }));
+  return webWorkerHandle(new Worker(new URL('./worker.browser.ts', import.meta.url), { type: 'module' }));
 }
 
 /** A pool of workers, module Web Workers unless `opts.spawn` gives others, running `opts.backend` and jobs. */
