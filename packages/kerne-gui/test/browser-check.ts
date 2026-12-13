@@ -9,7 +9,8 @@
 // corpus;
 // SHOTS=<dir> saves a screenshot of each page there; EXTRA=<file>,... also loads those files and prints what the
 // page reports, with no expectations; BUILD=1 checks a build instead of the dev server, served below a path,
-// /viewer/, by a plain static server, as a build would be deployed; ONLY=<check>,... runs only the checks named)
+// /viewer/, by a plain static server, as a build would be deployed; ONLY=<check>,... runs only the checks named;
+// RESULTS=<file> writes each check's name, whether it passed, its time in ms and its failure as JSON there)
 
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -443,7 +444,8 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
   }
 }
 
-const results: [string, string][] = [];
+/** Each check run: whether it passed, its time, and what failed (for people). */
+const results: { name: string; ok: boolean; ms: number; message?: string }[] = [];
 // ONLY=<name>,<name>: only those checks (for mutation runs).
 const only = process.env.ONLY?.split(',');
 const check = async (name: string, f: () => Promise<string | undefined>) => {
@@ -451,8 +453,15 @@ const check = async (name: string, f: () => Promise<string | undefined>) => {
   // Progress on standard error, so a check that hangs can be told from a slow one.
   const t0 = Date.now();
   process.stderr.write(`${name}...`);
-  try { results.push([name, (await f()) ?? 'ok']); } catch (e) { results.push([name, `FAIL ${(e as Error).message}`]); }
-  process.stderr.write(` ${((Date.now() - t0) / 1000).toFixed(1)} s\n`);
+  let ok = true, message: string | undefined;
+  try {
+    const said = await f();
+    // (A check that returns words without throwing failed with them.)
+    if (said !== undefined) [ok, message] = [false, said];
+  } catch (e) { [ok, message] = [false, (e as Error).message]; }
+  const ms = Date.now() - t0;
+  results.push({ name, ok, ms, ...(message !== undefined ? { message } : {}) });
+  process.stderr.write(` ${(ms / 1000).toFixed(1)} s\n`);
 };
 const expect = (c: boolean, m: string) => { if (!c) throw new Error(m); };
 
@@ -14359,5 +14368,6 @@ if (staticServer) {
 await shutdown();
 const rounded = [lo, hi].map((v) => v.map((x) => +x.toFixed(3)));
 console.log(`expected: ${triangles} triangles, ${segments} edge segments, box ${JSON.stringify(rounded)}`);
-for (const [name, r] of results) console.log(`${r === 'ok' ? 'ok  ' : 'FAIL'} ${name}${r === 'ok' ? '' : `: ${r}`}`);
-process.exit(results.every(([, r]) => r === 'ok') ? 0 : 1);
+for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.ok ? '' : `: FAIL ${r.message}`}`);
+if (process.env.RESULTS) fs.writeFileSync(process.env.RESULTS, `${JSON.stringify(results, null, 1)}\n`);
+process.exit(results.every((r) => r.ok) ? 0 : 1);
