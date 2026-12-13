@@ -34,14 +34,27 @@ function shifted(m: JudgedMesh, origin: V): JudgedMesh {
 const read = (m: JudgedMesh, v: number): V => [m.positions[3 * v]! + m.origin[0]!, m.positions[3 * v + 1]!
   + m.origin[1]!, m.positions[3 * v + 2]! + m.origin[2]!];
 
+/** The fixtures' part tolerance: their models give no uncertainty, so cad-geom's Tolerances::part default. */
+const PART_TOL = 1e-5;
+
+/** x's foot on the surface: x moved its distance along the surface's normal there, whichever way lands on it. */
+function footOn(surface: (x: V) => { distance: number; normal: V | null }, x: V): V {
+  const f = surface(x);
+  if (!f.normal || f.distance === 0) return x;
+  const a = sub(x, mul(f.distance, f.normal)), b = add(x, mul(f.distance, f.normal));
+  return surface(a).distance <= surface(b).distance ? a : b;
+}
+
 /**
  * The contract's judge (oracle.h's FaceJudgement), on a surface whose foot and normal are given in closed form
  * (`normal` null at a singularity): interior vertices (`interior`, known from how the test built the mesh), every
  * side's middle and every centroid for the distance; corners, middles and centroid for the angle, a triangle thinner
- * than `floor` only where turned past pi / 2, one with a corner at a singularity not at all.
+ * than `floor` only where turned past pi / 2, one with a corner at a singularity not at all; the facet from the corners
+ * as allowed, each within `allow` of the surface (by its index; the part's tolerance, 1e-5, unless given) taken at its
+ * foot.
  */
 function reference(m: JudgedMesh, interior: Set<number>, surface: (x: V) => { distance: number; normal: V | null },
-  sense: number, floor: number) {
+  sense: number, floor: number, allow: (v: number) => number = () => PART_TOL) {
   let deviation = 0, angle = 0;
   const ix = m.indices;
   for (const v of interior) deviation = Math.max(deviation, surface(read(m, v)).distance);
@@ -51,13 +64,17 @@ function reference(m: JudgedMesh, interior: Set<number>, surface: (x: V) => { di
     const centroid = mul(1 / 3, add(add(c[0]!, c[1]!), c[2]!));
     for (const x of [...mids, centroid]) deviation = Math.max(deviation, surface(x).distance);
     if (c.some((x) => surface(x).normal === null)) continue;
-    const n = cross(sub(c[1]!, c[0]!), sub(c[2]!, c[0]!)), twice = len(n);
+    const q = [0, 1, 2].map((i) => {
+      const x = c[i]!, f = surface(x);
+      return f.distance <= allow(ix[3 * t + i]!) ? footOn(surface, x) : x;
+    });
+    const twice = len(cross(sub(c[1]!, c[0]!), sub(c[2]!, c[0]!))), n = cross(sub(q[1]!, q[0]!), sub(q[2]!, q[0]!));
     const longest = Math.max(len(sub(c[1]!, c[0]!)), len(sub(c[2]!, c[1]!)), len(sub(c[0]!, c[2]!)));
     const thin = twice / longest < floor;
     for (const x of [...c, ...mids, centroid]) {
       const N = surface(x).normal;
       if (!N) continue;
-      const a = Math.acos(Math.max(-1, Math.min(1, sense * dot(mul(1 / twice, n), N))));
+      const a = Math.acos(Math.max(-1, Math.min(1, sense * dot(mul(1 / len(n), n), N))));
       if (!(thin && a <= Math.PI / 2)) angle = Math.max(angle, a);
     }
   }
@@ -336,6 +353,86 @@ test('judgeMesh: a triangle thinner than the refinement floor counts for the ang
   const p: V = [R, 0, 2], q: V = [R * Math.cos(0.1), R * Math.sin(0.1), 2];
   const flat = o.judgeMesh(cylinderMesh(24, 3, { extra: { points: [p, p, q], tris: [[0, 1, 2]] } }).mesh, 0.1);
   assert.equal(flat.skips.degenerate, 1);
+});
+
+/**
+ * The square [0, 4] x [0, 4] on the plane z = 0 (normal +z), face id 11: its edges' lines from corner i to i + 1
+ * ((0, 0), (4, 0), (4, 4), (0, 4)), edge `tolerantEdge` (by default 0, along y = 0) of tolerance `edgeTol`, vertex 0
+ * (the origin) of `vertexTol`, the others none (the part's).
+ */
+function planeSquare(edgeTol?: number, vertexTol?: number, tolerantEdge = 0): BrepData {
+  const b = new BrepBuilder();
+  const s = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const corners: V[] = [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0]];
+  const vs = corners.map((p, i) => b.addVertex({ point: p,
+    ...(i === 0 && vertexTol ? { tolerance: vertexTol } : {}) }));
+  const coedges = corners.map((p, i) => {
+    const q = corners[(i + 1) % 4]!, d = sub(q, p);
+    const line = b.addCurve({ kind: 'line', point: p, direction: mul(1 / 4, d), magnitude: 4 });
+    return { edge: b.addEdge({ curve: line, start: vs[i]!, end: vs[(i + 1) % 4]!, sameSense: true, range: [0, 1],
+      ...(i === tolerantEdge && edgeTol ? { tolerance: edgeTol } : {}) }), orientation: 'forward' as const };
+  });
+  b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges }] });
+  const d = b.finish();
+  d.face.id[0] = 11;
+  return d;
+}
+const onPlane = (x: V) => ({ distance: Math.abs(x[2]), normal: [0, 0, 1] as V });
+
+/** planeSquare's face meshed on a grid of n x n cells, wound up, `move` displacing vertices (by (i, j)). */
+function squareMesh(n: number, move: Map<string, V> = new Map()) {
+  const points: V[] = [], tris: number[][] = [], interior = new Set<number>();
+  const at = (i: number, j: number) => j * (n + 1) + i;
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      points.push(add([(4 * i) / n, (4 * j) / n, 0], move.get(`${i},${j}`) ?? [0, 0, 0]));
+      if (i > 0 && i < n && j > 0 && j < n) interior.add(at(i, j));
+    }
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) tris.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1),
+      at(i, j + 1)]);
+  return { mesh: meshOf(points, tris, 11), interior, at };
+}
+
+test('judgeMesh: a corner within its edge\'s or vertex\'s tolerance of the surface taken at its foot for its facets; '
+  + 'the part\'s tolerance elsewhere', () => {
+  // A boundary vertex 0.3 above the plane tilts its facets (0.5 across) by about 31 deg.
+  const up: V = [0, 0, 0.3];
+  const cases: { what: string; edgeTol?: number; vertexTol?: number; at: string; by: V; allowed: boolean }[] = [
+    { what: 'on edge 0 within its tolerance', edgeTol: 0.5, at: '4,0', by: up, allowed: true },
+    { what: 'on edge 0 past its tolerance', edgeTol: 0.2, at: '4,0', by: up, allowed: false },
+    { what: 'on edge 2, edge 0 tolerant', edgeTol: 0.5, at: '4,8', by: up, allowed: false },
+    { what: 'at vertex 0 within its tolerance', vertexTol: 0.5, at: '0,0', by: up, allowed: true },
+    { what: 'at vertex 2, vertex 0 tolerant', vertexTol: 0.5, at: '8,8', by: up, allowed: false },
+    { what: 'inside, edge 0 tolerant', edgeTol: 0.5, at: '4,1', by: up, allowed: false },
+    // (Inside the mesh, but moved to 0.3 from edge 0's line: an edge's tolerance is for the mesh's boundary.)
+    { what: 'inside near edge 0', edgeTol: 0.5, at: '4,1', by: [0, -0.45, 0.3], allowed: false },
+    { what: 'at vertex 0 past its tolerance', vertexTol: 0.2, at: '0,0', by: up, allowed: false },
+    // (0.3 from the plane, within the edge's tolerance of it, but 0.67 from the edge's line: not on that edge.)
+    { what: 'off edge 0 sideways', edgeTol: 0.5, at: '4,0', by: [0, -0.6, 0.3], allowed: false },
+  ];
+  for (const c of cases) {
+    using o = new Oracle(module, planeSquare(c.edgeTol, c.vertexTol).buffer);
+    const { mesh, interior, at } = squareMesh(8, new Map([[c.at, c.by]]));
+    const [i, j] = c.at.split(',').map(Number) as [number, number], moved = at(i, j);
+    const allow = (v: number) => v !== moved || interior.has(v) ? PART_TOL : c.allowed ? 0.5 : PART_TOL;
+    const ref = reference(mesh, interior, onPlane, 1, floorOf(0.1), allow);
+    const jm = o.judgeMesh(mesh, 0.1);
+    near(jm.normalAngle[0]!, ref.angle, 1e-6, c.what);
+    if (c.allowed) near(jm.normalAngle[0]!, 0, 1e-6, c.what);
+    else assert.ok(jm.normalAngle[0]! > 0.4, `${c.what}: ${jm.normalAngle[0]}`);
+    assert.equal(jm.allowed, c.allowed ? 1 : 0, c.what);
+  }
+  // A side's vertices inside its ends all 0.3 up, edge 2 tolerant: each allowed. The work: the four edges sampled;
+  // the first corner tries edges 0 and 1 by their boxes, which don't reach it, then edge 2's box and its distance;
+  // each later corner edge 2 first, the edge that held the last one, its box and its distance.
+  using o = new Oracle(module, planeSquare(0.5, undefined, 2).buffer);
+  const n = 40, move = new Map<string, V>();
+  for (let i = 1; i < n; i++) move.set(`${i},${n}`, up);
+  const jm = o.judgeMesh(squareMesh(n, move).mesh, 0.1);
+  assert.equal(jm.allowed, n - 1);
+  near(jm.normalAngle[0]!, 0, 1e-6, 'side');
+  assert.equal(jm.allowanceWork, 4 + 4 + 2 * (n - 2));
 });
 
 /** spheres()'s hemisphere (centre (10, 0, 0), radius 1, z >= 0), its face given id 7. */

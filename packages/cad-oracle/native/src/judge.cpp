@@ -48,6 +48,75 @@ constexpr double kF32 = 0x1p-24, kF64 = 0x1p-53;
 /** A bound on a surface's unit normal's error, from its evaluation in double precision. */
 constexpr double kNormalError = 1e-9;
 
+/**
+ * An edge of the face, for the corners' allowances: its curve and range, its tolerance (the part's widened by its own),
+ * samples along it (on the curve) and their box widened by the tolerance and half the longest step between samples.
+ */
+struct NearEdge {
+  const cadgeom::Curve* curve = nullptr;
+  Range range;
+  double tol = 0;
+  std::vector<double> ts;
+  std::vector<Vec3> at;
+  Vec3 lo, hi;
+};
+
+/** Samples per smooth span of an edge, and at most this many over an edge. */
+constexpr int kEdgeSpanSamples = 8, kEdgeSamples = 512;
+
+/** Builds `e`'s samples and box; false where the curve can't be sampled. */
+bool sampleEdge(NearEdge& e) {
+  std::vector<double> br;
+  e.curve->breaks(e.range, br);
+  if (br.size() < 2) br = {e.range.lo, e.range.hi};
+  const int spans = static_cast<int>(br.size()) - 1;
+  const int per = std::max(1, std::min(kEdgeSpanSamples, kEdgeSamples / spans));
+  cadgeom::CurvePoint q;
+  for (int i = 0; i < spans; i++)
+    for (int k = 0; k < per + (i + 1 == spans ? 1 : 0); k++) {
+      const double t = br[i] + (br[i + 1] - br[i]) * k / per;
+      if (const Status st = e.curve->eval(t, 0, q); st != Status::ok && st != Status::outOfDomain) return false;
+      e.ts.push_back(t), e.at.push_back(q.p);
+    }
+  double step = 0;
+  e.lo = e.hi = e.at[0];
+  for (size_t i = 0; i < e.at.size(); i++) {
+    const Vec3 p = e.at[i];
+    e.lo = {std::fmin(e.lo.x, p.x), std::fmin(e.lo.y, p.y), std::fmin(e.lo.z, p.z)};
+    e.hi = {std::fmax(e.hi.x, p.x), std::fmax(e.hi.y, p.y), std::fmax(e.hi.z, p.z)};
+    if (i) step = std::fmax(step, norm(p - e.at[i - 1]));
+  }
+  const double w = e.tol + 0.5 * step;
+  e.lo = e.lo - Vec3{w, w, w}, e.hi = e.hi + Vec3{w, w, w};
+  return true;
+}
+
+/**
+ * x's distance from the edge's curve, no more than the true one's nearest sample's: from the nearest sample, Newton's
+ * steps on (C(t) - x) . C'(t) within the range, kept where they come nearer.
+ */
+double edgeDistance(const NearEdge& e, Vec3 x) {
+  size_t best = 0;
+  double d = INFINITY;
+  for (size_t i = 0; i < e.at.size(); i++)
+    if (const double di = norm(e.at[i] - x); di < d) d = di, best = i;
+  double t = e.ts[best];
+  cadgeom::CurvePoint q;
+  for (int it = 0; it < 8; it++) {
+    if (e.curve->eval(t, 2, q) != Status::ok) break;
+    const Vec3 g = q.p - x;
+    const double f = dot(g, q.d1), df = dot(q.d1, q.d1) + dot(g, q.d2);
+    if (!(df > 0)) break;
+    const double tn = std::clamp(t - f / df, e.range.lo, e.range.hi);
+    cadgeom::CurvePoint qn;
+    if (e.curve->eval(tn, 0, qn) != Status::ok) break;
+    const double dn = norm(qn.p - x);
+    if (!(dn < d)) break;
+    d = dn, t = tn;
+  }
+  return d;
+}
+
 /** b moved by whole periods to within half a period of a, in each periodic direction. */
 Vec2 unwrap(Vec2 a, Vec2 b, const SurfaceDomain& d) {
   if (d.uPeriod > 0) b.x += std::round((a.x - b.x) / d.uPeriod) * d.uPeriod;
@@ -211,6 +280,72 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     }
   }
 
+  // Each corner's allowance for its facet (the user's decision): a corner within its own tolerance of the surface is
+  // taken at its foot for the facet, so a gap the model allows doesn't tilt it. The tolerance is the part's, or for a
+  // boundary corner farther than that, the largest of a vertex's of the face it's within and an edge's of the face
+  // it's within (the edge's curve within its tolerance: a mesh vertex on that edge); looked up only where needed, the
+  // edge that held the last corner tried first.
+  const double partTol = I.tols.part();
+  std::vector<NearEdge> nearEdges;
+  std::vector<std::pair<Vec3, double>> nearVertices;
+  bool nearBuilt = false;
+  size_t lastEdge = 0;
+  const auto buildNear = [&] {
+    nearBuilt = true;
+    const cadgeom::Model& M = I.model;
+    std::vector<int> vs;
+    for (int l = M.faceFirstLoop(face); l < M.faceFirstLoop(face) + M.faceLoopCount(face); l++) {
+      if (M.loopKind(l) != CBR_LOOP_EDGE) continue;
+      for (int c = M.loopFirst(l); c < M.loopFirst(l) + M.loopCount(l); c++) {
+        const int e = M.coedgeEdge(c);
+        vs.push_back(M.edgeStart(e)), vs.push_back(M.edgeEnd(e));
+        NearEdge ne;
+        double t0, t1;
+        if (M.edgeCurve(e) < 0 || !(ne.curve = I.curve(M.edgeCurve(e))) || !I.edgeParams(e, t0, t1)) continue;
+        ne.range = {std::fmin(t0, t1), std::fmax(t0, t1)}, ne.tol = I.tols.edge(e);
+        out.allowanceWork++;
+        if (sampleEdge(ne)) nearEdges.push_back(std::move(ne));
+      }
+    }
+    std::sort(vs.begin(), vs.end());
+    vs.erase(std::unique(vs.begin(), vs.end()), vs.end());
+    for (int v : vs) {
+      if (v < 0) continue;
+      const double t = M.f64(CBR_VERTEX_TOLERANCE)[v];
+      nearVertices.push_back({M.vertexPoint(v), std::isfinite(t) && t > partTol ? t : partTol});
+    }
+  };
+  const auto allowance = [&](int v) {
+    double t = partTol;
+    if (!(vf[v].distance > partTol) || (sum[v] == 0 && bits[v] == 0)) return t;
+    if (!nearBuilt) buildNear();
+    const Vec3 x = P(verts[v]) + m.origin;
+    for (const auto& [p, vt] : nearVertices)
+      if (norm(x - p) <= vt) t = std::fmax(t, vt);
+    for (size_t k = 0; k < nearEdges.size(); k++) {
+      const size_t i = (lastEdge + k) % nearEdges.size();
+      const NearEdge& e = nearEdges[i];
+      out.allowanceWork++;
+      if (x.x < e.lo.x || x.y < e.lo.y || x.z < e.lo.z || x.x > e.hi.x || x.y > e.hi.y || x.z > e.hi.z) continue;
+      out.allowanceWork++;
+      if (edgeDistance(e, x) <= e.tol) {
+        t = std::fmax(t, e.tol), lastEdge = i;
+        break;
+      }
+    }
+    if (t > partTol) out.allowed++;
+    return t;
+  };
+  // The corners as the facets take them: at their feet where within their allowance (not at a pole or apex).
+  std::vector<Vec3> corner(nv);
+  for (int v = 0; v < nv; v++) {
+    corner[v] = P(verts[v]);
+    SurfacePoint sp;
+    if (!std::isnan(vf[v].distance) && !vf[v].singular && vf[v].distance <= allowance(v) &&
+        S->eval(vf[v].uv.x, vf[v].uv.y, 0, sp) == Status::ok)
+      corner[v] = sp.p - m.origin;
+  }
+
   // The sides' middles, each once: the sides as (smaller, larger) local vertex, sorted, a triangle's sides found by
   // binary search.
   std::vector<uint64_t> sides(3 * m.triangles);
@@ -256,8 +391,12 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     const Foot cf = foot((1.0 / 3) * (p0 + p1 + p2), seeded ? &seed : nullptr);
     out.samples++;
     count(cf);
-    const Vec3 n = cross(p1 - p0, p2 - p0);
-    const double twiceArea = norm(n);
+    const Vec3 n0 = cross(p1 - p0, p2 - p0);
+    const double twiceArea = norm(n0);
+    // (The facet's normal from the corners as allowed; the triangle as meshed where those make none.)
+    const Vec3 na = cross(corner[c[1]] - corner[c[0]], corner[c[2]] - corner[c[0]]);
+    const Vec3 n = norm(na) > 0 ? na : n0;
+    const double nl = norm(n);
     if (!(twiceArea > 0)) {
       out.skipDegenerate++;
       continue;
@@ -275,7 +414,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     // product is small and its direction is mostly the corners' rounding.
     const double r0 = kF32 * norm(p0), d1 = r0 + kF32 * norm(p1), d2 = r0 + kF32 * norm(p2);
     const double l1 = norm(p1 - p0), l2 = norm(p2 - p0);
-    const double bound = d1 * l2 + l1 * d2 + d1 * d2 + 8 * kF64 * l1 * l2 + kNormalError * twiceArea;
+    const double bound = d1 * l2 + l1 * d2 + d1 * d2 + 8 * kF64 * l1 * l2 + kNormalError * nl;
     const auto judge = [&](const Foot& f) {
       if (std::isnan(f.distance) || f.singular) return;
       Vec3 N;
@@ -291,7 +430,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
         else out.skipUncertain++;
         return;
       }
-      angle = std::fmax(angle, std::acos(std::clamp(s / twiceArea, -1.0, 1.0)));
+      angle = std::fmax(angle, std::acos(std::clamp(s / nl, -1.0, 1.0)));
     };
     for (int i = 0; i < 3; i++) judge(vf[c[i]]);
     for (int i = 0; i < 3; i++)

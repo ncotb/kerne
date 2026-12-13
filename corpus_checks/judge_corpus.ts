@@ -53,6 +53,7 @@ const fresh = () => ({
   // The judge's angle past 1.1 x where tess-kerne passed it: by surface kind and whether tess-kerne's record counts
   // turned triangles on the face; the faces whose angle isn't judged, by why (the judge's skips on the face alone).
   highBy: {} as Bins, angleWhy: {} as Bins, windowed: 0, uncertainFaces: 0, uncertainSamples: 0,
+  allowed: 0,
   judgeMs: 0, meshMs: 0, boundaryMs: 0, samples: 0, local: 0, global: 0, boundaryWork: 0, triangles: 0,
   largest: [] as { where: string; triangles: number; judgeMs: number; boundaryMs: number; meshMs: number }[],
   // MODE=foreign: per backend and target, faces newly warn or error for crit-distance or crit-angle alone.
@@ -161,7 +162,7 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
   const triangles = r.indices.length / 3;
   T.judgeMs += judgeMs, T.meshMs += meshMs, T.boundaryMs += bMs, T.triangles += triangles;
   T.samples += j.samples, T.local += j.local, T.global += j.global, T.boundaryWork += j.boundaryWork;
-  T.windowed += j.windowed, T.uncertainSamples += j.skips.uncertain;
+  T.windowed += j.windowed, T.uncertainSamples += j.skips.uncertain, T.allowed += j.allowed;
   for (let i = 0; i < j.uncertain.length; i++) if (j.uncertain[i]! > 0) T.uncertainFaces++;
   T.largest.push({ where, triangles, judgeMs, boundaryMs: bMs, meshMs });
   T.largest.sort((a, b) => b.triangles - a.triangles).splice(8);
@@ -289,7 +290,7 @@ if (import.meta.main) {
     console.log(`  the judge's angle past 1.1 x where tess-kerne passed it, by surface: ${sorted(T.highBy)}`);
     console.log(`  the angle not judged, by why: ${sorted(T.angleWhy)}`);
     console.log(`  thin triangles' samples on an uncertain side of 90 deg: ${T.uncertainSamples} on `
-      + `${T.uncertainFaces} faces`);
+      + `${T.uncertainFaces} faces; corners taken at their feet by an edge's or vertex's tolerance: ${T.allowed}`);
     console.log(`  time: the judge ${s(T.judgeMs)} against tess-kerne's meshing ${s(T.meshMs)} (wall per request, `
       + `summed: ${(T.judgeMs / T.meshMs).toFixed(3)} x); ${T.samples} samples (${T.local} local tries, `
       + `${T.windowed} windows, ${T.global} searches over the domain), ${T.triangles} triangles`);

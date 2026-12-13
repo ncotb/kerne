@@ -328,6 +328,12 @@ struct FaceJudgement {
    * of pi / 2 their float32 corners' rounding leaves uncertain (neither counted nor exempt: unknown).
    */
   int64_t skipDegenerate = 0, skipSingular = 0, skipThin = 0, skipNoNormal = 0, skipUncertain = 0;
+  /**
+   * The corners' allowances: corners taken at their feet for their facets by an edge's or a vertex's tolerance past
+   * the part's (`allowed`), and the work of finding those (`allowanceWork`: edges sampled, edges' boxes tried and
+   * edges' distances taken).
+   */
+  int64_t allowed = 0, allowanceWork = 0;
 };
 
 /** What judgeFace reuses across a part's faces: a slot per vertex of the mesh. */

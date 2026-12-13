@@ -63,10 +63,10 @@ export const ORACLE_WHY_WORDS: { readonly [W in OracleWhy]: string } = {
 const whyOf = (k: number): OracleWhy | undefined => (k > 0 && k < WHYS.length ? WHYS[k] as OracleWhy : undefined);
 
 /** Numbers per face co_judge_mesh writes (its kJudgeOut). */
-const OUT = 15;
+const OUT = 17;
 
 /** The module's C API version this layer speaks (co_api_version). */
-const API_VERSION = 12;
+const API_VERSION = 13;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
 /** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
@@ -331,7 +331,8 @@ export interface JudgedMesh {
  * windows' searches and the domain's examined (their work), over every face; and why the angle went unjudged where it
  * did (`skips`: triangles of no area, triangles with a corner at a pole or apex, samples of thin triangles within
  * 90 deg, samples whose normal the surface refused, samples of thin triangles on an uncertain side of 90 deg), and
- * each face's samples of uncertain side (`uncertain`).
+ * each face's samples of uncertain side (`uncertain`); the corners taken at their feet for their facets by an edge's
+ * or a vertex's tolerance past the part's (`allowed`) and the work of finding them (`allowanceWork`).
  */
 export interface MeshJudgement {
   entityId: Uint32Array;
@@ -345,6 +346,8 @@ export interface MeshJudgement {
   boundaryWork: number;
   windowRects: number;
   globalRects: number;
+  allowed: number;
+  allowanceWork: number;
   skips: { degenerate: number; singular: number; thin: number; noNormal: number; uncertain: number };
 }
 
@@ -533,8 +536,8 @@ export class Oracle {
       const O = x.HEAPF64.subarray(o / 8, o / 8 + OUT * n);
       const out: MeshJudgement = { entityId: new Uint32Array(n), deviation: new Float64Array(n),
         normalAngle: new Float64Array(n), uncertain: new Float64Array(n), samples: 0, local: 0, windowed: 0, global: 0,
-        boundaryWork: 0, windowRects: 0, globalRects: 0, skips: { degenerate: 0, singular: 0, thin: 0, noNormal: 0,
-          uncertain: 0 } };
+        boundaryWork: 0, windowRects: 0, globalRects: 0, allowed: 0, allowanceWork: 0,
+        skips: { degenerate: 0, singular: 0, thin: 0, noNormal: 0, uncertain: 0 } };
       // (A value not judged comes as NaN; the judged bits say the same.)
       for (let f = 0; f < n; f++) {
         out.entityId[f] = mesh.faces[f]!.entityId ?? 0;
@@ -545,6 +548,7 @@ export class Oracle {
         out.windowRects += O[at + 8]!, out.globalRects += O[at + 9]!;
         out.skips.degenerate += O[at + 10]!, out.skips.singular += O[at + 11]!, out.skips.thin += O[at + 12]!;
         out.skips.noNormal += O[at + 13]!, out.skips.uncertain += O[at + 14]!, out.uncertain[f] = O[at + 14]!;
+        out.allowed += O[at + 15]!, out.allowanceWork += O[at + 16]!;
       }
       return out;
     } finally {
