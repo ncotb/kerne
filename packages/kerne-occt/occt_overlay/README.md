@@ -1,3 +1,5 @@
+# OCCT overlay headers
+
 Overlay headers for the OCCT build, from phase 0; not used (the user's decision: plain `-Os`; `../docs/dev-notes.md`), kept to rebuild the variant if that is revisited. Copied over the forwarding stubs in `<build>/include/opencascade/` after configure (`../build-occt.sh Osvb "-Os" "" 1`, into `../build/occt-Osvb/`).
 
 - `AppCont_ContMatrices.pxx`: from OCCT `src/ModelingData/TKGeomBase/AppCont/AppCont_ContMatrices.pxx` at 3d097a0328. `VBernstein` computes Bernstein values at Gauss-Legendre points instead of reading the 840 kB `THE_VBMATRIX_DATA` table. Max abs error against the table: 6.09e-15 over all 104,650 entries.
