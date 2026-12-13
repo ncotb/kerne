@@ -5,7 +5,7 @@
 // README.md ("Rules every model keeps"; which reals are lengths: "Lengths").
 
 /** The first four bytes of every buffer; the digit is the format's version. */
-export const MAGIC = 'CBR6';
+export const MAGIC = 'CBR7';
 
 export type ColumnType = 'u8' | 'i32' | 'u32' | 'f64';
 
@@ -18,8 +18,12 @@ export type ColumnType = 'u8' | 'i32' | 'u32' | 'f64';
  * give them.
  */
 export const TABLES = {
-  /** One row: the part's uncertainty in millimetres (NaN: none). Every length in the buffer is in millimetres. */
-  part: [['uncertainty', 'f64', 1]],
+  /**
+   * One row: the part's uncertainty in millimetres (NaN: none; every length in the buffer is in millimetres), and
+   * `nextId`, the id counter: above every id the model has or had (its rows' and its copy table's), never lowered by an
+   * edit, the next fresh id (ids.ts); 0 in a buffer no builder or `withFreshIds` finished.
+   */
+  part: [['uncertainty', 'f64', 1], ['nextId', 'u32', 1]],
   pool: [['curveReal', 'f64', 1], ['curveInt', 'i32', 1], ['surfaceReal', 'f64', 1], ['surfaceInt', 'i32', 1],
     ['itemReal', 'f64', 1], ['copyPath', 'u32', 1]],
   /** Curves, 3D or 2D (p-curves' geometry): `dim` 2 or 3; reals and ints by kind (CURVE_LAYOUTS). */

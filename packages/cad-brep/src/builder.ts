@@ -61,8 +61,8 @@ function sourceId(x: number | undefined): number {
 
 export interface BuilderOptions {
   /**
-   * The first fresh id for baked copies (above the file's largest id, so never a real entity's);
-   * default one above the largest id this builder was given.
+   * The least fresh id (above the file's largest id, so never a real entity's), for baked copies, the canonical form's
+   * pieces and rows given no id; fresh ids are never below one above every id given, nor below the part's counter.
    */
   firstFreshId?: number;
   /**
@@ -125,7 +125,7 @@ export class BrepBuilder {
     this.options = options;
     this.real = this.col('pool', 'curveReal');
     this.int = this.col('pool', 'curveInt');
-    this.row('part', { uncertainty: opt(part.uncertainty) });
+    this.row('part', { uncertainty: opt(part.uncertainty), nextId: 0 });
   }
 
   /** A source id as stored, the largest kept for fresh ids. */
@@ -463,7 +463,7 @@ export class BrepBuilder {
     this.curveRows = undefined;
     const d = this.items.some((x) => 'pending' in x) ? this.bake() : this.write(true);
     // (Every row without a source id given a fresh one: ids.ts.)
-    return withFreshIds(d, this.options.firstFreshId).model;
+    return withFreshIds(d, Math.max(this.options.firstFreshId ?? 1, this.part.nextId ?? 1)).model;
   }
 
   /**
@@ -474,7 +474,7 @@ export class BrepBuilder {
   private write(drop: boolean): BrepData {
     const ns = new Map([...this.cols].map(([k, g]) => [k, g.n])), counts = { ...this.counts }, dims = this.dims.length;
     const maxId = this.maxId;
-    let next = this.options.firstFreshId ?? this.maxId + 1, exhausted = false;
+    let next = Math.max(this.options.firstFreshId ?? 0, this.maxId + 1, this.part.nextId ?? 0), exhausted = false;
     const fresh = (id: number | undefined) => {
       if (!id) return undefined;
       if (next > 0xffffffff) {
@@ -635,9 +635,11 @@ export class BrepBuilder {
     // copies need).
     const info = dec.part(base), scale = resolved.reduce((m, r) => Math.max(m, r?.T.s ?? 0), 0);
     const join = this.options.joinTolerance;
-    const out = new BrepBuilder(info.uncertainty !== undefined && scale > 0
-      ? { uncertainty: info.uncertainty * scale } : info,
-    join === undefined ? {} : { joinTolerance: scale > 0 ? join * scale : join });
+    // (The counter and the least fresh id this builder's, so the baked model's fresh ids are as this one's would be.)
+    const out = new BrepBuilder({ ...info.uncertainty !== undefined && scale > 0
+      ? { uncertainty: info.uncertainty * scale } : info, ...this.part.nextId ? { nextId: this.part.nextId } : {} },
+    { ...join === undefined ? {} : { joinTolerance: scale > 0 ? join * scale : join },
+      ...this.options.firstFreshId === undefined ? {} : { firstFreshId: this.options.firstFreshId } });
     // (Copies the model already had, its rows' fresh ids among those copied again.)
     for (let k = 0; k < rowCount(base, 'copy'); k++) out.addCopy(dec.copy(base, k));
     let next = this.nextFresh, exhausted = false;

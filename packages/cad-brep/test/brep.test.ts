@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   BrepBuilder, type BrepData, type BrepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData, BrepFormatError,
   type BrepFormatCode, type BrepFormatData,
-  brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, MAX_DIAGNOSTICS, NotAddedError, openBrep, rowCount,
+  brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, largestId, MAX_DIAGNOSTICS, NotAddedError, openBrep,
+  rowCount,
   SHELL_KIND, validateBrep,
 } from '../src/index.ts';
 import { box, cone, cube, everyKind, keepCurves, MODELS, seamCylinder } from './models.ts';
@@ -43,7 +44,8 @@ test('JSON round trip: the same bytes, and decoding gives what was built', () =>
   assert.ok(c6.kind === 'bspline');
   assert.deepEqual([c6.weights, c6.closed, c6.selfIntersect], [[1, 0.5, 2, 1], false, null]);
   assert.equal('weights' in decode.curve(d, 5), false);
-  assert.deepEqual(decode.part(d), { uncertainty: 1e-5 });
+  // (The counter one above the model's largest id.)
+  assert.deepEqual(decode.part(d), { uncertainty: 1e-5, nextId: largestId(d) + 1 });
   assert.deepEqual(decode.curve(d, 10), { kind: 'offset', basis: 5, distance: 0.25, selfIntersect: null,
     refDirection: [0, 1, 0], id: 2036 });
 
@@ -84,7 +86,7 @@ test('the bytes depend on each table\'s rows, not on how tables are interleaved'
 test('layout: every column 8-byte aligned, in order, counts as built', () => {
   const d = everyKind().finish();
   const view = new DataView(d.buffer);
-  assert.equal(String.fromCharCode(...new Uint8Array(d.buffer, 0, 4)), 'CBR6');
+  assert.equal(String.fromCharCode(...new Uint8Array(d.buffer, 0, 4)), 'CBR7');
   assert.equal(view.getUint32(4, true), COLUMNS.length);
   let last = 0;
   COLUMNS.forEach((c, k) => {
@@ -133,7 +135,7 @@ test('openBrep: header checks, and a Uint8Array view copied or used', () => {
   new DataView(rows).setUint32(12 + 8 * k, 7, true);
   assert.throws(() => openBrep(rows), format('tableRows', { table: 'vertex', rows: [8, 7, 8] }));
   const parts = d.buffer.slice(0);
-  for (const c of ['uncertainty']) {
+  for (const c of ['uncertainty', 'nextId']) {
     new DataView(parts).setUint32(12 + 8 * COLUMNS.findIndex((x) => x.table === 'part' && x.column === c), 0, true);
   }
   assert.throws(() => openBrep(parts), format('single', { table: 'part' }));
@@ -587,6 +589,10 @@ test('validateBrep finds each kind of defect', () => {
     ['curve without id', cube, (d) => { d.curve.id[2] = 0; }, want('brep.noId', { table: 'curve', row: 2 })],
     ['coedge without id', cube, (d) => { d.coedge.id[5] = 0; }, want('brep.noId', { table: 'coedge', row: 5 })],
     ['item without id', cube, (d) => { d.item.id[0] = 0; }, want('brep.noId', { table: 'item', row: 0 })],
+    ['id at the counter', cube, (d) => { d.part.nextId[0] = 150; },
+      want('brep.idPastCounter', { table: 'shell', row: 0, id: 150, next: 150 })],
+    ['copy id past the counter', INST, (d) => { d.copy.id[0] = 4000000; },
+      want('brep.idPastCounter', { table: 'copy', row: 0, id: 4000000, next: INST().finish().part.nextId[0]! })],
   ];
   const seen = new Set<string>(), missed: string[] = [];
   for (const [what, make, plant, w] of cases) {

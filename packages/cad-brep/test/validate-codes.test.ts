@@ -260,6 +260,8 @@ const PINS: [BrepDiagnosticCode, unknown, string][] = [
     ['brep.duplicateId', { table: 'edge', row: 3, id: 9, first: 0 }, 'edge 3: source id #9, as edge 0'],
     ['brep.duplicateId', { table: 'vertex', row: 7, id: 1, first: 0 }, 'vertex 7: source id #1, as vertex 0'],
     ['brep.noId', { table: 'loop', row: 4 }, 'loop 4: no id'],
+    ['brep.idPastCounter', { table: 'shell', row: 0, id: 150, next: 150 },
+      'shell 0: id #150 not below the counter, 150'],
     ['brep.shellsShare', { row: 0, id: 0, shells: [0, 1], edge: 4 }, 'body 0: open shells 0 and 1 share edge 4'],
     ['brep.outerBounds', { row: 1, id: 0, count: 2 }, 'face 1: 2 outer bounds (Part 42 allows one)'],
     ['brep.more', { count: 5 }, 'and 5 more'],

@@ -585,9 +585,17 @@ export function validateBrep(d: BrepData): BrepDiagnostic[] {
   }
 
   // Every row has an id: a row-making site that gives none (and no withFreshIds after it) is said here.
+  // and it's below the counter (which, saturated at 2^32 - 1, bounds none).
+  const next = d.part.nextId[0]!, past = (t: TableName, k: number, id: number) => {
+    if (next < 0xffffffff && id >= next) say('error', 'brep.idPastCounter', { table: t, row: k, id, next });
+  };
   for (const t of ID_TABLES) {
-    d[t].id.forEach((x, k) => { if (x === 0) say('error', 'brep.noId', { table: t, row: k }); });
+    d[t].id.forEach((x, k) => {
+      if (x === 0) say('error', 'brep.noId', { table: t, row: k });
+      else past(t, k, x);
+    });
   }
+  for (let k = 0; k < n.copy; k++) for (const x of [d.copy.id[k]!, d.copy.source[k]!]) if (x) past('copy', k, x);
 
   const sourced: [TableName, Uint32Array][] = [['vertex', d.vertex.id], ['edge', d.edge.id], ['face', d.face.id]];
   for (const [t, ids] of sourced) {

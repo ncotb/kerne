@@ -7,9 +7,9 @@ import { type BrepData, decode, rowCount } from '@ncotb/cad-brep';
 /**
  * A model as a walk from its items: each row written out where first reached, later uses as its kind and order of
  * reaching; so two models equal up to row order walk the same. Rows no item reaches aren't in it. Left out: what STEP
- * can't hold (tolerances, parameter ranges, the kinds a source declared for shells and bodies), items' ids but
- * points' (STEP's item is the body, curve, surface or face itself), and a loose face's coedges' and vertices' ids (it's
- * written as a CURVE_BOUNDED_SURFACE: segments of its edges, trimmed at points).
+ * can't hold (tolerances, parameter ranges, the kinds a source declared for shells and bodies, the id counter), items'
+ * ids but points' (STEP's item is the body, curve, surface or face itself), and a loose face's coedges' and vertices'
+ * ids (it's written as a CURVE_BOUNDED_SURFACE: segments of its edges, trimmed at points).
  */
 export function walk(d: BrepData): unknown[] {
   const seen = new Map<string, number>();
@@ -69,7 +69,8 @@ export function walk(d: BrepData): unknown[] {
     return strip({ ...b, members: b.members.map((m) => ({ ...m, ref: b.kind === 'wire' ? edge(m.ref)
       : shell(m.ref) })) });
   });
-  const out: unknown[] = [decode.part(d)];
+  const { nextId: _next, ...part } = decode.part(d);
+  const out: unknown[] = [part];
   for (let k = 0; k < rowCount(d, 'item'); k++) {
     const it = decode.item(d, k);
     if (it.kind === 'point') out.push(it);
