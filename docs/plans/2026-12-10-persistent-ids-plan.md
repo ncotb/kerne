@@ -38,9 +38,7 @@ Contents:
 ## Decisions to make (each to the user, one at a time)
 
 1. **The scope of uniqueness.** Decided (b): "Decided (the user)", below.
-2. **What the first ids are.**
-   - (a) Keep the source's ids as the first ids (STEP `#` numbers, as today), the counter starting above the file's largest: meshes, colours, diagnostics and people keep seeing STEP ids. Needs a check that no STEP entity lands in two parts (two shape representations sharing an entity would give two rows one id; under scope (a) that's a collision).
-   - (b) Number everything ourselves, keeping the source's id beside each row (a second column, or the copy table's role widened). Clean uniqueness; every consumer that shows or keys by STEP id changes.
+2. **What the first ids are.** Decided (a): "Decided (the user)", below.
 3. **Where the counter lives:** in the scene (scope (a)), or in each B-rep buffer's `part` row plus the scene for scene nodes (scope (b)); a layout change either way (cad-brep's `layout.ts`, the generated C headers, every reader's version check).
 4. **Ids for mesh-only parts** (glTF, three.js, 3MF, AP242 tessellated): faces and lines numbered from the counter at import, in place of 0, 1, 2... and `null`.
 
@@ -49,6 +47,8 @@ Contents:
 - **Ids per part** (decision 1, the user, 2026-12-13): a B-rep row's id is unique within its part's model; parts and scene nodes (components, placements, materials, layers) have scene-wide ids of their own; a reference to a row is (part id, row id), plus the placement path where a part is placed more than once. Workers healing and meshing a part need nothing from outside it, so a part's bytes (its mesh cache key, its analysis buffer's tie) don't depend on the rest of the scene; merging offsets part and node ids only. Alternatives:
   - (a) scene-wide, one counter for every id, with a live counter shared by the workers (`SharedArrayBuffer` and `Atomics`, or messages to the main thread): ids would depend on the workers' timing, breaking same-input-same-bytes and moving cache keys, and the browser needs cross-origin isolation for shared memory, which GitHub Pages can't set;
   - (a) with deterministic blocks of ids reserved per part: gaps, a rerun where a part exhausts its block, and a part's bytes depending on its place in the scene.
+- **The source's ids first** (decision 2, the user, 2026-12-13): rows keep the source's ids (STEP `#` numbers, as today), and each part's counter starts above the file's largest `#`. Meshes, colours, diagnostics, the viewer's names and paths, and people keep seeing STEP ids; step-export keeps writing rows under them. Under ids per part, an entity reached by two parts' shape representations gives a row in each part with the same id, which is no collision (references carry the part id). Alternative:
+  - (b) number every row ourselves, densely from 1 per part, keeping the source's id beside each row (a second column, or the copy table's role widened): one meaning for an id whatever the source, but every consumer that shows or keys by STEP id (viewer paths and saved links, recordings, colours, diagnostics, step-export) moves to the source column.
 
 ## Steps
 
