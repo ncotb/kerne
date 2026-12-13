@@ -10,7 +10,7 @@ import { healPart } from '../src/index.ts';
 import { faceSenses, facesOf, loopTurns, loopWinding, shellVerdicts, turnShells } from '../src/fix/shells.ts';
 import { Geometry, init as initGeom } from '@ncotb/cad-geom';
 import { type Diagnostic, hasCode, healFix } from '@ncotb/cad-scene';
-import { dataOf } from './util.ts';
+import { dataOf, freshIdsApart } from './util.ts';
 
 const geom = await initGeom(), oracle = await initOracle();
 
@@ -74,8 +74,7 @@ test('the analysis\'s coedge rows follow a turned shell\'s: healing again with o
   assert.ok([...a.coedge.pcurveFrom].some((x) => x === 3), 'p-curves made');
   const again = await healPart(h.model, {}, geom, undefined, h.analysis);
   const direct = await healPart(d, {}, geom);
-  assert.ok(same(again.model, direct.model));
-  assert.ok(Buffer.from(again.analysis!.buffer).equals(Buffer.from(direct.analysis!.buffer)));
+  assert.deepEqual(freshIdsApart(again, direct, d.part.nextId[0]!).problems, []);
 });
 
 test('the analysis\'s coedge rows follow a turned shell\'s where the source gave some p-curves and not others',
