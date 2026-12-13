@@ -61,6 +61,9 @@ The second matrix above is $\omega$'s cross-product matrix (times a vector $x$, 
 
 ### The exponential map
 
+- `so3Exp(w: ArrayLike<number>): Float64Array`: the rotation vector $\omega$ (`w`, 3 numbers) to its rotation $R$ (3x3, column-major).
+- `se3Exp(twist: Twist): Float64Array`: the twist $\xi = (\omega, v)$ (`{ w, v }`) to its pose $T = \exp([\xi])$ (4x4, column-major), the rotation $R$ and the translation $p$.
+
 With $\theta = \lVert\omega\rVert$ and three coefficients
 
 $$
@@ -76,6 +79,9 @@ $$
 `so3Exp` writes $R$ directly, using $[\omega]_\times^2 = \omega\omega^T - \theta^2 I$. `se3Exp` computes $p$ from cross products, $p = v + b\thinspace (\omega \times v) + c\thinspace \omega \times (\omega \times v)$, with no matrix built. These are the textbook formulas for a unit axis, rewritten for one scaled by $\theta$: the extra $\theta$ factors go into $a$, $b$ and $c$. For $\omega = 0$ they give $R = I$ and $p = v$ (the coefficients' limits are $1$, $1/2$, $1/6$), so a pure translation needs no special case.
 
 ### The logarithm
+
+- `so3Log(R: ArrayLike<number>): Vec3`: a rotation $R$ (3x3, column-major) to its rotation vector $\omega$, the shortest turn.
+- `se3Log(T: ArrayLike<number>): Twist`: a rigid pose $T$ (4x4, column-major) to its twist $\xi = (\omega, v)$ (`{ w, v }`), with $\exp([\xi]) = T$.
 
 `so3Log(R)` finds $\omega$ with $\theta \in [0, \pi]$, the shortest turn. With
 
