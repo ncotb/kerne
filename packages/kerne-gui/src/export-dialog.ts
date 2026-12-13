@@ -1,5 +1,6 @@
-// Export...: a modal with the format and its options, stepconv's (export-model.ts), shown for the format chosen, and
-// whether to apply the viewer's hiding and opacity (export-shown.ts); the choices kept for next time in this page.
+// Export...: a modal with the format and its options, kerne-cli convert's (export-model.ts), shown for the format
+// chosen, and whether to apply the viewer's hiding and opacity (export-shown.ts); the choices kept for next time in
+// this page.
 
 import { showDialog } from './dialog.ts';
 import { LENGTH_UNITS } from '@ncotb/cad-scene';
@@ -12,7 +13,7 @@ export type ExportChoice = Omit<ExportRequest, 'name' | 'bin' | 'shown'> & { sho
 /** The last choices made in this page (not remembered across reloads: settings-store.ts). */
 let last: ExportChoice | undefined;
 
-/** The last choices made in this page (stepconv's defaults the first time). */
+/** The last choices made in this page (kerne-cli convert's defaults the first time). */
 export function rememberedExport(): ExportChoice {
   return last ? { ...last } : { ...DEFAULT_EXPORT, shown: false };
 }

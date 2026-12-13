@@ -20,7 +20,7 @@ const ask = (o: Partial<ExportRequest>): ExportRequest => ({ ...DEFAULT_EXPORT, 
 const bytes = (chunks: (string | Uint8Array)[]) => Buffer.concat(chunks.map((c) => typeof c === 'string'
   ? Buffer.from(c) : Buffer.from(c)));
 
-test('exportModel: each format, as stepconv writes it', async () => {
+test('exportModel: each format, as kerne-cli convert writes it', async () => {
   const glb = await exportModel(meshed(), at, ask({ format: 'glb', compression: 'none' }));
   assert.equal(bytes(glb.chunks).subarray(0, 4).toString(), 'glTF');
   const embedded = await exportModel(meshed(), at, ask({ format: 'gltf', compression: 'none' }));
