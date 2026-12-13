@@ -60,7 +60,6 @@ test('docs-pdf: the index names documents: a package\'s readme with its others i
   ]);
   // (A document's title its heading, code spans as their text; a document without one its path.)
   assert.equal(titleOf('docs/testing.md'), 'Testing');
-  assert.equal(titleOf('packages/kerne-occt/occt_overlay/README.md'), 'OCCT overlay headers');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-pdf-'));
   try {
     fs.mkdirSync(path.join(tmp, 'a'));

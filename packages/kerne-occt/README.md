@@ -39,7 +39,7 @@ Its tests also use [`cad-oracle`](https://github.com/ncotb/kerne/blob/main/packa
 
 ## WebAssembly
 
-Its WebAssembly module (`dist/kerne_occt.{mjs,wasm}`) holds kerne's wrapper and Open CASCADE Technology, under LGPL-2.1 with the Open CASCADE exception (`LICENSE.txt`). This package carries the source needed to rebuild and relink the module: the wrapper (`native/`), the patches to OCCT (`occt_patches/`, `occt_overlay/`) and the build scripts (`build-occt.sh`, `build.sh`); OCCT's own source is at https://github.com/Open-Cascade-SAS/OCCT. Today it wraps OCCT's tessellation; it is to grow into a wrapper of more of OCCT.
+Its WebAssembly module (`dist/kerne_occt.{mjs,wasm}`) holds kerne's wrapper and Open CASCADE Technology, under LGPL-2.1 with the Open CASCADE exception (`LICENSE.txt`). This package carries the source needed to rebuild and relink the module: the wrapper (`native/`), the patches to OCCT (`occt_patches/`) and the build scripts (`build-occt.sh`, `build.sh`); OCCT's own source is at https://github.com/Open-Cascade-SAS/OCCT. Today it wraps OCCT's tessellation; it is to grow into a wrapper of more of OCCT.
 
 ## Usage
 

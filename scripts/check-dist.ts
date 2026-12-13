@@ -31,8 +31,7 @@ const geom = ['packages/cad-geom/native/include', 'packages/cad-geom/native/src'
   'packages/cad-geom/native/third_party', 'packages/cad-geom/build.sh'];
 /** The C++ tests' harness, runner and fixtures, and the cad-brep models the fixtures are made from. */
 const testing = ['packages/cad-geom/native/test', 'packages/cad-brep/src', 'packages/cad-brep/test'];
-const occtLibs = ['packages/kerne-occt/build-occt.sh', 'packages/kerne-occt/occt_patches',
-  'packages/kerne-occt/occt_overlay'];
+const occtLibs = ['packages/kerne-occt/build-occt.sh', 'packages/kerne-occt/occt_patches'];
 const occt = ['packages/kerne-occt/native', ...occtLibs];
 const smlibLib = ['packages/kerne-smlib/build-smlib.sh', 'packages/kerne-smlib/native/tbb'];
 const smlib = ['packages/kerne-smlib/native', 'packages/kerne-smlib/build.sh', ...smlibLib];

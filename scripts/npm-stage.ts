@@ -31,7 +31,7 @@ export function rawImages(readme: string, dir: string, version: string): string 
 
 const KEEP = ['src', 'bin', 'server', 'dict', 'public', 'index.html', 'vite.config.ts', 'README.md'];
 /** kerne-occt's LGPL: the source a user needs to rebuild and relink its module ships with it. */
-const LGPL_SOURCE = ['native', 'occt_patches', 'occt_overlay', 'build-occt.sh', 'build.sh'];
+const LGPL_SOURCE = ['native', 'occt_patches', 'build-occt.sh', 'build.sh'];
 
 interface Pkg {
   name: string; version: string; description?: string; private?: boolean;
