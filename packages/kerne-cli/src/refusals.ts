@@ -42,6 +42,8 @@ export interface RefusalData {
   fallbackIsBackend: { backend: string };
   /** A fix both turned on and off. */
   fixTwice: { fix: string };
+  /** --subtree naming no node of the model's tree (cad-scene's tree paths). */
+  subtree: { given: string };
   /**
    * Failures: the input unreadable, the output unwritable, a backend not starting, healing failing (`said`: why;
    * `nodeCode` the file system's error code where it gives one, such as ENOENT).
@@ -108,6 +110,7 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   sidecarToStdout: (d) => `${d.format} writes a ${d.sidecar} file beside the output, so not to standard output`,
   fallbackIsBackend: (d) => `the fallback backend can't be the backend (${d.backend}); none for none`,
   fixTwice: (d) => `${d.fix} both in --heal-on and --heal-off`,
+  subtree: (d) => `--subtree: no node '${d.given}' in the model's tree`,
   read: (d) => `can't read ${d.input}: ${d.said}`,
   write: (d) => `can't write ${d.output}: ${d.said}`,
   backendStart: (d) => `can't start the ${d.backend}${d.fallback ? ` or ${d.fallback}` : ''} backend: ${d.said}`,

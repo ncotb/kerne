@@ -63,6 +63,7 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     'gltf writes a .bin file beside the output, so not to standard output']],
   fallbackIsBackend: [[{ backend: 'kerne' }, "the fallback backend can't be the backend (kerne); none for none"]],
   fixTwice: [[{ fix: 'strayPole' }, 'strayPole both in --heal-on and --heal-off']],
+  subtree: [[{ given: 'a/b:2' }, "--subtree: no node 'a/b:2' in the model's tree"]],
   read: [[{ input: 'a.stp', said: 'ENOENT: no such file', nodeCode: 'ENOENT' },
     "can't read a.stp: ENOENT: no such file"]],
   write: [[{ output: 'x.json', said: 'EISDIR' }, "can't write x.json: EISDIR"]],

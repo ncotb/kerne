@@ -52,6 +52,15 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   fl.textContent = 'Format';
   fl.append(format);
   box.append(fl);
+  // The node exported alone (a node's Export... fills it in; File's leaves it empty, the whole model).
+  const sl = document.createElement('label');
+  sl.textContent = 'Sub-tree';
+  const sub = Object.assign(document.createElement('input'), { type: 'text', value: c.subtree ?? '',
+    placeholder: 'empty: the whole model', spellcheck: false, autocomplete: 'off' });
+  sub.dataset.key = 'subtree';
+  sub.addEventListener('input', () => { c.subtree = sub.value.trim(); });
+  sl.append(sub);
+  box.append(sl);
   const rows: { row: HTMLElement; when: (typeof BOXES)[number][2] }[] = [];
   for (const [key, text, when] of BOXES) {
     const row = document.createElement('label');
@@ -144,6 +153,8 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   const r = await showDialog({ key: 'export', title: 'Export', body: [], content: box,
     buttons: [{ label: 'Export...', value: 'export', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   if (r.button !== 'export') return undefined;
-  last = { ...c };
+  // (The sub-tree not kept: the next File's Export... is the whole model's.)
+  const { subtree: _, ...kept } = c;
+  last = kept;
   return c;
 }
