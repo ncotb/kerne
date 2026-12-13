@@ -67,6 +67,7 @@ tess-kerne first: it's the default primary backend and its native build is the m
 - **Errors:** a crash is a `PoolError` with its own code (for example `lostWorker` with the signal), and the part fails as a trap does today, with the fallback taking it.
 - **Data:** results cross the process boundary as transferable buffers (or shared memory) without a JSON round trip; the cost is measured against worker threads (step 1's harness).
 - **Tests:** a backend that segfaults, aborts and runs out of memory on command; the pool survives each and reports its code.
+- **As built so far:** kerne-workers' `spawnProcessWorker`, a pool's workers as forked children (`serialization: 'advanced'`), killed with SIGKILL at the time limit; tested with the fake backend aborting, segfaulting (a signal to itself), exiting, trapping, hanging, and hanging with SIGTERM handled (`test/process-pool.test.ts`; plants: the flags fork passes by default, the IPC channel left holding the process, an exit unreported, JSON serialization and SIGTERM caught; `failed` left unset at terminate equivalent, as the pool drops a dead slot's errors). Not yet: a real native crash (only signals sent to itself), the pool choosing children for a native backend, and decisions 9-12.
 
 ### 4. cad-geom and cad-oracle
 

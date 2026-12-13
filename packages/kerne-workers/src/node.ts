@@ -1,8 +1,9 @@
-// Node: the pool over worker_threads.
+// Node: the pool over worker_threads, or over child processes for backends whose crash must not end the caller.
 
+import { fork } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import { KernePoolBase, type KernePoolOptions } from './pool.ts';
-import type { KerneWorker } from './protocol.ts';
+import type { FromWorker, KerneWorker } from './protocol.ts';
 
 export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase, type KernePoolOptions,
   PooledTessellator,
@@ -12,6 +13,7 @@ export { NO_BACKEND } from './serve.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 const entry = new URL('./worker.node.ts', import.meta.url);
+const processEntry = new URL('./worker.process.ts', import.meta.url);
 
 /** The process's flags a worker takes, found once (by `workerFlags`) where Node refused them all together. */
 let workerArgv: string[] | undefined;
@@ -88,6 +90,33 @@ export function spawnNodeWorker(): KerneWorker {
       const u = await w.cpuUsage();
       return (u.user + u.system) / 1000;
     },
+  };
+  return handle;
+}
+
+/**
+ * A worker in a child process: a crash in it (a native backend's segfault or abort) ends the child, not the caller,
+ * and the pool sees the worker lost; terminating it is SIGKILL, which stops it inside native code too. The child
+ * takes the process's flags without its entry (fork's default would pass --input-type and `-e`'s code on). It reads
+ * no CPU time from outside, so a CPU limit applies only at the progress the backend reports.
+ */
+export function spawnProcessWorker(): KerneWorker {
+  const c = fork(processEntry, [], { serialization: 'advanced', execArgv: withoutEntry(process.execArgv),
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  let failed = false;
+  const handle: KerneWorker = {
+    post: (msg) => void c.send(msg),
+    onMessage: (cb) => void c.on('message', (msg) => cb(msg as FromWorker)),
+    onError: (cb) => {
+      c.on('error', (e) => { if (!failed) { failed = true; cb(e); } });
+      c.on('exit', (code, signal) => {
+        if (!failed) { failed = true; cb(new Error(`worker process exited with ${signal ?? `code ${code}`}`)); }
+      });
+    },
+    terminate: () => { failed = true; c.kill('SIGKILL'); },
+    // The IPC channel holds the process open apart from the child itself.
+    ref: () => { c.ref(); c.channel?.ref(); },
+    unref: () => { c.unref(); c.channel?.unref(); },
   };
   return handle;
 }
