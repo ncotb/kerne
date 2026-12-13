@@ -366,6 +366,12 @@ export interface ReplayReport {
   divergences: Divergence[];
   /** Why the replay stopped early (stopped, or `openModel` declined), if it did. */
   aborted?: ReplayAborted;
+  /**
+   * In real time: each event's index, when it was due (the recording's gaps, each cut to maxPause, from the last
+   * event's due time, or from when it was applied where that was late) and when it was applied, in ms from the
+   * replay's start. What tests judge the schedule by, apart from the host's load, which makes events late.
+   */
+  timing?: { event: number; due: number; at: number }[];
 }
 
 /** Replays a recording in this page (see the file's comment). */
@@ -418,15 +424,18 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   const steps = rec.events.filter(isStep).length;
   const maxPause = opts.maxPause ?? 3000;
   const signal = opts.signal;
+  const timing: NonNullable<ReplayReport['timing']> = [];
+  const timed = () => (opts.realtime ? { timing } : {});
   const stopped = (): ReplayReport => ({ events: rec.events.length, steps, applied, divergences,
-    aborted: { kind: 'stopped' } });
+    aborted: { kind: 'stopped' }, ...timed() });
   const sleep = (ms: number) => new Promise<void>((done) => {
     const t = setTimeout(done, ms);
     signal?.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true });
   });
   const show = opts.realtime ? new Show(viewer) : undefined;
   // In real time: when the next event is due, and the recorded time of the last.
-  let due = performance.now();
+  const start = performance.now();
+  let due = start;
   let previous = 0;
   // (The settings a replay sets aren't remembered: the user's stay as they were.)
   const remember = ui.remember, keep = ui.keepSelection;
@@ -447,15 +456,18 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       previous = e.t;
       const now = performance.now();
       if (due > now) await sleep(due - now);
-      else due = now;
+      const was = due;
+      if (due <= now) due = now;
       if (signal?.aborted) return stopped();
+      timing.push({ event: k, due: was - start, at: performance.now() - start });
     }
     const at: At = { event: k, type: e.type, t: e.t };
     if (show && (e.type === 'pointer' || e.type === 'camera')) show.event(rec.events, k, maxPause);
     if (e.type === 'load') {
       if (!opts.openModel) await open(e, at);
       else if (!(await opts.openModel(recordedModel(e), `event ${k} (${e.type}, ${e.t} ms)`))) {
-        return { events: rec.events.length, steps, applied, divergences, aborted: { kind: 'notOpened', at } };
+        return { events: rec.events.length, steps, applied, divergences, aborted: { kind: 'notOpened', at },
+          ...timed() };
       }
       applied++;
     } else if (e.type === 'control') {
@@ -571,7 +583,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
     ui.remember = remember;
     ui.keepSelection = keep;
   }
-  return { events: rec.events.length, steps, applied, divergences };
+  return { events: rec.events.length, steps, applied, divergences, ...timed() };
 }
 
 
