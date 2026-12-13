@@ -13,7 +13,6 @@ import type { PartModel } from '../src/part-model.ts';
 import { exportView, healFix, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
-import { threejsJson } from '@ncotb/threejs-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
 import { defaultSettings } from '../src/tessellation.ts';
@@ -146,7 +145,7 @@ test("defectsInError: a mesh's defects dropped under a target that only warns of
   assert.ok(!('defectFaces' in warned) && !('defectEdgePositions' in warned));
   assert.equal(warned.positions, m.positions);
   assert.deepEqual(m.defectFaces, [4], 'the mesh itself as it was');
-  for (const t of ['manufacturing', 'analysis', undefined] as const) assert.equal(defectsInError(m, t), m, String(t));
+  for (const t of ['manufacturing', 'analysis'] as const) assert.equal(defectsInError(m, t), m, String(t));
   const none = { ...m, defectFaces: undefined, defectEdgePositions: undefined };
   assert.equal(defectsInError(none, 'rendering'), none);
 });
@@ -359,7 +358,7 @@ ENDSEC;END-ISO-10303-21;`;
   assert.equal(requests.length, 0);
 });
 
-test('importModel and loadModelIn: GLB, .gltf with its .bin, three.js JSON, 3MF, the scene they were written from',
+test('importModel and loadModelIn: GLB, .gltf with its .bin, 3MF, the scene they were written from',
   async () => {
     // The fixture with meshes instead of B-rep (as the exporters take it), written with our extras.
     const s = fixture();
@@ -370,8 +369,7 @@ test('importModel and loadModelIn: GLB, .gltf with its .bin, three.js JSON, 3MF,
     const sidecar = await gltfJson(s, view, 'model.bin', { extras: true, compression: 'none', hidden: 'extension' });
     const inputs: ModelInput[] = [
       { format: 'glb', bytes: (await glb(s, view, { extras: true, hidden: 'extension' })).bytes },
-      { format: 'gltf', bytes: new TextEncoder().encode(sidecar.json), resources: { 'model.bin': sidecar.bin! } },
-      { format: 'threejs', bytes: new TextEncoder().encode(threejsJson(s, view, { extras: true })) }];
+      { format: 'gltf', bytes: new TextEncoder().encode(sidecar.json), resources: { 'model.bin': sidecar.bin! } }];
     for (const input of inputs) {
       const back = await importModel(input);
       assert.deepEqual(viewDifferences({ scene: s, view: pruneView(view) }, { scene: back,

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import type { TessellationRequest, TessellationResult, Tessellator } from '../packages/cad-scene/src/index.ts';
+import { TARGETS } from '../packages/cad-scene/src/index.ts';
 import { CachedTessellator } from '../packages/tess-cache/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { MARKER, emptyCache, roundArgs, runRound } from '../corpus_checks/round.ts';
@@ -146,7 +147,8 @@ test('cachedMesher: in a round, a second pool (another process) is answered from
     process.env.MESH_CACHE_MB = '5';
     try {
       assert.deepEqual(convertCacheArgs(), ['--cache', dir, '--cache-size', '5']);
-      const req = (x: number): TessellationRequest => ({ format: 'cad-brep', data: new Uint8Array([x]),
+      const req = (x: number): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array([x]),
         linearDeflection: 0.1, angularDeflection: 0.5 });
       const p1 = fakePool(), m1 = cachedMesher(p1);
       assert.ok(m1 instanceof CachedTessellator);
@@ -172,8 +174,10 @@ test('cachedMesher: outside a round, the pool behind a StepTessellator and nothi
   assert.deepEqual(convertCacheArgs(), []);
   const p = fakePool(), m = cachedMesher(p);
   assert.ok(m instanceof StepTessellator);
-  await m.tessellate({ format: 'cad-brep', data: new Uint8Array([1]), linearDeflection: 0.1, angularDeflection: 0.5 });
-  await m.tessellate({ format: 'cad-brep', data: new Uint8Array([1]), linearDeflection: 0.1, angularDeflection: 0.5 });
+  await m.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array([1]), linearDeflection: 0.1,
+    angularDeflection: 0.5 });
+  await m.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array([1]), linearDeflection: 0.1,
+    angularDeflection: 0.5 });
   assert.equal(p.calls, 2);
 });
 

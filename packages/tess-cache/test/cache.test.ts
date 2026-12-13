@@ -120,7 +120,8 @@ test("bytes that aren't a whole encoded entry don't decode", () => {
 
 const info: TessellatorInfo = { name: 'fake', version: '1', license: 'MIT', formats: ['step'], supportsFaceIds: true,
   supportsEdges: true, supportsCurves: true };
-const req: TessellationRequest = { format: 'step', data: new Uint8Array([1, 2, 3]), rootId: 5, origin: [1, 2, 3],
+const req: TessellationRequest = { target: TARGETS.rendering, format: 'step', data: new Uint8Array([1, 2, 3]),
+  rootId: 5, origin: [1, 2, 3],
   linearDeflection: 0.1, angularDeflection: 0.5, edges: true };
 
 test('keys are the same where crypto.subtle is missing (insecure contexts), and are SHA-256', async () => {
@@ -701,12 +702,12 @@ test('the memory store evicts the least recently used beyond maxBytes, and skips
   assert.equal(new MemoryStore().maxBytes, 256 * 2 ** 20);
 });
 
-test('a cache hit answers as the miss did, defects included: the fallback chooses the same', async () => {
+test('a cache hit answers as the miss did: the fallback chooses the same under the target', async () => {
   const model = cube().finish();
   const sound = (): TessellationResult => ({ ...quads(model), oracle: oracleMeasures(model) });
-  // The primary kept face 23 past its limits: the per-face fallback takes the fallback's mesh of it.
-  const kept = (): TessellationResult => ({ ...sound(),
-    defects: [{ entityId: 23, pastLimits: true, what: '20 triangles turned' }] });
+  // The primary left face 23 without triangles, in error under every target: the fallback's mesh of it taken.
+  const kept = (): TessellationResult => { const r = sound();
+    return { ...r, faces: r.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f)) }; };
   const backend = (name: string, answer: () => TessellationResult) => {
     const t = { calls: 0, info: { ...info, name }, init: async () => {}, dispose: () => {},
       tessellate: async () => (t.calls++, answer()) };
@@ -715,8 +716,8 @@ test('a cache hit answers as the miss did, defects included: the fallback choose
   const a = backend('a', kept), b = backend('b', sound);
   const t = new FallbackTessellator(new CachedTessellator(a, new MemoryStore()), b);
   await t.init();
-  const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(model.buffer), linearDeflection: 0.01,
-    angularDeflection: 0.5 };
+  const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
+    linearDeflection: 0.01, angularDeflection: 0.5 };
   const miss = await t.tessellate(req), hit = await t.tessellate(req);
   assert.equal(a.calls, 1);
   assert.match(miss.backend!, /with 1 face by b/);
@@ -750,5 +751,18 @@ test('triage records kept with their measuring\'s version: an entry without them
     CacheEntry));
   await t.tessellate({ ...r0(), records: true });
   assert.equal(fake.calls, 3);
+  // A backend that gives none when asked (one that can't measure, run without a pool's worker): its entry answers
+  // the next request for them, without records, as the miss did; one made without asking still doesn't.
+  const bare = new Fake();
+  const plain: Tessellator = { get info() { return bare.info; }, init: () => bare.init(), dispose: () => bare.dispose(),
+    tessellate: async (q) => { const r = await bare.tessellate(q); delete r.records; return r; } };
+  const u = new CachedTessellator(plain, new MemoryStore());
+  const missed = await u.tessellate({ ...r0(), records: true });
+  const hit = await u.tessellate({ ...r0(), records: true });
+  assert.deepEqual([bare.calls, missed.records, hit.records, u.stats().hits], [1, undefined, undefined, 1]);
+  const v = new CachedTessellator(plain, new MemoryStore());
+  await v.tessellate(r0());
+  await v.tessellate({ ...r0(), records: true });
+  assert.equal(bare.calls, 3);
 });
 

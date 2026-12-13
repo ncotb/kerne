@@ -2,7 +2,7 @@
 
 > **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
 
-The `kerne-cli` command, with two subcommands: `convert` (STEP to three.js, glTF, 3MF or STEP) and `step2json` (STEP to JSON).
+The `kerne-cli` command, with two subcommands: `convert` (STEP to glTF, 3MF or STEP) and `step2json` (STEP to JSON).
 
 <!--typst-begin-exclude-->
 Contents:
@@ -11,7 +11,7 @@ Contents:
 * [Dependencies](#dependencies)
 * [Commands](#commands)
 * [kerne-cli step2json: STEP to JSON](#kerne-cli-step2json-step-to-json)
-* [kerne-cli convert: STEP to three.js, glTF, 3MF or STEP](#kerne-cli-convert-step-to-threejs-gltf-3mf-or-step)
+* [kerne-cli convert: STEP to glTF, 3MF or STEP](#kerne-cli-convert-step-to-gltf-3mf-or-step)
 * [As functions](#as-functions)
 * [More](#more)
 * [License](#license)
@@ -36,7 +36,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 - [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md): the other backends, loaded by name only when chosen (`--backend`, `--fallback`).
 - [`kerne-workers`](https://github.com/ncotb/kerne/blob/main/packages/kerne-workers/README.md): running the backends in a pool of workers.
 - [`tess-cache`](https://github.com/ncotb/kerne/blob/main/packages/tess-cache/README.md): the mesh cache in a directory (`--cache`).
-- [`threejs-export`](https://github.com/ncotb/kerne/blob/main/packages/threejs-export/README.md), [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): `convert`'s outputs.
+- [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): `convert`'s outputs.
 
 Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfconsortium/lib3mf), [`@types/three`](https://www.npmjs.com/package/@types/three), [`fflate`](https://www.npmjs.com/package/fflate) and [`three`](https://www.npmjs.com/package/three).
 
@@ -48,13 +48,13 @@ One command, `kerne-cli` (`bin/kerne-cli.ts`), its first argument the subcommand
 Usage: kerne-cli <subcommand> [options] ...
 
 Subcommands:
-  convert    STEP to a tessellated format (glTF, 3MF, three.js), or to STEP again
+  convert    STEP to a tessellated format (glTF, 3MF), or to STEP again
   step2json  STEP to JSON: every instance losslessly, or the product structure
 
 'kerne-cli <subcommand> --help' shows a subcommand's options.
 ```
 
-- `kerne-cli convert`: STEP to three.js JSON, glTF/GLB, 3MF or STEP (`kerne-cli convert model.step -o model.glb`; `kerne-cli convert --help`).
+- `kerne-cli convert`: STEP to glTF/GLB, 3MF or STEP (`kerne-cli convert model.step -o model.glb`; `kerne-cli convert --help`).
 - `kerne-cli step2json`: STEP to JSON, lossless or semantic (`kerne-cli step2json model.step`).
 
 Without a subcommand, or with one it doesn't know, `kerne-cli` prints the usage above on standard error and exits with 1. Both subcommands read a file or standard input (`-`), plain or gzipped (`.stpZ`, detected by content), write a summary and the diagnostics to standard error (`convert` the counts, then the first 20 errors and warnings, errors first, or with `-v` every one and the notes; `-q` silences it), and exit with 0 on success, 1 for a usage error, 2 when the input can't be read or the output can't be written. Problems in the file are diagnostics, not failures.
@@ -121,7 +121,7 @@ It is standard JSON (any parser reads it, though `JSON.parse` merges ints and re
 
 On the largest corpus file (59 MB, 537k instances), raw output takes 1.2 s and semantic 0.4 s.
 
-## `kerne-cli convert`: STEP to three.js, glTF, 3MF or STEP
+## `kerne-cli convert`: STEP to glTF, 3MF or STEP
 
 ```
 Usage: kerne-cli convert [options] <file.stp | file.stpZ | -> -o <output>
@@ -130,7 +130,6 @@ Converts a STEP file to a tessellated format, or to STEP again, chosen by the ou
 reads standard input; '-o -' writes standard output (with --format).
 
 Formats:
-  threejs    .json        three.js JSON Object Scene format 4 (THREE.ObjectLoader)
   glb        .glb         glTF 2.0, binary
   gltf       .gltf        glTF 2.0, JSON with its buffer in a .bin beside it (or embedded: --gltf-embed)
   step       .stp, .step  STEP AP242 (AP214: --step-schema), exact geometry; parts without it tessellated
@@ -147,11 +146,12 @@ Options:
                            30 (default its own, 10; 0 none)
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
-                           fallback meshes them; not with --cache
+                           fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
+                           not with --cache
       --run-as <build>     kerne: wasm, its WebAssembly module (the default), or native, its Node-API binding for
                            this platform (build.sh native), the WebAssembly module where it can't be loaded (each
                            part warned of)
-      --coarse, --medium, --fine
+      --coarse, --medium, --fine, --profile <name>
                            the meshing profile (default medium), with its deflections:
                              coarse  0.2 mm, 30 deg, edges 15 deg
                              medium  0.1 mm, 15 deg, edges 7.5 deg
@@ -164,19 +164,18 @@ Options:
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
       --unit <mm|cm|m|in|ft>
-                           the length unit written (default: STEP and 3MF the source's, else mm; glTF and three.js
-                           m, their convention, which other readers assume whatever is written)
+                           the length unit written (default: STEP and 3MF the source's, else mm; glTF m, its
+                           convention, which other readers assume whatever is written)
       --with-edges         write B-rep edges (not 3MF, which has no lines)
       --with-curves        write wireframe curves and points (not 3MF)
-      --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (three.js
-                           lines are always unlit; not 3MF)
+      --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (not 3MF)
       --double-sided       render faces from both sides (not 3MF)
       --keep-hidden        glTF: write hidden instances with KHR_node_visibility; 3MF: as ordinary parts
-                           (default: left out); three.js always writes them hidden
+                           (default: left out)
       --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
                            which never writes them)
-      --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras,
-                           three.js userData, 3MF metadata); default: left out, as other systems don't read them
+      --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
+                           metadata); default: left out, as other systems don't read them
       --gltf-compression <draco|meshopt|none>
                            glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
                            lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)
@@ -237,17 +236,18 @@ Options:
                            900); 0: none
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default 1024)
-      --strict             exit 3 if a part fails to tessellate or is excluded (the output is written all the
-                           same)
-      --target <name>      rendering, manufacturing, analysis or none: what the meshes are for (cad-scene's README):
-                           the target's meshing limits asked of the backends, each face's mesh chosen between the
-                           backend's and the fallback's by its levels, a face in error withheld and its part
-                           failing the run, as does a mesh not a closed manifold under manufacturing and analysis:
-                           exit 4, nothing written (default: 3MF manufacturing, glTF and three.js rendering, STEP
-                           none)
-      --exclude-failing    with a target, the parts failing it (a face in error, a mesh not a closed manifold
-                           under manufacturing or analysis, or a part that failed to tessellate) left out and the
-                           rest written, their errors still said
+      --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
+                           written without meshes (the output is written all the same)
+      --target <name>, --rendering, --manufacturing, --analysis
+                           what the meshes are for (cad-scene's README): the target's meshing limits asked of the
+                           backends, each face's mesh chosen between the backend's and the fallback's by its
+                           levels, a face in error withheld (a hole in its part), a part failing the target (no
+                           mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
+                           counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
+                           and STEP with --step-meshes manufacturing, glTF rendering)
+      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
+                           rather than withheld; not with --all-or-nothing
       --describe-target <name>
                            print the target's levels, each criterion's true limit, its meshing limits and when
                            the fallback is asked; exit
@@ -266,15 +266,15 @@ kerne-cli convert --coarse motor.step -o motor.glb                              
 kerne-cli convert --fine -d 0.02 part.stp -o part.glb                            # fine's angle, a 0.02 mm distance
 kerne-cli convert motor.step -o motor.glb --gltf-compression meshopt --extras    # meshopt, with ids for picking
 kerne-cli convert motor.step -o motor.glb --gltf-instancing                      # repeated parts as GPU instances
-kerne-cli convert motor.step -o motor.json --with-edges --with-curves            # three.js with B-rep edges and wireframes
+kerne-cli convert motor.step -o motor.glb --with-edges --with-curves             # with B-rep edges and wireframes
 kerne-cli convert motor.step -o motor.gltf --with-edges --unlit-lines            # motor.gltf + motor.bin
 kerne-cli convert motor.step -o motor.3mf --3mf-assembly --3mf-colorgroup        # one item, components following the tree
 kerne-cli convert -b occt -d 0.05 --angular-deflection 15 part.stp -o part.glb   # OCCT, finer
 kerne-cli convert --cache ~/.cache/kerne big.stp -o big.glb                  # a second run reads the meshes from the cache
 cat part.stp | kerne-cli convert - -f glb -o - > part.glb                        # standard input to standard output
-kerne-cli convert --strict part.stp -o part.glb || echo "some part failed"       # exit 3 if a part has no mesh
-kerne-cli convert part.stp -o part.3mf --exclude-failing                         # parts failing manufacturing left out
-kerne-cli convert part.stp -o part.glb --target none                             # no target: meshes as the backends give
+kerne-cli convert --strict part.stp -o part.glb || echo "something left out"    # exit 3 if a face or part was left out
+kerne-cli convert part.stp -o part.3mf --all-or-nothing                          # nothing written if a part fails manufacturing
+kerne-cli convert part.stp -o part.glb --analysis                                # the analysis target, its stricter limits
 ```
 
 The summary, for example:
@@ -291,23 +291,23 @@ Where `convert` stops before converting, it says why as a code and data: a `Conv
 
 What each format holds:
 
-| | three.js JSON | glTF / GLB | 3MF |
-|---|---|---|---|
-| Tree | an `Object3D` tree following the assembly; a `Mesh` per placed part | a node tree following the assembly; a node per placed part (with `--gltf-instancing`, a node per repeated part, under the root) | by default a build item per placed part at its world transform (slicers may rearrange them), the instance path as its part number; `--3mf-assembly`: one item, nested component objects |
-| Sharing | geometries shared by the instances of a part (and look) | a mesh per look, shared across nodes | a mesh object per look |
-| Units, axes | metres (or `--unit`'s, which readers take for metres) and Y up, in each top object's matrix (a `Scene` holds them; no root group of ours) | metres (or `--unit`'s, likewise) and Y up, in each top node's matrix (no root node of ours) | the source's unit where 3MF has a name for it (`unit="inch"`), else millimetres, or `--unit`'s |
-| Colours | `MeshStandardMaterial`, sRGB | `pbrMetallicRoughness`, linear base colour, alpha blending | `basematerials` with alpha; `--3mf-colorgroup` the Materials extension (opaque) |
-| Metadata | names; with `--extras`, STEP ids, properties (the file's too), per-face ranges in `userData` | names; the source's copyright in `asset.copyright`; with `--extras`, the same as three.js in `extras` (with Draco, faces as a `_FACE` vertex attribute) | names, part numbers, the instance path as the item's part number; the core spec's metadata from the source (`Designer`, `CreationDate`, and a 3MF source's `Title`, `Description`, `Copyright`, `LicenseTerms`, `Rating`); with `--extras`, its names in `kerne:path` and the file's properties |
-| Compression | none | Draco (`KHR_draco_mesh_compression`, the triangles), or meshopt (`EXT_meshopt_compression` with `KHR_mesh_quantization`, every buffer), or none | deflate (zip) |
-| Hidden instances | `visible: false` | left out (or `KHR_node_visibility` with `--keep-hidden`) | left out (or kept) |
-| Edges, curves, points | `LineSegments`, `Points` children, on request (always unlit) | `LINES`, `POINTS` child nodes, on request (lit, or unlit with `--unlit-lines`) | none (3MF has no lines) |
-| Open shells (meshes that aren't closed manifolds, and parts the STEP file says are open shells) | written | written | left out with a warning (or `surface` objects with `--3mf-surfaces`) |
+| | glTF / GLB | 3MF |
+|---|---|---|
+| Tree | a node tree following the assembly; a node per placed part (with `--gltf-instancing`, a node per repeated part, under the root) | by default a build item per placed part at its world transform (slicers may rearrange them), the instance path as its part number; `--3mf-assembly`: one item, nested component objects |
+| Sharing | a mesh per look, shared across nodes | a mesh object per look |
+| Units, axes | metres (or `--unit`'s, which readers take for metres) and Y up, in each top node's matrix (no root node of ours) | the source's unit where 3MF has a name for it (`unit="inch"`), else millimetres, or `--unit`'s |
+| Colours | `pbrMetallicRoughness`, linear base colour, alpha blending | `basematerials` with alpha; `--3mf-colorgroup` the Materials extension (opaque) |
+| Metadata | names; the source's copyright in `asset.copyright`; with `--extras`, STEP ids, properties (the file's too), per-face ranges in `extras` (with Draco, faces as a `_FACE` vertex attribute) | names, part numbers, the instance path as the item's part number; the core spec's metadata from the source (`Designer`, `CreationDate`, and a 3MF source's `Title`, `Description`, `Copyright`, `LicenseTerms`, `Rating`); with `--extras`, its names in `kerne:path` and the file's properties |
+| Compression | Draco (`KHR_draco_mesh_compression`, the triangles), or meshopt (`EXT_meshopt_compression` with `KHR_mesh_quantization`, every buffer), or none | deflate (zip) |
+| Hidden instances | left out (or `KHR_node_visibility` with `--keep-hidden`) | left out (or kept) |
+| Edges, curves, points | `LINES`, `POINTS` child nodes, on request (lit, or unlit with `--unlit-lines`) | none (3MF has no lines) |
+| Open shells (meshes that aren't closed manifolds, and parts the STEP file says are open shells) | written | left out with a warning (or `surface` objects with `--3mf-surfaces`) |
 
-**Empty assembly nodes**, those with nothing to draw beneath them (only parts that failed to tessellate, external references, hidden parts left out), are left out of three.js and glTF output unless `--keep-empty`; 3MF never writes them.
+**Empty assembly nodes**, those with nothing to draw beneath them (only parts that failed to tessellate, external references, hidden parts left out), are left out of glTF output unless `--keep-empty`; 3MF never writes them.
 
 **glTF instancing** (`--gltf-instancing`) and **glTF compression** (`--gltf-compression`, `--gltf-draco-bits`): what each does, and what it costs, is in [`gltf-export`'s README](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md#what-it-writes).
 
-Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF and three.js, manufacturing for 3MF, none for STEP unless `--target` gives one. A face in error under it is withheld, and its part fails the run: exit 4, nothing written, the failing parts and faces in the summary; `--exclude-failing` writes the rest (with `--strict`, exit 3), `--target none` meshes as the backends give, as without a target. Faces warned of are counted in the summary per part. Without a target, parts that fail to tessellate don't fail the run; they are in the summary (with `--strict`, exit 3). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco), 15 s for three.js and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
+Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--all-or-nothing` makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
 
 ## As functions
 

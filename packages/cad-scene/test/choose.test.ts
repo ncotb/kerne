@@ -245,7 +245,7 @@ test('by target: each side\'s crit-triangles the other\'s backend cap where it h
 });
 
 test('by target: the fallback given the primary\'s expected counts from its records (expectedTriangles), the '
-  + 'primary none; not where the primary failed the part, nor without a target', async () => {
+  + 'primary none; not where the primary failed the part', async () => {
   const counts = [100, 101, 102, 103, 104, 105];
   const reported = (r: TessellationResult): TessellationResult => ({ ...r, reported: FACES.map((entityId, k) => ({
     entityId, deviationCheck: 3, deviation: NaN, normalCheck: 3, normalAngle: NaN, expected: counts[k]! })) });
@@ -267,18 +267,6 @@ test('by target: the fallback given the primary\'s expected counts from its reco
     assert.equal(f.pb.seen.length, 1);
     assert.equal(f.pb.seen[0]!.expectedTriangles, undefined);
   }
-  const plain = await both(() => reported(without(sound(), 23)), sound);
-  await plain.t.tessellate(request({ target: undefined }));
-  assert.equal(plain.pb.seen.length, 1);
-  assert.equal(plain.pb.seen[0]!.expectedTriangles, undefined);
-});
-
-test('by target: without one, today\'s rules (no records asked)', async () => {
-  const { t, pa } = await both(() => without(sound(), 23), sound);
-  const r = await t.tessellate(request({ target: undefined }));
-  assert.equal(pa.seen[0]!.records, undefined);
-  assert.equal(r.records, undefined);
-  assert.equal(r.backend, 'a 1, with 1 face by b 1');
 });
 
 const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
@@ -497,11 +485,21 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.deepEqual(ol.withheld, [24]);
   assert.equal(ol.mesh.faces.find((f) => f.source === 24)!.count, 0);
   assert.equal(ol.mesh.indices.length / 3, 10);
-  // Without a target: nothing classed or withheld, no records.
-  const d = fake('a', () => without(sound(), 23));
-  const t = await tessellateScene(scene(), d, want);
-  assert.equal(d.seen[0]!.target, undefined);
-  assert.ok(!t.diagnostics.some((x) => hasCode(x, 'target.summary') || x.code?.startsWith('face.')));
+  // keepFailingFaces: the face in error kept in the mesh and on the level, said as an error kept, the summary naming
+  // it as kept and none withheld.
+  const kept = scene();
+  const k = await tessellateScene(kept, fake('a', () => ({ ...sound(), oracle: sound().oracle!.map((o) =>
+    (o.entityId === 24 ? { ...o, area: 0.5 } : o)) })), { target: 'rendering', ...want, oracle: false,
+    keepFailingFaces: true });
+  const kl = kept.parts[0]!.lods[0]!;
+  assert.equal(kl.withheld, undefined);
+  assert.equal(kl.mesh.faces.find((f) => f.source === 24)!.count, 6);
+  assert.equal(kl.mesh.indices.length / 3, 12);
+  const v24 = k.diagnostics.find((x) => hasCode(x, 'face.verdict') && x.data.face === 24)!;
+  assert.deepEqual([v24.severity, hasCode(v24, 'face.verdict') && v24.data.kept], ['error', true]);
+  const sum = k.diagnostics.find((x) => hasCode(x, 'target.summary'))!;
+  assert.ok(hasCode(sum, 'target.summary'));
+  assert.deepEqual([sum.data.withheld, sum.data.kept], [[], [24]]);
 });
 
 test('tessellateScene\'s target judges a face\'s normals crit-angle against the faces\' angle, not the edges\'',

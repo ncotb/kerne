@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { MESH_PROFILES, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, MESH_PROFILES, type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KerneTessellator } from '../packages/tess-kerne/src/index.ts';
 import { defectsOf, failedCauses } from './kerne_causes.ts';
@@ -209,7 +209,8 @@ if (import.meta.main) {
         continue;
       }
       const t = await tessellator(c.develop ?? true);
-      const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(part.brep!.model.buffer),
+      const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(part.brep!.model.buffer),
         origin: part.origin, ...MESH_PROFILES.medium });
       const failed = failedCauses(r), still = c.faces.filter((f) => failed.has(f)).map((f) => `#${f} ${failed.get(f)}`);
       // (A face kept with a defect, tess-kerne's keepDefects, is no case met: the case is for meshing it clean.)

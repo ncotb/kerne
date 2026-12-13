@@ -23,7 +23,8 @@
 //     ranges hold), or none.
 //
 // Hidden part instances are left out (glTF core has no visibility), or with `hidden: 'extension'` written with
-// KHR_node_visibility. Tree nodes with nothing to draw beneath them are left out unless `keepEmpty`.
+// KHR_node_visibility. Tree nodes with nothing to draw beneath them are left out unless `keepEmpty`. A placed part with
+// nothing to draw, where the view lists it (cad-scene's ExportViewOptions.bare), is a node without a mesh.
 //
 // Instancing (by option): every look placed more than once (as many times visible or hidden) becomes one node under the
 // root with EXT_mesh_gpu_instancing (required: it has no fallback), its faces' mesh drawn at each placement's world
@@ -40,7 +41,8 @@ import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, K
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
 import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, placedName,
   placementJson, pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
-  type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue, type Scene,
+  type ExportBare, type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue,
+  type Scene,
   type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
 /** A part's `closed` for extras, where the source says it (cad-scene's Part.closed). */
@@ -482,18 +484,22 @@ class Writer {
     };
     const omit = this.opts.hidden !== 'extension';
     const visit = (n: ExportNode) => {
-      for (const p of n.parts) if (!p.visible && omit) this.hiddenLeftOut++;
+      for (const p of [...n.parts, ...n.bare ?? []]) if (!p.visible && omit) this.hiddenLeftOut++;
       n.children.forEach(visit);
     };
-    for (const p of this.view.parts) if (!p.visible && omit) this.hiddenLeftOut++;
+    for (const p of [...this.view.parts, ...this.view.bare ?? []]) if (!p.visible && omit) this.hiddenLeftOut++;
     this.view.roots.forEach(visit);
     const groups = this.opts.instancing ? this.instances(omit) : [];
     const roots = this.opts.keepEmpty ? this.view.roots : pruneView(this.view,
-      (p) => (p.visible || !omit) && !this.instanced.has(p)).roots;
+      (p) => (p.visible || !omit) && !this.instanced.has(p), (p) => p.visible || !omit).roots;
     for (const p of this.view.parts) {
       const c = this.part(p);
       if (c) top(c);
       yield;
+    }
+    for (const p of this.view.bare ?? []) {
+      const c = this.bareNode(p);
+      if (c) top(c);
     }
     for (const n of roots) top(yield* this.node(n));
     for (const g of groups) {
@@ -758,6 +764,18 @@ class Writer {
     return this.partNode(p.look, p.transform, p.visible, true, undefined, p);
   }
 
+  /** A placed part with nothing to draw: its node, named and placed, with its extras, without a mesh. */
+  private bareNode(p: ExportBare): Node | undefined {
+    if (!p.visible && this.opts.hidden !== 'extension') return undefined;
+    const part = this.scene.parts[p.part]!;
+    const node = setMatrix(this.doc.createNode(placedName(this.scene, p.ref)), p.transform);
+    if (this.extras) node.setExtras({ part: p.part, partName: part.name, ...closedOf(part),
+      ...this.sourced(part.sources, part.properties), ...partExtras(part, undefined, { box: false }),
+      placement: placementJson(p.ref, p.index) as Json });
+    if (!p.visible) this.hide(node);
+    return node;
+  }
+
   /** A placed part's node: its faces (unless instanced elsewhere), and its edges, curves and points as children. */
   private partNode(lookIndex: number, transform: Mat4, visible: boolean, faces: boolean,
     instance?: Json, placed?: Placed): Node {
@@ -866,6 +884,10 @@ class Writer {
       const c = this.part(p);
       if (c) node.addChild(c);
       yield;
+    }
+    for (const p of n.bare ?? []) {
+      const c = this.bareNode(p);
+      if (c) node.addChild(c);
     }
     for (const c of n.children) node.addChild(yield* this.node(c));
     return node;

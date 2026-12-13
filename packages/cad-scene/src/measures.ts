@@ -1,7 +1,6 @@
 // A part's measures (Measures) and its level's settings in our extras, as the exporters write them with a part's node
-// (glTF `extras`, three.js `userData`, 3MF's `kerne:tree`) and the importers read them back (kept, exported and used
-// instead of measuring again; the package's README.md). None of the three formats has a place of its own for a
-// face's area. As JSON:
+// (glTF `extras`, 3MF's `kerne:tree`) and the importers read them back (kept, exported and used instead of measuring
+// again; the package's README.md). Neither format has a place of its own for a face's area. As JSON:
 //
 //   measures: { by: string, faces: { "<face source id>": [area, perimeter, valid (1 or 0), uses?] } }  mm^2 and mm;
 //             uses (FaceMeasures.uses) only where over 1; the area oracle's area and error (FaceMeasures.oracle)
@@ -91,9 +90,9 @@ export const unitFrom = (j: unknown) => (typeof j === 'number' && Number.isFinit
 
 /** The model's sphere as our root extras' JSON, where the scene has one. */
 /**
- * What our extras say of the whole scene (glTF's scene, three.js's root object, 3MF's `kerne:tree`): its frame
+ * What our extras say of the whole scene (glTF's scene, 3MF's `kerne:tree`): its frame
  * (millimetres, Z up; for 3MF the nodes', its model in the model's unit), the unit the file's top nodes turn to where
- * it isn't the format's (glTF's and three.js's metres; `fileUnit`, millimetres per it), its properties (but
+ * it isn't the format's (glTF's metres; `fileUnit`, millimetres per it), its properties (but
  * `container`), the source's unit and its sphere.
  */
 export function sceneJson(scene: Scene, opts: { fileUnit?: number } = {}): Json {

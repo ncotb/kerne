@@ -196,8 +196,10 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
   };
   const seen: Mesh[] = [];
   const r = await tessellateScene(scene, backend,
-    { linearDeflection: 0.1, angularDeflection: 0.5, onPart: (_p, m) => seen.push(m!) });
-  assert.deepEqual(r.diagnostics, [
+    { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.5, onPart: (_p, m) => seen.push(m!) });
+  // (The target's verdicts aside: crit-degenerate's warning on the triangle dropped after it was judged.)
+  const own = (d: { code?: string }) => d.code !== 'face.verdict' && d.code !== 'target.summary';
+  assert.deepEqual(r.diagnostics.filter(own), [
     { severity: 'warning', message: '2 closed shells turned over (inside out, and inside no other shell)',
       code: 'mesh.shellsTurned', data: { count: 2 }, source: { format: 'step', id: 10 } },
     { severity: 'info', message: '1 degenerate triangle dropped (two corners at one position)',
@@ -208,12 +210,12 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
   assert.deepEqual(problems(r.meshes.get(1)!), []);
   assert.equal(seen[0], r.meshes.get(0));
   const kept = await tessellateScene(scene, backend,
-    { linearDeflection: 0.1, angularDeflection: 0.5, orient: false, dropDegenerate: false });
-  assert.deepEqual([kept.diagnostics, problems(kept.meshes.get(0)!), kept.meshes.get(1)!.indices.length],
+    { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.5, orient: false, dropDegenerate: false });
+  assert.deepEqual([kept.diagnostics.filter(own), problems(kept.meshes.get(0)!), kept.meshes.get(1)!.indices.length],
     [[], [INSIDE_OUT], 39]);
   const one = await tessellateScene(scene, backend,
-    { linearDeflection: 0.1, angularDeflection: 0.5, dropDegenerate: false });
-  assert.deepEqual([one.diagnostics.length, one.meshes.get(1)!.indices.length], [1, 39]);
+    { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.5, dropDegenerate: false });
+  assert.deepEqual([one.diagnostics.filter(own).length, one.meshes.get(1)!.indices.length], [1, 39]);
 });
 
 test("manifoldProblems", () => {

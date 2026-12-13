@@ -136,7 +136,7 @@ test('tessellateScene boxes its meshes (before onPart) and makes the sphere from
     },
   };
   const seen: (Mesh | undefined)[] = [];
-  await tessellateScene(s, t, { onPart: (_i, m) => seen.push(m) });
+  await tessellateScene(s, t, { target: 'rendering', onPart: (_i, m) => seen.push(m) });
   assert.deepEqual(seen.filter(Boolean).map((m) => m!.box), [{ min: [0, 0, 0], max: [2, 2, 0] }]);
   // Shrunk from the vertex estimate to the meshes' (part 0's two placements, x 0..102); part 1 failed, left out.
   assert.equal(s.bounds!.from, 'meshes');
@@ -145,7 +145,7 @@ test('tessellateScene boxes its meshes (before onPart) and makes the sphere from
   // A file's sphere stays.
   const u = scene([part({ brep: { model: tagged(0) } }), part()]);
   u.bounds = { center: [0, 0, 0], radius: 1, from: 'source' };
-  await tessellateScene(u, t);
+  await tessellateScene(u, t, { target: 'rendering' });
   assert.deepEqual(u.bounds, { center: [0, 0, 0], radius: 1, from: 'source' });
 });
 

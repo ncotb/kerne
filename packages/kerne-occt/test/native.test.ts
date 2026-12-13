@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { BrepBuilder, brepFromJson, brepToJson, CURVE_KIND, ITEM_KIND, LOOP_KIND, openBrep, rowCount
   } from '@ncotb/cad-brep';
 import type { Curve } from '@ncotb/cad-brep';
-import { BackendError, type BackendErrorCode, coded, hasCode } from '@ncotb/cad-scene';
+import { TARGETS, BackendError, type BackendErrorCode, coded, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
@@ -49,7 +49,8 @@ function both() {
     return { step, native };
   })();
 }
-const request = (data: Uint8Array, unit = 1): TessellationRequest => ({ format: 'cad-brep', data, origin: [0, 0, 0],
+const request = (data: Uint8Array, unit = 1): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
+  data, origin: [0, 0, 0],
   linearDeflection: 0.01 / unit, angularDeflection: 0.5, measures: true, edges: true });
 
 /** Each face's triangles by id: their count, area, and area vector (the sum of their normals by area: the side

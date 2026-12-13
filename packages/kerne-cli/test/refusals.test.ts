@@ -10,8 +10,8 @@ import { type ConvertSummary, summaryJson, summaryText } from '../src/convert.ts
 const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
   args: [[{ said: "Unknown option '--x'", nodeCode: 'ERR_PARSE_ARGS_UNKNOWN_OPTION' }, "Unknown option '--x'"]],
   targetName: [
-    [{ option: 'describe-target', given: 'cad', targets: ['a', 'b'] }, '--describe-target takes a, b'],
-    [{ option: 'target', given: 'cad', targets: ['a', 'b'] }, '--target takes a, b or none']],
+    [{ option: 'describe-target', given: 'cad', targets: ['a', 'b'] }, "--describe-target takes a or b, not 'cad'"],
+    [{ option: 'target', given: 'none', targets: ['a', 'b', 'c'] }, "--target takes a, b or c, not 'none'"]],
   inputs: [[{ given: 2 }, 'expected one input file']],
   noOutput: [[{}, 'expected an output file (-o)']],
   stdoutNeedsFormat: [[{}, 'writing standard output needs --format']],
@@ -29,7 +29,8 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     [{ option: 'heal-off', given: 'x', allowed: ['strayPole'] }, "--heal-off takes fixes from strayPole, not 'x'"],
     [{ option: 'encoding', given: 'ebcdic', allowed: ['auto'] }, "unknown encoding 'ebcdic'"],
     [{ option: 'backend', given: 'gone', allowed: ['occt'] }, "unknown backend 'gone'"],
-    [{ option: 'fallback', given: 'nope', allowed: ['occt'] }, "unknown fallback backend 'nope'"]],
+    [{ option: 'fallback', given: 'nope', allowed: ['occt'] }, "unknown fallback backend 'nope'"],
+    [{ option: 'profile', given: 'x', allowed: ['coarse', 'fine'] }, "--profile must be coarse or fine, not 'x'"]],
   badNumber: [
     [{ option: 'deflection', rule: 'positive' }, '--deflection must be a positive number'],
     [{ option: 'workers', rule: 'nonNegative' }, '--workers must be a non-negative number'],
@@ -38,7 +39,6 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
       '--gltf-draco-bits must be a whole number from 1 to 30'],
     [{ option: 'min-angle', rule: 'atMost', max: 30 }, '--min-angle must be at most 30 degrees']],
   needs: [
-    [{ option: 'exclude-failing', needs: 'target' }, '--exclude-failing needs a target (--target)'],
     [{ option: 'gltf-draco-bits', needs: 'draco' }, '--gltf-draco-bits applies to Draco compression'],
     [{ option: 'step-meshes', needs: 'ap242' }, '--step-meshes needs ap242 (AP214 has no tessellated geometry)'],
     [{ option: 'cache-size', needs: 'cache' }, '--cache-size needs --cache'],
@@ -57,7 +57,8 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     [{ options: ['verbose', 'quiet'] }, '--verbose and --quiet together'],
     [{ options: ['keep-failing', 'cache'] },
       "--keep-failing with --cache: its meshes aren't to be cached as normal ones"]],
-  profiles: [[{ profiles: ['coarse', 'fine'] }, '--coarse, --fine: one meshing profile at most']],
+  profiles: [[{ profiles: ['coarse', 'profile fine'] }, '--coarse, --profile fine: one meshing profile at most']],
+  targets: [[{ targets: ['rendering', 'target analysis'] }, '--rendering, --target analysis: one target at most']],
   sidecarToStdout: [[{ format: 'gltf', sidecar: '.bin' },
     'gltf writes a .bin file beside the output, so not to standard output']],
   fallbackIsBackend: [[{ backend: 'kerne' }, "the fallback backend can't be the backend (kerne); none for none"]],
@@ -84,7 +85,8 @@ test('convert refusals: each code\'s words from its data; the failures exit 2, t
 });
 
 const summary = (over: Partial<ConvertSummary> = {}): ConvertSummary => ({
-  exit: 0, parts: { total: 5, brep: 4, tessellated: 3, placed: 18, failed: [], failing: [], notManifold: [] },
+  exit: 0, parts: { total: 5, brep: 4, tessellated: 3, placed: 18, failed: [], failing: [], withheld: [],
+    notManifold: [] },
   triangles: 8048, bytesWritten: 230_000, profile: 'medium',
   deflections: { linearDeflection: 0.1, angularDeflection: Math.PI / 12, edgeAngularDeflection: Math.PI / 24 },
   healed: false, times: { import: 1200, tessellate: 3400, export: 50 }, caches: [],

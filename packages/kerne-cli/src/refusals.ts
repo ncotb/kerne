@@ -6,7 +6,7 @@
 export interface RefusalData {
   /** The command line refused by Node's parseArgs: its words, and its error code where it gives one. */
   args: { said: string; nodeCode?: string };
-  /** --describe-target or --target naming no target (`none`: --target, which takes none too). */
+  /** --describe-target or --target naming no target. */
   targetName: { option: 'describe-target' | 'target'; given: string; targets: string[] };
   /** Not one input file. */
   inputs: { given: number };
@@ -20,20 +20,22 @@ export interface RefusalData {
   unknownFormat: { format: string };
   /** A value not among those an option takes. */
   notAllowed: { option: 'gltf-compression' | 'step-schema' | 'unit' | 'heal-on' | 'heal-off' | 'encoding' | 'backend'
-    | 'fallback' | 'run-as'; given: string; allowed: string[] };
+    | 'fallback' | 'profile' | 'run-as'; given: string; allowed: string[] };
   /** A number an option refuses: not positive, negative, not whole, out of its range, past its most. */
   badNumber: { option: string; rule: 'positive' | 'nonNegative' | 'whole' | 'range' | 'atMost'; min?: number;
     max?: number };
   /** An option that needs another, or a setting it lacks. */
-  needs: { option: string; needs: 'target' | 'draco' | 'ap242' | 'cache' | 'meshes' | 'kerne' };
+  needs: { option: string; needs: 'draco' | 'ap242' | 'cache' | 'meshes' | 'kerne' };
   /** An option for other formats' output: glTF (glb and gltf), gltf alone (its separate buffer), 3MF or STEP. */
   onlyFor: { option: string; format: 'gltf' | 'gltfFile' | '3mf' | 'step' };
   /** An option that doesn't apply to this output's format. */
   notFor: { option: string; format: '3mf' | 'step' };
   /** Two options given together that exclude each other. */
   together: { options: [string, string] };
-  /** More than one meshing profile. */
+  /** More than one meshing profile (each as given: `coarse`, `profile fine`). */
   profiles: { profiles: string[] };
+  /** More than one target (each as given: `manufacturing`, `target analysis`). */
+  targets: { targets: string[] };
   /** A format that writes a file beside its output, to standard output. */
   sidecarToStdout: { format: string; sidecar: string };
   /** The fallback backend the backend itself. */
@@ -60,7 +62,7 @@ const list = (xs: readonly string[], last = ' or ') => (xs.length < 2 ? xs.join(
 /** Each code's words, from its data alone. */
 export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => string } = {
   args: (d) => d.said,
-  targetName: (d) => `--${d.option} takes ${d.targets.join(', ')}${d.option === 'target' ? ' or none' : ''}`,
+  targetName: (d) => `--${d.option} takes ${list(d.targets)}, not '${d.given}'`,
   inputs: () => 'expected one input file',
   noOutput: () => 'expected an output file (-o)',
   stdoutNeedsFormat: () => 'writing standard output needs --format',
@@ -88,7 +90,6 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   },
   needs: (d) => {
     switch (d.needs) {
-      case 'target': return `--${d.option} needs a target (--target)`;
       case 'draco': return `--${d.option} applies to Draco compression`;
       case 'ap242': return `--${d.option} needs ap242 (AP214 has no tessellated geometry)`;
       case 'cache': return `--${d.option} needs --cache`;
@@ -103,6 +104,7 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
     ? '--keep-failing with --cache: its meshes aren\'t to be cached as normal ones'
     : `--${d.options[0]} and --${d.options[1]} together`),
   profiles: (d) => `${d.profiles.map((n) => `--${n}`).join(', ')}: one meshing profile at most`,
+  targets: (d) => `${d.targets.map((n) => `--${n}`).join(', ')}: one target at most`,
   sidecarToStdout: (d) => `${d.format} writes a ${d.sidecar} file beside the output, so not to standard output`,
   fallbackIsBackend: (d) => `the fallback backend can't be the backend (${d.backend}); none for none`,
   fixTwice: (d) => `${d.fix} both in --heal-on and --heal-off`,

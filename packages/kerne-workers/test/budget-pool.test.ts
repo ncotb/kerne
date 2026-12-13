@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { hasCode, type TessellationRequest, type TessellationResult } from '@ncotb/cad-scene';
+import { TARGETS, hasCode, type TessellationRequest, type TessellationResult } from '@ncotb/cad-scene';
 import { SURFACE_KIND } from '@ncotb/cad-brep';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { BYTES_PER_TRIANGLE, KIND_RATIO } from '../../kerne-smlib/src/index.ts';
@@ -20,7 +20,8 @@ test('kerne-smlib in a pool: the request\'s expected counts reach the worker, so
     const cyl = MODELS.seamCylinder().finish();
     const ids = Array.from(cyl.face.id), n = 1e5, size = 50;
     const bytes = ids.length * n * KIND_RATIO[SURFACE_KIND.cylinder]! * BYTES_PER_TRIANGLE;
-    const req = (memoryBudget: number, counted = true): TessellationRequest => ({ format: 'cad-brep',
+    const req = (memoryBudget: number, counted = true): TessellationRequest => ({ target: TARGETS.rendering,
+      format: 'cad-brep',
       data: new Uint8Array(cyl.buffer), linearDeflection: 0.001, angularDeflection: 0.5, memoryBudget,
       ...(counted ? { expectedTriangles: { entityId: new Uint32Array(ids), expected: new Float64Array(ids.map(() => n)),
         partSize: size } } : {}) });

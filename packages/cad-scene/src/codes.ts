@@ -164,20 +164,23 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   /** B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. */
   'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
   /** Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. */
-  'target.partsFailing': { target: string; parts: { part: number; id?: number }[] };
+  'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean };
   /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
   /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (kerne-workers). */
   'pool.recordInputsFailed': { error: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];
-    fallback?: { by: string; criteria: Criterion[] } };
+    fallback?: { by: string; criteria: Criterion[] }; kept?: true };
   /** A face without triangles under a target: who didn't mesh it, and how the fallback's mesh of it fails. */
   'face.noTriangles': { face: number; by: string[]; fallback?: { by: string; criteria: Criterion[] }; target:
     TargetWords };
-  /** A part's faces withheld as errors and warned of under a target, counted by criterion. */
-  'target.summary': { target: TargetWords; withheld: number[]; warned: number[]; errors: CriterionFaces[];
-    warnings: CriterionFaces[] };
+  /**
+   * A part's faces in error under a target (withheld, or with keepFailingFaces `kept` in the mesh) and warned of,
+   * counted by criterion.
+   */
+  'target.summary': { target: TargetWords; withheld: number[]; kept?: number[]; warned: number[];
+    errors: CriterionFaces[]; warnings: CriterionFaces[] };
   /**
    * A part meshed by the fallback backend: `problems` what was wrong with the primary's mesh (its verdict's),
    * `wires` the wireframe curves and points the primary left out.
@@ -185,15 +188,10 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'fallback.part': { primary: string; fallback: string; problems?: MeshProblem[]; wires?: MissingWires };
   /** Faces meshed by the fallback backend under a target. */
   'fallback.faces': { primary: string; fallback: string; target: string; problems: MeshProblem[]; faces: number[] };
-  /**
-   * A face meshed by the fallback backend (the per-face fallback); `unjudged`: its deviation not judged (no deviation
-   * judge set), by area alone.
-   */
-  'fallback.face': { face: number; primary: string; fallback: string; problems: MeshProblem[]; unjudged?: true };
   /** A wireframe curve or point the primary left out, meshed by the fallback backend. */
   'fallback.wire': { kind: 'curve' | 'point'; id: number; primary: string; fallback: string };
   /** The fallback backend did no better, so the primary's mesh is kept: the fallback's problems, under a target. */
-  'fallback.noBetter': { primary: string; fallback: string; problems: MeshProblem[]; target?: string };
+  'fallback.noBetter': { primary: string; fallback: string; problems: MeshProblem[]; target: string };
   /** The fallback backend's request threw too: its error (Thrown). */
   'fallback.failedToo': { fallback: string } & Thrown;
   /** Faces SMLib meshed badly in their shells, meshed again alone, `improved` of them better so (kerne-smlib). */
@@ -442,22 +440,27 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,
   'tessellation.brepRefused': ({ count: n, backend, formats }) => `${n} B-rep ${n === 1 ? 'part' : 'parts'} not `
     + `meshed: the backend (${backend}) takes ${formats.join(', ')}, not B-rep models (cad-brep)`,
-  'target.partsFailing': ({ target, parts }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
+  'target.partsFailing': ({ target, parts,
+    written }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
     + `the ${target} target (a face in error, a mesh not a closed manifold where the target says so, or no mesh), so `
-    + 'nothing is written (--exclude-failing writes the rest): '
+    + (written ? `${parts.length === 1 ? 'it is' : 'they are'} written without meshes: `
+      : 'nothing is written (as --all-or-nothing asks): ')
     + parts.slice(0, 10).map(({ part, id }) => `#${id ?? `part ${part}`}`).join(', ')
     + (parts.length > 10 ? ', ...' : ''),
   'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,
   'pool.recordInputsFailed': ({ error }) => `triage records without part size and expected counts: ${error}`,
-  'face.verdict': ({ face, target, error, by, findings, fallback }) => `face #${face}: `
+  'face.verdict': ({ face, target, error, by, findings, fallback, kept }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `
-    + `${target.name} target's limits${error ? ', so withheld' : ''})` + fallbackToo(fallback, target),
+    + `${target.name} target's limits${error ? (kept ? ', kept as asked' : ', so withheld') : ''})`
+    + fallbackToo(fallback, target),
   'face.noTriangles': ({ face, by, fallback, target }) => `face #${face}: no triangles (${by.length > 1
     ? `neither ${by.join(' nor ')} meshed it` : `${by[0]} didn't mesh it`})` + fallbackToo(fallback, target, false),
-  'target.summary': ({ target, withheld, warned, errors, warnings }) => {
+  'target.summary': ({ target, withheld, kept, warned, errors, warnings }) => {
     const n = withheld.length, m = warned.length, under = `under the ${target.name} target's limits`;
+    const k = kept?.length ?? 0;
     return [n ? `${n} ${plural(n, 'face', 'faces')} withheld as ${plural(n, 'an error', 'errors')} ${under} (`
-      + `${tally(errors, target, false)})` : '', m ? `${m} ${plural(m, 'face', 'faces')} warned of ${under} (`
+      + `${tally(errors, target, false)})` : '', k ? `${k} ${plural(k, 'face', 'faces')} in error ${under} kept as `
+      + `asked (${tally(errors, target, false)})` : '', m ? `${m} ${plural(m, 'face', 'faces')} warned of ${under} (`
       + `${tally(warnings, target, true)})` : ''].filter(Boolean).join('; ');
   },
   'fallback.part': ({ primary: p, fallback: f, problems, wires }) => `meshed by the fallback backend (${f}), `
@@ -466,15 +469,10 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'fallback.faces': ({ primary: p, fallback: f, target, problems, faces }) => `${faces.length} `
     + `${plural(faces.length, 'face', 'faces')} meshed by the fallback backend (${f}) under the ${target} target, `
     + `since ${p}'s mesh had problems: ${problemsWords(problems)}: ${listed(faces)}`,
-  'fallback.face': ({ face, primary: p, fallback: f, problems, unjudged }) => `face #${face} meshed by the fallback `
-    + `backend (${f}), since ${p}'s mesh had problems: ${problemsWords(problems)}${unjudged
-      ? ' (their deviation not judged, no deviation judge set: by area alone)' : ''}`,
   'fallback.wire': ({ kind, id, primary: p, fallback: f }) => `${kind === 'curve' ? 'wireframe curve' : 'point'} `
     + `#${id} meshed by the fallback backend (${f}), which ${p}'s result left out`,
   'fallback.noBetter': ({ primary: p, fallback: f, problems, target }) => `the fallback backend (${f}) did no `
-    + `better than ${p}${target !== undefined ? ` under the ${target} target` : ''} (${problemsWords(problems)}), so `
-    + `${p}'s mesh is `
-    + 'kept',
+    + `better than ${p} under the ${target} target (${problemsWords(problems)}), so ${p}'s mesh is kept`,
   'fallback.failedToo': ({ fallback, error }) => `the fallback backend (${fallback}) failed too: ${error}`,
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
     + `unhealed, healed, with shorter edges or larger (${improved} better so)`,

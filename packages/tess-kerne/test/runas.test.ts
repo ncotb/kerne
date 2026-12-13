@@ -7,14 +7,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { hasCode, MESH_PROFILES, type TessellationResult } from '@ncotb/cad-scene';
+import { hasCode, MESH_PROFILES, TARGETS, type TessellationResult } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bindingOf, KerneTessellator } from '../src/index.ts';
 
 const pkg = path.join(import.meta.dirname, '..');
 const binding = path.join(pkg, 'dist', `tess_kerne-${process.platform}-${process.arch}.node`);
 const notBuilt = 'tess-kerne\'s native binding not built (run packages/tess-kerne/build.sh native)';
-const req = (data: Uint8Array) => ({ format: 'cad-brep' as const, data, ...MESH_PROFILES.medium });
+const req = (data: Uint8Array) => ({ target: TARGETS.rendering, format: 'cad-brep' as const, data,
+  ...MESH_PROFILES.medium });
 const cube = () => new Uint8Array(MODELS.cube().finish().buffer);
 
 const unavailable = (r: TessellationResult) => r.diagnostics.find((d) => hasCode(d, 'kerne.nativeUnavailable'));

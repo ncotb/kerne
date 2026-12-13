@@ -32,9 +32,9 @@ kerne is a foundation layer for mechanical CAD: it wraps MCAD kernels (today OCC
 
 Beside being a library with an API, kerne is itself a Swiss army knife for the file formats and kernels it supports, through two entry points with about the same features: the command-line tool `kerne-cli`, and a GUI, to grow out of today's [viewer](#viewer), already named kerne in its package, `kerne-gui`. kerne-gui is usable on its own, and will also expose an extensibility API, so that it can be the foundation of new GUIs.
 
-Today it reads CAD files into memory, heals them, tessellates them, optionally visualizes them, and converts them. That means [STEP](docs/step_tutorial.md) (ISO 10303-21 files including AP203, AP214 and AP242), glTF/GLB, three.js JSON and 3MF, imported into the kerne scene model, healed, tessellated, visualized and/or exported to any of those formats.
+Today it reads CAD files into memory, heals them, tessellates them, optionally visualizes them, and converts them. That means [STEP](docs/step_tutorial.md) (ISO 10303-21 files including AP203, AP214 and AP242), glTF/GLB and 3MF, imported into the kerne scene model, healed, tessellated, visualized and/or exported to any of those formats.
 
-**[Live demo](https://ncotb.github.io/kerne/)**: the [viewer](#viewer), in the browser, on your own STEP, glTF, three.js or 3MF files. Nothing is uploaded; it works offline once loaded. Or open one of the demo models there (click a picture), or any of the others in its **Load Demo or URL...**, from our [mcad-step test dataset](https://huggingface.co/datasets/ncotb/mcad-step):
+**[Live demo](https://ncotb.github.io/kerne/)**: the [viewer](#viewer), in the browser, on your own STEP, glTF or 3MF files. Nothing is uploaded; it works offline once loaded. Or open one of the demo models there (click a picture), or any of the others in its **Load Demo or URL...**, from our [mcad-step test dataset](https://huggingface.co/datasets/ncotb/mcad-step):
 
 | [![The Open Hardware Mobile Manipulator](kerne-ohmm.png)](https://ncotb.github.io/kerne/?model=demo/ohmm-ap242.step) | [![The Rapid Prototyped Biped](kerne-rpbp.png)](https://ncotb.github.io/kerne/?model=demo/rpbp-ap242.step) | [![The LightArm actuator in a section view, its cut faces hatched in each part's colour](kerne-lightarm.jpg)](https://ncotb.github.io/kerne/?model=https%3A%2F%2Fhuggingface.co%2Fdatasets%2Fncotb%2Fmcad-step%2Fresolve%2Fmain%2Fmodels%2Flightarm.stpZ#camera=42.435494%2C-161.604145%2C125.459294%2C-9.500001%2C0%2C52.8%2C-0.12917%2C0.371808%2C0.919279%2C202.005903&cut=y%3A0%3Aflip&caps=1&tree=1&detail=0&pick=part&instances=0) |
 |:---:|:---:|:---:|
@@ -54,7 +54,7 @@ In more detail:
 - **our own customizable tessellator** (`tess-kerne`, the default) with more capability than OCCT's or SMLib's: every edge meshed once and shared, so faces meet exactly; spacing guaranteed from the curves' and surfaces' derivative bounds rather than sampled; faces meshed by constrained Delaunay refinement against an anisotropic metric, with a minimum angle; meshing targets (rendering, manufacturing, analysis) whose limits it is held to; poles, folds and thin faces handled; and a verdict per face (meshed, kept with a defect, failed), so a fallback backend can replace just the faces it fails;
 - **a worker pool for healing and tessellation** (`kerne-workers`, worker threads in Node and Web Workers in browsers), and in the future other kernel operations: parts run in parallel across cores with timeouts (by CPU time where there is one), memory limits that recycle a worker, and a mesh cache (`tess-cache`: in memory, on disk or in IndexedDB) keyed by the part and the request;
 - **WebAssembly builds of OCCT and SMLib** behind the same per-part interface, as additional options for tessellation, and in the future other kernel operations: SMLib (NVIDIA's usd-brep, Apache-2.0; the default fallback, for the parts or faces tess-kerne fails) and our own build of OCCT 8.1 (optional, with its patches);
-- **exporters** to three.js JSON, glTF/GLB, 3MF and STEP (each part's exact geometry, from its B-rep model, with its meshes beside it as an option), and **importers** of STEP, glTF/GLB, three.js JSON and 3MF: our own files with extras come back as the scene they were written from, other files as their own tree of parts and assemblies;
+- **exporters** to glTF/GLB, 3MF and STEP (each part's exact geometry, from its B-rep model, with its meshes beside it as an option), and **importers** of STEP, glTF/GLB and 3MF: our own files with extras come back as the scene they were written from, other files as their own tree of parts and assemblies;
 - **a command-line tool**, `kerne-cli`, with the subcommands `convert` (STEP to three.js, glTF, 3MF or STEP) and `step2json` (STEP to JSON, lossless or semantic);
 - **a full-featured visualizer** (`kerne-gui`) with interactive 3D and tree views: an orthographic camera with trackball controls, a view cube and axes, the assembly tree with hiding, revealing, picking and selection with details (exact areas and volumes beside the mesh's), appearance overrides, section planes with caps, healing and meshing settings, export to every format kerne writes, screenshots, links that reproduce a view, and recording and replay; on desktops, phones and tablets, as an offline-first progressive web app (nothing is uploaded).
 
@@ -164,7 +164,7 @@ Each package holds its TypeScript sources (`src/`), the JavaScript and declarati
 
 ## Command-Line Tools
 
-`kerne-cli` takes a subcommand: `kerne-cli convert` converts STEP to three.js JSON, glTF/GLB, 3MF or STEP, meshing B-reps with a backend in a pool of workers through a mesh cache; `kerne-cli step2json` writes a STEP file as JSON, lossless (raw) or semantic (products, placements, units, styles); `kerne-cli --help` lists them, and `kerne-cli <subcommand> --help` gives each one's options. [`packages/kerne-cli`](packages/kerne-cli/README.md) documents every option, what each format holds, and the command as functions.
+`kerne-cli` takes a subcommand: `kerne-cli convert` converts STEP to glTF/GLB, 3MF or STEP, meshing B-reps with a backend in a pool of workers through a mesh cache; `kerne-cli step2json` writes a STEP file as JSON, lossless (raw) or semantic (products, placements, units, styles); `kerne-cli --help` lists them, and `kerne-cli <subcommand> --help` gives each one's options. [`packages/kerne-cli`](packages/kerne-cli/README.md) documents every option, what each format holds, and the command as functions.
 
 ```sh
 npx kerne-cli convert model.step -o model.glb   # in a checkout, or with @ncotb/kerne-cli installed
@@ -173,7 +173,7 @@ npx kerne-cli step2json -m semantic model.step -o model.sem.json
 
 ## Viewer
 
-`kerne-gui` (`packages/kerne-gui`) is kerne's interactive three.js viewer for debugging, prototyping and inspecting models: a single-page web app, usable offline once loaded, live at <https://ncotb.github.io/kerne/>. It opens STEP, glTF, GLB, three.js JSON and 3MF through kerne's own packages, meshing STEP in Web Workers part by part, with an assembly tree, picking and details, section planes, appearance overrides (hiding, revealing, transparency), depth-peeled transparency (transparent parts blended in true depth order, not sorted per object, so overlapping ones don't pop in and out as the view turns), ambient occlusion, a rendering benchmark, export to every format kerne writes, and an automation interface for scripts.
+`kerne-gui` (`packages/kerne-gui`) is kerne's interactive three.js viewer for debugging, prototyping and inspecting models: a single-page web app, usable offline once loaded, live at <https://ncotb.github.io/kerne/>. It opens STEP, glTF, GLB and 3MF through kerne's own packages, meshing STEP in Web Workers part by part, with an assembly tree, picking and details, section planes, appearance overrides (hiding, revealing, transparency), depth-peeled transparency (transparent parts blended in true depth order, not sorted per object, so overlapping ones don't pop in and out as the view turns), ambient occlusion, a rendering benchmark, export to every format kerne writes, and an automation interface for scripts.
 
 ```sh
 npm run viewer -- start              # a dev server in the background (http://localhost:5180/); or npx kerne-gui start
@@ -186,7 +186,7 @@ Running, the keyboard shortcuts, driving it from links and scripts, recording an
 
 ### Package Dependencies
 
-An npm workspace of 25 packages, in seven groups. Arrows point from a group to the groups it uses; the two diagrams after it open the larger groups, package by package.
+An npm workspace of 23 packages, in seven groups. Arrows point from a group to the groups it uses; the two diagrams after it open the larger groups, package by package.
 
 ![The packages in seven groups](docs/diagrams/packages.svg)
 
@@ -200,7 +200,7 @@ An npm workspace of 25 packages, in seven groups. Arrows point from a group to t
 
 - **`step-parser`:** Layers 1 to 3 of STEP reading, the Part 21 writer and raw JSON. **`step-schemas`:** the EXPRESS dictionaries, generated from stepcode's EXPRESS schemas. **`lexical-json`:** JSON that keeps integers and reals apart.
 - **`cad-brep`:** a part's B-rep (curves, surfaces, topology) as one typed buffer, with its builder, views, validation, geometry and JSON, and a C header for backends and kernels ([its README](packages/cad-brep/README.md)); `step-import` builds it. **`step-export`:** a part's B-rep model written as STEP, what OCCT is to mesh from the model.
-- **`cad-scene`:** the scene model, the tessellator interface, `tessellateScene`, `exportView`, the mesh helpers, and `sceneFromTree`, the core of the importers of glTF and three.js JSON (and of 3MF files with our extras). **`threejs-import`:** three.js JSON to a scene. **`gltf-import`:** glTF and GLB to a scene. **`3mf-import`:** 3MF to a scene.
+- **`cad-scene`:** the scene model, the tessellator interface, `tessellateScene`, `exportView`, the mesh helpers, and `sceneFromTree`, the core of the importer of glTF (and of 3MF files with our extras). **`gltf-import`:** glTF and GLB to a scene. **`3mf-import`:** 3MF to a scene.
 - **`kerne-cli`:** the command, with `convert` and `step2json` (see [Command-Line Tools](#command-line-tools)). **`kerne-gui`:** the interactive viewer (see [Viewer](#viewer)), on the importers, the tessellation packages and three.js. **`vite`** (`@ncotb/vite`): the Vite preset browser apps build with. **`cad-kinematics`:** rigid motions (the exponential and logarithm maps of SO(3) and SE(3), screw interpolation), which the viewer's camera moves along.
 - **The tessellation packages:** `kerne-workers` runs any backend in a pool of workers with a time limit, `tess-cache` keeps a backend's results (memory, a directory or IndexedDB), and cad-scene's `FallbackTessellator` combines two backends.
 - **The backends:** `tess-kerne` is our own tessellator, in C++ as WebAssembly; `kerne-occt` is our build of OCCT 8.1 (`third_party/OCCT`) as WebAssembly; `kerne-smlib` is our C++ wrapper over SMLib (NVIDIA's usd-brep, `third_party/usd-brep`), likewise, building each part's model into SMLib's B-rep.
@@ -270,10 +270,6 @@ STEP to a scene (`importStep`): components, occurrences, parts with their B-rep 
 
 A part's B-rep model as STEP (`stepPart`), and a whole scene as a STEP file (`exportStep`): what `step-import` reads, written back. [README](packages/step-export/README.md), [dev notes](packages/step-export/docs/dev-notes.md). Depends on [`step-parser`](#step-parser), [`cad-brep`](#cad-brep) and [`cad-scene`](#cad-scene).
 
-### `threejs-import`
-
-three.js JSON (the Object Scene format) to a scene: our files with extras back as they were written, others as their own tree of parts and components. [README](packages/threejs-import/README.md). Depends on [`cad-scene`](#cad-scene).
-
 ### `gltf-import`
 
 glTF 2.0 (GLB, or `.gltf` with its buffers) to a scene, through glTF-Transform, Draco and meshopt decoded: our files with extras back as they were written, others as their own tree. [README](packages/gltf-import/README.md). Depends on [`cad-scene`](#cad-scene), [`@gltf-transform/core`](https://www.npmjs.com/package/@gltf-transform/core), [`@gltf-transform/extensions`](https://www.npmjs.com/package/@gltf-transform/extensions), [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf) and [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer).
@@ -302,10 +298,6 @@ Any backend in a pool of workers (`worker_threads` in Node, module Web Workers i
 
 A `Tessellator` in front of another that keeps its results, keyed by a SHA-256 of the backend's version (with its module's hash), the request and the model: in memory, a directory (Node) or IndexedDB (browsers), compressed, evicted by GreedyDual-Size-Frequency, failures cached but not timeouts. [README](packages/tess-cache/README.md), [dev notes](packages/tess-cache/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene).
 
-### `threejs-export`
-
-The scene and its export view (`exportView`) as three.js JSON, in chunks, deterministically. What each format holds: [`kerne-cli`'s README](packages/kerne-cli/README.md), under `kerne-cli convert`. [README](packages/threejs-export/README.md). Depends on [`cad-scene`](#cad-scene).
-
 ### `gltf-export`
 
 The scene and its export view as glTF/GLB, in chunks, deterministically: Draco or meshopt compression, GPU instancing. [README](packages/gltf-export/README.md), [dev notes](packages/gltf-export/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene), [`@gltf-transform/core`](https://www.npmjs.com/package/@gltf-transform/core), [`@gltf-transform/extensions`](https://www.npmjs.com/package/@gltf-transform/extensions), [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf) and [`meshoptimizer`](https://www.npmjs.com/package/meshoptimizer).
@@ -316,11 +308,11 @@ The scene and its export view as 3MF, in chunks, deterministically: an item per 
 
 ### `kerne-cli`
 
-The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`threejs-export`](#threejs-export), [`gltf-export`](#gltf-export) and [`3mf-export`](#3mf-export).
+The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`gltf-export`](#gltf-export) and [`3mf-export`](#3mf-export).
 
 ### `kerne-gui`
 
-The viewer, kerne's GUI (see [Viewer](#viewer)): a single-page progressive web app on three.js. [README](packages/kerne-gui/README.md), [dev notes](packages/kerne-gui/docs/dev-notes.md). Depends on [`step-import`](#step-import), [`step-export`](#step-export), [`threejs-import`](#threejs-import), [`gltf-import`](#gltf-import), [`3mf-import`](#3mf-import), [`threejs-export`](#threejs-export), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`cad-brep`](#cad-brep), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`cad-kinematics`](#cad-kinematics), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`@ncotb/vite`](#vite), [`three`](https://www.npmjs.com/package/three), [`n8ao`](https://www.npmjs.com/package/n8ao), [`postprocessing`](https://www.npmjs.com/package/postprocessing), [`@headless-tree/core`](https://www.npmjs.com/package/@headless-tree/core), [`modern-screenshot`](https://www.npmjs.com/package/modern-screenshot), [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf), [`vite`](https://www.npmjs.com/package/vite), [`vite-plugin-pwa`](https://www.npmjs.com/package/vite-plugin-pwa) and [`@vitejs/plugin-basic-ssl`](https://www.npmjs.com/package/@vitejs/plugin-basic-ssl).
+The viewer, kerne's GUI (see [Viewer](#viewer)): a single-page progressive web app on three.js. [README](packages/kerne-gui/README.md), [dev notes](packages/kerne-gui/docs/dev-notes.md). Depends on [`step-import`](#step-import), [`step-export`](#step-export), [`gltf-import`](#gltf-import), [`3mf-import`](#3mf-import), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`cad-brep`](#cad-brep), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`cad-kinematics`](#cad-kinematics), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`@ncotb/vite`](#vite), [`three`](https://www.npmjs.com/package/three), [`n8ao`](https://www.npmjs.com/package/n8ao), [`postprocessing`](https://www.npmjs.com/package/postprocessing), [`@headless-tree/core`](https://www.npmjs.com/package/@headless-tree/core), [`modern-screenshot`](https://www.npmjs.com/package/modern-screenshot), [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf), [`vite`](https://www.npmjs.com/package/vite), [`vite-plugin-pwa`](https://www.npmjs.com/package/vite-plugin-pwa) and [`@vitejs/plugin-basic-ssl`](https://www.npmjs.com/package/@vitejs/plugin-basic-ssl).
 
 ### `vite`
 

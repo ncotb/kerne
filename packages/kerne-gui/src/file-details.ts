@@ -102,15 +102,12 @@ export function detailTables(p: Properties, stretched?: string, file?: { name: s
 /**
  * Shows the model's metadata, over whatever is open, and with `stretched` its parts a placement's mirror, scale or
  * shear was baked into (cad-scene's describeStretched: `1 mirrored, 1 sheared`), and with `file` its name and
- * provenance above; saying when there's nothing but its format (which every importer records). Resolves when it's
- * closed.
+ * provenance above. Resolves when it's closed.
  */
 export async function showFileDetails(p: Properties, stretched?: string, file?: { name: string;
   published?: [string, string][] }): Promise<void> {
   const t = detailTables(p, stretched, file);
-  const more = t.metadata.some(([l]) => l !== 'Format') || !!file?.published;
   await showDialog({ key: 'modelDetails', title: 'Model Details', body: [...(t.file.length ? [t.file] : []),
     ...(t.file.length && t.metadata.length ? ['The file\'s own metadata:'] : []),
-    ...(t.metadata.length ? [t.metadata] : []), ...(more ? [] : ['No additional details available.'])], buttons: [],
-    closeButton: true });
+    ...(t.metadata.length ? [t.metadata] : [])], buttons: [], closeButton: true });
 }

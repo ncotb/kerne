@@ -14,7 +14,7 @@ const digest = (b: ArrayBufferView | ArrayBuffer | undefined) => b && createHash
   .update(b instanceof ArrayBuffer ? new Uint8Array(b) : new Uint8Array(b.buffer, b.byteOffset, b.byteLength))
   .digest('hex');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const D = { linearDeflection: 0.05, angularDeflection: 0.3, concurrency: 3 };
+const D = { target: 'rendering' as const, linearDeflection: 0.05, angularDeflection: 0.3, concurrency: 3 };
 
 /** Everything a run leaves in the scene and returns that must not depend on timing (times aside). */
 function outcome(s: Scene, r: Awaited<ReturnType<typeof tessellateScene>>) {
