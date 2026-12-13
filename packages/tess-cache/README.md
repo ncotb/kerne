@@ -4,6 +4,8 @@
 
 Caches kerne tessellation results per part, in memory, in a directory (Node) or in IndexedDB (browsers).
 
+**API reference:** [@ncotb/tess-cache](https://ncotb.github.io/kerne/api/modules/_ncotb_tess-cache.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

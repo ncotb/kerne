@@ -4,6 +4,8 @@
 
 Runs a kerne tessellation backend in a pool of workers (worker_threads in Node, Web Workers in browsers), with a timeout and instance recycling.
 
+**API reference:** [@ncotb/kerne-workers](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-workers.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

@@ -4,6 +4,8 @@
 
 STEP importer: a parsed STEP file to the cad-scene model.
 
+**API reference:** [@ncotb/step-import](https://ncotb.github.io/kerne/api/modules/_ncotb_step-import.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

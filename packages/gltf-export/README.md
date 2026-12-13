@@ -4,6 +4,8 @@
 
 Scene model to glTF 2.0 (GLB, or .gltf with a .bin), written with glTF-Transform.
 
+**API reference:** [@ncotb/gltf-export](https://ncotb.github.io/kerne/api/modules/_ncotb_gltf-export.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 
