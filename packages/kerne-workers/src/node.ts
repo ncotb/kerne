@@ -82,7 +82,7 @@ export function spawnNodeWorker(): KerneWorker {
     onMessage: (cb) => void w.on('message', cb),
     onError: (cb) => {
       w.on('error', (e) => { failed = true; cb(e); });
-      w.on('exit', (code) => { if (!failed) cb(new Error(`worker exited with code ${code}`)); });
+      w.on('exit', (code) => { if (!failed) cb(new Error(`worker exited with code ${code}`), { exitCode: code }); });
     },
     terminate: () => { failed = true; void w.terminate(); },
     ref: () => w.ref(),
@@ -142,7 +142,10 @@ export function spawnProcessWorker(): KerneWorker {
     onError: (cb) => {
       c.on('error', (e) => { if (!failed) { failed = true; cb(e); } });
       c.on('exit', (code, signal) => {
-        if (!failed) { failed = true; cb(new Error(`worker process exited with ${signal ?? `code ${code}`}`)); }
+        if (failed) return;
+        failed = true;
+        cb(new Error(`worker process exited with ${signal ?? `code ${code}`}`),
+          signal !== null ? { signal } : code !== null ? { exitCode: code } : {});
       });
     },
     terminate: () => { failed = true; c.kill('SIGKILL'); },

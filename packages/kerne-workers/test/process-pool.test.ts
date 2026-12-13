@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { PoolError, type PoolErrorCode, TARGETS, TessellationError, type TessellationRequest } from '@ncotb/cad-scene';
+import { FallbackTessellator, hasCode, PoolError, type PoolErrorCode, TARGETS, TessellationError, type TessellationRequest } from '@ncotb/cad-scene';
 import { cpuReader, KernePool, type KernePoolOptions, spawnProcessWorker } from '../src/node.ts';
 
 // The pool over child processes: what a crash in a worker does to the pool, which worker threads can't test (a
@@ -13,7 +13,8 @@ import { cpuReader, KernePool, type KernePoolOptions, spawnProcessWorker } from 
 const backend = { module: new URL('./fake-backend.ts', import.meta.url).href, export: 'FakeTessellator' };
 const req = (...data: number[]): TessellationRequest => ({ target: TARGETS.rendering, format: 'step',
   data: new Uint8Array(data), rootId: 7, origin: [1, 2, 3], linearDeflection: 0.1, angularDeflection: 0.5 });
-const pooled = (code: PoolErrorCode) => (e: unknown) => e instanceof PoolError && e.code === code;
+const pooled = (code: PoolErrorCode, and: (e: PoolError) => boolean = () => true) => (e: unknown) =>
+  e instanceof PoolError && e.code === code && and(e);
 const parts = (code: TessellationError['code']) => (e: unknown) => e instanceof TessellationError && e.code === code;
 
 async function pool(opts: Pick<KernePoolOptions, 'workers' | 'timeoutMs' | 'cpuTimeoutMs' | 'cpuPollMs'> = {}) {
@@ -41,12 +42,14 @@ test('a child process gives results whole, with their typed arrays, and the back
   }
 });
 
-for (const [what, mode] of [['an abort', 11], ['a segfault', 12], ['an exit', 5]] as const) {
-  test(`${what} in a child fails its request as a lost worker; the pool replaces the child and goes on`, async () => {
+for (const [what, mode, exit] of [['an abort', 11, { signal: 'SIGABRT' }], ['a segfault', 12, { signal: 'SIGSEGV' }],
+  ['an exit', 5, { exitCode: 3 }]] as const) {
+  test(`${what} in a child fails its request as a lost worker, with its signal or exit code; the pool replaces the child and goes on`, async () => {
     const { t, spawns } = await pool({ workers: 1 });
     try {
       const before = (await t.tessellate(req(0))).backend;
-      await assert.rejects(t.tessellate(req(mode)), pooled('workerLost'));
+      await assert.rejects(t.tessellate(req(mode)), pooled('workerLost', (e) => e.signal === (exit as { signal?: string })
+        .signal && e.exitCode === (exit as { exitCode?: number }).exitCode));
       const after = (await t.tessellate(req(0))).backend;
       assert.notEqual(after, before);
       assert.equal(spawns(), 2);
@@ -131,3 +134,24 @@ test('cpuReader: the latest whole reading of each chunk, a reading split across 
   assert.equal(read(bytes.subarray(22, 32)), 4.5);
   assert.equal(read(new Uint8Array([0])), undefined);
 });
+
+test('a crash in a child fails the part with the signal in its data, and the fallback meshes it',
+  async () => {
+    const { t: a } = await pool({ workers: 1 });
+    // (A fallback in this thread: the fake's crash modes would end the test run on a worker thread.)
+    const meshed = { origin: [0, 0, 0] as [number, number, number], positions: new Float32Array(9),
+      indices: new Uint32Array([0, 1, 2]), faces: [{ entityId: 7, start: 0, count: 3 }], diagnostics: [],
+      splitOfBy: 'position' as const };
+    const b = { info: { ...a.info, name: 'second' }, init: async () => {}, dispose: () => {},
+      tessellate: async () => structuredClone(meshed) };
+    try {
+      const r = await new FallbackTessellator(a, b).tessellate(req(12));
+      assert.equal(r.indices.length, 3);
+      const [d] = r.diagnostics;
+      assert.ok(r.diagnostics.length === 1 && hasCode(d!, 'fallback.part'), JSON.stringify(r.diagnostics));
+      assert.deepEqual(d.data.problems?.map((p) => p.kind === 'threw' ? [p.errorCode, p.signal, p.exitCode] : p.kind),
+        [['workerLost', 'SIGSEGV', undefined]]);
+    } finally {
+      a.dispose();
+    }
+  });

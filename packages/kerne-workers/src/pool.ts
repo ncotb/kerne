@@ -210,10 +210,12 @@ export class KernePoolBase {
     const s: Slot = { h: this.spawnWorker(), state: 'starting', parts: 0 };
     this.slots.push(s);
     s.h.onMessage((msg) => this.onMessage(s, msg));
-    s.h.onError((err) => {
+    s.h.onError((err, exit) => {
       if (s.state === 'dead') return;
       const starting = s.state === 'starting';
-      this.kill(s, new PoolError(`worker failed: ${err.message}`, 'workerLost'));
+      const fields = { ...(exit?.signal !== undefined ? { signal: exit.signal } : {}),
+        ...(exit?.exitCode !== undefined ? { exitCode: exit.exitCode } : {}), ...(s.job ? jobOf(s.job) : {}) };
+      this.kill(s, new PoolError(`worker failed: ${err.message}`, 'workerLost', fields));
       if (starting) this.afterStartFailure(new PoolError(`worker failed to start: ${err.message}`, 'workerLost'));
       this.pump();
     });
