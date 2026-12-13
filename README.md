@@ -173,7 +173,7 @@ npx kerne-cli step2json -m semantic model.step -o model.sem.json
 
 ## Viewer
 
-`kerne-gui` (`packages/kerne-gui`) is kerne's interactive three.js viewer for debugging, prototyping and inspecting models: a single-page web app, usable offline once loaded, live at <https://ncotb.github.io/kerne/>. It opens STEP, glTF, GLB, three.js JSON and 3MF through kerne's own packages, meshing STEP in Web Workers part by part, with an assembly tree, picking and details, section planes, export to every format kerne writes, and an automation interface for scripts.
+`kerne-gui` (`packages/kerne-gui`) is kerne's interactive three.js viewer for debugging, prototyping and inspecting models: a single-page web app, usable offline once loaded, live at <https://ncotb.github.io/kerne/>. It opens STEP, glTF, GLB, three.js JSON and 3MF through kerne's own packages, meshing STEP in Web Workers part by part, with an assembly tree, picking and details, section planes, appearance overrides (hiding, revealing, transparency), depth-peeled transparency (transparent parts blended in true depth order, not sorted per object, so overlapping ones don't pop in and out as the view turns), ambient occlusion, a rendering benchmark, export to every format kerne writes, and an automation interface for scripts.
 
 ```sh
 npm run viewer -- start              # a dev server in the background (http://localhost:5180/); or npx kerne-gui start

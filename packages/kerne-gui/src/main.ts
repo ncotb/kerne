@@ -2,6 +2,7 @@
 
 import './dispose-symbols.ts';
 import { buildAutomation } from './automation.ts';
+import { showBenchResults } from './bench.ts';
 import { clearCacheForBuild } from './tessellation.ts';
 import { buildUi } from './ui.ts';
 import { VERSION } from './version.ts';
@@ -25,3 +26,11 @@ if (new URLSearchParams(location.search).get('controls') === '0') ui.gui.hide();
 // The automation interface (automation.ts); viewer and ui for the browser check and the console.
 const cadViewer = buildAutomation(viewer, ui, location);
 Object.assign(globalThis, { viewer, ui, cadViewer });
+// ?bench: once the model's loaded, the rendering benchmark (bench.ts), its results shown (a phone's too).
+if (new URLSearchParams(location.search).has('bench')) {
+  void (async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    await showBenchResults(await cadViewer.bench());
+  })();
+}
