@@ -59,7 +59,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   FaceJudgement out;
   const Surface* S = I.faceSurface(face);
   if (!S || m.triangles <= 0 || !(deflection > 0)) return out;
-  const SurfaceDomain D = S->domain();
+  SurfaceDomain D = S->domain();
   const double sense = I.model.u8(CBR_FACE_SAME_SENSE)[face] ? 1 : -1;
   // tess-kerne's refinement floor: the larger of the part's tolerance and a tenth of the deflection.
   const double floor = std::fmax(I.tols.part(), 0.1 * deflection);
@@ -74,6 +74,25 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     for (const cadgeom::Singularity& s : singular)
       if (norm(p - s.point) <= tol) return true;
     return false;
+  };
+  // The domain searched ends at a pole's or apex's line on the side the face's loops lie: a cone's domain holds both
+  // nappes, and a point inside one near its axis is as near the other nappe as its own, or nearer (bug30014's cones
+  // read 118 deg on correct meshes).
+  Range bu, bv;
+  if (I.loopsBox(face, bu, bv))
+    for (const cadgeom::Singularity& s : singular) {
+      const bool alongU = s.isoU;
+      if ((alongU ? D.uPeriod : D.vPeriod) > 0) continue;
+      Range& d = alongU ? D.u : D.v;
+      const Range& b = alongU ? bu : bv;
+      const double eps = 1e-9 * (1 + std::fabs(s.at));
+      if (b.hi <= s.at + eps) d.hi = std::fmin(d.hi, s.at);
+      else if (b.lo >= s.at - eps) d.lo = std::fmax(d.lo, s.at);
+    }
+  // A local foot (which knows only the surface's own domain) outside the clipped domain is on the wrong side.
+  const auto inside = [&](Vec2 uv) {
+    return (D.uPeriod > 0 || (uv.x >= D.u.lo && uv.x <= D.u.hi)) &&
+      (D.vPeriod > 0 || (uv.y >= D.v.lo && uv.y <= D.v.hi));
   };
 
   // The face's vertices numbered locally, in the order its triangles first use them (scratch.local: -1 where unused,
@@ -125,7 +144,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     if (seed) {
       const LocalFoot lf = cadgeom::localFoot(*S, x, *seed, true);
       out.local++;
-      if (lf.status == Status::ok && lf.distance <= localLimit) {
+      if (lf.status == Status::ok && lf.distance <= localLimit && inside(lf.uv)) {
         f.distance = lf.distance, f.uv = lf.uv, f.singular = atSingular(lf.point);
         return f;
       }

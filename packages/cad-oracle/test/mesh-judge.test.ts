@@ -361,6 +361,47 @@ test('judgeMesh: a cone meshed down to its apex, the apex reached from a neighbo
   assert.equal(j.skips.singular, n);
 });
 
+/** cone()'s face with half-angle `a`: radius 1 at z = 0, the apex at z = -1 / tan a, its sense given; id 5. */
+function coneOf(a: number, sameSense: boolean): BrepData {
+  const b = new BrepBuilder();
+  const position = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
+  const h = 1 / Math.tan(a), L = Math.hypot(1, h);
+  const surface = b.addSurface({ kind: 'cone', position, radius: 1, semiAngle: a });
+  const base = b.addCurve({ kind: 'circle', position, radius: 1 });
+  const seam = b.addCurve({ kind: 'line', point: [0, 0, -h], direction: [1 / L, 0, h / L], magnitude: L });
+  const pApex = b.addCurve({ kind: 'line', point: [0, -h], direction: [1, 0], magnitude: 1 });
+  const vb = b.addVertex({ point: [1, 0, 0] }), va = b.addVertex({ point: [0, 0, -h] });
+  const eBase = b.addEdge({ curve: base, start: vb, end: vb, sameSense: true });
+  const eSeam = b.addEdge({ curve: seam, start: va, end: vb, sameSense: true });
+  const eApex = b.addEdge({ start: va, end: va, sameSense: true, degenerate: true, tolerance: 1e-7 });
+  const face = b.addFace({ surface, sameSense, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [
+    { edge: eApex, orientation: 'forward', pcurve: pApex, range: [0, 2 * Math.PI] },
+    { edge: eSeam, orientation: 'forward' }, { edge: eBase, orientation: 'reversed' },
+    { edge: eSeam, orientation: 'reversed' }] }] });
+  const shell = b.addShell({ kind: 'open', faces: [{ face, sense: true }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+  const d = b.finish();
+  d.face.id[0] = 5;
+  return d;
+}
+
+test('judgeMesh: samples on a cone\'s axis near its apex, as near the other nappe as the face\'s own: their feet on the '
+  + 'face\'s side of the apex, the facet against the face\'s normal', () => {
+  // A cap of two triangles across a ring (1 - z round the axis, z of the way to the apex), their shared side's middle
+  // on the axis: its facet's normal along the axis, pi / 2 - a off the surface's normal on the face's nappe and
+  // pi / 2 + a off the other's.
+  for (const [a, z] of [[1.3, 0.9], [1.3, 0.97], [1.0297, 0.95]] as const)
+    for (const sense of [true, false]) {
+      using o = new Oracle(module, coneOf(a, sense).buffer);
+      const h = 1 / Math.tan(a), r = 1 - z;
+      const points: V[] = [0, 1, 2, 3].map((i) => [r * Math.cos((i * Math.PI) / 2), r * Math.sin((i * Math.PI) / 2),
+        -z * h]);
+      const tris = sense ? [[0, 2, 1], [0, 3, 2]] : [[0, 1, 2], [0, 2, 3]];
+      const j = o.judgeMesh(meshOf(points, tris, 5), 0.1);
+      near(j.normalAngle[0]!, Math.PI / 2 - a, 1e-6, `a ${a} z ${z} sense ${sense}`);
+    }
+});
+
 test('judgeMesh: a symmetric triangle on a sphere, its corners 30 deg round an axis: its centroid the worst, 1 - '
   + 'cos 30 deg off (the middles less) and, wound inward, pi off (its facet\'s normal the axis); wound outward its '
   + 'corners\' 30 deg', () => {
