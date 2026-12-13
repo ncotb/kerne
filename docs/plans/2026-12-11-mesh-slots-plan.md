@@ -9,6 +9,7 @@ Contents:
 * [Decided (the user, 2026-12-11)](#decided-the-user-2026-12-11)
 * [sourceBrepHash covers the model and its analysis (the user, 2026-12-11)](#sourcebrephash-covers-the-model-and-its-analysis-the-user-2026-12-11)
 * [Steps (after the order above)](#steps-after-the-order-above)
+* [Step 6 against today's viewer](#step-6-against-todays-viewer)
 * [Who does it](#who-does-it)
 * [Backlog from this plan](#backlog-from-this-plan)
 * [Appendix: audit of mesh levels of detail (Part.lods) as implemented](#appendix-audit-of-mesh-levels-of-detail-partlods-as-implemented)
@@ -206,6 +207,39 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 10. **Docs:** cad-scene's README (Part, Mesh, the slots, records, triage, tessellating), kerne-cli's, kerne-gui's README and dev notes, tess-cache's, step-import's and the 3MF, glTF and three.js packages' (what they read into `meshesFromFile`). CLAUDE.md's Decisions where they name levels.
 
 **What reads levels today** (files using `lods`, `Lod`, `addLod`, `chooseLod` or `MeshedBy`): cad-scene 12, kerne-gui 5, step-export 2, step-import 1, kerne-cli 1, 3mf-import 1, corpus checks 5.
+
+## Step 6 against today's viewer
+
+Read against viewer-refinement 1ea97790 (2026-12-13), before steps 1-4 exist. What step 6 needs from them, and what the plan leaves open.
+
+### Where the viewer reads levels today
+
+- **Display at load** (`viewer.ts`, the scene event): `chooseLod(part, wantedOf(settings))` for every placed part, so a STEP part with AP242 tessellated geometry shows the file's mesh until ours comes. Becomes `meshForRendering`.
+- **A part that fails on Mesh again** (`viewer.ts`, the remesh's mesh event): `chooseLod` over whatever levels remain, which is how audit findings 1 and 2 reach the screen. Becomes: step 1 of section 4 (`meshForRendering` from `meshesFromFile`), else the failure's face outlines, else nothing.
+- **Export** (`model-worker.ts`): a scene of one level per part, the page's displayed mesh with `chooseLod`'s metadata, then `exportModel(scene, wanted, ...)`. Becomes section 5's choice of `meshForExport`.
+- **Edge finding** (`model-load.ts`'s `edgeJobs`): file levels without edges, chosen by `chooseLod`. Becomes the parts whose `meshForRendering` is a file mesh without edges.
+- **What meshed what** (`model-load.ts`'s `meshedByOf`): `lods.find(l => l.mesh === m)?.meshedBy`. Becomes the mesh's `facesFromFallback`.
+- **Transfers** (`levelBuffers`, `postable`): every level's buffers to the page. Becomes `meshesFromFile`'s.
+- `wantedOf` and `LodWanted` (`tessellation.ts`, `export-model.ts`) go; a settings-to-`TessellationParameters` function takes their place.
+
+### What step 6 needs from steps 1-4
+
+- **Step 1:** how a caller of `tessellateScene` names the slot it fills (`meshForExport` for the export), and what a failed part leaves in that slot: cleared, so no older mesh stands for it (audit finding 1).
+- **Step 1:** `TessellationParameters` with a value for "the backend's default" in `capCeiling` and `memoryBudget`. The viewer sets `capCeiling` only on phones and tablets, and no `memoryBudget` at all, so the keep rule (section 4, step 3) would otherwise compare an absent value with a resolved one.
+- **Step 1:** the backends' versions known before meshing, so Mesh again can decide what to keep. Today they're known once the pool is made (`Tessellation.get`).
+- **Step 1 or 8:** a part's `sourceBrepHash` that the worker can read without hashing the model on its own thread. tess-cache's key already hashes the model and analysis in the pool, so this could be returned with the mesh and kept on the part.
+- **Step 2:** triage callable with a target and limits given by the caller, not only `tessellateScene`'s. The export (section 5) asks under the export's target, and Mesh again under the new settings.
+- **Step 2:** where triage runs. It needs tess-kerne's `expectedCounts`, so in the pool, while the viewer's worker holds the scene. A choice from `meshesFromFile` becomes a pool job per part, and the export's choice too.
+- **Step 4:** the judge job for file meshes, returning records the worker attaches to each file mesh, and the heal-and-measure job, whose measures the page needs for Details as it gets `measures` with each mesh event today.
+
+### Gaps and questions for when it's built
+
+1. **Who holds meshes at rest.** Today the page holds them: each mesh event transfers the buffers, the worker's level is left with detached arrays but its metadata, and the export lends the page's meshes back (`msg.meshes`). Models follow the same rule, with stand-ins that throw (`lentModel`). The simplest fit is to keep that rule: the page holds every slot's buffers and `meshesFromFile`'s; the worker keeps each mesh's metadata (`provenance`, `tessParams`, `sourceBrepHash`, records, `facesFromFallback`, `withheldFaces`) with lent stand-ins for its arrays. Mesh again's keep rule then needs only metadata, and the export takes the slot's buffers back as it does now. The plan asks this to be decided; this is the proposal to decide on.
+2. **Records on the page.** Details is to show each mesh's records, which today stay in the worker (the page gets only diagnostics). Either the mesh event carries the records (typed arrays, transferred), or Details asks the worker per part. The first is simpler; records are about as many numbers as faces, small beside the mesh.
+3. **A B-rep part's file mesh while it's judged.** Section 4 accepts showing nothing until the judge runs. Today the file's mesh shows at once as a placeholder. Showing it as provisional (drawn, not in any slot, replaced when judged) keeps today's behaviour without a slot holding an unjudged mesh. A decision for the user when step 6 starts.
+4. **The export's progress.** An export that tessellates (section 5, choice 3) needs meshing progress in the export dialog, which today shows only a beat each second.
+5. **The recorder.** The export dialog's B-rep meshing overrides need a recorded event and an automation parameter; the meshing settings already are.
+6. **The browser check** reads levels only through the viewer, so its cases change with what's shown, not with the types: the "offline" and "sub-trees" checks and anything that counts parts shown at load.
 
 ## Who does it
 
