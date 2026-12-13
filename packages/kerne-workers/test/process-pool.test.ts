@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { FallbackTessellator, hasCode, PoolError, type PoolErrorCode, TARGETS, TessellationError,
-  type TessellationRequest } from '@ncotb/cad-scene';
+  type TessellationProgress, type TessellationRequest } from '@ncotb/cad-scene';
+import { NATIVE_BINDING } from './native-fault-backend.ts';
 import { cpuReader, KernePool, type KernePoolOptions, spawnProcessWorker } from '../src/node.ts';
 
 // The pool over child processes: what a crash in a worker does to the pool, which worker threads can't test (a
@@ -158,3 +159,40 @@ test('a crash in a child fails the part with the signal in its data, and the fal
       a.dispose();
     }
   });
+
+const nativeBackend = { module: new URL('./native-fault-backend.ts', import.meta.url).href,
+  export: 'NativeFaultTessellator' };
+const notBuilt = 'tess-kerne\'s native binding not built (run packages/tess-kerne/build.sh native)';
+/** Whether process `pid` is gone, waiting up to 2 s for it. */
+async function gone(pid: number): Promise<boolean> {
+  for (let i = 0; i < 100; i++) {
+    try { process.kill(pid, 0); } catch { return true; }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return false;
+}
+
+test('real native faults in a child: a segfault and an abort fail the request with their signals; a spin in native '
+  + 'code is stopped at the time limit and at the CPU limit, its process gone', async (t) => {
+  if (!fs.existsSync(NATIVE_BINDING)) return t.skip(notBuilt);
+  const p = new KernePool({ backend: nativeBackend, workers: 1, spawn: spawnProcessWorker, timeoutMs: 400 });
+  const q = new KernePool({ backend: nativeBackend, workers: 1, spawn: spawnProcessWorker, timeoutMs: 20_000,
+    cpuTimeoutMs: 400, cpuPollMs: 50 });
+  const pids: number[] = [];
+  const pidOf = (r: TessellationProgress) => { if (r.faceId) pids.push(r.faceId); };
+  try {
+    await p.init();
+    await q.init();
+    await assert.rejects(p.tessellate(req(0), pidOf), pooled('workerLost', (e) => e.signal === 'SIGSEGV'));
+    await assert.rejects(p.tessellate(req(1), pidOf), pooled('workerLost', (e) => e.signal === 'SIGABRT'));
+    // (50 x 100 ms of native spinning, far past either limit.)
+    await assert.rejects(p.tessellate(req(2, 50), pidOf), parts('timeout'));
+    await assert.rejects(q.tessellate(req(2, 50), pidOf), parts('cpuTimeout'));
+    assert.equal(pids.length, 4);
+    for (const pid of pids) assert.ok(await gone(pid), `process ${pid}`);
+  } finally {
+    p.dispose();
+    q.dispose();
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+  }
+});
