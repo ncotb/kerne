@@ -8,6 +8,7 @@ Contents:
 * [Scope and caveats (the user's)](#scope-and-caveats-the-users)
 * [Where ids are today (findings)](#where-ids-are-today-findings)
 * [Decisions to make (each to the user, one at a time)](#decisions-to-make-each-to-the-user-one-at-a-time)
+* [Decided (the user)](#decided-the-user)
 * [Steps](#steps)
 * [Tests and checks](#tests-and-checks)
 * [Appendix: persistent naming in open source CAD](#appendix-persistent-naming-in-open-source-cad)
@@ -36,14 +37,18 @@ Contents:
 
 ## Decisions to make (each to the user, one at a time)
 
-1. **The scope of uniqueness.**
-   - (a) Scene-wide: one counter for the scene; every id unique across all parts and scene nodes. A reference is one number (plus the placement path where a part is placed more than once). Merging is one offset. But parts are healed and edited in parallel in workers, so fresh ids need coordinating: a block of ids reserved per job, its unused rest left as a gap (or returned), or rows numbered in the worker and renumbered after (which changes the model's bytes, so its analysis buffer's hash tie and the mesh cache key move with it).
-   - (b) Per part: ids unique within a part's model, each part (and scene node) with a scene-wide id; a reference is (part id, row id). Workers need nothing from outside the part. Merging offsets only part and node ids. Two numbers in every reference.
+1. **The scope of uniqueness.** Decided (b): "Decided (the user)", below.
 2. **What the first ids are.**
    - (a) Keep the source's ids as the first ids (STEP `#` numbers, as today), the counter starting above the file's largest: meshes, colours, diagnostics and people keep seeing STEP ids. Needs a check that no STEP entity lands in two parts (two shape representations sharing an entity would give two rows one id; under scope (a) that's a collision).
    - (b) Number everything ourselves, keeping the source's id beside each row (a second column, or the copy table's role widened). Clean uniqueness; every consumer that shows or keys by STEP id changes.
 3. **Where the counter lives:** in the scene (scope (a)), or in each B-rep buffer's `part` row plus the scene for scene nodes (scope (b)); a layout change either way (cad-brep's `layout.ts`, the generated C headers, every reader's version check).
 4. **Ids for mesh-only parts** (glTF, three.js, 3MF, AP242 tessellated): faces and lines numbered from the counter at import, in place of 0, 1, 2... and `null`.
+
+## Decided (the user)
+
+- **Ids per part** (decision 1, the user, 2026-12-13): a B-rep row's id is unique within its part's model; parts and scene nodes (components, placements, materials, layers) have scene-wide ids of their own; a reference to a row is (part id, row id), plus the placement path where a part is placed more than once. Workers healing and meshing a part need nothing from outside it, so a part's bytes (its mesh cache key, its analysis buffer's tie) don't depend on the rest of the scene; merging offsets part and node ids only. Alternatives:
+  - (a) scene-wide, one counter for every id, with a live counter shared by the workers (`SharedArrayBuffer` and `Atomics`, or messages to the main thread): ids would depend on the workers' timing, breaking same-input-same-bytes and moving cache keys, and the browser needs cross-origin isolation for shared memory, which GitHub Pages can't set;
+  - (a) with deterministic blocks of ids reserved per part: gaps, a rerun where a part exhausts its block, and a part's bytes depending on its place in the scene.
 
 ## Steps
 
