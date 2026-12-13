@@ -1,5 +1,5 @@
 // Whether each backend's meshes are fit for mesh booleans (Manifold) and slicers: every B-rep part's model through
-// our own tessellator (tess-kerne), OCCT (its native route) and SMLib, each in a tess-workers pool at the medium
+// our own tessellator (tess-kerne), OCCT (its native route) and SMLib, each in a kerne-workers pool at the medium
 // profile (PROFILE), healing off, each by cad-scene's tessellateScene with its defaults (the meshes as consumers get
 // them: joined, filled, oriented, degenerate triangles dropped; measures not asked, which changes no mesh), each alone
 // (no fallback). Per part and backend, its mesh welded at exactly equal positions (float32 minus the part's origin,
@@ -40,10 +40,16 @@ import type { Mesh, TessellationRequest, TessellationResult } from '../packages/
 import { hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
   from './corpus.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  manifold_corpus: { args: FULL, env: { CHILDREN: '2' } },
+};
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
 if (!MESH_PROFILES[PROFILE]) throw new Error(`PROFILE=${PROFILE}: one of ${Object.keys(MESH_PROFILES).join(', ')}`);
@@ -330,7 +336,7 @@ function plant(shells: [number, number, number][][], faceOf: number[][], at: V3[
 }
 
 let maxBytes = 1000e6;
-let pools: Record<Backend, WorkerTessellator>;
+let pools: Record<Backend, PooledTessellator>;
 let workers = 1;
 
 function readStep(f: string): Uint8Array {
@@ -341,9 +347,9 @@ function readStep(f: string): Uint8Array {
 export const check: FileCheck<string, Tallies> = {
   async setup({ meshWorkers }) {
     workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
-    const pool = (b: Backend, cls: string) => new WorkerTessellator({
+    const pool = (b: Backend, cls: string) => new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve(`../packages/${PKG[b]}/src/index.ts`), export: cls }, workers,
-      ...(b === 'kerne' ? { cpuTimeoutMs: CPU_MS, timeoutMs: 4 * CPU_MS } : { timeoutMs: TIMEOUT_MS }) });
+      ...(b === 'kerne' ? { cpuTimeoutMs: CPU_MS, timeoutMs: 4 * CPU_MS } : { timeoutMs: TIMEOUT_MS }) }));
     pools = { kerne: pool('kerne', 'KerneTessellator'), occt: pool('occt', 'OcctTessellator'),
       smlib: pool('smlib', 'SmlibTessellator') };
     await initAll(Object.fromEntries(BACKENDS.map((b) => [`${LABEL[b]} (${PKG[b]})`, pools[b]])));
@@ -500,18 +506,19 @@ function listed(T: Tallies): void {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   // (runFiles reads it, in this process.)
   process.env.IDLE_MS ??= '0';
   console.log(await checkHeader());
-  maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
-  const ls = lists(process.argv[2]);
+  maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const ls = lists(argv[0]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));
   const files = ls.flatMap((l) => corpusFiles(l).map((f) => ({ path: f, job: label(l) })));
   const listOf = new Map(files.map((f) => [f.path, f.job]));
   const per = new Map(ls.map((l) => [label(l), fresh()]));
   const errors: string[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, files, process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, files, argv, (f, out) => {
     const into = per.get(listOf.get(f)!)!;
     if ('error' in out) {
       into.failedFiles++;

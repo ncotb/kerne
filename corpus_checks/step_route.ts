@@ -7,7 +7,7 @@
 //   (c) the written file read back by step-import's reader: its model against the original as walks from the items
 //       (packages/step-export/test/compare.ts): equal but for the last bits of numbers, else each difference tallied;
 //       rows no item reaches (not written) counted apart;
-//   (d) both files meshed by our OCCT backend (a tess-workers pool, the medium profile, measures): failures, faces by
+//   (d) both files meshed by our OCCT backend (a kerne-workers pool, the medium profile, measures): failures, faces by
 //       id (present in one only, triangles, failed, OCCT's measured area and validity, mesh area, the mesh's mean
 //       normal against the other's: inverted), wireframe curves by id and points, and time.
 // (c) passing with (d) differing points to OCCT reading the two files differently, or a misconception shared by the
@@ -27,13 +27,19 @@ import { failedPart, meshDeflections, type TessellationRequest, type Tessellatio
   from '../packages/cad-scene/src/index.ts';
 import { openModel, parseStep } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
 import { differences, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { readBack } from '../packages/step-export/test/readback.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, partSubset, plantedPart, plantVerdict, shortName }
   from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  step_route: { args: FULL, env: { CHILDREN: '2' } },
+};
 
 // Medium, the default, as users get it.
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -44,7 +50,7 @@ if (plant && !['sense', 'angle', 'text'].includes(plant)) {
 }
 
 // The process's own: the size limit (from its command line) and its meshing pool.
-let maxBytes = 1000e6, pool: WorkerTessellator;
+let maxBytes = 1000e6, pool: PooledTessellator;
 
 /** Examples kept per tally. */
 const EXAMPLES = 4;
@@ -159,8 +165,9 @@ const stepsKey = (steps: (string | number)[]) => steps.map((x) => (typeof x === 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    pool = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers: meshWorkers });
+    pool = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
   },
   async file(path) {
@@ -291,10 +298,11 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) {
         const t = all.tally.get('failed') ?? { n: 0, ex: [] };
         t.n++;

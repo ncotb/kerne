@@ -33,7 +33,7 @@ Contents:
 - **Optional target fields:** `Lod.target?` (`scene.ts`, `lod.ts`: `chooseLod` matches a level's target exactly) and `'fallback.noBetter'`'s `target?` (`codes.ts`).
 - **stepconv:** `--target none`; the default for STEP output is none (without `--step-meshes` nothing is meshed, and `--target` there is a usage error). Under a target, a part failing it (a face in error, or under manufacturing and analysis a mesh not a closed manifold) fails the run: exit 4, nothing written, unless `--exclude-failing` leaves those parts out.
 - **The viewer:** always a target (its Target setting offers only the three; `tessellation.ts`'s `TARGET`, rendering, also for older recordings without one), **except** while tess-kerne's debugging switch is on: `targetOf` gives none when `keepsFailing(settings)`, so the faces tess-kerne keeps as meshed aren't withheld unseen. stepconv's `--keep-failing` is the same switch (`KEEP_FAILING`), there with no target given.
-- **Corpus checks and tests:** 16 corpus checks call `tessellateScene` or `FallbackTessellator` (area_occt, coverage_corpus, export_view, gltf_corpus, heal_effect, kerne_models, manifold_corpus, oracle_corpus, roundtrip_corpus, scene_occt, stepconv_corpus, threejs_corpus, threemf_corpus, weld_survey and others), almost all without a target. 36 test files across cad-scene, the format packages, kerne-cli, kerne-gui, kerne-occt, tess-cache and tess-workers tessellate, most without one. `judgeResult` and `compareVerdicts` are used by cad-scene's `fallback.ts` and its fallback, fill and manifold tests.
+- **Corpus checks and tests:** 16 corpus checks call `tessellateScene` or `FallbackTessellator` (area_occt, coverage_corpus, export_view, gltf_corpus, heal_effect, kerne_models, manifold_corpus, oracle_corpus, roundtrip_corpus, scene_occt, stepconv_corpus, threejs_corpus, threemf_corpus, weld_survey and others), almost all without a target. 36 test files across cad-scene, the format packages, kerne-cli, kerne-gui, kerne-occt, tess-cache and kerne-workers tessellate, most without one. `judgeResult` and `compareVerdicts` are used by cad-scene's `fallback.ts` and its fallback, fill and manifold tests.
 
 ## Decisions still to make (each to the user, one at a time)
 
@@ -62,7 +62,7 @@ Contents:
    - `target` required in `tessellateScene`'s options and `TessellationRequest`;
    - `FallbackTessellator` chooses by triage alone: `judgeResult` and `compareVerdicts` retired as the choice (kept only where something else still uses them, e.g. a diagnostic's words);
    - `Lod.target` and `'fallback.noBetter'`'s `target` required (decision 4);
-   - every caller in the packages updated (tess-workers, tess-cache's keys already include the request's target);
+   - every caller in the packages updated (kerne-workers, tess-cache's keys already include the request's target);
    - the README's "The fallback" and "Targets" sections rewritten without the pre-target rules.
 5. **Tests:** every tessellating test given a target, expectations re-derived independently (not copied from the new output); planted bugs on the triage choice now that it's the only one (the fallback never asked, the wrong mesh kept, a face in error not withheld, `--exclude-failing-faces` writing a face in error).
 6. **Corpus checks** (decision 3): each given its target, run, logs committed with their differences classified; `corpus_checks/README.md` updated.

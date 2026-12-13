@@ -109,7 +109,7 @@ Contents:
 - [n8ao](https://github.com/N8python/n8ao): screen-space ambient occlusion for three.js, with [postprocessing](https://github.com/pmndrs/postprocessing) (Zlib) its peer. ISC. Free. The viewer's ambient occlusion.
 - [Headless Tree](https://github.com/lukasbach/headless-tree): tree state for UIs. MIT. Free. The viewer's tree, behind an adapter.
 - [modern-screenshot](https://github.com/qq15725/modern-screenshot): DOM to image. MIT. Free. The viewer's window screenshots, chosen over [html2canvas](https://github.com/niklasvh/html2canvas) (MIT), which reimplements CSS.
-- [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker): a service worker that adds the cross-origin isolation headers static hosts can't send. MIT. Free. The viewer on GitHub Pages (`packages/tess-workers/docs/dev-notes.md`).
+- [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker): a service worker that adds the cross-origin isolation headers static hosts can't send. MIT. Free. The viewer on GitHub Pages (`packages/kerne-workers/docs/dev-notes.md`).
 
 ### STEP and Other Formats
 

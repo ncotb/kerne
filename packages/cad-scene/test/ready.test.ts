@@ -186,7 +186,7 @@ test('tessellateScene: a signal stops the dispatch, with or without `ready`; its
 
 test('tessellateScene: a pool disposed under it (a PoolError \'disposed\') stops it, not as a part\'s failure: with '
   + 'the signal aborted, its reason thrown, the part not told; without, the pool\'s error thrown', async () => {
-  const disposed = new PoolError('PoolTessellator: disposed', 'disposed'), stopped = new Error('stopped');
+  const disposed = new PoolError('KernePool: disposed', 'disposed'), stopped = new Error('stopped');
   for (const aborted of [true, false]) {
     const t = fake(), c = new AbortController(), told: number[] = [];
     const tessellate = t.tessellate.bind(t);

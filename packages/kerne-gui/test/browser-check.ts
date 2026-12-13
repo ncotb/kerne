@@ -14053,7 +14053,8 @@ await check('missing file', async () => {
 // npm packages' licenses, OCCT's and SMLib's, not precached by its service worker (which precaches the backends'
 // modules), nor is version.json (update-check.ts); no PDFs. Symbol.dispose set where the engine lacks
 // it (dispose-symbols.ts, WebKit's) first in the page and each of the viewer's workers: before any class's
-// [Symbol.dispose] method and the `using` helper; tess-workers' own worker, which holds both without it, never started.
+// [Symbol.dispose] method and the `using` helper; kerne-workers' own worker, which holds both without it, never
+// started.
 if (staticServer) {
   await check('build', async () => {
     expect(buildOutput.trim() === '', `the build printed: ${buildOutput.slice(0, 1000)}`);

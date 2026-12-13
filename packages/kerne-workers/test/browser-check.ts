@@ -1,6 +1,6 @@
 // The Web Worker adapter in a real browser, which `npm test` can't reach: serves the repo's TypeScript with its types
 // stripped, runs the pool scenarios on the fake backend in headless Chrome, and prints what the page reports.
-// Run by hand: node packages/tess-workers/test/browser-check.ts [path to Chrome; default $CHROME, else
+// Run by hand: node packages/kerne-workers/test/browser-check.ts [path to Chrome; default $CHROME, else
 // headless.ts's per-platform default]; CHROME_LOG=1 shows Chrome's log, the page's console with it (a page that never
 // reports has usually failed to load a module).
 
@@ -17,8 +17,8 @@ const chrome = process.argv[2] ?? defaultChrome();
 const log = !!process.env.CHROME_LOG;
 
 const page = `<!doctype html><meta charset="utf-8"><script type="module">
-import { WorkerTessellator } from '/packages/tess-workers/src/browser.ts';
-const backend = { module: new URL('/packages/tess-workers/test/fake-backend.ts', location.href).href,
+import { KernePool, PooledTessellator } from '/packages/kerne-workers/src/browser.ts';
+const backend = { module: new URL('/packages/kerne-workers/test/fake-backend.ts', location.href).href,
   export: 'FakeTessellator' };
 const req = (...data) => ({ format: 'step', data: new Uint8Array(data), rootId: 7, origin: [1, 2, 3],
   linearDeflection: 0.1, angularDeflection: 0.5 });
@@ -37,7 +37,7 @@ const rejects = async (p, name, code, re = /./) => {
   throw new Error('did not reject'); };
 const partFailure = (e) => e.name === 'TessellationError';
 await check('parallel results', async () => {
-  const t = new WorkerTessellator({ backend, workers: 2 }); await t.init();
+  const t = new PooledTessellator(new KernePool({ backend, workers: 2 })); await t.init();
   const rs = await Promise.all([1, 2, 3, 4].map(() => t.tessellate(req(4, 20))));
   t.dispose();
   expect(rs.every((r) => r.positions instanceof Float32Array && r.indices.length === 3 && r.origin[2] === 3),
@@ -45,7 +45,7 @@ await check('parallel results', async () => {
   expect(new Set(rs.map(inst)).size === 2, 'not two workers');
 });
 await check('timeout', async () => {
-  const t = new WorkerTessellator({ backend, workers: 1, timeoutMs: 300 }); await t.init();
+  const t = new PooledTessellator(new KernePool({ backend, workers: 1, timeoutMs: 300 })); await t.init();
   const a = inst(await t.tessellate(req(0)));
   const e = await rejects(t.tessellate(req(1)), 'TessellationError', 'timeout', /timed out after 300 ms/);
   expect(partFailure(e) && e.timeoutMs === 300, 'not a TessellationError with its limit');
@@ -53,7 +53,7 @@ await check('timeout', async () => {
   t.dispose(); expect(a !== b, 'same worker after timeout');
 });
 await check('trap', async () => {
-  const t = new WorkerTessellator({ backend, workers: 1 }); await t.init();
+  const t = new PooledTessellator(new KernePool({ backend, workers: 1 })); await t.init();
   const a = inst(await t.tessellate(req(0)));
   expect(partFailure(await rejects(t.tessellate(req(2)), 'TessellationError', 'trap', /RuntimeError: unreachable/)),
     'not a TessellationError');
@@ -61,29 +61,29 @@ await check('trap', async () => {
   t.dispose(); expect(a !== b, 'same worker after trap');
 });
 await check("only the part's failures are TessellationErrors", async () => {
-  const t = new WorkerTessellator({ backend, workers: 1 }); await t.init();
+  const t = new PooledTessellator(new KernePool({ backend, workers: 1 })); await t.init();
   expect(!partFailure(await rejects(t.tessellate(req(6)), 'PoolError', 'jobFailed', /Error: ordinary/)),
     'an ordinary error became a TessellationError');
   const e = await rejects(t.tessellate(req(7)), 'TessellationError', 'timeout', /own limit/);
   t.dispose(); expect(partFailure(e) && e.timeoutMs === 50, 'limit lost across the worker');
 });
 await check('recycle', async () => {
-  const t = new WorkerTessellator({ backend, workers: 1, maxPartsPerWorker: 2 }); await t.init();
+  const t = new PooledTessellator(new KernePool({ backend, workers: 1, maxPartsPerWorker: 2 })); await t.init();
   const ids = []; for (let i = 0; i < 3; i++) ids.push(inst(await t.tessellate(req(0))));
   t.dispose(); expect(ids[0] === ids[1] && ids[1] !== ids[2], 'recycling: ' + ids);
 });
 await check('init failure', async () => {
-  await rejects(new WorkerTessellator({ backend: { ...backend, options: { fail: true } } }).init(), 'PoolError',
-    'workerLost', /init refused/);
+  await rejects(new PooledTessellator(new KernePool({ backend: { ...backend, options: { fail: true } } })).init(),
+    'PoolError', 'workerLost', /init refused/);
 });
 await check('worker script error', async () => {
-  await rejects(new WorkerTessellator({ backend: { module: '/no/such/module.ts', export: 'X' } }).init(),
+  await rejects(new PooledTessellator(new KernePool({ backend: { module: '/no/such/module.ts', export: 'X' } })).init(),
     'PoolError', 'workerLost', /backend init failed/);
 });
 const job = { module: backend.module, export: 'fakeJob' };
 await check('jobs: run with progress, its output whole, a timeout naming its last progress, a pool without a backend',
   async () => {
-  const t = new WorkerTessellator({ backend, workers: 1 }); await t.init();
+  const t = new PooledTessellator(new KernePool({ backend, workers: 1 })); await t.init();
   const seen = [];
   const out = await t.run(job, { mode: 'echo', n: 3, progress: 2 }, { onProgress: (m) => seen.push(m) });
   expect(out.values instanceof Float64Array && out.values.length === 3 && seen.join() === 'step 1,step 2',
@@ -91,7 +91,7 @@ await check('jobs: run with progress, its output whole, a timeout naming its las
   await rejects(t.run(job, { mode: 'hang', progress: 1 }, { timeoutMs: 300 }), 'PoolError', 'timeout',
     /timed out after 300 ms [(]last: step 1[)]/);
   t.dispose();
-  const none = new WorkerTessellator({ workers: 1 }); await none.init();
+  const none = new KernePool({ workers: 1 }); await none.init();
   const ran = await none.run(job, { mode: 'echo', n: 1 });
   none.dispose(); expect(none.info.name === 'none' && ran.values.length === 1, 'no-backend pool');
 });
@@ -125,7 +125,7 @@ const server = http.createServer((q, s) => {
   s.writeHead(200, { 'content-type': 'text/javascript' }).end(js);
 });
 
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tess-workers-chrome-'));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kerne-workers-chrome-'));
 let browser: ReturnType<typeof spawn> | undefined;
 function finish(code: number) {
   browser?.kill();

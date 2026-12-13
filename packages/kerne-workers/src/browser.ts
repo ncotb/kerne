@@ -1,16 +1,16 @@
 // Browsers (and other runtimes with Web Workers): the pool over module workers.
 
-import { PoolTessellator, type WorkerTessellatorOptions } from './pool.ts';
-import type { WorkerHandle } from './protocol.ts';
+import { KernePoolBase, type KernePoolOptions } from './pool.ts';
+import type { KerneWorker } from './protocol.ts';
 
-export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, PoolTessellator, type PoolOptions,
-  type RequestTimes, type RunOptions, type WorkerTessellatorOptions } from './pool.ts';
-export type { BackendSpec, JobSpec, WorkerHandle } from './protocol.ts';
+export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, type KernePoolOptions, PooledTessellator,
+  type RequestTimes, type RunOptions } from './pool.ts';
+export type { BackendSpec, JobSpec, KerneWorker } from './protocol.ts';
 export { NO_BACKEND } from './serve.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 /** A pool's handle on a module Web Worker whose entry serves the protocol (serveWebWorker). */
-export function webWorkerHandle(w: Worker): WorkerHandle {
+export function webWorkerHandle(w: Worker): KerneWorker {
   return {
     post: (msg) => w.postMessage(msg),
     onMessage: (cb) => { w.onmessage = (e: MessageEvent) => cb(e.data); },
@@ -22,14 +22,14 @@ export function webWorkerHandle(w: Worker): WorkerHandle {
   };
 }
 
-export function spawnWebWorker(): WorkerHandle {
+export function spawnWebWorker(): KerneWorker {
   // In one expression, as bundlers (Vite) recognize a worker entry.
   return webWorkerHandle(new Worker(new URL('./worker.browser.ts', import.meta.url), { type: 'module' }));
 }
 
-/** A Tessellator running `opts.backend` in Web Workers. */
-export class WorkerTessellator extends PoolTessellator {
-  constructor(opts: WorkerTessellatorOptions) {
-    super(spawnWebWorker, opts);
+/** A pool of workers, module Web Workers unless `opts.spawn` gives others, running `opts.backend` and jobs. */
+export class KernePool extends KernePoolBase {
+  constructor(opts: KernePoolOptions = {}) {
+    super(opts.spawn ?? spawnWebWorker, opts);
   }
 }

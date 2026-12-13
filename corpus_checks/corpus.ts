@@ -12,13 +12,18 @@ export const repoDir = path.resolve(import.meta.dirname, '..');
 export const corpusDir = path.join(repoDir, 'test_corpus/third_party');
 export const defaultList = path.join(repoDir, 'test_corpus/third_party.txt');
 
+/** A list's path: a relative one from the working directory, else from the repository's root (log arguments'). */
+export const listPath = (list: string) => (path.isAbsolute(list) || fs.existsSync(list) ? list
+  : path.join(repoDir, list));
+
 /**
- * Absolute paths of the files in a corpus list (default test_corpus/third_party.txt). Every check reads its list here
- * once, so it's where a check refuses to run on stale modules (scripts/check-dist.ts) or missing files.
+ * Absolute paths of the files in a corpus list (default test_corpus/third_party.txt; listPath). Every check reads its
+ * list here once, so it's where a check refuses to run on stale modules (scripts/check-dist.ts) or missing files.
  */
 export function corpusFiles(list = defaultList): string[] {
   refuseStaleModules();
-  const files = fs.readFileSync(list, 'utf8').trim().split('\n').filter((l) => l).map((l) => path.join(corpusDir, l));
+  const files = fs.readFileSync(listPath(list), 'utf8').trim().split('\n').filter((l) => l)
+    .map((l) => path.join(corpusDir, l));
   const missing = files.filter((f) => !fs.existsSync(f));
   if (missing.length) {
     const pull = missing[0]!.includes(`${path.sep}demos${path.sep}`) ? 'demos' : 'third_party';

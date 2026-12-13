@@ -27,7 +27,7 @@ The CLI (`kerne-cli`, `stepconv`) and other Node consumers run our native module
 
 - **C APIs:** each module already has one, the functions its WebAssembly glue calls: tess-kerne's `tc_*`, `cad_geom_api.cpp`, cad-oracle's, and the wrappers `occt_tess.cpp` and `smlib_tess.cpp`. A Node-API binding is a thin layer over them.
 - **Native compiles:** cad-geom, cad-oracle and tess-kerne already build natively for their C++ tests (`build.sh test`, `T=native`, under ASan and UBSan), and SMLib for probes (`build-smlib.sh` with `T=native`). OCCT builds only for WebAssembly today.
-- **The pool:** tess-workers runs each backend in `worker_threads` (Node) or Web Workers, with a timeout and instance recycling. A WebAssembly trap is caught in the worker, and the part fails while the process lives.
+- **The pool:** kerne-workers runs each backend in `worker_threads` (Node) or Web Workers, with a timeout and instance recycling. A WebAssembly trap is caught in the worker, and the part fails while the process lives.
 - **The cache key:** it already includes the backend's name and version, and the version includes its module's hash (tess-cache's README), so a native build's results key apart from the WebAssembly build's once the native build has its own hash.
 - **Determinism:** native and WebAssembly results may differ in their last bits. The user's rule: speed and a small codebase first, no chasing bit identity across platforms (no vendored libm, no turning off SIMD).
 
@@ -56,7 +56,7 @@ tess-kerne first: it's the default primary backend and its native build is the m
 ### 3. Process isolation in the pool
 
 - **The problem:** a native crash (a segfault, an abort, running out of memory) ends the whole process, where a WebAssembly trap is caught. Native backends can't run in `worker_threads` without risking the CLI.
-- **The change:** tess-workers runs native backends in child processes (`child_process.fork` or similar), with the same interface, timeout, recycling and limits; WebAssembly backends stay in worker threads.
+- **The change:** kerne-workers runs native backends in child processes (`child_process.fork` or similar), with the same interface, timeout, recycling and limits; WebAssembly backends stay in worker threads.
 - **Limits:**
   - **Time:** the pool's time limit applies as today.
   - **Memory:** a per-process limit replaces WebAssembly's implicit 4 GB, under the part memory budget.

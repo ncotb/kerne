@@ -1,7 +1,8 @@
 // Phase 4 step 6: every corpus file through stepconv, with its defaults, in each format (three.js JSON, GLB, glTF with
 // its .bin, 3MF): stepconv's main in this process for every file, and the bin spawned for a sample. Each file is also
-// imported and tessellated here (as stepconv's defaults: tess-workers pools of tess-kerne with SMLib its fallback, each
-// cached, the medium profile, no edges or curves) for the export view each output should come from; then, per format:
+// imported and tessellated here (as stepconv's defaults: kerne-workers pools of tess-kerne with SMLib its fallback,
+// each cached, the medium profile, no edges or curves) for the export view each output should come from; then, per
+// format:
 //   - the exit code the format's default target asks (rendering for three.js and glTF, manufacturing for 3MF:
 //     packages/cad-scene/README.md): 4 with nothing written where a part fails it (a face withheld, no mesh, or,
 //     under manufacturing, a mesh not a closed, oriented manifold over its closed shells: Mesh.defectFaces), else 0;
@@ -32,7 +33,7 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS), stepconv given --workers to fit (its outputs don't
 // depend on it; its times do).
 // Usage:
-//   node corpus_checks/stepconv_corpus.ts [file-list.txt] [max MB, default 2] [sample size, default 20]
+//   node corpus_checks/stepconv_corpus.ts [file-list.txt] [max MB, default 1000] [sample size, default 20]
 //   (progress on standard error)
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -51,10 +52,16 @@ import { stepconv, type FallbackCounts, type StepconvSummary } from '../packages
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
 import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache, stepconvCacheArgs } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  stepconv_corpus: { args: FULL, env: { CHILDREN: '2' } },
+};
 
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/stepconv.ts');
 const FORMATS = ['json', 'glb', 'gltf', '3mf'] as const;
@@ -210,8 +217,8 @@ function spawn(args: string[]): Promise<{ code: number; stdout: string; stderr: 
 export const check: FileCheck<{ sample: boolean }, Result> = {
   async setup({ meshWorkers }) {
     workers = meshWorkers;
-    const pool = (p: string, e: string) => cachedMesher(new WorkerTessellator({ backend: {
-      module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e }, workers }));
+    const pool = (p: string, e: string) => cachedMesher(new PooledTessellator(new KernePool({ backend: {
+      module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e }, workers })));
     tess = new FallbackTessellator(pool('tess-kerne', 'KerneTessellator'), pool('kerne-smlib', 'SmlibTessellator'));
     await tess.init();
     gltfIo = new NodeIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression])
@@ -403,11 +410,12 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
-  const sampleSize = Number(process.argv[4] ?? 20);
-  const files = corpusFiles(process.argv[2]).filter((f) => fs.statSync(f).size <= maxBytes);
-  const skipped = corpusFiles(process.argv[2]).length - files.length;
+  const maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const sampleSize = Number(argv[2] ?? 20);
+  const files = corpusFiles(argv[0]).filter((f) => fs.statSync(f).size <= maxBytes);
+  const skipped = corpusFiles(argv[0]).length - files.length;
   // The sample: spread evenly over the list.
   const sample = new Set(Array.from({ length: Math.min(sampleSize, files.length) },
     (_, k) => files[Math.floor((k * files.length) / Math.min(sampleSize, files.length))]!));
@@ -425,7 +433,7 @@ if (import.meta.main) {
   let timedDiffer = 0, planted = 0, seen = 0;
   const t0 = Date.now();
   await runFiles(import.meta.url, check, files.map((f) => ({ path: f, job: { sample: sample.has(f) } })),
-    process.argv.slice(2), (f, out) => {
+    argv, (f, out) => {
       const name = shortName(f);
       counts.files++;
       const r = 'result' in out ? out.result : undefined;

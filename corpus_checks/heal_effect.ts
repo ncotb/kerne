@@ -1,7 +1,7 @@
 // What healing on at import would cost and change, for the decision to flip cad-heal's HEAL_BY_DEFAULT: every file
 // imported as it is and imported again then healed (step-import's healImported, cad-heal's poolHealer in a pool, each
 // part within HEAL_CPU_TIMEOUT_MS of CPU time), and every B-rep part's model, as imported and healed, meshed by OCCT
-// (its native route) and SMLib (each in a tess-workers pool) at the medium profile with measures:
+// (its native route) and SMLib (each in a kerne-workers pool) at the medium profile with measures:
 //   - cost: healing's CPU time (the process's, its pool's threads included) and wall time per file, the slowest parts'
 //     files, parts whose healing failed (kept as imported: heal.failed) by why, the CPU cap, the wall timeout, or the
 //     pool's error code;
@@ -26,7 +26,7 @@
 // PLANT=healCap, healWall or healJob runs healing's jobs with a CPU cap of 1 ms, a wall timeout of 1 ms, or an export
 // the module doesn't have, so every healed part fails: listed by the CPU cap, the wall timeout, or the pool's
 // jobFailed.
-// Usage: CHILDREN=3 MESH_WORKERS=2 IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
+// Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
 //   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
 import {
@@ -35,11 +35,18 @@ import {
 import { analysisRowCount, openBrep, rowCount } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { fixesNamed, type JobRunner, poolHealer } from '../packages/cad-heal/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { failedCauseKeys, failedCauses } from './kerne_causes.ts';
 import { runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  heal_effect: { args: FULL, env: { CHILDREN: '1', MESH_WORKERS: '3' } },
+  heal_effect_kerne: { args: FULL, env: { BACKENDS: 'kerne', CHILDREN: '2', MESH_WORKERS: '3' } },
+};
 
 const EXAMPLES = 4;
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
@@ -55,7 +62,7 @@ const healOn = Object.fromEntries((process.env.HEAL_ON ?? '').split(',').filter(
 /** BACKENDS=occt,smlib,kerne (default occt,smlib): which meshers. */
 /** The healed shells per backend whose meshes face into the material, all listed up to this many. */
 const INSIDE_EXAMPLES = 60;
-const backends = [...(process.env.BACKENDS ?? 'occt,smlib').split(',') as Backend[],
+const backends = [...(logEnv(import.meta.filename, logs)('BACKENDS') ?? 'occt,smlib').split(',') as Backend[],
   ...hybrid ? ['occtHybrid' as const] : []];
 const side = () => ({ parts: 0, noFaces: 0, failed: 0, faces: 0, triangles: 0, measuresValid: 0, ms: 0,
   failedEx: [] as string[] });
@@ -91,7 +98,7 @@ const add = (t: Tally, k: string, ex: string) => {
 };
 
 let maxBytes = 1e9, module: OracleModule;
-const pools = {} as Partial<Record<Backend | 'heal', WorkerTessellator>> & { heal: WorkerTessellator };
+const pools = {} as Partial<Record<Backend | 'heal', PooledTessellator>> & { heal: PooledTessellator };
 let workers = 1;
 /**
  * Each part's meshing limit, in its worker thread's CPU time, so what else runs changes less which parts time out
@@ -118,9 +125,9 @@ export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    const pool = (pkg?: string, cls?: string) => new WorkerTessellator({ ...pkg ? { backend: {
+    const pool = (pkg?: string, cls?: string) => new PooledTessellator(new KernePool({ ...pkg ? { backend: {
       module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls! },
-    cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS } : {}, workers: meshWorkers });
+    cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS } : {}, workers: meshWorkers }));
     if (backends.includes('occt') || hybrid) pools.occt = pool('kerne-occt', 'OcctTessellator');
     if (backends.includes('smlib')) pools.smlib = pool('kerne-smlib', 'SmlibTessellator');
     if (backends.includes('kerne')) pools.kerne = pool('tess-kerne', 'KerneTessellator');
@@ -146,7 +153,7 @@ export const check: FileCheck<undefined, Result> = {
     c0 = process.cpuUsage();
     const w0 = performance.now();
     await healImported(after, { heal: { heal: true, concurrency: workers, fixes: healOn,
-      healer: poolHealer(planted(pools.heal), import.meta.resolve('../packages/cad-heal/src/index.ts')) },
+      healer: poolHealer(planted(pools.heal.pool), import.meta.resolve('../packages/cad-heal/src/index.ts')) },
       onProgress: (p) => ctx.progress(`${name}: healing ${p.done}/${p.total}`) });
     const cpu = process.cpuUsage(c0), wall = performance.now() - w0;
     R.healCpuMs += (cpu.user + cpu.system) / 1000, R.healWallMs += wall;
@@ -324,11 +331,12 @@ function merge(all: Result, r: Result) {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
   const all = fresh(), failed: string[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((p) => ({ path: p, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((p) => ({ path: p, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) failed.push(`${shortName(f)}: ${out.error.split('\n')[0]}`);
       else merge(all, out.result);
     });

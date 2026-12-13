@@ -79,7 +79,7 @@ Each step with tests written independently of the code (expected classes worked 
   - OCCT and SMLib get `sameAs` from the join (step 3);
   - if their wrappers can report which boundary points are edge samples, the wrappers emit it themselves, as tess-kerne does (to probe; no OCCT source translated).
 - **Pool and cache:**
-  - tess-workers transfers `sameAs` with the other arrays;
+  - kerne-workers transfers `sameAs` with the other arrays;
   - tess-cache stores it, and its key or version changes so cached meshes without it are made again.
 - **Imports without a model** (glTF without the extension of step 7, three.js, AP242 tessellated, the mesh importers) set `sameAs` by welding exact positions once, at import, with `sameAsBy: 'position'`. 3MF is different: its file holds one vertex per point, so its indices are the topology. The importer's crease-angle split records its classes as `topology` (step 7).
 - **Exporters:**

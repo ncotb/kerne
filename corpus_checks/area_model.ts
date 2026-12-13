@@ -15,6 +15,12 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { AreaOracle, modelFaceArea, trusted, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  area_model: { args: FULL },
+};
 
 // The process's own size limit (from its command line).
 let maxMB = 1000;
@@ -122,11 +128,12 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  maxMB = Number(process.argv[3] ?? 1000);
+  maxMB = Number(argv[1] ?? 1000);
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) process.stderr.write(`${shortName(f)}: failed: ${out.error}\n`);
       else merge(all, out.result);
     });

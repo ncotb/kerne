@@ -1,5 +1,5 @@
 // Phase 4 step 2: three.js JSON for every corpus file, loaded back with THREE.ObjectLoader and compared with the
-// export view it was written from. Each file is imported, tessellated with our OCCT backend (a tess-workers pool,
+// export view it was written from. Each file is imported, tessellated with our OCCT backend (a kerne-workers pool,
 // the coarse profile, edges), and exported with edges, curves and extras (userData); then, in the loaded scene:
 //   - one Mesh per placed part with triangles, and one Group per part without, in tree order;
 //   - each Mesh's world matrix equals the view's (the root's, mm Z-up to m Y-up, then node transforms down the tree,
@@ -9,23 +9,29 @@
 // Prints the JSON size and export time per format phase. Files whose JSON would exceed V8's string limit are
 // exported (chunks counted) but not loaded.
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
-// Usage: node corpus_checks/threejs_corpus.ts [file-list.txt] [max MB, default 2]  (progress on standard error)
+// Usage: node corpus_checks/threejs_corpus.ts [file-list.txt] [max MB, default 1000]  (progress on standard error)
 import fs from 'node:fs';
 import * as THREE from 'three';
 import { meshDeflections, exportView, multiply, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { threejsChunks } from '../packages/threejs-export/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  threejs_corpus: { args: FULL },
+};
 
 // Coarse: these checks only consume meshes, which need not be fine to check what's done with them.
 const MESHING = meshDeflections({ profile: 'coarse' });
 // The process's own: the size limit (from its command line), its meshing pool and workers.
-let maxBytes = 2e6, tess: WorkerTessellator, workers = 1;
+let maxBytes = 1000e6, tess: PooledTessellator, workers = 1;
 const STRING_LIMIT = 2 ** 29 - 24; // V8's maximum string length (characters)
 
 // Written out here rather than taken from the exporter: millimetres to metres and Z up to Y up ((x, y, z) ->
@@ -43,10 +49,11 @@ type Tallies = ReturnType<typeof fresh>;
 
 export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
-    maxBytes = Number(args[1] ?? 2) * 1e6;
+    maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
   async file(f) {
@@ -147,12 +154,13 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
-  const maxMb = Number(process.argv[3] ?? 2);
+  const maxMb = Number(argv[1] ?? 1000);
   const all = fresh(), { totals, biggest } = all;
   const t0 = Date.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) { all.totals.problems++; all.problems.push(`${shortName(f)}: failed: ${out.error}`); }
       else addInto(all, out.result);
     });

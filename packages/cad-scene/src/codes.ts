@@ -165,9 +165,9 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
   /** Parts failing a target, so nothing written (stepconv): each part and its source id where it has one. */
   'target.partsFailing': { target: string; parts: { part: number; id?: number }[] };
-  /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (tess-workers): its error. */
+  /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
-  /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (tess-workers). */
+  /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (kerne-workers). */
   'pool.recordInputsFailed': { error: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];
@@ -235,7 +235,7 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
 
 /**
  * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `occt.`,
- * kerne-occt's; `pool.`, tess-workers'; `import.`, an importer's; `cache.`, a mesh cache's).
+ * kerne-occt's; `pool.`, kerne-workers'; `import.`, an importer's; `cache.`, a mesh cache's).
  */
 export type DiagnosticCode = keyof DiagnosticData;
 

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cube } from '../../cad-brep/test/models.ts';
-import { PoolTessellator, spawnNodeWorker, WorkerTessellator, type PoolOptions } from '../src/node.ts';
+import { KernePool, PooledTessellator, spawnNodeWorker, type KernePoolOptions } from '../src/node.ts';
 
 const backend = { module: new URL('./fake-backend.ts', import.meta.url).href, export: 'FakeTessellator' };
 const req = (...data: number[]): TessellationRequest => (
@@ -26,8 +26,8 @@ const pooled = (code: PoolErrorCode, and: (e: PoolError) => boolean = () => true
 const parts = (code: TessellationError['code'], and: (e: TessellationError) => boolean = () => true) =>
   (e: unknown) => e instanceof TessellationError && e.code === code && and(e);
 
-async function pool(opts: PoolOptions & { options?: Record<string, unknown> } = {}) {
-  const t = new WorkerTessellator({ ...opts, backend: { ...backend, options: opts.options } });
+async function pool(opts: KernePoolOptions & { options?: Record<string, unknown> } = {}) {
+  const t = new KernePool({ ...opts, backend: { ...backend, options: opts.options } });
   await t.init();
   return t;
 }
@@ -51,6 +51,25 @@ test('results come back whole, with the backend info, and requests run in parall
 });
 
 const job = { module: backend.module, export: 'fakeJob' };
+
+test('PooledTessellator: the Tessellator over a pool, its init, info, limit and requests the pool\'s, its dispose '
+  + 'the pool\'s', async () => {
+  const p = new KernePool({ backend, workers: 1, timeoutMs: 7000 });
+  const t = new PooledTessellator(p);
+  assert.equal(t.pool, p);
+  await t.init();
+  assert.equal(t.info.name, 'fake');
+  assert.equal(t.timeoutMs, 7000);
+  const r = await t.tessellate(req(4, 1));
+  assert.deepEqual([...r.indices], [0, 1, 2]);
+  assert.ok(p.timesOf(r), 'the pool timed the request');
+  const said: string[] = [];
+  await t.tessellate(req(10, 5), (q) => said.push(q.message));
+  assert.ok(said.length >= 1 && said.every((m) => m.startsWith('wait ')), said.join(', '));
+  t.dispose();
+  await assert.rejects(p.run(job, { mode: 'echo', n: 1 }), pooled('disposed'));
+});
+
 type JobOut = { input: { mode: string }; values: Float64Array; instance: string };
 
 test('run: a job runs in a worker with its progress (words and data), its output whole, alongside tessellation '
@@ -140,7 +159,7 @@ test("serve's outputBuffers: each typed array's buffer once, in plain objects an
 
 test('run: a missing export rejects; a pool without a backend runs jobs, its info NO_BACKEND', async () => {
   const { NO_BACKEND } = await import('../src/node.ts');
-  const t = new WorkerTessellator({ workers: 1 });
+  const t = new KernePool({ workers: 1 });
   await t.init();
   try {
     assert.deepEqual(t.info, NO_BACKEND);
@@ -262,7 +281,8 @@ function laggingHandles() {
 test('the CPU timer reads every cpuPollMs while a request runs, and not at all without a limit; a reading that '
   + 'arrives after its request ended doesn\'t stop the next one; a silent step stops near the limit', async () => {
   const { lag, spawn } = laggingHandles();
-  const t = new PoolTessellator(spawn, { backend, workers: 1, cpuTimeoutMs: 300, cpuPollMs: 50, timeoutMs: 20_000 });
+  const t = new KernePool({ spawn, backend, workers: 1, cpuTimeoutMs: 300, cpuPollMs: 50,
+    timeoutMs: 20_000 });
   await t.init();
   try {
     // A spin of 200 ms of CPU: a reading every 50 ms of wall time while it runs, and the one at the start. Its wall
@@ -297,7 +317,7 @@ test('the CPU timer reads every cpuPollMs while a request runs, and not at all w
   } finally {
     t.dispose();
   }
-  const u = new PoolTessellator(spawn, { backend, workers: 1, cpuPollMs: 50 });
+  const u = new KernePool({ spawn, backend, workers: 1, cpuPollMs: 50 });
   await u.init();
   try {
     lag.reads = 0;
@@ -415,13 +435,13 @@ test('workers are recycled once the backend reports more than maxMemoryBytes', a
 test('a backend that fails to load rejects init, and so does a missing export', async () => {
   await assert.rejects(pool({ options: { fail: true } }),
     pooled('workerLost', (e) => /backend init failed: Error: init refused/.test(e.message)));
-  const t = new WorkerTessellator({ backend: { ...backend, export: 'Nope' } });
+  const t = new KernePool({ backend: { ...backend, export: 'Nope' } });
   await assert.rejects(t.init(), pooled('workerLost', (e) => /has no export 'Nope'/.test(e.message)));
   t.dispose();
 });
 
 test('dispose rejects pending requests; requests before init and after dispose are refused', async () => {
-  const fresh = new WorkerTessellator({ backend });
+  const fresh = new KernePool({ backend });
   await assert.rejects(fresh.tessellate(req(0)), backendError('notInitialized'));
   assert.throws(() => fresh.info, backendError('notInitialized'));
   await assert.rejects(fresh.run(job, { mode: 'echo', n: 1 }), backendError('notInitialized'));
@@ -435,8 +455,8 @@ test('dispose rejects pending requests; requests before init and after dispose a
 test("when a replacement worker can't load the backend, queued requests fail instead of respawning forever",
   async () => {
   let spawns = 0;
-  const t = new PoolTessellator(() => { spawns++; return spawnNodeWorker(); },
-    { backend: { ...backend, options: { failAfter: Date.now() + 500 } }, workers: 1, maxPartsPerWorker: 1 });
+  const t = new KernePool({ spawn: () => { spawns++; return spawnNodeWorker(); },
+    backend: { ...backend, options: { failAfter: Date.now() + 500 } }, workers: 1, maxPartsPerWorker: 1 });
   await t.init();
   try {
     await t.tessellate(req(0)); // the first worker retires after this
@@ -457,8 +477,8 @@ test("when a replacement worker can't load the backend, queued requests fail ins
 test('while another worker is busy, a replacement that fails to load is not retried until that worker is done',
   async () => {
   let spawns = 0;
-  const t = new PoolTessellator(() => { spawns++; return spawnNodeWorker(); },
-    { backend: { ...backend, options: { failAfter: Date.now() + 500 } }, workers: 2, maxPartsPerWorker: 1 });
+  const t = new KernePool({ spawn: () => { spawns++; return spawnNodeWorker(); },
+    backend: { ...backend, options: { failAfter: Date.now() + 500 } }, workers: 2, maxPartsPerWorker: 1 });
   await t.init();
   try {
     await new Promise((r) => setTimeout(r, 600));
@@ -475,13 +495,13 @@ test('while another worker is busy, a replacement that fails to load is not retr
 
 test("idle workers don't keep Node running when the pool isn't disposed", () => {
   const script = `
-    import { WorkerTessellator } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url).href)};
-    const t = new WorkerTessellator({ backend: ${JSON.stringify(backend)}, workers: 2 });
+    import { KernePool } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url).href)};
+    const t = new KernePool({ backend: ${JSON.stringify(backend)}, workers: 2 });
     await t.init();
     const req = { format: 'step', data: new Uint8Array([0]), linearDeflection: 0.1, angularDeflection: 0.5 };
     await Promise.all([t.tessellate(req), t.tessellate(req)]);
     console.log('done');`;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tess-workers-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerne-workers-'));
   const file = path.join(dir, 'undisposed.mjs');
   fs.writeFileSync(file, script);
   try {
@@ -494,14 +514,14 @@ test("idle workers don't keep Node running when the pool isn't disposed", () => 
 
 test('workers start whatever flags the process has: process-wide ones, and --input-type with node -e', () => {
   const script = `
-    import { WorkerTessellator, workerArgvUsed } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url)
+    import { KernePool, workerArgvUsed } from ${JSON.stringify(new URL('../src/node.ts', import.meta.url)
       .href)};
-    const t = new WorkerTessellator({ backend: ${JSON.stringify(backend)}, workers: 1 });
+    const t = new KernePool({ backend: ${JSON.stringify(backend)}, workers: 1 });
     await t.init();
     await t.tessellate({ format: 'step', data: new Uint8Array([0]), linearDeflection: 0.1, angularDeflection: 0.5 });
     t.dispose();
     console.log('done', JSON.stringify(workerArgvUsed() ?? null));`;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tess-workers-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerne-workers-'));
   const file = path.join(dir, 'flags.mjs');
   fs.writeFileSync(file, script);
   const flags = ['--max-old-space-size=4096', '--stack-size=2000', '--no-deprecation'];

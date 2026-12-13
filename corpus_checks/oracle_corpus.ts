@@ -38,10 +38,16 @@ import { modelFaceArea, trustedArea } from '../packages/cad-scene/src/area-oracl
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { type FaceMeasure, init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2' } },
+};
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
 /** Trusted: the oracle's error within this of its area (as today's oracle's trustedArea). */
@@ -195,24 +201,26 @@ function freeFace(R: Result, m: FaceMeasure, at: string, om: { area: number; val
   }
 }
 
-let pool: WorkerTessellator, smlib: WorkerTessellator | undefined, healPool: WorkerTessellator | undefined;
+let pool: PooledTessellator, smlib: PooledTessellator | undefined, healPool: KernePool | undefined;
 let module: OracleModule, maxBytes = 1e9, healWorkers = 1;
 const heal = process.env.HEAL !== '0';
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    pool = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers: meshWorkers });
+    pool = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
     if (heal) {
-      healPool = new WorkerTessellator({ workers: meshWorkers });
+      healPool = new KernePool({ workers: meshWorkers });
       await healPool.init();
       healWorkers = meshWorkers;
     }
     if (useSmlib) {
-      smlib = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-smlib/src/index.ts'),
-        export: 'SmlibTessellator' }, workers: meshWorkers });
+      smlib = new PooledTessellator(new KernePool({
+        backend: { module: import.meta.resolve('../packages/kerne-smlib/src/index.ts'),
+          export: 'SmlibTessellator' }, workers: meshWorkers }));
       await smlib.init();
     }
     module = await init();
@@ -387,10 +395,11 @@ function merge(all: Result, r: Result) {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) all.failed.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`);
       else merge(all, out.result);
     });

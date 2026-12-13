@@ -1,5 +1,5 @@
 // Our own tessellator (tess-kerne) against our OCCT backend, part by part: every B-rep part of every listed file is
-// meshed from its model by both (each in a tess-workers pool, so a hang costs only its timeout) at the medium
+// meshed from its model by both (each in a kerne-workers pool, so a hang costs only its timeout) at the medium
 // profile, and classified:
 //   - status: ours ok, failed (an error with no triangles), timed out or crashed, when OCCT meshes the part;
 //   - faces ours leaves without triangles, by our backend's status for each and its surface kind (no loops, only
@@ -24,7 +24,7 @@ import type { TessellationRequest, TessellationResult } from '../packages/cad-sc
 import { edgeUsers, MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
 import { failedCauses, thrownClass } from './kerne_causes.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
@@ -36,7 +36,7 @@ const SAMPLES = 16;
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 const PLANT = process.env.PLANT ?? '';
 
-let maxBytes = 1000e6, kerne: WorkerTessellator, occt: WorkerTessellator;
+let maxBytes = 1000e6, kerne: PooledTessellator, occt: PooledTessellator;
 type R = TessellationResult;
 
 /** Each face id's mesh area and triangle count, over its ranges. */
@@ -207,8 +207,8 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
-    const pool = (pkg: string, cls: string) => new WorkerTessellator({
-      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls }, workers });
+    const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls }, workers }));
     kerne = pool('tess-kerne', 'KerneTessellator');
     occt = pool('kerne-occt', 'OcctTessellator');
     await Promise.all([kerne.init(), occt.init()]);
@@ -230,7 +230,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const name = shortName(f);
     const { scene } = await importStep(new Uint8Array(bytes));
     const parts = scene.parts.filter((p) => p.brep);
-    const run = async (t: WorkerTessellator, req: TessellationRequest) => {
+    const run = async (t: PooledTessellator, req: TessellationRequest) => {
       const t0 = performance.now();
       const r = await t.tessellate(req).catch((e: Error) => e);
       return { r, ms: performance.now() - t0 };

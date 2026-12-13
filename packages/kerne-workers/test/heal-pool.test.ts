@@ -5,7 +5,7 @@ import { healFix, type Scene } from '@ncotb/cad-scene';
 import { type HealedPart, type HealProgress, healScene, type HealSceneOptions, type HealSceneProgress, poolHealer }
   from '../../cad-heal/src/index.ts';
 import { healTestScene } from '../../cad-heal/test/scene.ts';
-import { WorkerTessellator } from '../src/node.ts';
+import { KernePool, PooledTessellator } from '../src/node.ts';
 
 const job = { module: new URL('../../cad-heal/src/index.ts', import.meta.url).href, export: 'healJob' };
 const digest = (b: ArrayBuffer | undefined) => b && createHash('sha256').update(new Uint8Array(b)).digest('hex');
@@ -18,7 +18,7 @@ for (const [what, opts] of [['the default fixes', {}], ['pcurveMissingOnElementa
   test(`healScene in a pool's workers, 3 at once, gives what it gives serially, byte for byte (${what})`, async () => {
     const serial = healTestScene(), parallel = healTestScene(), before = healed(healTestScene());
     await healScene(serial, opts);
-    const pool = new WorkerTessellator({ workers: 3 });
+    const pool = new KernePool({ workers: 3 });
     await pool.init();
     const said: HealSceneProgress[] = [], done: number[] = [];
     try {
@@ -45,7 +45,7 @@ test('healScene: a healer elsewhere that fails leaves that part as imported with
   async () => {
   const scene = healTestScene(), before = healed(healTestScene()), reference = healTestScene();
   await healScene(reference);
-  const pool = new WorkerTessellator({ workers: 2 });
+  const pool = new KernePool({ workers: 2 });
   await pool.init();
   try {
     await healScene(scene, { concurrency: 2, healer: (req, progress) => req.source?.id === 100
@@ -68,7 +68,7 @@ test('healScene: a healer elsewhere that fails leaves that part as imported with
 test('healScene: a part past its time in a worker stays as imported, its warning naming where healing was',
   async () => {
   const scene = healTestScene(), before = healed(healTestScene());
-  const pool = new WorkerTessellator({ workers: 2 });
+  const pool = new KernePool({ workers: 2 });
   await pool.init();
   const hang = { module: new URL('./fake-backend.ts', import.meta.url).href, export: 'fakeJob' };
   try {

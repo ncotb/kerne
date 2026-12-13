@@ -24,7 +24,7 @@
     "@ncotb/tess-kerne": "0.5.0",
     "@ncotb/kerne-occt": "0.5.0",
     "@ncotb/kerne-smlib": "0.5.0",
-    "@ncotb/tess-workers": "0.5.0"
+    "@ncotb/kerne-workers": "0.5.0"
   },
   "devDependencies": {
     "@3mfconsortium/lib3mf": "2.5.0-fix.2",

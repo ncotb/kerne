@@ -339,12 +339,28 @@ test('per face: a face the primary leaves out is the fallback\'s alone, the rest
   const all = await new FallbackTessellator(fake('a', () => none), fake('b', sound)).tessellate(request());
   assert.deepEqual(warned(all), [['fallback.part', { primary: 'a', fallback: 'b',
     problems: [{ kind: 'faces', how: 'failed', count: 6 }] }]]);
-  // Face 23's triangles the fallback's (its vertices after the primary's), the others the primary's.
-  const n = sound().positions.length / 3;
-  for (const f of r.faces) {
-    const vs = [...r.indices.subarray(f.start, f.start + f.count)];
-    assert.ok(vs.length && vs.every((v) => (f.entityId === 23 ? v >= n : v < n)), `face ${f.entityId}`);
+  // Face 23's triangles the fallback's, the others the primary's (each face's corners by their coordinates); its
+  // vertices after the primary's; and only the vertices a triangle uses: the primary's kept faces' and face 23's of
+  // the fallback's.
+  const corners = (m: TessellationResult, id: number) => {
+    const out: string[] = [];
+    for (const f of m.faces) if (f.entityId === id) for (let k = f.start; k < f.start + f.count; k++) {
+      const v = m.indices[k]!;
+      out.push([...m.positions.subarray(3 * v, 3 * v + 3)].join(','));
+    }
+    return out.sort();
+  };
+  const src = sound(), fromA = new Set<number>(), fromB = new Set<number>();
+  for (const f of src.faces) for (let k = f.start; k < f.start + f.count; k++) {
+    (f.entityId === 23 ? fromB : fromA).add(src.indices[k]!);
   }
+  for (const f of r.faces) {
+    assert.deepEqual(corners(r, f.entityId!), corners(src, f.entityId!), `face ${f.entityId}`);
+    const vs = [...r.indices.subarray(f.start, f.start + f.count)];
+    assert.ok(vs.length && vs.every((v) => (f.entityId === 23 ? v >= fromA.size : v < fromA.size)),
+      `face ${f.entityId}`);
+  }
+  assert.equal(r.positions.length / 3, fromA.size + fromB.size, 'no vertex unused');
   // Off: the fallback's whole mesh.
   const w = new FallbackTessellator(fake('a', () => withoutFace(sound(), 23)), fake('b', sound), whole);
   await w.init();
@@ -417,6 +433,23 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
     [['warning', 'occt.printed', { text: 'x', charsLeftOut: 0 }],
     ['error', 'mesh.facesFailed', { count: 1, faces: [24] }]]);
   assert.equal(c.faces.reduce((n, f) => n + f.count, 0), c.indices.length);
+  // Only the vertices a kept triangle uses (the fixture's faces have 4 each): the first's 6 faces less 24 (none),
+  // 21 and the face across, and those two of the second's.
+  assert.equal(c.positions.length / 3, 4 * (6 - 3) + 4 * 2);
+  // With normals on both, each vertex's own: each source's normal coding its source (sign) and vertex (value - 1).
+  const withNormals = (r: TessellationResult, sign: number) => {
+    const normals = new Float32Array(r.positions.length);
+    for (let v = 0; v < normals.length / 3; v++) normals[3 * v] = sign * (v + 1);
+    return { ...r, normals };
+  };
+  const cn = composeResults(model, withNormals(a, 1), withNormals(b, -1), new Set([21, across]));
+  assert.equal(cn.positions.length / 3, 20);
+  for (const f of cn.faces) for (let k = f.start; k < f.start + f.count; k++) {
+    const v = cn.indices[k]!, x = cn.normals![3 * v]!, from = x > 0 ? a : b, i = Math.abs(x) - 1;
+    assert.equal(x > 0, f.entityId !== 21 && f.entityId !== across, `face ${f.entityId}'s vertex's source`);
+    assert.deepEqual([...cn.positions.subarray(3 * v, 3 * v + 3)], [...from.positions.subarray(3 * i, 3 * i + 3)]);
+    assert.ok(i >= from.faces.find((g) => g.entityId === f.entityId)!.start / 6 * 4, `face ${f.entityId}`);
+  }
 });
 
 test('per face: the face a join can\'t close an edge for, the fallback\'s; its faces joined to the primary\'s',

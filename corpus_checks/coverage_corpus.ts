@@ -1,5 +1,5 @@
 // Coverage: every face of every B-rep part through our own tessellator (tess-kerne), with OCCT (its native route) and
-// SMLib run beside it as references, each in a tess-workers pool at the medium profile (PROFILE). Nothing is skipped
+// SMLib run beside it as references, each in a kerne-workers pool at the medium profile (PROFILE). Nothing is skipped
 // for a reference failing: the parts and faces where OCCT or SMLib fail are where ours must succeed without one.
 //   - each backend's status per part: ok, partial (some faces without triangles), no triangles, error (thrown),
 //     timeout, crash;
@@ -56,7 +56,7 @@
 //                listed from 16 up, and a line per part into <prefix>.<pid>.tsv (one file per process): the part,
 //                its rounds (>=N where over CPU_MS: the last round seen), faces still wanting splits when the rounds
 //                ran out, faces failed, CPU ms, triangles, ours's status
-//   CPU_MS=<ms>     ours's limit per part in its worker thread's CPU time (tess-workers' cpuTimeoutMs, default
+//   CPU_MS=<ms>     ours's limit per part in its worker thread's CPU time (kerne-workers' cpuTimeoutMs, default
 //                120000: a part slower than that fails for development's purposes either way), 4 x it in wall time
 //                the backstop (at least 60 s); a part stopped at it is its own status, "over N s CPU", listed with
 //                its last progress (a performance worklist), and run again alone at the end (all three backends,
@@ -76,7 +76,7 @@ import type { TessellationRequest, TessellationResult } from '../packages/cad-sc
 import { coded, MESH_PROFILES, type Part, PoolError, TessellationError } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { type RequestTimes, WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { type RequestTimes, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauseKeys, failedCauses, failedKinds, thrownClass }
   from './kerne_causes.ts';
 import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
@@ -89,6 +89,12 @@ import {
   addAngles, aspectEdge, deviationBin, faceAngles, faceDeviation, faceTriangles, freshAngles, freshShapes, meshExtent,
   minRadius, quantile, ratioBin, triangleShape, type Angles, type FaceAngles,
 } from './shape_survey.ts';
+import { logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'], env: { CHILDREN: '6' } },
+};
 
 const EXAMPLES = 4;
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -149,7 +155,7 @@ const fine = (s: PartStatus) => s === 'ok' || s === 'no faces';
 
 let maxBytes = 1000e6;
 // (Set by the check's setup: in each child, and in the main process for the alone reruns.)
-let pools!: Record<Backend, WorkerTessellator>;
+let pools!: Record<Backend, PooledTessellator>;
 
 /** A thrown error's status, by its code: ours's CPU limit, the pool's wall-time limit, a crash, or anything else. */
 const thrown = (e: Error): PartStatus => {
@@ -485,11 +491,11 @@ function readStep(f: string): Uint8Array {
 export const check: FileCheck<string, Tallies> = {
   async setup({ meshWorkers }) {
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
-    const pool = (pkg: string, cls: string, cpu: boolean) => new WorkerTessellator({
+    const pool = (pkg: string, cls: string, cpu: boolean) => new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls,
         ...(cpu && (INSERTIONS || ROUNDS) ? { options: { ...(INSERTIONS ? { countInsertions: true } : {}),
           ...(ROUNDS ? { countRounds: true } : {}) } } : {}) }, workers,
-      ...(cpu ? { cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS } : { timeoutMs: TIMEOUT_MS }) });
+      ...(cpu ? { cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS } : { timeoutMs: TIMEOUT_MS }) }));
     pools = { kerne: pool(PKG.kerne, 'KerneTessellator', true), occt: pool(PKG.occt, 'OcctTessellator', false),
       smlib: pool(PKG.smlib, 'SmlibTessellator', false) };
     // (Named so a backend that won't start fails the run saying which: runner.ts.)
@@ -513,7 +519,7 @@ export const check: FileCheck<string, Tallies> = {
       // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time.)
       const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(req).catch((e: Error) => e)));
       const ours = rs[0]!;
-      const times = ours instanceof Error ? undefined : pools.kerne.timesOf(ours);
+      const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
       return { p, times, r: Object.fromEntries(BACKENDS.map((b, i) => [b, rs[i]!])) as
         Record<Backend, TessellationResult | Error> };
     }));
@@ -839,11 +845,12 @@ function report(label: string, T: Tallies): void {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   // (runFiles reads it, in this process.)
   process.env.IDLE_MS ??= '0';
   console.log(await checkHeader());
-  maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
-  const ls = lists(process.argv[2]);
+  maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const ls = lists(argv[0]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));
   const files = ls.flatMap((l) => corpusFiles(l).map((f) => ({ path: f, job: label(l) })));
   const listOf = new Map(files.map((f) => [f.path, f.job]));
@@ -860,7 +867,7 @@ if (import.meta.main) {
     }
     addInto(into, { ...r, tally: new Map() });
   };
-  await runFiles(import.meta.url, check, files, process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, files, argv, (f, out) => {
     const into = per.get(listOf.get(f)!)!;
     if ('error' in out) {
       into.failedFiles++;
@@ -885,7 +892,7 @@ if (import.meta.main) {
   const aloneLines: string[] = [];
   const aloneLoad = (await import('node:os')).loadavg()[0]!.toFixed(1);
   if (deferred.length) {
-    await check.setup!({ meshWorkers: 3, args: process.argv.slice(2) });
+    await check.setup!({ meshWorkers: 3, args: argv });
     const byFile = new Map<string, string[][]>();
     for (const [l, file, ...rest] of deferred) byFile.set(file!, [...(byFile.get(file!) ?? []), [l!, ...rest]]);
     for (const [file, rows] of byFile) {
@@ -898,7 +905,7 @@ if (import.meta.main) {
         const ours = await pools.kerne.tessellate(req).catch((e: Error) => e);
         const [occt, smlib] = await Promise.all([pools.occt.tessellate(req).catch((e: Error) => e),
           pools.smlib.tessellate(req).catch((e: Error) => e)]);
-        const times = ours instanceof Error ? undefined : pools.kerne.timesOf(ours);
+        const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
         const facesBefore = per.get(l!)!.faces;
         await tallyPart(per.get(l!)!, file, shortName(file), p, times, { kerne: ours, occt, smlib });
         const tallied = per.get(l!)!.faces - facesBefore;
@@ -950,8 +957,9 @@ if (import.meta.main) {
     const os = await import('node:os');
     console.log(`\n### Parts over ${CPU_MS / 1000} s of CPU, run again alone at the end (load ${os.loadavg()[0]!
       .toFixed(1)} at the start): the verdict under the run's load; alone`);
-    const alone = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'),
-      export: 'KerneTessellator' }, workers: 1, cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS });
+    const alone = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'),
+        export: 'KerneTessellator' }, workers: 1, cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS }));
     await alone.init();
     const byFile = new Map<string, string[][]>();
     for (const c of capped) {
@@ -968,7 +976,7 @@ if (import.meta.main) {
           origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true }).catch((e: Error) => e);
         const ids = Array.from({ length: p.brep!.model.face.surface.length }, (_, i) => p.brep!.model.face.id[i]!);
         const o = outcome(r, ids);
-        const times = r instanceof Error ? undefined : alone.timesOf(r);
+        const times = r instanceof Error ? undefined : alone.pool.timesOf(r);
         const t = times ? ` (${((times.cpuMs ?? NaN) / 1000).toFixed(1)} s CPU, ${(times.wallMs / 1000).toFixed(1)} s `
           + 'wall)' : '';
         console.log(`  ${where}: under load ${OVER} (${why}); alone ${o.status}${t}${o.why ? `: ${o.why}` : ''}`);

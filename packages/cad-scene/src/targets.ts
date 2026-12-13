@@ -77,7 +77,7 @@ export interface Target {
   ceiling: number;
   /**
    * The resources a part may take under it where they differ from the host's defaults: `timeoutMs` a part's meshing
-   * in a worker (absent: the pool's, tess-workers' DEFAULT_TIMEOUT_MS). A host with a lower limit of its own keeps
+   * in a worker (absent: the pool's, kerne-workers' DEFAULT_TIMEOUT_MS). A host with a lower limit of its own keeps
    * it (targetTimeoutMs).
    */
   limits?: { timeoutMs?: number };

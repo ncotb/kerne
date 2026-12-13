@@ -12,6 +12,12 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, diagnosticKey, shortName as short } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  import_corpus: { args: ['test_corpus/third_party.txt'] },
+};
 
 /** A file's tallies, or the run's (addInto); `problems` each a count and its first example, in file order. */
 const fresh = () => ({ t: { files: 0, components: 0, leafProducts: 0, rootParts: 0, parts: 0, partInstances: 0,
@@ -88,11 +94,12 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
-  checkModels = process.argv[3] !== 'none';
+  checkModels = argv[1] !== 'none';
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) process.stderr.write(`${short(f)}: failed: ${out.error}\n`);
       else merge(all, out.result);
     });

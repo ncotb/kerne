@@ -39,7 +39,7 @@ export interface ImportOptions extends OpenOptions {
    * Healing the parts' B-rep models (cad-heal's healScene) at the end of importStep, so every consumer, exports
    * included, gets the healed scene: on by `heal.heal`, else HEAL_BY_DEFAULT; under it each fix on or off by name
    * (`fixes`), `progress` told where it is; `healer` and `concurrency` heal parts elsewhere, several at once (a
-   * pool's workers: tess-workers' `run` with cad-heal's healJob). Its diagnostics are the scene's. sceneFromStep
+   * pool's workers: kerne-workers' `run` with cad-heal's healJob). Its diagnostics are the scene's. sceneFromStep
    * doesn't heal.
    */
   heal?: HealSceneOptions;

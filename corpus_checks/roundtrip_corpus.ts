@@ -1,4 +1,4 @@
-// Importers' plan, phase 4: every corpus file imported, tessellated with our OCCT backend (a tess-workers pool, the
+// Importers' plan, phase 4: every corpus file imported, tessellated with our OCCT backend (a kerne-workers pool, the
 // coarse profile, edges), exported with extras in each form below, read back with our importers (threejs-import,
 // gltf-import), and compared with what was written by cad-scene's viewDifferences: placement by placement, names along
 // the tree, visibility, every triangle's corners in the world with its face id and colour, every shared and free edge,
@@ -27,7 +27,7 @@
 // only where it changed what the form compares (not the edge in the 3MF forms, which compare no lines, nor the hidden
 // part where the form skips hidden placements; not a scene without a material, root or edge).
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
-// Usage: node --max-old-space-size=12000 corpus_checks/roundtrip_corpus.ts [file-list.txt] [max MB, default 2]
+// Usage: node --max-old-space-size=12000 corpus_checks/roundtrip_corpus.ts [file-list.txt] [max MB, default 1000]
 // (progress on standard error)
 
 import fs from 'node:fs';
@@ -41,13 +41,19 @@ import { threejsChunks } from '../packages/threejs-export/src/index.ts';
 import { importGltf } from '../packages/gltf-import/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { importThreejs } from '../packages/threejs-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  roundtrip_corpus: { args: FULL },
+};
 
 // The process's own meshing pool and workers.
-let tess: WorkerTessellator, workers = 1;
+let tess: PooledTessellator, workers = 1;
 const STRING_LIMIT = 2 ** 29 - 24;
 const plant = process.env.PLANT;
 const unitName = process.env.UNIT;
@@ -148,8 +154,9 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers }) {
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
   async file(f) {
@@ -265,9 +272,10 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
-  const all = corpusFiles(process.argv[2]);
+  const maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const all = corpusFiles(argv[0]);
   const list = all.filter((f) => fs.statSync(f).size <= maxBytes);
   const skipped = all.length - list.length;
   const totals = Object.fromEntries(FORMS.map((x) => [x, zero()])) as Totals;
@@ -275,7 +283,7 @@ if (import.meta.main) {
   const empty: string[] = [], unseen: string[] = [];
   let files = 0;
   const t0 = Date.now();
-  await runFiles(import.meta.url, check, list.map((f) => ({ path: f, job: undefined })), process.argv.slice(2),
+  await runFiles(import.meta.url, check, list.map((f) => ({ path: f, job: undefined })), argv,
     (f, out) => {
       files++;
       if ('error' in out) {

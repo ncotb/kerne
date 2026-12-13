@@ -1,5 +1,5 @@
 // The SMLib backend against our OCCT backend (its native route), part by part: every B-rep part of every corpus file
-// is meshed from its model by both (kerne-smlib and kerne-occt, each in a tess-workers pool, so a hang costs only its
+// is meshed from its model by both (kerne-smlib and kerne-occt, each in a kerne-workers pool, so a hang costs only its
 // timeout) at the medium profile with measures, and compared face by face:
 //   - status: SMLib ok, failed (an error), timed out or crashed, empty, when OCCT meshes the part;
 //   - faces: OCCT's meshed faces SMLib leaves without triangles; faces SMLib meshes that OCCT doesn't;
@@ -19,17 +19,23 @@ import type { TessellationRequest, TessellationResult } from '../packages/cad-sc
 import { faceFailures, failedPart, MESH_PROFILES } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
 import { thrownClass } from './kerne_causes.ts';
 import { corpusFiles, diagnosticKey, errorKey, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  smlib_occt: { args: FULL },
+};
 
 const EXAMPLES = 4;
 const { linearDeflection: LIN_MM, angularDeflection: ANG } = MESH_PROFILES.medium;
 
-let maxBytes = 1000e6, smlib: WorkerTessellator, occt: WorkerTessellator;
+let maxBytes = 1000e6, smlib: PooledTessellator, occt: PooledTessellator;
 
 type R = TessellationResult;
 
@@ -212,8 +218,8 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
-    const pool = (pkg: string, cls: string, options?: Record<string, unknown>) => new WorkerTessellator({
-      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, options }, workers });
+    const pool = (pkg: string, cls: string, options?: Record<string, unknown>) => new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, options }, workers }));
     smlib = pool('kerne-smlib', 'SmlibTessellator', process.env.SMLIB_TIMES ? { times: true } : undefined);
     occt = pool('kerne-occt', 'OcctTessellator');
     await Promise.all([smlib.init(), occt.init()]);
@@ -237,7 +243,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const facesDir = process.env.FACES;
     const { scene } = await importStep(new Uint8Array(bytes));
     const parts = scene.parts.filter((p) => p.brep);
-    const run = async (t: WorkerTessellator, req: TessellationRequest) => {
+    const run = async (t: PooledTessellator, req: TessellationRequest) => {
       const t0 = performance.now();
       const r = await t.tessellate(req).catch((e: Error) => e);
       return { r, ms: performance.now() - t0 };
@@ -409,15 +415,16 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
-  maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
+  maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();
   const perBackend = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
   const rows: string[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) rows.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`);
       else {
         for (const [k, t] of out.result.tally) {
