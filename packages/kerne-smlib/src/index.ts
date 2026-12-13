@@ -2,15 +2,16 @@
 // native/smlib_tess.cpp (build with ./build-smlib.sh, then ./build.sh). SMLib (NVIDIA's usd-brep, Apache-2.0) builds
 // each part's B-rep model, heals it and meshes it; our wrapper is AGPL-3.0-only, as the module is as a whole.
 
-import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo, TriangleEstimator }
-  from '@ncotb/cad-scene';
+import { openBrep } from '@ncotb/cad-brep';
+import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
 import { BackendError, edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
-import { type BudgetPlan, DEFAULT_MEMORY_BUDGET, planBudget } from './budget.ts';
+import { type BudgetPlan, DEFAULT_MEMORY_BUDGET, planBudget, surfaceKinds } from './budget.ts';
 
 export { builderWarnings, FAILURE_KINDS, meshDiagnostics, partFailed } from './builder.ts';
 export {
-  type BudgetPlan, BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, UNMEASURED_RATIO,
+  type BudgetPlan, BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, surfaceKinds,
+  UNMEASURED_RATIO,
 } from './budget.ts';
 
 interface SmlibModule {
@@ -57,7 +58,7 @@ interface SmlibModule {
 const KINDS: EdgeKind[] = ['shared', 'seam', 'free', 'degenerate'];
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 13;
+const ADAPTER = 14;
 
 
 /** The upstream source the module is built from (third_party/pull.sh). */
@@ -95,16 +96,11 @@ export interface SmlibInitOptions {
   /** Give each result SMLib's own times (`result.smlib.times`); off by default, so results are the same each run. */
   times?: boolean;
   /**
-   * The part's memory budget in bytes (budget.ts): a part whose estimate passes it meshed coarser, or refused where
-   * even the coarsest deflection doesn't fit; 0: none; absent: WebAssembly's 4 GB less half a GB. A request's
-   * memoryBudget takes its place for that request. Only with `estimate`.
+   * The part's memory budget in bytes (budget.ts), for a request with expected counts (its expectedTriangles): a part
+   * whose estimate passes it meshed coarser, or refused where even the coarsest deflection wouldn't fit; 0: none;
+   * absent: WebAssembly's 4 GB less half a GB. A request's memoryBudget takes its place for that request.
    */
   memoryBudget?: number;
-  /**
-   * What the memory budget estimates parts with (tess-kerne's expected triangles): kerne-workers' worker supplies its
-   * own (the backend's info has takesEstimator). Without one, no budget: its info's version says "unbudgeted".
-   */
-  estimate?: TriangleEstimator;
 }
 
 export interface SmlibOptions {
@@ -132,14 +128,13 @@ async function wasmId(bytes: BufferSource): Promise<string> {
 export class SmlibTessellator implements Tessellator {
   readonly info: TessellatorInfo = {
     name: 'smlib', version: SOURCE, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true,
-    supportsEdges: true, supportsCurves: true, takesEstimator: true,
+    supportsEdges: true, supportsCurves: true,
   };
   readonly heal: boolean;
   readonly scale: number;
   private m?: SmlibModule;
   private times = false;
   private memoryBudget: number | undefined;
-  private estimate: TriangleEstimator | undefined;
   /** SMLib's printed messages during a call: dropped (it prints debugging text only). */
   constructor(opts: SmlibOptions = {}) {
     this.heal = opts.heal ?? true;
@@ -154,9 +149,8 @@ export class SmlibTessellator implements Tessellator {
     const { glue, wasm, version } = opts;
     this.times = opts.times ?? false;
     this.memoryBudget = opts.memoryBudget;
-    this.estimate = opts.estimate;
     // (In its info, for a cache's key: a mesh made under one budget isn't another's.)
-    if (opts.memoryBudget !== undefined && opts.estimate) this.info.memoryBudget = opts.memoryBudget;
+    if (opts.memoryBudget !== undefined) this.info.memoryBudget = opts.memoryBudget;
     if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
       'kerne-smlib: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
       'needsVersion');
@@ -191,8 +185,7 @@ export class SmlibTessellator implements Tessellator {
         + 'with the exports packages/kerne-smlib/build.sh lists?', 'moduleLacks', { missing });
     }
     this.info.version = `${version ?? SOURCE}${id ? `, wasm ${id}` : ''}, adapter ${ADAPTER}`
-      + (this.heal ? '' : ', unhealed') + (this.scale === 1 ? '' : `, scale ${String(this.scale)}`)
-      + (this.estimate ? '' : ', unbudgeted');
+      + (this.heal ? '' : ', unhealed') + (this.scale === 1 ? '' : `, scale ${String(this.scale)}`);
   }
 
   async tessellate(req: TessellationRequest): Promise<TessellationResult> {
@@ -203,8 +196,9 @@ export class SmlibTessellator implements Tessellator {
         { format: req.format });
     }
     const origin = req.origin ?? [0, 0, 0];
-    const plan: BudgetPlan = this.estimate
-      ? await planBudget(req, req.memoryBudget ?? this.memoryBudget ?? DEFAULT_MEMORY_BUDGET, this.estimate)
+    // (Only a request with counts has a budget: the model's kinds read only then.)
+    const plan: BudgetPlan = req.expectedTriangles ? planBudget(req, req.memoryBudget ?? this.memoryBudget
+      ?? DEFAULT_MEMORY_BUDGET, surfaceKinds(openBrep(req.data)))
       : { linearDeflection: req.linearDeflection, estimate: 0 };
     if (plan.refused) {
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [],

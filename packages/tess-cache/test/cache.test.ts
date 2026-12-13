@@ -157,6 +157,18 @@ test('the key changes with the backend, every request option and the payload, an
   assert.equal(await cacheKey({ ...info, memoryBudget: 2 ** 31 }, req), budgeted);
   assert.equal(await cacheKey({ ...info, memoryBudget: 2 ** 30 }, { ...req, memoryBudget: 2 ** 31 }), budgeted);
   assert.notEqual(await cacheKey({ ...info, memoryBudget: 2 ** 30 }, req), budgeted);
+  // The primary's counts a fallback is given (expectedTriangles): absent keys as before; each id, count (NaN: none)
+  // and the part's size keys.
+  assert.equal(await cacheKey(info, { ...req, expectedTriangles: undefined }), k);
+  const counts = (entityId: number[], expected: number[], partSize = 10) => ({ ...req, expectedTriangles: {
+    entityId: new Uint32Array(entityId), expected: new Float64Array(expected), partSize } });
+  const counted = await cacheKey(info, counts([1, 2], [10, 20]));
+  assert.notEqual(counted, k);
+  assert.equal(await cacheKey(info, counts([1, 2], [10, 20])), counted);
+  for (const other of [counts([1, 3], [10, 20]), counts([1, 2], [10, 21]), counts([1, 2], [10, NaN]),
+    counts([1, 2], [10, 20], 11), counts([1], [10]), counts([1, 2, 3], [10, 20, 30])]) {
+    assert.notEqual(await cacheKey(info, other), counted, JSON.stringify(other.expectedTriangles));
+  }
   // Options the backend's init was given that change meshes (TessellatorInfo.meshOptions): each name and value keys,
   // in any order; none, or an empty set, keys as before.
   assert.equal(await cacheKey({ ...info, meshOptions: {} }, req), k);
