@@ -138,7 +138,8 @@ export function openColumns<T extends TableSpecs>(layout: ColumnLayout<T>, input
   const columns = columnsOf(layout.tables), header = headerBytes(columns.length);
   const buffer = input instanceof ArrayBuffer ? input
     : input.byteLength === input.buffer.byteLength && input.buffer instanceof ArrayBuffer
-      ? input.buffer : input.slice().buffer;
+      // (A copy: a Node Buffer's slice is a view, its buffer the whole pool readFileSync filled.)
+      ? input.buffer : new Uint8Array(input).buffer;
   if (buffer.byteLength < header) throw new BrepFormatError('tooShort', { bytes: buffer.byteLength });
   const head = new DataView(buffer);
   const magic = String.fromCharCode(...new Uint8Array(buffer, 0, 4));

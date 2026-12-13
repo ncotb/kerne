@@ -19,7 +19,7 @@ function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
     expected: 50, expectedSource: EXPECTED.firstMeshing, unsewnEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
     ...x };
   const { partSize = 100, ...cols } = v as Record<string, number>;
-  return { entityId: Float64Array.of(7), partSize,
+  return { entityId: Uint32Array.of(7), partSize,
     ...Object.fromEntries(Object.entries(cols).map(([k, n]) => [k, Float64Array.of(n)])) } as unknown as FaceRecords;
 }
 
@@ -167,7 +167,7 @@ test('a face\'s overall class its worst criterion\'s; unverified and unchecked d
 
 test('the targets as tess-kerne\'s README has them; describeTarget names each criterion\'s limit, the meshing '
   + 'limits and the fallback\'s trigger', () => {
-  assert.deepEqual(TARGETS.rendering.meshing, { minAngle: deg(10) });
+  assert.deepEqual(TARGETS.rendering.meshing, { minAngle: deg(10), deflectionFloor: 1e-5 });
   assert.deepEqual(TARGETS.manufacturing.meshing, { minAngle: deg(10), elementaryStretchCap: 16 });
   assert.deepEqual(TARGETS.analysis.meshing, { minAngle: deg(10), maxEdge: 0.05, elementaryStretchCap: 1,
     elementaryWidthSize: 1, freeFormStretchCap: 1, elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000,

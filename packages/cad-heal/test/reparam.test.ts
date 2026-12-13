@@ -54,6 +54,7 @@ for (const [name, pcurve, range, want] of [
     for (let k = 1; k < 4; k++) assert.equal(r.model.coedge.pcurve[k], d.coedge.pcurve[k]);
     assert.equal(r.diagnostics.length, 1);
     assert.equal(dataOf(r.diagnostics[0], 'heal.pcurvesReparam').count, 1);
+    assert.equal(r.diagnostics[0]!.severity, 'info', 'an exact rewrite: an info');
     const a = await analysisFor(r.model, r.analysis!);
     assert.equal(a.coedge.pcurveFrom[0], PROVENANCE.healed);
     assert.equal(a.coedge.pcurveFrom[1], PROVENANCE.given);
@@ -226,7 +227,9 @@ for (const [name, use] of [
       const e = r.model.coedge.edge[1]!;
       assert.deepEqual([...r.model.edge.range.subarray(2 * e, 2 * e + 2)], [0, 5 - 1e-9]);
       assert.equal(r.model.coedge.pcurve[1], d.coedge.pcurve[1], 'the p-curve itself kept');
-      assert.equal(dataOf(r.diagnostics.find((x) => x.code === 'heal.pcurvesToRange'), 'heal.pcurvesToRange').count, 1);
+      const said = r.diagnostics.find((x) => x.code === 'heal.pcurvesToRange');
+      assert.equal(dataOf(said, 'heal.pcurvesToRange').count, 1);
+      assert.equal(said!.severity, 'info', 'a change by rounding: an info');
       assert.equal((await analysisFor(r.model, r.analysis!)).edge.rangeFrom[e], PROVENANCE.healed);
     });
 }

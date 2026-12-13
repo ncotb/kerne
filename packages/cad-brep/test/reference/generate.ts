@@ -41,6 +41,19 @@ function fixture(name: string, variant: string, T: Similarity, data: BrepData, f
   return { file, data, facts, cases, json };
 }
 
+/** The cases with their curves (entities' and input's: `curve`, `a.curve`, `b.curve`) the buffer's rows. */
+function withRows(cases: CaseRecord[], curveRow: (row: number) => number): CaseRecord[] {
+  const at = (o: unknown) => {
+    const x = o as { curve?: unknown } | undefined;
+    if (typeof x?.curve === 'number') x.curve = curveRow(x.curve);
+  };
+  for (const c of cases) {
+    if (c.entities.curve) c.entities.curve = c.entities.curve.map(curveRow);
+    at(c.input), at(c.input.a), at(c.input.b);
+  }
+  return cases;
+}
+
 /** Every fixture, in order: shapes as listed, each at every variant, then the cases' models at s1. */
 export function fixtures(): Fixture[] {
   const out: Fixture[] = [];
@@ -55,8 +68,8 @@ export function fixtures(): Fixture[] {
     const m = new Maker(IDENTITY, c.uncertainty);
     m.size = c.size;
     const records = c.make(m);
-    const { data, facts } = m.finish();
-    out.push(fixture(c.name, 's1', IDENTITY, data, facts, records(data), c.uncertainty));
+    const { data, facts, curveRow } = m.finish();
+    out.push(fixture(c.name, 's1', IDENTITY, data, facts, withRows(records(data), curveRow), c.uncertainty));
   }
   return out;
 }

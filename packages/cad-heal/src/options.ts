@@ -50,13 +50,16 @@ import type { HealProgress } from './progress.ts';
  * runs after the topology fixes and the ends' settling, before the face bounds and orientShells: a shell's detached
  * closed piece whose faces lie on each other, facing opposite ways, within the part's tolerance, enclosing no
  * volume (a slit narrower than the tolerance, its walls come off the solid once their slivers and edges are merged)
- * dropped (fix/flat.ts).
+ * dropped (fix/flat.ts). `finDrop` runs after sliverCollapse, before loopSense: two faces of one shell lying on
+ * each other, facing opposite ways, within the part's tolerance, sharing their rim and joined to the rest of the
+ * shell along a root of coincident edge pairs (a plate thinner than the tolerance whose rims sliverCollapse removed)
+ * both removed, the root's pairs merged so the shell closes where the fin stood (fix/fin.ts).
  * (The order is also the healing row's bit order: a fix added goes last.)
  */
 export const HEAL_FIXES = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
   'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
   'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose',
-  'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop'] as const;
+  'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop'] as const;
 export type HealFix = (typeof HEAL_FIXES)[number];
 
 /**
@@ -125,7 +128,7 @@ export const PCURVE_FIT_TOLERANCE = 0.0025;
  * The version of what healing makes: bumped when the same model and options heal to other bytes, so a model healed by
  * another version is healed again from its source's values rather than taken as healed (the analysis's healing row).
  */
-export const HEAL_VERSION = 30;
+export const HEAL_VERSION = 31;
 
 /** The fixes as the analysis's healing row holds them: a bit per fix, in HEAL_FIXES order. */
 export function fixesMask(fixes: Iterable<HealFix>): number {

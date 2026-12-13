@@ -116,8 +116,9 @@ const ids = (x: unknown): number[] => (Array.isArray(x) ? x.map(Number) : []);
  * the folds, with their ids. */
 export function meshDiagnostics(diag: Record<string, unknown>): { stats: SmlibStats; diagnostics: Diagnostic[] } {
   const stats: SmlibStats = { failures: Number(diag.failures ?? 0), leftOut: Number(diag.leftOut ?? 0),
-    retried: Number(diag.retried ?? 0), improved: Number(diag.improved ?? 0), folded: Number(diag.folded ?? 0),
-    unjoined: Number(diag.unjoined ?? 0) };
+    retried: Number(diag.retried ?? 0), improved: Number(diag.improved ?? 0),
+    remeasured: Number(diag.remeasured ?? 0), remeasuredFine: Number(diag.remeasuredFine ?? 0),
+    folded: Number(diag.folded ?? 0), unjoined: Number(diag.unjoined ?? 0) };
   const diagnostics: Diagnostic[] = [];
   const failed = stats.failures + stats.leftOut;
   if (failed) {

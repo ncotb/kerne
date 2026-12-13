@@ -18,7 +18,8 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  partFeed, tessellateScene, classifyAll, CRITERIA, type Criterion, type Deflections, type Lod, type Diagnostic,
+  partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
+  type Lod, type Diagnostic,
   type ExportView, hasCode, type LengthUnitName,
   type Scene, type TargetName, type Tessellator, type Tidier, workTimes, type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
@@ -246,7 +247,7 @@ ${PROFILE_LINES}
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
-                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop (all on by default but
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -266,7 +267,9 @@ ${PROFILE_LINES}
                            in another order or sense than the source gives; loopSense takes a face's free edge on
                            a circle the other way round where its loops would otherwise wind round its surface as
                            no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
-                           other, facing opposite ways, within the tolerance, enclosing no volume)
+                           other, facing opposite ways, within the tolerance, enclosing no volume; finDrop drops a
+                           fin, two faces back to back within the tolerance still joined to the shell, closing
+                           the shell along its root)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:
@@ -966,9 +969,10 @@ function levelOf(part: Scene['parts'][number], target: string, d: Deflections, m
 
 /**
  * The faces withheld under the target (each level's Lod.withheld), and how many are in error by each criterion: their
- * records classed again as the target's judge classed them (cad-scene's classifyAll, at the level's deflections).
+ * records classed again as the target's judge classed them (cad-scene's classifyAll, at the level's deflections, the
+ * linear one floored as the target floors it).
  */
-function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
+export function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
   StepconvSummary['withheld']> {
   const t = TARGETS[target as TargetName]!;
   const by: Partial<Record<Criterion, number>> = {};
@@ -978,7 +982,9 @@ function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: num
     if (!lod?.withheld?.length || !lod.records) continue;
     const withheld = new Set(lod.withheld);
     faces += withheld.size;
-    const { faces: classed } = classifyAll(lod.records, t, { linearDeflection: lod.linearDeflection!,
+    // (Judged as tessellateScene judged it: at the deflection the target floors the part's to.)
+    const lin = part.brep ? deflectionFor(t, lod.linearDeflection!, modelSize(part.brep.model)) : lod.linearDeflection!;
+    const { faces: classed } = classifyAll(lod.records, t, { linearDeflection: lin,
       angularDeflection: lod.angularDeflection! });
     for (const f of classed) {
       if (!withheld.has(f.entityId)) continue;

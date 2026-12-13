@@ -22,8 +22,9 @@ export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type Cri
   DIAGNOSTIC_MESSAGES, type DiagnosticCode, type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect,
   hasCode, IDS_NAMED, KEPT_HEAD, type MeshProblem, messageOf, namedIds, problemsWords, type TargetWords,
   type Thrown } from './codes.ts';
-export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, type HealDiagnosticData, healFix,
-  type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
+export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, type FinLeftWhy, HEAL_MESSAGES, type HealDiagnosticData,
+  healFix, type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy }
+  from './heal-codes.ts';
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
   type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
   type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
@@ -39,11 +40,11 @@ export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECT
   type RecordInputs, recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected }
   from './records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
-  type CriterionClass, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
-  resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
+  type CriterionClass, deflectionFor, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
+  modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
-export { JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult, type Joined,
-  type SplitFlipsWhy } from './join.ts';
+export { earsOf, JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult,
+  type Joined, POLYGON_MOST, type SplitFlipsWhy } from './join.ts';
 export { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 export { partFeed, type PartFeed } from './feed.ts';
 export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';

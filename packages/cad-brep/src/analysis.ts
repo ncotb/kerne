@@ -117,7 +117,8 @@ export interface Healing {
 /**
  * Whether a model is a healed one, by its analysis (analysisFor: of this model, else a BrepFormatError): its healing
  * row, or undefined where it has no analysis or the analysis has none (not healed). A healing row whose `fixes` is 0
- * is a model put back as its source. The authority on healing; a part's healing time (cad-scene's Brep.healMs) isn't.
+ * is a model put back as its source, not a healed one. The authority on healing: a part's healing time (cad-scene's
+ * Brep.healMs) is present exactly where this gives a row whose fixes aren't 0.
  */
 export async function healingOf(model: BrepData, analysis: BrepAnalysis | ArrayBuffer | Uint8Array | undefined):
   Promise<Healing | undefined> {

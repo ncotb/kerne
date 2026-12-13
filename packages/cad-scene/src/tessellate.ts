@@ -18,8 +18,8 @@ import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
 import { ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
 import { faceRecords } from './records.ts';
-import { classifyAll, type Criterion, type CriterionClass, CRITERIA, type FaceClass, resolveTarget, type Target,
-  type TargetName } from './targets.ts';
+import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass, modelSize,
+  resolveTarget, type Target, type TargetName } from './targets.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
@@ -392,10 +392,18 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   let done = 0;
   let next = 0;
   const join = opts.join ?? true, fill = opts.fill ?? true;
+  // A part's linear deflection under the target (its floor: deflectionFor), by its model.
+  const floored = new WeakMap<BrepData, number>();
+  const linearOf = (model: BrepData): number => {
+    let d = floored.get(model);
+    if (d === undefined) floored.set(model, d = deflectionFor(target, linearDeflection, modelSize(model)));
+    return d;
+  };
   // A part's request (also what 'cached' asks the tessellator about before dispatch).
   const requestOf = (part: Part & { brep: Brep }): TessellationRequest => ({
     format: 'cad-brep', data: new Uint8Array(part.brep.model.buffer), origin: part.origin,
-    linearDeflection, angularDeflection, edgeAngularDeflection, ...(minAngle !== undefined ? { minAngle } : {}),
+    linearDeflection: linearOf(part.brep.model), angularDeflection, edgeAngularDeflection,
+    ...(minAngle !== undefined ? { minAngle } : {}),
     ...limits, ...(opts.memoryBudget !== undefined ? { memoryBudget: opts.memoryBudget } : {}),
     ...(part.brep.analysis ? { analysis: new Uint8Array(part.brep.analysis.buffer) } : {}),
     edges: join || fill || opts.edges,
@@ -407,6 +415,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     const part = scene.parts[i]!;
     if (!part.brep) return;
     const brep = part.brep;
+    // (The deflection it's meshed and judged at; its level keeps the one asked, as levels are matched by it.)
+    const lin = linearOf(brep.model);
     const diagnostics = perPart[k]!;
     const source = part.sources[0];
     let mesh: Mesh | undefined;
@@ -419,12 +429,12 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       let r = await tess.tessellate({ ...requestOf(part as Part & { brep: Brep }), meter });
       back = performance.now();
       // (A tessellator that didn't measure them, run on this thread: measured here, before the join.)
-      if (records && !r.records) r = { ...r, records: faceRecords({ linearDeflection,
+      if (records && !r.records) r = { ...r, records: faceRecords({ linearDeflection: lin,
         ...(minAngle !== undefined ? { minAngle } : {}) }, r, brep.model) };
       // Joined, filled and oriented: by the tidier where there is one (its failure the part's, caught below).
       if (join || fill || (opts.orient ?? true)) {
         const tr: TidyRequest = { model: new Uint8Array(brep.model.buffer), result: r, options: {
-          deflection: linearDeflection, zip: false, join, fill, fillTolerance: opts.fillTolerance ?? true,
+          deflection: lin, zip: false, join, fill, fillTolerance: opts.fillTolerance ?? true,
           orient: opts.orient ?? true,
           ...(shellsOriented(brep.analysis) ? { healed: { backend: r.backend ?? backend } } : {}) } };
         r = (opts.tidier ? await opts.tidier(tr, meter) : tidyHere(brep.model, tr)).result;
@@ -434,7 +444,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       whose[k] = r.meshedBy;
       if (records) recordsOf[k] = r.records;
       if (target && r.records) {
-        const judged = judgeByTarget(r, target, { linearDeflection, angularDeflection, backend: tess.info.name,
+        const judged = judgeByTarget(r, target, { linearDeflection: lin, angularDeflection, backend: tess.info.name,
           ...(source ? { format: source.format } : {}) });
         r = judged.result;
         withheldOf[k] = judged.withheld;
@@ -532,13 +542,13 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     // Faces meshed short of or over their area (by the part's measures): errors, as faces that fail to mesh are.
     // (Faces without triangles are the backend's to say.)
     if (mesh && part.measures) {
-      const off = [...faceFailures(mesh, { measured: { measures: part.measures, deflection: linearDeflection } })]
+      const off = [...faceFailures(mesh, { measured: { measures: part.measures, deflection: lin } })]
         .filter(([, k]) => k === 'partly' || k === 'excess').map(([id]) => id).sort((a, b) => a - b);
       if (off.length) {
         diagnostics.push({ ...coded('error', 'mesh.areaOff', { faces: off }), ...(source ? { source } : {}) });
       }
     }
-    if (opts.outlines) mesh = outlined({ ...part, brep }, mesh, linearDeflection, edgeAngularDeflection,
+    if (opts.outlines) mesh = outlined({ ...part, brep }, mesh, lin, edgeAngularDeflection,
       diagnostics, source, part.measures);
     const box = mesh && meshBox(mesh);
     if (box) mesh!.box = box;

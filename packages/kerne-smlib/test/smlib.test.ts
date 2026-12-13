@@ -559,10 +559,14 @@ test('a real part (trj3_s1-id-203.stp): a face healing spoils, meshed again alon
 test('the module: its version names the build; init without a version for a compiled module is a caller bug',
   { skip }, async () => {
     const t = await backend();
-    assert.match(t.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+$/);
+    assert.match(t.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+, unbudgeted$/);
     const unhealed = new SmlibTessellator({ heal: false });
     await unhealed.init();
-    assert.match(unhealed.info.version, /, unhealed$/);
+    assert.match(unhealed.info.version, /, unhealed, unbudgeted$/);
+    // With an estimator, no "unbudgeted".
+    const budgeted = new SmlibTessellator();
+    await budgeted.init({ estimate: () => Promise.resolve(undefined) });
+    assert.match(budgeted.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+$/);
     const r = await unhealed.tessellate(request(MODELS.cube().finish()));
     assert.equal(areas(r).size, 6);
     const wasm = await WebAssembly.compile(fs.readFileSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm')));
@@ -935,7 +939,7 @@ test('the scale option: models built 32 and 1024 times larger give the same resu
     const tube = oneFace(c, turned, [[fwd(at(0))], [rev(at(5))]]);
     assert.ok(within(areas(await mesh(tube)).get(1)?.area, 20 * Math.PI, 0.01));
     await sameScaled('a revolution off the origin', tube);
-    assert.match((await scaledBackend(1024)).info.version, /, scale 1024$/);
+    assert.match((await scaledBackend(1024)).info.version, /, scale 1024, unbudgeted$/);
     for (const scale of [0, 0.5, 3, Infinity]) assert.throws(() => new SmlibTessellator({ scale }), RangeError);
   });
 
@@ -1347,10 +1351,41 @@ test('the wrong module for the glue (OCCT\'s): instantiation fails, and init rej
   }
 });
 
+test('a face whose coarse area is far off measured again finely, judged on that, and not retried', { skip },
+  async () => {
+    // A right triangle (legs 12 mm, 72 mm^2) in the flat middle of a bicubic B-spline whose outer pole columns lie
+    // 266 km away, as a real file's: SMLib's area at 1e-3 is far off it, at 1e-6 right.
+    const b = new BrepBuilder();
+    const nu = 93, nv = 44, knots = (n: number) => Array.from({ length: n + 1 }, (_, i) => i / n);
+    const ends = (n: number) => knots(n).map((_, i) => (i === 0 || i === n ? 4 : 1));
+    const poles = Array.from({ length: nu + 3 }, (_, i) => Array.from({ length: nv + 3 }, (_, j) => {
+      const x = -640 + i / (nu + 2) * 1280;
+      return j === 0 ? [x, -266000, -23000] : j === nv + 2 ? [x, 266000, -23000] : [x, -100 + j / (nv + 2) * 200, 0];
+    }));
+    const surface = b.addSurface({ kind: 'bspline', uDegree: 3, vDegree: 3, uKnots: knots(nu), vKnots: knots(nv),
+      uMultiplicities: ends(nu), vMultiplicities: ends(nv), poles, uClosed: false, vClosed: false,
+      selfIntersect: false, form: 'unspecified' });
+    const corners = [[0, 0, 0], [12, 0, 0], [0, 12, 0]], vs = corners.map((point) => b.addVertex({ point }));
+    const sides = corners.map((p, k) => {
+      const q = corners[(k + 1) % 3]!;
+      return fwd(b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: [q[0]! - p[0]!, q[1]! - p[1]!, 0],
+        magnitude: 1 }), start: vs[k]!, end: vs[(k + 1) % 3]!, sameSense: true, range: [0, 1] }));
+    });
+    const d = oneFace(b, surface, [sides]);
+    const r = await (await backend()).tessellate({ ...request(d, 0.1), edges: false, measures: false });
+    assert.deepEqual([r.smlib!.remeasured, r.smlib!.remeasuredFine, r.smlib!.retried], [1, 1, 0]);
+    assert.ok(!r.diagnostics.some((x) => hasCode(x, 'smlib.retried')));
+    assert.ok(within(areas(r).get(1)?.area, 72, 0.01), String(areas(r).get(1)?.area));
+    // With measures, the area is measured finely to begin with: nothing measured again.
+    const m = await (await backend()).tessellate({ ...request(d, 0.1), edges: false, measures: true });
+    assert.deepEqual([m.smlib!.remeasured, m.smlib!.retried], [0, 0]);
+  });
+
 test('result.smlib: SMLib\'s counts, 0 where nothing happened; its times only with the times option', { skip },
   async () => {
     const r = await (await backend()).tessellate(request(MODELS.cube().finish()));
-    assert.deepEqual(r.smlib, { failures: 0, leftOut: 0, retried: 0, improved: 0, folded: 0, unjoined: 0 });
+    assert.deepEqual(r.smlib, { failures: 0, leftOut: 0, retried: 0, improved: 0, remeasured: 0, remeasuredFine: 0,
+      folded: 0, unjoined: 0 });
     assert.ok(!r.diagnostics.some((d) => d.code), JSON.stringify(r.diagnostics));
     const t = new SmlibTessellator();
     await t.init({ times: true });

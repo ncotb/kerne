@@ -120,7 +120,8 @@ function patchAndLine() {
   b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 128], vKnots: [0, 128], uMultiplicities: [2, 2],
     vMultiplicities: [2, 2], poles: [[[0, 0, 0], [0, 128, 0]], [[128, 0, 0], [128, 128, 0]]], uClosed: false,
     vClosed: false, selfIntersect: false, form: 'unspecified' });
-  b.addCurve({ kind: 'line', point: [0, 0.25, 0], direction: [1, 0, 0], magnitude: 1 });
+  b.addItem({ kind: 'curve', ref: b.addCurve({ kind: 'line', point: [0, 0.25, 0], direction: [1, 0, 0],
+    magnitude: 1 }) });
   return b.finish();
 }
 
@@ -161,7 +162,8 @@ test('curveOffSurface: a strip narrower than the tolerance but long gets a grid 
   b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1], vKnots: [0, 1], uMultiplicities: [2, 2],
     vMultiplicities: [2, 2], poles: [[[0, 0, 0], [0, 0.5, 0]], [[100, 0, 0], [100, 0.5, 0]]], uClosed: false,
     vClosed: false, selfIntersect: false, form: 'unspecified' });
-  b.addCurve({ kind: 'line', point: [0, 0.25, 0], direction: [1, 0, 0], magnitude: 1 });
+  b.addItem({ kind: 'curve', ref: b.addCurve({ kind: 'line', point: [0, 0.25, 0], direction: [1, 0, 0],
+    magnitude: 1 }) });
   const d = b.finish();
   using g = new Geometry(module, new Uint8Array(d.buffer));
   let calls = 0;
@@ -179,7 +181,8 @@ test('curveOffSurface: a curve just below the surface finds its grid points in t
     b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1], vKnots: [0, 1], uMultiplicities: [2, 2],
       vMultiplicities: [2, 2], poles: [[[0, 0, 0], [0, 4, 0]], [[4, 0, 0], [4, 4, 0]]], uClosed: false,
       vClosed: false, selfIntersect: false, form: 'unspecified' });
-    b.addCurve({ kind: 'line', point: [0, 1, -0.01], direction: [1, 0, 0], magnitude: 1 });
+    b.addItem({ kind: 'curve', ref: b.addCurve({ kind: 'line', point: [0, 1, -0.01], direction: [1, 0, 0],
+      magnitude: 1 }) });
     const d = b.finish();
     using g = new Geometry(module, new Uint8Array(d.buffer));
     let calls = 0;
@@ -198,7 +201,7 @@ test('curveOffSurface: a surface\'s grid kept across calls, the cells of the sur
       vMultiplicities: [2, 2], poles: [[[0, 0, z], [0, 4, z]], [[4, 0, z], [4, 4, z]]], uClosed: false,
       vClosed: false, selfIntersect: false, form: 'unspecified' });
   }
-  b.addCurve({ kind: 'line', point: [0, 1, 0], direction: [1, 0, 0], magnitude: 1 });
+  b.addItem({ kind: 'curve', ref: b.addCurve({ kind: 'line', point: [0, 1, 0], direction: [1, 0, 0], magnitude: 1 }) });
   const d = b.finish();
   using g = new Geometry(module, new Uint8Array(d.buffer));
   // The grid's density is set by the first tolerance asked (1 here), so a fresh map asked 1 then 2 is the control.
