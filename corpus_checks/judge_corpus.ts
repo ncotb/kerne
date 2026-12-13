@@ -28,7 +28,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
 import { corpusFiles, shortName } from './corpus.ts';
-import { addInto, division, runFiles, type FileCheck } from './runner.ts';
+import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 
 const MODE = process.env.MODE === 'foreign' ? 'foreign' : 'kerne';
@@ -110,8 +110,9 @@ export const check: FileCheck<undefined, Tallies> = {
     if (bytes.length > maxBytes) { T.skippedBig++; return T; }
     T.files++;
     const name = shortName(f);
+    // (Its progress, healing a large file taking minutes, keeps the runner from taking the child for hung.)
     const heal = process.env.HEAL === '0' ? { heal: { heal: false } } : {};
-    const { scene } = await importStep(new Uint8Array(bytes), heal);
+    const { scene } = await importStep(new Uint8Array(bytes), { ...heal, ...importProgress(ctx) });
     const parts = scene.parts.filter((p) => p.brep);
     await Promise.all(parts.map(async (p) => {
       const where = `${name} #${p.sources[0]!.id}`;
