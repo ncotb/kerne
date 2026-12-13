@@ -13,8 +13,10 @@
 namespace cadoracle {
 
 using cadgeom::LocalFoot;
+using cadgeom::Range;
 using cadgeom::SurfaceDomain;
 using cadgeom::SurfaceInversion;
+using cadgeom::SurfacePoint;
 using cadgeom::Vec2;
 
 namespace {
@@ -27,6 +29,12 @@ namespace {
 constexpr double kLocalShare = 1;
 /** The global search's tolerance, as a share of the deflection (its feet clustered within it; the distance exact). */
 constexpr double kInvertShare = 1e-2;
+/**
+ * A failed local foot's window: the seed's (u, v) +/- this many times the point's 3D distance from the seed's point,
+ * over the surface's speed there in each direction (a local foot stalls where the speed changes fast: the window's
+ * margin is for that).
+ */
+constexpr double kWindowReach = 8;
 
 /** One sample's foot: its distance (NaN where unresolved), (u, v), and whether it's at a singularity. */
 struct Foot {
@@ -56,6 +64,17 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   // tess-kerne's refinement floor: the larger of the part's tolerance and a tenth of the deflection.
   const double floor = std::fmax(I.tols.part(), 0.1 * deflection);
   const double localLimit = kLocalShare * deflection, tol = kInvertShare * deflection;
+  // The surface's poles and apexes: a foot within tol of one is singular, wherever it was found. A local foot is never
+  // told so, and on a surface whose domain runs past its apex (a cone's both nappes) one from a vertex a rounding past
+  // the apex lands on the other nappe, its normal reversed.
+  std::vector<cadgeom::Singularity> singular;
+  S->singularities(singular);
+  std::erase_if(singular, [](const cadgeom::Singularity& s) { return s.kind == cadgeom::Singularity::normalVanishes; });
+  const auto atSingular = [&](Vec3 p) {
+    for (const cadgeom::Singularity& s : singular)
+      if (norm(p - s.point) <= tol) return true;
+    return false;
+  };
 
   // The face's vertices numbered locally, in the order its triangles first use them (scratch.local: -1 where unused,
   // restored before returning).
@@ -89,21 +108,45 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     }
   out.boundaryWork += 3 * m.triangles;
 
-  // A point's foot: from `seed` locally where that lands within localLimit, else globally (seeded by it).
+  // A point's foot: from `seed` locally where that lands within localLimit; else the global search in a window round
+  // the seed, where that lands within it; else the global search over the domain. Each global search is for the
+  // distance alone (a point at it, the normal's there): a window's distance is never less than the domain's, so a
+  // foot taken from a window can only overstate a distance, as a local one can.
+  const auto global = [&](Vec3 x, Range ru, Range rv, const Vec2* seed, Foot& f) {
+    const SurfaceInversion inv = cadgeom::invertSurface(*S, x, ru, rv, tol, seed, nullptr, true);
+    if (inv.status != Status::ok) return false;
+    f.distance = inv.distance, f.uv = inv.uv, f.singular = atSingular(inv.foot);
+    return true;
+  };
   const auto foot = [&](Vec3 rel, const Vec2* seed) {
     const Vec3 x = rel + m.origin;
     Foot f;
     if (seed) {
-      const LocalFoot lf = cadgeom::localFoot(*S, x, *seed);
+      const LocalFoot lf = cadgeom::localFoot(*S, x, *seed, true);
       out.local++;
       if (lf.status == Status::ok && lf.distance <= localLimit) {
-        f.distance = lf.distance, f.uv = lf.uv;
+        f.distance = lf.distance, f.uv = lf.uv, f.singular = atSingular(lf.point);
         return f;
       }
+      SurfacePoint sp;
+      if (S->eval(seed->x, seed->y, 1, sp) == Status::ok) {
+        const double reach = kWindowReach * norm(x - sp.p) + tol, su = norm(sp.du), sv = norm(sp.dv);
+        const auto window = [&](double at, double speed, Range whole, double period) {
+          const Range w{at - reach / speed, at + reach / speed};
+          if (period > 0) return w.hi - w.lo < period ? w : whole;
+          return Range{std::fmax(w.lo, whole.lo), std::fmin(w.hi, whole.hi)};
+        };
+        if (su > 0 && sv > 0) {
+          out.windowed++;
+          if (global(x, window(seed->x, su, D.u, D.uPeriod), window(seed->y, sv, D.v, D.vPeriod), seed, f) &&
+            f.distance <= localLimit)
+            return f;
+          f = Foot{};
+        }
+      }
     }
-    const SurfaceInversion inv = cadgeom::invertSurface(*S, x, D.u, D.v, tol, seed);
     out.global++;
-    if (inv.status == Status::ok) f.distance = inv.distance, f.uv = inv.uv, f.singular = inv.atSingularity;
+    global(x, D.u, D.v, seed, f);
     return f;
   };
   double worst = -1;
@@ -111,19 +154,34 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     if (!std::isnan(f.distance)) worst = std::fmax(worst, f.distance);
   };
 
-  // The vertices, each seeded by a neighbour already found in its triangle where there is one.
+  // The vertices, across the mesh's adjacency (each seeded by the neighbour that reached it; the first of each
+  // connected piece unseeded), so the triangles' order doesn't decide how many go unseeded.
+  std::vector<int64_t> first(nv + 1, 0);
+  for (int64_t k = 0; k < 3 * m.triangles; k++) first[L(k) + 1]++;
+  for (int i = 0; i < nv; i++) first[i + 1] += first[i];
+  std::vector<int64_t> at(first.begin(), first.end() - 1), incident(3 * m.triangles);
+  for (int64_t k = 0; k < 3 * m.triangles; k++) incident[at[L(k)]++] = k / 3;
   std::vector<Foot> vf(nv);
   std::vector<uint8_t> found(nv, 0);
-  for (int64_t t = 0; t < m.triangles; t++) {
-    const int c[3] = {L(3 * t), L(3 * t + 1), L(3 * t + 2)};
-    for (int i = 0; i < 3; i++) {
-      if (found[c[i]]) continue;
-      const Vec2* seed = nullptr;
-      for (int j = 0; j < 3 && !seed; j++)
-        if (found[c[j]] && !std::isnan(vf[c[j]].distance)) seed = &vf[c[j]].uv;
-      vf[c[i]] = foot(P(verts[c[i]]), seed), found[c[i]] = 1;
-      out.samples++;
-      if (sum[c[i]] == 0 && bits[c[i]] == 0) count(vf[c[i]]);
+  std::vector<int> queue;
+  queue.reserve(nv);
+  const auto visit = [&](int v, const Vec2* seed) {
+    vf[v] = foot(P(verts[v]), seed), found[v] = 1;
+    out.samples++;
+    if (sum[v] == 0 && bits[v] == 0) count(vf[v]);
+    queue.push_back(v);
+  };
+  for (int v0 = 0; v0 < nv; v0++) {
+    if (found[v0]) continue;
+    size_t head = queue.size();
+    visit(v0, nullptr);
+    for (; head < queue.size(); head++) {
+      const int a = queue[head];
+      for (int64_t e = first[a]; e < first[a + 1]; e++)
+        for (int c = 0; c < 3; c++) {
+          const int b = L(3 * incident[e] + c);
+          if (!found[b]) visit(b, std::isnan(vf[a].distance) ? nullptr : &vf[a].uv);
+        }
     }
   }
 

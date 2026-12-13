@@ -310,14 +310,17 @@ struct JudgedTriangles {
  * turned by the face's sense, at the triangle's samples (corners included), 0 to pi; a triangle thinner than the
  * refinement floor (twice its area over its longest side under the larger of the part's tolerance and a tenth of the
  * deflection) counts only where turned past pi / 2, and a triangle with a corner at a singularity (a pole, an apex)
- * not at all. Each judged where some sample resolved (else NaN, not judged). A sample's foot is found locally from a
- * neighbour's (u, v), taken where within the deflection, else by the global search over the surface's domain. The
- * counts: samples, feet tried locally and found by the global search, the boundary test's steps.
+ * not at all (a foot within the global search's tolerance of a pole or apex is at it, however found). Each judged
+ * where some sample resolved (else NaN, not judged). The vertices are visited across the mesh's adjacency; a sample's
+ * foot is found locally from a neighbour's (u, v) (a vertex's: the one that reached it), taken where within the
+ * deflection, else by the global search in a window round that (u, v) where that lands within it, else over the
+ * surface's domain (the first vertex of each connected piece so). The counts: samples, feet tried locally, windows
+ * searched, searches over the domain, the boundary test's steps.
  */
 struct FaceJudgement {
   double deviation = NAN, angle = NAN;
   bool distanceJudged = false, angleJudged = false;
-  int64_t samples = 0, local = 0, global = 0, boundaryWork = 0;
+  int64_t samples = 0, local = 0, windowed = 0, global = 0, boundaryWork = 0;
 };
 
 /** What judgeFace reuses across a part's faces: a slot per vertex of the mesh. */

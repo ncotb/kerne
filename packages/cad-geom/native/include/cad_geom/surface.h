@@ -133,9 +133,11 @@ struct LocalFoot {
  * in 3D, within max(1e-12 (1 + |p|), 1e-6 |S - p|); where no step comes nearer, within max(1e-9 (1 + |p|),
  * 1e-4 |S - p|), the surface's own rounding. singular where the normal matrix degenerates on the way, or a direction
  * collapses (|S_u| under 1e-12 |S_v|, or the other way: a pole row); noConvergence where it stalled away from a foot
- * or ran out of steps. Pass the surface as it closes in fact (closeInFact), so its periods are the face's.
+ * or ran out of steps. Pass the surface as it closes in fact (closeInFact), so its periods are the face's. `damped`:
+ * a step that doesn't come nearer is halved, up to 12 times, before the search stops there (where the surface's speed
+ * changes fast across a step, a rational surface's, the full step overshoots and the undamped search stalls).
  */
-LocalFoot localFoot(const Surface& s, Vec3 p, Vec2 start);
+LocalFoot localFoot(const Surface& s, Vec3 p, Vec2 start, bool damped = false);
 
 /** A foot the search found: its parameters, point and distance from the point inverted. */
 struct SurfaceFoot {

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type BrepData } from '@ncotb/cad-brep';
-import { seamCylinder, spheres } from '../../cad-brep/test/models.ts';
+import { cone, seamCylinder, spheres } from '../../cad-brep/test/models.ts';
 import { init, type JudgedMesh, Oracle, OracleError } from '../src/index.ts';
 
 const module = await init();
@@ -149,11 +149,34 @@ test('judgeMesh: each side\'s middle sampled once (shared by its two triangles),
     // (One global search to start; the rest local, within the deflection.)
     assert.equal(j.global, 1, `${n} x ${m}`);
     assert.equal(j.local, j.samples - 1);
-    // At half the sagitta, the middles past it found again globally (one a chord round each row): the same values.
+    // At half the sagitta, the middles past it found again globally (one a chord round each row), each in a window
+    // round its seed first: the same values.
     const fine = o.judgeMesh(c.mesh, R * (1 - Math.cos(Math.PI / n)) / 2);
     assert.ok(fine.global > n * (m + 1), `${fine.global}`);
+    assert.equal(fine.windowed, fine.global - 1);
+    assert.equal(j.windowed, 0);
     near(fine.deviation[0]!, j.deviation[0]!, 1e-9), near(fine.normalAngle[0]!, j.normalAngle[0]!, 1e-9);
   }
+});
+
+test('judgeMesh: the triangles in any order, the vertices still reached across the mesh: one search over the domain '
+  + 'for a connected mesh, one for each of two pieces', () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  const c = cylinderMesh(24, 5);
+  const ix = c.mesh.indices, t = ix.length / 3;
+  // (Every 7th triangle in turn, 7 prime to the count: neighbours far apart in the order.)
+  const order = Array.from({ length: t }, (_, k) => (7 * k) % t);
+  const shuffled = { ...c.mesh, indices: Uint32Array.from(order.flatMap((k) => [ix[3 * k]!, ix[3 * k + 1]!,
+    ix[3 * k + 2]!])) };
+  const j = o.judgeMesh(shuffled, 0.1), ref = o.judgeMesh(c.mesh, 0.1);
+  assert.equal(j.global, 1);
+  assert.equal(j.samples, ref.samples);
+  near(j.deviation[0]!, ref.deviation[0]!, 1e-12), near(j.normalAngle[0]!, ref.normalAngle[0]!, 1e-12);
+  // Its bottom row and its top row alone: two pieces.
+  const rows = Uint32Array.from([...ix.subarray(0, 3 * 48), ...ix.subarray(3 * 4 * 48)]);
+  const two = { ...c.mesh, indices: rows, faces: [{ entityId: 9, start: 0, count: rows.length }] };
+  assert.equal(o.judgeMesh(two, 0.1).global, 2);
 });
 
 test('judgeMesh: a triangle thinner than the refinement floor counts for the angle only where turned past 90 deg',
@@ -224,6 +247,48 @@ test('judgeMesh: a hemisphere whose fan at its pole is coarse: the fan judged by
   const withFan = reference(fanOnly, new Set(), (x) => ({ ...onSphere(x), normal: mul(1 / len(sub(x, C)),
     sub(x, C)) }), 1, 0);
   assert.ok(withFan.angle > j.normalAngle[0]! + 0.05, `${withFan.angle} ${j.normalAngle[0]}`);
+});
+
+/** cone()'s side (apex (0, 0, -1), 45 deg, up to the base circle at z = 0, its normal outward and down), id 5. */
+function coneSide(): BrepData {
+  const d = cone().finish();
+  d.face.id[0] = 5;
+  return d;
+}
+const onCone = (x: V) => {
+  // (The nappe the face is on, h >= 0: a point's foot along the normal to the generator in its axial plane.)
+  const rho = Math.hypot(x[0], x[1]), h = x[2] + 1;
+  return { distance: Math.abs(rho - h) / Math.SQRT2,
+    normal: rho < 1e-6 ? null : [x[0] / rho / Math.SQRT2, x[1] / rho / Math.SQRT2, -Math.SQRT1_2] as V };
+};
+
+test('judgeMesh: a cone meshed down to its apex, the apex reached from a neighbour\'s foot: the fan at the apex '
+  + 'judged by distance alone (no foot taken across the apex onto the other nappe)', () => {
+  using o = new Oracle(module, coneSide().buffer);
+  const n = 12, rows = [0, 0.25, 0.5, 0.75];
+  const points: V[] = [], tris: number[][] = [], interior = new Set<number>();
+  for (let j = 0; j < rows.length; j++)
+    for (let i = 0; i < n; i++) {
+      const th = (2 * Math.PI * i) / n, r = 1 - rows[j]!;
+      points.push([r * Math.cos(th), r * Math.sin(th), -rows[j]!]);
+      if (j > 0) interior.add(j * n + i);
+    }
+  // (The apex vertex a float32 rounding past the apex, as a mesh's is: within the tolerance of the singular point.)
+  const apex = points.length;
+  points.push([0, 0, -1 - 2e-6]);
+  interior.add(apex);
+  const at = (i: number, j: number) => j * n + (i % n);
+  // (Wound outward and down: down the rows, round counter-clockwise seen from above.)
+  for (let j = 0; j + 1 < rows.length; j++)
+    for (let i = 0; i < n; i++) tris.push([at(i, j), at(i + 1, j + 1), at(i + 1, j)], [at(i, j), at(i, j + 1),
+      at(i + 1, j + 1)]);
+  for (let i = 0; i < n; i++) tris.push([at(i, rows.length - 1), apex, at(i + 1, rows.length - 1)]);
+  const mesh = meshOf(points, tris, 5, [0, 0, -0.5]);
+  const ref = reference(mesh, interior, onCone, 1, floorOf(0.05));
+  assert.ok(ref.angle < 0.6, `the reference's angle ${ref.angle}`);
+  const j = o.judgeMesh(mesh, 0.05);
+  near(j.deviation[0]!, ref.deviation, 1e-6);
+  near(j.normalAngle[0]!, ref.angle, 1e-6);
 });
 
 test('judgeMesh: a symmetric triangle on a sphere, its corners 30 deg round an axis: its centroid the worst, 1 - '
