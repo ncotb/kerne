@@ -4,6 +4,8 @@
 
 SMLib tessellation backend for kerne: a part's B-rep model to meshes with face and edge ids and exact face areas, as WebAssembly.
 
+**API reference:** [@ncotb/kerne-smlib](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-smlib.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

@@ -4,6 +4,8 @@
 
 JSON that keeps integers and reals apart by their lexical form: 5 is an integer, 5.0 a real.
 
+**API reference:** [@ncotb/lexical-json](https://ncotb.github.io/kerne/api/modules/_ncotb_lexical-json.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

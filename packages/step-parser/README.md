@@ -4,6 +4,8 @@
 
 ISO 10303-21 (STEP Part 21) parser and writer.
 
+**API reference:** [@ncotb/step-parser](https://ncotb.github.io/kerne/api/modules/_ncotb_step-parser.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

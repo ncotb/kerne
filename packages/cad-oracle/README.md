@@ -4,6 +4,8 @@
 
 Exact measures of kerne's B-rep models (edge lengths, face perimeters, areas and moments) by integration over the exact geometry, independent of every mesher, as C++ compiled to WebAssembly.
 
+**API reference:** [@ncotb/cad-oracle](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

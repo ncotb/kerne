@@ -9158,7 +9158,10 @@ await check('about', async () => {
   expect(a.title === 'kerne' && /By Marsette Vona and Claude \(Anthropic\)\./.test(a.text) &&
     /AGPL-3\.0-only/.test(a.text) && /LGPL-2\.1/.test(a.text) &&
     /the demo models \(Load Demo or URL\.\.\.\) each under its own/.test(a.text), `the text: ${j}`);
+  // (The API reference beside the page, wherever it's served: the dev server's /api/, a build's api/ below its path.)
   expect(a.links.some((l) => l.href === 'https://github.com/ncotb/kerne') &&
+    a.links.some((l) => new URL(l.href).pathname === `${base}api/`) &&
+    a.links.some((l) => new URL(l.href).pathname === `${base}pdf/`) &&
     a.links.every((l) => l.target === '_blank' && l.rel === 'noopener'), `the links: ${j}`);
   expect(base === '/' ? a.status === undefined : a.status === 200, `licenses.md (a build's only): ${j}`);
   expect(!a.links.some((l) => /\.pdf$/.test(l.href)), `no PDFs: ${j}`);
