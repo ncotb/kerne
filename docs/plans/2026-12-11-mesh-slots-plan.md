@@ -170,6 +170,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
    - the rule for parts without a B-rep.
    - the manifold checks (section 2b), unless built ahead.
 3. **The importers:** step-import, 3mf-import, cad-scene's `tree-import.ts` (glTF, three.js) fill `meshesFromFile` and stop making levels. Our extras' level metadata (glTF, three.js, 3MF's `ours.ts`) is read into `tessParams` and records.
+   - step-import reads back the records our STEP export writes (finish-meshDeviationJudge section 6, with step 5's writer): rows tied to faces by reference, checked by the digest of the mesh and model they were measured on, so a file another system edited reads as unmeasured.
 4. **The pool:**
    - the judge-and-records job for file meshes (cad-oracle's judge entry takes any mesh and model, ready for it: finish-meshDeviationJudge, decision 6);
    - the heal-and-measure job (no meshing);
@@ -185,7 +186,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 7. **The exporters:**
    - `exportView` takes each part's `meshForExport` (no `chooseLod`);
    - our extras write `tessParams` and records;
-   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records.
+   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three open decisions are taken in this step: which of the standard containers to write (more accuracy parameters, the alternative-shape markers, tessellated validation properties, our records as one user-defined attribute per mesh); whether records in STEP are extras (off by default) or part of the mesh; several levels per part in STEP.
 8. **tess-cache** (section 6):
    - the store's parameters as metadata, keys by model hash, cleared on change;
    - no failures;

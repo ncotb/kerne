@@ -99,6 +99,8 @@ Slowness matters less than it would have: tess-kerne is the default primary and 
 
 ## 6. Records in our STEP exports
 
+Decided by the user (2026-12-13): **built with the mesh-slots plan (wave 2)**, writer and reader together: its step 5's STEP export of `meshForExport` writes the records, its step 3's importer reads them back (and its step 4's job skips file meshes whose records are ours and whose digest matches), one round-trip test proving both. The three decisions below are taken then; the slots plan's steps 3 and 5 point here. Not taken: built in this item on today's export (records carried at once, but a writer without a reader until wave 2, on a level choice wave 2 replaces). What follows is kept as the input to that work.
+
 Today (`step-export/src/tessellated.ts`, `export.ts`):
 - With `meshes: true` (AP242), one level per part: a B-rep part's first tessellated level, else its finest; a mesh-only part's finest.
 - Accuracy parameters: `CHORDAL_DEVIATION` and `ANGULAR_DEVIATION` only, where the level has them (for our meshes the requested deflections, not measured ones).
@@ -119,7 +121,7 @@ From the AP242 schema and the CAx-IF recommended practices in `third_party/mbx-i
 
    Rows must be tied to faces by reference, not by number: a re-import numbers faces by the file's instance ids. Key each row by the tessellated face's position in its shell's or solid's `items`, or write a GISU per face after all. Records go with a digest of the mesh and model bytes they were measured on, so a file edited by another system after our export reads as unmeasured, not as wrong records.
 
-### Decisions for the user
+### Decisions for the user (taken with the mesh-slots plan, wave 2)
 
 - Which of 1-4 to write: 1-3 are plain standard practice and cheap; 4(b) is the one that carries the records.
 - **The "extras off by default in every exporter" decision** (CLAUDE.md): records in STEP are extras, so a re-import has them only where the export turned extras on. Alternatives: keep the rule (re-imports judge again unless extras were on); or treat measured quality as part of the mesh, not an extra.
