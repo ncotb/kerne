@@ -1,6 +1,6 @@
 // Phase 4 step 4: GLB for every corpus file, checked with the Khronos glTF-Validator, read back with glTF-Transform
 // and compared with the export view it was written from. Each file is imported, tessellated with our OCCT backend
-// (a tess-workers pool, the coarse profile, edges), and exported with edges, curves and hidden instances
+// (a kerne-workers pool, the coarse profile, edges), and exported with edges, curves and hidden instances
 // (KHR_node_visibility); then:
 //   - the validator's errors are problems; its warnings, infos and hints are tallied by code;
 //   - one node per placed part (extras.part), in tree order, hidden ones with KHR_node_visibility;
@@ -36,7 +36,7 @@ import { meshDeflections, exportView, identity, multiply, tessellateScene, type 
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { glb } from '../packages/gltf-export/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
@@ -51,7 +51,7 @@ export const logs: CheckLogs = {
 // Coarse: these checks only consume meshes, which need not be fine to check what's done with them.
 const MESHING = meshDeflections({ profile: 'coarse' });
 // The process's own: the size limit (from its command line), its meshing pool and workers.
-let maxBytes = 1000e6, tess: WorkerTessellator, workers = 1;
+let maxBytes = 1000e6, tess: PooledTessellator, workers = 1;
 const io = new WebIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, EXTMeshGPUInstancing]);
 await MeshoptDecoder.ready;
 const decoding = new WebIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression,
@@ -145,8 +145,9 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
   async file(f) {

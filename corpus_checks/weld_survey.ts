@@ -1,7 +1,7 @@
 // Phase 4 step 5 (3MF), before the exporter: how many of our OCCT backend's part meshes become closed, oriented
 // manifolds when their vertices are welded, as 3MF's model objects must be. Each corpus file is imported and its parts
-// tessellated (a tess-workers pool, the coarse profile; the meshes as the backend gives them, without tessellateScene's
-// turning of inside-out shells); each part mesh with triangles is welded by position, exactly (equal
+// tessellated (a kerne-workers pool, the coarse profile; the meshes as the backend gives them, without
+// tessellateScene's turning of inside-out shells); each part mesh with triangles is welded by position, exactly (equal
 // float32 coordinates) and within tolerances relative to its bounding box's diagonal, and then classified:
 //   - closed: every edge in exactly two triangles, once in each direction;
 //   - open: some edge in one triangle only (a boundary), none in more than two;
@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import { meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
@@ -29,7 +29,7 @@ export const logs: CheckLogs = {
 // Coarse: these checks only consume meshes, which need not be fine to check what's done with them.
 const MESHING = meshDeflections({ profile: 'coarse' });
 // The process's own: the size limit (from its command line), its meshing pool and workers.
-let maxBytes = 1000e6, tess: WorkerTessellator, workers = 1;
+let maxBytes = 1000e6, tess: PooledTessellator, workers = 1;
 
 /**
  * Welded vertex per vertex: exact (tol 0) by coordinates, else within tol (a grid of tol-sized cells, 27 neighbours).
@@ -142,8 +142,9 @@ export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
   async file(f) {

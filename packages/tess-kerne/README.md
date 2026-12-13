@@ -49,7 +49,7 @@ tess-kerne meshes one part at a time. A request (cad-scene's `TessellationReques
 
 ![Its place among kerne's packages](diagrams/its-place-among-kerne-s-packages.svg)
 
-How the layers around it compose (the cache's key, the pool's limits, the fallback's judge) is in cad-scene's README (`tessellateScene`, the fallback) and tess-workers' and tess-cache's; how meshes are judged and chosen is cad-scene's ("Its part in triage", below).
+How the layers around it compose (the cache's key, the pool's limits, the fallback's judge) is in cad-scene's README (`tessellateScene`, the fallback) and kerne-workers' and tess-cache's; how meshes are judged and chosen is cad-scene's ("Its part in triage", below).
 
 ### How a part is meshed
 
@@ -137,7 +137,7 @@ Every option is set once for the tessellator and passed to the module before eac
 
 ### The request
 
-`tessellate` reads these of cad-scene's `TessellationRequest`: `format` (`'cad-brep'` only), `data` (the part's model), `linearDeflection` and `angularDeflection` (mm, radians), `edgeAngularDeflection` (the most an edge's tangent may turn across a chord; absent, half the faces' angle: cad-scene's `edgeAngle`), `origin` (default [0, 0, 0]), `edges` (return the edges' polylines), `measures` (add the area oracle's areas), `analysis` (the healed model's analysis buffer: healed p-curves, tolerances past repair; a cache keys on it since `readsAnalysis` is true), and `minAngle`, `maxEdge`, `elementaryStretchCap`, `flipShape` (a target's meshing limits; each overrides `init`'s). `records`, `recordExpected` and `target` are read by the layers around it (tess-workers, cad-scene), not by tess-kerne.
+`tessellate` reads these of cad-scene's `TessellationRequest`: `format` (`'cad-brep'` only), `data` (the part's model), `linearDeflection` and `angularDeflection` (mm, radians), `edgeAngularDeflection` (the most an edge's tangent may turn across a chord; absent, half the faces' angle: cad-scene's `edgeAngle`), `origin` (default [0, 0, 0]), `edges` (return the edges' polylines), `measures` (add the area oracle's areas), `analysis` (the healed model's analysis buffer: healed p-curves, tolerances past repair; a cache keys on it since `readsAnalysis` is true), and `minAngle`, `maxEdge`, `elementaryStretchCap`, `flipShape` (a target's meshing limits; each overrides `init`'s). `records`, `recordExpected` and `target` are read by the layers around it (kerne-workers, cad-scene), not by tess-kerne.
 
 ### The result
 

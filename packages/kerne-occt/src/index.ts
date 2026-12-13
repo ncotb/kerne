@@ -109,7 +109,7 @@ export type OcctFactory = (moduleArg: {
 /**
  * Where `OcctTessellator.init` gets its module, for hosts with their own OCCT build that links native/occt_tess.cpp
  * (third_party/README.md). The glue and the module must come from the same build.
- * In a worker pool (tess-workers), the options are posted to each worker: give URLs or a compiled module, not bytes
+ * In a worker pool (kerne-workers), the options are posted to each worker: give URLs or a compiled module, not bytes
  * of a large module or a function, which can't be posted.
  */
 export interface OcctInitOptions {

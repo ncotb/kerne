@@ -5,7 +5,7 @@ import type { Mat4 } from './scene.ts';
 import type { TessellationProgress, TessellationResult } from './tessellator.ts';
 
 /**
- * What stopped a request or job in a worker pool (tess-workers' PoolTessellator), for callers to tell apart without
+ * What stopped a request or job in a worker pool (kerne-workers' KernePool), for callers to tell apart without
  * reading messages: `timeout` its wall-time limit, `cpuTimeout` its limit on its worker thread's CPU time, `trap` a
  * backend trap (WebAssembly) on the part, `jobFailed` the job (or a backend's request) threw, `workerLost` its worker
  * failed, exited or couldn't start, `disposed` the pool was disposed.

@@ -9,7 +9,7 @@ import { AREA, EXPECTED } from '@ncotb/cad-scene';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { cube, seamCylinder } from '../../cad-brep/test/models.ts';
 import { bsplineTrough } from '../../tess-kerne/native/test/models.ts';
-import { WorkerTessellator } from '../src/node.ts';
+import { KernePool, PooledTessellator } from '../src/node.ts';
 
 const skip = fs.existsSync(path.join(import.meta.dirname, '..', '..', 'tess-kerne', 'dist', 'tess_kerne.wasm')) ? false
   : 'tess-kerne\'s module not built';
@@ -22,8 +22,9 @@ test('a foreign backend\'s results: each face\'s record, its part size, and its 
   const local = new KerneTessellator();
   await local.init();
   const counts = local.expectedCounts(req), size = local.partSize(req.data);
-  const pool = new WorkerTessellator({ backend: { module: new URL('./quads-backend.ts', import.meta.url).href,
-    export: 'QuadsTessellator' }, workers: 1 });
+  const pool = new PooledTessellator(new KernePool({
+    backend: { module: new URL('./quads-backend.ts', import.meta.url).href,
+      export: 'QuadsTessellator' }, workers: 1 }));
   await pool.init();
   try {
     assert.equal((await pool.tessellate(req)).records, undefined);
@@ -84,8 +85,8 @@ test('a foreign backend\'s results: each face\'s record, its part size, and its 
 });
 
 test('tess-kerne\'s results: its own checks and the counts it capped by', { skip }, async () => {
-  const pool = new WorkerTessellator({ backend: { module: '@ncotb/tess-kerne', export: 'KerneTessellator' },
-    workers: 1 });
+  const pool = new PooledTessellator(new KernePool({
+    backend: { module: '@ncotb/tess-kerne', export: 'KerneTessellator' }, workers: 1 }));
   await pool.init();
   try {
     const r = await pool.tessellate({ ...req, records: true });

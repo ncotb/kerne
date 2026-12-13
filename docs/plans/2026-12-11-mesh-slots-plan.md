@@ -59,7 +59,7 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 ### 2. Face records
 
 - `deviation` -> `maxSurfaceDeflectionMillimeters`; `normalAngle` (radians today) -> `maxSurfaceAngleDeviationDegrees`. Each always has a value where it can be found, `NaN` where it can't.
-- `deviationCheck` -> `deflectionCheck`; `normalCheck` -> `surfaceAngleCheck`. For rendering, `deflectionCheck` judges against the floored deflection, the one the backend was asked for.
+- `deviationCheck` -> `deflectionCheck`; `normalCheck` -> `surfaceAngleCheck`. For rendering, `deflectionCheck` judges against the floored deflection, the one the backend was asked for. A part SMLib's memory budget coarsened is judged against the target's deflection (floored for rendering), not the coarsened one it asked SMLib for, so a coarsened mesh can't pass its own lowered bar.
 - `CHECK` becomes `measured | bounded | sampled | unmeasured | not-applicable`:
   - **`bounded`**: the value is an upper bound on the face's worst (tess-kerne's derivative bounds, exact on spheres); under the limit it proves a pass.
   - **`sampled`**: the value is a lower bound (the judge's samples, tess-kerne's sampled faces and its normals); over the limit it proves a failure.

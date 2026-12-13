@@ -1,6 +1,6 @@
 // cad-oracle as the area oracle that judges meshes (cad-scene's AreaOracle, which this matches structurally: cad-oracle
 // doesn't depend on cad-scene): per part, the faces it trusts at JUDGE_RELATIVE, by face id, with their errors.
-// tess-workers' worker sets it as cad-scene's area oracle, so every backend's adapter gives these in its results.
+// kerne-workers' worker sets it as cad-scene's area oracle, so every backend's adapter gives these in its results.
 
 import { analysisRowCount, openAnalysis, sha256WordsJs } from '@ncotb/cad-brep';
 import { type FaceMeasure, flagsOf, METHOD, type OracleModule, Oracle, type OracleWhy, STATUS, trusted }
@@ -27,7 +27,7 @@ export const JUDGE_REL_TOL = 1e-6;
 export const JUDGE_PROJECT = false;
 
 /**
- * Names this oracle's judging areas in a backend's version where they're in its results (tess-workers' pools), so a
+ * Names this oracle's judging areas in a backend's version where they're in its results (kerne-workers' pools), so a
  * cache keyed on the version misses when they change: bumped (the number) whenever the module's areas or which faces
  * it trusts change for some model.
  */

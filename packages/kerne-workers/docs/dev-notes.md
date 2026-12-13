@@ -1,6 +1,6 @@
-# tess-workers: developer notes
+# kerne-workers: developer notes
 
-For work on `tess-workers`. What it does is in its [`README.md`](../README.md).
+For work on `kerne-workers`. What it does is in its [`README.md`](../README.md).
 
 ## Node workers' flags
 

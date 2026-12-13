@@ -96,7 +96,7 @@ test('healScene: a signal stops healing; the parts healed keep their models and 
 test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops it, no part failed: with the signal '
   + 'aborted, its reason thrown; without, the pool\'s error. A time limit says itself and where healing was',
   async () => {
-  const disposed = new PoolError('PoolTessellator: disposed', 'disposed');
+  const disposed = new PoolError('KernePool: disposed', 'disposed');
   const ok = (req: { model: HealedPart['model']; source?: SourceId }): HealedPart => ({ model: req.model,
     changed: false, state: 'healed', ms: 1, diagnostics: [{ ...HEALED, source: req.source! }] });
   for (const aborted of [true, false]) {

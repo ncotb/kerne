@@ -27,7 +27,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 
 - [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the `Tessellator` interface it wraps, results and their records (to and from JSON), and SHA-256 for its keys.
 
-Its tests also use [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md), [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md) and [`tess-workers`](https://github.com/ncotb/kerne/blob/main/packages/tess-workers/README.md).
+Its tests also use [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md), [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md) and [`kerne-workers`](https://github.com/ncotb/kerne/blob/main/packages/kerne-workers/README.md).
 
 ## Usage
 
@@ -42,11 +42,11 @@ import path from 'node:path';
 import { tessellateScene } from '@ncotb/cad-scene';
 import { importStep } from '@ncotb/step-import';
 import { CachedTessellator, FileStore } from '@ncotb/tess-cache';
-import { WorkerTessellator } from '@ncotb/tess-workers';
+import { KernePool, PooledTessellator } from '@ncotb/kerne-workers';
 
 const { scene } = await importStep(fs.readFileSync('assembly.stp'));
-const pool = new WorkerTessellator(
-  { backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator' } });
+const pool = new PooledTessellator(new KernePool(
+  { backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator' } }));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tess-cache-'));
 const tess = new CachedTessellator(pool, new FileStore({ dir, maxBytes: 256 * 2 ** 20 }));
 await tess.init();

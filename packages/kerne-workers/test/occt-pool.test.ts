@@ -9,7 +9,7 @@ import { tessellateScene } from '@ncotb/cad-scene';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
-import { WorkerTessellator } from '../src/node.ts';
+import { KernePool, PooledTessellator } from '../src/node.ts';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const file = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/as1-oc-214-mat.stp');
@@ -25,9 +25,9 @@ test('an assembly tessellated by OCCT in two workers, a fresh one per part, equa
   await direct.init();
   const expected = await tessellateScene(scene, new StepTessellator(direct), opts);
   direct.dispose();
-  const pool = new WorkerTessellator(
+  const pool = new PooledTessellator(new KernePool(
     { backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator' }, workers: 2,
-    maxPartsPerWorker: 1 });
+    maxPartsPerWorker: 1 }));
   await pool.init();
   try {
     // (Its version names the workers' area oracle, cad-oracle's, whose areas its results with measures carry.)

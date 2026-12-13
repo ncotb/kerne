@@ -51,8 +51,8 @@ for (const c of scene.components) console.log(c.name, c.properties);   // { part
 
 ```ts
 const { scene } = await importStep(bytes, { heal: { heal: true, fixes: { pcurveMissingOnFreeForm: true } } });
-// In a pool's workers, 8 at once (cad-heal's poolHealer: its healJob in tess-workers' run):
-const pool = new WorkerTessellator({ workers: 8 });   // no backend: it only runs jobs
+// In a pool's workers, 8 at once (cad-heal's poolHealer: its healJob in kerne-workers' run):
+const pool = new KernePool({ workers: 8 });   // no backend: it only runs jobs
 await pool.init();
 await importStep(bytes, { heal: { heal: true, concurrency: 8,
   healer: poolHealer(pool, import.meta.resolve('@ncotb/cad-heal')) } });

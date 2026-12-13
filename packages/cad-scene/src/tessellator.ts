@@ -31,7 +31,7 @@ export interface TessellatorInfo {
   /** Whether results include wireframe curves and points (`curves`, `points`). */
   supportsCurves: boolean;
   /**
-   * Whether its init takes an `estimate` option (TriangleEstimator), which tess-workers' worker supplies from its
+   * Whether its init takes an `estimate` option (TriangleEstimator), which kerne-workers' worker supplies from its
    * tess-kerne (kerne-smlib's memory budget).
    */
   takesEstimator?: boolean;
@@ -141,7 +141,7 @@ export interface TessellationRequest {
    */
   measures?: boolean;
   /**
-   * Also return each face's triage record (`records`, records.ts), measured where the request runs (tess-workers'
+   * Also return each face's triage record (`records`, records.ts), measured where the request runs (kerne-workers'
    * worker); with `measures` so crit-area has the area oracle's areas. Default false.
    */
   records?: boolean;
@@ -153,7 +153,7 @@ export interface TessellationRequest {
    */
   recordExpected?: boolean;
   /**
-   * Told each job run for the request in a worker, from a worker taking it to its end (tess-workers' pool strips it
+   * Told each job run for the request in a worker, from a worker taking it to its end (kerne-workers' pool strips it
    * before sending, and tells it; a tessellator passing the request on passes it with it): tessellateScene's measure
    * of a part's meshing time. Not in the cache's key.
    */

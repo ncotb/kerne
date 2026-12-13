@@ -125,7 +125,7 @@ Heals every part with a B-rep model in place: `part.brep.model` replaced where i
 
 Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): from when a worker took its job to its end (a `PartHealer` is given the part's `WorkMeter` as its third argument; `poolHealer` passes it to the pool, which tells it), or the call's time when healed here.
 
-`progress` (`HealSceneOptions`') is told a `HealSceneProgress` (`{part, parts}`) as each part starts, then `{part, parts, at}` from within it, `at` healPart's `HealProgress`; `healSceneProgressWords` says it (`part i of n: <where>`). Healing on this thread throws what `healPart` throws; a part a `healer` fails on (its worker crashed, or past its time limit) keeps its model as it was, with a warning "healing failed (...): the model as imported", or for a time limit (tess-workers' `PoolError` code `'timeout'` or `'cpuTimeout'`) "healing timed out after N ms [of CPU time] (last: ...): the model as imported". A pool disposed under it (`'disposed'`) stops healing instead of failing the part: `healScene` throws the signal's reason where `signal` stopped it, else that error.
+`progress` (`HealSceneOptions`') is told a `HealSceneProgress` (`{part, parts}`) as each part starts, then `{part, parts, at}` from within it, `at` healPart's `HealProgress`; `healSceneProgressWords` says it (`part i of n: <where>`). Healing on this thread throws what `healPart` throws; a part a `healer` fails on (its worker crashed, or past its time limit) keeps its model as it was, with a warning "healing failed (...): the model as imported", or for a time limit (kerne-workers' `PoolError` code `'timeout'` or `'cpuTimeout'`) "healing timed out after N ms [of CPU time] (last: ...): the model as imported". A pool disposed under it (`'disposed'`) stops healing instead of failing the part: `healScene` throws the signal's reason where `signal` stopped it, else that error.
 
 ### `HealOptions` (`@ncotb/cad-heal/options`)
 
@@ -149,16 +149,16 @@ Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): fr
 
 ### Workers
 
-- `healJob(req, progress)`: `healPart` for a worker, run by tess-workers' pool as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`, its progress sent as the words and the `HealProgress` (`progress(message, data)`); `req` a `HealRequest` (`model`, `options` without `progress`, `source?`, `analysis?`).
-- `poolHealer(pool, module)`: a `PartHealer` running `healJob` in a pool (a `JobRunner`: tess-workers' `PoolTessellator.run`), `module` the specifier the workers import cad-heal by. Each part is limited to `HEAL_CPU_TIMEOUT_MS` (15 minutes) of its worker thread's CPU time, so a loaded host doesn't change which parts finish, with `HEAL_TIMEOUT_MS` (30 minutes) of wall time as the backstop where there's no thread CPU time (browsers); past either the worker is stopped and the part keeps its model as imported, with a warning naming where healing was. Healing on the caller's own thread has no limit.
+- `healJob(req, progress)`: `healPart` for a worker, run by kerne-workers' pool as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`, its progress sent as the words and the `HealProgress` (`progress(message, data)`); `req` a `HealRequest` (`model`, `options` without `progress`, `source?`, `analysis?`).
+- `poolHealer(pool, module)`: a `PartHealer` running `healJob` in a pool (a `JobRunner`: kerne-workers' `KernePool.run`), `module` the specifier the workers import cad-heal by. Each part is limited to `HEAL_CPU_TIMEOUT_MS` (15 minutes) of its worker thread's CPU time, so a loaded host doesn't change which parts finish, with `HEAL_TIMEOUT_MS` (30 minutes) of wall time as the backstop where there's no thread CPU time (browsers); past either the worker is stopped and the part keeps its model as imported, with a warning naming where healing was. Healing on the caller's own thread has no limit.
 - `PartHealer`: `(req: HealRequest, progress: (p: HealProgress) => void) => Promise<HealedPart>`; `PROGRESS_MS` (1000): the least time between progress messages from within a step, which is also when a pool checks the CPU limit.
 
 ```ts
 import { importStep } from '@ncotb/step-import';
 import { poolHealer } from '@ncotb/cad-heal';
-import { WorkerTessellator } from '@ncotb/tess-workers';
+import { KernePool } from '@ncotb/kerne-workers';
 
-const pool = new WorkerTessellator({ workers: 8 });   // no backend: it only runs jobs
+const pool = new KernePool({ workers: 8 });   // no backend: it only runs jobs
 await pool.init();
 const { scene } = await importStep(bytes, { heal: { concurrency: 8,
   healer: poolHealer(pool, import.meta.resolve('@ncotb/cad-heal')),

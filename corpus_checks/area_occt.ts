@@ -1,6 +1,6 @@
 // Our OCCT backend's face areas against the area oracle (area_oracle.ts; its method and limits:
 // packages/cad-scene/README.md), an area from the file alone for faces on planes, cylinders, cones, spheres and tori.
-// Every part of every file is tessellated as stepconv does it (a tess-workers pool, tessellateScene with measures, the
+// Every part of every file is tessellated as stepconv does it (a kerne-workers pool, tessellateScene with measures, the
 // medium profile), but by OCCT alone and with OCCT's measures kept (tessellateScene's oracle option off: it would put
 // the oracle's in place of those this check finds wrong), and each of its faces the oracle trusts (no flags, error
 // estimate within 1e-6) is compared:
@@ -25,7 +25,7 @@ import { meshDeflections, BOUNDARY_SLACK, faceFailures, hasCode, MISSING_FRACTIO
   type Mesh, type Scene } from '../packages/cad-scene/src/index.ts';
 import { parseStep, type Instance, type Semantics, type StepModel } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { AreaOracle, trusted, type OracleResult, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
@@ -41,7 +41,7 @@ export const logs: CheckLogs = {
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
 const TRUST = 1e-6, OFF = 0.01, PLANT_EVERY = 50;
 // The process's own: the size limit (from its command line) and its meshing pool.
-let maxBytes = 1000e6, pool: WorkerTessellator;
+let maxBytes = 1000e6, pool: PooledTessellator;
 const plant = process.env.PLANT;
 if (plant && plant !== 'measure' && plant !== 'mesh') throw new Error(`PLANT=${plant}: expected measure or mesh`);
 
@@ -116,8 +116,9 @@ function dropHalf(mesh: Mesh, faces: Set<number>): Mesh {
 export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    pool = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers: meshWorkers });
+    pool = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
   },
   async file(path) {

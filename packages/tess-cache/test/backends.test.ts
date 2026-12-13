@@ -1,6 +1,6 @@
 // The cache in front of the real backends, on this thread and in a worker pool (needs the built modules,
 // packages/kerne-occt/build.sh and packages/kerne-smlib/build.sh, and the corpus, test_corpus/third_party/pull.sh;
-// skipped without them), and in front of a pool of tess-workers' fake backend.
+// skipped without them), and in front of a pool of kerne-workers' fake backend.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +12,7 @@ import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
-import { WorkerTessellator } from '@ncotb/tess-workers';
+import { KernePool, PooledTessellator } from '@ncotb/kerne-workers';
 import { CachedTessellator, FileStore, MemoryStore } from '@ncotb/tess-cache';
 
 const root = path.resolve(import.meta.dirname, '../../..');
@@ -46,8 +46,8 @@ test("each backend's results from a directory, in a new process's store, equal t
 
 test('in front of a worker pool, a cached part never reaches a worker', { skip }, async () => {
   const { scene } = await importStep(fs.readFileSync(file));
-  const pool = new WorkerTessellator(
-    { backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator' }, workers: 2 });
+  const pool = new PooledTessellator(new KernePool(
+    { backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator' }, workers: 2 }));
   let sent = 0;
   const counted: Tessellator = { get info() { return pool.info; }, init: () => pool.init(),
     tessellate: (r) => (sent++, pool.tessellate(r)), dispose: () => pool.dispose() };
@@ -71,11 +71,12 @@ test('in front of a worker pool, a cached part never reaches a worker', { skip }
 });
 
 test("through a worker pool, traps are cached, a timeout and a worker's exit aren't", async () => {
-  const backend = { module: import.meta.resolve('../../tess-workers/test/fake-backend.ts'), export: 'FakeTessellator' };
+  const backend = { module: import.meta.resolve('../../kerne-workers/test/fake-backend.ts'),
+    export: 'FakeTessellator' };
   const req = (...data: number[]): TessellationRequest => (
     { format: 'step', data: new Uint8Array(data), linearDeflection: 0.1, angularDeflection: 0.5 });
   const store = new MemoryStore();
-  const pool = new WorkerTessellator({ backend, workers: 1, timeoutMs: 300 });
+  const pool = new PooledTessellator(new KernePool({ backend, workers: 1, timeoutMs: 300 }));
   const c = { sent: 0 };
   const inner: Tessellator = { get info() { return pool.info; }, get timeoutMs() { return pool.timeoutMs; },
     init: () => pool.init(), tessellate: (r) => (c.sent++, pool.tessellate(r)), dispose: () => pool.dispose() };

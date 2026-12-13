@@ -1,6 +1,6 @@
 // Each face's record for mesh triage (the package's README.md's criteria): what a backend's mesh of the face measures
 // by every criterion but crit-oriented and crit-self-intersection, whoever made it. faceRecords measures a result as
-// its backend shipped it (tess-workers' worker, after the request, with TessellationRequest.records); crit-manifold's
+// its backend shipped it (kerne-workers' worker, after the request, with TessellationRequest.records); crit-manifold's
 // sewn part and crit-oriented exist only once the result is joined and its shells oriented, so whoever joins it writes
 // them (recordSewn, recordOriented). targets.ts classes the records.
 

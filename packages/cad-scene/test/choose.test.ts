@@ -117,7 +117,12 @@ test('by target: a face in error the fallback\'s where it passes there, the rest
   assert.equal(r.backend, 'a 1, with 1 face by b 1');
   assert.deepEqual(r.diagnostics.map(brief), [['fallback.faces', 'rendering', [23], [{ kind: 'target', count: 1,
     on: 'error', target: 'rendering' }]]]);
-  const n = sound().positions.length / 3;
+  // Face 23's vertices after those the primary's other faces use (composeResults keeps only the vertices used).
+  const src = sound(), primary = new Set<number>();
+  for (const f of src.faces) if (f.entityId !== 23) for (let k = f.start; k < f.start + f.count; k++) {
+    primary.add(src.indices[k]!);
+  }
+  const n = primary.size;
   for (const f of r.faces) {
     const vs = [...r.indices.subarray(f.start, f.start + f.count)];
     assert.ok(vs.length && vs.every((v) => (f.entityId === 23 ? v >= n : v < n)), `face ${f.entityId}`);

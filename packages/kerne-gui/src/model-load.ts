@@ -12,7 +12,7 @@ import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTi
   type Measures, type Mesh, type MeshedBy as FacesMeshedBy, type Scene, type SceneBounds, TARGETS, type TargetName,
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
-import type { PoolTessellator } from '@ncotb/tess-workers/browser';
+import type { KernePool } from '@ncotb/kerne-workers/browser';
 import { import3mf } from '@ncotb/3mf-import';
 import { importGltf, type GltfImportOptions } from '@ncotb/gltf-import';
 import { importStep, type ImportOptions, type ImportProgress, type TextEncoding } from '@ncotb/step-import';
@@ -513,7 +513,7 @@ const PART_HEALED = '\0part healed';
  * moved, said.
  */
 export async function healIn(scene: Scene, settings: Partial<TessellationSettings>,
-  pool: Pick<PoolTessellator, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
+  pool: Pick<KernePool, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
   onReady?: (part: number) => void): Promise<{ diagnostics: Diagnostic[]; healed: boolean }> {
   const prior = healingNow.get(scene);
   const now = (async () => {

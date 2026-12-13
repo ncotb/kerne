@@ -47,7 +47,7 @@ export type FromWorker =
   | { type: 'error'; id: number; message: string; code: PoolErrorCode; timeoutMs?: number };
 
 /** One worker, as the pool sees it. */
-export interface WorkerHandle {
+export interface KerneWorker {
   post(msg: ToWorker): void;
   onMessage(cb: (msg: FromWorker) => void): void;
   /** An uncaught error, or the worker exiting on its own. */

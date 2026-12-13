@@ -9,8 +9,9 @@ import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
 import { type BudgetPlan, DEFAULT_MEMORY_BUDGET, planBudget } from './budget.ts';
 
 export { builderWarnings, FAILURE_KINDS, meshDiagnostics, partFailed } from './builder.ts';
-export { type BudgetPlan, BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget } from
-  './budget.ts';
+export {
+  type BudgetPlan, BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, UNMEASURED_RATIO,
+} from './budget.ts';
 
 interface SmlibModule {
   HEAPU8: Uint8Array;
@@ -82,7 +83,7 @@ export type SmlibFactory = (moduleArg: {
 
 /**
  * Where `SmlibTessellator.init` gets its module. The glue and the module must come from the same build. In a worker
- * pool (tess-workers), the options are posted to each worker: give URLs or a compiled module, not a function.
+ * pool (kerne-workers), the options are posted to each worker: give URLs or a compiled module, not a function.
  */
 export interface SmlibInitOptions {
   /** The Emscripten glue: its factory (the .mjs's default export), or the .mjs's URL. Default dist/kerne_smlib.mjs. */
@@ -100,7 +101,7 @@ export interface SmlibInitOptions {
    */
   memoryBudget?: number;
   /**
-   * What the memory budget estimates parts with (tess-kerne's expected triangles): tess-workers' worker supplies its
+   * What the memory budget estimates parts with (tess-kerne's expected triangles): kerne-workers' worker supplies its
    * own (the backend's info has takesEstimator). Without one, no budget: its info's version says "unbudgeted".
    */
   estimate?: TriangleEstimator;

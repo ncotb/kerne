@@ -4,7 +4,7 @@ flowchart TD
   GUI --> HS
   SI -->|"healImported, at its end"| HS["cad-heal: healScene"]
   HS -->|"one part at a time"| HP["cad-heal: healPart"]
-  HS -->|"poolHealer: healJob in workers"| TW["tess-workers: worker pool"]
+  HS -->|"poolHealer: healJob in workers"| TW["kerne-workers: worker pool"]
   TW --> HP
   HP -->|"face API, projections, traces"| GEOM["cad-geom"]
   HP -->|"face measures, volumes, rays, nesting"| OR["cad-oracle"]

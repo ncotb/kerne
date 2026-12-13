@@ -88,14 +88,14 @@ fs.writeFileSync(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptio
   types: ['node'] }, include: ['consumer.ts'] }, null, 2));
 fs.writeFileSync(path.join(app, 'consumer.ts'), `import { importStep } from '@ncotb/step-import';
 import { tessellateScene, FallbackTessellator, type Scene } from '@ncotb/cad-scene';
-import { WorkerTessellator } from '@ncotb/tess-workers';
+import { KernePool, PooledTessellator } from '@ncotb/kerne-workers';
 import { StepTessellator } from '@ncotb/step-export';
 import { glb } from '@ncotb/gltf-export';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 export async function mesh(bytes: Uint8Array): Promise<number> {
   const { scene }: { scene: Scene } = await importStep(bytes);
-  const pool = (module: string, name: string) => new StepTessellator(new WorkerTessellator({ backend:
-    { module: import.meta.resolve(module), export: name }, workers: 2 }));
+  const pool = (module: string, name: string) => new StepTessellator(new PooledTessellator(new KernePool({ backend:
+    { module: import.meta.resolve(module), export: name }, workers: 2 })));
   const tess = new FallbackTessellator(pool('@ncotb/tess-kerne', KerneTessellator.name),
     pool('@ncotb/kerne-smlib', 'SmlibTessellator'));
   await tess.init();
@@ -131,16 +131,16 @@ fs.writeFileSync(path.join(page, 'index.html'),
   '<!doctype html><html><body><script type="module" src="./main.ts"></script></body></html>\n');
 fs.writeFileSync(path.join(page, 'tess-worker.ts'), `import * as kerne from '@ncotb/tess-kerne';
 import * as smlib from '@ncotb/kerne-smlib';
-import { serveWebWorker } from '@ncotb/tess-workers/web-worker';
+import { serveWebWorker } from '@ncotb/kerne-workers/web-worker';
 serveWebWorker({ '@ncotb/tess-kerne': kerne, '@ncotb/kerne-smlib': smlib });
 `);
 fs.writeFileSync(path.join(page, 'main.ts'), `import { importStep } from '@ncotb/step-import';
 import { FallbackTessellator, tessellateScene } from '@ncotb/cad-scene';
-import { PoolTessellator, webWorkerHandle } from '@ncotb/tess-workers/browser';
+import { KernePool, PooledTessellator, webWorkerHandle } from '@ncotb/kerne-workers/browser';
 import { StepTessellator } from '@ncotb/step-export';
-const pool = (module: string, name: string) => new StepTessellator(new PoolTessellator(() =>
-  webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url), { type: 'module' })),
-  { backend: { module, export: name }, workers: 2 }));
+const pool = (module: string, name: string) => new StepTessellator(new PooledTessellator(new KernePool({
+  spawn: () => webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url), { type: 'module' })),
+  backend: { module, export: name }, workers: 2 })));
 try {
   const tess = new FallbackTessellator(pool('@ncotb/tess-kerne', 'KerneTessellator'),
     pool('@ncotb/kerne-smlib', 'SmlibTessellator'));

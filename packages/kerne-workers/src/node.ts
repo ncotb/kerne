@@ -1,12 +1,12 @@
 // Node: the pool over worker_threads.
 
 import { Worker } from 'node:worker_threads';
-import { PoolTessellator, type WorkerTessellatorOptions } from './pool.ts';
-import type { WorkerHandle } from './protocol.ts';
+import { KernePoolBase, type KernePoolOptions } from './pool.ts';
+import type { KerneWorker } from './protocol.ts';
 
-export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, PoolTessellator, type PoolOptions,
-  type RequestTimes, type RunOptions, type WorkerTessellatorOptions } from './pool.ts';
-export type { BackendSpec, JobSpec, WorkerHandle } from './protocol.ts';
+export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, type KernePoolOptions, PooledTessellator,
+  type RequestTimes, type RunOptions } from './pool.ts';
+export type { BackendSpec, JobSpec, KerneWorker } from './protocol.ts';
 export { NO_BACKEND } from './serve.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
@@ -70,10 +70,10 @@ function startWorker(): Worker {
   }
 }
 
-export function spawnNodeWorker(): WorkerHandle {
+export function spawnNodeWorker(): KerneWorker {
   const w = startWorker();
   let failed = false;
-  const handle: WorkerHandle = {
+  const handle: KerneWorker = {
     post: (msg) => w.postMessage(msg),
     onMessage: (cb) => void w.on('message', cb),
     onError: (cb) => {
@@ -91,9 +91,9 @@ export function spawnNodeWorker(): WorkerHandle {
   return handle;
 }
 
-/** A Tessellator running `opts.backend` in worker_threads. */
-export class WorkerTessellator extends PoolTessellator {
-  constructor(opts: WorkerTessellatorOptions) {
-    super(spawnNodeWorker, opts);
+/** A pool of workers, worker_threads unless `opts.spawn` gives others, running `opts.backend` and jobs. */
+export class KernePool extends KernePoolBase {
+  constructor(opts: KernePoolOptions = {}) {
+    super(opts.spawn ?? spawnNodeWorker, opts);
   }
 }
