@@ -2,8 +2,10 @@
 // concatenation; expectations worked out by hand on a cube of 24 split vertices.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkSplitOf, manifoldProblems, mergedIndices, mergePairs, splitAfterCopies, splitAfterRenumber,
-  splitByPosition, splitConcat, toMesh, topologyProblems, withSplit } from '../src/index.ts';
+import { checkSplitOf, faceNeighbours, manifoldProblems, mergedIndices, mergePairs, splitAfterCopies,
+  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, toMesh, topologyProblems, withSplit }
+  from '../src/index.ts';
+import { cube } from '../../cad-brep/test/models.ts';
 
 // The unit cube's corners, then its faces by corner (each wound outward), each face its own 4 vertices.
 const CORNERS = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
@@ -118,4 +120,29 @@ test('toMesh: a result\'s classes on its mesh, the identity as the identity', ()
   const { splitOf: _, ...identity } = r;
   const n = toMesh({ ...identity, splitOfBy: 'position' });
   assert.deepEqual(['splitOf' in n, n.splitOfBy], [false, 'position']);
+});
+
+test('splitAfterTouch: a touched vertex one with those at it in its face and its neighbours, not others', () => {
+  // Vertices 0-2 at one point in faces 1, 2 and 3; vertex 3, added, there too in face 2. Faces 1 and 2 neighbours,
+  // 3 neither's.
+  const p = Float32Array.of(1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3);
+  const r = { positions: p, indices: Uint32Array.of(0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3),
+    faces: [{ entityId: 1, start: 0, count: 3 }, { entityId: 2, start: 3, count: 3 },
+      { entityId: 3, start: 6, count: 3 }, { entityId: 2, start: 9, count: 3 }] };
+  const near = (a: number | null, b: number | null) => a !== null && b !== null && (a === b || a + b === 3);
+  assert.deepEqual(splitAfterTouch({ splitOfBy: 'topology' }, 3, r, [3], near),
+    { splitOf: Uint32Array.of(0, 0, 2, 0), splitOfBy: 'topology' });
+  // Nothing touched: the classes as they were (the identity).
+  assert.deepEqual(splitAfterTouch({ splitOfBy: 'topology' }, 3, r, [], near), { splitOfBy: 'topology' });
+  // By position: made again by position, every face alike.
+  assert.deepEqual(splitAfterTouch({ splitOfBy: 'position' }, 3, r, [3], near),
+    { splitOf: Uint32Array.of(0, 0, 0, 0), splitOfBy: 'position' });
+});
+
+test('faceNeighbours: each of a cube\'s faces itself and the 4 it shares an edge with', () => {
+  const d = cube().finish(), ids = Array.from(d.face.id), near = faceNeighbours(d);
+  for (const a of ids) {
+    assert.equal(ids.filter((b) => b !== a && near(a, b)).length, 4, `face ${a}`);
+    assert.ok(near(a, a) && !near(a, null) && !near(null, null));
+  }
 });

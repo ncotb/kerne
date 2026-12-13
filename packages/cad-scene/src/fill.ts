@@ -11,7 +11,7 @@ import { KeyIndex, pointKey } from './coincident.ts';
 import { coded, hasCode, messageOf } from './codes.ts';
 import { faceFailures } from './mesh.ts';
 import { recordFilled } from './records.ts';
-import { splitByPosition } from './split.ts';
+import { faceNeighbours, splitAfterTouch, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
 
@@ -318,10 +318,11 @@ export function fillFaces(d: BrepData, r: TessellationResult, deflection: number
     for (const i of a.tris) indices.push(v + i);
     v += a.pts.length;
   }
-  // (Points added: the classes made again by position.)
-  const result: TessellationResult = { ...r, positions, ...splitByPosition(positions),
-    indices: Uint32Array.from(indices), faces, ...(normals ? { normals } : {}) };
-  if (!result.splitOf) delete result.splitOf;
+  const filled: TessellationResult = { ...r, positions, indices: Uint32Array.from(indices), faces,
+    ...(normals ? { normals } : {}) };
+  // (Classes: each point added, the same numbers as a rim's, made one with the points at it in its neighbours.)
+  const result = withSplit(filled, splitAfterTouch(r, base, filled, Uint32Array.from({ length: more }, (_, k) =>
+    base + k), faceNeighbours(d)));
   return { result, filled: added.map((a) => a.id), byTolerance: wide, folded: over, skipped };
 }
 

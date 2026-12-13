@@ -4,7 +4,10 @@
 // TessellationResult has splitOfBy). Every vertex of a class has the same position (float32 bits, -0 and 0 one).
 // Everything here is linear in the vertices and corners, with typed arrays only.
 
+import type { BrepData } from '@ncotb/cad-brep';
+import { KeyIndex } from './coincident.ts';
 import { manifoldProblems, weld } from './mesh.ts';
+import { edgeUsers } from './open-edges.ts';
 import type { ManifoldProblem } from './export-codes.ts';
 
 /** How a mesh's classes were made: from the model's topology, or by welding exact positions. */
@@ -160,4 +163,63 @@ export function withSplit<T extends SplitClasses>(m: T, c: SplitClasses): T {
   const out = { ...rest, ...(c.splitOf ? { splitOf: c.splitOf } : {}),
     ...(c.splitOfBy ? { splitOfBy: c.splitOfBy } : {}) };
   return out as T;
+}
+
+/**
+ * Whether two faces (by id) are one, or share a model edge: the faces whose points a repair may make one along an
+ * edge. Faces without an id neighbour none.
+ */
+export function faceNeighbours(d: BrepData): (a: number | null, b: number | null) => boolean {
+  const pairs = new KeyIndex(2);
+  for (const faces of edgeUsers(d).values()) for (const a of faces) for (const b of faces) {
+    if (a < b) pairs.add(a, b);
+  }
+  return (a, b) => a !== null && b !== null && (a === b || pairs.get(Math.min(a, b), Math.max(a, b)) >= 0);
+}
+
+/**
+ * The classes after a repair moved or added the vertices `touched` (the first `n` vertices numbered as before, every
+ * vertex of a class moved with it). By topology: each touched vertex made one with the vertices at its exact position
+ * in its face or one sharing a model edge with it (`neighbours`, faceNeighbours'), as the repair made them one along
+ * that edge; two shells touching elsewhere stay apart. By position: made again by position.
+ */
+export function splitAfterTouch(m: SplitClasses, n: number,
+  r: { positions: Float32Array; indices: Uint32Array; faces: readonly { entityId: number | null; start: number;
+    count: number }[] }, touched: ArrayLike<number>,
+  neighbours: (a: number | null, b: number | null) => boolean): SplitClasses {
+  if (m.splitOfBy !== 'topology') return splitByPosition(r.positions);
+  const nv = r.positions.length / 3;
+  const parent = new Uint32Array(nv);
+  for (let v = 0; v < nv; v++) parent[v] = v < n && m.splitOf ? m.splitOf[v]! : v;
+  // (Each vertex's face, -1 for none; a vertex several faces use takes the last's: a backend's vertices are its
+  // face's own.)
+  const faceOf = new Float64Array(nv).fill(-1);
+  for (const f of r.faces) if (f.entityId !== null) {
+    for (let k = f.start; k < f.start + f.count; k++) faceOf[r.indices[k]!] = f.entityId;
+  }
+  // The vertices at each position, by the weld's numbering (a counting sort: from[p] to from[p + 1] in list).
+  const { remap, positions: distinct } = weld(r.positions);
+  const from = new Uint32Array(distinct.length / 3 + 1), list = new Uint32Array(nv);
+  for (let v = 0; v < nv; v++) from[remap[v]! + 1]!++;
+  for (let p = 1; p < from.length; p++) from[p]! += from[p - 1]!;
+  const at = from.slice(0, -1);
+  for (let v = 0; v < nv; v++) list[at[remap[v]!]!++] = v;
+  // (Roots are their classes' smallest vertices: the smaller root kept.)
+  const find = (x: number): number => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]!]!;
+    return x;
+  };
+  const face = (v: number) => (faceOf[v]! < 0 ? null : faceOf[v]!);
+  for (let k = 0; k < touched.length; k++) {
+    const t = touched[k]!, p = remap[t]!;
+    for (let j = from[p]!; j < from[p + 1]!; j++) {
+      const c = list[j]!;
+      if (c === t || !neighbours(face(t), face(c))) continue;
+      const a = find(t), b = find(c);
+      if (a < b) parent[b] = a; else if (b < a) parent[a] = b;
+    }
+  }
+  const out = new Uint32Array(nv);
+  for (let v = 0; v < nv; v++) out[v] = find(v);
+  return stored(out, 'topology');
 }

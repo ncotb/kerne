@@ -10,7 +10,7 @@ import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator,
   manyFacesGap, manyFacesMessage, openEdges, openEdgesError, openEdgesMessage, oracleMeasures, partMeter, TARGETS,
   type TessellationRequest, type TessellationResult, type Tessellator, tidyJob, type TidyRequest, type WorkMeter,
   ZIP_WIDTH, zipFaces, zipJoin, zipResult } from '../src/index.ts';
-import { checkSplitOf, topologyProblems } from '../src/split.ts';
+import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 
 const D = 0.1;
 /** Whether `x` is the note for `n` model edges zipped, `faces` made again. */
@@ -179,6 +179,9 @@ test('zip: a face\'s corner off its edges\' end by more than JOIN_CORNER, within
   for (const f of z.result.faces) if (f.entityId !== 21) assert.equal(f.count, 6);
   // Classes made again by position over the points it added: the cube closed over them.
   assert.deepEqual([checkSplitOf(z.result), topologyProblems(z.result)], [[], { by: 'position', problems: [] }]);
+  // By topology: kept so, each point added made one with its neighbours' there; the cube closed over them.
+  const zt = zipFaces(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, D, new Set([21])).result;
+  assert.deepEqual([checkSplitOf(zt), topologyProblems(zt)], [[], { by: 'topology', problems: [] }]);
 });
 
 test('zip: not a face whose open run\'s polylines don\'t meet end to end', () => {
