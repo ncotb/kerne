@@ -321,13 +321,7 @@ The usual way to place an occurrence: a `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
 The conventions (PDM Schema Usage Guide, section 4.4.2):
 - `rep_1` is the **component's** representation and `rep_2` the **assembly's**.
 - `transform_item_1` is a placement in the component's representation, and `transform_item_2` one in the assembly's.
-- The component is placed so that frame `transform_item_1` lands on frame `transform_item_2`. With $M_1$ and $M_2$ the frames' matrices, a point moves from component to assembly coordinates by
-
-  $$
-  x_{\mathrm{assembly}} = M_2 \, S \, M_1^{-1} \, x_{\mathrm{component}}
-  $$
-
-  where $S$ scales by the component's length unit expressed in the assembly's (25.4 for an inch component in a millimetre assembly).
+- The component is placed so that frame `transform_item_1` lands on frame `transform_item_2`. With $M_1$ and $M_2$ the frames' matrices, a point moves from component to assembly coordinates by $x_{\mathrm{assembly}} = M_2 \thinspace S \thinspace M_1^{-1} \thinspace x_{\mathrm{component}}$, where $S$ scales by the component's length unit expressed in the assembly's (25.4 for an inch component in a millimetre assembly).
 
 `transform_item_1` is usually the component's origin placement, which is the identity, so the transform reduces to $M_2$. That is why mistakes in the general formula go unnoticed in most files. One widely used implementation computes $M_1^{-1} M_2$ instead, which agrees only when one of the frames is the identity.
 
@@ -343,7 +337,7 @@ The PDM Schema Usage Guide (section 4.4.1) gives a second way to place component
 #72=AXIS2_PLACEMENT_3D('',...);                     where the origin goes, in the containing representation
 ```
 
-The mapped representation's contents appear in the containing representation, moved so that `mapping_origin` lands on `mapping_target`: $M(\mathrm{target}) \, S \, M(\mathrm{origin})^{-1}$. One `REPRESENTATION_MAP` can serve many `MAPPED_ITEM`s, which is how geometry is reused.
+The mapped representation's contents appear in the containing representation, moved so that `mapping_origin` lands on `mapping_target`: $M(\mathrm{target}) \thinspace S \thinspace M(\mathrm{origin})^{-1}$. One `REPRESENTATION_MAP` can serve many `MAPPED_ITEM`s, which is how geometry is reused.
 
 For an assembly:
 - **The assembly's representation contains one mapped item per component**, so its contents are the placed components.

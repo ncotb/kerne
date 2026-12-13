@@ -46,13 +46,13 @@ Rigid motions in 3D, with no dependencies (`src/index.ts`): the exponential and 
 Matrices are column-major `Float64Array`s, as cad-scene's: a rotation is 3x3 (`R[c * 3 + r]`), a pose 4x4 (`T[c * 4 + r]`), a rotation $R$ and a translation $p$ with the last row $0\ 0\ 0\ 1$:
 
 $$
-T = \begin{bmatrix} R & p \\ 0 & 1 \end{bmatrix}
+T = \begin{bmatrix} R & p \cr 0 & 1 \end{bmatrix}
 $$
 
 A rotation vector $\omega$ is the rotation's unit axis $\hat\omega$ scaled by its angle $\theta$ in radians, so $\theta = \lVert\omega\rVert$. A twist $\xi = (\omega, v)$ (`{w, v}`) has an angular part $\omega$ and a linear part $v$, both already scaled by the angle: it is the matrix
 
 $$
-[\xi] = \begin{bmatrix} [\omega]_\times & v \\ 0 & 0 \end{bmatrix}, \qquad [\omega]_\times = \begin{bmatrix} 0 & -\omega_z & \omega_y \\ \omega_z & 0 & -\omega_x \\ -\omega_y & \omega_x & 0 \end{bmatrix}
+[\xi] = \begin{bmatrix} [\omega]_\times & v \cr 0 & 0 \end{bmatrix}, \qquad [\omega]_\times = \begin{bmatrix} 0 & -\omega_z & \omega_y \cr \omega_z & 0 & -\omega_x \cr -\omega_y & \omega_x & 0 \end{bmatrix}
 $$
 
 and $\exp([\xi])$ is the pose it moves to. Scaling a twist by $s$ moves a fraction $s$ of the way, so the usual separate unit screw $\mathcal{S}$ and angle $\theta$ (exp of $[\mathcal{S}]\theta$) are one vector here. A pure translation has $\omega = 0$ and $v$ the whole translation.
@@ -71,24 +71,20 @@ $$
 R = I + a[\omega]_\times + b[\omega]_\times^2, \qquad p = V v, \qquad V = I + b[\omega]_\times + c[\omega]_\times^2 .
 $$
 
-`so3Exp` writes $R$ directly, using $[\omega]_\times^2 = \omega\omega^T - \theta^2 I$. `se3Exp` computes $p$ from cross products, $p = v + b\,(\omega \times v) + c\,\omega \times (\omega \times v)$, with no matrix built. These are the textbook formulas for a unit axis, rewritten for one scaled by $\theta$: the extra $\theta$ factors go into $a$, $b$ and $c$. For $\omega = 0$ they give $R = I$ and $p = v$ (the coefficients' limits are $1$, $1/2$, $1/6$), so a pure translation needs no special case.
+`so3Exp` writes $R$ directly, using $[\omega]_\times^2 = \omega\omega^T - \theta^2 I$. `se3Exp` computes $p$ from cross products, $p = v + b\thinspace (\omega \times v) + c\thinspace \omega \times (\omega \times v)$, with no matrix built. These are the textbook formulas for a unit axis, rewritten for one scaled by $\theta$: the extra $\theta$ factors go into $a$, $b$ and $c$. For $\omega = 0$ they give $R = I$ and $p = v$ (the coefficients' limits are $1$, $1/2$, $1/6$), so a pure translation needs no special case.
 
 ### The logarithm
 
 `so3Log(R)` finds $\omega$ with $\theta \in [0, \pi]$, the shortest turn. With
 
 $$
-\cos\theta = \frac{\operatorname{tr}R - 1}{2}, \qquad s = \tfrac12 \operatorname{vee}(R - R^T) = \tfrac12 \begin{bmatrix} R_{32} - R_{23} \\ R_{13} - R_{31} \\ R_{21} - R_{12} \end{bmatrix} = \sin\theta\,\hat\omega,
+\cos\theta = \frac{\operatorname{tr}R - 1}{2}, \qquad s = \tfrac12 \operatorname{vee}(R - R^T) = \tfrac12 \begin{bmatrix} R_{32} - R_{23} \cr R_{13} - R_{31} \cr R_{21} - R_{12} \end{bmatrix} = \sin\theta\thinspace \hat\omega,
 $$
 
 the angle is $\theta = \operatorname{atan2}(\lVert s\rVert, \cos\theta)$, which is well conditioned everywhere. The usual $\arccos$ loses about half the digits near $0$ and near $\pi$, where its slope is infinite.
 
-- **Up to a right angle** ($\cos\theta > 0$): $\omega = (\theta / \sin\theta)\, s$.
-- **Past a right angle**, $s$ shrinks to nothing as $\theta \to \pi$ and stops saying the axis, so the axis comes from the symmetric part. Since $\tfrac12(R + R^T) = I + b[\omega]_\times^2 = I + (1 - \cos\theta)(\hat\omega\hat\omega^T - I)$,
-
-  $$
-  M = \hat\omega\hat\omega^T = \frac{\tfrac12(R + R^T) - I}{1 - \cos\theta} + I .
-  $$
+- **Up to a right angle** ($\cos\theta > 0$): $\omega = (\theta / \sin\theta)\thinspace s$.
+- **Past a right angle**, $s$ shrinks to nothing as $\theta \to \pi$ and stops saying the axis, so the axis comes from the symmetric part. Since $\tfrac12(R + R^T) = I + b[\omega]_\times^2 = I + (1 - \cos\theta)(\hat\omega\hat\omega^T - I)$, the matrix $M = \hat\omega\hat\omega^T = \bigl(\tfrac12(R + R^T) - I\bigr) / (1 - \cos\theta) + I$.
 
   Take the largest diagonal entry $M_{ii}$: $\hat\omega_i = \sqrt{M_{ii}}$, and $\hat\omega_j = M_{ij} / \hat\omega_i$ for the others. The axis's sign comes from $s$, which still says it short of $\pi$: negate if $\hat\omega \cdot s < 0$. Normalize, and $\omega = \theta\hat\omega$. The common shortcut $\sqrt{(R_{ii}+1)/2}$ is the same at exactly $\pi$; this form holds over the whole branch.
 
@@ -97,10 +93,10 @@ At exactly $\pi$, $s = 0$: $\omega$ and $-\omega$ are equally short, and which o
 `se3Log(T)` takes $\omega$ from `so3Log`, then inverts $V$ to find $v = V^{-1}p$:
 
 $$
-V^{-1} = I - \tfrac12[\omega]_\times + d\,[\omega]_\times^2, \qquad d = \frac{1}{\theta^2}\left(1 - \frac{\theta}{2}\cot\frac{\theta}{2}\right),
+V^{-1} = I - \tfrac12[\omega]_\times + d\thinspace [\omega]_\times^2, \qquad d = \frac{1}{\theta^2}\left(1 - \frac{\theta}{2}\cot\frac{\theta}{2}\right),
 $$
 
-again from cross products: $v = p - \tfrac12(\omega \times p) + d\,\omega \times (\omega \times p)$. For $\omega = 0$ it gives $v = p$ ($d \to 1/12$).
+again from cross products: $v = p - \tfrac12(\omega \times p) + d\thinspace \omega \times (\omega \times p)$. For $\omega = 0$ it gives $v = p$ ($d \to 1/12$).
 
 ### Screw motion between two poses
 
@@ -113,10 +109,10 @@ $$
 once. Its `at(s)` gives
 
 $$
-T(s) = T_{\mathrm{from}} \exp(s\,\xi),
+T(s) = T_{\mathrm{from}} \exp(s\thinspace \xi),
 $$
 
-which is `from` at 0 and `to` at 1. Each step of the same size is the same motion in the moving frame, $T(s)^{-1}T(s + h) = \exp(h\xi)$, so the pace is even. Taking the twist in the world (spatial) frame instead, $\xi_s = \log(T_{\mathrm{to}}T_{\mathrm{from}}^{-1})$ with $T(s) = \exp(s\,\xi_s)\,T_{\mathrm{from}}$, traces the same path, since $\xi_s$ is $\xi$ carried over by $T_{\mathrm{from}}$. `invertPose` inverts a rigid pose by transposing its rotation ($R^T$, $-R^Tp$), so its rotation must be orthonormal.
+which is `from` at 0 and `to` at 1. Each step of the same size is the same motion in the moving frame, $T(s)^{-1}T(s + h) = \exp(h\xi)$, so the pace is even. Taking the twist in the world (spatial) frame instead, $\xi_s = \log(T_{\mathrm{to}}T_{\mathrm{from}}^{-1})$ with $T(s) = \exp(s\thinspace \xi_s)\thinspace T_{\mathrm{from}}$, traces the same path, since $\xi_s$ is $\xi$ carried over by $T_{\mathrm{from}}$. `invertPose` inverts a rigid pose by transposing its rotation ($R^T$, $-R^Tp$), so its rotation must be orthonormal.
 
 The decoupled alternative turns by SLERP while the translation goes straight. That is the viewer's Look and fit, Simultaneous (`interpolateCamera`), not this package.
 
