@@ -28,7 +28,7 @@ The CLI (`kerne-cli`, `stepconv`) and other Node consumers run our native module
 - **C APIs:** each module already has one, the functions its WebAssembly glue calls: tess-kerne's `tc_*`, `cad_geom_api.cpp`, cad-oracle's, and the wrappers `occt_tess.cpp` and `smlib_tess.cpp`. A Node-API binding is a thin layer over them.
 - **Native compiles:** cad-geom, cad-oracle and tess-kerne already build natively for their C++ tests (`build.sh test`, `T=native`, under ASan and UBSan), and SMLib for probes (`build-smlib.sh` with `T=native`). OCCT builds only for WebAssembly today.
 - **The pool:** kerne-workers runs each backend in `worker_threads` (Node) or Web Workers, with a timeout and instance recycling. A WebAssembly trap is caught in the worker, and the part fails while the process lives.
-- **The cache key:** it already includes the backend's name and version, and the version includes its module's hash (tess-cache's README), so a native build's results key apart from the WebAssembly build's once the native build has its own hash.
+- **The cache key:** it includes the backend's name and version, and the version includes its module's hash (tess-cache's README). Step 2 replaces that hash with the `buildId` (decision 5), which both builds share, so a result from either serves both.
 - **Determinism:** native and WebAssembly results may differ in their last bits. The user's rule: speed and a small codebase first, no chasing bit identity across platforms (no vendored libm, no turning off SIMD).
 
 ## Steps
@@ -48,8 +48,9 @@ tess-kerne first: it's the default primary backend and its native build is the m
 
 - **The binding:** a small C++ file over `tc_*`, built with Node-API (ABI-stable across Node versions, so one binary per platform and architecture, not per Node version).
 - **The data path:** the request's buffers (the model, the analysis buffer) are passed without copying where Node-API allows. The result's arrays (positions, normals, indices, faces, edges, records) become typed arrays over native memory handed to JavaScript, with a finalizer freeing it, not copied.
-- **The loader:** `@ncotb/tess-kerne` picks native or WebAssembly behind the same `init`. The choice is visible in `info` (for example `build: 'native' | 'wasm'`, a name to confirm), and forcible by an option and an environment variable, for tests and A/B runs.
-- **`version`** includes the native binary's hash as it includes the module's today, so the mesh cache keys the builds apart.
+- **The loader:** `@ncotb/tess-kerne` picks native or WebAssembly behind the same `init` (opt-in until step 3, then native by default where a binary exists: decision 4); an init option forces one, for tests and A/B runs (kerne-cli has a flag for it, and `round.ts` passes it on); no environment variable.
+- **`buildId` in `version`:** the package version and a hash of what the module is built from (its sources and the build inputs both builds share, as `scripts/check-dist.ts` records them), the same for the native and the WebAssembly build of the same sources. It replaces today's ", wasm <hash>", so the mesh cache keys on it and a result from either build serves both, the browser's included. The toolchains (the Emscripten pin, the native compiler's) are among its inputs, so a bump of either makes both builds' results again rather than serving results made before it. Moving the key from the module's hash to `buildId` invalidates the existing cache entries once.
+- **Which build ran** is provenance in the result (for timing and A/B), never in the cache key: a result served from the cache keeps the provenance of the build that made it.
 - **Build script:** `build.sh native` (fresh by the hash of its inputs, as every build script is, and checked by `scripts/check-dist.ts`), for macOS and Linux on arm64 and x64.
 - **Tests:** the package's tests run on both builds; a test that the loader falls back to WebAssembly when the native binary is missing or fails to load (with a diagnostic, not silently).
 
@@ -102,8 +103,8 @@ One at a time:
 1. **After step 1's measurements:** go or no-go per module, and the order. The proposal is tess-kerne, then the pool's isolation, then cad-geom and cad-oracle, then SMLib, then OCCT.
 2. **Packaging:** optional per-platform packages, or the binaries inside each package. Linux on musl or glibc only. Windows (untested today) in or out.
 3. **cad-geom and cad-oracle on the calling thread:** accept that a native crash there ends the process, or keep those calls on WebAssembly unless they run in the pool.
-4. **The default in Node:** native wherever installed, or WebAssembly by default with native opt-in until the corpus comparison is clean.
-5. **Names:** the `info` field saying the build, the option and environment variable forcing one.
+4. **The default in Node:** decided (the user, 2026-12-13): native by default once step 3's process isolation is in, wherever a prebuilt binary exists for the platform; WebAssembly where none does (matching the viewer's bytes exactly), or when forced (tests, parity runs). Until step 3, native is opt-in. Over WebAssembly by default with native opt-in until step 8's corpus comparison is clean (nothing changes for users until native is shown equivalent, but large parts fail by default meanwhile, CLI users must know the flag, and the default flips a second time later).
+5. **Names:** decided (the user, 2026-12-13). `buildId`, the package version and a hash of the sources and build inputs, shared by both builds of the same sources and carried by the version and the cache key, since a cached result must be usable whichever build made it; which build ran is recorded only as provenance in the result. An init option forces the build for tests, with kerne-cli's flag and `round.ts` passing it; no environment variable. Over an `info` field naming the build (`build`, overloaded by build.sh and the builders; `runtime`, read as Node or browser; `module`, read as ES modules or a compiled WebAssembly.Module), which would have keyed the cache apart per build, and over an environment variable (every Node consumer and test switched without code, but the first in library code, a hidden global that changes results).
 
 ## Not in this plan
 

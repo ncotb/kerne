@@ -112,11 +112,17 @@ export interface Ui {
   selectByIds(text: string): { selected: number; found: number[]; missing: number[]; bad: string[] };
   /** The details panel's lines. */
   details(): string[];
-  /** Opens a model by URL; resolves with what the browser check's report has (`error` if it failed). */
-  /** Loads a model by URL; `fetched`: its bytes already fetched (from `fromUrl`), not fetched again. */
-  openUrl(url: string, fetched?: Source): Promise<Record<string, unknown>>;
-  /** Opens a model from local files (with a .gltf's .bin), as picked or dropped; `read`: already read (fromFiles). */
-  openFiles(files: File[], read?: Source): Promise<Record<string, unknown>>;
+  /**
+   * Loads a model by URL, resolving with what the browser check's report has (`error` if it failed); `fetched`: its
+   * bytes already fetched (from `fromUrl`), not fetched again; `subtree`: a node of its tree loaded alone (a tree
+   * path).
+   */
+  openUrl(url: string, fetched?: Source, subtree?: string): Promise<Record<string, unknown>>;
+  /**
+   * Opens a model from local files (with a .gltf's .bin), as picked or dropped; `read`: already read (fromFiles);
+   * `subtree` as openUrl's.
+   */
+  openFiles(files: File[], read?: Source, subtree?: string): Promise<Record<string, unknown>>;
   /** The current model's URL, if it came from one. */
   currentUrl(): string | undefined;
   /** Settles once the tree, the highlight and the restored state have caught up with the meshes that arrived. */
@@ -224,7 +230,7 @@ export interface Ui {
 
 /** What the UI reports as it happens: loads, selections (and where they came from), picks, the status line. */
 export type UiEvent =
-  | { type: 'load'; url?: string; files?: File[] }
+  | { type: 'load'; url?: string; files?: File[]; subtree?: string }
   | { type: 'loaded'; report: Record<string, unknown> }
   | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared'; ids: readonly number[] }
   | { type: 'pick'; clientX: number; clientY: number; add: boolean; id?: number; point?: number[] }
@@ -547,10 +553,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const about = () => {
     const m = viewer.model, s = m && viewer.stats();
     const author = typeof m?.properties.author === 'string' ? ` (${m.properties.author})` : '';
-    return showAbout(m && s ? { rows: [['File', m.name + author],
+    return showAbout(m && s ? { rows: [['File', m.name + author], ...m.subtree !== undefined
+      ? [['Sub-tree', m.subtree] as [string, string]] : [],
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
       ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
-    file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
+    file: { name: m.name, ...(m.subtree !== undefined ? { subtree: m.subtree } : {}),
+      ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary),
     benchmark: () => void benchmark() } : undefined,
     updates, () => ui.reload ? ui.reload() : reloadPage(),
@@ -566,17 +574,35 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (r === 'meshAgain') void ui.meshAgain();
     });
   };
-  const exportFile = async () => {
+  // A node's path in the whole file: in a partial load (ModelInfo.subtree) the sub-tree's path, then the node's below
+  // the loaded root, so it names the same node whichever way the file is loaded next.
+  const filePath = (id: number) => {
+    const p = viewer.nodes!.pathOf(id), sub = viewer.model?.subtree;
+    if (sub === undefined) return p;
+    const i = p.indexOf('/');
+    return i < 0 ? sub : sub + p.slice(i);
+  };
+  const copyTreePath = async (id: number) => {
+    const path = filePath(id);
+    let ok = true;
+    try { await navigator.clipboard.writeText(path); } catch { ok = false; }
+    record({ op: 'copyPath', path, ok });
+    say(ok ? `copied ${path}` : `couldn't copy to the clipboard: ${path}`, !ok);
+  };
+  // File's Export... (the whole model, its Sub-tree field empty), or a node's (its path in the model as loaded, the
+  // file named after the node).
+  const exportFile = async (subtree = '', nodeName?: string) => {
     const src = saving;
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
-    const choice = await askExport(rememberedExport());
+    const choice = await askExport({ ...rememberedExport(), subtree });
     if (!choice) return;
     const { shown, ...options } = choice;
     const f = EXPORT_FORMATS[choice.format];
-    // The model's name without its extension (.stpZ, .glb, ...).
-    const base = src.name.replace(/\.[^.]*$/, '') || 'model';
+    // The model's name without its extension (.stpZ, .glb, ...), or the node's.
+    const base = (nodeName && choice.subtree ? nodeName.replace(/[\\/:*?"<>|]/g, '_') : src.name.replace(/\.[^.]*$/,
+      '')) || 'model';
     const name = `${base}${f.ext}`;
     const fail = (e: unknown) => {
       say(`exporting ${name}: ${(e as Error).message}`, true);
@@ -745,11 +771,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
     }
   };
-  const openFiles = (files: File[], read?: Source) => files.length ? (hooks.onEvent?.({ type: 'load', files }),
-    open(async () => {
+  // (`subtree`: a node of the file's tree loaded alone, Source.subtree.)
+  const openFiles = (files: File[], read?: Source, subtree?: string) => files.length ? (hooks.onEvent?.({
+    type: 'load', files, ...(subtree ? { subtree } : {}) }), open(async () => {
     const src = read ?? await fromFiles(files);
-    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .stpz, .glb, .gltf, .json, .3mf)');
-    return src;
+    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .stpz, .glb, .gltf, .3mf)');
+    return subtree ? { ...src, subtree } : src;
   }, files.map((f) => f.name).join(', '))) : undefined;
   // Link to this view...'s option, off at first, kept for this page: the device's defaults spelled out in the link
   // (the profile, the edge style), so it shows the same on a phone as on a desktop.
@@ -762,11 +789,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   // A model's URL (fetched here, unless the caller has fetched it already: replay checks its hash first).
   let lastUrl = '';
-  const openUrl = (url: string, fetched?: Source) => {
+  const openUrl = (url: string, fetched?: Source, subtree?: string) => {
     lastUrl = url;
-    hooks.onEvent?.({ type: 'load', url });
+    hooks.onEvent?.({ type: 'load', url, ...(subtree ? { subtree } : {}) });
     // (Named by its file: a demo's URL is long and says nothing more; a failure's message gives the URL.)
-    return open(async () => fetched ?? fromUrl(url), urlName(url));
+    return open(async () => {
+      const src = fetched ?? await fromUrl(url);
+      return subtree ? { ...src, subtree } : src;
+    }, urlName(url));
   };
 
   const file = gui.addFolder('File');
@@ -779,15 +809,36 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }
     return openFiles(files);
   } }, 'open').name('Open file...');
+  // One node of a file's tree alone (Source.subtree): its tree path asked first (the last one offered again), then the
+  // file picked.
+  let lastFileSubtree = '';
+  file.add({ openSubtree: async () => {
+    const r = await showDialog({ key: 'openSubtree', title: 'Open File Subtree', body: ['The node of the file\'s tree '
+      + 'to load alone, with what\'s beneath it, in its own frame: its tree path, as Copy Tree Path gives it.'],
+    input: { label: 'Sub-tree', value: lastFileSubtree, placeholder: 'assembly/sub-assembly:2/part' },
+    buttons: [{ label: 'Choose file...', value: 'choose', primary: true }, { label: 'Cancel', value: 'cancel' }] });
+    const path = r.button === 'choose' ? r.input?.trim() : undefined;
+    if (!path) return;
+    lastFileSubtree = path;
+    let files: File[];
+    try {
+      files = await pickFiles();
+    } catch (e) {
+      return failed('a file', e);
+    }
+    return openFiles(files, undefined, path);
+  } }, 'openSubtree').name('Open File Subtree...');
   // What was typed is shown again next time; what's loaded (and recorded) is the URL it names.
-  let lastTyped = '';
+  let lastTyped = '', lastSubtree = '';
   file.add({ load: async () => {
+    let subtree = lastSubtree;
     const typed = await askUrl({ value: lastTyped || lastUrl,
-      content: demoPicker(catalogUrl(), viewer.settings.profile) });
+      content: demoPicker(catalogUrl(), viewer.settings.profile),
+      subtree: { value: lastSubtree, set: (p) => { subtree = p; } } });
     if (!typed) return;
-    lastTyped = typed;
+    [lastTyped, lastSubtree] = [typed, subtree];
     const url = typedUrl(typed);
-    if (url) await openUrl(url);
+    if (url) await openUrl(url, undefined, subtree || undefined);
     else failed(typed, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
   } }, 'load').name('Load Demo or URL...');
   // The open model's file (not an export), read again from its File or URL, where the user chooses, its name
@@ -1389,6 +1440,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (Hide and Show greyed where they'd change nothing: every node already hidden or shown, itself or inherited.
     // Every node revealed already: Exit reveal in Reveal's place, every reveal gone, as Selection's.)
     const looks = targets.map((t) => nodes.look(t));
+    const kind = nodes.nodes[id]!.kind, whole = kind === 'assembly' || kind === 'part';
     showMenu(x, y, [
       // What it's for first: everything along the line of sight (the view's), its details.
       ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
@@ -1425,6 +1477,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         ...(selection && targets.length > 1 ? [] : [{ key: 'overrideAppearance', label: 'Override Appearance...',
           action: () => editAppearance(id) }]),
       ] },
+      // This node's path, and an export of it alone (an assembly or a part): on one node, not several.
+      ...(targets.length > 1 ? [] : [{ key: 'copyTreePath', label: 'Copy Tree Path',
+        action: () => void copyTreePath(id) },
+        ...(whole ? [{ key: 'exportNode', label: 'Export...', action: () => void exportFile(nodes.pathOf(id),
+          nodes.nodes[id]!.name) }] : [])]),
       // What acts on the selection, folded. (Those acting on it greyed while nothing is selected, as their buttons
       // are; Exit reveal not.)
       { key: 'selectionGroup', label: 'Selection', items: [
@@ -1847,7 +1904,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     },
     details: () => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources) : []),
     openUrl,
-    openFiles: async (files, read) => (await openFiles(files, read)) ?? { error: 'no files' },
+    openFiles: async (files, read, subtree) => (await openFiles(files, read, subtree)) ?? { error: 'no files' },
     currentUrl: () => last?.url,
     refreshed: () => refreshed,
     treeSettled: () => sidePanel.settled(),

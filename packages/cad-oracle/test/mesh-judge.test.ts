@@ -385,8 +385,8 @@ function coneOf(a: number, sameSense: boolean): BrepData {
   return d;
 }
 
-test('judgeMesh: samples on a cone\'s axis near its apex, as near the other nappe as the face\'s own: their feet on the '
-  + 'face\'s side of the apex, the facet against the face\'s normal', () => {
+test('judgeMesh: samples on a cone\'s axis near its apex, as near the other nappe as the face\'s own: their feet on '
+  + 'the face\'s side of the apex, the facet against the face\'s normal', () => {
   // A cap of two triangles across a ring (1 - z round the axis, z of the way to the apex), their shared side's middle
   // on the axis: its facet's normal along the axis, pi / 2 - a off the surface's normal on the face's nappe and
   // pi / 2 + a off the other's.

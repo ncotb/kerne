@@ -136,11 +136,11 @@ export const TARGET: TargetName = 'rendering';
 export const TIDY_MODULE = '@ncotb/cad-scene';
 
 /**
- * The target the settings mesh for: TARGET where they have none (an older recording's); none while tess-kerne's
- * debugging switch is on (keepsFailing), whose faces kept as meshed would otherwise be withheld unseen.
+ * The target the settings mesh for: TARGET where they have none (an older recording's). Every meshing has one; with
+ * tess-kerne's debugging switch on (keepsFailing) its faces in error are kept in the mesh (tessellateScene's
+ * keepFailingFaces), not withheld.
  */
-export const targetOf = (s: Pick<TessellationSettings, 'backend' | 'fallback'> & Partial<Pick<TessellationSettings,
-  'target' | 'keepFailing'>>): TargetName | undefined => keepsFailing(s) ? undefined : s.target ?? TARGET;
+export const targetOf = (s: Partial<Pick<TessellationSettings, 'target'>>): TargetName => s.target ?? TARGET;
 
 /**
  * The defaults: a profile (the device's: device.ts), tess-kerne with SMLib its fallback, cached, healed or not by
@@ -189,13 +189,11 @@ export function fallbackOf(s: Pick<TessellationSettings, 'backend' | 'fallback'>
 
 /**
  * The level the settings make, as chooseLod is asked for it: their deflections (radians), the smallest angle they ask
- * (minAngleOf, else their target's, which tessellateScene asks then) and their target (targetOf), where they have
- * them.
+ * (minAngleOf, else their target's, which tessellateScene asks then) and their target (targetOf).
  */
-export function wantedOf(s: TessellationSettings): Deflections & { minAngle?: number; target?: TargetName } {
-  const target = targetOf(s), min = minAngleOf(s) ?? (target && TARGETS[target].meshing.minAngle);
-  return { ...meshDeflections(deflectionsOf(s)), ...(min !== undefined ? { minAngle: min } : {}),
-    ...(target ? { target } : {}) };
+export function wantedOf(s: TessellationSettings): Deflections & { minAngle?: number; target: TargetName } {
+  const target = targetOf(s), min = minAngleOf(s) ?? TARGETS[target].meshing.minAngle;
+  return { ...meshDeflections(deflectionsOf(s)), ...(min !== undefined ? { minAngle: min } : {}), target };
 }
 
 /**

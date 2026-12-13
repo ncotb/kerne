@@ -4,6 +4,8 @@
 
 Our own tessellator for kerne's B-rep models (edges meshed once, faces in (u, v) by constrained Delaunay refinement against a metric), as C++ compiled to WebAssembly.
 
+**API reference:** [@ncotb/tess-kerne](https://ncotb.github.io/kerne/api/modules/_ncotb_tess-kerne.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

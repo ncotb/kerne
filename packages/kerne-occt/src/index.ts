@@ -3,7 +3,8 @@
 
 import type { Diagnostic, EdgeKind, TessellationRequest, TessellationResult, Tessellator,
   TessellatorInfo } from '@ncotb/cad-scene';
-import { BackendError, coded, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, coded, openEdgesDiagnostic, oracleMeasures, sha256,
+  splitByPosition } from '@ncotb/cad-scene';
 import { builderWarnings, partAborted, partFailed } from './builder.ts';
 
 export { builderWarnings, FAILURE_KINDS, partAborted, partFailed } from './builder.ts';
@@ -264,7 +265,8 @@ export class OcctTessellator implements Tessellator {
     if (aborted) {
       const diagnostics = messages.diagnostics();
       diagnostics.push(partAborted());
-      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+        splitOfBy: 'position', diagnostics };
     }
     const diagText = m.UTF8ToString(m._occt_diag());
     const diag = JSON.parse(diagText) as Record<string, unknown>;
@@ -274,7 +276,8 @@ export class OcctTessellator implements Tessellator {
     if (rc !== 0) {
       m._occt_free();
       diagnostics.push(partFailed(rc, diag));
-      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+        splitOfBy: 'position', diagnostics };
     }
     // Copy out of the heap: it can move on the next allocation.
     const f32 = (p: number, n: number) => m.HEAPF32.slice(p >> 2, (p >> 2) + n);
@@ -291,7 +294,9 @@ export class OcctTessellator implements Tessellator {
       faces.push({ entityId: id(faceData[i]!), start: faceData[i + 1]!,
         count: faceData[i + 2]! });
     }
-    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics };
+    // (Classes by position until the backend reports its own: split.ts.)
+    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
+      ...splitByPosition(positions), splitOfBy: 'position' };
     const nm = req.measures ? m._occt_num_measures?.() ?? 0 : 0;
     if (nm) {
       const at = m._occt_measures!() >> 3;

@@ -7,6 +7,7 @@ import { hasCode } from './codes.ts';
 import { failedError, isFailedError } from './fill.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { composeRecords } from './records.ts';
+import { splitAfterRenumber, splitByPosition, splitConcat, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
 
@@ -74,7 +75,12 @@ export function composeResults(d: BrepData, a: TessellationResult, b: Tessellati
   take(b, fromB);
   const measures = [...(a.measures ?? []).filter((m) => !faces.has(m.entityId)),
     ...(b.measures ?? []).filter((m) => faces.has(m.entityId))];
-  const { normals: _, ...rest } = a;
+  // Classes: each side's kept where both are by topology (the points the two share are the join's and zip's to
+  // pair), else made again by position over the whole.
+  const classes = a.splitOfBy === 'topology' && b.splitOfBy === 'topology'
+    ? splitAfterRenumber(splitConcat([{ ...a, vertices: na }, { ...b, vertices: nb }], positions), renum, used)
+    : splitByPosition(positions);
+  const { normals: _, ...rest } = withSplit(a, classes);
   const out: TessellationResult = { ...rest, positions, indices, faces: outFaces,
     ...(normals ? { normals } : {}),
     ...(a.edges || b.edges ? { edges, edgePositions: Float32Array.from(ep) } : {}),

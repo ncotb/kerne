@@ -25,7 +25,7 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1.5, 0]),
     indices: new Uint32Array([0, 1, 2]),
     faces: [{ entityId: 12, start: 0, count: 3 }],
-    diagnostics,
+    splitOfBy: 'position', diagnostics,
   };
   if (full) {
     r.normals = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, -1]);
@@ -35,6 +35,9 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     r.curves = [{ entityId: 40, start: 0, count: 2 }, { entityId: null, start: 2, count: 1 }];
     r.points = new Float32Array([5, 6, 7]);
     r.pointIds = [41];
+    // (Classes as a backend by topology gives them: the third vertex a split of the second, whatever the positions.)
+    r.splitOfBy = 'topology';
+    r.splitOf = Uint32Array.of(0, 1, 1);
     // A face piece that failed, its edges' outline; the faces' measures.
     r.faces.push({ entityId: 13, start: 3, count: 0 });
     r.measures = [{ entityId: 12, area: 0.5, perimeter: 3.4142135623730951, valid: true },
@@ -74,6 +77,8 @@ test('a result survives encoding, with or without normals, edges, curves and poi
     assert.equal('oracle' in resultOf(back), full);
     assert.equal('defects' in resultOf(back) && 'backend' in resultOf(back) && 'kerne' in resultOf(back), full);
     assert.equal('smlib' in resultOf(back), full);
+    assert.equal('splitOf' in resultOf(back), full);
+    assert.equal(resultOf(back).splitOfBy, full ? 'topology' : 'position');
     resultOf(back).positions[0] = 99;
     assert.equal(resultOf(decodeEntry(bytes)).positions[0], 0);
     // Decoding works on a view into a larger buffer, at any offset.
@@ -86,8 +91,8 @@ test('a result survives encoding, with or without normals, edges, curves and poi
 test("an older format's entry doesn't decode", () => {
   const bytes = encodeEntry({ at: 1, result: result(true), edges: true, measures: true });
   // Format 4's magic number, "TCR4" (its entries have no defects: read, they'd say a face had none), and format 5's,
-  // "TCR5" (keyed without the edges' angle).
-  for (const magic of [0x34524354, 0x35524354]) {
+  // "TCR5" (keyed without the edges' angle), and format 11's, "TCR7" (no classes: its header's lengths one short).
+  for (const magic of [0x34524354, 0x35524354, 0x37524354]) {
     new DataView(bytes.buffer).setUint32(0, magic, true);
     assert.throws(() => decodeEntry(bytes), cacheError('notEntry'));
   }
@@ -126,22 +131,22 @@ test('keys are the same where crypto.subtle is missing (insecure contexts), and 
     assert.equal(await cacheKey(info, req), k);
     assert.deepEqual(await keyPrefix(info), p);
   } finally { Object.defineProperty(globalThis, 'crypto', own); }
-  const prefix = createHash('sha256').update(JSON.stringify([11, 'fake', '1'])).digest('hex').slice(0, 12);
-  assert.equal(p.version, `F11_fake_${prefix}_`);
-  assert.equal(FORMAT_TAG, 'F11_');
+  const prefix = createHash('sha256').update(JSON.stringify([12, 'fake', '1'])).digest('hex').slice(0, 12);
+  assert.equal(p.version, `F12_fake_${prefix}_`);
+  assert.equal(FORMAT_TAG, 'F12_');
 });
 
 test('the key changes with the backend, every request option and the payload, and only with them', async () => {
   const k = await cacheKey(info, req);
-  assert.match(k, /^F11_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
+  assert.match(k, /^F12_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
   const p = await keyPrefix(info);
-  assert.equal(p.backend, 'F11_fake_');
+  assert.equal(p.backend, 'F12_fake_');
   assert.ok(k.startsWith(p.version) && p.version.startsWith(p.backend));
-  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F11_fake_');
+  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F12_fake_');
   assert.notEqual((await keyPrefix({ ...info, version: '2' })).version, p.version);
-  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F11_occt-8-1-x-y_');
-  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F11_-_');
-  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F11_${'a'.repeat(32)}_`);
+  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F12_occt-8-1-x-y_');
+  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F12_-_');
+  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F12_${'a'.repeat(32)}_`);
   assert.equal(await cacheKey({ ...info }, { ...req, data: new Uint8Array([1, 2, 3]) }), k);
   // Nor do edges and measures (an entry records whether its request asked for them).
   assert.equal(await cacheKey(info, { ...req, measures: true }), k);
@@ -333,7 +338,7 @@ test('packEntry: encodeEntry\'s bytes deflated, unpackEntry the same entry back;
   }
   const r: TessellationResult = { origin: [1, 2, 3], positions: new Float32Array(positions),
     normals: new Float32Array(normals), indices: new Uint32Array(indices),
-    faces: [{ entityId: 7, start: 0, count: indices.length }], diagnostics: [] };
+    faces: [{ entityId: 7, start: 0, count: indices.length }], splitOfBy: 'position', diagnostics: [] };
   const e: CacheEntry = { at: 3, result: r, edges: false, measures: false };
   const packed = await packEntry(e);
   assert.deepEqual(await unpackEntry(packed), decodeEntry(encodeEntry(e)));
@@ -417,7 +422,7 @@ test('an entry stored under format 8\'s key (diagnostics without the target\'s, 
     const store = new MemoryStore();
     const fake = new Fake();
     const now = await cacheKey(fake.info, r0());
-    const old = now.replace(/^F11_/, 'F10_');
+    const old = now.replace(/^F12_/, 'F11_');
     assert.notEqual(old, now);
     // (A well-formed entry, so only its key keeps it from being read.)
     await store.set(old, encodeEntry({ at: 1, result: result(true), edges: true, measures: true }));

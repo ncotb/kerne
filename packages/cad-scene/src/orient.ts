@@ -12,6 +12,7 @@ import { coded, messageOf } from './codes.ts';
 import { weld } from './mesh.ts';
 import { meshJudge } from './mesh-judge.ts';
 import { CHECK, recordOriented } from './records.ts';
+import { splitAfterCopies, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { FaceRecords, TessellationResult } from './tessellator.ts';
 
@@ -162,6 +163,9 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   const copy = new Uint32Array(n);
   let m = n;
   for (let v = 0; v < n; v++) if (by[v] === 3) copy[v] = m++;
+  // (Each copy's vertex, in the copies' order.)
+  const copied = new Uint32Array(m - n);
+  for (let v = 0; v < n; v++) if (copy[v]) copied[copy[v]! - n] = v;
   const positions = new Float32Array(3 * m);
   positions.set(r.positions);
   const normals = r.normals ? new Float32Array(positions.length) : undefined;
@@ -186,7 +190,9 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   }
   const note = coded('warning', 'mesh.turned', { shells: turned.map((t) => t.id),
     ...(healed ? { healed: healed.backend } : {}) });
-  const out = { ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics, note] };
+  // (Each copy a split of its vertex's class.)
+  const out = withSplit({ ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics,
+    note], ...records }, splitAfterCopies(r, n, copied));
   return records.records ? { ...out, records: judgeTurned(d, out, records.records, ids, deflection, !!healed) } : out;
 }
 

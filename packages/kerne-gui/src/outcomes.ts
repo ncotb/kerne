@@ -23,6 +23,8 @@ export type OpenErrorCode =
   | 'noModel'
   /** Load Demo or URL...'s text neither a URL nor a path within the content root. */
   | 'notAUrl'
+  /** A sub-tree asked for (Open File Subtree..., subtree=) that the file's tree has no node at. */
+  | 'noSubtree'
   /** Anything else (the model worker's import failing, ...): its message says what. */
   | 'failed';
 
@@ -67,5 +69,7 @@ export type Outcome =
   | { op: 'selectById'; found: number[]; missing: number[]; bad: string[] }
   /** About's Clear mesh cache: cleared or not. */
   | { op: 'clearCache'; ok: boolean }
+  /** Copy Tree Path: the path (the whole file's, in a partial load), and whether the clipboard took it. */
+  | { op: 'copyPath'; path: string; ok: boolean }
   /** A replay's report: its steps, those applied, its divergences, and why it stopped early if it did. */
   | { op: 'replay'; report: ReplayReport };

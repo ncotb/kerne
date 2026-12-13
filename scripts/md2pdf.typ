@@ -71,11 +71,34 @@
   let s = if src.contains("\\|") { src } else {
     src.replace(regex("\\|([^|]+)\\|"), m => "\\lvert " + m.captures.at(0) + "\\rvert ")
   }
-  let t = mitex-convert(s).replace(regex("(\\w) '"), m => m.captures.at(0) + "'")
+  // (\cr, the documents' row break, which GitHub's Markdown leaves as it is where it eats one of \\'s backslashes:
+  // mitex knows only \\.)
+  let t = mitex-convert(s.replace(regex("\\\\cr\\b"), "\\\\")).replace(regex("(\\w) '"), m => m.captures.at(0) + "'")
   math.equation(block: block, eval("$" + t + "$", scope: mitex-scope + norm-bars))
 }
 // Apostrophes Typst's smart quotes take for opening quotes given as closing ones: before a letter right after a code
 // span or a word ending in punctuation (`x`'s, x...'s, libc++'s), and a run of them between letters (S''s, S'''s).
 #let text-of(md) = read(md).replace(regex("(\\w)('{2,})(\\w)"), m => m.captures.at(0) + "\u{2019}" * m.captures.at(1)
   .len() + m.captures.at(2)).replace(regex("([`.+*])'(\\w)"), m => m.captures.at(0) + "\u{2019}" + m.captures.at(1))
-#cmarker.render(text-of(md), math: latex-math, h1-level: 0, scope: (image: picture))
+// Links, in the PDFs of every document together (`site`: scripts/docs-pdf.ts, its tree the repository's, below pdf/
+// in the site beside the API reference, api/): to another document, relative or at this repository's GitHub URL, its
+// PDF (a `#` fragment dropped: GitHub's heading anchors aren't the PDF's); to the deployed site
+// (https://ncotb.github.io/kerne/), the site the PDF is in, relative. A single PDF keeps its links as written.
+#let site = sys.inputs.at("site", default: "") != ""
+#let up = "../" * dir.split("/").filter(x => x != "").len()
+#let site-url = "https://ncotb.github.io/kerne/"
+#let doc-link(dest, ..args) = {
+  if site and type(dest) == str {
+    let to = dest
+    if to.starts-with(site-url) { to = up + "../" + to.slice(site-url.len()) } else {
+      let local = to.replace(repo-url, "/")
+      let path = local.split("#").at(0)
+      if not local.contains("://") and not local.starts-with("#") and not local.starts-with("mailto:") and (
+        path.ends-with(".md")) {
+        to = (if path.starts-with("/") { up + path.slice(1) } else { path }).slice(0, -3) + ".pdf"
+      }
+    }
+    link(to, ..args)
+  } else { link(dest, ..args) }
+}
+#cmarker.render(text-of(md), math: latex-math, h1-level: 0, scope: (image: picture, link: doc-link))

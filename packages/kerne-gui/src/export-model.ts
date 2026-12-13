@@ -1,17 +1,17 @@
 // Exporting the model (File's Export...), in the model worker, which holds the scene as it was imported and meshed
-// (model-load.ts), B-rep models included (STEP writes them): its export view at the deflections it was meshed with,
-// through the library's exporters, as kerne-cli convert
-// writes them (packages/kerne-cli, its FORMATS), the same options and defaults. With `shown`, the viewer's hiding and
-// opacity
+// (model-load.ts), B-rep models included (STEP writes them): its export view of the level it was meshed at (its
+// deflections, smallest angle and target: wantedOf), through the library's exporters, as kerne-cli convert writes them
+// (packages/kerne-cli, its FORMATS), the same options and defaults. With `shown`, the viewer's hiding and opacity
 // applied first (export-shown.ts, on the page). The files come back as their pieces, for the page to save (a Blob of
 // them).
 
-import { drain, exportView, LENGTH_UNITS, paced, type Deflections, type Diagnostic, type Scene
+import { drain, exportView, LENGTH_UNITS, paced, type Diagnostic, type LodWanted, type Scene
   } from '@ncotb/cad-scene';
 import { threemf, threemfAsync } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { exportStep } from '@ncotb/step-export';
 import { EXPORT_FORMATS, type ExportRequest } from './export-formats.ts';
+import { subtreeOf } from './subtree.ts';
 
 export interface Exported {
   /** The file's pieces; a .gltf not embedded has its buffer in `bin`. */
@@ -25,10 +25,13 @@ export interface Exported {
  * awaited now and then as it's made (the model worker's heartbeat goes out then: Viewer.exportModel), the exporters'
  * own work between pauses a part or a piece of the file at a time (Draco's and meshopt's encoding not paused).
  */
-export async function exportModel(scene: Scene, deflections: Deflections, r: ExportRequest,
+export async function exportModel(scene: Scene, wanted: LodWanted, r: ExportRequest,
   draco: Record<string, unknown> = {}, pause?: () => Promise<void>): Promise<Exported> {
-  const s: Scene = r.shown ? { ...scene, materials: [...scene.materials, ...r.shown.materials],
+  const shown: Scene = r.shown ? { ...scene, materials: [...scene.materials, ...r.shown.materials],
     overrides: r.shown.overrides } : scene;
+  // (After the viewer's hiding, whose overrides' paths are the whole model's.)
+  const s = r.subtree ? subtreeOf(shown, r.subtree) : shown;
+  if (!s) throw new Error(`no node ${r.subtree} in the model`);
   // (Absent: each format's default.)
   const unit = r.unit === 'default' || r.unit === undefined ? {} : { unit: LENGTH_UNITS[r.unit] };
   if (r.format === 'step') {
@@ -39,7 +42,7 @@ export async function exportModel(scene: Scene, deflections: Deflections, r: Exp
     return { chunks: pause ? await paced(steps, pause) : drain(steps), diagnostics: x.diagnostics };
   }
   const lines = EXPORT_FORMATS[r.format].lines;
-  const view = exportView(s, { ...deflections, edges: lines && r.edges, curves: lines && r.curves });
+  const view = exportView(s, { ...wanted, edges: lines && r.edges, curves: lines && r.curves });
   const gltf = { name: r.name, doubleSided: r.doubleSided, hidden: r.keepHidden ? 'extension' as const
     : 'omit' as const, unlitLines: r.unlitLines, extras: r.extras, compression: r.compression,
   dracoPositionBits: r.dracoBits, instancing: r.instancing, keepEmpty: r.keepEmpty, draco,

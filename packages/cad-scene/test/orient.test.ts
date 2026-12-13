@@ -6,6 +6,7 @@ import { quads } from './meshes.ts';
 import { TARGETS, coded, FallbackTessellator, hasCode, orientResult, shellsOriented, tessellateScene, woundClosed,
   wrongShells, type Scene, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
+import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 
 /**
  * A 4 mm box with a 1 mm void (faces 21-26 and 1021-1026): the void's shell used as `voidSense` says (false: facing
@@ -76,6 +77,19 @@ test('orient: a void facing into the material, and an outer shell facing in, tur
     assert.equal(volume(o, inVoid), -1);
     assert.deepEqual(o.diagnostics, [coded('warning', 'mesh.turned', { shells: w.map((x) => x.id) })]);
     assert.deepEqual(wrongShells(d, o, 0.1), []);
+    // Classes by topology kept through the turn: still closed over them.
+    const t = orientResult(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, 0.1);
+    assert.deepEqual([t.splitOfBy, checkSplitOf(t), topologyProblems(t).problems], ['topology', [], []]);
+    if (wrong.length === 1 && wrong[0] === 1) {
+      // A vertex of the void's (turned) used by an outer face too: copied for the void, the copy a split of it.
+      const inner = r.faces.find((x) => x.entityId! >= 1000)!, outer = r.faces.find((x) => x.entityId! < 1000)!;
+      const shared = r.indices[inner.start]!, ix = Uint32Array.from(r.indices);
+      ix[outer.start] = shared;
+      const u = orientResult(d, { ...r, indices: ix, ...splitByPosition(r.positions), splitOfBy: 'topology' }, 0.1);
+      const n = r.positions.length / 3;
+      assert.equal(u.positions.length / 3, n + 1);
+      assert.deepEqual([u.splitOf![n], checkSplitOf(u)], [shared, []]);
+    }
     // With a degenerate triangle (two corners at one position, as backends give them) in a face: judged the same.
     const f = r.faces.find((x) => x.entityId === 1021 || (x.entityId === 21 && wrong[0] === 0))!;
     const [a, b] = [r.indices[f.start]!, r.indices[f.start + 1]!];

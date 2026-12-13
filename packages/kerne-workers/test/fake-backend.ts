@@ -55,7 +55,7 @@ export class FakeTessellator implements Tessellator {
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
       indices: new Uint32Array([0, 1, 2]),
       faces: [{ entityId: req.rootId ?? null, start: 0, count: 3 }],
-      diagnostics: [coded('info', 'occt.printed', { text: this.instance, charsLeftOut: 0 })],
+      splitOfBy: 'position', diagnostics: [coded('info', 'occt.printed', { text: this.instance, charsLeftOut: 0 })],
       backend: this.instance,
     };
   }

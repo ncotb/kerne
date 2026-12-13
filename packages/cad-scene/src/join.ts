@@ -15,6 +15,7 @@ import { InvariantError } from './errors.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
 import { recordSewn } from './records.ts';
+import { faceNeighbours, splitAfterTouch, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
 
@@ -171,6 +172,8 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
   let positions = Float32Array.from(r.positions);
   let normals = r.normals ? Float32Array.from(r.normals) : undefined;
   let used = positions.length / 3;
+  // (The vertices moved, for the classes: those added are all past the first n0.)
+  const n0 = used, shifted: number[] = [];
   const grow = (n: number) => {
     if (3 * (used + n) <= positions.length) return;
     const size = Math.max(3 * (used + n), 2 * positions.length);
@@ -566,6 +569,7 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
       for (const { v } of moves.values()) vs.clear(v);
       for (const [p, is] of moving) for (const i of is) {
         positions.set(p, 3 * i);
+        shifted.push(i);
         vs.add(i, p[0], p[1], p[2]);
       }
     }
@@ -616,9 +620,13 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
   let put = 0;
   edges = edges.map((e, k) => { const s = put / 3; ep.set(edgePoints[k]!, put), put += edgePoints[k]!.length;
     return { ...e, start: s }; });
-  const result: TessellationResult = { ...r, positions: positions.slice(0, 3 * used),
+  const joinedResult: TessellationResult = { ...r, positions: positions.slice(0, 3 * used),
     indices: Uint32Array.from(indices), faces: outFaces, edges, edgePositions: ep,
     ...(normals ? { normals: normals.slice(0, 3 * used) } : {}) };
+  // (Classes: each point moved or added made one with the points at it along the edges it was joined on.)
+  const touched = Uint32Array.from({ length: shifted.length + used - n0 }, (_, k) => (k < shifted.length
+    ? shifted[k]! : n0 + k - shifted.length));
+  const result = withSplit(joinedResult, splitAfterTouch(r, n0, joinedResult, touched, faceNeighbours(d)));
   const still = openEdges(d, result).open.sort((a, b) => a - b);
   for (const id of joined) if (still.includes(id)) skipped.set(id, 'stillOpen');
   return { result, joined: joined.filter((id) => !still.includes(id)), open: still, skipped, flips, culprits, visited };

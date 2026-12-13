@@ -17,7 +17,7 @@ The rules cad-oracle is built by, each with its main alternative and why it lost
 
 ## The engines
 
-All three integrate by Green's theorem in the surface's (u, v): the integral of F du dv over the face is $\oint H\,du$ with $\partial H/\partial v = -F$, F the area element $\lVert S_u \times S_v \rVert$ or an integrand of the point and the area vector. They differ in H and in where the boundary comes from; areas (`area_*.cpp`, `free.cpp`) and other integrands (`integral.cpp`) differ only in F.
+All three integrate by Green's theorem in the surface's (u, v): the integral of F du dv over the face is $\oint H\thinspace du$ with $\partial H/\partial v = -F$, F the area element $\lVert S_u \times S_v \rVert$ or an integrand of the point and the area vector. They differ in H and in where the boundary comes from; areas (`area_*.cpp`, `free.cpp`) and other integrands (`integral.cpp`) differ only in F.
 
 ![The engines](diagrams/the-engines.svg)
 

@@ -32,7 +32,7 @@ export function quads(d: BrepData, move?: { face: number; corner: number; by: [n
     edgePositions.push(...point(e.start!), ...point(e.end!));
   }
   return { origin: [0, 0, 0], positions: Float32Array.from(positions), indices: Uint32Array.from(indices), faces,
-    edgePositions: Float32Array.from(edgePositions), edges, diagnostics: [] };
+    edgePositions: Float32Array.from(edgePositions), edges, splitOfBy: 'position', diagnostics: [] };
 }
 
 /**
