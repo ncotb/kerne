@@ -242,7 +242,8 @@ if (import.meta.main) {
   const bins = (b: Bins) => ['<=1', '<=1.1', '<=2', '>2'].map((k) => `${k} ${b[k] ?? 0}`).join(', ');
   const healing = process.env.HEAL === '0' ? 'off' : 'on';
   console.log(`judge ${MODE}, medium profile (${D} mm, ${ANG} rad), healing ${healing}: ${T.files} files `
-    + `(${T.skippedBig} skipped), ${T.parts} part meshings (${T.failedParts} not meshed), ${T.faces} faces with triangles`);
+    + `(${T.skippedBig} skipped), ${T.parts} part meshings (${T.failedParts} not meshed), ${T.faces} faces with `
+    + 'triangles');
   if (MODE === 'kerne') {
     console.log(`  not judged: distance ${T.unjudged.distance}, angle ${T.unjudged.angle}`);
     console.log('  the judge\'s distance over the limit max(d, tol), by tess-kerne\'s check:');
