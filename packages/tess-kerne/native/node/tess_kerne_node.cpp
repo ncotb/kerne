@@ -14,6 +14,8 @@
 
 extern "C" {
 int tc_api_version();
+// (build.sh's build_id: the same in the module built from the same sources.)
+const char* tc_build_id();
 void tc_set_analysis(const uint8_t* data, int size);
 int tc_tessellate(const uint8_t* data, int size, double linear, double angular, double ox, double oy, double oz,
   int edges);
@@ -267,6 +269,9 @@ NAPI_MODULE_INIT() {
     CHECK(napi_create_function(env, f.name, NAPI_AUTO_LENGTH, f.cb, nullptr, &v));
     CHECK(napi_set_named_property(env, exports, f.name, v));
   }
+  napi_value id;
+  CHECK(napi_create_string_utf8(env, tc_build_id(), NAPI_AUTO_LENGTH, &id));
+  CHECK(napi_set_named_property(env, exports, "buildId", id));
   for (const Setter& s : SETTERS) {
     napi_value v;
     CHECK(napi_create_function(env, s.name, NAPI_AUTO_LENGTH, setter, const_cast<Setter*>(&s), &v));

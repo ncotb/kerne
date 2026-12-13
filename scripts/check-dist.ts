@@ -86,10 +86,11 @@ export const ARTIFACTS: Artifact[] = [
     + 'changed)', [...occt, 'packages/kerne-occt/build-probe.sh', ...brep, ...toolchain]),
   module('kerne-smlib', 'kerne_smlib', 'kerne-smlib (build.sh; build-smlib.sh first if SMLib or its build changed)',
     [...smlib, ...brep, ...toolchain]),
-  // (tess-kerne's Node-API binding for this host: optional, so npm test doesn't refuse to run without it.)
+  // (tess-kerne's Node-API binding for this host: optional, so npm test doesn't refuse to run without it. The
+  // toolchain among its inputs as its buildId is the module's: build.sh's build_id.)
   { name: 'tess_kerne.node', outputs: () => [`packages/tess-kerne/dist/${nativeName('tess_kerne')}`],
     record: `packages/tess-kerne/dist/${nativeName('tess_kerne')}.inputs`, rebuild: 'tess-kerne (build.sh native)',
-    inputs: [...tess, 'packages/tess-kerne/native/node', ...geom, ...brep], checked: false },
+    inputs: [...tess, 'packages/tess-kerne/native/node', ...geom, ...brep, ...toolchain], checked: false },
   tests('cad-geom', [...geom, ...testing, ...brep, ...toolchain]),
   tests('cad-oracle', [...oracle, 'packages/cad-oracle/native/test', ...geom, ...testing, ...brep, ...toolchain]),
   tests('tess-kerne', [...tess, 'packages/tess-kerne/native/test', ...geom, ...testing, ...brep, ...toolchain]),

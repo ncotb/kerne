@@ -4,13 +4,14 @@
 // decision: spheres' faces do, by under 1 %: the same faces, each one's triangles within 2 %, and where the triangles
 // are the same, positions within a few float steps), report progress, and stop when the progress function throws.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { hasCode, MESH_PROFILES, TARGETS, type TessellationResult } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
-import { bindingOf, KerneTessellator } from '../src/index.ts';
+import { bindingOf, KerneTessellator, VERSION } from '../src/index.ts';
 
 const pkg = path.join(import.meta.dirname, '..');
 const binding = path.join(pkg, 'dist', `tess_kerne-${process.platform}-${process.arch}.node`);
@@ -63,11 +64,16 @@ test('bindingOf: another addon\'s exports aren\'t the binding', () => {
   assert.equal(bindingOf(b), b);
 });
 
-test('runAs native: the binding meshes each model as the WebAssembly module does', async (t) => {
+test('runAs native: the binding meshes each model as the WebAssembly module does, its version the module\'s',
+  async (t) => {
   if (!fs.existsSync(binding)) return t.skip(notBuilt);
   const n = new KerneTessellator(), w = new KerneTessellator();
   await n.init({ runAs: 'native' });
   await w.init({ runAs: 'wasm' });
+  // (The build's id, which a cache keys on: one for both builds of the same sources, check-dist's of the module.)
+  const id = execFileSync(process.execPath, [path.join(pkg, '../../scripts/check-dist.ts'), '--hash',
+    'tess_kerne.wasm'], { encoding: 'utf8' }).slice(0, 12);
+  assert.deepEqual([n.info.version, w.info.version], [`${VERSION}, ${id}`, `${VERSION}, ${id}`]);
   const differ: string[] = [];
   for (const [name, make] of Object.entries(MODELS)) {
     const data = new Uint8Array(make().finish().buffer);

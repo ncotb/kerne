@@ -88,6 +88,8 @@ interface KerneExports {
   _malloc(n: number): number;
   _free(p: number): void;
   _tc_api_version: Fn;
+  /** The build's id (build.sh's build_id), a C string; absent in a module built before it. */
+  _tc_build_id?: Fn;
   _tc_tessellate: Fn;
   _tc_set_project: Fn;
   _tc_set_check_deviation: Fn;
@@ -199,6 +201,8 @@ export interface KerneCore extends Setters {
 /** The native binding's exports (native/node/tess_kerne_node.cpp): KerneCore's calls, progress by setProgress. */
 type NativeExports = Setters & Omit<KerneCore, keyof Setters | 'progress' | 'memoryBytes'> & {
   setProgress(hook: ProgressHook | undefined): void;
+  /** The build's id, the module's for the same sources (build.sh's build_id). */
+  buildId: string;
 };
 
 /** The core over the native binding: native memory is given back as each result is freed, so none is held. */
@@ -328,7 +332,7 @@ export interface KerneInitOptions {
   glue?: KerneFactory | URL | string;
   /** The module: its bytes, its URL, or compiled (then `version` is required). Default dist/tess_kerne.wasm. */
   wasm?: BufferSource | URL | string | WebAssembly.Module;
-  /** Names the build in `info.version` in place of the module's hash; required with a compiled module. */
+  /** Names the build in `info.version` in place of its build id; required with a compiled module. */
   version?: string;
   /**
    * Which build meshes: 'wasm' (the default), the WebAssembly module; 'native', the Node-API binding for this
@@ -608,7 +612,7 @@ export class KerneTessellator implements Tessellator {
       const name = file.slice(file.lastIndexOf('/') + 1);
       if ('kind' in b) {
         this.nativeUnavailable = coded('warning', 'kerne.nativeUnavailable', { ...b, file: name });
-      } else if (b.apiVersion() !== API_VERSION) {
+      } else if (b.apiVersion() !== API_VERSION || typeof b.buildId !== 'string') {
         this.nativeUnavailable = coded('warning', 'kerne.nativeUnavailable', { kind: 'apiVersion', file: name,
           reason: '' });
       } else {
@@ -617,7 +621,7 @@ export class KerneTessellator implements Tessellator {
         const os = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process
           ?.getBuiltinModule?.('node:os') as { totalmem(): number } | undefined;
         if (os) this.nativeBudget = os.totalmem() / 2;
-        this.info.version = `${VERSION}${version ? `, ${version}` : ', native'}`;
+        this.info.version = `${VERSION}, ${version ?? b.buildId}`;
         return;
       }
     }
@@ -645,10 +649,12 @@ export class KerneTessellator implements Tessellator {
       throw new Error(`tess-kerne: the module's API isn't version ${API_VERSION}: rebuild it (packages/tess-kerne/`
         + 'build.sh module), with its glue from the same build');
     }
-    // (The module's first 6 bytes of SHA-256 as hex, as kerne-smlib names its builds.)
-    const id = version ?? (bytes ? Array.from((await sha256(bytes as BufferSource)).subarray(0, 6),
-      (b) => b.toString(16).padStart(2, '0')).join('') : undefined);
-    this.info.version = `${VERSION}${id ? `, wasm ${id}` : ''}`;
+    // (The build's id, which the native build of the same sources shares, so a cache serves either's meshes to
+    // both; a module without one named by its first 6 bytes of SHA-256 as hex, as kerne-smlib names its builds.)
+    const id = version ?? (m._tc_build_id ? m.UTF8ToString(m._tc_build_id() >>> 0) : bytes
+      ? `wasm ${Array.from((await sha256(bytes as BufferSource)).subarray(0, 6),
+        (b) => b.toString(16).padStart(2, '0')).join('')}` : undefined);
+    this.info.version = `${VERSION}${id ? `, ${id}` : ''}`;
     this.m = wasmCore(m);
     this.ranAs = 'wasm';
   }

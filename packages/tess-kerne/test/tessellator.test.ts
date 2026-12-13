@@ -132,10 +132,10 @@ function areas(r: TessellationResult): Map<number | null, number> {
 const bytes = (r: TessellationResult) => JSON.stringify([Array.from(r.positions), Array.from(r.normals ?? []),
   Array.from(r.indices), r.faces, r.edges, Array.from(r.edgePositions ?? []), r.diagnostics]);
 
-test('info: the workspace version and the module\'s hash, AGPL-3.0-only, cad-brep only', { skip }, async () => {
+test('info: the workspace version and the build\'s id, AGPL-3.0-only, cad-brep only', { skip }, async () => {
   assert.equal(VERSION, pkg.version);
   const t = await tessellator();
-  assert.match(t.info.version, new RegExp(`^${pkg.version.replace(/\./g, '\\.')}, wasm [0-9a-f]{12}$`));
+  assert.match(t.info.version, new RegExp(`^${pkg.version.replace(/\./g, '\\.')}, [0-9a-f]{12}$`));
   assert.equal(t.info.license, 'AGPL-3.0-only');
   assert.equal(t.info.license, pkg.license);
   assert.deepEqual(t.info.formats, ['cad-brep']);
