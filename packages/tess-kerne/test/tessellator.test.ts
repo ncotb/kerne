@@ -834,6 +834,23 @@ test('faces with deviations sampled, said: a B-spline dome\'s at its pole; a tor
     assert.equal(await sampled(new Uint8Array(MODELS.spheres().finish().buffer)), 0);
   });
 
+test('reported: a face whose deviation was sampled reports its measured worst as sampled (a lower bound); a face '
+  + 'bounded, as measured or passed', { skip }, async () => {
+  // bsplineApexHole at a cap of 20 points: kept with triangles refused for their deviation, then measured within the
+  // limit, its deviation sampled at its apex.
+  const t = new KerneTessellator();
+  await t.init({ maxPointsPerFace: 20, failCapped: false });
+  const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(bsplineApexHole().finish().buffer),
+    linearDeflection: 0.002 });
+  const [x] = r.reported!;
+  assert.deepEqual(r.kerne!.sampled, [x!.entityId]);
+  assert.equal(x!.deviationCheck, CHECK.sampled);
+  assert.ok(x!.deviation > 0 && x!.deviation <= 0.002, `${x!.deviation}`);
+  // The cube's planes, bounded: passed.
+  const cube = await (await tessellator()).tessellate(req('cube'));
+  assert.ok(cube.reported!.every((y) => y.deviationCheck === CHECK.passed));
+});
+
 test('faces failed to mesh, each by status and cause: a plane with no loops (no natural extent); its sphere meshed',
   { skip }, async () => {
     const t = await tessellator();

@@ -12,6 +12,7 @@ export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type 
   type PartInstance } from './walk.ts';
 export { badFaces, compareVerdicts, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
 export { type DeviationJudge, deviationJudge, setDeviationJudge } from './deviation.ts';
+export { type MeshJudge, meshJudge, type MeshJudgement, setMeshJudge } from './mesh-judge.ts';
 export { areaOracle, type AreaOracle, type FaceArea, modelFaceArea, OFF_SURFACE, ORACLE_DENSITY, ORACLE_DISAGREE,
   ORACLE_RELATIVE, ORACLE_REPLACE, oracleAreas, oracleMeasures, setAreaOracle, TS_AREA_ORACLE, type OracleArea,
   type OracleFlag, type OracleOptions, type OracleResult, type OracleSurface, type OracleUnsupported, trustedArea }

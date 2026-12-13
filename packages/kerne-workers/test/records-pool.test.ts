@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { AREA, EXPECTED } from '@ncotb/cad-scene';
+import { AREA, CHECK, EXPECTED } from '@ncotb/cad-scene';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { cube, seamCylinder } from '../../cad-brep/test/models.ts';
 import { bsplineTrough } from '../../tess-kerne/native/test/models.ts';
@@ -81,6 +81,36 @@ test('a foreign backend\'s results: each face\'s record, its part size, and its 
     }
   } finally {
     pool.dispose();
+  }
+});
+
+test('a foreign backend\'s results: crit-distance and crit-angle by cad-oracle\'s judge (sampled), measures asked '
+  + 'or not; tess-kerne\'s its own', { skip }, async () => {
+  const pool = new PooledTessellator(new KernePool({
+    backend: { module: new URL('./quads-backend.ts', import.meta.url).href,
+      export: 'QuadsTessellator' }, workers: 1 }));
+  await pool.init();
+  try {
+    for (const measures of [false, true]) {
+      const rec = (await pool.tessellate({ ...req, measures, records: true })).records!;
+      // (The cube's quads lie on its planes, wound outward.)
+      assert.deepEqual([...rec.deviationCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled), `measures ${measures}`);
+      assert.deepEqual([...rec.normalCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled));
+      assert.ok(rec.deviation.every((d) => d < 1e-6) && rec.normalAngle.every((a) => a < 1e-6),
+        `${[...rec.deviation]} ${[...rec.normalAngle]}`);
+    }
+  } finally {
+    pool.dispose();
+  }
+  const own = new PooledTessellator(new KernePool({
+    backend: { module: '@ncotb/tess-kerne', export: 'KerneTessellator' }, workers: 1 }));
+  await own.init();
+  try {
+    const r = await own.tessellate({ ...req, records: true });
+    assert.deepEqual([...r.records!.deviationCheck], [...r.records!.entityId].map((id) => r.reported!
+      .find((x) => x.entityId === id)!.deviationCheck));
+  } finally {
+    own.dispose();
   }
 });
 

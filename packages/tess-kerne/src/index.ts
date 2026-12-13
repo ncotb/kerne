@@ -11,7 +11,7 @@ import { BrepFormatError } from '@ncotb/cad-brep';
 import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 30;
+const API_VERSION = 31;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle

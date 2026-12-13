@@ -5,7 +5,8 @@ import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { AREA, CHECK, composeRecords, edgeUsers, EXPECTED, FallbackTessellator, faceRecords, joinResult,
   oracleMeasures, ORIENTATION, orientResult, recordsFromJson, recordSewn, recordsJson, shareExpected,
-  type FaceRecords, type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
+  type FaceRecords, setMeshJudge, type TessellationRequest, type TessellationResult, type Tessellator }
+  from '../src/index.ts';
 
 import { plate, plateMesh, R } from './plate.ts';
 
@@ -60,6 +61,43 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
   assert.deepEqual([...r2.entityId], FACES.slice(0, 5));
   assert.deepEqual([...r2.turned], [-1, -1, -1, -1, -1]);
   assert.deepEqual([...r2.holeEdges], [-1, -1, -1, -1, -1]);
+});
+
+test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the backend doesn\'t report, sampled, a '
+  + 'face in pieces its pieces\' worst, NaN left unchecked; no judge, unchecked', () => {
+  const base = sound();
+  const f22 = base.faces.find((f) => f.entityId === 22)!;
+  // Face 22 in two pieces (a triangle each); 21 reported by the backend; 23's values NaN.
+  const faces = [...base.faces.filter((f) => f.entityId !== 22), { ...f22, count: 3 },
+    { ...f22, start: f22.start + 3, count: 3 }];
+  const r: TessellationResult = { ...base, faces, reported: [{ entityId: 21, deviationCheck: CHECK.measured,
+    deviation: 0.002, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 }] };
+  const asked: { ids: (number | null)[]; deflection: number }[] = [];
+  setMeshJudge({ name: 'test', judge: (m, x, deflection) => {
+    assert.equal(m, model);
+    asked.push({ ids: x.faces.map((f) => f.entityId), deflection });
+    const v = x.faces.map((f, i) => f.entityId === 23 ? NaN : f.entityId === 22 ? [0.003, 0.001][i - 4]! : 0.0005);
+    return { entityId: x.faces.map((f) => f.entityId ?? 0), deviation: v, normalAngle: v.map((d) => 10 * d) };
+  } });
+  try {
+    const rec = faceRecords(req, r, model);
+    assert.deepEqual(asked, [{ ids: [23, 24, 25, 26, 22, 22], deflection: D }]);
+    const at = (id: number) => [of(rec, id).deviationCheck, of(rec, id).deviation, of(rec, id).normalCheck,
+      of(rec, id).normalAngle];
+    assert.deepEqual(at(21), [CHECK.measured, 0.002, CHECK.passed, NaN]);
+    assert.deepEqual(at(22), [CHECK.sampled, 0.003, CHECK.sampled, 0.03]);
+    assert.deepEqual(at(23), [CHECK.unchecked, NaN, CHECK.unchecked, NaN]);
+    assert.deepEqual(at(24), [CHECK.sampled, 0.0005, CHECK.sampled, 0.005]);
+    // Every face reported: the judge not asked.
+    asked.length = 0;
+    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
+      deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 })) }, model);
+    assert.deepEqual(asked, []);
+  } finally {
+    setMeshJudge(undefined);
+  }
+  const none = faceRecords(req, r, model);
+  assert.deepEqual([of(none, 22).deviationCheck, of(none, 24).normalCheck], [CHECK.unchecked, CHECK.unchecked]);
 });
 
 test('crit-complete and crit-area: a face without triangles, short of its area; over, short and unverified by the '

@@ -93,7 +93,7 @@ Each name below is exported by the package; the sections after say what each doe
 - **The tessellator interface:** `Tessellator`, `TessellatorInfo`, `TessellationRequest`, `TessellationResult`, `TessellationProgress`, `PayloadFormat`, `FaceRecords`; `TessellationError`, `PoolError`, `PoolErrorCode`, `poolErrorIs`, `BackendError`, `BackendErrorCode`, `failedPart(result)` ([Backends](#backends-the-tessellator-interface)); `NotRigidError`, `NotAddedError` (cad-brep's, re-exported) for a caller's bugs. `InvariantError` (`code`, `id`; `INVARIANT_WORDS`) for this library's own: a guard of what its code ensures, broken (`joinEdges`' open edges each with two meshed faces and a polyline, `zipFaces`' runs' coedges each with a polyline).
 - **Tessellation and its options:** `tessellateScene(scene, tessellator, opts)`, `toMesh(result)`; `MESH_PROFILES`, `MESH_PROFILE_NAMES`, `DEFAULT_MESH_PROFILE`, `meshDeflections(opts)`, `meshProfileOf(deflections)`, `edgeAngle(d)`, `EDGE_ANGLE_RATIO`; `dispatchOrder`; the fallback `FallbackTessellator(primary, fallback, opts)`, `judgeResult`, `compareVerdicts`, `badFaces`, `pastLimits`, `composeResults(model, a, b, faces)`, `setDeviationJudge`; where results are tidied `tidyResult`, `tidyHere`, `tidyJob`, `poolTidier`, `tidyingOf`; the targets `TARGETS`, `TARGET_NAMES`, `resolveTarget`, `describeTarget`, `classify`, `classifyAll`, `chooseFace`, `compareFaces`, `wantsFallback`, `CRITERIA`, `H_FLOOR`, `H_MULTIPLE`; the records `faceRecords`, `RECORDS_VERSION`, `DEFAULT_MIN_ANGLE`, `recordsJson`, `recordsFromJson`.
 - **Mesh repairs and judging:** the exact join `joinEdges(model, result, deflection)`, `joinResult`, `JOIN_SNAP`, `JOIN_CORNER`; the seam zip `zipFaces`, `zipResult`, `ZIP_WIDTH`, `ZIP_SPLIT_CORNERS`; the sliver fill `fillFaces(model, result, deflection)`, `fillResult`, `FILL_WIDTH`, `faceTolerance`; orientation `wrongShells(model, result, deflection)`, `orientResult`, `turnedMessage`, `orientShells(mesh)`; `dropDegenerate(mesh)`, `weld(positions)`, `manifoldProblems(positions, triangles)` (`ManifoldProblem`, `manifoldWords`); open edges `openEdges(model, result)`, `openEdgesDiagnostic`, `openEdgesError`, `openEdgesMessage`, `openEdgesCount`, `edgeUsers(model)`; closed shells `shellDefects(model, mesh)`, `shellsManifold`, `notManifoldDiagnostic`, `notManifoldData`; faces against their areas `faceFailures(mesh, opts)`, `MISSING_FRACTION`, `EXCESS_FRACTION`, `BOUNDARY_SLACK`, `MAX_PLAUSIBLE_AREA`.
-- **The area oracle:** `modelFaceArea(model, faceRow, opts)`, `trustedArea`, `oracleAreas(model)`, `oracleMeasures(model)`, `setAreaOracle`, `areaOracle`, `TS_AREA_ORACLE`, `ORACLE_RELATIVE`, `ORACLE_DENSITY`, `ORACLE_DISAGREE`, `ORACLE_REPLACE`, `OFF_SURFACE`.
+- **The area oracle:** `modelFaceArea(model, faceRow, opts)`, `trustedArea`, `oracleAreas(model)`, `oracleMeasures(model)`, `setAreaOracle`, `areaOracle`, `TS_AREA_ORACLE`, the mesh judge's hook (`setMeshJudge`, `meshJudge`, `MeshJudge`, `MeshJudgement`), `ORACLE_RELATIVE`, `ORACLE_DENSITY`, `ORACLE_DISAGREE`, `ORACLE_REPLACE`, `OFF_SURFACE`.
 - **Exporting:** `exportView(scene, opts)`, `pruneView(view)`; `viewDifferences(a, b, opts)`; our extras' JSON `sceneJson`, `partExtras`, `measuresJson` and `measuresFrom`, `levelJson` and `levelFrom`, `placementJson` and `placementFrom`, `boundsJson` and `boundsFrom`, `unitFrom`; `standardMetadata(properties)`; `drain` and `paced` (work in steps, for exporters that pause).
 - **Matrices and units:** `identity()`, `multiply(a, b)`, `scaling(s)`, `closeTransforms(a, b)`; `Y_UP_METRES` (millimetres and Z up to metres and Y up, the glTF and three.js exporters' top nodes' turn), `yUpFrame(unit)`, `MM_Z_UP` (its inverse, what `sceneFromTree` reads by default); `LENGTH_UNITS` (`mm`, `cm`, `m`, `in`, `ft` in millimetres).
 - **Hashing:** `sha256(bytes)` (Web Crypto's, or our own `sha256Js` where Web Crypto is missing, as in pages that aren't a secure context).
@@ -385,11 +385,14 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 
 | Value | Name | What |
 |---|---|---|
-| 0 | `unchecked` | not checked (a foreign backend's mesh, trusted) |
+| 0 | `unchecked` | not checked (no mesh judge on the thread, or the face couldn't be judged) |
 | 1 | `measured` | the worst value found, so the face passes where it's within the limit |
 | 2 | `lowerBound` | a lower bound: the measuring stopped at the first point past the limit |
 | 3 | `passed` | passed with no value (nothing was past the limit, nothing measured) |
 | 4 | `failedUnmeasured` | failed with no value |
+| 5 | `sampled` | the worst at samples, a lower bound on the face's worst: past the limit it fails, within it passes unproven (the mesh judge's values; tess-kerne's where it sampled a face's deviation) |
+
+Read whether a check carries its value with `hasValue(check)` (measured, lower bound or sampled), never by one code.
 
 #### `EXPECTED`
 
@@ -993,8 +996,8 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join | | measured |
 | `crit-oriented` | Oriented: a closed shell's mesh faces out (turned over and warned of where it doesn't) | | measured |
 | `crit-area` | Area against the area oracle's, where it trusts one (its error within 1% of it, `JUDGE_RELATIVE`) | short by more than max(3% of A, d x P), over by more than max(10% of A, d x P); a face one shell uses, over by more than 10% but within d x P, over by more than 1.5 x its boundary chords' bulge where that can be measured (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BULGE_FACTOR`) | measured |
-| `crit-distance` | Distance from the surface | max(d, the face's tolerance) | unchecked by default |
-| `crit-angle` | Angle between normals | the angular deflection | unchecked by default |
+| `crit-distance` | Distance from the surface | max(d, the face's tolerance) | tess-kerne's own; others' by the mesh judge |
+| `crit-angle` | Angle between normals, the facet's against the surface's turned by the face's sense | the angular deflection | tess-kerne's own; others' by the mesh judge |
 | `crit-turned` | Turned triangles: a facet against the mean of its corners' normals, as shipped | none | measured |
 | `crit-folds` | Folds: two triangles sharing an edge, wound consistently, their facets more than 90 degrees apart; judged by the folded triangles' share of the face's mesh area | none | measured |
 | `crit-smallest-angle` | Smallest triangle angle (in 3D) | the target's minAngle, 10 degrees | measured |
@@ -1003,7 +1006,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | `crit-degenerate` | Degenerate triangles (two corners at one position) | none | measured; dropped and counted |
 | `crit-self-intersection` | Geometric self-intersection | not checked | |
 
-`crit-distance` and `crit-angle` of a backend other than tess-kerne are "unchecked", never "passed"; where the oracle trusts no area, `crit-area` is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (`crit-triangles`) is tess-kerne's size metric's (`expectedCounts`), computable for any backend's face; tess-kerne's own faces carry the count their cap meshed to, so they can't fail `crit-triangles`.
+`crit-distance` and `crit-angle` of a backend other than tess-kerne (and of faces tess-kerne didn't mesh itself) are the thread's mesh judge's (`setMeshJudge`, `meshJudge`: kerne-workers' workers set cad-oracle's), sampled, and "unchecked" without one, never "passed"; a face whose shell `orientResult` turned is judged again on the turned mesh where healing oriented the shells, else its `crit-angle` is unchecked; where the oracle trusts no area, `crit-area` is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (`crit-triangles`) is tess-kerne's size metric's (`expectedCounts`), computable for any backend's face; tess-kerne's own faces carry the count their cap meshed to, so they can't fail `crit-triangles`.
 
 ### How targets disposition criteria
 

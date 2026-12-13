@@ -8,6 +8,7 @@ import type { BrepData } from '@ncotb/cad-brep';
 import { type BulgeCache, chordBulge, newBulgeCache } from './bulge.ts';
 import { IdMap, KeyIndex } from './coincident.ts';
 import { BOUNDARY_SLACK, BULGE_FACTOR, EXCESS_FRACTION, MAX_PLAUSIBLE_AREA, MISSING_FRACTION, weld } from './mesh.ts';
+import { meshJudge } from './mesh-judge.ts';
 import { edgeUsers } from './open-edges.ts';
 import type { Mesh } from './scene.ts';
 import type { FaceRecords, TessellationRequest, TessellationResult } from './tessellator.ts';
@@ -186,7 +187,36 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
   if (model) faceTolerances(out, model);
   judgeAreas(out, r, model, req.linearDeflection);
   takeReported(out, r, rowOf);
+  if (model) takeJudged(out, model, r, rowOf, req.linearDeflection);
   return out;
+}
+
+/**
+ * crit-distance and crit-angle by this thread's mesh judge (setMeshJudge) for the faces with triangles the backend
+ * doesn't report, sampled (a face in several pieces its pieces' worst); none set, they stay unchecked.
+ */
+function takeJudged(out: FaceRecords, model: BrepData, r: TessellationResult, rowOf: ReadonlyMap<number, number>,
+  deflection: number): void {
+  const judge = meshJudge();
+  if (!judge) return;
+  const reported = new Set<number>();
+  for (const x of r.reported ?? []) reported.add(x.entityId);
+  const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && !reported.has(f.entityId));
+  if (!faces.length) return;
+  const j = judge.judge(model, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
+  for (let i = 0; i < faces.length; i++) {
+    const k = rowOf.get(faces[i]!.entityId!);
+    if (k === undefined) continue;
+    const d = j.deviation[i]!, a = j.normalAngle[i]!;
+    if (!Number.isNaN(d)) {
+      out.deviation[k] = out.deviationCheck[k] === CHECK.sampled ? Math.max(out.deviation[k]!, d) : d;
+      out.deviationCheck[k] = CHECK.sampled;
+    }
+    if (!Number.isNaN(a)) {
+      out.normalAngle[k] = out.normalCheck[k] === CHECK.sampled ? Math.max(out.normalAngle[k]!, a) : a;
+      out.normalCheck[k] = CHECK.sampled;
+    }
+  }
 }
 
 /** Records with a row per id and every value absent or zero. */

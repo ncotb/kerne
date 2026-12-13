@@ -10,9 +10,10 @@
 import { analysisRowCount, BODY_KIND, type BrepAnalysis, type BrepData, openAnalysis } from '@ncotb/cad-brep';
 import { coded, messageOf } from './codes.ts';
 import { weld } from './mesh.ts';
-import { recordOriented } from './records.ts';
+import { meshJudge } from './mesh-judge.ts';
+import { CHECK, recordOriented } from './records.ts';
 import type { Diagnostic } from './scene.ts';
-import type { TessellationResult } from './tessellator.ts';
+import type { FaceRecords, TessellationResult } from './tessellator.ts';
 
 /** A shell whose mesh was turned over: its row, its id (null without one), the signed volume found. */
 export interface Turned { shell: number; id: number | null; volume: number }
@@ -143,7 +144,7 @@ export const againstHealedMessage = (turned: readonly Turned[], backend: string)
  * a vertex they share with faces not turned copied), and a warning naming them; `r` itself where there are none.
  * `healed`, where healing oriented the model's shells (shellsOriented): the backend's name, for a warning that its
  * mesh went against the healed model. Its triage records, where it has them, say which faces were turned (j:
- * recordOriented).
+ * recordOriented), and their crit-angle is the turned mesh's (judgeTurned).
  */
 export function orientResult(d: BrepData, r: TessellationResult, deflection: number, healed?: { backend: string }):
   TessellationResult {
@@ -185,6 +186,33 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   }
   const note = coded('warning', 'mesh.turned', { shells: turned.map((t) => t.id),
     ...(healed ? { healed: healed.backend } : {}) });
-  return { ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics, note],
-    ...records };
+  const out = { ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics, note] };
+  return records.records ? { ...out, records: judgeTurned(d, out, records.records, ids, deflection, !!healed) } : out;
+}
+
+/**
+ * The records with the turned faces' (`ids`) crit-angle measured on the turned mesh `r`, which the shipped mesh's
+ * value doesn't give (the worst of pi less each angle isn't pi less the worst): where healing oriented the model's
+ * shells (`healed`), its faces' senses are right, so the turned faces are judged against them by the thread's mesh
+ * judge; elsewhere the source's senses may be what was wrong, and a judge set or not, their crit-angle is unchecked.
+ * crit-distance doesn't depend on the winding: kept.
+ */
+function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: ReadonlySet<number>,
+  deflection: number, healed: boolean): FaceRecords {
+  const normalCheck = rec.normalCheck.slice(), normalAngle = rec.normalAngle.slice();
+  const rowOf = new Map<number, number>();
+  rec.entityId.forEach((id, k) => { if (ids.has(id)) rowOf.set(id, k), normalCheck[k] = CHECK.unchecked,
+    normalAngle[k] = NaN; });
+  const judge = healed ? meshJudge() : undefined;
+  const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && ids.has(f.entityId));
+  if (judge && faces.length) {
+    const j = judge.judge(d, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
+    for (let i = 0; i < faces.length; i++) {
+      const k = rowOf.get(faces[i]!.entityId!), a = j.normalAngle[i]!;
+      if (k === undefined || Number.isNaN(a)) continue;
+      normalAngle[k] = normalCheck[k] === CHECK.sampled ? Math.max(normalAngle[k]!, a) : a;
+      normalCheck[k] = CHECK.sampled;
+    }
+  }
+  return { ...rec, normalCheck, normalAngle };
 }

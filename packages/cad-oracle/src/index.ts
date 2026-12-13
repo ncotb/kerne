@@ -566,6 +566,6 @@ export class Oracle {
   }
 }
 export { AREA_ORACLE_ID, areaOracle, JUDGE_PROJECT, JUDGE_PROJECT_BARE, JUDGE_REL_TOL, JUDGE_RELATIVE, type JudgedArea,
-  type ModelLike } from './judge.ts';
+  meshJudge, type ModelLike } from './judge.ts';
 export { shellBox, type ShellModel, shellVolumes, type ShellVolume, type ShellVolumeWhy, shellVolumeWhyWords,
   solidShells } from './shells.ts';
