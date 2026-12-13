@@ -13,6 +13,7 @@
 
 import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
 import type { DiagnosticCode, DiagnosticData } from './codes.ts';
+import type { SplitOfBy } from './split.ts';
 import type { FaceRecords, MeshedBy } from './tessellator.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
@@ -310,6 +311,13 @@ export interface Mesh {
   positions: Float32Array;
   normals?: Float32Array;
   indices: Uint32Array;
+  /**
+   * Which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index, every vertex of a
+   * class at the same position (split.ts). Absent with `splitOfBy` present: every vertex its own.
+   */
+  splitOf?: Uint32Array;
+  /** How the classes were made (split.ts); absent: unknown (`splitOf` absent too). */
+  splitOfBy?: SplitOfBy;
   /**
    * Index ranges per source face; they partition `indices`. A face may repeat; null for ranges with no known source.
    */

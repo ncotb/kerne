@@ -40,7 +40,7 @@ function fake(ms: (tag: number) => number = () => 5, check?: (tag: number, req: 
       await new Promise((r) => setTimeout(r, ms(i)));
       if (i === 2) throw new Error('boom');
       return { origin: req.origin!, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [note(`part ${i}`)] };
+        indices: new Uint32Array([0, 1, 2]), faces: [], splitOfBy: 'position', diagnostics: [note(`part ${i}`)] };
     },
   };
   return t satisfies Tessellator;

@@ -27,7 +27,7 @@ function backend(answer?: (req: TessellationRequest) => Partial<TessellationResu
     tessellate: async (req): Promise<TessellationResult> => {
       seen.push(req);
       return { origin: req.origin ?? [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
-        diagnostics: [MESHED], ...answer?.(req) };
+        splitOfBy: 'position', diagnostics: [MESHED], ...answer?.(req) };
     },
   };
   return t;
