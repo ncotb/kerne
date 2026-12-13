@@ -59,7 +59,11 @@ Not yet checked: whether `invertCurve`'s batch form covers `edgeParams`' trim us
 
 ## Decisions
 
-1. **How callers get the module.** The user leans to **a handle loaded at startup**: cad-geom initialized once (`init` is async), then called synchronously; app startup time is not a concern. The alternatives were passing the module in, and keeping the sampled TypeScript for callers that must have no dependencies, with its limits stated. Confirm briefly with the user when the work starts.
+1. **How callers get the module: decided (the user, 2026-12-13), a handle loaded at startup.** cad-geom is loaded once (`init` is async), then called through a synchronous accessor that throws its own error class with a code (not ready) when called before loading. App startup time is not a concern. The alternatives were:
+   - (b) the module passed in, as step-import's `import.ts` takes a `GeomModule` for healing: explicit, so the types catch a missing module, but every signature on the path gains a parameter that callers thread through;
+   - (c) the sampled TypeScript kept for callers that must have no dependencies, with its limits stated: no new dependency there, but two implementations with different answers, and the recorded `nearestParams` failure stays wherever it applies.
+
+   With (a), a host that forgets to load fails at its first call, by the error's code, rather than at type-check, so every host loads it at startup (step 1) and the tests check the not-ready error (step 7).
 2. **How to avoid cad-brep -> cad-geom.** Moving the functions up a level is the leaning (dependencies stay one-way and plain). The alternative was cad-brep declaring an interface each host fills in at startup: the API stays put, but correctness depends on wiring a new host can forget. Confirm with the user.
 3. **Where the moved functions go:** cad-geom's TypeScript layer, or cad-scene. To ask.
 4. **Whether `corpus_checks/area_oracle.ts` stays independent.** It is a reference checked against the others. Moving it onto cad-geom would make the checks judge cad-geom by cad-geom. The rule "expectations written independently" argues for keeping it sampled, with its limits stated. The same question applies to cad-scene's area oracle, now that cad-oracle exists: retire it, or keep it as a second opinion. To ask.
