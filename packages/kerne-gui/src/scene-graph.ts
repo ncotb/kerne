@@ -8,7 +8,7 @@
 //
 // A part's geometry is shared by its placements: one set of attributes, and one geometry (its groups) per distinct
 // colouring of the faces. Edges are the B-rep's where the backend gave them (shared and free ones, as the exporters
-// write them, and our glTF and three.js files hold); a part with triangles and no edges (a foreign file's) gets edges
+// write them, and our glTF files hold); a part with triangles and no edges (a foreign file's) gets edges
 // found from its triangles instead.
 //
 // For the node model (model.ts): component groups have `userData.cad` 'assembly', placed parts' groups 'part', and

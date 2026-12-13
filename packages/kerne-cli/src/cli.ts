@@ -9,7 +9,7 @@ type Run = (argv: string[], io: Io, opts: ConvertOptions) => Promise<number>;
 
 /** The subcommands, each with its run and the line the usage gives it. */
 const SUBCOMMANDS: Record<'convert' | 'step2json', { run: Run; description: string }> = {
-  convert: { run: convert, description: 'STEP to a tessellated format (glTF, 3MF, three.js), or to STEP again' },
+  convert: { run: convert, description: 'STEP to a tessellated format (glTF, 3MF), or to STEP again' },
   step2json: { run: (argv, io) => step2json(argv, io),
     description: 'STEP to JSON: every instance losslessly, or the product structure' },
 };

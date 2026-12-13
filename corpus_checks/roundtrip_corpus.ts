@@ -1,10 +1,9 @@
 // Importers' plan, phase 4: every corpus file imported, tessellated with our OCCT backend (a kerne-workers pool, the
-// coarse profile, edges), exported with extras in each form below, read back with our importers (threejs-import,
-// gltf-import), and compared with what was written by cad-scene's viewDifferences: placement by placement, names along
+// coarse profile, edges), exported with extras in each form below, read back with our importers (gltf-import,
+// 3mf-import), and compared with what was written by cad-scene's viewDifferences: placement by placement, names along
 // the tree, visibility, every triangle's corners in the world with its face id and colour, every shared and free edge,
 // curve and point. The imported scene must also be valid.
 //
-//   json           three.js JSON (lossless: to 1e-4 mm)
 //   glb            GLB uncompressed, hidden placements written (KHR_node_visibility): lossless
 //   glb-draco      GLB with Draco, hidden placements left out (the exporter's defaults): within Draco's step, 14
 //                  bits over the largest part mesh's extent, hidden placements not compared (the file has none)
@@ -21,7 +20,7 @@
 //                  spaces (the exporter's, in attributes)
 //
 // UNIT=mm|cm|m|in|ft writes every form in that unit (each format's default without it: 3MF the source's, the others
-// metres), read back as written (our extras say a glTF's or three.js's unit).
+// metres), read back as written (our extras say a glTF's unit).
 // PLANT=move|colour|hide|edge perturbs every imported scene (a vertex of its first triangle mesh moved 1 mm, its
 // first material's red changed, its first placed part hidden, an edge dropped), to show the check fails then; counted
 // only where it changed what the form compares (not the edge in the 3MF forms, which compare no lines, nor the hidden
@@ -37,10 +36,8 @@ import { exportView, identity, LENGTH_UNITS, leafParts, meshDeflections, multipl
 import { import3mf } from '../packages/3mf-import/src/index.ts';
 import { threemf, type ThreeMfOptions } from '../packages/3mf-export/src/index.ts';
 import { glb, type GltfOptions } from '../packages/gltf-export/src/index.ts';
-import { threejsChunks } from '../packages/threejs-export/src/index.ts';
 import { importGltf } from '../packages/gltf-import/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { importThreejs } from '../packages/threejs-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
@@ -54,7 +51,6 @@ export const logs: CheckLogs = {
 
 // The process's own meshing pool and workers.
 let tess: PooledTessellator, workers = 1;
-const STRING_LIMIT = 2 ** 29 - 24;
 const plant = process.env.PLANT;
 const unitName = process.env.UNIT;
 if (unitName !== undefined && !Object.hasOwn(LENGTH_UNITS, unitName)) throw new Error(`UNIT=${unitName}: not one of `
@@ -64,7 +60,7 @@ const unit = unitName === undefined ? {} : { unit: LENGTH_UNITS[unitName as keyo
 const meshing = meshDeflections({ profile: 'coarse' });
 const opts = { ...meshing, edges: true, curves: true };
 
-const FORMS = ['json', 'glb', 'glb-draco', 'glb-meshopt', 'glb-instanced', '3mf', '3mf-assembly'] as const;
+const FORMS = ['glb', 'glb-draco', 'glb-meshopt', 'glb-instanced', '3mf', '3mf-assembly'] as const;
 type Form = typeof FORMS[number];
 const THREEMF: Partial<Record<Form, ThreeMfOptions>> = {
   '3mf': { extras: true, nonManifold: 'surface', hidden: 'keep' },
@@ -77,7 +73,7 @@ const GLTF: Partial<Record<Form, GltfOptions>> = {
   'glb-instanced': { compression: 'none', hidden: 'extension', instancing: true },
 };
 /** Per form; `planted` the files a plant changed (in what the form compares), `seen` those of them found to differ. */
-const zero = () => ({ files: 0, same: 0, invalid: 0, failed: 0, notLoaded: 0, exportMs: 0, importMs: 0, bytes: 0,
+const zero = () => ({ files: 0, same: 0, invalid: 0, failed: 0, exportMs: 0, importMs: 0, bytes: 0,
   planted: 0, seen: 0 });
 type Totals = Record<Form, ReturnType<typeof zero>>;
 /** One file's results: `empty` with nothing to export (no placed part with a mesh), so not compared. */
@@ -176,17 +172,7 @@ export const check: FileCheck<undefined, Result> = {
       try {
         let back: Scene;
         const te = performance.now();
-        if (form === 'json') {
-          const chunks: string[] = [];
-          let length = 0;
-          for (const c of threejsChunks(scene, view, { extras: true, ...unit })) { chunks.push(c); length += c.length; }
-          t.exportMs += performance.now() - te;
-          t.bytes += length;
-          if (length > STRING_LIMIT) { t.notLoaded++; continue; }
-          const ti = performance.now();
-          back = importThreejs(chunks.join('')).scene;
-          t.importMs += performance.now() - ti;
-        } else if (THREEMF[form]) {
+        if (THREEMF[form]) {
           const out = threemf(scene, view, { ...THREEMF[form], ...unit });
           const bytes = new Uint8Array(out.chunks.reduce((n, c) => n + c.length, 0));
           let at = 0;
@@ -248,7 +234,7 @@ export const check: FileCheck<undefined, Result> = {
         const heldView = o3 ? exportView(held, opts) : view;
         const kept = o3 ? heldView.roots.map(only).map(o3.build === 'assembly' ? spaced : (n) => n) : [];
         const written = o3 ? pruneView({ ...heldView, parts: heldView.parts.filter(has), roots: kept }, has)
-          : pruneView(view, o?.hidden === 'extension' || form === 'json' ? undefined : (p) => p.visible);
+          : pruneView(view, o?.hidden === 'extension' ? undefined : (p) => p.visible);
         const d = viewDifferences({ scene: held, view: written }, { scene: back, view: exportView(back, opts) },
           { tolerance, skipHidden, lines: !o3, max: 3 });
         if (d.length) problem(d.join(' | ').slice(0, 600));
@@ -304,8 +290,8 @@ if (import.meta.main) {
   console.log(`nothing to export (not compared): ${empty.join(', ') || 'none'}`);
   for (const form of FORMS) {
     const t = totals[form];
-    console.log(`${form.padEnd(14)} ${t.same} of ${t.files} the same; ${t.invalid} invalid, ${t.failed} threw` +
-      `${t.notLoaded ? `, ${t.notLoaded} too large to load` : ''}; ${(t.bytes / 1e6).toFixed(1)} MB, export ` +
+    console.log(`${form.padEnd(14)} ${t.same} of ${t.files} the same; ${t.invalid} invalid, ${t.failed} threw; ` +
+      `${(t.bytes / 1e6).toFixed(1)} MB, export ` +
       `${(t.exportMs / 1000).toFixed(1)} s, import ${(t.importMs / 1000).toFixed(1)} s`);
   }
   console.log(`problems ${problems.length}`);

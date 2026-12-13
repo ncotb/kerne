@@ -7,7 +7,7 @@ import type { InstanceOverride, LengthUnitName, Material } from '@ncotb/cad-scen
 /** glTF's geometry compression (gltf-export's Compression). */
 export type Compression = 'draco' | 'meshopt' | 'none';
 
-export type ExportFormat = 'glb' | 'gltf' | 'threejs' | '3mf' | 'step';
+export type ExportFormat = 'glb' | 'gltf' | '3mf' | 'step';
 
 /** What the export dialog asks for (export-dialog.ts), as kerne-cli convert's options. */
 export interface ExportRequest {
@@ -19,7 +19,7 @@ export interface ExportRequest {
   curves: boolean;
   doubleSided: boolean;
   unlitLines: boolean;
-  /** Hidden instances written hidden (glTF's KHR_node_visibility, three.js's visible, 3MF's kept), else left out. */
+  /** Hidden instances written hidden (glTF's KHR_node_visibility, 3MF's kept), else left out. */
   keepHidden: boolean;
   extras: boolean;
   keepEmpty: boolean;
@@ -50,8 +50,6 @@ export const EXPORT_FORMATS: Record<ExportFormat, { ext: string; mime: string; l
   glb: { ext: '.glb', mime: 'model/gltf-binary', label: 'glTF 2.0, binary (GLB)', lines: true, gltf: true,
     threemf: false, step: false },
   gltf: { ext: '.gltf', mime: 'model/gltf+json', label: 'glTF 2.0, JSON (.gltf)', lines: true, gltf: true,
-    threemf: false, step: false },
-  threejs: { ext: '.json', mime: 'application/json', label: 'three.js JSON', lines: true, gltf: false,
     threemf: false, step: false },
   '3mf': { ext: '.3mf', mime: 'model/3mf', label: '3MF', lines: false, gltf: false, threemf: true, step: false },
   step: { ext: '.stp', mime: 'model/step', label: 'STEP (exact geometry)', lines: false, gltf: false, threemf: false,

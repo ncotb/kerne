@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { coded, type Diagnostic, exportView, meshDeflections, tessellateScene } from '@ncotb/cad-scene';
-import { threejsJson } from '@ncotb/threejs-export';
+import { glb } from '@ncotb/gltf-export';
 import { exportStep, StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { TEXT_ENCODINGS } from '@ncotb/step-parser';
@@ -21,8 +21,8 @@ import { KernePool } from '@ncotb/kerne-workers';
 import { failedParts, failingParts, fallbackOf, listed, notManifoldParts, convert, type ConvertSummary,
   summaryText } from '../src/convert.ts';
 import { type RefusalCode, refusalMessage } from '../src/refusals.ts';
-import { assembly, kerneBuilt, cube, load, refusal, refusedWith, root, run, saidWith, sink, skip, smlibBuilt, tmp,
-  triangles, wireframe } from './convert-helpers.ts';
+import { assembly, kerneBuilt, cube, load, loadFile, NONE, refusal, refusedWith, root, run, saidWith, sink, skip,
+  smlibBuilt, tmp, triangles, wireframe } from './convert-helpers.ts';
 
 type Run = Awaited<ReturnType<typeof run>>;
 /** A run's parts: all, tessellated (absent: not meshed), with B-rep models, placed; and its triangles. */
@@ -41,7 +41,7 @@ const errorIds = (r: Run) => r.summary!.diagnostics.list.filter((d) => d.severit
   .map((d) => d.source?.id);
 
 test('convert: the same file as the library pipeline, in a worker pool and on the main thread', { skip }, async () => {
-  const out = path.join(tmp, 'as1.json');
+  const out = path.join(tmp, 'as1.glb');
   // The library's own pipeline, for comparison.
   const tess = new OcctTessellator();
   await tess.init();
@@ -49,29 +49,29 @@ test('convert: the same file as the library pipeline, in a worker pool and on th
   // convert's default meshing is the library's (medium).
   await tessellateScene(scene, new StepTessellator(tess), { edges: true });
   tess.dispose();
-  const expected = threejsJson(scene, exportView(scene, { ...meshDeflections({}), edges: true, curves: true }),
-    { name: 'as1-oc-214-mat' });
+  const view = exportView(scene, { ...meshDeflections({}), edges: true, curves: true });
+  const expected = (await glb(scene, view, { name: 'as1-oc-214-mat' })).bytes;
   for (const workers of ['2', '0']) {
     const r = await run([assembly, '-o', out, '-b', 'occt', '--with-edges', '--with-curves', '--target', 'none',
       '-j', workers]);
     assert.equal(r.code, 0, r.stderr);
-    assert.equal(fs.readFileSync(out, 'utf8'), expected, `workers ${workers}`);
+    assert.deepEqual(new Uint8Array(fs.readFileSync(out)), expected, `workers ${workers}`);
     // (Healed by default: healing's time; on the five parts, their tolerances grown and p-curves kept off by at most
     // 1e-3 mm, and four parts' edges' ranges put on their p-curves' domains, notes, not warnings.)
-    assert.deepEqual([counted(r), Math.round(r.summary!.bytesWritten / 1e5), meshing(r), r.summary!.healed,
-      Object.keys(r.summary!.times), bySeverity(r)], [[5, 5, 5, 18, 8048], 2, ['medium', 0.1, 15, 7.5], true,
+    assert.deepEqual([counted(r), r.summary!.bytesWritten === fs.statSync(out).size, meshing(r), r.summary!.healed,
+      Object.keys(r.summary!.times), bySeverity(r)], [[5, 5, 5, 18, 8048], true, ['medium', 0.1, 15, 7.5], true,
       ['import', 'tessellate', 'export', 'work'], [0, 0, 14]]);
   }
-  const loaded = load(expected);
+  const loaded = await load((await glb(scene, view, { name: 'as1-oc-214-mat', compression: 'none' })).bytes);
   assert.equal(loaded.name, 'as1-oc-214-mat');
   assert.equal(triangles(loaded), 8048);
   let lines = 0;
   loaded.traverse((x) => { if (x instanceof THREE.LineSegments) lines++; });
   assert.ok(lines > 0);
   // The defaults: no edges, single-sided; --double-sided.
-  const plain = await run([assembly, '-o', out]);
+  const plain = await run([assembly, '-o', out, ...NONE]);
   assert.equal(plain.code, 0);
-  const p = load(fs.readFileSync(out, 'utf8'));
+  const p = await loadFile(out);
   let sides = new Set<number>(), noLines = true;
   p.traverse((x) => {
     if (x instanceof THREE.LineSegments) noLines = false;
@@ -79,16 +79,16 @@ test('convert: the same file as the library pipeline, in a worker pool and on th
   });
   assert.ok(noLines);
   assert.deepEqual([...sides], [THREE.FrontSide]);
-  assert.equal((await run([assembly, '-o', out, '-b', 'occt', '--double-sided', '-q'])).stderr, '');
+  assert.equal((await run([assembly, '-o', out, '-b', 'occt', '--double-sided', '-q', ...NONE])).stderr, '');
   sides = new Set();
-  load(fs.readFileSync(out, 'utf8')).traverse(
+  (await loadFile(out)).traverse(
     (x) => { if (x instanceof THREE.Mesh) for (const m of [x.material].flat()) sides.add(
     (m as THREE.Material).side); });
   assert.deepEqual([...sides], [THREE.DoubleSide]);
 });
 
 test('convert: --coarse, --medium, --fine, each value replaced by -d or --angular-deflection', { skip }, async () => {
-  const out = path.join(tmp, 'profile.json');
+  const out = path.join(tmp, 'profile.glb');
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
@@ -110,41 +110,43 @@ test('convert: --coarse, --medium, --fine, each value replaced by -d or --angula
   for (const [flags, opts, said] of cases) {
     await tessellateScene(scene, new StepTessellator(tess), opts);
     // (The scene keeps every level made: the one at these settings.)
-    const expected = threejsJson(scene, exportView(scene, meshDeflections(opts)), { name: 'as1-oc-214-mat' });
-    const r = await run([assembly, '-o', out, '-b', 'occt', ...flags, '-j', '2']);
+    const expected = (await glb(scene, exportView(scene, meshDeflections(opts)), { name: 'as1-oc-214-mat',
+      compression: 'none' })).bytes;
+    const r = await run([assembly, '-o', out, '-b', 'occt', ...flags, '-j', '2', ...NONE]);
     assert.equal(r.code, 0, r.stderr);
-    assert.equal(fs.readFileSync(out, 'utf8'), expected, flags.join(' '));
+    assert.deepEqual(new Uint8Array(fs.readFileSync(out)), expected, flags.join(' '));
     assert.deepEqual(meshing(r), said, flags.join(' '));
-    counts.push(triangles(load(expected)));
+    counts.push(triangles(await load(expected)));
   }
   tess.dispose();
   assert.ok(counts[0]! < counts[1]! && counts[1]! < counts[2]!, `coarse < medium < fine: ${counts}`);
 });
 
 test('convert: --angular-deflection in degrees', { skip }, async () => {
-  const out = path.join(tmp, 'angular.json');
+  const out = path.join(tmp, 'angular.glb');
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
   const ten = { linearDeflection: 0.1, angularDeflection: (10 * Math.PI) / 180 };
   await tessellateScene(scene, new StepTessellator(tess), ten);
   tess.dispose();
-  const expected = threejsJson(scene, exportView(scene, ten), { name: 'as1-oc-214-mat' });
-  assert.equal((await run([assembly, '-o', out, '-b', 'occt', '--angular-deflection', '10', '-j', '2'])).code, 0);
-  const fine = fs.readFileSync(out, 'utf8');
-  assert.equal(fine, expected);
-  assert.equal((await run([assembly, '-o', out, '-b', 'occt', '-j', '2'])).code, 0);
-  assert.ok(triangles(load(fine)) > triangles(load(fs.readFileSync(out, 'utf8'))));
+  const expected = (await glb(scene, exportView(scene, ten), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
+  assert.equal((await run([assembly, '-o', out, '-b', 'occt', '--angular-deflection', '10', '-j', '2', ...NONE]))
+    .code, 0);
+  const fine = new Uint8Array(fs.readFileSync(out));
+  assert.deepEqual(fine, expected);
+  assert.equal((await run([assembly, '-o', out, '-b', 'occt', '-j', '2', ...NONE])).code, 0);
+  assert.ok(triangles(await load(fine)) > triangles(await loadFile(out)));
 });
 
 test('convert: AP242 tessellated geometry read as it is', { skip }, async () => {
     // A cube of complex triangulated faces (strips): read, nothing meshed.
     const cubeTess = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/bug33638.stp');
-    const out = path.join(tmp, 'tess.json');
-    const read = await run([cubeTess, '-o', out, '-j', '0']);
+    const out = path.join(tmp, 'tess.glb');
+    const read = await run([cubeTess, '-o', out, '-j', '0', ...NONE]);
     assert.equal(read.code, 0);
     assert.deepEqual([counted(read), bySeverity(read).slice(0, 2)], [[1, 0, 0, 1, 12], [0, 0]]);
-    assert.equal(triangles(load(fs.readFileSync(out, 'utf8'))), 12);
+    assert.equal(triangles(await loadFile(out)), 12);
   });
 
 test('convert: --strict exits 3 when a part fails, with the output written', { skip }, async () => {
@@ -152,8 +154,8 @@ test('convert: --strict exits 3 when a part fails, with the output written', { s
   const broken = path.join(tmp, 'broken.stp');
   const text = fs.readFileSync(cube, 'latin1');
   fs.writeFileSync(broken, text.replace(/CLOSED_SHELL\('',\([^)]*\)\)/, "CLOSED_SHELL('',(#999999))"), 'latin1');
-  const out = path.join(tmp, 'broken.json');
-  const lax = await run([broken, '-o', out, '--target', 'none', '-j', '0']);
+  const out = path.join(tmp, 'broken.glb');
+  const lax = await run([broken, '-o', out, '--target', 'none', '-j', '0', ...NONE]);
   assert.equal(lax.code, 0);
   assert.deepEqual(counted(lax).slice(0, 3), [1, 0, 1]);
   fs.rmSync(out);
@@ -162,8 +164,10 @@ test('convert: --strict exits 3 when a part fails, with the output written', { s
   assert.equal((await run([broken, '-o', path.join(tmp, 'empty.gltf'), '--target', 'none', '-j', '0'])).code, 0);
   assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'empty.gltf'), 'utf8')).buffers, undefined);
   assert.ok(!fs.existsSync(path.join(tmp, 'empty.bin')));
-  // (Without extras, a Scene of the tops.)
-  assert.equal(load(fs.readFileSync(out, 'utf8')).type, 'Scene');
+  // (A GLB with nothing to draw: no meshes.)
+  const empty = fs.readFileSync(out);
+  assert.equal(empty.subarray(0, 4).toString('latin1'), 'glTF');
+  assert.equal(JSON.parse(empty.subarray(20, 20 + empty.readUInt32LE(12)).toString('utf8')).meshes, undefined);
   const whole = await run([cube, '-o', out, '-j', '0', '--strict']);
   assert.equal(whole.code, 0);
   // (A file of one part: a root part, counted placed.)
@@ -172,19 +176,20 @@ test('convert: --strict exits 3 when a part fails, with the output written', { s
 
 test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 one per backend',
   { skip: skip || (!fs.existsSync(wireframe) && 'corpus not fetched') }, async () => {
-  const out = path.join(tmp, 'wire.json');
-  const names = () => { const n: string[] = [];
-    load(fs.readFileSync(out, 'utf8')).traverse((x) => { if (x instanceof THREE.LineSegments) n.push(x.name); });
+  const out = path.join(tmp, 'wire.glb');
+  const names = async () => { const n: string[] = [];
+    (await loadFile(out)).traverse((x) => { if (x instanceof THREE.LineSegments) n.push(x.name); });
     return n; };
   let started = 0;
   const count = () => started++;
   diagnostics_channel.subscribe('worker_threads', count);
   try {
-    assert.equal((await run([wireframe, '-o', out, '-j', '0'])).code, 0);
-    assert.deepEqual(names(), []);
+    assert.equal((await run([wireframe, '-o', out, '-j', '0', ...NONE])).code, 0);
+    assert.deepEqual(await names(), []);
     assert.equal(started, 0);
-    assert.equal((await run([wireframe, '-o', out, '--with-curves', '-j', '1'])).code, 0);
-    assert.ok(names().length > 0 && names().every((n) => n === 'curves'));
+    assert.equal((await run([wireframe, '-o', out, '--with-curves', '-j', '1', ...NONE])).code, 0);
+    const curves = await names();
+    assert.ok(curves.length > 0 && curves.every((n) => n === 'curves'), JSON.stringify(curves));
     // (A pool starts one worker at first, the backend's and the fallback's.)
     assert.equal(started, 2);
     assert.equal((await run([wireframe, '-o', out, '--fallback', 'none', '-j', '1'])).code, 0);
@@ -196,7 +201,7 @@ test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 o
 
 test('convert: each part tidied (joined, filled, oriented) in the pool, by tessellateScene too; with --workers 0, '
   + 'here', { skip: skip || (!kerneBuilt && 'tess-kerne not built') }, async () => {
-  const out = path.join(tmp, 'tidied.json');
+  const out = path.join(tmp, 'tidied.glb');
   const run0 = KernePool.prototype.run;
   const jobs: string[] = [];
   KernePool.prototype.run = function <T>(this: KernePool, job: { module: string; export: string },
@@ -217,7 +222,7 @@ test('convert: each part tidied (joined, filled, oriented) in the pool, by tesse
 
 test('convert: --timeout reaches the pool: at 1 ms every part times out, and the run still writes its output',
   { skip }, async () => {
-  const out = path.join(tmp, 'timeout.json');
+  const out = path.join(tmp, 'timeout.glb');
   const r = await run([assembly, '-o', out, '--timeout', '0.001', '--target', 'none', '-j', '2']);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(counted(r).slice(0, 3), [5, 0, 5]);
@@ -234,7 +239,7 @@ test('convert: --timeout reaches the pool: at 1 ms every part times out, and the
 
 test('convert says the pool\'s time per part: the analysis target\'s 900 s, else the pool\'s 120 s; --timeout '
   + 'wins over the target\'s', { skip }, async () => {
-  const out = path.join(tmp, 'limit.json');
+  const out = path.join(tmp, 'limit.glb');
   const said = async (args: string[]) => {
     const r = await run([cube, '-o', out, '-j', '1', '-v', ...args]);
     assert.equal(r.code, 0, r.stderr);
@@ -255,7 +260,7 @@ test('convert: the cache answers a second run', { skip }, async () => {
     c.failureHits, c.misses, c.errors]);
   const misses = (n: number) => [['kerne', 0, 0, n, 0]];
   const cache = path.join(tmp, 'cache');
-  const out = path.join(tmp, 'cached.json');
+  const out = path.join(tmp, 'cached.glb');
   const first = await run([assembly, '-o', out, '--cache', cache, '-j', '1']);
   assert.deepEqual(cached(first), misses(5));
   const bytes = fs.readFileSync(out);
@@ -280,7 +285,7 @@ const overArea = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dat
 test('convert: --fallback: a part OCCT meshes badly meshed by SMLib (the default), or not with none; bad choices',
   { skip: skip || (!smlibBuilt && 'kerne-smlib not built') || (!fs.existsSync(overArea) && 'corpus not fetched') },
   async () => {
-  const out = path.join(tmp, 'fallback.json');
+  const out = path.join(tmp, 'fallback.glb');
   // HEAD_BACK.stp #593: OCCT meshes face #314 over its area, SMLib meshes it right.
   // (#593 meshed by smlib for occt's face over its area; occt's #314 said short of or over its area.)
   const fell = (r: Run) => saidWith(r, 'fallback.part').some((d) => d.severity === 'warning' && d.source?.id === 593
@@ -321,16 +326,16 @@ test('convert: smlib', { skip: skip || (!smlibBuilt && 'kerne-smlib not built') 
   const { scene } = await importStep(fs.readFileSync(assembly));
   await tessellateScene(scene, new StepTessellator(tess), { edges: true });
   tess.dispose();
-  const expected = threejsJson(scene, exportView(scene, { ...meshDeflections({}), edges: true }),
-    { name: 'as1-oc-214-mat' });
-  const n = triangles(load(expected));
+  const expected = (await glb(scene, exportView(scene, { ...meshDeflections({}), edges: true }),
+    { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
+  const n = triangles(await load(expected));
   assert.ok(n > 0 && n !== 8048, `${n} triangles`);
-  const out = path.join(tmp, 'as1-smlib.json');
+  const out = path.join(tmp, 'as1-smlib.glb');
   for (const workers of ['1', '0']) {
-    const r = await run([assembly, '-o', out, '--with-edges', '-b', 'smlib', '-j', workers]);
+    const r = await run([assembly, '-o', out, '--with-edges', '-b', 'smlib', '-j', workers, ...NONE]);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(counted(r).slice(0, 3), [5, 5, 5]);
-    assert.equal(fs.readFileSync(out, 'utf8'), expected, `workers ${workers}`);
+    assert.deepEqual(new Uint8Array(fs.readFileSync(out)), expected, `workers ${workers}`);
   }
 });
 
@@ -347,21 +352,22 @@ test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt
     const a = minAngle === undefined ? {} : { minAngle };
     await tessellateScene(scene, new StepTessellator(tess), { edges: true, ...a });
     tess.dispose();
-    return threejsJson(scene, exportView(scene, { ...meshDeflections({}), ...a, edges: true }),
-      { name: 'as1-oc-214-mat' });
+    return (await glb(scene, exportView(scene, { ...meshDeflections({}), ...a, edges: true }),
+      { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
   };
-  const out = path.join(tmp, 'as1-kerne.json');
+  const out = path.join(tmp, 'as1-kerne.glb');
   const plain = await expected(), none = await expected(0);
-  assert.ok(triangles(load(none)) < triangles(load(plain)), 'min angle 0: fewer triangles');
+  assert.ok(triangles(await load(none)) < triangles(await load(plain)), 'min angle 0: fewer triangles');
   for (const workers of ['1', '0']) {
-    const r = await run([assembly, '-o', out, '--with-edges', '-b', 'kerne', '--target', 'none', '-j', workers]);
+    const r = await run([assembly, '-o', out, '--with-edges', '-b', 'kerne', '--target', 'none', '-j', workers,
+      ...NONE]);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(counted(r).slice(0, 3), [5, 5, 5]);
-    assert.equal(fs.readFileSync(out, 'utf8'), plain, `workers ${workers}`);
+    assert.deepEqual(new Uint8Array(fs.readFileSync(out)), plain, `workers ${workers}`);
     const m = await run([assembly, '-o', out, '--with-edges', '-b', 'kerne', '--min-angle', '0', '--target', 'none',
-      '-j', workers]);
+      '-j', workers, ...NONE]);
     assert.equal(m.code, 0, m.stderr);
-    assert.equal(fs.readFileSync(out, 'utf8'), none, `--min-angle 0, workers ${workers}`);
+    assert.deepEqual(new Uint8Array(fs.readFileSync(out)), none, `--min-angle 0, workers ${workers}`);
   }
   const failing = path.join(root,
     'test_corpus/third_party/occt-import-js/test/testfiles/conical-surface/conical-surface.step');
@@ -390,16 +396,16 @@ test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt
 test('convert: standard input and output, gzipped input', { skip }, async () => {
   const stdin = new PassThrough();
   stdin.end(gzipSync(fs.readFileSync(cube)));
-  const r = await run(['-', '-o', '-', '-f', 'threejs', '-j', '0'], stdin);
+  const r = await run(['-', '-o', '-', '-f', 'glb', '-j', '0', ...NONE], stdin);
   assert.equal(r.code, 0, r.stderr);
-  const o = load(r.stdout);
+  const o = await load(r.stdoutBytes);
   assert.equal(o.name, 'stdin');
   assert.equal(triangles(o), 12);
 });
 
 test('convert: usage errors and failures', async () => {
   // Outputs in the temporary directory, so a broken check that goes on to convert writes nothing elsewhere.
-  const scratch = path.join(tmp, 'usage.json');
+  const scratch = path.join(tmp, 'usage.glb');
   // (A usage error is said before the input is read: these cases name a file that doesn't exist, so they run
   // without the corpus.)
   const input = path.join(tmp, 'never-read.stp');
@@ -415,6 +421,9 @@ test('convert: usage errors and failures', async () => {
   await usage([input], 'noOutput', {});
   await usage([input, '-o', '-'], 'stdoutNeedsFormat', {});
   await usage([input, '-o', path.join(tmp, 'x.obj')], 'formatFromName', { name: '.obj' });
+  // (three.js JSON, removed.)
+  await usage([input, '-o', path.join(tmp, 'x.json')], 'formatFromName', { name: '.json' });
+  await usage([input, '-o', scratch, '-f', 'threejs'], 'unknownFormat', { format: 'threejs' });
   await usage([input, '-o', scratch, '-f', 'stl'], 'unknownFormat', { format: 'stl' });
   await usage([input, '-o', scratch, '-b', 'nope'], 'notAllowed', { option: 'backend', given: 'nope',
     allowed: ['occt', 'smlib', 'kerne'] });
@@ -471,7 +480,7 @@ test('convert: usage errors and failures', async () => {
   assert.match(help.stdout, /^Usage: kerne-cli convert/);
   assert.match(help.stdout,
     /--timeout <s> +per part, in a worker \(default 120; under the analysis target\n +900\); 0: none/);
-  assert.match(help.stdout, /threejs +\.json/);
+  assert.doesNotMatch(help.stdout, /three\.?js/);
   assert.match(help.stdout, /glb +\.glb/);
   assert.match(help.stdout, /gltf +\.gltf/);
   assert.match(help.stdout, /3mf +\.3mf/);
@@ -480,14 +489,14 @@ test('convert: usage errors and failures', async () => {
   assert.equal((await run([input])).stderr,
     `kerne-cli convert: ${refusalMessage('noOutput', {})}\n\n${help.stdout}`);
   // Failures: an unreadable input; an output that can't be opened (nothing written); said without the usage.
-  const missing = await run([path.join(tmp, 'missing.stp'), '-o', path.join(tmp, 'x.json')]);
+  const missing = await run([path.join(tmp, 'missing.stp'), '-o', path.join(tmp, 'x.glb')]);
   const read = refusedWith(missing, 'read');
   assert.deepEqual([missing.code, read?.input, read?.nodeCode], [2, path.join(tmp, 'missing.stp'), 'ENOENT']);
   assert.equal(missing.stderr, `kerne-cli convert: ${missing.refused!.message}\n`);
   if (fs.existsSync(cube)) {
-    const bad = await run([cube, '-o', path.join(tmp, 'no/such/dir/x.json'), '-j', '0']);
+    const bad = await run([cube, '-o', path.join(tmp, 'no/such/dir/x.glb'), '-j', '0']);
     const write = refusedWith(bad, 'write');
-    assert.deepEqual([bad.code, write?.output, write?.nodeCode], [2, path.join(tmp, 'no/such/dir/x.json'), 'ENOENT']);
+    assert.deepEqual([bad.code, write?.output, write?.nodeCode], [2, path.join(tmp, 'no/such/dir/x.glb'), 'ENOENT']);
   }
 });
 
@@ -534,13 +543,13 @@ test('convert: --unit, as the library writes it; the format\'s default without i
   assert.ok(Math.abs(scale - 1) < 1e-9, JSON.stringify(top));
 });
 
-test('convert: the bin script', { skip }, () => {
-  const out = path.join(tmp, 'bin.json');
+test('convert: the bin script', { skip }, async () => {
+  const out = path.join(tmp, 'bin.glb');
   const stderr = execFileSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', out, '-j', '1'],
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', out, '-j', '1', ...NONE],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.equal(stderr, '');
-  assert.equal(triangles(load(fs.readFileSync(out, 'utf8'))), 12);
+  assert.equal(triangles(await loadFile(out)), 12);
 });
 
 // A broken file (references to instances it doesn't define): its problems warnings in the summary, never on standard
@@ -554,17 +563,18 @@ test("convert: a broken file's problems are warnings, nothing printed but the ou
   const json = path.join(tmp, 'noisy-summary.json');
   for (const workers of ['0', '2']) {
     const r = spawnSync(process.execPath,
-      [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', noisy, '-o', '-', '-f', 'threejs',
+      [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', noisy, '-o', '-', '-f', 'glb',
         '-b', 'occt', '--target', 'none', '-j', workers, '--summary-json', json],
-      { encoding: 'utf8', maxBuffer: 2 ** 28 });
+      { maxBuffer: 2 ** 28 });
     const d = JSON.parse(fs.readFileSync(json, 'utf8')) as ConvertSummary;
     assert.equal(r.status, 0);
-    assert.ok(JSON.parse(r.stdout).object, `workers ${workers}`);
+    assert.equal(r.stdout.subarray(0, 4).toString('latin1'), 'glTF', `workers ${workers}`);
     // Nothing on standard error but the summary's lines: parts, times, healing's and meshing's by part, the
     // counts, then the first 20 errors and warnings and, past 20, a line saying there are more.
     const problems = d.diagnostics.errors + d.diagnostics.warnings;
     const listedLines = Math.min(20, problems) + (problems > 20 ? 1 : 0);
-    assert.equal(r.stderr.split('\n').length - 1, 4 + listedLines, r.stderr);
+    const stderr = r.stderr.toString('utf8');
+    assert.equal(stderr.split('\n').length - 1, 4 + listedLines, stderr);
     // (Healed by default: healing's warnings among them, and its notes of p-curves rewritten in their edges' parameters
     // and ranges put on their domains.)
     assert.deepEqual([d.diagnostics.errors, d.diagnostics.warnings, d.diagnostics.notes], [3, 16, 23]);
@@ -627,7 +637,7 @@ test('convert: --describe-target prints a target\'s levels, meshing limits and f
     [1, 'needs', { option: 'exclude-failing', needs: 'target' }]);
 });
 
-test('convert: the target by format (glTF and three.js rendering, 3MF manufacturing); a part failing it fails the '
+test('convert: the target by format (glTF rendering, 3MF manufacturing); a part failing it fails the '
   + 'run, nothing written, unless --exclude-failing', { skip }, async () => {
   // Each part's summary under a target, by its source id: the criteria of the faces withheld, each with how many.
   const summaries = (r: Run) => saidWith(r, 'target.summary').map((d) => [d.severity, d.data.target.name,
@@ -669,7 +679,7 @@ test('convert: the target by format (glTF and three.js rendering, 3MF manufactur
   const broken = path.join(tmp, 'broken-target.stp');
   fs.writeFileSync(broken, fs.readFileSync(cube, 'latin1').replace(/CLOSED_SHELL\('',\([^)]*\)\)/,
     "CLOSED_SHELL('',(#999999))"), 'latin1');
-  const json = path.join(tmp, 'broken-target.json');
+  const json = path.join(tmp, 'broken-target-x.glb');
   const b = await run([broken, '-o', json, '-j', '0']);
   assert.equal(b.code, 4);
   assert.ok(!fs.existsSync(json));
@@ -750,7 +760,7 @@ test('convert: the summary as data, to --summary-json and onSummary', { skip }, 
   const broken = path.join(tmp, 'broken-summary.stp');
   fs.writeFileSync(broken, fs.readFileSync(cube, 'latin1').replace(/CLOSED_SHELL\('',\([^)]*\)\)/,
     "CLOSED_SHELL('',(#999999))"), 'latin1');
-  const b = await runs([broken, '-o', path.join(tmp, 'broken-summary.json'), '-j', '0', '--exclude-failing']);
+  const b = await runs([broken, '-o', path.join(tmp, 'broken-summary.glb'), '-j', '0', '--exclude-failing']);
   assert.deepEqual([b.code, b.data.parts.failed.length, b.data.parts.failing.length], [0, 1, 1]);
   // (Its shell without faces: nothing meshed and no error said, so none listed.)
   assert.deepEqual(b.data.parts.failed[0]!.errors, []);
@@ -854,10 +864,13 @@ test('convert: --encoding: names in raw GBK guessed and read so, or read in the 
     fs.writeFileSync(gbk, text.replace(occurrence, "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_\xd7\xf3T\xd0\xcd'"),
       'latin1');
     const names = async (args: string[]) => {
-      const r = await run([gbk, '-o', '-', '-f', 'threejs', '--workers', '0', '--coarse', ...args]);
+      const r = await run([gbk, '-o', '-', '-f', 'glb', '--workers', '0', '--coarse', ...NONE, ...args]);
       assert.equal(r.code, 0, r.stderr);
       const found: string[] = [];
-      load(r.stdout).traverse((o) => { if (o.name.startsWith('nut_') && !/^nut_\d/.test(o.name)) found.push(o.name); });
+      // (Without three.js's loader's suffixes for names it has seen.)
+      (await load(r.stdoutBytes)).traverse((o) => {
+        if (o.name.startsWith('nut_') && !/^nut_\d/.test(o.name)) found.push(o.name.replace(/_\d+$/, ''));
+      });
       return [...new Set(found)];
     };
     assert.deepEqual(await names([]), ['nut_\u5de6T\u578b']);

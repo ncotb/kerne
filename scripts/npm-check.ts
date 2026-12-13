@@ -112,8 +112,8 @@ check(tsc.status === 0, `a consumer's TypeScript typechecked${tsc.status ? `: ${
 const bin = (name: string) => path.join(app, 'node_modules/.bin', name);
 fs.copyFileSync(STEP, path.join(app, 'model.stp'));
 for (const [args, out] of [[['model.stp', '-o', 'out.glb'], 'out.glb'], [['--heal', 'model.stp', '-o', 'out.3mf'],
-  'out.3mf'], [['-b', 'occt', 'model.stp', '-o', 'out.json'], 'out.json'], [['model.stp', '-o', 'out.step'],
-  'out.step']] as const) {
+  'out.3mf'], [['-b', 'occt', 'model.stp', '-o', 'out.gltf', '--gltf-embed'], 'out.gltf'],
+  [['model.stp', '-o', 'out.step'], 'out.step']] as const) {
   const r = run(bin('kerne-cli'), ['convert', ...args], app);
   const size = fs.existsSync(path.join(app, out)) ? fs.statSync(path.join(app, out)).size : 0;
   check(r.status === 0 && size > 1000, `kerne-cli convert ${args.join(' ')}${r.status === 0 && size > 1000 ? ''

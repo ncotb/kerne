@@ -11,7 +11,7 @@ export type TransformKind = 'reflection' | 'nonUniformScale' | 'shear';
 export const TRANSFORM_KINDS: readonly TransformKind[] = ['reflection', 'nonUniformScale', 'shear'];
 
 /**
- * Relative to the axes' lengths: what float32 data (glTF's rotations as quaternions, three.js's and 3MF's numbers)
+ * Relative to the axes' lengths: what float32 data (glTF's rotations as quaternions, 3MF's numbers)
  * leaves of a plain turn stays under it.
  */
 export const TRANSFORM_TOLERANCE = 1e-5;
@@ -47,7 +47,7 @@ export function countTransform(counts: TransformCounts, m: Mat4): TransformKind[
 }
 
 export interface TransformUse {
-  /** The scene's own transforms: occurrences' and part references' (a tree written as it is: glTF, three.js). */
+  /** The scene's own transforms: occurrences' and part references' (a tree written as it is: glTF). */
   own: TransformCounts;
   /** Each placed part's, from its part to the scene (written flat: 3MF's items, glTF's GPU instances). */
   placed: TransformCounts;
