@@ -22,7 +22,8 @@ test('poolTidier: tidyJob in a pool\'s workers gives what tidyResult gives here,
   };
   const r0: TessellationResult = { origin: j.origin, faces: j.faces, edges: j.edges,
     positions: arr(j.positions, Float32Array), normals: arr(j.normals, Float32Array),
-    indices: arr(j.indices, Uint32Array), edgePositions: arr(j.edgePositions, Float32Array), diagnostics: [] };
+    indices: arr(j.indices, Uint32Array), edgePositions: arr(j.edgePositions, Float32Array),
+      splitOfBy: 'position', diagnostics: [] };
   const r = { ...r0, diagnostics: [openEdgesError(openEdges(d, r0).open)] };
   const options: TidyOptions = { deflection: 0.1, zip: true, join: true, fill: true, fillTolerance: true,
     orient: true, taken: j.taken, healed: { backend: 'tess-kerne' } };

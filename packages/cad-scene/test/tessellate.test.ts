@@ -40,7 +40,7 @@ function fake() {
       inFlight--;
       if (i === 2) throw new Error('boom');
       return { origin: req.origin!, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [note(`part ${i}`)] };
+        indices: new Uint32Array([0, 1, 2]), faces: [], splitOfBy: 'position', diagnostics: [note(`part ${i}`)] };
     },
   };
   return t satisfies Tessellator;
@@ -139,7 +139,7 @@ test('tessellateScene keeps results with only curves or only points, with their 
   const t = fake();
   t.tessellate = async (req: TessellationRequest): Promise<TessellationResult> => {
     const r: TessellationResult = { origin: req.origin!, positions: new Float32Array(), indices: new Uint32Array(),
-      faces: [], diagnostics: [] };
+      faces: [], splitOfBy: 'position', diagnostics: [] };
     const i = tagOf(req.data);
     if (i === 0) Object.assign(r,
       { curvePositions: new Float32Array([0, 0, 0, 1, 0, 0]), curves: [{ entityId: 7, start: 0, count: 2 }] });
@@ -278,7 +278,8 @@ test('tessellateScene measures: asked for and kept per part (who measured), not 
       faces: [{ entityId: 10, start: 0, count: 6 }, { entityId: 11, start: 6, count: 6 },
         { entityId: 13, start: 12, count: 6 }],
       outlinePositions: Float32Array.of(7, 7, 7, 8, 8, 8), outlines: [{ entityId: 11, start: 0, count: 2 }],
-      diagnostics: [], ...(req.measures ? { measures: [{ entityId: 10, area: 1, perimeter: 4, valid: true },
+      splitOfBy: 'position', diagnostics: [],
+      ...(req.measures ? { measures: [{ entityId: 10, area: 1, perimeter: 4, valid: true },
         { entityId: 11, area: 2, perimeter: 6, valid: true }, { entityId: 12, area: 1, perimeter: 4, valid: true },
         { entityId: 13, area: 1, perimeter: 4, valid: false }] } : {}) };
   };
@@ -332,7 +333,8 @@ test('tessellateScene measures: a face several shells use counted (its uses), so
   const t = fake();
   t.tessellate = async (req) => ({ origin: req.origin!, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0),
     indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2),
-    faces: [{ entityId: 10, start: 0, count: 6 }, { entityId: 10, start: 6, count: 6 }], diagnostics: [],
+    faces: [{ entityId: 10, start: 0, count: 6 }, { entityId: 10, start: 6, count: 6 }],
+      splitOfBy: 'position', diagnostics: [],
     ...(req.measures ? { measures: [{ entityId: 10, area: 1, perimeter: 4, valid: true }] } : {}) });
   const r = await tessellateScene(s, t, { linearDeflection: 0.01, angularDeflection: 0.5, outlines: true });
   assert.deepEqual(s.parts[0]!.measures!.faces.get(10), { area: 1, perimeter: 4, valid: true, uses: 2 });

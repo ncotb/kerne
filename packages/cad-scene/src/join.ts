@@ -15,6 +15,7 @@ import { InvariantError } from './errors.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
 import { recordSewn } from './records.ts';
+import { splitByPosition } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
 
@@ -616,9 +617,12 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
   let put = 0;
   edges = edges.map((e, k) => { const s = put / 3; ep.set(edgePoints[k]!, put), put += edgePoints[k]!.length;
     return { ...e, start: s }; });
-  const result: TessellationResult = { ...r, positions: positions.slice(0, 3 * used),
+  const kept = positions.slice(0, 3 * used);
+  // (Points moved and added: the classes made again by position.)
+  const result: TessellationResult = { ...r, positions: kept, ...splitByPosition(kept),
     indices: Uint32Array.from(indices), faces: outFaces, edges, edgePositions: ep,
     ...(normals ? { normals: normals.slice(0, 3 * used) } : {}) };
+  if (!result.splitOf) delete result.splitOf;
   const still = openEdges(d, result).open.sort((a, b) => a - b);
   for (const id of joined) if (still.includes(id)) skipped.set(id, 'stillOpen');
   return { result, joined: joined.filter((id) => !still.includes(id)), open: still, skipped, flips, culprits, visited };

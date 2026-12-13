@@ -166,6 +166,8 @@ export function toMesh(r: TessellationResult): Mesh {
     faces: r.faces.map((f) => ({ source: f.entityId, start: f.start, count: f.count })),
   };
   if (r.normals) mesh.normals = r.normals;
+  if (r.splitOf) mesh.splitOf = r.splitOf;
+  mesh.splitOfBy = r.splitOfBy;
   if (r.edgePositions && r.edges) {
     mesh.edgePositions = r.edgePositions;
     mesh.edges = r.edges.map((e) => {

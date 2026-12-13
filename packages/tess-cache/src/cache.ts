@@ -35,8 +35,8 @@ export interface CacheStore {
  * whenever what a request asks for changes for the same scene and options (cad-scene's targets: rendering's deflection
  * floor, its factor included).
  */
-const FORMAT = 11;
-const MAGIC = 0x37524354; // "TCR7", little-endian
+const FORMAT = 12;
+const MAGIC = 0x38524354; // "TCR8", little-endian
 /**
  * The start of every key of this format. Keys of earlier formats never start so (those before 4 are lower case), so a
  * store holding any key without it holds old entries, and is cleared (CachedTessellator).
@@ -114,7 +114,8 @@ export type CacheEntry =
   | { at: number; thrown: { message: string; timeoutMs?: number } };
 
 type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'curves' | 'pointIds'
-  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'smlib' | 'kerne'>> & {
+  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'smlib' | 'kerne'
+  | 'splitOfBy'>> & {
   at: number;
   /** What a result's request asked for. */
   asked?: { edges: boolean; measures: boolean; records?: number };
@@ -122,25 +123,26 @@ type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'c
   records?: Record<string, unknown>;
   thrown?: { message: string; timeoutMs?: number };
   /**
-   * Lengths of positions, normals, indices, edgePositions, curvePositions, points, outlinePositions (-1: absent).
+   * Lengths of positions, normals, indices, edgePositions, curvePositions, points, outlinePositions, splitOf (-1:
+   * absent).
    */
-  n: [number, number, number, number, number, number, number];
+  n: [number, number, number, number, number, number, number, number];
 };
 
 /**
  * An entry as bytes: the magic number, the JSON header's length, the header, then the result's arrays (positions,
- * normals, indices, edge positions, curve positions, points, outline positions) 4-byte aligned, in the platform's
- * byte order (a store is local to its machine).
+ * normals, indices, edge positions, curve positions, points, outline positions, classes) 4-byte aligned, in the
+ * platform's byte order (a store is local to its machine).
  */
 export function encodeEntry(e: CacheEntry): Uint8Array {
   const r = 'result' in e ? e.result : undefined;
   const arrays = [r?.positions, r?.normals, r?.indices, r?.edgePositions, r?.curvePositions, r?.points,
-    r?.outlinePositions];
+    r?.outlinePositions, r?.splitOf];
   const header: Header = { at: e.at, n: arrays.map((a) => a?.length ?? -1) as Header['n'] };
   if (r) {
     const x = e as { edges: boolean; measures: boolean; records?: number };
     header.asked = { edges: x.edges, measures: x.measures, ...(x.records ? { records: x.records } : {}) };
-    Object.assign(header, { origin: r.origin, faces: r.faces, diagnostics: r.diagnostics },
+    Object.assign(header, { origin: r.origin, faces: r.faces, diagnostics: r.diagnostics, splitOfBy: r.splitOfBy },
       r.edges ? { edges: r.edges } : {});
     Object.assign(header, r.curves ? { curves: r.curves } : {}, r.pointIds ? { pointIds: r.pointIds } : {},
       r.outlines ? { outlines: r.outlines } : {}, r.measures ? { measures: r.measures } : {},
@@ -217,7 +219,7 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
     offset += 4 * k;
     return a;
   };
-  const [np, nn, ni, ne, nc, nq, no] = header.n;
+  const [np, nn, ni, ne, nc, nq, no, ns] = header.n;
   const positions = take(np, Float32Array)!;
   const normals = take(nn, Float32Array);
   const indices = take(ni, Uint32Array)!;
@@ -225,8 +227,10 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   const curvePositions = take(nc, Float32Array);
   const points = take(nq, Float32Array);
   const outlinePositions = take(no, Float32Array);
+  const splitOf = take(ns, Uint32Array);
   const r: TessellationResult = { origin: header.origin!, positions, indices, faces: header.faces!,
-    diagnostics: header.diagnostics! };
+    diagnostics: header.diagnostics!, splitOfBy: header.splitOfBy! };
+  if (splitOf) r.splitOf = splitOf;
   if (normals) r.normals = normals;
   if (edgePositions) r.edgePositions = edgePositions;
   if (header.edges) r.edges = header.edges;

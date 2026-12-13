@@ -7,6 +7,7 @@ import { areaOracle, coded, composeResults, failedError, FallbackTessellator, ha
   openEdgesError, openEdgesMessage, oracleAreas, oracleMeasures, PoolError, type Scene, setAreaOracle,
   setDeviationJudge, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
   TS_AREA_ORACLE } from '../src/index.ts';
+import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 
 /** The whole-part rules alone (the per-face fallback off). */
 const whole = { perFace: false };
@@ -28,7 +29,7 @@ function withoutFace(r: TessellationResult, id: number): TessellationResult {
 }
 
 const failedPart = (): TessellationResult => ({ origin: [0, 0, 0], positions: new Float32Array(),
-  indices: new Uint32Array(), faces: [], diagnostics: [
+  indices: new Uint32Array(), faces: [], splitOfBy: 'position', diagnostics: [
     coded('error', 'mesh.partFailed', { backend: 'OCCT', kind: 'readFailed', reason: 'it broke' })] });
 
 /** A fake backend's note that it meshed (a neutral code). */
@@ -433,6 +434,15 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
     [['warning', 'occt.printed', { text: 'x', charsLeftOut: 0 }],
     ['error', 'mesh.facesFailed', { count: 1, faces: [24] }]]);
   assert.equal(c.faces.reduce((n, f) => n + f.count, 0), c.indices.length);
+  // Classes: both by topology, each side's kept (renumbered; the seam between them the join's); else by position.
+  const topo = (r: TessellationResult): TessellationResult => ({ ...r, ...splitByPosition(r.positions),
+    splitOfBy: 'topology' });
+  const ct = composeResults(model, topo(a), topo(b), new Set([21, across]));
+  assert.deepEqual([ct.splitOfBy, checkSplitOf(ct)], ['topology', []]);
+  const seam = topologyProblems(ct).problems;
+  assert.ok(seam.length === 1 && seam[0]!.kind === 'boundary', JSON.stringify(seam));
+  const cp = composeResults(model, topo(a), b, new Set([21, across]));
+  assert.deepEqual([cp.splitOfBy, cp.splitOf], ['position', splitByPosition(cp.positions).splitOf]);
   // The second's coarsening (smlib.memoryCoarsened: its whole part meshed coarser) kept where its faces are taken,
   // after the first's; none taken, not.
   const coarsened = coded('warning', 'smlib.memoryCoarsened', { budget: 1, estimate: 1, from: 0.1, to: 0.2 });

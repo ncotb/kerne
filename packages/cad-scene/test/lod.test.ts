@@ -87,7 +87,7 @@ test('exportView uses each part\'s chosen level; tessellateScene adds its meshes
     init: async () => {}, dispose: () => {},
     tessellate: async (req: { linearDeflection: number }) => ({ origin: [0, 0, 0] as [number, number, number],
       positions: new Float32Array(9 * 7), indices: Uint32Array.from({ length: req.linearDeflection < 0.1 ? 21 : 6 },
-        (_, i) => i), faces: [], diagnostics: [] }),
+        (_, i) => i), faces: [], splitOfBy: 'position' as const, diagnostics: [] }),
   };
   // (The fake's triangles are all at one point: kept, not dropped as degenerate.)
   const o = { angularDeflection: 0.5, dropDegenerate: false, orient: false };
@@ -182,7 +182,7 @@ test('tessellateScene asks for and keeps the profile\'s edges\' angle, an angle 
       seen.push(req.edgeAngularDeflection!);
       return { origin: req.origin ?? [0, 0, 0] as [number, number, number],
         positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]), faces: [],
-        diagnostics: [] };
+        splitOfBy: 'position' as const, diagnostics: [] };
     } };
     await tessellateScene(scene, t, { ...opts, orient: false, join: false, fill: false, manifold: false });
     assert.ok(seen.length > 0);
@@ -210,7 +210,7 @@ test('tessellateScene outlines at the edges\' angle; a part failing at one edges
   async tessellate(req: { origin?: [number, number, number] }) {
     return { origin: req.origin ?? [0, 0, 0] as [number, number, number],
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]), faces: [],
-      diagnostics: [] };
+      splitOfBy: 'position' as const, diagnostics: [] };
   } };
   const o = { linearDeflection: 0.1, angularDeflection: 0.4, orient: false, join: false, fill: false,
     manifold: false };
