@@ -33,7 +33,7 @@ Contents:
 - **Optional target fields:** `Lod.target?` (`scene.ts`, `lod.ts`: `chooseLod` matches a level's target exactly) and `'fallback.noBetter'`'s `target?` (`codes.ts`).
 - **stepconv:** `--target none`; the default for STEP output is none (without `--step-meshes` nothing is meshed, and `--target` there is a usage error). Under a target, a part failing it (a face in error, or under manufacturing and analysis a mesh not a closed manifold) fails the run: exit 4, nothing written, unless `--exclude-failing` leaves those parts out.
 - **The viewer:** always a target (its Target setting offers only the three; `tessellation.ts`'s `TARGET`, rendering, also for older recordings without one), **except** while tess-kerne's debugging switch is on: `targetOf` gives none when `keepsFailing(settings)`, so the faces tess-kerne keeps as meshed aren't withheld unseen. stepconv's `--keep-failing` is the same switch (`KEEP_FAILING`), there with no target given.
-- **Corpus checks and tests:** 16 corpus checks call `tessellateScene` or `FallbackTessellator` (area_occt, coverage_corpus, export_view, gltf_corpus, heal_effect, kerne_models, manifold_corpus, oracle_corpus, roundtrip_corpus, scene_occt, stepconv_corpus, threejs_corpus, threemf_corpus, weld_survey and others), almost all without a target. 36 test files across cad-scene, the format packages, kerne-cli, kerne-gui, kerne-occt, tess-cache and kerne-workers tessellate, most without one. `judgeResult` and `compareVerdicts` are used by cad-scene's `fallback.ts` and its fallback, fill and manifold tests.
+- **Corpus checks and tests:** 16 corpus checks call `tessellateScene` or `FallbackTessellator` (area_occt, coverage_corpus, export_view, gltf_corpus, heal_effect, kerne_models, manifold_corpus, oracle_corpus, roundtrip_corpus, scene_occt, convert_corpus, threejs_corpus, threemf_corpus, weld_survey and others), almost all without a target. 36 test files across cad-scene, the format packages, kerne-cli, kerne-gui, kerne-occt, tess-cache and kerne-workers tessellate, most without one. `judgeResult` and `compareVerdicts` are used by cad-scene's `fallback.ts` and its fallback, fill and manifold tests.
 
 ## Decisions still to make (each to the user, one at a time)
 
@@ -52,7 +52,7 @@ Contents:
    - `--keep-failing` per decision 1;
    - the summary, `--json` and exit codes (`failingParts`) updated; kerne-cli's README.
    - **Synonyms, both ways (the user, 2026-12-11):**
-     - `--rendering`, `--manufacturing` and `--analysis` as synonyms of `--target rendering` and so on. Today the target is only `--target <name>` (`kerne-cli/src/stepconv.ts`).
+     - `--rendering`, `--manufacturing` and `--analysis` as synonyms of `--target rendering` and so on. Today the target is only `--target <name>` (`kerne-cli/src/convert.ts`).
      - `--profile coarse`, `--profile medium` and `--profile fine` as synonyms of `--coarse` and so on. Today the profile is only the three switches, at most one of them (`one meshing profile at most`).
      - Two that disagree (`--manufacturing --target analysis`, `--coarse --profile fine`, two target switches) are a usage error naming both, as two profile switches are today; two that agree are fine.
      - The help lists each pair together. Both forms come from `TARGET_NAMES` and `MESH_PROFILE_NAMES`, so a new target or profile gets its switch without a change here.
@@ -75,7 +75,7 @@ The letters (k, a, j, b, c, d, e, m, f, g, h, l, i; manifold's a.1 and a.2) are 
 - `targets.ts`: `Criterion = 'k' | 'a' | ...`, `CRITERIA`, `Target.levels` keyed by them, `FORMULAS`;
 - diagnostics' data: the `criterion` of `face.verdict`'s and `target.summary`'s (`CriterionFinding`, `CriterionFaces`), and `MeshProblem`s that carry them;
 - what people see: `stepconv --describe-target` (`k  complete: ...`), the summary and `--json` (`failingParts`' criteria), the viewer's Details and messages;
-- comments across cad-scene (records, fallback, tessellate), tess-kerne, cad-oracle's judge, kerne-cli, kerne-gui, the corpus checks (stepconv_corpus counts withheld faces by criterion) and their committed logs.
+- comments across cad-scene (records, fallback, tessellate), tess-kerne, cad-oracle's judge, kerne-cli, kerne-gui, the corpus checks (convert_corpus counts withheld faces by criterion) and their committed logs.
 
 Steps, with the rest of this plan (the same code):
 1. The names (the user, 2026-12-11; cad-scene's README since 11c676ae): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection` (manifold's two parts, where they're told apart: within the face, and sewn). The order stays (the tie-break's). The Lead holds the same work as an after-0.5.0 item ([`2026-12-10-after-0.5.0-plan.md`](2026-12-10-after-0.5.0-plan.md), "Decided, to build"): do it once, with the Lead.

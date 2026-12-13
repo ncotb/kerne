@@ -49,7 +49,7 @@ Files carry defects their CAD systems tolerate: p-curves off their edges or miss
 ## When it runs
 
 - **step-import's `importStep`** heals at its end, after rigid placements, through `healImported(scene, opts)` (exported by step-import; `sceneFromStep` doesn't heal). Its `ImportOptions.heal` is a `HealSceneOptions`: healing runs where `heal.heal` is true, or where it's absent and `HEAL_BY_DEFAULT` is true; it then calls `healScene(scene, { ...heal, heal: true })`, its progress the import's `healing` phase (`done` and `total` parts with models, `detail` where healing is within a part). `ImportOptions.geomModule` gives cad-geom's module. Its diagnostics join the scene's.
-- **`stepconv`** heals after the import, in the backend's worker pool (or one of its own where nothing is meshed; on its own thread with `-j 0`): `--heal`, `--no-heal`, `--heal-on <fixes>`, `--heal-off <fixes>`, `--heal-fit <mm>`.
+- **`kerne-cli convert`** heals after the import, in the backend's worker pool (or one of its own where nothing is meshed; on its own thread with `-j 0`): `--heal`, `--no-heal`, `--heal-on <fixes>`, `--heal-off <fixes>`, `--heal-fit <mm>`.
 - **kerne-gui** heals in its meshing pool's workers, largest part first: **Heal B-reps**, its fixes under **Healing fixes**, and `?heal=`, `?healOn=`, `?healOff=`, `?healFit=` in its address; changing the healing settings heals the models again in place, from the source's values their analyses keep, without loading the file again.
 - **`healPart` and `healScene`** heal whenever called: `HEAL_BY_DEFAULT` is only what importers do unless told.
 
@@ -143,7 +143,7 @@ Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): fr
 - `FIXES_OFF_BY_DEFAULT`: `pcurveMissingOnPlane`, `pcurveMissingOnElementary`, `pcurveMissingOnFreeForm`, `shortEdgeCollapse`.
 - `FIX_ALIASES`: names a host's settings take for several fixes (`pcurveMissing`: the elementary and free-form ones); `fixesNamed(name)` the fixes a typed name means (itself, an alias's, or none for an unknown name).
 - `fixesOn(opts)`: the fixes the options turn on, in `HEAL_FIXES` order (none where `heal` is false); throws on an unknown name. `fixesMask(fixes)`: the healing row's bitmask.
-- `HEAL_BY_DEFAULT` (true): whether importers heal unless told (step-import, `stepconv`, kerne-gui).
+- `HEAL_BY_DEFAULT` (true): whether importers heal unless told (step-import, `kerne-cli convert`, kerne-gui).
 - `PCURVE_FIT_TOLERANCE` (0.0025 mm): `MESH_FIT` (0.05, tess-kerne's own fraction of the deflection for projecting a bare use) x the fine profile's linear deflection, so a stored p-curve is as good as the mesher's own at every profile.
 - `HEAL_VERSION` (31): bumped whenever the same model and options heal to other bytes, so a model healed by another version heals again from its source.
 

@@ -2,7 +2,7 @@
 
 > **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
 
-Command-line tools: step2json and stepconv.
+The `kerne-cli` command, with two subcommands: `convert` (STEP to three.js, glTF, 3MF or STEP) and `step2json` (STEP to JSON).
 
 <!--typst-begin-exclude-->
 Contents:
@@ -10,8 +10,8 @@ Contents:
 * [Install](#install)
 * [Dependencies](#dependencies)
 * [Commands](#commands)
-* [step2json: STEP to JSON](#step2json-step-to-json)
-* [stepconv: STEP to three.js, glTF, 3MF or STEP](#stepconv-step-to-threejs-gltf-3mf-or-step)
+* [kerne-cli step2json: STEP to JSON](#kerne-cli-step2json-step-to-json)
+* [kerne-cli convert: STEP to three.js, glTF, 3MF or STEP](#kerne-cli-convert-step-to-threejs-gltf-3mf-or-step)
 * [As functions](#as-functions)
 * [More](#more)
 * [License](#license)
@@ -28,29 +28,41 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 ## Dependencies
 
 - [`step-parser`](https://github.com/ncotb/kerne/blob/main/packages/step-parser/README.md): `step2json`: reading the file, the semantic layer and the JSON writers; the text encodings.
-- [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md): `stepconv`'s input: STEP to a scene, healed.
-- [`step-export`](https://github.com/ncotb/kerne/blob/main/packages/step-export/README.md): `stepconv`'s STEP output, and OCCT's STEP route.
+- [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md): `convert`'s input: STEP to a scene, healed.
+- [`step-export`](https://github.com/ncotb/kerne/blob/main/packages/step-export/README.md): `convert`'s STEP output, and OCCT's STEP route.
 - [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene, `tessellateScene`, the meshing profiles and targets, the fallback, and `exportView`.
 - [`cad-heal`](https://github.com/ncotb/kerne/blob/main/packages/cad-heal/README.md): the healing options and healing in the pool's workers.
 - [`tess-kerne`](https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/README.md): the default backend (its options' limits).
 - [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md): the other backends, loaded by name only when chosen (`--backend`, `--fallback`).
 - [`kerne-workers`](https://github.com/ncotb/kerne/blob/main/packages/kerne-workers/README.md): running the backends in a pool of workers.
 - [`tess-cache`](https://github.com/ncotb/kerne/blob/main/packages/tess-cache/README.md): the mesh cache in a directory (`--cache`).
-- [`threejs-export`](https://github.com/ncotb/kerne/blob/main/packages/threejs-export/README.md), [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): `stepconv`'s outputs.
+- [`threejs-export`](https://github.com/ncotb/kerne/blob/main/packages/threejs-export/README.md), [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): `convert`'s outputs.
 
 Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfconsortium/lib3mf), [`@types/three`](https://www.npmjs.com/package/@types/three), [`fflate`](https://www.npmjs.com/package/fflate) and [`three`](https://www.npmjs.com/package/three).
 
 ## Commands
 
-- `stepconv`: STEP to three.js JSON, glTF/GLB, 3MF or STEP (`stepconv model.step -o model.glb`; `stepconv --help`).
-- `step2json`: STEP to JSON, lossless or semantic (`step2json model.step`).
-
-Both tools (`bin/step2json.ts`, `bin/stepconv.ts`) read a file or standard input (`-`), plain or gzipped (`.stpZ`, detected by content), write a summary and the diagnostics to standard error (`stepconv` the counts, then the first 20 errors and warnings, errors first, or with `-v` every one and the notes; `-q` silences it), and exit with 0 on success, 1 for a usage error, 2 when the input can't be read or the output can't be written. Problems in the file are diagnostics, not failures.
-
-## `step2json`: STEP to JSON
+One command, `kerne-cli` (`bin/kerne-cli.ts`), its first argument the subcommand:
 
 ```
-Usage: step2json [options] <file.stp | file.stpZ | ->
+Usage: kerne-cli <subcommand> [options] ...
+
+Subcommands:
+  convert    STEP to a tessellated format (glTF, 3MF, three.js), or to STEP again
+  step2json  STEP to JSON: every instance losslessly, or the product structure
+
+'kerne-cli <subcommand> --help' shows a subcommand's options.
+```
+
+- `kerne-cli convert`: STEP to three.js JSON, glTF/GLB, 3MF or STEP (`kerne-cli convert model.step -o model.glb`; `kerne-cli convert --help`).
+- `kerne-cli step2json`: STEP to JSON, lossless or semantic (`kerne-cli step2json model.step`).
+
+Without a subcommand, or with one it doesn't know, `kerne-cli` prints the usage above on standard error and exits with 1. Both subcommands read a file or standard input (`-`), plain or gzipped (`.stpZ`, detected by content), write a summary and the diagnostics to standard error (`convert` the counts, then the first 20 errors and warnings, errors first, or with `-v` every one and the notes; `-q` silences it), and exit with 0 on success, 1 for a usage error, 2 when the input can't be read or the output can't be written. Problems in the file are diagnostics, not failures.
+
+## `kerne-cli step2json`: STEP to JSON
+
+```
+Usage: kerne-cli step2json [options] <file.stp | file.stpZ | ->
 
 Converts a STEP file to JSON. '-' reads standard input.
 
@@ -71,10 +83,10 @@ Options:
 ```
 
 ```sh
-step2json part.stp -o part.json                       # raw: every instance, losslessly, streamed
-step2json --ndjson --names part.stp > part.ndjson      # one instance per line, attribute names added
-gunzip -c part.stpZ | step2json - -o part.json         # standard input (gzipped input is also read directly)
-step2json -m semantic --instances --check --pretty assembly.stp -o assembly.json
+kerne-cli step2json part.stp -o part.json                       # raw: every instance, losslessly, streamed
+kerne-cli step2json --ndjson --names part.stp > part.ndjson      # one instance per line, attribute names added
+gunzip -c part.stpZ | kerne-cli step2json - -o part.json         # standard input (gzipped input is also read directly)
+kerne-cli step2json -m semantic --instances --check --pretty assembly.stp -o assembly.json
 ```
 
 **Raw mode** is the lossless form: the header and every instance, attributes in file order, numbers keeping their integer or real form (`5` against `5.0`), references, enumerations, `$` and `*` explicit. It loads back into exactly the parsed model and writes back to equivalent Part 21; the whole corpus round-trips with no differences. Format:
@@ -109,10 +121,10 @@ It is standard JSON (any parser reads it, though `JSON.parse` merges ints and re
 
 On the largest corpus file (59 MB, 537k instances), raw output takes 1.2 s and semantic 0.4 s.
 
-## `stepconv`: STEP to three.js, glTF, 3MF or STEP
+## `kerne-cli convert`: STEP to three.js, glTF, 3MF or STEP
 
 ```
-Usage: stepconv [options] <file.stp | file.stpZ | -> -o <output>
+Usage: kerne-cli convert [options] <file.stp | file.stpZ | -> -o <output>
 
 Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
 reads standard input; '-o -' writes standard output (with --format).
@@ -241,25 +253,25 @@ Options:
   -q, --quiet              no summary on standard error
       --summary-json <file>
                            also write the summary as JSON to this file (the counts, times, failing parts and faces
-                           withheld by criterion: StepconvSummary), with --quiet too
+                           withheld by criterion: ConvertSummary), with --quiet too
   -h, --help               show this help
 ```
 
 ```sh
-stepconv motor.step -o motor.glb                                        # OCCT, medium, faces only, Draco
-stepconv --coarse motor.step -o motor.glb                               # fewer triangles (0.2 mm, 30 degrees)
-stepconv --fine -d 0.02 part.stp -o part.glb                            # fine's angle, a 0.02 mm distance
-stepconv motor.step -o motor.glb --gltf-compression meshopt --extras    # meshopt, with ids for picking
-stepconv motor.step -o motor.glb --gltf-instancing                      # repeated parts as GPU instances
-stepconv motor.step -o motor.json --with-edges --with-curves            # three.js with B-rep edges and wireframes
-stepconv motor.step -o motor.gltf --with-edges --unlit-lines            # motor.gltf + motor.bin
-stepconv motor.step -o motor.3mf --3mf-assembly --3mf-colorgroup        # one item, components following the tree
-stepconv -b occt -d 0.05 --angular-deflection 15 part.stp -o part.glb   # OCCT, finer
-stepconv --cache ~/.cache/kerne big.stp -o big.glb                  # a second run reads the meshes from the cache
-cat part.stp | stepconv - -f glb -o - > part.glb                        # standard input to standard output
-stepconv --strict part.stp -o part.glb || echo "some part failed"       # exit 3 if a part has no mesh
-stepconv part.stp -o part.3mf --exclude-failing                         # parts failing manufacturing left out
-stepconv part.stp -o part.glb --target none                             # no target: meshes as the backends give
+kerne-cli convert motor.step -o motor.glb                                        # OCCT, medium, faces only, Draco
+kerne-cli convert --coarse motor.step -o motor.glb                               # fewer triangles (0.2 mm, 30 degrees)
+kerne-cli convert --fine -d 0.02 part.stp -o part.glb                            # fine's angle, a 0.02 mm distance
+kerne-cli convert motor.step -o motor.glb --gltf-compression meshopt --extras    # meshopt, with ids for picking
+kerne-cli convert motor.step -o motor.glb --gltf-instancing                      # repeated parts as GPU instances
+kerne-cli convert motor.step -o motor.json --with-edges --with-curves            # three.js with B-rep edges and wireframes
+kerne-cli convert motor.step -o motor.gltf --with-edges --unlit-lines            # motor.gltf + motor.bin
+kerne-cli convert motor.step -o motor.3mf --3mf-assembly --3mf-colorgroup        # one item, components following the tree
+kerne-cli convert -b occt -d 0.05 --angular-deflection 15 part.stp -o part.glb   # OCCT, finer
+kerne-cli convert --cache ~/.cache/kerne big.stp -o big.glb                  # a second run reads the meshes from the cache
+cat part.stp | kerne-cli convert - -f glb -o - > part.glb                        # standard input to standard output
+kerne-cli convert --strict part.stp -o part.glb || echo "some part failed"       # exit 3 if a part has no mesh
+kerne-cli convert part.stp -o part.3mf --exclude-failing                         # parts failing manufacturing left out
+kerne-cli convert part.stp -o part.glb --target none                             # no target: meshes as the backends give
 ```
 
 The summary, for example:
@@ -270,9 +282,9 @@ import 0.0 s, tessellation 0.5 s (medium: 0.1 mm, 15 deg), export 0.0 s
 0 errors, 0 warnings, 1 notes
 ```
 
-For programs, the same summary as data: `--summary-json <file>` writes it as JSON (with `-q` too), and `stepconv(argv, io, { onSummary })` hands it over in the same process (`StepconvSummary`): the exit code; the parts (all, B-rep, tessellated, placed; those that failed to tessellate, each with its errors' codes and data (a pool's time limit, for one, `errorCode` `cpuTimeout` or `timeout`), and those failing the target, each by index and source id); triangles; bytes written; the profile, deflections and target; the times in ms (import, tessellation with healing's overlapping time in it, export, and each phase's parts' time, `work`); each mesh cache's counts; the errors, warnings and notes counted, and every diagnostic said (`diagnostics.list`: each one's severity, code, data and source, the whole list, whatever the text lists: on a large model, a `face.verdict` for each of many faces), as `SaidDiagnostic`; under a target the faces withheld, with how many are in error by each criterion (a face under each it's past); whether `--keep-failing` kept faces; and the pool's time per part in ms (0: none; absent without a pool); and, meshed with a fallback backend, what it meshed: parts whole (by why: the first backend's problem's kind, a thrown one's `errorCode`), and the parts with faces by it and those faces. The JSON is written in pieces, the list an entry a line, so a long list never makes one string. Read it rather than the text, which is for people and may change.
+For programs, the same summary as data: `--summary-json <file>` writes it as JSON (with `-q` too), and `convert(argv, io, { onSummary })` hands it over in the same process (`ConvertSummary`): the exit code; the parts (all, B-rep, tessellated, placed; those that failed to tessellate, each with its errors' codes and data (a pool's time limit, for one, `errorCode` `cpuTimeout` or `timeout`), and those failing the target, each by index and source id); triangles; bytes written; the profile, deflections and target; the times in ms (import, tessellation with healing's overlapping time in it, export, and each phase's parts' time, `work`); each mesh cache's counts; the errors, warnings and notes counted, and every diagnostic said (`diagnostics.list`: each one's severity, code, data and source, the whole list, whatever the text lists: on a large model, a `face.verdict` for each of many faces), as `SaidDiagnostic`; under a target the faces withheld, with how many are in error by each criterion (a face under each it's past); whether `--keep-failing` kept faces; and the pool's time per part in ms (0: none; absent without a pool); and, meshed with a fallback backend, what it meshed: parts whole (by why: the first backend's problem's kind, a thrown one's `errorCode`), and the parts with faces by it and those faces. The JSON is written in pieces, the list an entry a line, so a long list never makes one string. Read it rather than the text, which is for people and may change.
 
-Where `stepconv` stops before converting, it says why as a code and data: a `StepconvRefusal` (`refusals.ts`), handed to `opts.onRefused` (`code`, `data`, `exit`: 1 for a usage refusal, such as `notAllowed` with the option, the value given and those allowed, or `onlyFor` with the option and the output format it applies to; 2 for a failure: `read`, `write`, `backendStart`, `heal`, with the file system's `nodeCode` where it gives one). Standard error says its words (`refusalMessage`, one builder per code), then for a usage refusal the usage.
+Where `convert` stops before converting, it says why as a code and data: a `ConvertRefusal` (`refusals.ts`), handed to `opts.onRefused` (`code`, `data`, `exit`: 1 for a usage refusal, such as `notAllowed` with the option, the value given and those allowed, or `onlyFor` with the option and the output format it applies to; 2 for a failure: `read`, `write`, `backendStart`, `heal`, with the file system's `nodeCode` where it gives one). Standard error says its words (`refusalMessage`, one builder per code), then for a usage refusal the usage.
 
 What each format holds:
 
@@ -296,13 +308,13 @@ Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rend
 
 ## As functions
 
-The two tools (above), also as functions: `step2json(argv, io)` and `stepconv(argv, io, opts?)` take the arguments as the command line has them and the streams to use (`{stdin, stdout, stderr}`), and return the exit code. The `bin/` scripts call them with the process's arguments and streams; tests and other programs can call them with their own.
+The command and its subcommands, also as functions: `kerneCli(argv, io, opts?)` takes the arguments as the command line has them (the subcommand first), `convert(argv, io, opts?)` and `step2json(argv, io)` those after it; each also takes the streams to use (`{stdin, stdout, stderr}`) and returns the exit code. `bin/kerne-cli.ts` calls `kerneCli` with the process's arguments and streams; tests and other programs can call them with their own.
 
 ```ts
-import { stepconv, step2json } from '@ncotb/kerne-cli';
+import { convert, step2json } from '@ncotb/kerne-cli';
 
 const io = { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr };
-const code = await stepconv(['assembly.stp', '-o', 'assembly.glb', '--with-edges', '-q'], io);   // 0
+const code = await convert(['assembly.stp', '-o', 'assembly.glb', '--with-edges', '-q'], io);   // 0
 await step2json(['-m', 'semantic', 'assembly.stp', '-o', 'assembly.sem.json', '-q'], io);        // 0
 ```
 
