@@ -402,6 +402,21 @@ test('bare parts (a view with bare): a node each, named and placed, without a me
   // Without the view's bare: left out.
   assert.deepEqual(byName((await io.readBinary((await glb(s, viewOf(s, new Map([[0, plate()]])))).bytes)).getRoot()
     .listNodes(), 'wire'), []);
+  // (Hidden ones counted among the instances left out: the second instance's plate and wire.)
+  const said = (await glb(s, view)).diagnostics.filter((d) => d.code === 'export.hiddenLeftOut');
+  assert.deepEqual(said.map((d) => d.data), [{ count: 2, format: 'glTF' }]);
+  // A bare part placed off its node and hidden alone (its reference's override) in a node kept for its plate: left
+  // out, or hidden by the extension, placed by its reference.
+  const t = scene();
+  t.overrides = [{ path: [0, 0], ref: 1, visible: false, sources: [] }];
+  t.components[1]!.parts[1]!.transform = translation(0, 0, 7);
+  const tv = viewOf(t, new Map([[0, plate()]]), { bare: true });
+  assert.deepEqual(byName((await io.readBinary((await glb(t, tv)).bytes)).getRoot().listNodes(), 'wire')
+    .map((n) => n.getTranslation()), [[0, 0, 7]]);
+  const hid = byName((await io.readBinary((await glb(t, tv, { hidden: 'extension' })).bytes)).getRoot().listNodes(),
+    'wire');
+  assert.deepEqual(hid.map((n) => [n.getTranslation(), !!n.getExtension('KHR_node_visibility')]),
+    [[[0, 0, 7], true], [[0, 0, 7], false]]);
   // A node with only a bare part kept as having something beneath it: the plate withheld too, the tree stays.
   const onlyBare = (await io.readBinary((await glb(s, viewOf(s, new Map(), { bare: true }))).bytes)).getRoot()
     .listNodes().map((n) => n.getName());
