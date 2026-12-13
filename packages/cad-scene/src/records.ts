@@ -17,7 +17,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 5;
+export const RECORDS_VERSION = 6;
 
 /**
  * tess-kerne's smallest angle by default (its minAngle), the true limit of crit-smallest-angle where a request gives

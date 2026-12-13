@@ -43,6 +43,11 @@ struct Foot {
   bool singular = false;
 };
 
+/** A float32's relative rounding (half its unit in the last place, over its magnitude), and a double's. */
+constexpr double kF32 = 0x1p-24, kF64 = 0x1p-53;
+/** A bound on a surface's unit normal's error, from its evaluation in double precision. */
+constexpr double kNormalError = 1e-9;
+
 /** b moved by whole periods to within half a period of a, in each periodic direction. */
 Vec2 unwrap(Vec2 a, Vec2 b, const SurfaceDomain& d) {
   if (d.uPeriod > 0) b.x += std::round((a.x - b.x) / d.uPeriod) * d.uPeriod;
@@ -264,7 +269,13 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     }
     const double longest = std::fmax(norm(p1 - p0), std::fmax(norm(p2 - p1), norm(p0 - p2)));
     const bool thin = twiceArea / longest < floor;
-    const Vec3 facet = (1 / twiceArea) * n;
+    // A bound on the error of n . N (N a unit normal) from the corners' float32 rounding (each coordinate within
+    // 2^-24 of its magnitude, so a corner within 2^-24 |p|), the double arithmetic of the cross and dot products, and
+    // the surface normal's own error (kNormalError): a thin triangle's edges are nearly parallel, so their cross
+    // product is small and its direction is mostly the corners' rounding.
+    const double r0 = kF32 * norm(p0), d1 = r0 + kF32 * norm(p1), d2 = r0 + kF32 * norm(p2);
+    const double l1 = norm(p1 - p0), l2 = norm(p2 - p0);
+    const double bound = d1 * l2 + l1 * d2 + d1 * d2 + 8 * kF64 * l1 * l2 + kNormalError * twiceArea;
     const auto judge = [&](const Foot& f) {
       if (std::isnan(f.distance) || f.singular) return;
       Vec3 N;
@@ -272,13 +283,15 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
         out.skipNoNormal++;
         return;
       }
-      const double a = std::acos(std::clamp(sense * dot(facet, N), -1.0, 1.0));
-      // (A facet too thin to show its normal at the deflection, unless it's turned against the surface.)
-      if (thin && a <= M_PI / 2) {
-        out.skipThin++;
+      const double s = sense * dot(n, N);
+      // (A facet too thin to show its normal at the deflection, unless it's turned against the surface beyond its
+      // rounding; where the rounding could put it on either side of pi / 2, its sample is unknown.)
+      if (thin && s >= -bound) {
+        if (s > bound) out.skipThin++;
+        else out.skipUncertain++;
         return;
       }
-      angle = std::fmax(angle, a);
+      angle = std::fmax(angle, std::acos(std::clamp(s / twiceArea, -1.0, 1.0)));
     };
     for (int i = 0; i < 3; i++) judge(vf[c[i]]);
     for (int i = 0; i < 3; i++)

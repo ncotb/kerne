@@ -324,9 +324,10 @@ struct FaceJudgement {
   int64_t samples = 0, local = 0, windowed = 0, global = 0, boundaryWork = 0, windowRects = 0, globalRects = 0;
   /**
    * Why the angle went unjudged where it did: triangles of no area, triangles with a corner at a pole or apex, samples
-   * of thin triangles within pi / 2, samples whose normal the surface refused.
+   * of thin triangles within pi / 2, samples whose normal the surface refused, samples of thin triangles whose side
+   * of pi / 2 their float32 corners' rounding leaves uncertain (neither counted nor exempt: unknown).
    */
-  int64_t skipDegenerate = 0, skipSingular = 0, skipThin = 0, skipNoNormal = 0;
+  int64_t skipDegenerate = 0, skipSingular = 0, skipThin = 0, skipNoNormal = 0, skipUncertain = 0;
 };
 
 /** What judgeFace reuses across a part's faces: a slot per vertex of the mesh. */

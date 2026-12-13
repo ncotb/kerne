@@ -8,11 +8,12 @@
 //     judge over the limit where tess-kerne passed by samples: a tess-kerne finding). The judge's angle past 1.1 x
 //     where tess-kerne passed it, by surface kind and by whether tess-kerne's record counts turned triangles on the
 //     face (a real turn, else to look at); faces the judge can't judge counted, the angle's by why (the judge's skips
-//     on the face alone: no area, a pole or apex, thin, the normal refused). Every part meshed under the rendering
-//     target (its deflection floor coarsens only parts past 10 m across). The judge's time against tess-kerne's
-//     meshing, and the boundary test's (decision 4: each vertex's next and previous corners summed and XORed over its
-//     triangles) timed alone by the same loop in JavaScript on the same faces, a stand-in no faster than the module's,
-//     per part and summed, the largest parts listed.
+//     on the face alone: no area, a pole or apex, thin, the normal refused, the side of 90 deg uncertain), and the
+//     faces with thin triangles' samples whose side of 90 deg their rounding leaves uncertain. Every part meshed
+//     under the rendering target (its deflection floor coarsens only parts past 10 m across). The judge's time
+//     against tess-kerne's meshing, and the boundary test's (decision 4: each vertex's next and previous corners
+//     summed and XORed over its triangles) timed alone by the same loop in JavaScript on the same faces, a stand-in no
+//     faster than the module's, per part and summed, the largest parts listed.
 //   MODE=foreign: SMLib and OCCT (its native route) with records, the judge filling crit-distance and crit-angle in
 //     their workers; each face classed by each target (cad-scene's classify, at the medium profile's deflections:
 //     the one mesh judged by each target's limits, not each target's own meshing) with and without those two values,
@@ -51,7 +52,7 @@ const fresh = () => ({
   pastBound: 0, pastSampledPass: 0,
   // The judge's angle past 1.1 x where tess-kerne passed it: by surface kind and whether tess-kerne's record counts
   // turned triangles on the face; the faces whose angle isn't judged, by why (the judge's skips on the face alone).
-  highBy: {} as Bins, angleWhy: {} as Bins, windowed: 0,
+  highBy: {} as Bins, angleWhy: {} as Bins, windowed: 0, uncertainFaces: 0, uncertainSamples: 0,
   judgeMs: 0, meshMs: 0, boundaryMs: 0, samples: 0, local: 0, global: 0, boundaryWork: 0, triangles: 0,
   largest: [] as { where: string; triangles: number; judgeMs: number; boundaryMs: number; meshMs: number }[],
   // MODE=foreign: per backend and target, faces newly warn or error for crit-distance or crit-angle alone.
@@ -160,7 +161,8 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
   const triangles = r.indices.length / 3;
   T.judgeMs += judgeMs, T.meshMs += meshMs, T.boundaryMs += bMs, T.triangles += triangles;
   T.samples += j.samples, T.local += j.local, T.global += j.global, T.boundaryWork += j.boundaryWork;
-  T.windowed += j.windowed;
+  T.windowed += j.windowed, T.uncertainSamples += j.skips.uncertain;
+  for (let i = 0; i < j.uncertain.length; i++) if (j.uncertain[i]! > 0) T.uncertainFaces++;
   T.largest.push({ where, triangles, judgeMs, boundaryMs: bMs, meshMs });
   T.largest.sort((a, b) => b.triangles - a.triangles).splice(8);
   // Per face id: the judge's worst over its pieces.
@@ -204,7 +206,8 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
       T.unjudged.angle++;
       const alone = o.judgeMesh({ ...r, faces: r.faces.filter((f) => f.entityId === id) }, D).skips;
       const why = [alone.degenerate && 'no area', alone.singular && 'at a pole or apex', alone.thin && 'thin',
-        alone.noNormal && 'normal refused'].filter(Boolean).join(' + ') || 'no foot resolved';
+        alone.noNormal && 'normal refused', alone.uncertain && 'side of 90 deg uncertain'].filter(Boolean).join(' + ')
+        || 'no foot resolved';
       bump(T.angleWhy, why);
       note(`angle not judged: ${why}`, `${where} face #${id} (${kindOf(model, rows, id)})`);
     } else {
@@ -285,6 +288,8 @@ if (import.meta.main) {
     const sorted = (b: Bins) => Object.entries(b).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join('; ');
     console.log(`  the judge's angle past 1.1 x where tess-kerne passed it, by surface: ${sorted(T.highBy)}`);
     console.log(`  the angle not judged, by why: ${sorted(T.angleWhy)}`);
+    console.log(`  thin triangles' samples on an uncertain side of 90 deg: ${T.uncertainSamples} on `
+      + `${T.uncertainFaces} faces`);
     console.log(`  time: the judge ${s(T.judgeMs)} against tess-kerne's meshing ${s(T.meshMs)} (wall per request, `
       + `summed: ${(T.judgeMs / T.meshMs).toFixed(3)} x); ${T.samples} samples (${T.local} local tries, `
       + `${T.windowed} windows, ${T.global} searches over the domain), ${T.triangles} triangles`);

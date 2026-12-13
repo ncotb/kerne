@@ -54,7 +54,7 @@ Integrand fluxIntegrand(Vec3 c) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t co_api_version() { return 11; }
+int32_t co_api_version() { return 12; }
 
 /** Why `k`'s name (oracle.h's whyName), "" past the last: for the wrapper's test of its numbering. */
 const char* co_why_name(int32_t k) { return k >= 0 ? whyName(static_cast<Why>(k)) : ""; }
@@ -220,7 +220,7 @@ int32_t co_nesting(int32_t h, int32_t body, int32_t* out, int32_t max) {
 }
 
 /** Numbers per face co_judge_mesh writes. */
-constexpr int32_t kJudgeOut = 14;
+constexpr int32_t kJudgeOut = 15;
 
 /**
  * A mesh judged against the model (Oracle::judgeFace), face by face: `vertices` positions (3 floats each) relative to
@@ -228,8 +228,8 @@ constexpr int32_t kJudgeOut = 14;
  * linear deflection it was made for. Into out[kJudgeOut f ..]: deviation, angle, judged (bit 1 the distance, 2 the
  * angle; 4 no face row of that id, or several), samples, feet tried locally, windows searched, searches over the
  * domain, the boundary test's steps, the rectangles the windows' searches examined, the domain's; for the angle,
- * triangles skipped of no area and at a pole or apex, samples skipped thin and with no normal. 0; -1 for a bad handle,
- * -2 for a face's range past the indices.
+ * triangles skipped of no area and at a pole or apex, samples skipped thin, with no normal and of uncertain side.
+ * 0; -1 for a bad handle, -2 for a face's range past the indices.
  */
 int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, double ox, double oy, double oz,
   const uint32_t* indices, uint32_t indexCount, const uint32_t* faces, uint32_t faceCount, double deflection,
@@ -263,6 +263,7 @@ int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, doub
     o[8] = static_cast<double>(j.windowRects), o[9] = static_cast<double>(j.globalRects);
     o[10] = static_cast<double>(j.skipDegenerate), o[11] = static_cast<double>(j.skipSingular);
     o[12] = static_cast<double>(j.skipThin), o[13] = static_cast<double>(j.skipNoNormal);
+    o[14] = static_cast<double>(j.skipUncertain);
   }
   return 0;
 }

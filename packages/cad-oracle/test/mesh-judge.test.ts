@@ -23,6 +23,13 @@ function meshOf(points: V[], tris: number[][], id: number | null, origin: V = [0
     faces: [{ entityId: id, start: 0, count: 3 * tris.length }] };
 }
 
+/** `m` with its positions relative to `origin` (rounded to float32 there), the same points as near as that allows. */
+function shifted(m: JudgedMesh, origin: V): JudgedMesh {
+  const positions = new Float32Array(m.positions.length);
+  for (let i = 0; i < positions.length; i++) positions[i] = m.positions[i]! + m.origin[i % 3]! - origin[i % 3]!;
+  return { ...m, origin, positions };
+}
+
 /** The points as the judge reads them: float32 relative to the origin, plus the origin. */
 const read = (m: JudgedMesh, v: number): V => [m.positions[3 * v]! + m.origin[0]!, m.positions[3 * v + 1]!
   + m.origin[1]!, m.positions[3 * v + 2]! + m.origin[2]!];
@@ -240,7 +247,8 @@ test('judgeMesh: a window round a failed local foot\'s seed searched with a frac
   assert.ok(j.windowRects >= j.windowed && 4 * j.windowRects < j.globalRects, `${j.windowRects} ${j.globalRects}`);
 });
 
-test('judgeMesh: a triangle thinner than the refinement floor counts for the angle only where turned past 90 deg',
+test('judgeMesh: a triangle thinner than the refinement floor counts for the angle only where turned past 90 deg '
+  + 'beyond its rounding',
   () => {
   const d = seamCylinder().finish();
   using o = new Oracle(module, d.buffer);
@@ -265,6 +273,64 @@ test('judgeMesh: a triangle thinner than the refinement floor counts for the ang
       assert.equal(j.skips.thin, thin && !turned ? 7 : 0);
       assert.equal(j.skips.degenerate + j.skips.singular + j.skips.noNormal, 0);
     }
+  }
+  // The same slivers 1000 from the origin their positions are relative to (float32 there within 3e-5 a coordinate):
+  // the rounding could put either on either side of 90 deg (its facet's error past cos 60 deg), so their samples are
+  // of uncertain side, neither counted nor exempt; the rest of the mesh its own angle.
+  for (const turned of [false, true]) {
+    const j = o.judgeMesh(shifted(cylinderMesh(24, 3, { extra: sliver(turned) }).mesh, [1000, 0, 0]), 0.1);
+    near(j.normalAngle[0]!, Math.PI / 24, 1e-3, `far ${turned}`);
+    assert.equal(j.skips.uncertain, 7, `far ${turned}`);
+    assert.equal(j.uncertain[0], 7);
+    assert.equal(j.skips.thin + j.skips.degenerate + j.skips.singular + j.skips.noNormal, 0);
+  }
+  // A sliver at 90 deg (in the plane z = 1, across the surface's normal, its middle corner 1e-4 out), near the
+  // origin: its side is its rounding's, whichever way it's wound.
+  for (const wound of [[0, 1, 2], [0, 2, 1]]) {
+    const out = R + 1e-4;
+    const pts: V[] = [[R * Math.cos(1), R * Math.sin(1), 1], [out * Math.cos(1 + e), out * Math.sin(1 + e), 1],
+      [R * Math.cos(1 + 2 * e), R * Math.sin(1 + 2 * e), 1]];
+    const j = o.judgeMesh(cylinderMesh(24, 3, { extra: { points: pts, tris: [wound] } }).mesh, 0.1);
+    near(j.normalAngle[0]!, Math.PI / 24, 2e-6, `90 deg ${wound}`);
+    assert.equal(j.skips.uncertain, 7, `90 deg ${wound}`);
+    assert.equal(j.skips.thin, 0);
+  }
+  // A sliver 1000 from its origin tilted so its facet's dot with the surface's normal (unnormalized, at its centroid,
+  // from its corners as read) is a given multiple of the bound oracle.h states (each corner within 2^-24 |p| of
+  // where it was meant, the products' rounding, the normal's 1e-9): within the bound its side uncertain, past it
+  // counted where turned and exempt where not.
+  const far = (k: number) => {
+    const A: V = [R * Math.cos(1), R * Math.sin(1), 1], C: V = [R * Math.cos(1 + 2 * e), R * Math.sin(1 + 2 * e), 1];
+    const make = (w: number) => {
+      const B: V = [(R + 1e-4) * Math.cos(1 + e), (R + 1e-4) * Math.sin(1 + e), 1 + w];
+      const m = shifted(cylinderMesh(24, 3, { extra: { points: [A, B, C], tris: [[0, 1, 2]] } }).mesh, [1000, 0, 0]);
+      const v = m.positions.length / 3 - 3;
+      const P = [0, 1, 2].map((i) => [0, 1, 2].map((c) => m.positions[3 * (v + i) + c]!) as V);
+      const n = cross(sub(P[1]!, P[0]!), sub(P[2]!, P[0]!)), c = mul(1 / 3, add(add(read(m, v), read(m, v + 1)),
+        read(m, v + 2)));
+      const r = len(P[0]!) * 2 ** -24, d1 = r + len(P[1]!) * 2 ** -24, d2 = r + len(P[2]!) * 2 ** -24;
+      const l1 = len(sub(P[1]!, P[0]!)), l2 = len(sub(P[2]!, P[0]!));
+      const bound = d1 * l2 + l1 * d2 + d1 * d2 + 8 * 2 ** -53 * l1 * l2 + 1e-9 * len(n);
+      return { m, ratio: dot(n, onCylinder(c).normal!) / bound };
+    };
+    // (The ratio monotonic in the lift w over this range, the sliver still thin: bisected to k.)
+    let lo = -2e-3, hi = 2e-3;
+    const up = make(hi).ratio > make(lo).ratio;
+    for (let i = 0; i < 60; i++) {
+      const mid = (lo + hi) / 2;
+      if ((make(mid).ratio < k) === up) lo = mid;
+      else hi = mid;
+    }
+    const got = make(lo);
+    near(got.ratio, k, 0.05, `ratio ${k}`);
+    return o.judgeMesh(got.m, 0.1);
+  };
+  for (const k of [-1.6, -0.8, 0.8, 1.6]) {
+    const j = far(k);
+    assert.equal(j.skips.uncertain, Math.abs(k) < 1 ? 7 : 0, `uncertain at ${k}`);
+    assert.equal(j.skips.thin, k > 1 ? 7 : 0, `exempt at ${k}`);
+    if (k < -1) assert.ok(j.normalAngle[0]! > Math.PI / 2, `counted at ${k}`);
+    else near(j.normalAngle[0]!, Math.PI / 24, 1e-3, `not counted at ${k}`);
   }
   // A triangle of no area (a corner given twice) skipped for the angle.
   const p: V = [R, 0, 2], q: V = [R * Math.cos(0.1), R * Math.sin(0.1), 2];
