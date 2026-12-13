@@ -1,8 +1,9 @@
 // The Markdown documents' math written so GitHub renders it (CLAUDE.md, Markdown documents): GitHub's Markdown takes a
 // backslash before ASCII punctuation as an escape even inside $...$ and $$...$$ (`\,` becomes a comma, `\\` one
 // backslash: a matrix's rows run together), finds no $$ block inside a list item, takes two `_` in one paragraph
-// that can open and close emphasis as italics before it finds the math between them (emphasisPairs), and its math
-// renderer refuses some macros (REFUSED: says so in place of the formula). md2pdf.typ reads the forms used
+// that can open and close emphasis as italics before it finds the math between them (emphasisPairs), takes no inline
+// formula with an environment (`\begin{bmatrix}`) as math, and its math renderer refuses some macros (REFUSED: says
+// so in place of the formula). md2pdf.typ reads the forms used
 // instead (`\thinspace`, `\negthinspace`, `\cr`).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -60,13 +61,14 @@ export function emphasisPairs(text: string): number[] {
 
 /** What GitHub would mangle in a document: each problem's line and kind. */
 export function mathProblems(text: string): { line: number; kind: 'escape' | 'listBlock' | 'refused' |
-  'emphasis' }[] {
-  const out: { line: number; kind: 'escape' | 'listBlock' | 'refused' | 'emphasis' }[] = [];
+  'emphasis' | 'inlineEnvironment' }[] {
+  const out: { line: number; kind: 'escape' | 'listBlock' | 'refused' | 'emphasis' | 'inlineEnvironment' }[] = [];
   for (const line of emphasisPairs(text)) out.push({ line, kind: 'emphasis' });
   for (const s of mathSpans(text)) {
     if (/\\[!-/:-@[-`{-~]/.test(s.tex)) out.push({ line: s.line, kind: 'escape' });
     const refused = REFUSED.some((m) => new RegExp(`\\\\${m}(?![A-Za-z])`).test(s.tex));
     if (refused) out.push({ line: s.line, kind: 'refused' });
+    if (!s.tex.startsWith('$$') && /\\begin\{/.test(s.tex)) out.push({ line: s.line, kind: 'inlineEnvironment' });
   }
   text.split('\n').forEach((l, k) => { if (/^\s+\$\$/.test(l)) out.push({ line: k + 1, kind: 'listBlock' }); });
   return out;
@@ -79,11 +81,13 @@ test('markdown math: the kinds GitHub mangles found, code left out', () => {
     [{ line: 1, kind: 'escape' }, { line: 9, kind: 'escape' }, { line: 5, kind: 'listBlock' },
       { line: 7, kind: 'listBlock' }]);
   assert.deepEqual(mathProblems('$\\operatorname{tr} R$ and $\\operatornamex$'), [{ line: 1, kind: 'refused' }]);
+  assert.deepEqual(mathProblems('$T = \\begin{bmatrix} R & p \\end{bmatrix}$\n\n$$\n'
+    + '\\begin{bmatrix} a \\end{bmatrix}\n$$'), [{ line: 1, kind: 'inlineEnvironment' }]);
   // (A subscript after a bracket can open; one after a letter only close: italics between, the math lost.)
   assert.deepEqual(mathProblems('a\n\nSince $[\\omega]_\\times x$ and\nthen $K_{32}$.\n\n$K_{1}$ and $M_{2}$ alone.'),
     [{ line: 4, kind: 'emphasis' }]);
-  assert.deepEqual(mathProblems('$a\\thinspace b$, $\\lVert x\\rVert$, $\\begin{bmatrix} a \\cr b \\end{bmatrix}$'),
-    []);
+  assert.deepEqual(mathProblems('$a\\thinspace b$, $\\lVert x\\rVert$\n\n$$\n'
+    + '\\begin{bmatrix} a \\cr b \\end{bmatrix}\n$$'), []);
 });
 
 test('markdown math: every document\'s math as GitHub renders it', () => {

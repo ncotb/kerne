@@ -49,20 +49,23 @@ $$
 T = \begin{bmatrix} R & p \cr 0 & 1 \end{bmatrix}
 $$
 
-A rotation vector $\omega$ is the rotation's unit axis $\hat\omega$ scaled by its angle $\theta$ in radians, so $\theta = \lVert\omega\rVert$. A twist $\xi = (\omega, v)$ (`{w, v}`) has an angular part $\omega$ and a linear part $v$, both already scaled by the angle: it is the matrix
+A rotation vector $\omega$ is the rotation's unit axis $\hat\omega$ scaled by its angle $\theta$ in radians, so $\theta = \lVert\omega\rVert$. A twist $\xi = (\omega, v)$ (`{w, v}`) is six numbers, an angular part $\omega$ and a linear part $v$, both already scaled by the angle. In brackets, $[\xi]$ is the same twist written as a 4x4 matrix, and $[\omega]_\times$ the rotation vector as a 3x3 one:
 
 $$
 [\xi] = \begin{bmatrix} [\omega]_\times & v \cr 0 & 0 \end{bmatrix}, \qquad [\omega]_\times = \begin{bmatrix} 0 & -\omega_z & \omega_y \cr \omega_z & 0 & -\omega_x \cr -\omega_y & \omega_x & 0 \end{bmatrix}
 $$
 
-and $\exp([\xi])$ is the pose it moves to. Scaling a twist by $s$ moves a fraction $s$ of the way, so the usual separate unit screw $\mathcal{S}$ and angle $\theta$ (exp of $[\mathcal{S}]\theta$) are one vector here. A pure translation has $\omega = 0$ and $v$ the whole translation.
+The exponential acts on the matrix, so $\exp([\xi])$ is the pose the twist moves to. Scaling a twist by $s$ moves a fraction $s$ of the way, so the usual separate unit screw $\mathcal{S}$ and angle $\theta$ (exp of $[\mathcal{S}]\theta$) are one vector here. A pure translation has $\omega = 0$ and $v$ the whole translation.
 
 The second matrix above is $\omega$'s cross-product matrix (times a vector $x$, it gives $\omega \times x$), which is skew-symmetric. Its inverse, written as a superscript $\vee$ ("vee"), takes a skew-symmetric matrix $K$ back to its vector, $K^\vee = (K_{32}, K_{13}, K_{21})$, so the cross-product matrix of $\omega$ gives back $\omega$. Some texts write it as an operator, $\mathrm{vee}(K)$; here it's the symbol.
 
 ### The exponential map
 
-- `so3Exp(w: ArrayLike<number>): Float64Array`: the rotation vector $\omega$ (`w`, 3 numbers) to its rotation $R$ (3x3, column-major).
-- `se3Exp(twist: Twist): Float64Array`: the twist $\xi = (\omega, v)$ (`{ w, v }`) to its pose $T = \exp([\xi])$ (4x4, column-major), the rotation $R$ and the translation $p$.
+$$
+R = \mathrm{so3Exp}(\omega), \qquad T = \begin{bmatrix} R & p \cr 0 & 1 \end{bmatrix} = \mathrm{se3Exp}(\xi) = \exp([\xi]):
+$$
+
+`so3Exp` takes a rotation vector $\omega \in \mathbb{R}^3$ to its rotation $R \in \mathrm{SO}(3)$, and `se3Exp` a twist $\xi = (\omega, v) \in \mathbb{R}^6$ to its rigid pose $T \in \mathrm{SE}(3)$. In code, $\omega$ is 3 numbers, $\xi$ is `{ w, v }` (`Twist`), and $R$ and $T$ are column-major `Float64Array`s (Conventions).
 
 With $\theta = \lVert\omega\rVert$ and three coefficients
 
@@ -80,8 +83,11 @@ $$
 
 ### The logarithm
 
-- `so3Log(R: ArrayLike<number>): Vec3`: a rotation $R$ (3x3, column-major) to its rotation vector $\omega$, the shortest turn.
-- `se3Log(T: ArrayLike<number>): Twist`: a rigid pose $T$ (4x4, column-major) to its twist $\xi = (\omega, v)$ (`{ w, v }`), with $\exp([\xi]) = T$.
+$$
+\omega = \mathrm{so3Log}(R), \qquad \xi = (\omega, v) = \mathrm{se3Log}\left(\begin{bmatrix} R & p \cr 0 & 1 \end{bmatrix}\right):
+$$
+
+`so3Log` takes a rotation $R \in \mathrm{SO}(3)$ to its rotation vector $\omega \in \mathbb{R}^3$, the shortest turn ($\lVert\omega\rVert \in [0, \pi]$), and `se3Log` a rigid pose $T \in \mathrm{SE}(3)$ to its twist $\xi \in \mathbb{R}^6$, with $\exp([\xi]) = T$.
 
 `so3Log(R)` finds $\omega$ with $\theta \in [0, \pi]$, the shortest turn. With
 
