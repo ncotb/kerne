@@ -171,7 +171,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
    - the manifold checks (section 2b), unless built ahead.
 3. **The importers:** step-import, 3mf-import, cad-scene's `tree-import.ts` (glTF, three.js) fill `meshesFromFile` and stop making levels. Our extras' level metadata (glTF, three.js, 3MF's `ours.ts`) is read into `tessParams` and records.
 4. **The pool:**
-   - the judge-and-records job for file meshes;
+   - the judge-and-records job for file meshes (cad-oracle's judge entry takes any mesh and model, ready for it: finish-meshDeviationJudge, decision 6);
    - the heal-and-measure job (no meshing);
    - healing by `healingOf` against the settings.
 5. **The CLI** (stepconv): steps 1-4 of section 4; `--json` and the summary name each part's export mesh and where it came from.
