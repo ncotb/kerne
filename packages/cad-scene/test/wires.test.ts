@@ -118,7 +118,7 @@ test('fallback: curves and points the primary left out taken from the fallback, 
     id: 901 });
   w.addItem({ kind: 'point', point: [3, 0, 0], id: 902 });
   const wires = w.finish(), bare = (): TessellationResult => ({ origin: [0, 0, 0], positions: new Float32Array(),
-    indices: new Uint32Array(), faces: [], diagnostics: [] });
+    indices: new Uint32Array(), faces: [], splitOfBy: 'position', diagnostics: [] });
   const wireResult = (): TessellationResult => ({ ...result([901], [902]), positions: new Float32Array(),
     indices: new Uint32Array(), faces: [], measures: [], oracle: [] });
   const wr = await new FallbackTessellator(fake('a', bare), fake('f', wireResult))

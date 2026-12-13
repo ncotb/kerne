@@ -8,7 +8,8 @@
 import type { EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest, TessellationResult,
   Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
-import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256,
+  splitByPosition } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
 const API_VERSION = 30;
@@ -510,7 +511,8 @@ export class KerneTessellator implements Tessellator {
       const kerne: KerneStats = { failedPart, failedFaces: [], unsplit: [], capped: [], unsettled: [], sampled: [],
         splitsDropped: [], refused: { faces: [], triangles: 0, poleSlivers: 0, by: {} },
         projections: { within: 0, past: 0, byInversion: 0 }, loosened: [], fanned: [], stripped: [] };
-      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics, kerne };
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+        splitOfBy: 'position', diagnostics, kerne };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice((p >>> 0) >>> 2, ((p >>> 0) >>> 2) + n);
     const u32 = (p: number, n: number) => m.HEAPU32.slice((p >>> 0) >>> 2, ((p >>> 0) >>> 2) + n);
@@ -521,7 +523,9 @@ export class KerneTessellator implements Tessellator {
     const fd = u32(m._tc_faces(), m._tc_num_faces() * 3);
     const faces: TessellationResult['faces'] = [];
     for (let i = 0; i < fd.length; i += 3) faces.push({ entityId: id(fd[i]!), start: fd[i + 1]!, count: fd[i + 2]! });
-    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics };
+    // (Classes by position until the backend reports its own: split.ts.)
+    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
+      ...splitByPosition(positions), splitOfBy: 'position' };
     // What the meshing measured of each meshed face, for its triage record (records.ts): 6 numbers each.
     const nr = m._tc_num_reported();
     if (nr) {

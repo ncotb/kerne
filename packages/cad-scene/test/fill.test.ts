@@ -7,6 +7,7 @@ import { plate } from './plate.ts';
 import { classifyAll, coded, faceTolerance, FallbackTessellator, filledMessage, fillFaces, fillResult, judgeResult,
   hasCode, openEdges, oracleMeasures, type Scene, TARGETS, tessellateScene, type TessellationResult, type Tessellator }
   from '../src/index.ts';
+import { checkSplitOf, splitByPosition } from '../src/split.ts';
 
 /** A box 1 x 1 x 0.05: its four sides slivers 0.05 wide. */
 function thin() {
@@ -44,6 +45,14 @@ test('fill: a sliver no backend meshed made of triangles between its rim\'s poin
   assert.deepEqual([f.filled, [...f.skipped]], [[side], []]);
   assert.ok(closedOriented(f.result));
   assert.deepEqual(openEdges(d, f.result).open, []);
+  // Classes made again by position: each point it added (the same numbers as a rim's) a split of an old vertex.
+  assert.deepEqual([f.result.splitOfBy, checkSplitOf(f.result)], ['position', []]);
+  const s = f.result.splitOf!, base = r.positions.length / 3;
+  for (let v = base; v < s.length; v++) assert.ok(s[v]! < base, `vertex ${v}`);
+  // By topology: kept so, each point added made one with its neighbours' at it.
+  const ft = fillFaces(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, 0.1).result;
+  assert.deepEqual([ft.splitOfBy, checkSplitOf(ft)], ['topology', []]);
+  for (let v = base; v < ft.splitOf!.length; v++) assert.ok(ft.splitOf![v]! < base, `vertex ${v}`);
   assert.ok(judgeResult(f.result, d, 0.1).ok, JSON.stringify(judgeResult(f.result, d, 0.1)));
   // Its neighbours untouched; the faces still partition the indices.
   assert.deepEqual(Array.from(f.result.indices.subarray(0, r.indices.length)).filter((_, k) =>
@@ -438,7 +447,7 @@ test('fill: not a face whose id another shares, of other than one edge loop, or 
   const holed = plate();
   const none = { origin: [0, 0, 0] as [number, number, number], positions: new Float32Array(),
     indices: new Uint32Array(), faces: [{ entityId: 10, start: 0, count: 0 }], edges: [],
-    edgePositions: new Float32Array(), diagnostics: [failed] };
+    edgePositions: new Float32Array(), splitOfBy: 'position' as const, diagnostics: [failed] };
   assert.equal(fillFaces(holed, none, 0.1).skipped.get(10), 'notOneLoop');
   // The side's edges redrawn: its first edge's polyline from a to b, the others' as given.
   const loop = decode.face(d, [...d.face.id].indexOf(side)).loops[0]!;

@@ -11,6 +11,7 @@ import { analysisRowCount, BODY_KIND, type BrepAnalysis, type BrepData, openAnal
 import { coded, messageOf } from './codes.ts';
 import { weld } from './mesh.ts';
 import { recordOriented } from './records.ts';
+import { splitAfterCopies, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
 
@@ -161,6 +162,9 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   const copy = new Uint32Array(n);
   let m = n;
   for (let v = 0; v < n; v++) if (by[v] === 3) copy[v] = m++;
+  // (Each copy's vertex, in the copies' order.)
+  const copied = new Uint32Array(m - n);
+  for (let v = 0; v < n; v++) if (copy[v]) copied[copy[v]! - n] = v;
   const positions = new Float32Array(3 * m);
   positions.set(r.positions);
   const normals = r.normals ? new Float32Array(positions.length) : undefined;
@@ -185,6 +189,7 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   }
   const note = coded('warning', 'mesh.turned', { shells: turned.map((t) => t.id),
     ...(healed ? { healed: healed.backend } : {}) });
-  return { ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics, note],
-    ...records };
+  // (Each copy a split of its vertex's class.)
+  return withSplit({ ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics, note],
+    ...records }, splitAfterCopies(r, n, copied));
 }

@@ -4,7 +4,8 @@
 
 import { openBrep } from '@ncotb/cad-brep';
 import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
-import { BackendError, edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, edgeAngle, oracleMeasures, sha256,
+  splitByPosition } from '@ncotb/cad-scene';
 import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
 import { type BudgetPlan, DEFAULT_MEMORY_BUDGET, planBudget, surfaceKinds } from './budget.ts';
 
@@ -201,7 +202,7 @@ export class SmlibTessellator implements Tessellator {
       ?? DEFAULT_MEMORY_BUDGET, surfaceKinds(openBrep(req.data)))
       : { linearDeflection: req.linearDeflection, estimate: 0 };
     if (plan.refused) {
-      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], splitOfBy: 'position',
         diagnostics: [plan.diagnostic!] };
     }
     // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB.)
@@ -227,7 +228,8 @@ export class SmlibTessellator implements Tessellator {
     if (rc !== 0) {
       m._smlib_free();
       diagnostics.push(partFailed(rc, diag));
-      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+        splitOfBy: 'position', diagnostics };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice(p >>> 2, (p >>> 2) + n);
     const u32 = (p: number, n: number) => m.HEAPU32.slice(p >>> 2, (p >>> 2) + n);
@@ -243,7 +245,9 @@ export class SmlibTessellator implements Tessellator {
       faces.push({ entityId: id(faceData[i]!), start: faceData[i + 1]!,
         count: faceData[i + 2]! });
     }
-    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics };
+    // (Classes by position until the backend reports its own: split.ts.)
+    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
+      ...splitByPosition(positions), splitOfBy: 'position' };
     const nm = req.measures ? m._smlib_num_measures() : 0;
     if (nm) {
       const at = m._smlib_measures() >>> 3;

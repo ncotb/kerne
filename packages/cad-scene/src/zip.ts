@@ -19,6 +19,7 @@ import { joinEdges, type Joined } from './join.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { NearestPoints, nearestOnPolyline, WithinBoxes } from './nearest.ts';
 import { recordSewn } from './records.ts';
+import { faceNeighbours, splitAfterTouch, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
 
@@ -614,8 +615,12 @@ export function zipFaces(d: BrepData, r: TessellationResult, deflection: number,
     outFaces.push({ ...f, start: indices.length, count: t.length });
     for (const i of t) indices.push(i);
   }
-  const result: TessellationResult = { ...r, positions: positions.slice(0, 3 * used),
+  const zippedResult: TessellationResult = { ...r, positions: positions.slice(0, 3 * used),
     indices: Uint32Array.from(indices), faces: outFaces, ...(normals ? { normals: normals.slice(0, 3 * used) } : {}) };
+  // (Classes: each point added made one with the points at it in its face's neighbours.)
+  const n0 = r.positions.length / 3;
+  const result = withSplit(zippedResult, splitAfterTouch(r, n0, zippedResult,
+    Uint32Array.from({ length: used - n0 }, (_, k) => n0 + k), faceNeighbours(d)));
   const still = openEdges(d, result).open;
   return { result, zipped: zipped.filter((id) => !still.includes(id)), faces: zippedFaces, open: still, skipped,
     manyFaces: manyFaces() };

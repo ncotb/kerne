@@ -190,7 +190,8 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     async tessellate(req: TessellationRequest): Promise<TessellationResult> {
       const m = tagOf(req.data) === 0 ? key : cube;
       return { origin: [0, 0, 0], positions: m.positions, normals: m.normals!, indices: m.indices,
-        faces: m.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })), diagnostics: [] };
+        faces: m.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })),
+          splitOfBy: 'position', diagnostics: [] };
     },
   };
   const seen: Mesh[] = [];
