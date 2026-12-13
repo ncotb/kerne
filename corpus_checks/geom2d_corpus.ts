@@ -47,7 +47,7 @@ import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  geom2d_corpus: { args: FULL, env: { OCCT: '1', CHILDREN: '2' } },
+  geom2d_corpus: { args: FULL, env: { OCCT: '1', CHILDREN: '6' } },
 };
 
 let maxMB = 1000, module: GeomModule;
