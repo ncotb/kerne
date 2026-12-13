@@ -180,7 +180,7 @@ test('convert: --strict exits 3 when a part fails, with the output written', { s
 test('convert: --run-as reaches tess-kerne, in the pool and on the main thread: native, where its binding can\'t be '
   + 'loaded, the WebAssembly module, each part warned of; wasm, nothing said', { skip }, async () => {
   const binding = path.join(root, 'packages/tess-kerne/dist', `tess_kerne-${process.platform}-${process.arch}.node`);
-  const out = path.join(tmp, 'runas.json');
+  const out = path.join(tmp, 'runas.glb');
   const warned = (r: Run) => r.summary!.diagnostics.list.filter((d) => d.code === 'kerne.nativeUnavailable').length;
   for (const j of ['0', '1']) {
     const n = await run([cube, '-o', out, '--run-as', 'native', '--fallback', 'none', '-j', j]);
