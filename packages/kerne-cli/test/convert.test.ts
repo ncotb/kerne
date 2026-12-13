@@ -302,6 +302,9 @@ test('convert: --fallback: a part OCCT meshes badly meshed by SMLib (the default
   const none = await run([overArea, '-o', out, '-b', 'occt', '-j', '1', '--fallback', 'none']);
   assert.deepEqual([fell(none), over(none), errorIds(none), none.summary!.parts.withheld], [false, true, [314],
     [{ part: 0, id: 593 }]]);
+  // (A face withheld, its part written under rendering: no part failing, yet --strict's exit 3.)
+  const strict = await run([overArea, '-o', out, '-b', 'occt', '-j', '1', '--fallback', 'none', '--strict']);
+  assert.deepEqual([strict.code, strict.summary!.parts.failing, errorIds(strict)], [3, [], [314]]);
   // (Healed by default: its grown tolerance among the warnings.)
   assert.deepEqual(saidWith(none, 'heal.tolerancesGrown').map((d) => [d.severity, d.source?.id]), [['warning', 593]]);
   // bug28118_18547.stp #11: OCCT leaves 2 edges open that the join closes, so it isn't sent to the fallback.
@@ -371,23 +374,35 @@ test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt
     assert.equal(m.code, 0, m.stderr);
     assert.deepEqual(new Uint8Array(fs.readFileSync(out)), none, `--min-angle 0, workers ${workers}`);
   }
+  // HEAD_BACK.stp #593 under analysis: kerne's faces in error withheld, the part failing; either switch keeps them.
+  if (fs.existsSync(overArea)) {
+    const parts = async (...flags: string[]) => {
+      const r = await run([overArea, '-o', out, '-b', 'kerne', '--fallback', 'none', '--analysis', '-j', '1',
+        ...flags]);
+      assert.equal(r.code, 0, r.stderr);
+      return [r.summary!.parts.withheld, r.summary!.parts.failing];
+    };
+    const hb = [{ part: 0, id: 593 }];
+    assert.deepEqual(await parts(), [hb, hb]);
+    assert.deepEqual(await parts('--keep-failing'), [[], []]);
+    assert.deepEqual(await parts('--keep-failing-faces'), [[], []]);
+  }
   const failing = path.join(root,
     'test_corpus/third_party/occt-import-js/test/testfiles/conical-surface/conical-surface.step');
   if (!fs.existsSync(failing)) return;
-  // (Under manufacturing, which floors no deflection, at 1.2e-6 mm: no face fails to mesh, with or without the
-  // switch, which the summary says. Rendering floors the deflection at its part's size's 1e-5, past this.)
+  // (Under manufacturing: no face fails to mesh, with or without the switch, which the summary says.)
   const failedToMesh = (r: Run) => saidWith(r, 'mesh.facesFailed').length + saidWith(r, 'mesh.causes').length;
   for (const workers of ['2', '0']) {
-    const r = await run([failing, '-o', out, '-d', '1.2e-6', '-b', 'kerne', '--fallback', 'none', '--manufacturing',
+    const r = await run([failing, '-o', out, '-b', 'kerne', '--fallback', 'none', '--manufacturing',
       '-j', workers]);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual([failedToMesh(r), r.summary!.keptFailing], [0, false]);
-    const k = await run([failing, '-o', out, '-d', '1.2e-6', '-b', 'kerne', '--fallback', 'none', '--keep-failing',
+    const k = await run([failing, '-o', out, '-b', 'kerne', '--fallback', 'none', '--keep-failing',
       '--manufacturing', '-j', workers]);
     assert.equal(k.code, 0, k.stderr);
     assert.deepEqual([failedToMesh(k), k.summary!.keptFailing, k.summary!.diagnostics.errors], [0, true, 0]);
     // As the fallback too: occt first, kerne keeping what it meshes.
-    const f = await run([failing, '-o', out, '-d', '1.2e-6', '-b', 'occt', '--fallback', 'kerne', '--keep-failing',
+    const f = await run([failing, '-o', out, '-b', 'occt', '--fallback', 'kerne', '--keep-failing',
       '--manufacturing', '-j', workers]);
     assert.equal(f.code, 0, f.stderr);
   }
