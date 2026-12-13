@@ -71,7 +71,9 @@
   let s = if src.contains("\\|") { src } else {
     src.replace(regex("\\|([^|]+)\\|"), m => "\\lvert " + m.captures.at(0) + "\\rvert ")
   }
-  let t = mitex-convert(s).replace(regex("(\\w) '"), m => m.captures.at(0) + "'")
+  // (\cr, the documents' row break, which GitHub's Markdown leaves as it is where it eats one of \\'s backslashes:
+  // mitex knows only \\.)
+  let t = mitex-convert(s.replace(regex("\\\\cr\\b"), "\\\\")).replace(regex("(\\w) '"), m => m.captures.at(0) + "'")
   math.equation(block: block, eval("$" + t + "$", scope: mitex-scope + norm-bars))
 }
 // Apostrophes Typst's smart quotes take for opening quotes given as closing ones: before a letter right after a code

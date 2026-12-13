@@ -22,19 +22,45 @@ export function documents(root = repo): string[] {
     .filter((f) => f && f !== 'CLAUDE.md').sort();
 }
 
-/** The index page: each document's PDF by its path, the repository's README first. */
-export function indexHtml(docs: readonly string[]): string {
+/**
+ * The documents in the index's groups, in order: the repository's README; each package's (its README, then its other
+ * documents), the packages by name (the API reference's order); the other documents
+ * but the plans; the roadmap, then the other plans; the plans done.
+ */
+export function groups(docs: readonly string[], packageName: (dir: string) => string = (dir) =>
+  (JSON.parse(fs.readFileSync(path.join(repo, 'packages', dir, 'package.json'), 'utf8')) as { name: string }).name):
+  { title: string; docs: string[] }[] {
+  const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  const pkg = (d: string) => /^packages\/([^/]+)\//.exec(d)?.[1];
+  const dirs = [...new Set(docs.map(pkg).filter((x) => x !== undefined))];
+  dirs.sort((a, b) => byPath(packageName(a), packageName(b)));
+  const packages = dirs.flatMap((dir) => docs.filter((d) => pkg(d) === dir).sort((a, b) =>
+    Number(b.endsWith(`${dir}/README.md`)) - Number(a.endsWith(`${dir}/README.md`)) || byPath(a, b)));
+  const plan = (d: string) => d.startsWith('docs/plans/');
+  const done = (d: string) => d.startsWith('docs/plans/done/');
+  const roadmap = (d: string) => plan(d) && !done(d) && /roadmap/.test(path.basename(d));
+  return [
+    { title: 'kerne', docs: docs.filter((d) => d === 'README.md') },
+    { title: 'Packages', docs: packages },
+    { title: 'Other documents', docs: docs.filter((d) => d !== 'README.md' && !pkg(d) && !plan(d)).sort(byPath) },
+    { title: 'Plans', docs: [...docs.filter(roadmap).sort(byPath),
+      ...docs.filter((d) => plan(d) && !done(d) && !roadmap(d)).sort(byPath)] },
+    { title: 'Plans done', docs: docs.filter(done).sort(byPath) },
+  ].filter((g) => g.docs.length);
+}
+
+/** The index page: the documents' PDFs by their paths, in groups (groups). */
+export function indexHtml(docs: readonly string[], packageName?: (dir: string) => string): string {
   const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  const first = [...docs].sort((a, b) => Number(b === 'README.md') - Number(a === 'README.md'));
-  const rows = first.map((d) => {
+  const sections = groups(docs, packageName).map((g) => `<h2>${esc(g.title)}</h2>\n<ul>\n${g.docs.map((d) => {
     const pdf = d.replace(/\.md$/, '.pdf');
     return `<li><a href="${esc(pdf)}">${esc(pdf)}</a></li>`;
-  }).join('\n');
+  }).join('\n')}\n</ul>`).join('\n');
   return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" `
     + `content="width=device-width, initial-scale=1"><title>kerne documents</title><style>body{font:16px/1.5 `
     + `system-ui,sans-serif;margin:2em auto;max-width:48em;padding:0 16px}</style></head><body>\n<h1>kerne `
     + `documents (PDF)</h1>\n<p>The repository's Markdown documents as PDFs; the libraries' <a href="../api/">API `
-    + `reference</a> beside them.</p>\n<ul>\n${rows}\n</ul>\n</body></html>\n`;
+    + `reference</a> beside them.</p>\n${sections}\n</body></html>\n`;
 }
 
 if (import.meta.main) {
