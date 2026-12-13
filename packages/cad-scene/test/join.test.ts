@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
 import { quads, withMesh, withPoint, withPolygon } from './meshes.ts';
-import { TARGETS, coded, earsOf, FallbackTessellator, hasCode, JOIN_CORNER, JOIN_SNAP, joinEdges, openEdges, openEdgesError,
+import { TARGETS, coded, earsOf, FallbackTessellator, hasCode, JOIN_CORNER, JOIN_SNAP, joinEdges, openEdges,
+  openEdgesError,
   openEdgesMessage, type Scene, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
   tidyJob, type TidyRequest } from '../src/index.ts';
 
@@ -438,7 +439,8 @@ test('tessellateScene with a tidier: each part joined, filled and oriented by it
   assert.ok(here.diagnostics.some((x) => hasCode(x, 'mesh.joined') && x.data.edges.length === 1));
   const asked: TidyRequest[] = [];
   const tidier = async (q: TidyRequest) => { asked.push(q); return structuredClone(tidyJob(structuredClone(q))); };
-  const s1 = scene(), there = await tessellateScene(s1, backend(tj), { target: 'rendering', linearDeflection: D, tidier });
+  const s1 = scene(), there = await tessellateScene(s1, backend(tj), { target: 'rendering', linearDeflection: D,
+    tidier });
   assert.deepEqual(there.diagnostics, here.diagnostics);
   assert.deepEqual(s1.parts[0]!.lods, s0.parts[0]!.lods);
   assert.deepEqual(asked.map((q) => [q.options.join, q.options.fill, q.options.orient, q.options.zip, q.compose]),
@@ -447,7 +449,8 @@ test('tessellateScene with a tidier: each part joined, filled and oriented by it
   // (Off, each step off in the tidier's request; all off, no tidier asked.)
   asked.length = 0;
   await tessellateScene(scene(), backend(tj), { target: 'rendering', linearDeflection: D, tidier, join: false });
-  await tessellateScene(scene(), backend(tj), { target: 'rendering', linearDeflection: D, tidier, join: false, fill: false,
+  await tessellateScene(scene(), backend(tj), { target: 'rendering', linearDeflection: D, tidier, join: false,
+    fill: false,
     orient: false });
   assert.deepEqual(asked.map((q) => [q.options.join, q.options.fill, q.options.orient]), [[false, true, true]]);
   // One that times out in its worker: the part fails (no mesh, and failed as a backend's failure is), the error
@@ -491,7 +494,8 @@ test('tessellateScene joins each part (edges asked for, kept only if asked), the
   const r3 = await tessellateScene(s3, backend(both), { target: 'rendering', measures: false, linearDeflection: D });
   const left = openEdges(d, joinEdges(d, both, D).result).open;
   assert.ok(left.length > 0);
-  assert.deepEqual(r3.diagnostics.filter((x) => !judged(x)), [{ ...joinedNote(joinEdges(d, both, D).joined), source: { format: 'step', id: 7 } },
+  assert.deepEqual(r3.diagnostics.filter((x) => !judged(x)), [{ ...joinedNote(joinEdges(d, both, D).joined),
+    source: { format: 'step', id: 7 } },
     { ...openEdgesError(left), severity: 'warning', source: { format: 'step', id: 7 } }]);
   // (A warning under rendering, whose crit-manifold only warns; an error under manufacturing.)
   const r3m = await tessellateScene(scene(), backend(both), { target: 'manufacturing', keepFailingFaces: true,

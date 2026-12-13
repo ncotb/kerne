@@ -663,7 +663,7 @@ test('a STEP assembly through 3MF with extras and back: the same drawing, tree a
     const { scene: s } = await importStep(fs.readFileSync(assembly));
     const occt = new OcctTessellator();
     await occt.init();
-    await tessellateScene(s, new StepTessellator(occt));
+    await tessellateScene(s, new StepTessellator(occt), { target: 'manufacturing' });
     occt.dispose();
     for (const o of [{ extras: true, nonManifold: 'surface' }, { extras: true, nonManifold: 'surface',
       colors: 'colorgroup' }] as ThreeMfOptions[]) {

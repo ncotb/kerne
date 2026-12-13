@@ -135,7 +135,8 @@ export const check: FileCheck<undefined, Tallies> = {
     }
     T.files++;
     const meshes = new Map<number, Mesh | undefined>();
-    const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM,
+    const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { target: 'rendering',
+      linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const d of diagnostics) {
       // (A part failed whole: thrown, or said by the backend in its result, as OCCT's abort is.)

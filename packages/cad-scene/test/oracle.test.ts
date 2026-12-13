@@ -6,7 +6,8 @@ import { BrepBuilder, decode, openBrep, rowCount } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { areaMessage } from '../src/tessellate.ts';
-import { coded, FallbackTessellator, ORACLE_DISAGREE, ORACLE_REPLACE, oracleAreas, oracleMeasures, tessellateScene, type Scene,
+import { coded, FallbackTessellator, ORACLE_DISAGREE, ORACLE_REPLACE, oracleAreas, oracleMeasures, tessellateScene,
+  type Scene,
   type TessellateOptions, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
 

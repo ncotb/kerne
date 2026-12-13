@@ -55,7 +55,8 @@ function fake(name: string, answer: () => TessellationResult | Error) {
 }
 
 const request = (extra: Partial<TessellationRequest> = {}): TessellationRequest => ({ format: 'cad-brep',
-  target: TARGETS.rendering, data: new Uint8Array(model.buffer), linearDeflection: 0.01, angularDeflection: 0.5, ...extra });
+  target: TARGETS.rendering, data: new Uint8Array(model.buffer), linearDeflection: 0.01, angularDeflection: 0.5,
+    ...extra });
 
 test('judge: a sound result passes; each problem is counted and said', () => {
   const ok = judgeResult(sound(), model, 0.01);

@@ -6033,7 +6033,8 @@ await check('tess-kerne', async () => {
     const { scene: s } = await importStep(fs.readFileSync(step));
     const t = new KerneTessellator();
     await t.init();
-    const { meshes } = await tessellateScene(s, new StepTessellator(t), minAngle === undefined ? {} : { minAngle });
+    const { meshes } = await tessellateScene(s, new StepTessellator(t), { target: 'rendering',
+      ...(minAngle === undefined ? {} : { minAngle }) });
     t.dispose();
     const at = [...partInstances(s)].filter((p) => p.visible);
     return [...meshes].reduce((n, [part, m]) => n + at.filter((p) => p.part === part).length * m.indices.length / 3,

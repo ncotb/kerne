@@ -146,7 +146,8 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
   const b = backend(quads(d));
   const t = new FallbackTessellator(backend(r), b);
   await t.init();
-  const res = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(d.buffer), linearDeflection: 0.1,
+  const res = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(d.buffer),
+    linearDeflection: 0.1,
     angularDeflection: 0.5 });
   assert.equal(b.asked, 0);
   assert.ok(judgeResult(res, d, 0.1).ok);

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SURFACE_KIND } from '@ncotb/cad-brep';
-import { failedPart, hasCode, type TessellationRequest, type TriangleEstimator } from '@ncotb/cad-scene';
+import { TARGETS, failedPart, hasCode, type TessellationRequest, type TriangleEstimator } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, SmlibTessellator,
   UNMEASURED_RATIO } from '../src/index.ts';
@@ -17,7 +17,8 @@ const skip = built ? false : 'kerne-smlib not built (run packages/kerne-smlib/bu
 
 const cube = MODELS.cube().finish();
 const ids = Array.from(cube.face.id);
-const request = (lin = 0.1, memoryBudget?: number): TessellationRequest => ({ format: 'cad-brep',
+const request = (lin = 0.1, memoryBudget?: number): TessellationRequest => ({ target: TARGETS.rendering,
+  format: 'cad-brep',
   data: new Uint8Array(cube.buffer), linearDeflection: lin, angularDeflection: 0.5,
   ...(memoryBudget !== undefined ? { memoryBudget } : {}) });
 
@@ -192,7 +193,8 @@ test('SmlibTessellator: the coarsened deflection is the one SMLib meshes at', { 
   const cylIds = Array.from(cyl.face.id);
   const est: TriangleEstimator = (r) => Promise.resolve({ faces: cylIds.map((face) => ({ face,
     expected: 1000 / r.linearDeflection, surfaceKind: SURFACE_KIND.cylinder })), partSize: 1e4 });
-  const req = (lin: number, memoryBudget: number): TessellationRequest => ({ format: 'cad-brep',
+  const req = (lin: number, memoryBudget: number): TessellationRequest => ({ target: TARGETS.rendering,
+    format: 'cad-brep',
     data: new Uint8Array(cyl.buffer), linearDeflection: lin, angularDeflection: 0.5, memoryBudget });
   const t = await smlib(est);
   const budget = cylIds.length * (1000 / 0.004) * BYTES_PER_TRIANGLE;

@@ -147,8 +147,9 @@ Options:
                            30 (default its own, 10; 0 none)
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
-                           fallback meshes them; not with --cache
-      --coarse, --medium, --fine
+                           fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
+                           not with --cache
+      --coarse, --medium, --fine, --profile <name>
                            the meshing profile (default medium), with its deflections:
                              coarse  0.2 mm, 30 deg, edges 15 deg
                              medium  0.1 mm, 15 deg, edges 7.5 deg
@@ -234,17 +235,18 @@ Options:
                            900); 0: none
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default 1024)
-      --strict             exit 3 if a part fails to tessellate or is excluded (the output is written all the
-                           same)
-      --target <name>      rendering, manufacturing, analysis or none: what the meshes are for (cad-scene's README):
-                           the target's meshing limits asked of the backends, each face's mesh chosen between the
-                           backend's and the fallback's by its levels, a face in error withheld and its part
-                           failing the run, as does a mesh not a closed manifold under manufacturing and analysis:
-                           exit 4, nothing written (default: 3MF manufacturing, glTF and three.js rendering, STEP
-                           none)
-      --exclude-failing    with a target, the parts failing it (a face in error, a mesh not a closed manifold
-                           under manufacturing or analysis, or a part that failed to tessellate) left out and the
-                           rest written, their errors still said
+      --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
+                           written without meshes (the output is written all the same)
+      --target <name>, --rendering, --manufacturing, --analysis
+                           what the meshes are for (cad-scene's README): the target's meshing limits asked of the
+                           backends, each face's mesh chosen between the backend's and the fallback's by its
+                           levels, a face in error withheld (a hole in its part), a part failing the target (no
+                           mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
+                           counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
+                           and STEP with --step-meshes manufacturing, glTF and three.js rendering)
+      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
+                           rather than withheld; not with --all-or-nothing
       --describe-target <name>
                            print the target's levels, each criterion's true limit, its meshing limits and when
                            the fallback is asked; exit

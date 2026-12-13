@@ -89,10 +89,11 @@ export interface TessellateOptions {
    * The target (targets.ts, the package's README.md) each part's mesh is for: its meshing limits sent in each
    * request (its minAngle unless `minAngle` is given, its longest edge and elementary faces' stretch cap), each face's
    * triage record asked for and kept with the level (Lod.records: the backend's, measured where it ran, else here
-   * without the part's size or expected counts, tess-kerne not being loaded on this thread), a tessellator choosing among backends choosing each face's mesh by it (FallbackTessellator),
-   * and each face classed by it (classifyAll) on the result: a face in error under it withheld (its triangles left
-   * out), with an error per part naming them, and a warning per part counting the faces warned of. The level keeps the
-   * target's name (Lod.target) and the faces withheld. Required: every mesh is made for a purpose.
+   * without the part's size or expected counts, tess-kerne not being loaded on this thread), a tessellator choosing
+   * among backends choosing each face's mesh by it (FallbackTessellator), and each face classed by it (classifyAll)
+   * on the result: a face in error under it withheld (its triangles left out; kept with `keepFailingFaces`), with an
+   * error per face and a warning per part counting the faces withheld and warned of. The level keeps the target's
+   * name (Lod.target) and the faces withheld. Required: every mesh is made for a purpose.
    */
   target: TargetName | Target;
   /**
@@ -633,7 +634,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   const meshes = new Map<number, Mesh>();
   todo.forEach((i, k) => {
     const part = scene.parts[i]!;
-    const lod: Omit<TessellatedLod, 'mesh'> = { from: 'tessellated', linearDeflection, angularDeflection, edgeAngularDeflection,
+    const lod: Omit<TessellatedLod, 'mesh'> = { from: 'tessellated', linearDeflection, angularDeflection,
+      edgeAngularDeflection,
       ...(minAngle !== undefined ? { minAngle } : {}), backend: madeBy[k]!, ...(whose[k] ? { meshedBy: whose[k] } : {}),
       target: target.name, ...(recordsOf[k] ? { records: recordsOf[k] } : {}),
       ...(withheldOf[k]?.length ? { withheld: withheldOf[k] } : {}) };

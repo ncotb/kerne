@@ -64,7 +64,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const problem = (msg: string) => { totals.problems++; problems.push(`${name}: ${msg}`); };
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { ...MESHING, edges: true, concurrency: workers });
+      { target: 'rendering', ...MESHING, edges: true, concurrency: workers });
     const view = exportView(scene, { ...MESHING, edges: true, curves: true });
 
     // The view's placed parts, with world transforms, by path and position among the component's drawn parts.

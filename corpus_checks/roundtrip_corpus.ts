@@ -165,7 +165,8 @@ export const check: FileCheck<undefined, Result> = {
     const name = shortName(f);
     const bytes = fs.readFileSync(f);
     const { scene } = await importStep(bytes);
-    await tessellateScene(scene, cachedMesher(tess), { ...meshing, edges: true, concurrency: workers });
+    await tessellateScene(scene, cachedMesher(tess), { target: 'rendering', ...meshing, edges: true,
+      concurrency: workers });
     const view = exportView(scene, opts);
     if (!view.roots.length && !view.parts.length) return { ...r, empty: true };
     const { extent, reach, local } = largest(view);

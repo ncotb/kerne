@@ -113,7 +113,8 @@ test("bytes that aren't a whole encoded entry don't decode", () => {
 
 const info: TessellatorInfo = { name: 'fake', version: '1', license: 'MIT', formats: ['step'], supportsFaceIds: true,
   supportsEdges: true, supportsCurves: true };
-const req: TessellationRequest = { format: 'step', data: new Uint8Array([1, 2, 3]), rootId: 5, origin: [1, 2, 3],
+const req: TessellationRequest = { target: TARGETS.rendering, format: 'step', data: new Uint8Array([1, 2, 3]),
+  rootId: 5, origin: [1, 2, 3],
   linearDeflection: 0.1, angularDeflection: 0.5, edges: true };
 
 test('keys are the same where crypto.subtle is missing (insecure contexts), and are SHA-256', async () => {
@@ -709,7 +710,8 @@ test('a cache hit answers as the miss did, defects included: the fallback choose
   const a = backend('a', kept), b = backend('b', sound);
   const t = new FallbackTessellator(new CachedTessellator(a, new MemoryStore()), b);
   await t.init();
-  const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(model.buffer), linearDeflection: 0.01,
+  const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
+    linearDeflection: 0.01,
     angularDeflection: 0.5 };
   const miss = await t.tessellate(req), hit = await t.tessellate(req);
   assert.equal(a.calls, 1);

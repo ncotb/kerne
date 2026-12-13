@@ -520,7 +520,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `mesh.outlineFailed` | `Thrown` | Outlining the faces that failed to mesh threw: its error (Thrown); the mesh kept without outlines. |
 | `tessellation.failed` | `Thrown` | A part's tessellation threw (a backend's failure or time limit): its error (Thrown). |
 | `tessellation.brepRefused` | `{ count: number; backend: string; formats: string[] }` | B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. |
-| `target.partsFailing` | `{ target: string; parts: { part: number; id?: number }[] }` | Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. |
+| `target.partsFailing` | `{ target: string; parts: { part: number; id?: number }[]; written: boolean }` | Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. |
 | `pool.oracleFailed` | `{ error: string }` | The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. |
 | `pool.recordInputsFailed` | `{ error: string }` | The triage records' inputs (part size, expected counts) couldn't be measured in a worker (kerne-workers). |
 | `face.verdict` | `{ face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[]; fallback?: { by: string; criteria: Criterion[] }; kept?: true }` | A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. |

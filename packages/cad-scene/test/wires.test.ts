@@ -50,7 +50,8 @@ function fake(name: string, answer: () => TessellationResult | Error) {
   return t;
 }
 
-const request = (): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
+const request = (): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
+  data: new Uint8Array(model.buffer),
   linearDeflection: 0.01, angularDeflection: 0.5 });
 
 test('missingWires: the model\'s curve and point items a result has nothing for; unnamed ones fill in', () => {

@@ -17,7 +17,7 @@ test('convert: GLB and .gltf with its .bin, the same as the library; hidden inst
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  await tessellateScene(scene, new StepTessellator(tess), { edges: true });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true });
   tess.dispose();
   const view = exportView(scene, { ...meshDeflections({}), edges: true });
   const out = path.join(tmp, 'as1.glb');

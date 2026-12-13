@@ -23,7 +23,7 @@
 // Usage: node --max-old-space-size=12000 corpus_checks/step_route.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, openBrep, rowCount, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
-import { failedPart, meshDeflections, type TessellationRequest, type TessellationResult, type Vec3 }
+import { TARGETS, failedPart, meshDeflections, type TessellationRequest, type TessellationResult, type Vec3 }
   from '../packages/cad-scene/src/index.ts';
 import { openModel, parseStep } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -239,9 +239,11 @@ export const check: FileCheck<undefined, Result> = {
       const base = { format: 'step' as const, angularDeflection: ANGULAR, measures: true };
       const subset = partSubset(model, repId);
       R.subsetBytes += subset.length;
-      const a = await mesh({ ...base, data: subset, rootId: repId, origin: part.origin.map((x) => x / unit) as Vec3,
+      const a = await mesh({ target: TARGETS.rendering, ...base, data: subset, rootId: repId,
+        origin: part.origin.map((x) => x / unit) as Vec3,
         linearDeflection: LINEAR_MM / unit });
-      const b = await mesh({ ...base, data, rootId: w.rootId, origin: part.origin.map((x) => x / unit) as Vec3,
+      const b = await mesh({ target: TARGETS.rendering, ...base, data, rootId: w.rootId,
+        origin: part.origin.map((x) => x / unit) as Vec3,
         linearDeflection: LINEAR_MM / unit });
       R.timeSubset += a.ms;
       R.timeModel += b.ms;

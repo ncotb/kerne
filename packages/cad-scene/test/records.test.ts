@@ -308,7 +308,8 @@ test('crit-triangles shared: a face without a count of its own takes the other b
   };
   const t = new FallbackTessellator(backend('a', primary), backend('b', sound));
   await t.init();
-  const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer), linearDeflection: D,
+  const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
+    linearDeflection: D,
     angularDeflection: 0.5, records: true });
   assert.match(r.backend!, /with 1 face by b/);
   assert.equal(of(r.records!, 23).triangles, 2);
@@ -322,7 +323,8 @@ test('crit-triangles shared: a face without a count of its own takes the other b
   const u = new FallbackTessellator(backend('a', foreignFirst), backend('b', () => ({ ...sound(),
     reported: reported(5) })));
   await u.init();
-  const ru = await u.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer), linearDeflection: D,
+  const ru = await u.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
+    linearDeflection: D,
     angularDeflection: 0.5, records: true });
   assert.match(ru.backend!, /with 1 face by b/);
   assert.deepEqual([of(ru.records!, 21).expected, of(ru.records!, 21).expectedSource], [5, EXPECTED.otherCap]);

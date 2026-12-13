@@ -1,6 +1,6 @@
 // convert's verdicts on a real part with faces OCCT finds unsound (the user's lightarm, AP242, unhealed: healing mends
 // those faces): their area can't be checked, an error under the target, so the fallback is asked and mends them;
-// without one they're withheld, each with its own error. Needs the built OCCT and SMLib modules and the demo models
+// without one they're withheld, each with its own error, the parts written with holes (rendering). Needs the built OCCT and SMLib modules and the demo models
 // (test_corpus/demos/pull.sh); skipped without them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +16,9 @@ test('a face OCCT finds unsound, with no oracle area: withheld without a fallbac
   + 'mesh; with SMLib, taken from it, no error', { skip }, async () => {
   const out = path.join(tmp, 'lightarm.glb');
   const alone = await run(['-v', '--no-heal', '-b', 'occt', '--fallback', 'none', lightarm, '-o', out]);
-  assert.equal(alone.code, 4);
+  assert.equal(alone.code, 0, alone.stderr);
+  assert.ok(alone.summary!.parts.withheld.length > 0);
+  assert.deepEqual(alone.summary!.parts.failing, []);
   // The faces in error by their unmeasured area alone, under the rendering target, on occt's mesh, no fallback's.
   const unsound = saidWith(alone, 'face.verdict').filter(({ severity, data: d }) => severity === 'error' && d.error
     && d.by === 'occt' && d.target.name === 'rendering' && d.fallback === undefined && d.findings.length === 1

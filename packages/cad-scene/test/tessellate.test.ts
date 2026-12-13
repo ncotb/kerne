@@ -106,7 +106,8 @@ for (const concurrency of [1, 3]) {
           if (tagOf(q.data) === 4) throw new Error('store');
           return [0, 3].includes(tagOf(q.data));
         } });
-      const r = await tessellateScene(sized(), t, { target: 'rendering', linearDeflection: 0.254, angularDeflection: 0.5, concurrency,
+      const r = await tessellateScene(sized(), t, { target: 'rendering', linearDeflection: 0.254,
+        angularDeflection: 0.5, concurrency,
         ...(order ? { order } : {}), ...more });
       return { r, seen: t.seen.map((q) => tagOf(q.data)), asked: t.asked.map((q) => tagOf(q.data)),
         // (But the dispatched one's meter, which isn't in the cache's key.)
@@ -146,7 +147,8 @@ test('tessellateScene keeps results with only curves or only points, with their 
     if (i === 1) Object.assign(r, { points: new Float32Array([1, 2, 3, 4, 5, 6]), pointIds: [8, null] });
     return r;
   };
-  const r = await tessellateScene(scene(), t, { target: 'rendering', linearDeflection: 1, angularDeflection: 0.5, parts: [0, 1, 2] });
+  const r = await tessellateScene(scene(), t, { target: 'rendering', linearDeflection: 1, angularDeflection: 0.5,
+    parts: [0, 1, 2] });
   assert.deepEqual([...r.meshes.keys()], [0, 1]);
   const [a, b] = [r.meshes.get(0)!, r.meshes.get(1)!];
   assert.deepEqual([a.curvePositions, a.curves, a.points],
@@ -166,7 +168,8 @@ test('tessellateScene: the meshing profile (default medium), its values replaced
   assert.ok(near(await requests({ target: 'rendering' }), [0.1, Math.PI / 12]), 'default: medium');
   assert.ok(near(await requests({ target: 'rendering', profile: 'coarse' }), [0.2, Math.PI / 6]), 'coarse');
   assert.ok(near(await requests({ target: 'rendering', profile: 'fine' }), [0.05, Math.PI / 24]), 'fine');
-  assert.ok(near(await requests({ target: 'rendering', profile: 'fine', linearDeflection: 0.03 }), [0.03, Math.PI / 24]), 'distance');
+  assert.ok(near(await requests({ target: 'rendering', profile: 'fine', linearDeflection: 0.03 }), [0.03,
+    Math.PI / 24]), 'distance');
   assert.ok(near(await requests({ target: 'rendering', angularDeflection: 0.5 }), [0.1, 0.5]), 'angle');
 });
 
@@ -233,7 +236,8 @@ test('tessellateScene outlines: faces with no triangles or no range outlined; a 
     }
     return r;
   };
-  const r = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.2, angularDeflection: 0.5, outlines: true });
+  const r = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.2, angularDeflection: 0.5,
+    outlines: true });
   // Part 0: nothing failed (without measures, a face with triangles is whole), as it was.
   assert.equal(r.meshes.get(0)!.faceOutlines, undefined);
   assert.equal(r.meshes.get(0)!.faceOutlinePositions, undefined);
@@ -339,7 +343,8 @@ test('tessellateScene measures: a face several shells use counted (its uses), so
     indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3),
     faces: [{ entityId: 10, start: 0, count: 6 }, { entityId: 10, start: 6, count: 6 }], diagnostics: [],
     ...(req.measures ? { measures: [{ entityId: 10, area: 1, perimeter: 4, valid: true }] } : {}) });
-  const r = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5, outlines: true });
+  const r = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5,
+    outlines: true });
   assert.deepEqual(s.parts[0]!.measures!.faces.get(10), { area: 1, perimeter: 4, valid: true, uses: 2 });
   assert.equal(r.meshes.get(0)!.faceOutlines, undefined);
 });

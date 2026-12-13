@@ -261,7 +261,8 @@ export class FallbackTessellator implements Tessellator {
     held: Held): Promise<TessellationResult> {
     const model = req.format === 'cad-brep' ? openBrep(req.data) : undefined;
     // (Edges to join by, measures and records to judge by: kept only if the request asked, records always.)
-    const ask = { ...req, measures: true, records: true, ...((this.join || this.fill) && model ? { edges: true } : {}) };
+    const ask = { ...req, measures: true, records: true,
+      ...((this.join || this.fill) && model ? { edges: true } : {}) };
     const healed = shellsOriented(req.analysis);
     // (`taken`: a composite's faces from the fallback, zipped first where the join would leave them open;
     // `compose`, the composite made there too. With a tidier, in its workers; where it fails or times out there,

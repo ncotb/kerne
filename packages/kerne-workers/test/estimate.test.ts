@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { hasCode, type TessellationRequest } from '@ncotb/cad-scene';
+import { TARGETS, hasCode, type TessellationRequest } from '@ncotb/cad-scene';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { BYTES_PER_TRIANGLE } from '../../kerne-smlib/src/index.ts';
@@ -19,7 +19,7 @@ const skip = !fs.existsSync(path.join(root, 'packages/kerne-smlib/dist/kerne_sml
 test('kerne-smlib in a pool: the worker\'s tess-kerne estimates its parts, so its memory budget applies', { skip },
   async () => {
     const cyl = MODELS.seamCylinder().finish();
-    const req = (memoryBudget: number): TessellationRequest => ({ format: 'cad-brep',
+    const req = (memoryBudget: number): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
       data: new Uint8Array(cyl.buffer), linearDeflection: 0.001, angularDeflection: 0.5, memoryBudget });
     // tess-kerne's own figures for the part, on this thread.
     const k = new KerneTessellator();

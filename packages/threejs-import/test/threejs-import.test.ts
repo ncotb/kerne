@@ -245,7 +245,7 @@ test('a STEP assembly through three.js JSON and back: the same drawing', { skip:
   const { scene: s } = await importStep(fs.readFileSync(assembly));
   const occt = new OcctTessellator();
   await occt.init();
-  await tessellateScene(s, new StepTessellator(occt), { edges: true });
+  await tessellateScene(s, new StepTessellator(occt), { target: 'rendering', edges: true });
   occt.dispose();
   const view = exportView(s, opts);
   const { scene: back, diagnostics } = importThreejs(threejsJson(s, view, { extras: true }));

@@ -199,7 +199,8 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   assert.deepEqual(kept.diagnostics.filter(own), []);
   const m2 = off.parts[0]!.lods[0]!.mesh;
   assert.equal(volume({ ...asResult, positions: m2.positions, indices: m2.indices }, inVoid), 1);
-  const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(d.buffer), linearDeflection: 0.1,
+  const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(d.buffer),
+    linearDeflection: 0.1,
     angularDeflection: 0.5 };
   for (const orient of [true, false]) {
     const t = new FallbackTessellator(backend(quads(d)), backend(quads(d)), { orient });

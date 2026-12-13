@@ -102,7 +102,7 @@ export const check: FileCheck<undefined, Tallies> = {
     };
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { ...MESHING, concurrency: workers });
+      { target: 'rendering', ...MESHING, concurrency: workers });
     const view = exportView(scene, MESHING);
 
     const te = performance.now();

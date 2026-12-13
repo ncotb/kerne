@@ -10,7 +10,7 @@ import { BrepBuilder, brepFromJson, brepToJson, curveEvaluatorOf, decode, rowCou
   from '@ncotb/cad-brep';
 import { importStep } from '@ncotb/step-import';
 import type { BrepData, BrepJson } from '@ncotb/cad-brep';
-import { BackendError, type BackendErrorCode, coded, failedPart, hasCode } from '@ncotb/cad-scene';
+import { TARGETS, BackendError, type BackendErrorCode, coded, failedPart, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
@@ -37,7 +37,8 @@ const backend = () => shared ??= (async () => {
   return t;
 })();
 // (SMLib meshes at the request's edges' angle, its wrapper's choice: these fixtures were made at 0.26 for both.)
-const request = (d: BrepData, lin = 0.01, edges = true): TessellationRequest => ({ format: 'cad-brep',
+const request = (d: BrepData, lin = 0.01, edges = true): TessellationRequest => ({ target: TARGETS.rendering,
+  format: 'cad-brep',
   data: new Uint8Array(d.buffer), origin: [0, 0, 0], linearDeflection: lin, angularDeflection: 0.26,
   edgeAngularDeflection: 0.26, measures: true, edges });
 const mesh = async (d: BrepData, lin = 0.01) => (await backend()).tessellate(request(d, lin));

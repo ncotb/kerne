@@ -164,7 +164,7 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   /** B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. */
   'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
   /** Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. */
-  'target.partsFailing': { target: string; parts: { part: number; id?: number }[] };
+  'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean };
   /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
   /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (kerne-workers). */
@@ -439,9 +439,11 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,
   'tessellation.brepRefused': ({ count: n, backend, formats }) => `${n} B-rep ${n === 1 ? 'part' : 'parts'} not `
     + `meshed: the backend (${backend}) takes ${formats.join(', ')}, not B-rep models (cad-brep)`,
-  'target.partsFailing': ({ target, parts }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
+  'target.partsFailing': ({ target, parts,
+    written }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
     + `the ${target} target (a face in error, a mesh not a closed manifold where the target says so, or no mesh), so `
-    + 'nothing is written (--exclude-failing writes the rest): '
+    + (written ? `${parts.length === 1 ? 'it is' : 'they are'} written without meshes: `
+      : 'nothing is written (as --all-or-nothing asks): ')
     + parts.slice(0, 10).map(({ part, id }) => `#${id ?? `part ${part}`}`).join(', ')
     + (parts.length > 10 ? ', ...' : ''),
   'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,

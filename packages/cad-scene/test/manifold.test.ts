@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { repeats } from '../src/manifold.ts';
-import { TARGETS, coded, type Diagnostic, FallbackTessellator, hasCode, judgeResult, notManifoldCount, notManifoldData, notManifoldDiagnostic,
+import { TARGETS, coded, type Diagnostic, FallbackTessellator, hasCode, judgeResult, notManifoldCount, notManifoldData,
+  notManifoldDiagnostic,
   notManifoldMessage, openEdgesError, openEdgesMessage, reported, type Scene, shellDefects, shellsManifold,
   tessellateScene, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
