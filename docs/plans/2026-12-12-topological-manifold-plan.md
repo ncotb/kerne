@@ -72,6 +72,7 @@ Each step with tests written independently of the code (expected classes worked 
 - **Topology first:** `manifoldProblems`' callers, the open edges, the records' boundary measures, orientation and the judge use `topologyProblems` and the merged indices where `sameAs` is present. They fall back to the position weld only where it's absent, saying which (`by`).
 - **Where the two answers differ** (a mesh closed by position but open by topology, from coincident points the model didn't pair, or the reverse), that's a finding: a diagnostic with code and data. The corpus check in step 6 counts them.
 - **The criteria:** crit-manifold and crit-oriented are judged by topology where `sameAs` is present (cad-scene's targets.ts and the README's table say which).
+- **Two gaps target-always found** (cad-scene's dev notes, backlog; todo tests in cad-scene): a face wound against its neighbours isn't seen by the face records, since crit-manifold counts open edges and not misoriented ones (so the fallback isn't asked, and the shell check then fails the part under manufacturing); and crit-manifold is measured before the join, so a T-junction the join closes still sends the part to the fallback under manufacturing. This step closes both: misoriented edges counted in the records (`recordSewn` marking them), and crit-manifold judged on the mesh after the join.
 
 ### 5. The other producers and consumers
 

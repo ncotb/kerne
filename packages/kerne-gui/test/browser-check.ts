@@ -1,10 +1,10 @@
 // The viewer in a real browser, which `npm test` can't reach: the STEP assembly itself (imported in the page, meshed by
-// tess-kerne, SMLib its fallback, in its workers) and models made from it in each three.js-loadable format (GLB with
-// Draco, glTF with meshopt and a .bin beside it, three.js JSON), served by the dev server (kerne-gui start) and opened
-// in headless Chrome (?url=...&check). What each page reports is compared with what the scene says, computed here
-// independently of the viewer: the triangles, the B-rep edges' segments, and the world box in millimetres with Z up (so
-// each format's frame mapping is checked). Also: a GLB without edges (edges found from its triangles), the page with no
-// model, an unknown file, a missing one.
+// tess-kerne, SMLib its fallback, in its workers) and models made from it in each mesh format (GLB with Draco, with and
+// without our extras, glTF with meshopt and a .bin beside it, 3MF with and without our extras), served by the dev
+// server (kerne-gui start) and opened in headless Chrome (?url=...&check). What each page reports is compared with what
+// the scene says, computed here independently of the viewer: the triangles, the B-rep edges' segments, and the world
+// box in millimetres with Z up (so each format's frame mapping is checked). Also: a GLB without edges (edges found from
+// its triangles), the page with no model, an unknown file, a missing one.
 // Run by hand: node packages/kerne-gui/test/browser-check.ts [path to Chrome]   (needs the backends built and the
 // corpus;
 // SHOTS=<dir> saves a screenshot of each page there; EXTRA=<file>,... also loads those files and prints what the
@@ -18,12 +18,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { chooseLod, type Diagnostic, exportView, FallbackTessellator, idsNamed, meshDeflections, multiply,
   partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
-import { threejsJson } from '@ncotb/threejs-export';
 import { importGltf } from '@ncotb/gltf-import';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -50,7 +50,9 @@ const content = path.join(tmp, 'content');
 fs.mkdirSync(content);
 
 // The models, and what the scene says they hold.
-const { scene } = await importStep(fs.readFileSync(step));
+// (Unhealed, as the check's pages mesh it: their Heal B-reps off. Healed, some parts mesh otherwise: HEAL_VERSION 31's
+// p-curve ranges move 2 triangles each on the rod, the bolt and the plate.)
+const { scene } = await importStep(fs.readFileSync(step), { heal: { heal: false } });
 // The viewer's meshing (tessellation.ts: tess-kerne, SMLib its fallback, the rendering target) on a desktop (the
 // library's default profile, medium); and on a phone, coarse.
 const viewerTess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
@@ -63,18 +65,27 @@ const placed = [...partInstances(scene)].filter((p) => p.visible);
 const coarseTriangles = [...(await tessellateScene(scene, viewerTess, { profile: 'coarse', target: 'rendering' }))
   .meshes].reduce((s, [part, m]) =>
   s + placed.filter((p) => p.part === part).length * m.indices.length / 3, 0);
+// Healed, as the pages that don't turn Heal B-reps off mesh it (kerne-gui shot's, a phone's): medium and coarse.
+const { scene: healedScene } = await importStep(fs.readFileSync(step));
+const healedPlaced = [...partInstances(healedScene)].filter((p) => p.visible);
+const healedCount = async (profile: 'medium' | 'coarse') => [...(await tessellateScene(healedScene, viewerTess,
+  { profile, target: 'rendering' })).meshes].reduce((s, [part, m]) =>
+  s + healedPlaced.filter((p) => p.part === part).length * m.indices.length / 3, 0);
+const healedTriangles = await healedCount('medium'), healedCoarseTriangles = await healedCount('coarse');
 viewerTess.dispose();
 const view = exportView(scene, { ...medium, edges: true });
+// 3MF's bytes, open meshes as surfaces (so every part's there).
+const threemfBytesOf = (s: Parameters<typeof threemf>[0], v: Parameters<typeof threemf>[1], o: ThreeMfOptions) =>
+  new Uint8Array(Buffer.concat(threemf(s, v, { nonManifold: 'surface', ...o }).chunks));
 fs.writeFileSync(path.join(content, 'as1.glb'), (await glb(scene, view)).bytes);
 const meshopt = await gltfJson(scene, view, 'as1-meshopt.bin', { compression: 'meshopt' });
 fs.writeFileSync(path.join(content, 'as1-meshopt.gltf'), meshopt.json);
 fs.writeFileSync(path.join(content, 'as1-meshopt.bin'), meshopt.bin);
-fs.writeFileSync(path.join(content, 'as1.json'), threejsJson(scene, view));
-fs.writeFileSync(path.join(content, 'as1.json.extras.json'), threejsJson(scene, view, { extras: true }));
-// as1 with nut_1 mirrored in x about its own middle (so it stays where it was) and the plate sheared, in a three.js
-// file (our exporter writes rigid placements only: the stretches put into the objects' matrices here): read with the
-// stretches baked into copies of the parts (rigid placements), picking what's drawn, Details and Model Details saying
-// what's stretched.
+fs.writeFileSync(path.join(content, 'as1-extras.glb'), (await glb(scene, view, { extras: true })).bytes);
+// as1 with nut_1 mirrored in x about its own middle (so it stays where it was) and the plate sheared, in a 3MF file
+// with our extras (our exporter writes rigid placements only: the stretches put into the build items' transforms
+// here, which our tree metadata names by index): read with the stretches baked into copies of the parts (rigid
+// placements), picking what's drawn, Details and Model Details saying what's stretched.
 {
   const nut = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'nut_1')!;
   const nutMesh = scene.parts[nut.part]!.lods[0]!.mesh;
@@ -82,32 +93,42 @@ fs.writeFileSync(path.join(content, 'as1.json.extras.json'), threejsJson(scene, 
   const plate = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'plate_1')!;
   const move = (o: readonly number[], k: number) => Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, k * o[0]!,
     k * o[1]!, k * o[2]!, 1);
-  // Each object's matrix is its placement's then its mesh's origin: the stretch goes between them.
-  const stretches = new Map([[nut, Float64Array.of(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2 * cx, 0, 0, 1)],
-    [plate, Float64Array.of(1, 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)]]);
-  const json = JSON.parse(threejsJson(scene, exportView(scene, { ...medium, edges: true }), { extras: true }));
-  for (const [ref, m] of stretches) {
-    const o = scene.parts[ref.part]!.lods[0]!.mesh.origin;
-    const found: { matrix: number[] }[] = [];
-    const walk = (x: { name?: string; matrix: number[]; children?: unknown[] }) => {
-      if (x.name === ref.name) found.push(x);
-      for (const c of x.children ?? []) walk(c as typeof x);
-    };
-    walk(json.object);
-    if (found.length !== 1) throw new Error(`${ref.name}: ${found.length} objects`);
-    found[0]!.matrix = Array.from(multiply(Float64Array.from(found[0]!.matrix), multiply(move(o, -1),
-      multiply(m, move(o, 1)))));
-  }
-  fs.writeFileSync(path.join(content, 'as1-transforms.json'), JSON.stringify(json));
+  // A 3MF object's vertices are in its part's frame (its mesh's origin added): each stretch in that frame, after the
+  // item's transform (3MF's 12 numbers are a column-major matrix's first three rows of each column, in order).
+  const stretches = new Map([[nut.name, Float64Array.of(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2 * cx, 0, 0, 1)],
+    [plate.name, Float64Array.of(1, 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)]]);
+  const files = unzipSync(threemfBytesOf(scene, view, { extras: true }));
+  let xml = strFromU8(files['3D/3dmodel.model']!);
+  const unescape = (t: string) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  const tree = JSON.parse(unescape(/<metadata name="kerne:tree"[^>]*>([^<]*)/.exec(xml)![1]!)) as { roots: unknown[] };
+  type TreeNode = { name?: string; item?: number; children?: TreeNode[]; parts?: TreeNode[] };
+  const items = new Map<number, Float64Array>();
+  const walk = (x: TreeNode) => {
+    const m = x.name !== undefined ? stretches.get(x.name) : undefined;
+    if (m && x.item !== undefined) items.set(x.item, m);
+    for (const c of [...x.children ?? [], ...x.parts ?? []]) walk(c);
+  };
+  for (const r of tree.roots) walk(r as TreeNode);
+  if (items.size !== 2) throw new Error(`as1-transforms: ${items.size} items found`);
+  let k = 0;
+  xml = xml.replace(/<item ([^>]*)transform="([^"]*)"/g, (whole, before: string, t: string) => {
+    const m = items.get(k++);
+    if (!m) return whole;
+    const n = t.split(' ').map(Number);
+    const w = Float64Array.of(n[0]!, n[1]!, n[2]!, 0, n[3]!, n[4]!, n[5]!, 0, n[6]!, n[7]!, n[8]!, 0, n[9]!, n[10]!,
+      n[11]!, 1);
+    const r = multiply(w, m);
+    return `<item ${before}transform="${[0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14].map((i) => r[i]).join(' ')}"`;
+  });
+  files['3D/3dmodel.model'] = strToU8(xml);
+  fs.writeFileSync(path.join(content, 'as1-transforms.3mf'), zipSync(files));
 }
 fs.writeFileSync(path.join(content, 'as1-noedges.glb'), (await glb(scene, exportView(scene, medium))).bytes);
 // Its parts placed more than once as GPU instances (EXT_mesh_gpu_instancing), which gltf-import puts back.
 fs.writeFileSync(path.join(content, 'as1-instanced.glb'), (await glb(scene, view, { instancing: true })).bytes);
 // 3MF with our extras (the tree, faces) and without (anyone's: flat); open meshes as surfaces, so every part's there.
-const threemfBytes = (o: ThreeMfOptions) => {
-  const chunks = threemf(scene, view, { nonManifold: 'surface', ...o }).chunks;
-  return Buffer.concat(chunks);
-};
+const threemfBytes = (o: ThreeMfOptions) => threemfBytesOf(scene, view, o);
 fs.writeFileSync(path.join(content, 'as1.3mf'), threemfBytes({ extras: true }));
 fs.writeFileSync(path.join(content, 'as1-plain.3mf'), threemfBytes({}));
 fs.copyFileSync(step, path.join(content, 'as1.stp'));
@@ -117,8 +138,7 @@ fs.writeFileSync(path.join(content, 'heal.stp'), stepOf(healTestScene()));
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/pr1ct.stp'),
   path.join(content, 'pr1ct.stp'));
 // (A face tess-kerne fails past its deflection, alone in its part: the demo 6dof-arm-concept's #119's cylinder #1231
-// (test_corpus/demos/pull.sh); and one it fails by construction, whatever its mesher's progress: conical-surface's #77
-// at 1.2e-6 mm, past its point cap.)
+// (test_corpus/demos/pull.sh); conical-surface for the address's part= and face=.)
 fs.copyFileSync(path.join(repo, 'test_corpus/demos/6dof-arm-concept.stpZ'), path.join(content, 'arm.stpZ'));
 // A part whose mesh isn't a closed manifold, healed (#7827: mesh edges used four times).
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/'
@@ -142,10 +162,12 @@ const longName = 'nut_3-with-a-name-long-enough-to-be-the-widest-row-in-any-font
   fs.writeFileSync(path.join(content, 'as1-gbk.stp'),
     text.replace(occurrence, "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_\xd7\xf3T\xd0\xcd'"), 'latin1');
 }
-// as1 with an author of its own beside a placeholder, and a model with no metadata but its format (Model Details).
+// as1 with an author of its own beside a placeholder, and a model with no metadata but its format and version (Model
+// Details).
 fs.writeFileSync(path.join(content, 'as1-authored.stp'), fs.readFileSync(step, 'latin1').replace("('Author')",
   "('Ann B','none')"), 'latin1');
-fs.writeFileSync(path.join(content, 'bare.json'), JSON.stringify({ object: { type: 'Scene', children: [] } }));
+fs.writeFileSync(path.join(content, 'bare.gltf'), JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }],
+  scene: 0 }));
 // as1 as the mcad-step dataset publishes a model: gzipped, its provenance in a comment after HEADER; (Model Details).
 fs.writeFileSync(path.join(content, 'as1-published.stpZ'), zlib.gzipSync(Buffer.from(fs.readFileSync(step, 'latin1')
   .replace(/HEADER;\r?\n/, (h) => `${h}/* mcad-step: https://example.com/datasets/x\n * Title: Nut and bolt\n` +
@@ -454,7 +476,7 @@ if (first.missing) {
 
 // Draco quantizes positions to 14 bits over each part mesh's extent, meshopt to 16: well under 0.05 mm here.
 const TOL = 0.05;
-for (const file of ['as1.stp', 'as1.glb', 'as1-meshopt.gltf', 'as1.json', 'as1.json.extras.json', 'as1-noedges.glb',
+for (const file of ['as1.stp', 'as1.glb', 'as1-meshopt.gltf', 'as1-extras.glb', 'as1-noedges.glb',
   'as1.3mf', 'as1-plain.3mf']) {
   await check(file, async () => {
     const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}&check`) as {
@@ -1111,7 +1133,8 @@ await check('hide others and transparency', async () => {
 // appearance's among them (its group's button left out), then Selection's group last: the node's own items alone
 // (else the whole menu, so it doesn't match).
 const SELECT_ITEMS = ['Selection', 'Select parent', 'Select children', 'Select none', 'Select all', 'Invert selection',
-  'Select by ID...', 'Hide selected', 'Show selected', 'Reveal selected', 'Selected details'];
+  'Select by ID...', 'Hide selected', 'Show selected', 'Make selected transparent', 'Restore selected opacity',
+  'Reveal selected', 'Selected details'];
 // (A node's problems item, last where it has any, healing's warnings among them, left out too.)
 const ownItems = (all: string[]) => {
   let items = /^\d+ Errors?, \d+ Warnings?\.\.\.$/.test(all.at(-1) ?? '') ? all.slice(0, -1) : all;
@@ -1197,6 +1220,8 @@ await check('override appearance', async () => {
     ui.select([child]);
     ui.hideSelected();
     const refreshed = c.read().visibility;
+    // (Hide selected cleared the selection: ui.ts's thenClear.)
+    ui.select([child]);
     ui.showSelected();
     const reshown = c.read().visibility;
     // The panel follows a selection of one node; several, or none, leave it; a right-click on a row not selected shows
@@ -1254,9 +1279,9 @@ await check('override appearance', async () => {
   const j = JSON.stringify({ ...a, rec: undefined });
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
-  expect(JSON.stringify(ownItems(a.items as string[])) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Expand all",' +
-      '"Collapse all"]' && !!a.closed, `the menu (an assembly's: its subtree's folding too): ${j}`);
+  expect(JSON.stringify(ownItems(a.items as string[])) === '["Expand all","Collapse all","Hide","Show","Reveal",' +
+      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
+    !!a.closed, `the menu (an assembly's: its subtree's folding first): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
     first.disabled && first.value === '1' && first.options.includes('Inherit') &&
@@ -1355,6 +1380,9 @@ await check('tree menu others and selected', async () => {
     await menu(p3, 'showAll');
     // Hide selected and Show selected: the selection's, not p3's.
     out.hideSel = await menu(p3, 'hideSelected');
+    // (Hide selected cleared the selection: ui.ts's thenClear. Selected again, through the interface.)
+    out.clearedAfter = [...ui.selected()];
+    cadViewer.select([p1, p2].map((p) => m.pathOf(p)));
     out.showSel = await menu(p3, 'showSelected');
     // Hide others then Show others, with no Show all after it (so the overrides Show others removes must be recorded),
     // then Hide others on a sibling (which hides p3, not itself: a replay without either recording differs).
@@ -1382,8 +1410,9 @@ await check('tree menu others and selected', async () => {
     .includes(x));
   expect(JSON.stringify(items.slice(0, 6)) === '["Hide 2","Show 2","Reveal 2","Hide others",' +
       '"Show others","Show all"]' &&
-    JSON.stringify(items.slice(-4)) === '["Hide selected","Show selected","Reveal selected","Selected details"]' &&
-    items.at(-5) === 'Select by ID...',
+    JSON.stringify(items.slice(-6)) === '["Hide selected","Show selected","Make selected transparent",' +
+      '"Restore selected opacity","Reveal selected","Selected details"]' &&
+    items.at(-7) === 'Select by ID...',
   `the items: ${j}`);
   expect(same(a.othersSel, a.want.othersSel) && a.othersSel.hidden.length > 0 &&
     !a.othersSel.hidden.some((p: string) => a.paths.slice(0, 2).includes(p)), `Hide others on the selection: ${j}`);
@@ -1392,7 +1421,8 @@ await check('tree menu others and selected', async () => {
   expect(same(a.othersOne, a.want.othersOne) && a.othersOne.hidden.includes(a.paths[0]) &&
     !a.othersOne.hidden.includes(a.paths[2]), `Hide others outside the selection: that node's: ${j}`);
   expect(same(a.hideSel, a.want.hideSel) && a.hideSel.hidden.includes(a.paths[0]) &&
-    !a.hideSel.hidden.includes(a.paths[2]), `Hide selected: the selection's: ${j}`);
+    !a.hideSel.hidden.includes(a.paths[2]) && JSON.stringify(a.clearedAfter) === '[]',
+  `Hide selected: the selection's, cleared after: ${j}`);
   // (Nothing above them hidden: their hiding cleared, no shown override needed.)
   expect(!a.showSel.hidden.some((p: string) => a.paths.slice(0, 2).some((q: string) => q.startsWith(p))),
   `Show selected: the selection's: ${j}`);
@@ -1429,9 +1459,10 @@ await check('reveal', async () => {
     // A node's menu (the tree's): its items, greyed or not; one chosen.
     const menu = async (id, choose) => {
       ui.panel().onContextMenu(id, 100, 100);
-      // (The node's own items: Details and the groups' buttons left out.)
+      // (The node's own items: Details, an assembly's Expand all and Collapse all, and the groups' buttons left out.)
       const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].filter((b) => !['details',
-        'pick', 'appearanceGroup', 'selectionGroup'].includes(b.dataset.action)).map((b) => (b.disabled ? '-' : '')
+        'pick', 'expandAll', 'collapseAll', 'appearanceGroup', 'selectionGroup'].includes(b.dataset.action))
+        .map((b) => (b.disabled ? '-' : '')
         + b.textContent);
       if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === choose).click();
       else document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -1724,10 +1755,16 @@ await check('tree menu hide and show', async () => {
     ui.select([p1, p2]);
     await frame();
     const owns = () => [p1, p2, p3].map((p) => m.ownOverride(p) ?? null);
-    const several = async (id, choose) => ({ ...await menu(id, choose), owns: owns(), selected: ui.selected(),
-      focused: +document.querySelector('#tree .tree-row.focused')?.dataset.id });
+    // (Each with the two selected again: what acts on the selection clears it after, ui.ts's thenClear.)
+    const several = async (id, choose) => {
+      ui.select([p1, p2]);
+      await frame();
+      return { ...await menu(id, choose), owns: owns(), selected: [...ui.selected()],
+        focused: +document.querySelector('#tree .tree-row.focused')?.dataset.id };
+    };
     const multi = { hide: await several(p1, 'hide'), show: await several(p2, 'show'),
-      panel: (await menu(p1, 'overrideAppearance'), document.querySelector('dialog.cv-dialog.floating h2 span')
+      panel: (ui.select([p1, p2]), await menu(p1, 'overrideAppearance'),
+        document.querySelector('dialog.cv-dialog.floating h2 span')
         ?.textContent), name: m.nodes[p1].name, remove: await several(p1, 'removeOverride'),
       outside: await several(p3, 'hide'), p: [p1, p2, p3] };
     // (The menu only opened, then closed: the focus still moved, though nothing else is drawn again.)
@@ -1768,7 +1805,7 @@ await check('tree menu hide and show', async () => {
   const both = JSON.stringify(mu.p.slice(0, 2));
   expect(JSON.stringify(ownItems(mu.hide.items)) === all && JSON.stringify(mu.hide.owns) ===
     '[{"hidden":true},{"transparent":true,"alpha":0.5,"hidden":true},null]' && JSON.stringify(mu.hide.selected) ===
-    both, `Hide on the selection: ${j}`);
+    '[]', `Hide on the selection, the selection cleared after: ${j}`);
   expect(JSON.stringify(mu.show.owns) === '[{"hidden":false},{"transparent":true,"alpha":0.5,"hidden":false},null]',
     `Show on the selection: ${j}`);
   expect(mu.panel === `Override Appearance: ${mu.name}`, `Override Appearance... on the one clicked: ${j}`);
@@ -1780,7 +1817,7 @@ await check('tree menu hide and show', async () => {
       '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
-  // The focus (the outlined row) moved to each row right-clicked, the selection kept.
+  // The focus (the outlined row) moved to each row right-clicked.
   expect(mu.hide.focused === mu.p[0] && mu.show.focused === mu.p[1] && mu.outside.focused === mu.p[2] &&
     mu.opened.focused === mu.p[0] && mu.opened.open,
     `the focus on the row right-clicked: ${j}`);
@@ -1795,6 +1832,49 @@ await check('tree menu hide and show', async () => {
   })()`) as { after: { divergences: Div[]; overrides: unknown } };
   expect(replayed.after.divergences.length === 0 && JSON.stringify(replayed.after.overrides) ===
     JSON.stringify(a.overrides), `replayed: ${JSON.stringify(replayed.after)} ${j}`);
+  return undefined;
+});
+// What acts on the selection clears it after (ui.ts's thenClear): Hide selected leaves nothing selected, recorded as
+// a `cleared` selection; a recording marked selectionCleared replays so (Show selected after it then finds nothing to
+// show), and an older one, without the mark or the cleared selection, replays with the selection kept (Show selected
+// shows the parts again), as it was made.
+await check('selection cleared after', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const m = viewer.nodes, [p1, p2] = m.nodes.filter((n) => n.kind === 'part').map((n) => n.id);
+    const press = (name) => ui.controls().find((c) => c.key === name).$button.click();
+    cadViewer.record(true);
+    cadViewer.select([p1, p2].map((p) => m.pathOf(p)));
+    press('Hide selected');
+    const cleared = [...ui.selected()];
+    await cadViewer.idle();
+    const rec = cadViewer.record(false);
+    const hideEvent = rec.events.find((e) => e.type === 'control' && e.path.endsWith('Hide selected'));
+    // (Show selected pressed after Hide selected; the recording's end, its last state, left out: replay would set it.)
+    const end = rec.events.at(-1), show = { ...hideEvent, t: end.t, path: hideEvent.path.replace('Hide selected',
+      'Show selected') };
+    const marked = { ...rec, events: [...rec.events.slice(0, -1), show] };
+    const { selectionCleared, ...older } = marked;
+    older.events = older.events.filter((e) => !(e.type === 'select' && e.source === 'cleared'));
+    // (Replay loads the model again: its nodes found again by path.)
+    const paths = [p1, p2].map((p) => m.pathOf(p));
+    const hidden = () => paths.map((p) => viewer.nodes.hiddenInTree(viewer.nodes.find(p)));
+    const replayMarked = await cadViewer.replay(marked);
+    const afterMarked = hidden();
+    const replayOlder = await cadViewer.replay(older);
+    const afterOlder = hidden();
+    return { cleared, mark: selectionCleared === true, clearedEvents: rec.events.filter((e) => e.type === 'select' &&
+      e.source === 'cleared').length, afterMarked, afterOlder, divergences: [...replayMarked.divergences,
+      ...replayOlder.divergences].length };
+  })()`) as { after?: { cleared: number[]; mark: boolean; clearedEvents: number; afterMarked: boolean[];
+    afterOlder: boolean[]; divergences: number } };
+  const a = r.after!;
+  const j = JSON.stringify(a);
+  expect(JSON.stringify(a.cleared) === '[]' && a.mark && a.clearedEvents === 1,
+    `Hide selected clears the selection, recorded: ${j}`);
+  expect(JSON.stringify(a.afterMarked) === '[true,true]', `replayed as recorded since: Show selected finds none: ${j}`);
+  expect(JSON.stringify(a.afterOlder) === '[false,false]', `an older recording: the selection kept: ${j}`);
   return undefined;
 });
 // The menus' Make transparent and Restore opacity (the tree's row, the view's pick): at Selection's Transparency's
@@ -1823,10 +1903,14 @@ await check('menu transparency', async () => {
     ui.controls().find((c) => c.key === 'Opacity').setValue(0.6);
     cadViewer.select([m.pathOf(p2), m.pathOf(p3)]);
     const two = await menu(p2, 'makeTransparent');
+    // (Make transparent on the selection cleared it: ui.ts's thenClear. Selected again, through the interface.)
+    const clearedAfter = [...ui.selected()];
+    cadViewer.select([m.pathOf(p2), m.pathOf(p3)]);
     const restored = await menu(p3, 'restoreOpacity');
     const rec = cadViewer.record(false);
-    return { one, two, restored, rec, end: [p1, p2, p3].map((p) => m.pathOf(p)) };
-  })()`) as { after: { one: unknown[]; two: unknown[]; restored: unknown[]; rec: unknown; end: string[] } };
+    return { one, two, clearedAfter, restored, rec, end: [p1, p2, p3].map((p) => m.pathOf(p)) };
+  })()`) as { after: { one: unknown[]; two: unknown[]; clearedAfter: number[]; restored: unknown[]; rec: unknown;
+    end: string[] } };
   const a = r.after;
   const replayed = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;
@@ -1840,6 +1924,7 @@ await check('menu transparency', async () => {
   expect(JSON.stringify(a.one) === JSON.stringify([t(0.3), null, null]), `on the node, at the Opacity: ${j}`);
   expect(JSON.stringify(a.two) === JSON.stringify([t(0.3), t(0.6), t(0.6)]), `on the selection, at the new Opacity: ${
     j}`);
+  expect(JSON.stringify(a.clearedAfter) === '[]', `the selection cleared after: ${j}`);
   expect(JSON.stringify(a.restored) === JSON.stringify([t(0.3), null, null]), `restored on the selection: ${j}`);
   expect(replayed.after.divergences.length === 0 && JSON.stringify(replayed.after.owns) ===
     JSON.stringify(a.restored), `replayed: ${j}`);
@@ -2060,7 +2145,9 @@ await check('tree menu expand and collapse', async () => {
 });
 // The view's context menu and the tree's focus: a right-click on a part (the mouse unmoved) opens the tree's menu for
 // it, the selection unchanged, the tree's focus (outlined) on its row, revealed in a folded tree; its Hide hides that
-// part alone; on nothing, no menu and the focus where it was; a right-drag (a pan) no menu; a long press with a finger
+// part alone; on nothing, the selection's menu (its items on the selection) and the focus where it was, or with
+// nothing selected the view's (Show all, Select all, Select by ID..., Zoom all), by a long press too; a part's menu's
+// Make selected transparent on the selection, not the part; a right-drag (a pan) no menu; a long press with a finger
 // the menu, its lift no pick; a left click moves the focus to what it picks, and leaves it on nothing; at the detail
 // level, a face's, edge's or vertex's.
 await check('view context menu', async () => {
@@ -2112,6 +2199,40 @@ await check('view context menu', async () => {
     out.beforeEmpty = await look();
     rightClick(empty.x, empty.y);
     out.rightEmpty = await look();
+    const item = (key) => [...document.querySelectorAll('.cv-menu button[role=menuitem]')]
+      .find((b) => b.dataset.action === key);
+    const alphas = () => ({ part: m.ownOverride(part)?.alpha ?? null, other: m.ownOverride(other)?.alpha ?? null });
+    // The selection's menu (the background's, something selected): its Make transparent on the selection.
+    item('makeTransparent')?.click();
+    await frame();
+    out.emptyMade = alphas();
+    // (The selection cleared after: ui.ts's thenClear.)
+    out.emptyCleared = [...ui.selected()];
+    ui.setOverride(other, {});
+    ui.select([other]);
+    await cadViewer.idle();
+    // A part's menu, the selection another part: Make selected transparent on the selection, not on the part.
+    rightClick(spot.x, spot.y);
+    await frame();
+    item('makeSelectedTransparent')?.click();
+    await frame();
+    out.selectedMade = alphas();
+    out.selectedCleared = [...ui.selected()];
+    ui.setOverride(other, {});
+    await cadViewer.idle();
+    elsewhere();
+    // Nothing selected: the view's own menu, on a right-click and on a long press.
+    ui.select([]);
+    rightClick(empty.x, empty.y);
+    out.viewMenu = await look();
+    elsewhere();
+    send('pointerdown', empty.x, empty.y, { pointerType: 'touch', pointerId: 4, button: 0, buttons: 1 });
+    await new Promise((res) => setTimeout(res, 900));
+    out.viewPress = await look();
+    send('pointerup', empty.x, empty.y, { pointerType: 'touch', pointerId: 4, button: 0, buttons: 0 });
+    elsewhere();
+    ui.select([other]);
+    await frame();
     // A long press: the menu while the finger is down, no pick when it lifts, even at once (within a tap's time).
     send('pointerdown', spot.x, spot.y, { pointerType: 'touch', pointerId: 2, button: 0, buttons: 1 });
     const t0 = performance.now();
@@ -2148,7 +2269,7 @@ await check('view context menu', async () => {
     elsewhere();
     return out;
   })()`) as { after: Record<string, unknown> & Record<'right' | 'rightEmpty' | 'beforeEmpty' | 'drag' | 'press' |
-    'lifted' | 'turned' |
+    'lifted' | 'turned' | 'viewMenu' | 'viewPress' |
     'left' | 'leftEmpty' | 'detail', { menu: string[]; focused: number | null; selected: number[]; lit: number }> };
   const a = r.after, j = JSON.stringify(a);
   const other = JSON.stringify([a.other]);
@@ -2156,8 +2277,16 @@ await check('view context menu', async () => {
     && a.right.menu.includes('Select children') && a.right.focused === a.part &&
     JSON.stringify(a.right.selected) === other, `a right-click on a part: ${j}`);
   expect(JSON.stringify(a.hid) === '{"part":true,"other":false}', `its Hide: ${j}`);
-  expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.length === 0 && a.rightEmpty.focused === a.part
-    && a.rightEmpty.lit === 0, `a right-click on nothing: the cursor where it was, its highlight gone: ${j}`);
+  expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.slice(0, 2).join() === 'Details,Visibility and appearance' &&
+    !a.rightEmpty.menu.includes('Pick...') && a.rightEmpty.focused === a.part && a.rightEmpty.lit === 0,
+  `a right-click on nothing, something selected: the selection's menu, the cursor where it was, no highlight: ${j}`);
+  const made = (x: unknown) => JSON.stringify(x);
+  expect(made(a.emptyMade) === made({ part: null, other: 0.3 }) && made(a.emptyCleared) === '[]',
+    `the selection's menu's Make transparent, the selection cleared after: ${j}`);
+  expect(made(a.selectedMade) === made({ part: null, other: 0.3 }) && made(a.selectedCleared) === '[]',
+    `a part's menu's Make selected transparent, the selection cleared after: ${j}`);
+  expect(a.viewMenu.menu.join() === 'Show all,Select all,Select by ID...,Zoom all' &&
+    a.viewPress.menu.join() === a.viewMenu.menu.join(), `on nothing, nothing selected: the view's menu: ${j}`);
   expect(a.drag.menu.length === 0, `a right-drag: ${j}`);
   expect(a.press.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance' && a.press.focused === a.part
     && JSON.stringify(a.lifted.selected) === other &&
@@ -2457,11 +2586,11 @@ await check('pick list', async () => {
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined });
   const ids = (x: number[]) => JSON.stringify(x);
   const menu = a.viewMenu as { text: string; divider: boolean }[];
-  // (Pick... first in the view's, Details after it, then a line before Visibility and appearance; Details first in
-  // the tree's.)
+  // (Pick... first in the view's, Details after it, then Visibility and appearance, no lines between; Details first
+  // in the tree's.)
   expect(menu.slice(0, 3).map((i) => i.text).join() === 'Pick...,Details,Visibility and appearance'
-    && !menu[0]!.divider
-    && menu[2]!.divider && !(a.treeMenu as string[]).includes('Pick...') && (a.treeMenu as string[])[0] === 'Details',
+    && menu.every((i) => !i.divider) && !(a.treeMenu as string[]).includes('Pick...') &&
+    (a.treeMenu as string[])[0] === 'Details',
   `the menus: ${j}`);
   const rows = a.rows as { id: number; name: string; icon: string }[];
   const n = rows.length;
@@ -3658,6 +3787,9 @@ await check('tree', async () => {
     // placement).
     ui.showAll();
     await frame();
+    // (Hide selected cleared the selection, and with it where a shift-click starts: the first part's row clicked again.)
+    click(await rowOf(partIds[1]));
+    await frame();
     // Shift-click: from the row last clicked; with nothing selected (cleared from elsewhere), that row alone.
     click(await rowOf(partIds[2]), false, true);
     await frame();
@@ -3932,22 +4064,312 @@ await check('rendering', async () => {
   })()`) as { after?: { phong: string[]; edges: number; onLayer: number } };
   expect(g.after!.phong.join() === 'MeshPhongMaterial', `Phong faces: ${JSON.stringify(g.after)}`);
   expect(g.after!.edges > 0 && g.after!.onLayer === g.after!.edges, `glTF edges' layer: ${JSON.stringify(g.after)}`);
-  // Transparency: three.js's sorting of transparent objects; N8AO aware of them.
+  // Transparency: the transparent faces drawn after the first render (TransparentPass: render.ts, transparent.ts),
+  // sorted by three.js. AO is the opaque frame's: none on transparent faces (all of as1-clear's are: the frame with
+  // AO is the frame without, but for the opaque edges' own), and kept on the opaque parts behind one (as1 with its
+  // plate transparent: AO darkens). With AO off, the frame is what three.js draws without the pass (its own order).
+  // N8AO's transparency mode off throughout; the pass only while something transparent shows.
   const t = await page(`?url=${encodeURIComponent('/content/as1-clear.glb')}&check`, `(async () => {
+    // (Any WebGL error the load left, apart from what this does after.)
+    const loadError = viewer.renderer.getContext().getError();
     const ms = []; viewer.display.traverse((o) => { if (o.isMesh) ms.push(...[o.material].flat()); });
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement;
+    const c = viewer.composer, passes = () => c.composer.passes.map((p) => p === c.n8ao ? 'n8ao' : p === c.plain ?
+      'plain' : p === viewer.transparentPass ? 'transparent' : p === c.output ? 'output' : p === c.smaa ? 'smaa' :
+      'other');
+    // The frame drawn and read in one task: its pixels, and their mean brightness.
+    const frame = () => { viewer.composer.render(); viewer.composer.render();
+      const w = canvas.width, h = canvas.height, px = new Uint8Array(4 * w * h);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+      return { px, light: sum / (w * h) }; };
+    const diff = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
+    viewer.setRender({ ...viewer.render, ao: true, smaa: false, edges: false, peel: false });
+    const clearPasses = passes();
+    const clearAo = frame().light;
+    viewer.setRender({ ...viewer.render, ao: false });
+    const off = frame();
+    const offPasses = passes();
+    // (Three.js's own drawing of them, the transparent faces' depth unwritten as TransparentPass leaves it.)
+    viewer.composer.setTransparent(undefined);
+    const writes = ms.map((x) => x.depthWrite);
+    for (const x of ms) if (x.transparent) x.depthWrite = false;
+    const unpassed = frame();
+    ms.forEach((x, i) => { x.depthWrite = writes[i]; });
+    viewer.composer.setTransparent(viewer.transparentPass);
     const out = { all: ms.length, clear: ms.filter((m) => m.isMeshPhongMaterial && m.transparent &&
       m.opacity === 0.5).length, aware: viewer.composer.n8ao.configuration.transparencyAware,
-      sorted: viewer.renderer.sortObjects, glError: viewer.renderer.getContext().getError() };
-    // An opaque model next: N8AO told so.
+      sorted: viewer.renderer.sortObjects, clearPasses, offPasses, clearAo, clearNoAo: off.light,
+      unpassedDiff: diff(off.px, unpassed.px), visible: ms.filter((m) => m.visible).length,
+      loadError, glError: gl.getError() };
+    // as1, a part of it transparent: AO kept on the opaque parts.
     await cadViewer.load('/content/as1.glb');
     await cadViewer.idle();
-    return { ...out, opaqueAware: viewer.composer.n8ao.configuration.transparencyAware };
-  })()`) as { after?: { all: number; clear: number; aware: boolean; sorted: boolean; glError: number;
-    opaqueAware: boolean } };
+    const opaquePasses = passes();
+    const plate = ui.panel().model.nodes.find((n) => n.kind === 'part');
+    ui.panel().model.setOpacity([plate.id], 0.3);
+    viewer.appearanceChanged();
+    await viewer.frames.whenIdle();
+    viewer.setRender({ ...viewer.render, ao: true });
+    const mixedAo = frame().light;
+    const mixedPasses = passes();
+    viewer.setRender({ ...viewer.render, ao: false });
+    const mixedNoAo = frame().light;
+    // Each part in turn almost opaque (0.999): its faces drawn after AO, depth tested against the opaque frame's, so
+    // the frame is the opaque one's but for the AO on that part (small); drawn over what's in front of it, large
+    // patches differ. The most pixels differing by more than 40 in a channel, over the parts.
+    viewer.setRender({ ...viewer.render, ao: true });
+    ui.panel().model.setOpacity([plate.id], 'default');
+    viewer.appearanceChanged();
+    await viewer.frames.whenIdle();
+    const base = frame().px;
+    const big = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4)
+      if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 40) n++;
+      return n; };
+    const partNodes = ui.panel().model.nodes.filter((n) => n.kind === 'part');
+    let occluded = 0;
+    for (const n of partNodes) {
+      ui.panel().model.setOpacity([n.id], 0.999);
+      viewer.appearanceChanged();
+      await viewer.frames.whenIdle();
+      occluded = Math.max(occluded, big(base, frame().px));
+      ui.panel().model.setOpacity([n.id], 'default');
+      viewer.appearanceChanged();
+      await viewer.frames.whenIdle();
+    }
+    // A mesh with opaque and transparent faces (its first material a transparent copy): the pass draws only that.
+    // (as1's meshes have one material each: one split into two groups, its first half's material transparent.)
+    let mixed; viewer.display.traverse((o) => { if (!mixed && o.isMesh && o.geometry.index) mixed = o; });
+    let drawnInPass = [];
+    if (mixed) {
+      const g = mixed.geometry.clone(), n = g.index.count, half = Math.floor(n / 6) * 3;
+      g.clearGroups(); g.addGroup(0, half, 0); g.addGroup(half, n - half, 1);
+      const opaque = [mixed.material].flat().find((m) => m.visible) ?? [mixed.material].flat()[0];
+      const clear = opaque.clone(); clear.transparent = true; clear.opacity = 0.5;
+      mixed.geometry = g;
+      mixed.material = [clear, opaque];
+      viewer.materialsChanged();
+      await viewer.frames.whenIdle();
+      const was = mixed.onBeforeRender;
+      mixed.onBeforeRender = (r, s, cam, g, m) => { if (cam.layers.mask === (1 << 4)) drawnInPass.push(m === clear); };
+      frame();
+      mixed.onBeforeRender = was;
+    }
+    return { ...out, opaquePasses, mixedPasses, mixedAo, mixedNoAo, occluded, parts: partNodes.length,
+      mixedFound: !!mixed, drawnInPass, opaqueAware: viewer.composer.n8ao.configuration.transparencyAware };
+  })()`) as { after?: { all: number; clear: number; aware: boolean; sorted: boolean; clearPasses: string[];
+    offPasses: string[]; clearAo: number; clearNoAo: number; unpassedDiff: number; visible: number; loadError: number;
+    glError: number;
+    opaquePasses: string[]; mixedPasses: string[]; mixedAo: number; mixedNoAo: number; occluded: number;
+    parts: number; mixedFound: boolean; drawnInPass: boolean[]; opaqueAware: boolean } };
   const ta = t.after!;
-  expect(ta.all > 0 && ta.clear === ta.all && ta.aware && ta.sorted && ta.glError === 0 && !ta.opaqueAware,
-    `transparency: ${JSON.stringify(ta)}`);
+  const tj = JSON.stringify(ta);
+  expect(ta.loadError === 0, `no WebGL error while loading a transparent model: ${tj}`);
+  expect(ta.all > 0 && ta.clear === ta.all && !ta.aware && ta.sorted && ta.glError === 0 && !ta.opaqueAware,
+    `transparency: ${tj}`);
+  // (The highlights' silhouette last: 'other'.)
+  expect(ta.clearPasses.join() === 'n8ao,transparent,output,other' &&
+    ta.offPasses.join() === 'plain,transparent,output,other' && ta.opaquePasses.join() === 'plain,output,other' &&
+    ta.mixedPasses.join() === 'n8ao,transparent,output,other', `the transparent faces' pass: ${tj}`);
+  expect(Math.abs(ta.clearAo - ta.clearNoAo) < 0.5, `no AO on transparent faces: ${tj}`);
+  expect(ta.mixedNoAo - ta.mixedAo > 1, `AO on the opaque parts with a transparent one: ${tj}`);
+  expect(ta.unpassedDiff === 0 && ta.visible === ta.all, `AO off: the frame three.js draws without the pass, the ` +
+    `materials shown again: ${tj}`);
+  // (Measured on SwiftShader: 3990 pixels with the faces depth tested, 19333 drawn over what's in front.)
+  expect(ta.parts > 1 && ta.occluded < 8000, `transparent faces behind opaque ones stay behind: ${tj}`);
+  expect(ta.mixedFound && ta.drawnInPass.length > 0 && ta.drawnInPass.every(Boolean),
+    `a mesh's opaque faces not drawn again over their AO: ${tj}`);
+  return undefined;
+});
+// Depth peeling (peel.ts): planes facing the camera, the model hidden. Peeled, two overlapping transparent planes
+// come out as three.js draws them sorted far to near, whichever order they're drawn in (renderOrder); sorted the
+// wrong way round they don't (the comparison can tell). A transparent plane behind an opaque one stays
+// hidden. Three planes with the layers limited to 2 lose the farthest; with 3, they don't. With the setting off, or
+// nothing transparent, the peel isn't in the composer and its targets are freed.
+await check('depth peeling', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
+    const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement, c = viewer.composer;
+    viewer.setRender({ ...viewer.render, ao: false, smaa: false, edges: false, peel: false });
+    for (const o of viewer.display.children) o.visible = false;
+    const cam = viewer.camera, target = viewer.controls.target.clone();
+    const towards = cam.position.clone().sub(target).normalize();
+    const size = viewer.modelSphere().radius;
+    // (No THREE in the page: the model's own constructors; Phong faces, as the comparisons are with three.js's own
+    // blending of the same materials.)
+    let model; viewer.display.traverse((o) => { if (!model && o.isMesh) model = o; });
+    const plane = (colour, alpha, along) => {
+      const g = new model.geometry.constructor(), h = size / 2;
+      g.setAttribute('position', new model.geometry.attributes.position.constructor(new Float32Array([-h, -h, 0, h, -h,
+        0, h, h, 0, -h, -h, 0, h, h, 0, -h, h, 0]), 3));
+      g.setAttribute('normal', new model.geometry.attributes.position.constructor(new Float32Array([0, 0, 1, 0, 0, 1, 0,
+        0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+      const mat = [model.material].flat().find((x) => x.isMeshPhongMaterial).clone();
+      mat.color.set(colour); mat.transparent = alpha < 1; mat.opacity = alpha; mat.polygonOffset = false;
+      const m = new model.constructor(g, mat);
+      m.position.copy(target).addScaledVector(towards, along * size);
+      m.lookAt(cam.position);
+      viewer.display.add(m);
+      return m;
+    };
+    const near = plane(0xff0000, 0.5, 0.2), far = plane(0x0000ff, 0.5, -0.2);
+    viewer.materialsChanged();
+    await viewer.frames.whenIdle();
+    const at = target.clone().project(cam);
+    // (Still frames, the peel's whole depth: drawn here, not by the viewer, which tells the peel of runs.)
+    const pixel = () => { viewer.peelPass.still(); c.render(); viewer.peelPass.still(); c.render();
+      const px = new Uint8Array(4);
+      gl.readPixels(Math.round((at.x + 1) / 2 * canvas.width), Math.round((at.y + 1) / 2 * canvas.height), 1, 1,
+        gl.RGBA, gl.UNSIGNED_BYTE, px); return [...px.slice(0, 3)]; };
+    const order = (first, second) => { first.renderOrder = 1; second.renderOrder = 2; };
+    const passes = () => c.composer.passes.map((p) => p === viewer.transparentPass ? 'transparent' : p === c.peel ?
+      'peel' : 'other');
+    // Sorted, far then near (right), and near then far (wrong).
+    order(far, near); const right = pixel();
+    order(near, far); const wrong = pixel();
+    // (Sorted the wrong way round, the far plane still blended in, not hidden by the near one's depth: render.ts's
+    // TransparentPass doesn't write it. The near plane alone for comparison.)
+    far.visible = false; const nearOnly = pixel(); far.visible = true;
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 });
+    const peelPasses = passes();
+    order(far, near); const peeledFarFirst = pixel();
+    order(near, far); const peeledNearFirst = pixel();
+    // Resized between peeled frames (the layers' depth read as a sampler before its target's set up again: allocated
+    // at the old size, the framebuffer incomplete): no WebGL error.
+    const beforeResize = gl.getError(), ratio = viewer.renderer.getPixelRatio();
+    viewer.renderer.setSize(300, 200); c.setSize(300, 200, ratio); pixel();
+    viewer.renderer.setSize(320, 240); c.setSize(320, 240, ratio); pixel();
+    const resizeError = gl.getError();
+    viewer.resize(); await viewer.frames.whenIdle();
+    // A third plane between them: 2 layers lose the farthest (blue), 3 keep it (as sorted).
+    const middle = plane(0x00ff00, 0.5, 0); viewer.materialsChanged(); await viewer.frames.whenIdle();
+    viewer.setRender({ ...viewer.render, peel: false }); far.renderOrder = 1; middle.renderOrder = 2;
+    near.renderOrder = 3; const three = pixel();
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 2 }); const twoLayers = pixel();
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 3 }); const threeLayers = pixel();
+    // The layers by the queries' answers, the viewer left to draw what it wants: 3 planes, Maximum layers 2, settle at
+    // 2, then no more frames; with 5, at 4 (3 found, 1 to see there's no more), likewise.
+    const p = viewer.peelPass;
+    const settle = async () => { for (let i = 0; i < 20; i++) { await viewer.frames.whenIdle();
+      await new Promise((r) => setTimeout(r, 100)); } const f = viewer.frames.frames;
+      await new Promise((r) => setTimeout(r, 500)); return { peeled: p.peeled, quiet: viewer.frames.frames === f }; };
+    // (2 first: from there, 5 reaches 4 only by the viewer drawing again when asked, onMore.)
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 2 }); viewer.redraw(); const settled2 = await settle();
+    // (Asked for: counted, other frames may come meanwhile and draw the depth anyway.)
+    const hooked = typeof p.onMore === 'function', viewerMore = p.onMore;
+    // (The depth known taken back to 1, so 4 is reached only by asking: 2, then 3, then 4.)
+    let asks = 0; p.onMore = () => { asks++; viewerMore?.(); }; p.needed = 1;
+    // (Each frame's layers recorded: asked for, they only grow, none drawn as a run's with fewer.)
+    const recorded = []; const render = p.render.bind(p);
+    p.render = (...x) => { render(...x); recorded.push(p.peeled); };
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); viewer.redraw(); const settled5 = await settle();
+    const settling = recorded.splice(0);
+    p.onMore = viewerMore;
+    // Moving, frames 100 ms apart: down to 1 layer; still again: the whole depth.
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); await settle();
+    const movingPeeled = [];
+    for (let k = 0; k < 6; k++) { p.motion(true, 1e6 + 100 * k); c.render(); movingPeeled.push(p.peeled); }
+    p.motion(false, 1e6 + 1000); c.render(); const stillPeeled = p.peeled;
+    // Frames close together with the camera still (the pointer's hover redrawing): likewise down to 1; once they
+    // stop, a frame with the whole depth (3 planes: 4), the peel asking for it.
+    const runPeeled = [];
+    for (let k = 0; k < 6; k++) { p.motion(false, 2e6 + 100 * k); c.render(); runPeeled.push(p.peeled); }
+    recorded.length = 0;
+    await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
+    const afterRun = p.peeled, afterRunFrames = recorded.splice(0);
+    p.render = render;
+    // An opaque plane in front of the far one, behind the near: the far one hidden, as sorted.
+    viewer.display.remove(middle);
+    const wall = plane(0xffffff, 1, 0); viewer.materialsChanged(); await viewer.frames.whenIdle();
+    viewer.setRender({ ...viewer.render, peel: false }); const walled = pixel();
+    viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); order(far, near); const peeledWalled = pixel();
+    // Off, and nothing transparent: no peel, no targets.
+    viewer.setRender({ ...viewer.render, peel: false });
+    await viewer.frames.whenIdle();
+    const offPasses = passes(), offTargets = !!c.peel.targets;
+    viewer.setRender({ ...viewer.render, peel: true });
+    for (const m of [near, far]) viewer.display.remove(m);
+    viewer.materialsChanged(); await viewer.frames.whenIdle();
+    const opaquePasses = passes();
+    return { nearOnly, beforeResize, resizeError, settled5, settled2, hooked, asks, settling, afterRunFrames, movingPeeled, stillPeeled, runPeeled, afterRun,
+      right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
+      peeledWalled, offPasses, offTargets, opaquePasses, glError: gl.getError() };
+  })()`) as { after?: { nearOnly: number[]; beforeResize: number; resizeError: number; settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
+    hooked: boolean; asks: number; settling: number[]; afterRunFrames: number[]; movingPeeled: number[];
+    stillPeeled: number; runPeeled: number[]; afterRun: number; right: number[]; wrong: number[]; peelPasses: string[];
+    peeledFarFirst: number[];
+    peeledNearFirst: number[]; three: number[]; twoLayers: number[]; threeLayers: number[]; walled: number[];
+    peeledWalled: number[]; offPasses: string[]; offTargets: boolean; opaquePasses: string[]; glError: number } };
+  const a = r.after!;
+  const j = JSON.stringify(a);
+  // (Peeled colours go through half floats: within 2 of three.js's own blending.)
+  const near = (x: number[], y: number[]) => x.every((v, i) => Math.abs(v - y[i]!) <= 2);
+  expect(!near(a.right, a.wrong), `the planes' order shows: ${j}`);
+  expect(!near(a.wrong, a.nearOnly), `sorted the wrong way round, the far plane still shows (no depth written): ${j}`);
+  expect(a.peelPasses.includes('peel') && !a.peelPasses.includes('transparent'),
+    `peeling in the composer: ${j}`);
+  expect(near(a.peeledFarFirst, a.right) && near(a.peeledNearFirst, a.right), `peeled, either order: ${j}`);
+  expect(a.beforeResize === 0 && a.resizeError === 0, `resized between peeled frames: ${j}`);
+  expect(near(a.threeLayers, a.three) && !near(a.twoLayers, a.three), `the layers' limit: ${j}`);
+  expect(near(a.peeledWalled, a.walled), `a transparent plane behind an opaque one: ${j}`);
+  expect(a.settled5.peeled === 4 && a.settled5.quiet && a.settled2.peeled === 2 && a.settled2.quiet,
+    `the layers by the queries, settled: ${j}`);
+  expect(a.hooked && a.asks > 0, `a still frame finding more asks the viewer for another: ${j}`);
+  expect(a.settling.length > 0 && a.settling.every((n, i) => i === 0 || n >= a.settling[i - 1]!),
+    `the frames asked for drawn still, their layers only growing: ${j}`);
+  expect(a.afterRunFrames[0] === 4, `after a run, the first frame the whole depth: ${j}`);
+  expect(a.runPeeled.at(-1) === 1 && a.afterRun === 4, `a run of frames with the camera still, then still: ${j}`);
+  expect(a.movingPeeled.at(-1) === 1 && a.stillPeeled >= 3, `the layers while moving and still: ${j}`);
+  expect(!a.offPasses.includes('peel') && a.offPasses.includes('transparent') && !a.offTargets,
+    `peeling off: ${j}`);
+  expect(!a.opaquePasses.includes('peel') && !a.opaquePasses.includes('transparent'), `nothing transparent: ${j}`);
+  expect(a.glError === 0, `WebGL error ${a.glError}`);
+  return undefined;
+});
+// The rendering benchmark (bench.ts): every case in order, the sorted and opaque ones peeling nothing, the peeled
+// ones 1 to their maximum (the default, 8, for half the parts); after it, the render settings and the
+// opacity overrides as they were (one set before it kept); About links to it; `?bench` shows its results.
+await check('bench', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
+    const before = JSON.stringify(viewer.render), m = ui.panel().model;
+    const kept = m.nodes.find((n) => n.kind === 'part');
+    m.setOpacity([kept.id], 0.5); viewer.appearanceChanged(); await viewer.frames.whenIdle();
+    const overrides = JSON.stringify(m.overrides());
+    const b = await cadViewer.bench();
+    // About's link to it.
+    ui.controls().find((c) => c.key === 'About...').$button.click();
+    await new Promise((r) => setTimeout(r, 300));
+    const link = !!document.querySelector('[data-key="about"] [data-action="benchmark"]');
+    document.querySelector('[data-key="about"] button[value="close"]')?.click();
+    return { cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
+      peeled: b.rows.map((x) => x.peeled), times: b.rows.every((x) => x.median > 0 && x.p90 >= x.median),
+      parts: b.parts, triangles: b.triangles, device: b.device, render: JSON.stringify(viewer.render) === before,
+      overrides: JSON.stringify(m.overrides()) === overrides && overrides.includes('0.5'), link };
+  })()`) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number; triangles: number;
+    device: string; render: boolean; overrides: boolean; link: boolean } };
+  const a = r.after!;
+  const j = JSON.stringify(a);
+  const general = ['as shown', 'defaults', 'no ambient occlusion', 'no SMAA', 'no edges', 'thin edges',
+    'AO quality Performance', 'no AO, SMAA or edges'];
+  const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all at 0.3, peeled:${k}`);
+  expect(a.cases.join() === [...general, 'all at 0.3, sorted', ...peeledCases, 'half at 0.3, sorted',
+    'half at 0.3, peeled:8'].join(), `the cases: ${j}`);
+  // ('as shown' has a part at 0.5: peeled, up to the default 8.)
+  expect(a.peeled[0]! >= 1 && a.peeled[0]! <= 8 && a.peeled.slice(1, 9).every((p) => p === 0) &&
+    a.peeled.slice(9, 17).every((p, i) => p >= 1 && p <= i + 1) && a.peeled[17] === 0 && a.peeled[18]! >= 1 &&
+    a.peeled[18]! <= 8, `the layers peeled: ${j}`);
+  expect(a.times && a.parts === 18 && a.triangles === triangles && a.device === 'desktop',
+    `the timings and model (${triangles} triangles): ${j}`);
+  expect(a.render && a.overrides, `the settings and overrides as they were: ${j}`);
+  expect(a.link, `About's link to it: ${j}`);
+  const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench`, `(async () => {
+    for (let i = 0; i < 900 && !document.querySelector('[data-key="bench"]'); i++)
+      await new Promise((r) => setTimeout(r, 200));
+    const dialog = document.querySelector('[data-key="bench"]');
+    return { shown: !!dialog, rows: dialog ? dialog.querySelectorAll('tr').length : 0,
+      json: dialog ? JSON.parse(dialog.querySelector('textarea').value).rows.length : 0 };
+  })()`) as { after?: { shown: boolean; rows: number; json: number } };
+  expect(d.after!.shown && d.after!.rows === 20 && d.after!.json === 19, `?bench: ${JSON.stringify(d.after)}`);
   return undefined;
 });
 // Sections on the STEP assembly: a plane across X through the middle cuts the model (the renderer's clipping
@@ -4585,7 +5007,7 @@ await check('operation notices', async () => {
     const done = exp.getValue().call(exp.object);
     const d = await until(() => document.querySelector('dialog.cv-dialog[open]'), 'the export dialog');
     const s = d.querySelector('select[data-key=format]');
-    s.value = 'threejs';
+    s.value = 'gltf';
     s.dispatchEvent(new Event('change'));
     const box = d.querySelector('input[data-key=shown]');
     box.checked = true;
@@ -4854,7 +5276,8 @@ await check('selection buttons in the tree', async () => {
     o.exitReveal === false, `nothing selected, Selection's buttons greyed but Exit reveal: ${j}`);
   // (Hide or Show greyed where they'd change nothing: the root is shown.)
   expect(JSON.stringify(o.menuGreyed) === JSON.stringify(['Show', 'Select none', 'Invert selection', 'Hide selected',
-    'Show selected', 'Reveal selected', 'Selected details']) && JSON.stringify(o.menuUngreyed) === '["Show"]'
+    'Show selected', 'Make selected transparent', 'Restore selected opacity', 'Reveal selected', 'Selected details']) &&
+    JSON.stringify(o.menuUngreyed) === '["Show"]'
     && o.menuExitReveal === false,
   `nothing selected, the tree's menu's items on the selection greyed: ${j}`);
   return undefined;
@@ -5387,7 +5810,8 @@ await check('phone', async () => {
   expect(r.then?.focus.panel === true && !r.then.focus.select, `Override Appearance's focus on a touch screen: ${
     JSON.stringify(r.then?.focus)}`);
   expect(a.device.detected === 'phone' && a.device.used === 'phone' && a.device.profile === 'coarse' &&
-    a.triangles === coarseTriangles, `a phone, meshed coarse (${coarseTriangles} triangles): ${j}`);
+    a.triangles === healedCoarseTriangles,
+  `a phone, meshed coarse and healed (${healedCoarseTriangles} triangles): ${j}`);
   expect(a.overscroll === 'none' && a.touch > 0 && a.workers <= 3 && a.handle === 'none' && a.tab === 'flex' &&
     a.edgeStyle === 'thin', `phone settings (thin edges too; the tab, not the strip): ${j}`);
   expect(!!a.spot, `no part to tap: ${j}`);
@@ -6023,14 +6447,14 @@ await check('heal pcurveMissing', async () => {
 // with backend=kerne and no fallback, its triangles those it gives here in Node, at the controls' default min angle and
 // at 0 (fewer, the request's minAngle) after Mesh again, in meshedWith; its two controls in B-Rep Meshing (no folder
 // of tess-kerne's); healing in the same
-// workers before kerne meshes, on (heal.stp's fixes said) and off; keepFailing=1, a face that kerne fails by
-// construction (conical-surface's #77 at a deflection of 1.2e-6 mm, past its point cap, set in the page: the address
-// sets no deflection)
-// meshed then (kerne given KEEP_FAILING), its pool's meshes not cached (no lookups, though the assembly's are cached
-// from above), the backend saying so; minAngle= ignored with another backend, said.
+// workers before kerne meshes, on (heal.stp's fixes said) and off; keepFailing=1 (kerne given KEEP_FAILING), its
+// pool's meshes not cached (no lookups, though the assembly's are cached from above), the backend saying so, and a
+// face kerne folds (face-failed's #20019, its fallback none) kept, where without it the face is withheld; minAngle=
+// ignored with another backend, said.
 await check('tess-kerne', async () => {
   const placedTriangles = async (minAngle?: number) => {
-    const { scene: s } = await importStep(fs.readFileSync(step));
+    // (Unhealed, as the page meshes it.)
+    const { scene: s } = await importStep(fs.readFileSync(step), { heal: { heal: false } });
     const t = new KerneTessellator();
     await t.init();
     const { meshes } = await tessellateScene(s, new StepTessellator(t), { target: 'rendering',
@@ -6115,23 +6539,21 @@ await check('tess-kerne', async () => {
   // (Its fallback, SMLib, cached; kerne's pool not: as1 meshed by kerne alone, so no lookups at all.)
   expect(!e.meshing.cache || (e.meshing.cache.misses === 0 && e.meshing.cache.hits === 0),
     `keepFailing=1, kerne cached: ${l}`);
+  // A face tess-kerne folds (face-failed's #20019), its fallback none: withheld, its error the target's verdict; with
+  // keepFailing=1, kept as tess-kerne made it, unjudged.
   for (const keep of ['0', '1']) {
-    const f = await page(`?backend=kerne&fallback=none&keepFailing=${keep}&check`, `(async () => {
+    const f = await page(`?url=${encodeURIComponent('/content/face-failed.stp')}&backend=kerne&fallback=none`
+      + `&keepFailing=${keep}&check`, `(async () => {
       await cadViewer.ready;
-      ui.setMeshing({ profile: 'custom', linearDeflection: 1.2e-6 });
-      await ui.openUrl('/content/conical-surface.step');
       await cadViewer.idle();
       const ds = viewer.model.diagnostics;
-      return { parts: viewer.model.parts, errors: ds.filter((d) => d.severity === 'error').map((d) => d.message),
-        failed: ds.filter((d) => d.code === 'mesh.facesFailed').length,
-        deflection: viewer.model.meshedWith.linearDeflection,
-        kept: ds.filter((d) => d.code === 'mesh.keptDefects').map((d) => d.data.defects.map((x) => x.entityId)) };
-    })()`) as { after: { parts: { total: number; done: number; failed: number }; errors: string[]; failed: number;
-      deflection: number; kept: number[][] } };
+      return { parts: viewer.model.parts, keep: viewer.model.meshedWith.keepFailing,
+        withheld: ds.filter((d) => d.code === 'face.verdict' && d.data.error).map((d) => d.data.face) };
+    })()`) as { after: { parts: { total: number; done: number; failed: number }; keep: boolean;
+      withheld: number[] } };
     const g = f.after, m = JSON.stringify(g);
-    // (At its point cap: kept with its defect said by default, keepDefects; kept as it is, unjudged, keepFailing=1.)
-    expect(g.deflection === 1.2e-6 && !g.failed && (keep === '1'
-      || (g.kept.length === 1 && g.kept[0]!.includes(77))), `conical-surface at 1.2e-6, keepFailing=${keep}: ${m}`);
+    expect(g.parts.done === 1 && g.keep === (keep === '1') && (keep === '1' ? g.withheld.length === 0
+      : g.withheld.includes(20019)), `face-failed, its fallback none, keepFailing=${keep}: ${m}`);
   }
   const o = await page(`?url=${encodeURIComponent('/content/as1.stp')}&backend=occt&minAngle=5&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -6143,7 +6565,7 @@ await check('tess-kerne', async () => {
 });
 // B-Rep Meshing's Target (tessellation.ts's target, rendering by default): what the meshes are for, sent with each
 // request; another target and Mesh again meshes for it (its judge's diagnostics say so), recorded as the control; the
-// address's target= opens with it, a bad one said and left out.
+// address's target= opens with it, and the page's link carries it (not the default's), a bad one said and left out.
 await check('meshing target', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -6154,7 +6576,8 @@ await check('meshing target', async () => {
     const under = (name) => viewer.model.diagnostics.filter((d) => (typeof d.data?.target === 'string'
       ? d.data.target : d.data?.target?.name) === name).length;
     const first = { value: t.getValue(), options: [...t.$select.options].map((o) => o.textContent),
-      meshedWith: viewer.model.meshedWith.target, rendering: under('rendering'), analysis: under('analysis') };
+      meshedWith: viewer.model.meshedWith.target, rendering: under('rendering'), analysis: under('analysis'),
+      linkTarget: new URL(ui.link?.() ?? 'x:').searchParams.get('target') };
     cadViewer.record(true);
     // (Chosen and pressed as a user does: a change by setValue isn't a recorded one.)
     t.$select.selectedIndex = 2;
@@ -6169,21 +6592,23 @@ await check('meshing target', async () => {
     return { first, after, events: rec.events.filter((e) => e.type === 'control').map((e) => e.path + '=' +
       JSON.stringify(e.value ?? null)) };
   })()`) as { after: { first: { value: string; options: string[][]; meshedWith: string; rendering: number;
-    analysis: number }; after: { meshedWith: string; rendering: number; analysis: number };
+    analysis: number; linkTarget: string | null }; after: { meshedWith: string; rendering: number; analysis: number };
     events: string[] } };
   const a = r.after, j = JSON.stringify(a);
   // (as1 passes rendering, so nothing is said under it; analysis says why its faces fail.)
   expect(a.first.value === 'rendering' && a.first.meshedWith === 'rendering' && a.first.rendering === 0
-    && a.first.analysis === 0 && a.first.options.join() === 'Rendering,Manufacturing,Analysis',
-  `rendering by default: ${j}`);
+    && a.first.analysis === 0 && a.first.options.join() === 'Rendering,Manufacturing,Analysis' &&
+    a.first.linkTarget === null, `rendering by default, not in the link: ${j}`);
   expect(a.after.meshedWith === 'analysis' && a.after.analysis > 0 && a.after.rendering === 0,
     `analysis, meshed again: ${j}`);
   expect(a.events.includes('Settings/B-Rep Meshing/Target="analysis"'), `recorded: ${j}`);
   const q = await page(`?url=${encodeURIComponent('/content/as1.stp')}&target=manufacturing&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
-    return { target: viewer.settings.target, meshedWith: viewer.model.meshedWith.target };
-  })()`) as { after: { target: string; meshedWith: string } };
-  expect(q.after.target === 'manufacturing' && q.after.meshedWith === 'manufacturing', `target=: ${JSON.stringify(q)}`);
+    return { target: viewer.settings.target, meshedWith: viewer.model.meshedWith.target, link: ui.link?.() };
+  })()`) as { after: { target: string; meshedWith: string; link?: string } };
+  expect(q.after.target === 'manufacturing' && q.after.meshedWith === 'manufacturing' &&
+    new URL(q.after.link ?? 'x:').searchParams.get('target') === 'manufacturing',
+  `target=, opened with and linked: ${JSON.stringify(q)}`);
   const bad = await page(`?url=${encodeURIComponent('/content/as1.stp')}&target=print&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     return { target: viewer.settings.target, problems: cadViewer.addressProblems() };
@@ -6329,13 +6754,14 @@ await check('link to this view', async () => {
     === 'thin', `a phone: off, its thin edges (not the desktop's) only; on, coarse and thin: ${j}`);
   return undefined;
 });
-// Going to a face from the address, and why it failed: conical-surface with kerne alone at a deflection of 1.2e-6 mm
-// from the address (linearDeflection=: custom, in meshedWith, in the page's link), face=77 (a face kerne fails by
-// construction there, at its point cap): selected, the tree's detail on, revealed and zoomed to (the camera nearer than
-// the whole model's), its Details saying it failed and why (the target's cause), the problems dialog (check=dialogs)
-// with its error (kept with its defect, a warning, but past the rendering target's triangle ceiling, so withheld); with
-// keepFailing=1 (no target then) and heal=1 the same link selects the face meshed (triangles, no cause); part=12 the
-// part; an id matching nothing, one that isn't an id, and a profile= that names none, said in the address's problems.
+// Going to a face from the address, and why it failed: face-failed with kerne alone at the medium profile's deflection
+// from the address (linearDeflection=: custom, in meshedWith, in the page's link), face=20019 (face-failed's face that
+// tess-kerne folds, its fallback none): selected, the tree's detail on, revealed and zoomed to (the camera nearer than
+// the whole model's), its Details saying it failed and why (the target's cause, crit-folds), the problems dialog
+// (check=dialogs) with its error; with keepFailing=1 (no target then) and heal=1 the same link selects the face meshed
+// (triangles, no cause); on conical-surface, part=12 the part; an id matching nothing, one that isn't an id, and a
+// profile= that names none, said in the address's problems. (What happens at tess-kerne's point cap is cad-scene's
+// tests'.)
 await check('go to a face', async () => {
   const look = `(async () => {
     await cadViewer.idle();
@@ -6350,7 +6776,7 @@ await check('go to a face', async () => {
       details: ui.details(), panel: document.getElementById('details').textContent,
       height: (viewer.camera.top - viewer.camera.bottom) / viewer.camera.zoom,
       meshedWith: viewer.model.meshedWith, link: ui.link?.(),
-      verdict: viewer.model.diagnostics.find((x) => x.code === 'face.verdict' && x.data.face === 77 && x.data.error),
+      verdict: viewer.model.diagnostics.find((x) => x.code === 'face.verdict' && x.data.face === 20019 && x.data.error),
       kept: viewer.model.diagnostics.filter((x) => x.code === 'mesh.keptDefects').map((x) => ({
         severity: x.severity, defects: x.data.defects.map((y) => ({ face: y.entityId, capped: !!y.capped })) })) };
     viewer.zoomAll();
@@ -6365,32 +6791,31 @@ await check('go to a face', async () => {
     verdict?: { message: string; data: { by: string; findings: { criterion: string }[] } };
     kept: { severity: string; defects: { face: number; capped: boolean }[] }[];
     meshedWith: { backend: string; keepFailing: boolean; heal: boolean; profile: string; linearDeflection: number } };
-  const url = `?url=${encodeURIComponent('/content/conical-surface.step')}&backend=kerne&fallback=none`
-    + '&linearDeflection=1.2e-6';
-  const f = (await page(`${url}&face=77&check=dialogs`, look) as { after: Got }).after, j = JSON.stringify(f);
-  expect(f.meshedWith.profile === 'custom' && f.meshedWith.linearDeflection === 1.2e-6
-    && new URL(f.link ?? 'x:').searchParams.get('linearDeflection') === '0.0000012'
+  // (The medium profile's deflection given: custom, the same meshes.)
+  const url = `?url=${encodeURIComponent('/content/face-failed.stp')}&backend=kerne&fallback=none`
+    + '&linearDeflection=0.1';
+  const f = (await page(`${url}&face=20019&check=dialogs`, look) as { after: Got }).after, j = JSON.stringify(f);
+  expect(f.meshedWith.profile === 'custom' && f.meshedWith.linearDeflection === 0.1
+    && new URL(f.link ?? 'x:').searchParams.get('linearDeflection') === '0.1'
     && new URL(f.link ?? 'x:').searchParams.get('edgeAngularDeflection') === '7.5', `the address's deflection, `
     + `meshed with and linked: ${j}`);
-  expect(f.selected.length === 1 && f.selected[0]!.endsWith('/face#77') && f.detail, `face=77 selected: ${j}`);
+  expect(f.selected.length === 1 && f.selected[0]!.endsWith('/face#20019') && f.detail, `face=20019 selected: ${j}`);
   expect(f.height < f.all, `zoomed to it: ${j}`);
-  // (At its point cap there, tess-kerne keeps the face with its mesh, keepDefects, a warning; but its triangles are
-  // past the rendering target's ceiling, `crit-triangles`, so the target withholds it: failed, its error the cause.)
+  // (Folded, an error under the rendering target: withheld, failed, its error the cause.)
   expect(f.details.includes('Failed to mesh: its outline is drawn in red') && !!f.verdict
     && f.verdict.data.by === 'tess-kerne'
-    && f.verdict.data.findings.map((x) => x.criterion).join() === 'crit-triangles'
+    && f.verdict.data.findings.map((x) => x.criterion).includes('crit-folds')
     && f.details.includes(`Cause: ${f.verdict.message}`), `its Details: ${j}`);
-  expect(f.rows.length === 1 && f.rows[0]![0] === 'error #77' && f.kept.length === 1
-    && f.kept[0]!.severity === 'warning' && JSON.stringify(f.kept[0]!.defects) === '[{"face":77,"capped":true}]',
-    `kept with its defect said, then withheld: ${j}`);
+  expect(f.rows.length === 1 && f.rows[0]![0] === 'error #20019', `its error in the problems: ${j}`);
   expect(!f.problems.length, `nothing said: ${j}`);
-  const k = (await page(`${url}&keepFailing=1&heal=1&face=77&check`, look) as { after: Got }).after;
+  const k = (await page(`${url}&keepFailing=1&heal=1&face=20019&check`, look) as { after: Got }).after;
   const l = JSON.stringify(k);
   expect(k.meshedWith.keepFailing && k.meshedWith.heal && k.selected.length === 1
-    && k.selected[0]!.endsWith('/face#77'), `keepFailing=1, heal=1, face=77: ${l}`);
+    && k.selected[0]!.endsWith('/face#20019'), `keepFailing=1, heal=1, face=20019: ${l}`);
   expect(k.details.some((x) => /^Triangles: [1-9]/.test(x)) && !k.details.some((x) => x.startsWith('Cause:'))
     && !k.details.some((x) => x.startsWith('Failed')), `the face kept, meshed: ${l}`);
-  const p = (await page(`${url}&part=12&face=999999,x1&profile=best&check`, look) as { after: Got }).after;
+  const conical = `?url=${encodeURIComponent('/content/conical-surface.step')}&backend=kerne&fallback=none`;
+  const p = (await page(`${conical}&part=12&face=999999,x1&profile=best&check`, look) as { after: Got }).after;
   const q = JSON.stringify(p);
   expect(p.selected.length === 1 && !p.selected[0]!.includes('face#'), `part=12: ${q}`);
   const has = (x: object) => p.problems.some((y) => JSON.stringify(y) === JSON.stringify(x));
@@ -7437,7 +7862,9 @@ await check('keyboard shortcuts', async () => {
     out.shifted.push(key('@', { code: 'Digit2', shiftKey: true }), key('3'));
     control('Fit').setValue(true);
     out.shiftedCalls = take();
-    out.h = [key('h'), hidden()];
+    out.h = [key('h'), hidden(), ui.selected().length];
+    // (h cleared the selection: selected again for s.)
+    ui.select([part.id]);
     out.s = [key('s'), hidden()];
     // (Escape does nothing: the selection kept.)
     ui.select([part.id]);
@@ -7496,7 +7923,7 @@ await check('keyboard shortcuts', async () => {
   })()`, { first: `localStorage.removeItem('kerne-gui.keyboard');` }) as { after: { f: [boolean, string[]];
     fSelected: [boolean, string[]]; views: boolean[]; viewCalls: string[]; shifted: boolean[];
     shiftedCalls: string[]; e: string[];
-    h: [boolean, boolean]; s: [boolean, boolean]; escape: [boolean, number]; space: [boolean, number];
+    h: [boolean, boolean, number]; s: [boolean, boolean]; escape: [boolean, number]; space: [boolean, number];
     tree: boolean[]; g: string[];
     control: string; ignored: boolean[];
     ignoredCalls: string[]; recorded: string[]; hints: [string, string, boolean, boolean, boolean][] } };
@@ -7508,7 +7935,8 @@ await check('keyboard shortcuts', async () => {
     'fit isoLeftFront', `1 to 9 then 0: the views, in order, fitting: ${j}`);
   expect(a.shifted.join() === 'true,true,true,true,true' && a.shiftedCalls.join() ===
     'front,isoBackLeft,isoLeftFront,fit back,left', `shift: Fit the other way: ${j}`);
-  expect(a.h.join() === 'true,true' && a.s.join() === 'true,false', `h hides the selection, s shows it: ${j}`);
+  expect(a.h.join() === 'true,true,0' && a.s.join() === 'true,false',
+    `h hides the selection and clears it, s shows it: ${j}`);
   expect(a.escape.join() === 'false,1' && a.space.join() === 'true,0',
     `Space: nothing selected; Escape: left alone: ${j}`);
   expect(a.tree[0] !== a.tree[1] && a.tree[0] === a.tree[2], `t: the tree shown or not: ${j}`);
@@ -7885,13 +8313,17 @@ await check('control folders', async () => {
     // Older recordings: Details, and the opacity controls before their folder, replayed as the controls now. (A part
     // selected: the opacity buttons are greyed with nothing selected, a press of one then doing nothing.)
     const control = (name) => ui.controls().find((c) => c.key === name);
-    ui.select([viewer.nodes.nodes.find((n) => n.kind === 'part').id]);
+    const onePart = viewer.nodes.nodes.find((n) => n.kind === 'part').id;
+    ui.select([onePart]);
     cadViewer.record(true);
     control('Selected details').setValue('off');
     control('Selected details')._callOnFinishChange();
     control('Opacity').setValue(0.3);
     control('Opacity')._callOnFinishChange();
     control('Make transparent').$button.click();
+    // (Make transparent cleared the selection: selected again, through the interface, which replay makes again, so
+    // Restore opacity isn't greyed.)
+    cadViewer.select([viewer.nodes.pathOf(onePart)]);
     control('Restore opacity').$button.click();
     const rec = cadViewer.record(false);
     const paths = rec.events.filter((e) => e.type === 'control').map((e) => e.path);
@@ -7922,13 +8354,14 @@ await check('control folders', async () => {
         return ui.settings.controllers.find((x) => x.domElement === el).key;
       }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults', 'Reset lighting to defaults'].map((k) =>
         ui.settings.controllersRecursive()
-        .find((x) => x.key === k).$name.textContent), enabled: !!b && !b._disabled && document.fullscreenEnabled };
+        .find((x) => x.key === k).$name.textContent),
+      lightingTitle: ui.settings.folders.find((f) => f.key === 'Lighting')?._title, enabled: !!b && !b._disabled && document.fullscreenEnabled };
   })()`, { then: async (sessionId) => {
     const on = await evaluate(sessionId, press);
     const off = await evaluate(sessionId, press);
     return { on, off };
   } }) as { after: { file: string[]; view: string[]; selection: string[]; rendering: boolean; settings: unknown[];
-    enabled: boolean; renamed: string[];
+    enabled: boolean; renamed: string[]; lightingTitle: string;
     transparency: { list: string[]; closed: boolean; parent: boolean; last: boolean }; paths: string[];
     old: { divergences: Div[]; applied: number; steps: number }; replayed: unknown[] };
     then: { on: { full: boolean; label: string; shown: string }; off: { full: boolean; label: string;
@@ -7952,9 +8385,9 @@ await check('control folders', async () => {
   expect(!a.rendering, `no Rendering: ${j}`);
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
-  // (By their keys: four reworded keep their old ones, shown as reworded.)
-  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use lighting defaults',
-    `reworded: ${j}`);
+  // (By their keys: four reworded keep their old ones, shown as reworded; Rendering's folder its old key, Lighting.)
+  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use rendering defaults' &&
+    a.lightingTitle === 'Rendering', `reworded: ${j}`);
   expect(JSON.stringify(a.settings) === JSON.stringify(['Text encoding (STEP)', 'Theme', 'Device', 'Layout',
     ['Interaction', true, ['Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube',
       'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving',
@@ -7964,7 +8397,8 @@ await check('control folders', async () => {
       'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)',
       'Use appearance defaults']],
     ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
-      'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality', 'Reset lighting to defaults']],
+      'Ambient occlusion', 'AO intensity', 'AO radius (pixels)', 'AO quality', 'Depth-peeled transparency',
+      'Maximum layers', 'Reset lighting to defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
       'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Min triangle corner (degrees)',
@@ -8792,13 +9226,13 @@ await check('model details', async () => {
   };
   const a = await run('as1-authored.stp', 'x');
   const p = await run('as1.stp', 'escape');
-  const b = await run('bare.json', 'escape');
+  const b = await run('bare.gltf', 'escape');
   const d = await run('as1-published.stpZ', 'x');
   const j = JSON.stringify({ a, p, b, d });
   const row = (r: Shown, l: string) => r.rows.find(([k]) => k === l)?.[1];
-  expect(a.file === 'as1-authored.stp (Ann B)' && p.file === 'as1.stp' && b.file === 'bare.json',
+  expect(a.file === 'as1-authored.stp (Ann B)' && p.file === 'as1.stp' && b.file === 'bare.gltf',
     `the author after the name: ${j}`);
-  expect(a.lead === 'Current model (details, errors/warnings):' && a.key === 'modelDetails',
+  expect(a.lead === 'Current model (details, errors/warnings, rendering benchmark):' && a.key === 'modelDetails',
     `the link and title: ${j}`);
   // (The file's name above its header's, which names it as the writer chose: an id, often.)
   expect(row(a, 'File') === 'as1-authored.stp' && row(a, 'Format') === 'step' &&
@@ -8819,17 +9253,17 @@ await check('model details', async () => {
   expect(!!a.cell?.onTop && a.selected === a.cell.text && !a.moved, `its text selected by a drag: ${j}`);
   expect(a.closed.details && a.closed.about && p.closed.details && p.closed.about, `closed, About still open: ${j}`);
   expect(p.escKept === true && b.escKept === true, `Escape closes neither: ${j}`);
-  expect(JSON.stringify(b.rows) === '[["File","bare.json"],["Format","threejs"]]' &&
-    JSON.stringify(b.texts) === '["The file\'s own metadata:","No additional details available."]',
-  `nothing but the format: ${j}`);
+  // (A glTF file says no more than its format and its version, which glTF requires.)
+  expect(JSON.stringify(b.rows) === '[["File","bare.gltf"],["Format","gltf"],["Asset / Version","2.0"]]' &&
+    JSON.stringify(b.texts) === '["The file\'s own metadata:"]', `nothing but the format and version: ${j}`);
   return undefined;
 });
-// Mirrored and sheared placements (as1-transforms.json), read rigid, their stretches baked into copies of the parts:
+// Mirrored and sheared placements (as1-transforms.3mf), read rigid, their stretches baked into copies of the parts:
 // a mirrored part picked on its near side where it's drawn, as an unmirrored one is, its placement a rotation (this
 // file's parts are drawn both sides: the copy's winding is cad-scene's rigid.test.ts's); its Details and Model Details
 // saying what's stretched; the export dialog warning of nothing.
 await check('transforms', async () => {
-  const r = await page(`?url=${encodeURIComponent('/content/as1-transforms.json')}&check`, `(async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1-transforms.3mf')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const wait = async (f) => { for (let t = 0; t < 400; t++) { const v = f(); if (v) return v;
       await new Promise((res) => setTimeout(res, 25)); } };
@@ -8881,7 +9315,7 @@ await check('transforms', async () => {
     const e = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
     const format = e.querySelector('select[data-key=format]');
     const warned = {};
-    for (const f of ['glb', 'gltf', 'threejs', '3mf']) {
+    for (const f of ['glb', 'gltf', '3mf']) {
       format.value = f;
       format.dispatchEvent(new Event('change'));
       warned[f] = [...e.querySelectorAll('p.warning')].filter((p) => !p.hidden).map((p) => p.textContent).join(' ')
@@ -8974,7 +9408,7 @@ await check('content root listing', async () => {
   // Without it (deleted): no rows.
   fs.rmSync(listed.file);
   const none = ((await page('?check', look)) as { after: Looked }).after;
-  expect(a.listed.length === listed.count && a.listed.includes('as1.stp') && a.listed.includes('bare.json'),
+  expect(a.listed.length === listed.count && a.listed.includes('as1.stp') && a.listed.includes('bare.gltf'),
     `the listing as written: ${j}`);
   expect(JSON.stringify(a.rows) === JSON.stringify(a.listed) && a.head === `Content root (${a.listed.length} files):`
     && a.after && a.shown, `a row per file, below the demo models: ${j}`);
@@ -11439,7 +11873,7 @@ await check('gnomon menu', async () => {
   const items = (m: { items: { text: string }[] }) => m?.items.map((i) => i.text).join(' | ');
   expect(JSON.stringify(a.targets.face) === '{"cube":[0,-1,0]}' && a.targets.z === 'z', `the targets: ${j}`);
   expect(items(a.onFace) === want.join(' | ') && a.onFace.items[1].disabled && !a.onFace.items[0].disabled &&
-    a.onFace.items[4].divider && !a.onFace.items[2].divider && !a.onFace.header, `on the cube: ${j}`);
+    a.onFace.items.every((i: { divider: boolean }) => !i.divider) && !a.onFace.header, `on the cube: ${j}`);
   const s2 = Math.SQRT1_2;
   expect(a.rolled.up.every((v: number, k: number) => Math.abs(v - [-s2, 0, s2][k]!) < 1e-3) &&
     JSON.stringify(a.rolled.recorded) === '["View/Roll -45"]', `Roll -45 from the menu: ${j}`);
@@ -11518,15 +11952,16 @@ await check('lights and specular', async () => {
   const reset = a.reset as unknown as { lights: [string, number][]; speculars: number[]; shininess: number;
     edgeWidth: number; shown: number[]; label: string; aaAoBefore: Record<string, unknown>;
     aaAoSet: Record<string, unknown>; aaAo: Record<string, unknown> };
-  expect(reset.label === 'Use lighting defaults' && JSON.stringify(reset.lights) === JSON.stringify(a.before!.lights) &&
+  expect(reset.label === 'Use rendering defaults' &&
+    JSON.stringify(reset.lights) === JSON.stringify(a.before!.lights) &&
     JSON.stringify(reset.speculars) === JSON.stringify(a.before!.speculars) && reset.shininess === 30 &&
     reset.edgeWidth === 3 && JSON.stringify(reset.shown) === JSON.stringify([30, 0.2, 1, 2.5]),
-    `Use lighting defaults: ${JSON.stringify(reset)}`);
+    `Use rendering defaults: ${JSON.stringify(reset)}`);
   // (The antialiasing and ambient occlusion set away from where the page started, every one, then back.)
   const differs = (x: Record<string, unknown>, y: Record<string, unknown>) => ['smaa', 'ao', 'aoIntensity', 'aoRadius',
     'aoQuality'].every((k) => x[k] !== y[k]);
   expect(differs(reset.aaAoSet, reset.aaAoBefore) && JSON.stringify(reset.aaAo) === JSON.stringify(reset.aaAoBefore),
-    `Use lighting defaults: antialiasing and ambient occlusion too: ${JSON.stringify(reset)}`);
+    `Use rendering defaults: antialiasing and ambient occlusion too: ${JSON.stringify(reset)}`);
   return undefined;
 });
 // Settings' Interaction, Section and Appearances each set back by their own defaults button at their bottom: every
@@ -12305,7 +12740,8 @@ if (!staticServer) await check('shot', async () => {
     `shot's page fits in the whole width: ${JSON.stringify(shotPage.after)}`);
   // Wider than a phone, where the tree would open with the model unless shot closes it.
   expect(bytes.subarray(1, 4).toString() === 'PNG' && w === 1000 && h === 600, `png ${w}x${h}`);
-  expect(report.state.model?.triangles === triangles && /[?&]model=as1\.stp(&|#|$)/.test(report.link),
+  // (Healed: shot's page doesn't turn Heal B-reps off.)
+  expect(report.state.model?.triangles === healedTriangles && /[?&]model=as1\.stp(&|#|$)/.test(report.link),
     JSON.stringify(report.state.model));
   expect(topLeftPixel(bytes).join() === '64,64,64', `dark by default: ${topLeftPixel(bytes)}`);
   const lightPng = path.join(tmp, 'shot-light.png');
@@ -13105,7 +13541,7 @@ await check('screenshot device pixels', async () => {
 // to save; the next model shown, its file.
 // Export...: the dialog, each format with its options, the save dialog asked with the name and type, the file made in
 // the model worker and written: GLB with Draco and with meshopt (their encoders in the browser), .gltf embedded and
-// with its .bin saved after (a second dialog), three.js JSON with edges, 3MF; the viewer's hiding applied when asked;
+// with its .bin saved after (a second dialog), with edges, 3MF; the viewer's hiding applied when asked;
 // the choices remembered; Cancel saving nothing; disabled with no model.
 // Another version on the server (update-check.ts), never polled: nothing fetched at load; version.json fetched as it
 // is (the server's, the same as the page's). Then answered by the page's fetch, wrapped to count, with another: the
@@ -13383,22 +13819,20 @@ await check('export', async () => {
     const gj = JSON.parse(text(x.bytes[0]));
     out.beside = { files: x.files, uri: gj.buffers[0].uri, length: gj.buffers[0].byteLength, bin: x.bytes[1]?.length,
       status: x.status };
-    x = await run('threejs', { edges: true });
-    const tj = text(x.bytes[0]);
-    out.threejs = { files: x.files, type: JSON.parse(tj).metadata.type, lines: tj.includes('"LineSegments"'),
-      boxes: x.shownBoxes };
+    x = await run('gltf', { embed: true, edges: true }, 'none');
+    out.lines = JSON.parse(text(x.bytes[0])).meshes.flatMap((m) => m.primitives).filter((p) => p.mode === 1).length;
     x = await run('3mf', { edges: false });
     out.threemf = { files: x.files, magic: text(x.bytes[0].subarray(0, 2)), boxes: x.shownBoxes };
-    // The viewer's hiding: a part hidden, three.js JSON with and without it applied.
+    // The viewer's hiding: a part hidden, glTF (hidden instances kept, written hidden) with and without it applied.
     const m = ui.panel().model;
     const hiddenCount = (b) => (text(b).match(/"visible":false/g) ?? []).length;
     ui.setHidden([m.nodes.find((n) => n.kind === 'part').id], true);
-    x = await run('threejs', { shown: false });
+    x = await run('gltf', { embed: true, keepHidden: true, shown: false }, 'none');
     const without = hiddenCount(x.bytes[0]);
-    x = await run('threejs', { shown: true });
+    x = await run('gltf', { embed: true, keepHidden: true, shown: true }, 'none');
     out.shown = [without, hiddenCount(x.bytes[0])];
     ui.showAll();
-    // Remembered: the next dialog starts with the last choice (three.js, applied).
+    // Remembered: the next dialog starts with the last choice (.gltf, applied).
     exp.getValue().call(exp.object);
     const d = await waitFor(() => document.querySelector('dialog.cv-dialog'));
     out.remembered = [d.querySelector('select[data-key=format]').value, d.querySelector('input[data-key=shown]').checked];
@@ -13427,7 +13861,7 @@ await check('export', async () => {
     && a.draco.status.name === 'as1.glb' && a.draco.status.how === 'saved',
   `GLB with Draco: ${j}`);
   // (Not empty: the model's meshes in them, 8,048 triangles; the worker had handed its own to the page.)
-  expect([a.draco, a.embedded, a.threejs, a.threemf].every((x) => x.files[0].size > 10_000), `sizes: ${j}`);
+  expect([a.draco, a.embedded, a.threemf].every((x) => x.files[0].size > 10_000), `sizes: ${j}`);
   expect(a.meshopt[0] === true && a.meshopt[1] === false, `GLB with meshopt: ${j}`);
   expect(a.none === false, `GLB uncompressed: ${j}`);
   // Read back with our importer: as many placed triangles as the viewer draws.
@@ -13441,12 +13875,11 @@ await check('export', async () => {
   expect(a.beside.files.map((f: { name: string }) => f.name).join() === 'as1.gltf,as1.bin' &&
     a.beside.uri === 'as1.bin' && a.beside.bin === a.beside.length && a.beside.status.bin === 'saved',
   `.gltf and its .bin: ${j}`);
-  expect(a.threejs.files[0].name === 'as1.json' && a.threejs.type === 'Object' && a.threejs.lines &&
-    !a.threejs.boxes.includes('instancing'), `three.js JSON: ${j}`);
+  expect(a.lines > 0, `.gltf with edges: ${j}`);
   expect(a.threemf.files[0].name === 'as1.3mf' && a.threemf.magic === 'PK' && a.threemf.boxes.includes('assembly') &&
     !a.threemf.boxes.includes('edges'), `3MF: ${j}`);
   expect(a.shown[1] === a.shown[0] + 1, `the viewer's hiding: ${j}`);
-  expect(a.remembered.join() === 'threejs,true' && a.cancelled === 0, `remembered, cancelled: ${j}`);
+  expect(a.remembered.join() === 'gltf,true' && a.cancelled === 0, `remembered, cancelled: ${j}`);
   expect(/glTF readers take lengths for metres/.test(a.glbCm.warning) && Math.abs(a.glbCm.scale - 0.1) < 1e-6,
     `glTF in centimetres: ${j}`);
   expect(a.stepIn.inch && a.stepIn.warning === '' && a.stepDefault, `STEP in inches, then its default: ${j}`);
@@ -13914,8 +14347,9 @@ if (staticServer) {
         return { triangles: viewer.stats().triangles, parts: viewer.model.parts, backend:
           viewer.model.meshing?.backend };
       })()`) as { triangles: number; parts: { done: number; failed: number }; backend: string };
-      expect(r.triangles === triangles && r.parts.failed === 0 && /^tess-kerne\+smlib /.test(r.backend),
-        `offline meshing: ${JSON.stringify(r)}`);
+      // (Healed, as the page heals by default.)
+      expect(r.triangles === healedTriangles && r.parts.failed === 0 && /^tess-kerne\+smlib /.test(r.backend),
+        `offline meshing: ${JSON.stringify(r)}, expected ${healedTriangles} triangles`);
       return undefined;
     } finally {
       await send('Target.closeTarget', { targetId });

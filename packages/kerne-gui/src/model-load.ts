@@ -1,6 +1,6 @@
 // Loading a model as a stream of events (docs/dev-notes.md), in the model worker (model-worker.ts, so the page never
 // waits on parsing). Every format goes through the library's importers into the scene model (one path; three.js's
-// loaders dropped): STEP (step-import), glTF and GLB (gltf-import), three.js JSON (threejs-import), 3MF (3mf-import).
+// loaders dropped): STEP (step-import), glTF and GLB (gltf-import), 3MF (3mf-import).
 // The scene comes first, without its parts' B-rep models, its mesh parts' levels with it; then, with Heal B-reps, the
 // models healed (cad-heal) in the tessellation pool's workers, several at once, its progress as the import's healing
 // phase, and which parts are still to heal (the healing and healed events: the tree's spinners); then each placed brep
@@ -12,11 +12,10 @@ import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTi
   type Measures, type Mesh, type MeshedBy as FacesMeshedBy, type Scene, type SceneBounds, TARGETS, type TargetName,
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
-import type { KernePool } from '@ncotb/kerne-workers/browser';
+import type { KernePoolBase } from '@ncotb/kerne-workers/browser';
 import { import3mf } from '@ncotb/3mf-import';
 import { importGltf, type GltfImportOptions } from '@ncotb/gltf-import';
 import { importStep, type ImportOptions, type ImportProgress, type TextEncoding } from '@ncotb/step-import';
-import { importThreejs } from '@ncotb/threejs-import';
 import type { Format } from './formats.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
@@ -126,7 +125,6 @@ export async function importModel(input: ModelInput, gltf: GltfImportOptions = {
     case 'glb': return (await importGltf(input.bytes, gltf)).scene;
     case 'gltf': return (await importGltf({ json: new TextDecoder().decode(input.bytes),
       ...(input.resources ? { resources: input.resources } : {}) }, gltf)).scene;
-    case 'threejs': return importThreejs(input.bytes).scene;
     case '3mf': return import3mf(input.bytes).scene;
   }
 }
@@ -183,7 +181,9 @@ export const PROGRESS_MS = 200;
 
 /**
  * The scene without its parts' B-rep models (the model worker meshes; the page needs none):
- * what can be posted to another thread.
+ * what can be posted to another thread. Its parts' `brep` is there (a part has a B-rep) but its `model` isn't, which
+ * Brep's type doesn't allow, knowingly: library code given these parts must not read the model (cad-scene's chooseLod
+ * reads it only where it's present).
  */
 export function postable(scene: Scene): Scene {
   return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { model: undefined as never } } : p)) };
@@ -514,7 +514,7 @@ const PART_HEALED = '\0part healed';
  * moved, said.
  */
 export async function healIn(scene: Scene, settings: Partial<TessellationSettings>,
-  pool: Pick<KernePool, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
+  pool: Pick<KernePoolBase, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
   onReady?: (part: number) => void): Promise<{ diagnostics: Diagnostic[]; healed: boolean }> {
   const prior = healingNow.get(scene);
   const now = (async () => {

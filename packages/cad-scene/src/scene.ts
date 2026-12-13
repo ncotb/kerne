@@ -65,7 +65,7 @@ export interface Scene {
    */
   sourceUnit?: number;
   /**
-   * The file's own axes in the scene's, where they differ (glTF's and three.js's Y up): a rotation, column-major, no
+   * The file's own axes in the scene's, where they differ (glTF's Y up): a rotation, column-major, no
    * scale or translation (the unit is `sourceUnit`'s business). The file read, not the source it was exported from
    * (not carried in our extras). Absent: the scene's own axes (STEP, 3MF).
    */
@@ -153,7 +153,7 @@ export interface ExternalReference {
 
 /**
  * A leaf of the scene: geometry with an origin, as exact geometry a backend can tessellate (`brep`), as
- * meshes (`lods`), or both (the package's README.md): meshes from the source file (glTF, three.js JSON, JT's
+ * meshes (`lods`), or both (the package's README.md): meshes from the source file (glTF, JT's
  * levels of detail) or made from the B-rep by a tessellator (tessellateScene adds them). Curves and points alone are a
  * level whose mesh has no triangles. A part with neither is empty.
  */

@@ -27,13 +27,14 @@ import type { Ui } from './ui.ts';
 import { backendsFromQuery, deflectionFromQuery, deflectionQuery, fromQuery, healingFromQuery, renderChanges, toQuery,
   type CameraState, type ViewState } from
   './view-state.ts';
-import type { TessellationSettings } from './tessellation.ts';
+import { TARGET, type TessellationSettings } from './tessellation.ts';
 import type { EdgeDetection } from './edges.ts';
 import type { LoadProgress, MeshedWith, Viewer } from './viewer.ts';
 import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles } from './file-handles.ts';
 import { pushAll } from './arrays.ts';
 import { addressProblemText, type AddressProblem } from './address-problems.ts';
 import { reloadPage, setAddress } from './back.ts';
+import { bench, type BenchResult } from './bench.ts';
 
 export interface NodeInfo { path: string; kind: string; name: string; hidden: boolean }
 
@@ -103,6 +104,12 @@ export interface CadViewer {
   pickAt(x: number, y: number): { path: string; point: number[]; cap?: string } | undefined;
   /** The view as a PNG data URL, drawn now; with `transparent`, its background transparent (the viewer's matte). */
   screenshot(opts?: { transparent?: boolean }): string;
+  /**
+   * The rendering benchmark on the model shown (bench.ts): what a frame costs as shown and with each of rendering's
+   * costly parts away or added, transparency sorted and depth-peeled; the settings and overrides as they were after.
+   * Rejects with no model.
+   */
+  bench(): Promise<BenchResult>;
   /** Starts recording (recorder.ts), or stops and returns the recording. */
   record(on: boolean): Recording | undefined;
   /** The recording going on (a copy), else the last one stopped. */
@@ -288,6 +295,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
       for (const [k, v] of deflectionQuery(m, spell ? undefined : DEVICE_PROFILES[viewer.device])) {
         url.searchParams.set(k, v);
       }
+      // Its target where it isn't the default, so the link meshes it for the same purpose.
+      if (m.target && m.target !== TARGET) url.searchParams.set('target', m.target);
     }
     // The view after #, which no server sees: a long hide= or select= list would outgrow the request line servers take
     // (GitHub Pages refuses a query over about 8 KB, Node's dev server about 16 KB).
@@ -448,6 +457,11 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
         ...(hit.cap ? { cap: hit.cap } : {}) };
     },
     screenshot: (opts) => viewer.snapshot(opts),
+    bench: async () => {
+      const model = ui.panel()?.model;
+      if (!model) throw new Error('no model');
+      return bench(viewer, model);
+    },
     record: () => undefined,
     recording: () => undefined,
     replay: async () => ({ events: 0, steps: 0, applied: 0, divergences: [] }),

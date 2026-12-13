@@ -280,8 +280,9 @@ export class FallbackTessellator implements Tessellator {
     };
     const recorded = (r: TessellationResult) => (!r.records ? { ...r, records: faceRecords(ask, r, model) } : r);
     // (A backend's failure is a result to judge; a tidy's fails the part, thrown past the judging.)
-    const run = async (t: Tessellator): Promise<TessellationResult | Error> => {
-      const r = await t.tessellate(ask, onProgress).then(recorded)
+    const run = async (t: Tessellator, more: Partial<TessellationRequest> = {}):
+      Promise<TessellationResult | Error> => {
+      const r = await t.tessellate({ ...ask, ...more }, onProgress).then(recorded)
         .catch((e: unknown) => e instanceof Error ? e : new Error(String(e)));
       return r instanceof Error ? r : (await tidy(r, t)).result;
     };
@@ -298,7 +299,7 @@ export class FallbackTessellator implements Tessellator {
    * no triangles) is the fallback's whole where the fallback's has triangles.
    */
   private async byTarget(req: TessellationRequest, target: Target,
-    run: (t: Tessellator) => Promise<TessellationResult | Error>,
+    run: (t: Tessellator, more?: Partial<TessellationRequest>) => Promise<TessellationResult | Error>,
     tidy: (r: TessellationResult, t: Tessellator | string, taken?: ReadonlySet<number>,
       more?: { compose?: TidyRequest['compose'] }) => Promise<Tidied>,
     held: Held): Promise<TessellationResult> {
@@ -313,7 +314,10 @@ export class FallbackTessellator implements Tessellator {
     if (!aFailed && !wanting.length) return this.finish(a as TessellationResult, this.primary, req, []);
     const why: MeshProblem[] = [aFailed ? (a instanceof Error ? threw(a) : { kind: 'noTriangles' })
       : { kind: 'target', count: wanting.length, on: target.fallbackOn, target: target.name }];
-    let b = await (held.fallback = run(this.fallback));
+    // (The primary's expected counts, for the fallback's memory budget: none where it failed the part.)
+    const counted = aFailed ? undefined : (a as TessellationResult).records;
+    let b = await (held.fallback = run(this.fallback, counted ? { expectedTriangles: { entityId: counted.entityId,
+      expected: counted.expected, partSize: counted.partSize } } : {}));
     if (!(a instanceof Error) && !(b instanceof Error) && a.records && b.records) {
       const ra = a.records, rb = b.records;
       a = { ...a, records: shareExpected(ra, rb) };

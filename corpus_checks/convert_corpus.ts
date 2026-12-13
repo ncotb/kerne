@@ -1,22 +1,21 @@
-// Phase 4 step 6: every corpus file through kerne-cli convert, with its defaults, in each format (three.js JSON, GLB,
-// glTF with its .bin, 3MF): convert() in this process for every file, and the bin spawned for a sample.
+// Phase 4 step 6: every corpus file through kerne-cli convert, with its defaults, in each format (GLB, glTF with its
+// .bin, 3MF): convert() in this process for every file, and the bin spawned for a sample.
 // Each file is also imported and tessellated here (as kerne-cli convert's defaults: kerne-workers pools of tess-kerne
 // with SMLib its fallback, each cached, the medium profile, no edges or curves) for the export view each output should
 // come from; then, per format:
-//   - the exit code the format's default target asks (rendering for three.js and glTF, manufacturing for 3MF:
+//   - the exit code the format's default target asks (rendering for glTF, manufacturing for 3MF:
 //     packages/cad-scene/README.md): 4 with nothing written where a part fails it (a face withheld, no mesh, or,
 //     under manufacturing, a mesh not a closed, oriented manifold over its closed shells: Mesh.defectFaces), else 0;
 //     nothing on standard output; and its summary, as data (ConvertSummary, never its text), saying the scene's
 //     parts, B-rep parts and tessellated parts, the target's view's placed parts and triangles, the parts without a
 //     mesh, those failing the target and those failing it for their mesh, the faces withheld (each counted under a
 //     criterion), healing as the default heals, and a tessellation time with healing's in it;
-//   - the output read back with that format's own tools: three.js's ObjectLoader; the Khronos glTF-Validator (its
+//   - the output read back with that format's own tools: the Khronos glTF-Validator (its
 //     errors are problems; it knows no Draco) and glTF-Transform with the Draco decoder for GLB and for glTF with its
 //     .bin; lib3mf in strict mode for 3MF;
 //   - its placed parts, in tree order, with their names and triangle counts (the defaults write no extras, so no part
-//     indices), as the format's defaults have them: three.js every placed part with triangles, hidden ones invisible;
-//     glTF the visible ones; 3MF the visible ones whose
-//     welded mesh is a closed, oriented manifold of positive volume (the others are left out with warnings);
+//     indices), as the format's defaults have them: glTF the visible ones; 3MF the visible ones whose welded mesh is
+//     a closed, oriented manifold of positive volume (the others are left out with warnings);
 //   - in the sample, the bin's outputs byte-identical to main's, its exit code, standard output and summary
 //     (--summary-json, but for times and caches' counts) the same; its wall time against its times gives the startup.
 // A part failed on a pool's time limit (an error whose data's errorCode is cpuTimeout or timeout: the summary's
@@ -44,7 +43,6 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { KHRDracoMeshCompression, KHRMaterialsUnlit, KHRNodeVisibility } from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
-import * as THREE from 'three';
 import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type TargetName, manifoldProblems,
   meshDeflections, placedName, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef,
   type Scene } from '../packages/cad-scene/src/index.ts';
@@ -64,7 +62,7 @@ export const logs: CheckLogs = {
 };
 
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/kerne-cli.ts');
-const FORMATS = ['json', 'glb', 'gltf', '3mf'] as const;
+const FORMATS = ['glb', 'gltf', '3mf'] as const;
 type Format = typeof FORMATS[number];
 // (healed: the runs that healed, whose tessellate is healing's and tessellation's time together.)
 const zero = () => ({ bytes: 0, import: 0, tessellate: 0, export: 0, wall: 0, parts: 0, triangles: 0, healed: 0 });
@@ -73,8 +71,6 @@ const zero = () => ({ bytes: 0, import: 0, tessellate: 0, export: 0, wall: 0, pa
 interface Result {
   placed: number; hidden: number; notSolid: number; triangles: number; sampled: number; startup: number[];
   totals: Record<Format, ReturnType<typeof zero>>; issues: [string, number][]; problems: string[];
-  /** Outputs too large to read back (three.js JSON past V8's longest string). */
-  tooLarge: string[];
   /** Each format's exit code; and where it was 4, the criteria the withheld faces are in error by, or "no mesh". */
   exits: [Format, number][];
   failing: [Format, string][];
@@ -174,21 +170,8 @@ async function validate(bytes: Uint8Array, problem: (m: string) => void, issues:
 }
 
 /** The output's placed parts and triangles, read back with the format's own tools. */
-const STRING_LIMIT = 2 ** 29 - 24;
 async function readBack(format: Format, file: string, problem: (m: string) => void, issues: Map<string, number>):
-  Promise<{ name?: string; triangles: number; visible?: boolean }[] | undefined> {
-  if (format === 'json') {
-    // (A file longer than V8's longest string can't be read back whole: said, not compared.)
-    if (fs.statSync(file).size > STRING_LIMIT) return undefined;
-    const root = new THREE.ObjectLoader().parse(JSON.parse(fs.readFileSync(file, 'utf8')));
-    const out: { name: string; triangles: number; visible: boolean }[] = [];
-    root.traverse((o) => {
-      if (Object.keys(o.userData).length) problem('json: userData without --extras');
-      if ((o as THREE.Mesh).isMesh) out.push(
-        { name: o.name, triangles: (o as THREE.Mesh).geometry.index!.count / 3, visible: o.visible });
-    });
-    return out;
-  }
+  Promise<{ name?: string; triangles: number; visible?: boolean }[]> {
   if (format === 'glb' || format === 'gltf') {
     const bytes = fs.readFileSync(file);
     const dirOf = path.dirname(file);
@@ -231,7 +214,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
   async file(f, job) {
     const r: Result = { placed: 0, hidden: 0, notSolid: 0, triangles: 0, sampled: 0, startup: [],
       totals: Object.fromEntries(FORMATS.map((x) => [x, zero()])) as Result['totals'], issues: [], problems: [],
-      tooLarge: [], runs: [], exits: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
+      runs: [], exits: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
@@ -240,8 +223,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     const deflections = meshDeflections({ profile: DEFAULT_MESH_PROFILE });
     const brep = scene.parts.filter((p) => p.brep).length;
     // Each format's default target's levels (a level a target's alone), its view and the parts failing it.
-    const TARGET: Record<Format, TargetName> = { json: 'rendering', glb: 'rendering', gltf: 'rendering',
-      '3mf': 'manufacturing' };
+    const TARGET: Record<Format, TargetName> = { glb: 'rendering', gltf: 'rendering', '3mf': 'manufacturing' };
     const byTarget = new Map<TargetName, { meshed: number; view: ExportView; failing: number[]; failed: number[];
       notManifold: number[]; withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number;
       viewTriangles: number; timed: number[] }>();
@@ -287,7 +269,6 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     const partName = (p: { ref: PartRef }) => placedName(scene, p.ref);
     const placedOf = (f: Format) => byTarget.get(TARGET[f])!.placed;
     const expected: Record<Format, { name?: string; triangles: number; visible?: boolean }[]> = {
-      json: placedOf('json').map((p) => ({ name: partName(p), triangles: p.triangles, visible: p.visible })),
       glb: placedOf('glb').filter((p) => p.visible).map((p) => ({ name: partName(p), triangles: p.triangles })),
       gltf: placedOf('gltf').filter((p) => p.visible).map((p) => ({ name: partName(p), triangles: p.triangles })),
       '3mf': placedOf('3mf').filter((p) => p.visible && p.solid).map((p) => ({ triangles: p.triangles })),
@@ -359,7 +340,6 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       r.runs.push([wall, format]);
 
       const got = await readBack(format, out, fp, issues);
-      if (!got) { r.tooLarge.push(format); continue; }
       const e = expected[format];
       tt.parts += got.length;
       tt.triangles += got.reduce((n, p) => n + p.triangles, 0);
@@ -424,7 +404,6 @@ if (import.meta.main) {
     startup: [] as number[], problems: 0 };
   const issues = new Map<string, number>();
   const problems: string[] = [];
-  const tooLarge: string[] = [];
   const slowest: [number, string, Format][] = [];
   const exits = new Map<string, number>();
   const failing: string[] = [];
@@ -448,7 +427,6 @@ if (import.meta.main) {
         totals[x][k] += r.totals[x][k];
       }
       for (const [k, n] of r.issues) issues.set(k, (issues.get(k) ?? 0) + n);
-      for (const x of r.tooLarge) tooLarge.push(`${name} ${x}`);
       for (const [ms, x] of r.runs) slowest.push([ms, name, x]);
       for (const [x, code] of r.exits) exits.set(`${x} ${code}`, (exits.get(`${x} ${code}`) ?? 0) + 1);
       for (const [x, why] of r.failing) failing.push(`${name} ${x}: ${why}`);
@@ -487,7 +465,6 @@ if (import.meta.main) {
   console.log('slowest runs of main:');
   for (const [ms, name, format] of slowest.sort((a, b) => b[0] - a[0]).slice(0, 6)) console.log(
     `  ${s1(ms / 1000)}  ${format}  ${name}`);
-  if (tooLarge.length) console.log(`too large to read back: ${tooLarge.join(', ')}`);
   console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits].filter(([k]) => k.startsWith(`${x} `))
     .map(([k, n]) => `${k.split(' ')[1]}: ${n}`).sort().join(', ')}`).join('; ')}`);
   console.log(`runs exiting 4, a file in a format (its default target failed: the withheld faces by criterion, over `

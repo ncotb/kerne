@@ -273,6 +273,14 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
     [['warning', 'occt.printed', { text: 'x', charsLeftOut: 0 }],
     ['error', 'mesh.facesFailed', { count: 1, faces: [24] }]]);
   assert.equal(c.faces.reduce((n, f) => n + f.count, 0), c.indices.length);
+  // The second's coarsening (smlib.memoryCoarsened: its whole part meshed coarser) kept where its faces are taken,
+  // after the first's; none taken, not.
+  const coarsened = coded('warning', 'smlib.memoryCoarsened', { budget: 1, estimate: 1, from: 0.1, to: 0.2 });
+  const bc = { ...b, diagnostics: [...b.diagnostics, coarsened] };
+  assert.deepEqual(composeResults(model, a, bc, new Set([21])).diagnostics.map((d) => d.code),
+    ['occt.printed', 'smlib.memoryCoarsened', 'mesh.facesFailed']);
+  assert.deepEqual(composeResults(model, a, bc, new Set()).diagnostics.map((d) => d.code),
+    ['occt.printed', 'mesh.facesFailed']);
   // Only the vertices a kept triangle uses (the fixture's faces have 4 each): the first's 6 faces less 24 (none),
   // 21 and the face across, and those two of the second's.
   assert.equal(c.positions.length / 3, 4 * (6 - 3) + 4 * 2);

@@ -18,11 +18,6 @@ test('convert: --extras in every format; --gltf-compression, --gltf-draco-bits',
   const out = (ext: string) => path.join(tmp, `extras${ext}`);
   const ok = async (args: string[]) => { const r = await run([assembly, '-j', '2', '-q', ...args]);
     assert.equal(r.code, 0, r.stderr); };
-  // three.js: userData only with --extras.
-  await ok(['-o', out('.json')]);
-  assert.doesNotMatch(fs.readFileSync(out('.json'), 'utf8'), /"userData"/);
-  await ok(['-o', out('.json'), '--extras']);
-  assert.match(fs.readFileSync(out('.json'), 'utf8'), /"userData":\{"part":0/);
   // 3MF: our metadata only with --extras.
   const model = () => strFromU8(unzipSync(new Uint8Array(fs.readFileSync(out('.3mf'))))['3D/3dmodel.model']!);
   await ok(['-o', out('.3mf')]);
@@ -56,7 +51,7 @@ test('convert: --extras in every format; --gltf-compression, --gltf-draco-bits',
   const bad = async (args: string[]) => refusal(await run([cube, '-j', '0', ...args]));
   assert.deepEqual(await bad(['-o', out('.glb'), '--gltf-compression', 'zip']), [1, 'notAllowed',
     { option: 'gltf-compression', given: 'zip', allowed: ['draco', 'meshopt', 'none'] }]);
-  assert.deepEqual(await bad(['-o', out('.json'), '--gltf-compression', 'none']), [1, 'onlyFor',
+  assert.deepEqual(await bad(['-o', out('.3mf'), '--gltf-compression', 'none']), [1, 'onlyFor',
     { option: 'gltf-compression', format: 'gltf' }]);
   assert.deepEqual(await bad(['-o', out('.3mf'), '--gltf-draco-bits', '12']), [1, 'onlyFor',
     { option: 'gltf-draco-bits', format: 'gltf' }]);
