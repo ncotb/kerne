@@ -57,6 +57,8 @@ $$
 
 and $\exp([\xi])$ is the pose it moves to. Scaling a twist by $s$ moves a fraction $s$ of the way, so the usual separate unit screw $\mathcal{S}$ and angle $\theta$ (exp of $[\mathcal{S}]\theta$) are one vector here. A pure translation has $\omega = 0$ and $v$ the whole translation.
 
+The second matrix above is $\omega$'s cross-product matrix (times a vector $x$, it gives $\omega \times x$), which is skew-symmetric. Its inverse, written as a superscript $\vee$ ("vee"), takes a skew-symmetric matrix $K$ back to its vector, $K^\vee = (K_{32}, K_{13}, K_{21})$, so the cross-product matrix of $\omega$ gives back $\omega$. Some texts write it as an operator, $\mathrm{vee}(K)$; here it's the symbol.
+
 ### The exponential map
 
 With $\theta = \lVert\omega\rVert$ and three coefficients
@@ -78,7 +80,7 @@ $$
 `so3Log(R)` finds $\omega$ with $\theta \in [0, \pi]$, the shortest turn. With
 
 $$
-\cos\theta = \frac{\mathrm{tr}\thinspace R - 1}{2}, \qquad s = \tfrac12 \mathrm{vee}(R - R^T) = \tfrac12 \begin{bmatrix} R_{32} - R_{23} \cr R_{13} - R_{31} \cr R_{21} - R_{12} \end{bmatrix} = \sin\theta\thinspace \hat\omega,
+\cos\theta = \frac{\mathrm{tr}\thinspace R - 1}{2}, \qquad s = \tfrac12 (R - R^T)^\vee = \tfrac12 \begin{bmatrix} R_{32} - R_{23} \cr R_{13} - R_{31} \cr R_{21} - R_{12} \end{bmatrix} = \sin\theta\thinspace \hat\omega,
 $$
 
 the angle is $\theta = \mathrm{atan2}(\lVert s\rVert, \cos\theta)$, which is well conditioned everywhere. The usual $\arccos$ loses about half the digits near $0$ and near $\pi$, where its slope is infinite.
