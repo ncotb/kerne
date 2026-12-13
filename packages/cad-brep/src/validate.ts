@@ -4,6 +4,7 @@
 // (duplicate source ids). What needs evaluation (vertices on their curves, p-curves on their edges) isn't checked here.
 
 import { type BrepData, rowCount } from './data.ts';
+import { ID_TABLES } from './ids.ts';
 import { nameOf } from './decode.ts';
 import { brepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData, type GeometryField,
   type GeometryProblem } from './validate-codes.ts';
@@ -581,6 +582,11 @@ export function validateBrep(d: BrepData): BrepDiagnostic[] {
     } else if (d.pool.copyPath.subarray(first, first + count).some((x) => x === 0)) {
       say('error', 'brep.copyPathId', { row: k });
     }
+  }
+
+  // Every row has an id: a row-making site that gives none (and no withFreshIds after it) is said here.
+  for (const t of ID_TABLES) {
+    d[t].id.forEach((x, k) => { if (x === 0) say('error', 'brep.noId', { table: t, row: k }); });
   }
 
   const sourced: [TableName, Uint32Array][] = [['vertex', d.vertex.id], ['edge', d.edge.id], ['face', d.face.id]];

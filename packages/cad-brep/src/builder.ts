@@ -4,6 +4,7 @@
 // wrong dimensions, missing values) and throws, those being its caller's bugs; values a source can get wrong (radii,
 // knots, unit directions, closed loops) are validateBrep's.
 
+import { withFreshIds } from './ids.ts';
 import { canonical } from './canonical.ts';
 import { clampCurve, clampSurface } from './clamp.ts';
 import { acrossJunction, curveEvaluator, surfaceEvaluator } from './geometry.ts';
@@ -460,8 +461,9 @@ export class BrepBuilder {
   finish(): BrepData {
     this.diagnostics = [];
     this.curveRows = undefined;
-    if (this.items.some((x) => 'pending' in x)) return this.bake();
-    return this.write(true);
+    const d = this.items.some((x) => 'pending' in x) ? this.bake() : this.write(true);
+    // (Every row without a source id given a fresh one: ids.ts.)
+    return withFreshIds(d, this.options.firstFreshId).model;
   }
 
   /**

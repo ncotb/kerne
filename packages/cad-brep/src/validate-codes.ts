@@ -111,6 +111,8 @@ export interface BrepDiagnosticData {
   'brep.copyPathId': { row: number };
   /** A source id given to two rows (`first` the earlier). */
   'brep.duplicateId': { table: TableName; row: number; id: number; first: number };
+  /** A row without an id (every row has one: its source's, or a fresh one, cad-brep's ids.ts). */
+  'brep.noId': { table: TableName; row: number };
   /** Past the cap: how many more. */
   'brep.more': { count: number };
   /** The builder's: a curve-bounded face (its source id, 0: none) whose boundary's segments don't meet within the
@@ -219,6 +221,7 @@ export const BREP_MESSAGES: { [C in BrepDiagnosticCode]: (data: BrepDiagnosticDa
   'brep.copyPath': (x) => `copy ${x.row}: path ${x.first}, ${x.count} out of range`,
   'brep.copyPathId': (x) => `copy ${x.row}: a path with an instance without an id`,
   'brep.duplicateId': (x) => `${x.table} ${x.row}: source id #${x.id}, as ${x.table} ${x.first}`,
+  'brep.noId': (x) => `${x.table} ${x.row}: no id`,
   'brep.more': (x) => `and ${x.count} more`,
   'brep.faceSegmentsApart': (x) => 'a curve-bounded face whose boundary\'s segments don\'t meet within the uncertainty '
     + `(left as segments)${sid(x.id)}`,

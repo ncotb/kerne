@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
-import { BrepBuilder } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData, openBrep, rowCount } from '@ncotb/cad-brep';
 import { quads } from './meshes.ts';
 import { TARGETS, type Diagnostic, FallbackTessellator, hasCode, oracleMeasures, tessellateScene, type Scene,
   type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { addWires, describeWires, missingWires } from '../src/wires.ts';
+
+/**
+ * The model with one row's id cleared: a row without an id, as the builder never leaves one (cad-brep's ids.ts) but
+ * missingWires still takes (a model made otherwise).
+ */
+function withoutId(d: BrepData, table: 'item' | 'edge', row: number): BrepData {
+  const out = openBrep(d.buffer.slice(0));
+  out[table].id[row] = 0;
+  return out;
+}
 
 // The cube with a wireframe curve (#901), a point (#902) and a point with no id beside its solid.
 const b = cube();
@@ -13,7 +23,7 @@ b.addItem({ kind: 'curve', ref: b.addCurve({ kind: 'line', point: [2, 0, 0], dir
   id: 901 });
 b.addItem({ kind: 'point', point: [3, 0, 0], id: 902 });
 b.addItem({ kind: 'point', point: [4, 0, 0] });
-const model = b.finish();
+const model = withoutId(b.finish(), 'item', rowCount(b.finish(), 'item') - 1);
 const FACES = [21, 22, 23, 24, 25, 26];
 
 /** The cube's faces, sound, with `curves` and `points` (ids) as given. */
@@ -75,7 +85,7 @@ test('missingWires: a wire body\'s edges, a curve each by the edge\'s id; its ow
     start: v[a as number]!, end: v[c as number]!, sameSense: true, range: [0, 1], ...(k < 2 ? { id: 71 + k } : {}) }));
   w.addItem({ kind: 'body', ref: w.addBody({ kind: 'wire', members: e.map((ref) => ({ ref, sense: true })), id: 70 }),
     id: 70 });
-  const wired = w.finish();
+  const wired = withoutId(w.finish(), 'edge', e[2]!);
   assert.deepEqual(missingWires(wired, result()), { curves: [71, 72], points: [] });
   assert.deepEqual(missingWires(wired, result([72])), { curves: [71], points: [] });
   assert.deepEqual(missingWires(wired, result([71, 72])), { curves: [], points: [] });

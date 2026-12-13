@@ -259,6 +259,7 @@ const PINS: [BrepDiagnosticCode, unknown, string][] = [
     ['brep.duplicateId', { table: 'face', row: 3, id: 21, first: 0 }, 'face 3: source id #21, as face 0'],
     ['brep.duplicateId', { table: 'edge', row: 3, id: 9, first: 0 }, 'edge 3: source id #9, as edge 0'],
     ['brep.duplicateId', { table: 'vertex', row: 7, id: 1, first: 0 }, 'vertex 7: source id #1, as vertex 0'],
+    ['brep.noId', { table: 'loop', row: 4 }, 'loop 4: no id'],
     ['brep.shellsShare', { row: 0, id: 0, shells: [0, 1], edge: 4 }, 'body 0: open shells 0 and 1 share edge 4'],
     ['brep.outerBounds', { row: 1, id: 0, count: 2 }, 'face 1: 2 outer bounds (Part 42 allows one)'],
     ['brep.more', { count: 5 }, 'and 5 more'],

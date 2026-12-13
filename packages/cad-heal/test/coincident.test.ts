@@ -10,7 +10,7 @@ import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { healFix, type Scene } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, fixErrors, rounded } from './util.ts';
 
 const module = await init();
 
@@ -108,7 +108,7 @@ function sliver(bulge: number, tol: number, apart = 0): BrepData {
   return b.finish();
 }
 
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const loopOf = (d: BrepData, id: number) => {
   const f = [...d.face.id].indexOf(id), l = d.face.firstLoop[f]!;
   return Array.from({ length: d.loop.count[l]! }, (_, k) => d.loop.first[l]! + k);
@@ -340,16 +340,22 @@ test('coincidentEdges in healPart: a split\'s fresh ids from HealOptions.firstFr
   const ids = [...j.curves, ...j.surfaces, ...j.vertices, ...j.edges, ...j.faces, ...j.shells, ...j.bodies, ...j.items]
     .map((x) => x.id ?? 0);
   for (const f of j.faces) {
-    for (const l of f.loops) if (l.kind === 'edge') for (const c of l.coedges) ids.push(c.id ?? 0);
+    for (const l of f.loops) {
+      ids.push(l.id ?? 0);
+      if (l.kind === 'edge') for (const c of l.coedges) ids.push(c.id ?? 0);
+    }
   }
   let top = 0;
   for (const x of ids) top = Math.max(top, x);
   const fresh = (m: BrepData) => [...m.copy.id];
   const plain = await healPart(d, {}, module), n = fresh(plain.model).length;
   assert.ok(n > 0, 'the merge split an edge');
-  assert.deepEqual(fresh(plain.model), Array.from({ length: n }, (_, k) => top + 1 + k));
+  // (Above every id given, increasing; rows other fixes make take fresh ids from the same run, so there are gaps.)
+  const got = fresh(plain.model);
+  assert.ok(got.every((x, k) => x > top && (k === 0 || x > got[k - 1]!)), `${got} above ${top}`);
   const floor = top + 1000, above = await healPart(d, { firstFreshId: floor }, module);
-  assert.deepEqual(fresh(above.model), Array.from({ length: n }, (_, k) => floor + k));
+  // (From the floor: its first the floor's, the rest as without it moved up alike.)
+  assert.deepEqual(fresh(above.model), got.map((x) => x - got[0]! + floor));
   assert.deepEqual(validateBrep(above.model).filter((x) => x.code === 'brep.duplicateId'), []);
   // At or below the model's own: as without it.
   for (const low of [2, top + 1]) {

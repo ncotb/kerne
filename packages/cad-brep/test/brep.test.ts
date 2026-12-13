@@ -23,16 +23,17 @@ test('JSON round trip: the same bytes, and decoding gives what was built', () =>
     const j = brepToJson(d);
     assert.deepEqual(bytes(brepFromJson(JSON.parse(JSON.stringify(j)))), bytes(d), name);
   }
-  // Decoded rows equal the builder's input (optional fields left out stay out).
+  // Decoded rows equal the builder's input (optional fields left out stay out), the rows given without an id a
+  // fresh one, above every id given (everyKind's run to 2026, its copies' included; the cone has none, so from 1).
   const d = everyKind().finish();
   assert.deepEqual(decode.curve(d, 0), { kind: 'line', point: [0, 0, 0], direction: [0, 0.6, 0.8], magnitude: 2.5,
     id: 501 });
   assert.deepEqual(decode.curve(d, 8), { kind: 'trimmed', basis: 1, trim1: { parameter: 0, point: [3, 2, 3] },
-    trim2: { parameter: 1.5 }, sense: true, preference: 'parameter' });
+    trim2: { parameter: 1.5 }, sense: true, preference: 'parameter', id: 2034 });
   assert.deepEqual(decode.curve(d, 19).kind === 'trimmed' && decode.curve(d, 19), { kind: 'trimmed', basis: 12,
-    trim1: { point: [2, 2] }, trim2: { point: [1, 3] }, sense: false, preference: 'cartesian' });
+    trim1: { point: [2, 2] }, trim2: { point: [1, 3] }, sense: false, preference: 'cartesian', id: 2045 });
   assert.deepEqual(decode.surface(d, 5), { kind: 'torus', position: { origin: [1, 2, 3], axis: [0, 0, 1],
-    xDir: [1, 0, 0] }, majorRadius: 1, minorRadius: 2, selectOuter: true });
+    xDir: [1, 0, 0] }, majorRadius: 1, minorRadius: 2, selectOuter: true, id: 2065 });
   assert.equal('selectOuter' in decode.surface(d, 4), false);
   const s7 = decode.surface(d, 7);
   assert.ok(s7.kind === 'bspline');
@@ -44,16 +45,16 @@ test('JSON round trip: the same bytes, and decoding gives what was built', () =>
   assert.equal('weights' in decode.curve(d, 5), false);
   assert.deepEqual(decode.part(d), { uncertainty: 1e-5 });
   assert.deepEqual(decode.curve(d, 10), { kind: 'offset', basis: 5, distance: 0.25, selfIntersect: null,
-    refDirection: [0, 1, 0] });
+    refDirection: [0, 1, 0], id: 2036 });
 
   const k = cone().finish();
   // (The degenerate edge out of the loop: the builder's canonical form, its row kept.)
-  assert.deepEqual(decode.edge(k, 2), { start: 1, end: 1, sameSense: true, tolerance: 1e-7 });
+  assert.deepEqual(decode.edge(k, 2), { start: 1, end: 1, sameSense: true, tolerance: 1e-7, id: 9 });
   const kl = decode.face(k, 0).loops[0]!;
   assert.ok(kl.kind === 'edge');
   assert.deepEqual(kl.coedges.map((c) => [c.edge, c.orientation]), [[1, 'forward'], [0, 'reversed'], [1, 'reversed']]);
   assert.deepEqual(decode.surface(k, 1), { kind: 'torus', position: { origin: [0, 0, 0], axis: [0, 0, 1],
-    xDir: [1, 0, 0] }, majorRadius: 1, minorRadius: 3, selectOuter: false });
+    xDir: [1, 0, 0] }, majorRadius: 1, minorRadius: 3, selectOuter: false, id: 4 });
 
   const s = seamCylinder().finish();
   const f = decode.face(s, 0);
@@ -64,8 +65,8 @@ test('JSON round trip: the same bytes, and decoding gives what was built', () =>
     [1, 'reversed', 4], [2, 'reversed', 5]]);
   assert.deepEqual(loop.coedges[3], { edge: 2, orientation: 'reversed', pcurve: 5, range: [0, 5], id: 77 });
   assert.equal('range' in loop.coedges[2]!, false);
-  assert.deepEqual(decode.edge(s, 2), { curve: 2, start: 0, end: 1, sameSense: true, tolerance: 1e-7 });
-  assert.deepEqual(decode.vertex(s, 0), { point: [2, 0, 0], tolerance: 1e-7 });
+  assert.deepEqual(decode.edge(s, 2), { curve: 2, start: 0, end: 1, sameSense: true, tolerance: 1e-7, id: 90 });
+  assert.deepEqual(decode.vertex(s, 0), { point: [2, 0, 0], tolerance: 1e-7, id: 86 });
 });
 
 test('the bytes depend on each table\'s rows, not on how tables are interleaved', () => {
@@ -549,7 +550,7 @@ test('validateBrep finds each kind of defect', () => {
     ['shell declared', cube, (d) => { d.shell.declared[0] = 9; },
       want('brep.field', { table: 'shell', row: 0, field: 'declared', value: 9 })],
     ['shell in pieces', MODELS.spheres, (d) => { d.shell.count[0] = 2; d.shell.count[1] = 0; },
-      want('brep.shellPieces', { row: 0, id: 0, pieces: 2 })],
+      want('brep.shellPieces', { row: 0, id: 12, pieces: 2 })],
     ['body declared', cube, (d) => { d.body.declared[0] = 9; },
       want('brep.field', { table: 'body', row: 0, id: 100, field: 'declared', value: 9 })],
     ['a sheet of one closed shell', cube, (d) => { d.body.kind[0] = 2; },
@@ -558,7 +559,7 @@ test('validateBrep finds each kind of defect', () => {
       const f = d.face.firstLoop[1]!;
       d.loop.bound[f] = 2;
       d.loop.bound[f + 1] = 1;
-    }, want('brep.outerNotFirst', { row: 1, id: 0 })],
+    }, want('brep.outerNotFirst', { row: 1, id: 11 })],
     ['member in two bodies', MODELS.spheres, (d) => { d.body.first[1] = 0; },
       want('brep.childOwned', { table: 'body', row: 1, child: 'member', index: 0 })],
     ['member in none', MODELS.spheres, (d) => { d.body.count[1] = 0; },
@@ -583,6 +584,9 @@ test('validateBrep finds each kind of defect', () => {
       want('brep.duplicateId', { table: 'edge', row: 3, id: 9, first: 0 })],
     ['duplicate vertex ids', cube, (d) => { d.vertex.id[7] = 1; },
       want('brep.duplicateId', { table: 'vertex', row: 7, id: 1, first: 0 })],
+    ['curve without id', cube, (d) => { d.curve.id[2] = 0; }, want('brep.noId', { table: 'curve', row: 2 })],
+    ['coedge without id', cube, (d) => { d.coedge.id[5] = 0; }, want('brep.noId', { table: 'coedge', row: 5 })],
+    ['item without id', cube, (d) => { d.item.id[0] = 0; }, want('brep.noId', { table: 'item', row: 0 })],
   ];
   const seen = new Set<string>(), missed: string[] = [];
   for (const [what, make, plant, w] of cases) {
@@ -604,7 +608,7 @@ test('validateBrep: warnings are warnings, and the count is capped', () => {
   const two = copy(MODELS.spheres().finish());
   two.loop.bound[1] = 1;
   assert.deepEqual(validateBrep(two).map((x) => [x.severity, x.code, x.data]),
-    [['warning', 'brep.outerBounds', { row: 1, id: 0, count: 2 }]]);
+    [['warning', 'brep.outerBounds', { row: 1, id: 11, count: 2 }]]);
   const b = new BrepBuilder();
   for (let k = 0; k < MAX_DIAGNOSTICS + 5; k++) b.addVertex({ point: [0, 0, 0], tolerance: -1 });
   const ds = validateBrep(b.finish());

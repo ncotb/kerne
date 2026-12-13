@@ -2,7 +2,7 @@
 // by its data.
 
 import assert from 'node:assert/strict';
-import type { BrepData } from '@ncotb/cad-brep';
+import { type BrepData, type BrepDiagnostic, validateBrep } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
 import { type Diagnostic, type DiagnosticCode, type DiagnosticData, hasCode } from '@ncotb/cad-scene';
 
@@ -57,3 +57,10 @@ export function dataOf<C extends DiagnosticCode>(d: Diagnostic | undefined, code
   assert.ok(d && hasCode(d, code), `${code}: ${JSON.stringify(d)}`);
   return d.data;
 }
+
+/**
+ * validateBrep's errors in a fix's output, but for rows without ids: a fix's new rows take their ids at healing's exit
+ * (index.ts, withFreshIds), so only healPart's model must have none without.
+ */
+export const fixErrors = (d: BrepData): BrepDiagnostic[] => validateBrep(d).filter((x) => x.severity === 'error'
+  && x.code !== 'brep.noId');

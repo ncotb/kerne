@@ -61,6 +61,7 @@ export const BREP_NAMED: { readonly [C in BrepDiagnosticCode]: (data: BrepDiagno
   'brep.copyPath': none,
   'brep.copyPathId': none,
   'brep.duplicateId': (x) => named(tableKind(x.table), x.id),
+  'brep.noId': none,
   'brep.more': none,
   'brep.faceSegmentsApart': at('face'),
   'brep.faceSegmentNoEnds': at('face'),

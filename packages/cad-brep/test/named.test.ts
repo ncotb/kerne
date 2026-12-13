@@ -43,6 +43,7 @@ const CASES: { [C in BrepDiagnosticCode]: [BrepDiagnosticData[C], Named[]][] } =
   'brep.copyPath': [[{ row: 29, first: 1, count: 2 }, []]],
   'brep.copyPathId': [[{ row: 30 }, []]],
   'brep.duplicateId': [[{ table: 'vertex', row: 31, id: 40, first: 2 }, [{ kind: 'vertex', id: 40 }]]],
+  'brep.noId': [[{ table: 'loop', row: 4 }, []]],
   'brep.more': [[{ count: 5 }, []]],
   'brep.faceSegmentsApart': [[{ id: 41 }, [{ kind: 'face', id: 41 }]], [{ id: 0 }, []]],
   'brep.faceSegmentNoEnds': [[{ id: 42 }, [{ kind: 'face', id: 42 }]]],
