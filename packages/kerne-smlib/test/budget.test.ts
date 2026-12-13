@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SURFACE_KIND } from '@ncotb/cad-brep';
-import { failedPart, hasCode, type TessellationRequest } from '@ncotb/cad-scene';
+import { TARGETS, failedPart, hasCode, type TessellationRequest } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, SmlibTessellator,
   surfaceKinds, UNMEASURED_RATIO } from '../src/index.ts';
@@ -22,7 +22,8 @@ const ids = Array.from(cube.face.id);
 const counted = (n: number, partSize = 100, counts: number[] = ids.map(() => n), entityId = ids) => ({
   entityId: new Uint32Array(entityId), expected: new Float64Array(counts), partSize });
 const request = (lin: number, n?: number, memoryBudget?: number, partSize?: number): TessellationRequest => ({
-  format: 'cad-brep', data: new Uint8Array(cube.buffer), linearDeflection: lin, angularDeflection: 0.5,
+  target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(cube.buffer), linearDeflection: lin,
+  angularDeflection: 0.5,
   ...(n !== undefined ? { expectedTriangles: counted(n, partSize) } : {}),
   ...(memoryBudget !== undefined ? { memoryBudget } : {}) });
 /** The cube's faces as one kind KIND_RATIO leaves out (offset), so each counts UNMEASURED_RATIO. */
@@ -188,7 +189,8 @@ test('SmlibTessellator: the coarsened deflection is the one SMLib meshes at', { 
   // at that deflection.
   const cyl = MODELS.seamCylinder().finish();
   const cylIds = Array.from(cyl.face.id);
-  const req = (lin: number, memoryBudget: number, n?: number): TessellationRequest => ({ format: 'cad-brep',
+  const req = (lin: number, memoryBudget: number, n?: number): TessellationRequest => ({ target: TARGETS.rendering,
+    format: 'cad-brep',
     data: new Uint8Array(cyl.buffer), linearDeflection: lin, angularDeflection: 0.5, memoryBudget,
     ...(n !== undefined ? { expectedTriangles: { entityId: new Uint32Array(cylIds),
       expected: new Float64Array(cylIds.map(() => n)), partSize: 1e4 } } : {}) });

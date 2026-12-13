@@ -37,7 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { Mesh, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -374,7 +374,8 @@ export const check: FileCheck<string, Tallies> = {
     // (The parts, per backend by part index, with an error that faces failed to mesh: mesh.facesFailed.)
     const facesFailed: Set<number>[] = BACKENDS.map(() => new Set());
     if (RAW) results = await Promise.all(parts.map((p) => {
-      const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+      const req: TessellationRequest = { target: TARGETS.manufacturing, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: false };
       return Promise.all(BACKENDS.map((b, bi) => pools[b].tessellate(req).catch((e: Error) => {
         why[bi]!.set(parts.indexOf(p), { key: errorKey(e), words: e.message });
@@ -385,7 +386,8 @@ export const check: FileCheck<string, Tallies> = {
     else {
       // (Three runs over one scene at once: each only adds its levels to the parts, and its meshes come back by part.)
       const index = new Map(parts.map((p, k) => [scene.parts.indexOf(p), k]));
-      const byBackend = await Promise.all(BACKENDS.map((b) => tessellateScene(scene, pools[b], {
+      const byBackend = await Promise.all(BACKENDS.map((b) => tessellateScene(scene, pools[b],
+        { target: 'manufacturing',
         linearDeflection: LIN, angularDeflection: ANG, parts: [...index.keys()], concurrency: 4 * workers,
         measures: false,
         onPart: (i) => ctx.progress(`${LABEL[b]} ${name} #${scene.parts[i]!.sources[0]!.id}`) })));

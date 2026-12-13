@@ -16,7 +16,7 @@
 // Usage: node --max-old-space-size=8192 corpus_checks/bake_occt.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { BrepBuilder, type BrepData, decode, ITEM_KIND, rowCount } from '../packages/cad-brep/src/index.ts';
-import { failedPart, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, failedPart, type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import {
@@ -127,7 +127,8 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
     const req = { format: 'cad-brep' as const, angularDeflection: ANGULAR, measures: true };
     let ref: TessellationResult;
     try {
-      ref = await occt.tessellate({ ...req, linearDeflection: LINEAR, data: new Uint8Array(rebuild(d).data.buffer) });
+      ref = await occt.tessellate({ target: TARGETS.rendering, ...req, linearDeflection: LINEAR,
+        data: new Uint8Array(rebuild(d).data.buffer) });
     } catch (e) {
       note('the model as it is: OCCT threw (left out)', `${where}: ${(e as Error).message.split('\n')[0]}`);
       continue;
@@ -161,7 +162,8 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
       const data = baked.data;
       let b: TessellationResult;
       try {
-        b = await occt.tessellate({ ...req, linearDeflection: LINEAR * s, data: new Uint8Array(data.buffer) });
+        b = await occt.tessellate({ target: TARGETS.rendering, ...req, linearDeflection: LINEAR * s,
+          data: new Uint8Array(data.buffer) });
       } catch (e) {
         note('baked: OCCT threw', `${at}: ${(e as Error).message.split('\n')[0]}`);
         continue;

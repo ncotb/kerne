@@ -71,7 +71,7 @@ test('convert: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, -
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  await tessellateScene(scene, new StepTessellator(tess));
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'manufacturing' });
   tess.dispose();
   const out = path.join(tmp, 'as1.3mf');
   const r = await run([assembly, '-b', 'occt', '-o', out, '-j', '2']);

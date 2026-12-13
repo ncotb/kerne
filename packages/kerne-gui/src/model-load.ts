@@ -20,7 +20,7 @@ import type { Format } from './formats.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
-import { deflectionsOf, healingOf, minAngleOf, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
+import { deflectionsOf, healingOf, keepsFailing, minAngleOf, TARGET, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
   type TessellationSettings } from './tessellation.ts';
 
 /**
@@ -438,7 +438,8 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   // Each part's mesh, to find its backend after (its Lod's, added once every part is meshed).
   const made = new Map<number, Mesh>();
   const meshed = tessellateScene(scene, counted.tess, { ...deflectionsOf(settings),
-    ...(min !== undefined ? { minAngle: min } : {}), ...(target ? { target } : {}), edges: true, outlines: true,
+    ...(min !== undefined ? { minAngle: min } : {}), target: target ?? settings.target ?? TARGET,
+    keepFailingFaces: keepsFailing(settings), edges: true, outlines: true,
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
     concurrency: n, parts: brep, order: 'cached', ready: feed, signal: stop.signal,

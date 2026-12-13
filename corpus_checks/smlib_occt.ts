@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { faceFailures, failedPart, MESH_PROFILES } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, faceFailures, failedPart, MESH_PROFILES } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -249,7 +249,8 @@ export const check: FileCheck<undefined, Tallies> = {
       return { r, ms: performance.now() - t0 };
     };
     const results = await Promise.all(parts.map(async (p) => {
-      const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+      const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
         origin: p.origin, linearDeflection: LIN_MM, angularDeflection: ANG, measures: true, edges: true };
       const [a, b] = await Promise.all([run(smlib, req), run(occt, req)]);
       return { p, req, a, b };

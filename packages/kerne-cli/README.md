@@ -146,8 +146,9 @@ Options:
                            30 (default its own, 10; 0 none)
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
-                           fallback meshes them; not with --cache
-      --coarse, --medium, --fine
+                           fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
+                           not with --cache
+      --coarse, --medium, --fine, --profile <name>
                            the meshing profile (default medium), with its deflections:
                              coarse  0.2 mm, 30 deg, edges 15 deg
                              medium  0.1 mm, 15 deg, edges 7.5 deg
@@ -232,16 +233,18 @@ Options:
                            900); 0: none
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default 1024)
-      --strict             exit 3 if a part fails to tessellate or is excluded (the output is written all the
-                           same)
-      --target <name>      rendering, manufacturing, analysis or none: what the meshes are for (cad-scene's README):
-                           the target's meshing limits asked of the backends, each face's mesh chosen between the
-                           backend's and the fallback's by its levels, a face in error withheld and its part
-                           failing the run, as does a mesh not a closed manifold under manufacturing and analysis:
-                           exit 4, nothing written (default: 3MF manufacturing, glTF rendering, STEP none)
-      --exclude-failing    with a target, the parts failing it (a face in error, a mesh not a closed manifold
-                           under manufacturing or analysis, or a part that failed to tessellate) left out and the
-                           rest written, their errors still said
+      --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
+                           written without meshes (the output is written all the same)
+      --target <name>, --rendering, --manufacturing, --analysis
+                           what the meshes are for (cad-scene's README): the target's meshing limits asked of the
+                           backends, each face's mesh chosen between the backend's and the fallback's by its
+                           levels, a face in error withheld (a hole in its part), a part failing the target (no
+                           mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
+                           counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
+                           and STEP with --step-meshes manufacturing, glTF rendering)
+      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
+                           rather than withheld; not with --all-or-nothing
       --describe-target <name>
                            print the target's levels, each criterion's true limit, its meshing limits and when
                            the fallback is asked; exit
@@ -266,9 +269,9 @@ kerne-cli convert motor.step -o motor.3mf --3mf-assembly --3mf-colorgroup       
 kerne-cli convert -b occt -d 0.05 --angular-deflection 15 part.stp -o part.glb   # OCCT, finer
 kerne-cli convert --cache ~/.cache/kerne big.stp -o big.glb                  # a second run reads the meshes from the cache
 cat part.stp | kerne-cli convert - -f glb -o - > part.glb                        # standard input to standard output
-kerne-cli convert --strict part.stp -o part.glb || echo "some part failed"       # exit 3 if a part has no mesh
-kerne-cli convert part.stp -o part.3mf --exclude-failing                         # parts failing manufacturing left out
-kerne-cli convert part.stp -o part.glb --target none                             # no target: meshes as the backends give
+kerne-cli convert --strict part.stp -o part.glb || echo "something left out"    # exit 3 if a face or part was left out
+kerne-cli convert part.stp -o part.3mf --all-or-nothing                          # nothing written if a part fails manufacturing
+kerne-cli convert part.stp -o part.glb --analysis                                # the analysis target, its stricter limits
 ```
 
 The summary, for example:
@@ -301,7 +304,7 @@ What each format holds:
 
 **glTF instancing** (`--gltf-instancing`) and **glTF compression** (`--gltf-compression`, `--gltf-draco-bits`): what each does, and what it costs, is in [`gltf-export`'s README](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md#what-it-writes).
 
-Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF, none for STEP unless `--target` gives one. A face in error under it is withheld, and its part fails the run: exit 4, nothing written, the failing parts and faces in the summary; `--exclude-failing` writes the rest (with `--strict`, exit 3), `--target none` meshes as the backends give, as without a target. Faces warned of are counted in the summary per part. Without a target, parts that fail to tessellate don't fail the run; they are in the summary (with `--strict`, exit 3). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
+Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--all-or-nothing` makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
 
 ## As functions
 
