@@ -89,6 +89,12 @@ import {
   addAngles, aspectEdge, deviationBin, faceAngles, faceDeviation, faceTriangles, freshAngles, freshShapes, meshExtent,
   minRadius, quantile, ratioBin, triangleShape, type Angles, type FaceAngles,
 } from './shape_survey.ts';
+import { logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'], env: { CHILDREN: '6' } },
+};
 
 const EXAMPLES = 4;
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -839,11 +845,12 @@ function report(label: string, T: Tallies): void {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   // (runFiles reads it, in this process.)
   process.env.IDLE_MS ??= '0';
   console.log(await checkHeader());
-  maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
-  const ls = lists(process.argv[2]);
+  maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const ls = lists(argv[0]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));
   const files = ls.flatMap((l) => corpusFiles(l).map((f) => ({ path: f, job: label(l) })));
   const listOf = new Map(files.map((f) => [f.path, f.job]));
@@ -860,7 +867,7 @@ if (import.meta.main) {
     }
     addInto(into, { ...r, tally: new Map() });
   };
-  await runFiles(import.meta.url, check, files, process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, files, argv, (f, out) => {
     const into = per.get(listOf.get(f)!)!;
     if ('error' in out) {
       into.failedFiles++;
@@ -885,7 +892,7 @@ if (import.meta.main) {
   const aloneLines: string[] = [];
   const aloneLoad = (await import('node:os')).loadavg()[0]!.toFixed(1);
   if (deferred.length) {
-    await check.setup!({ meshWorkers: 3, args: process.argv.slice(2) });
+    await check.setup!({ meshWorkers: 3, args: argv });
     const byFile = new Map<string, string[][]>();
     for (const [l, file, ...rest] of deferred) byFile.set(file!, [...(byFile.get(file!) ?? []), [l!, ...rest]]);
     for (const [file, rows] of byFile) {

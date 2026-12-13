@@ -25,6 +25,12 @@ import { thrownClass } from './kerne_causes.ts';
 import { corpusFiles, diagnosticKey, errorKey, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  smlib_occt: { args: FULL },
+};
 
 const EXAMPLES = 4;
 const { linearDeflection: LIN_MM, angularDeflection: ANG } = MESH_PROFILES.medium;
@@ -409,15 +415,16 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
-  maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
+  maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();
   const perBackend = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
   const rows: string[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) rows.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`);
       else {
         for (const [k, t] of out.result.tally) {

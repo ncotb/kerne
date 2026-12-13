@@ -29,6 +29,12 @@ import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/ind
 import { importStep } from '../packages/step-import/src/index.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  heal_curves: { args: FULL },
+};
 
 let maxMB = 1000, module: GeomModule;
 const SAMPLES = Number(process.env.SAMPLES ?? 17), DENSE = Number(process.env.DENSE ?? 129);
@@ -551,12 +557,13 @@ function printTally(title: string, t: Tally) {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
   const started = Date.now();
-  maxMB = Number(process.argv[3] ?? 1000);
+  maxMB = Number(argv[1] ?? 1000);
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) process.stderr.write(`${shortName(f)}: failed: ${out.error}\n`);
       else addInto(all, out.result);
     });

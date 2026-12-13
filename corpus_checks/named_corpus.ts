@@ -16,6 +16,12 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  named_corpus: { args: FULL },
+};
 
 const EXAMPLES = 3, plant = process.env.PLANT === '1';
 let maxMB = 1000;
@@ -68,11 +74,12 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
   const started = Date.now();
   const all = fresh(), failed: string[] = [];
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) {
         failed.push(`${shortName(f)} (${out.error.split('\n')[0]})`);
         process.stderr.write(`${shortName(f)}: failed: ${out.error}\n`);
