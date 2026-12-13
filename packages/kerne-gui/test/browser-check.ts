@@ -1,10 +1,10 @@
 // The viewer in a real browser, which `npm test` can't reach: the STEP assembly itself (imported in the page, meshed by
-// tess-kerne, SMLib its fallback, in its workers) and models made from it in each three.js-loadable format (GLB with
-// Draco, glTF with meshopt and a .bin beside it, three.js JSON), served by the dev server (kerne-gui start) and opened
-// in headless Chrome (?url=...&check). What each page reports is compared with what the scene says, computed here
-// independently of the viewer: the triangles, the B-rep edges' segments, and the world box in millimetres with Z up (so
-// each format's frame mapping is checked). Also: a GLB without edges (edges found from its triangles), the page with no
-// model, an unknown file, a missing one.
+// tess-kerne, SMLib its fallback, in its workers) and models made from it in each mesh format (GLB with Draco, with and
+// without our extras, glTF with meshopt and a .bin beside it, 3MF with and without our extras), served by the dev
+// server (kerne-gui start) and opened in headless Chrome (?url=...&check). What each page reports is compared with what
+// the scene says, computed here independently of the viewer: the triangles, the B-rep edges' segments, and the world
+// box in millimetres with Z up (so each format's frame mapping is checked). Also: a GLB without edges (edges found from
+// its triangles), the page with no model, an unknown file, a missing one.
 // Run by hand: node packages/kerne-gui/test/browser-check.ts [path to Chrome]   (needs the backends built and the
 // corpus;
 // SHOTS=<dir> saves a screenshot of each page there; EXTRA=<file>,... also loads those files and prints what the
@@ -18,12 +18,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { chooseLod, type Diagnostic, exportView, FallbackTessellator, idsNamed, meshDeflections, multiply,
   partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
-import { threejsJson } from '@ncotb/threejs-export';
 import { importGltf } from '@ncotb/gltf-import';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -74,16 +74,18 @@ const healedCount = async (profile: 'medium' | 'coarse') => [...(await tessellat
 const healedTriangles = await healedCount('medium'), healedCoarseTriangles = await healedCount('coarse');
 viewerTess.dispose();
 const view = exportView(scene, { ...medium, edges: true });
+// 3MF's bytes, open meshes as surfaces (so every part's there).
+const threemfBytesOf = (s: Parameters<typeof threemf>[0], v: Parameters<typeof threemf>[1], o: ThreeMfOptions) =>
+  new Uint8Array(Buffer.concat(threemf(s, v, { nonManifold: 'surface', ...o }).chunks));
 fs.writeFileSync(path.join(content, 'as1.glb'), (await glb(scene, view)).bytes);
 const meshopt = await gltfJson(scene, view, 'as1-meshopt.bin', { compression: 'meshopt' });
 fs.writeFileSync(path.join(content, 'as1-meshopt.gltf'), meshopt.json);
 fs.writeFileSync(path.join(content, 'as1-meshopt.bin'), meshopt.bin);
-fs.writeFileSync(path.join(content, 'as1.json'), threejsJson(scene, view));
-fs.writeFileSync(path.join(content, 'as1.json.extras.json'), threejsJson(scene, view, { extras: true }));
-// as1 with nut_1 mirrored in x about its own middle (so it stays where it was) and the plate sheared, in a three.js
-// file (our exporter writes rigid placements only: the stretches put into the objects' matrices here): read with the
-// stretches baked into copies of the parts (rigid placements), picking what's drawn, Details and Model Details saying
-// what's stretched.
+fs.writeFileSync(path.join(content, 'as1-extras.glb'), (await glb(scene, view, { extras: true })).bytes);
+// as1 with nut_1 mirrored in x about its own middle (so it stays where it was) and the plate sheared, in a 3MF file
+// with our extras (our exporter writes rigid placements only: the stretches put into the build items' transforms
+// here, which our tree metadata names by index): read with the stretches baked into copies of the parts (rigid
+// placements), picking what's drawn, Details and Model Details saying what's stretched.
 {
   const nut = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'nut_1')!;
   const nutMesh = scene.parts[nut.part]!.lods[0]!.mesh;
@@ -91,32 +93,42 @@ fs.writeFileSync(path.join(content, 'as1.json.extras.json'), threejsJson(scene, 
   const plate = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'plate_1')!;
   const move = (o: readonly number[], k: number) => Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, k * o[0]!,
     k * o[1]!, k * o[2]!, 1);
-  // Each object's matrix is its placement's then its mesh's origin: the stretch goes between them.
-  const stretches = new Map([[nut, Float64Array.of(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2 * cx, 0, 0, 1)],
-    [plate, Float64Array.of(1, 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)]]);
-  const json = JSON.parse(threejsJson(scene, exportView(scene, { ...medium, edges: true }), { extras: true }));
-  for (const [ref, m] of stretches) {
-    const o = scene.parts[ref.part]!.lods[0]!.mesh.origin;
-    const found: { matrix: number[] }[] = [];
-    const walk = (x: { name?: string; matrix: number[]; children?: unknown[] }) => {
-      if (x.name === ref.name) found.push(x);
-      for (const c of x.children ?? []) walk(c as typeof x);
-    };
-    walk(json.object);
-    if (found.length !== 1) throw new Error(`${ref.name}: ${found.length} objects`);
-    found[0]!.matrix = Array.from(multiply(Float64Array.from(found[0]!.matrix), multiply(move(o, -1),
-      multiply(m, move(o, 1)))));
-  }
-  fs.writeFileSync(path.join(content, 'as1-transforms.json'), JSON.stringify(json));
+  // A 3MF object's vertices are in its part's frame (its mesh's origin added): each stretch in that frame, after the
+  // item's transform (3MF's 12 numbers are a column-major matrix's first three rows of each column, in order).
+  const stretches = new Map([[nut.name, Float64Array.of(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2 * cx, 0, 0, 1)],
+    [plate.name, Float64Array.of(1, 0, 0, 0, 0.6, 0.8, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)]]);
+  const files = unzipSync(threemfBytesOf(scene, view, { extras: true }));
+  let xml = strFromU8(files['3D/3dmodel.model']!);
+  const unescape = (t: string) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  const tree = JSON.parse(unescape(/<metadata name="kerne:tree"[^>]*>([^<]*)/.exec(xml)![1]!)) as { roots: unknown[] };
+  type TreeNode = { name?: string; item?: number; children?: TreeNode[]; parts?: TreeNode[] };
+  const items = new Map<number, Float64Array>();
+  const walk = (x: TreeNode) => {
+    const m = x.name !== undefined ? stretches.get(x.name) : undefined;
+    if (m && x.item !== undefined) items.set(x.item, m);
+    for (const c of [...x.children ?? [], ...x.parts ?? []]) walk(c);
+  };
+  for (const r of tree.roots) walk(r as TreeNode);
+  if (items.size !== 2) throw new Error(`as1-transforms: ${items.size} items found`);
+  let k = 0;
+  xml = xml.replace(/<item ([^>]*)transform="([^"]*)"/g, (whole, before: string, t: string) => {
+    const m = items.get(k++);
+    if (!m) return whole;
+    const n = t.split(' ').map(Number);
+    const w = Float64Array.of(n[0]!, n[1]!, n[2]!, 0, n[3]!, n[4]!, n[5]!, 0, n[6]!, n[7]!, n[8]!, 0, n[9]!, n[10]!,
+      n[11]!, 1);
+    const r = multiply(w, m);
+    return `<item ${before}transform="${[0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14].map((i) => r[i]).join(' ')}"`;
+  });
+  files['3D/3dmodel.model'] = strToU8(xml);
+  fs.writeFileSync(path.join(content, 'as1-transforms.3mf'), zipSync(files));
 }
 fs.writeFileSync(path.join(content, 'as1-noedges.glb'), (await glb(scene, exportView(scene, medium))).bytes);
 // Its parts placed more than once as GPU instances (EXT_mesh_gpu_instancing), which gltf-import puts back.
 fs.writeFileSync(path.join(content, 'as1-instanced.glb'), (await glb(scene, view, { instancing: true })).bytes);
 // 3MF with our extras (the tree, faces) and without (anyone's: flat); open meshes as surfaces, so every part's there.
-const threemfBytes = (o: ThreeMfOptions) => {
-  const chunks = threemf(scene, view, { nonManifold: 'surface', ...o }).chunks;
-  return Buffer.concat(chunks);
-};
+const threemfBytes = (o: ThreeMfOptions) => threemfBytesOf(scene, view, o);
 fs.writeFileSync(path.join(content, 'as1.3mf'), threemfBytes({ extras: true }));
 fs.writeFileSync(path.join(content, 'as1-plain.3mf'), threemfBytes({}));
 fs.copyFileSync(step, path.join(content, 'as1.stp'));
@@ -150,10 +162,12 @@ const longName = 'nut_3-with-a-name-long-enough-to-be-the-widest-row-in-any-font
   fs.writeFileSync(path.join(content, 'as1-gbk.stp'),
     text.replace(occurrence, "NEXT_ASSEMBLY_USAGE_OCCURRENCE('6','nut_\xd7\xf3T\xd0\xcd'"), 'latin1');
 }
-// as1 with an author of its own beside a placeholder, and a model with no metadata but its format (Model Details).
+// as1 with an author of its own beside a placeholder, and a model with no metadata but its format and version (Model
+// Details).
 fs.writeFileSync(path.join(content, 'as1-authored.stp'), fs.readFileSync(step, 'latin1').replace("('Author')",
   "('Ann B','none')"), 'latin1');
-fs.writeFileSync(path.join(content, 'bare.json'), JSON.stringify({ object: { type: 'Scene', children: [] } }));
+fs.writeFileSync(path.join(content, 'bare.gltf'), JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }],
+  scene: 0 }));
 // as1 as the mcad-step dataset publishes a model: gzipped, its provenance in a comment after HEADER; (Model Details).
 fs.writeFileSync(path.join(content, 'as1-published.stpZ'), zlib.gzipSync(Buffer.from(fs.readFileSync(step, 'latin1')
   .replace(/HEADER;\r?\n/, (h) => `${h}/* mcad-step: https://example.com/datasets/x\n * Title: Nut and bolt\n` +
@@ -462,7 +476,7 @@ if (first.missing) {
 
 // Draco quantizes positions to 14 bits over each part mesh's extent, meshopt to 16: well under 0.05 mm here.
 const TOL = 0.05;
-for (const file of ['as1.stp', 'as1.glb', 'as1-meshopt.gltf', 'as1.json', 'as1.json.extras.json', 'as1-noedges.glb',
+for (const file of ['as1.stp', 'as1.glb', 'as1-meshopt.gltf', 'as1-extras.glb', 'as1-noedges.glb',
   'as1.3mf', 'as1-plain.3mf']) {
   await check(file, async () => {
     const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}&check`) as {
@@ -4993,7 +5007,7 @@ await check('operation notices', async () => {
     const done = exp.getValue().call(exp.object);
     const d = await until(() => document.querySelector('dialog.cv-dialog[open]'), 'the export dialog');
     const s = d.querySelector('select[data-key=format]');
-    s.value = 'threejs';
+    s.value = 'gltf';
     s.dispatchEvent(new Event('change'));
     const box = d.querySelector('input[data-key=shown]');
     box.checked = true;
@@ -9211,11 +9225,11 @@ await check('model details', async () => {
   };
   const a = await run('as1-authored.stp', 'x');
   const p = await run('as1.stp', 'escape');
-  const b = await run('bare.json', 'escape');
+  const b = await run('bare.gltf', 'escape');
   const d = await run('as1-published.stpZ', 'x');
   const j = JSON.stringify({ a, p, b, d });
   const row = (r: Shown, l: string) => r.rows.find(([k]) => k === l)?.[1];
-  expect(a.file === 'as1-authored.stp (Ann B)' && p.file === 'as1.stp' && b.file === 'bare.json',
+  expect(a.file === 'as1-authored.stp (Ann B)' && p.file === 'as1.stp' && b.file === 'bare.gltf',
     `the author after the name: ${j}`);
   expect(a.lead === 'Current model (details, errors/warnings, rendering benchmark):' && a.key === 'modelDetails',
     `the link and title: ${j}`);
@@ -9238,17 +9252,17 @@ await check('model details', async () => {
   expect(!!a.cell?.onTop && a.selected === a.cell.text && !a.moved, `its text selected by a drag: ${j}`);
   expect(a.closed.details && a.closed.about && p.closed.details && p.closed.about, `closed, About still open: ${j}`);
   expect(p.escKept === true && b.escKept === true, `Escape closes neither: ${j}`);
-  expect(JSON.stringify(b.rows) === '[["File","bare.json"],["Format","threejs"]]' &&
-    JSON.stringify(b.texts) === '["The file\'s own metadata:","No additional details available."]',
-  `nothing but the format: ${j}`);
+  // (A glTF file says no more than its format and its version, which glTF requires.)
+  expect(JSON.stringify(b.rows) === '[["File","bare.gltf"],["Format","gltf"],["Asset / Version","2.0"]]' &&
+    JSON.stringify(b.texts) === '["The file\'s own metadata:"]', `nothing but the format and version: ${j}`);
   return undefined;
 });
-// Mirrored and sheared placements (as1-transforms.json), read rigid, their stretches baked into copies of the parts:
+// Mirrored and sheared placements (as1-transforms.3mf), read rigid, their stretches baked into copies of the parts:
 // a mirrored part picked on its near side where it's drawn, as an unmirrored one is, its placement a rotation (this
 // file's parts are drawn both sides: the copy's winding is cad-scene's rigid.test.ts's); its Details and Model Details
 // saying what's stretched; the export dialog warning of nothing.
 await check('transforms', async () => {
-  const r = await page(`?url=${encodeURIComponent('/content/as1-transforms.json')}&check`, `(async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1-transforms.3mf')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const wait = async (f) => { for (let t = 0; t < 400; t++) { const v = f(); if (v) return v;
       await new Promise((res) => setTimeout(res, 25)); } };
@@ -9300,7 +9314,7 @@ await check('transforms', async () => {
     const e = await wait(() => document.querySelector('dialog.cv-dialog[open]'));
     const format = e.querySelector('select[data-key=format]');
     const warned = {};
-    for (const f of ['glb', 'gltf', 'threejs', '3mf']) {
+    for (const f of ['glb', 'gltf', '3mf']) {
       format.value = f;
       format.dispatchEvent(new Event('change'));
       warned[f] = [...e.querySelectorAll('p.warning')].filter((p) => !p.hidden).map((p) => p.textContent).join(' ')
@@ -9393,7 +9407,7 @@ await check('content root listing', async () => {
   // Without it (deleted): no rows.
   fs.rmSync(listed.file);
   const none = ((await page('?check', look)) as { after: Looked }).after;
-  expect(a.listed.length === listed.count && a.listed.includes('as1.stp') && a.listed.includes('bare.json'),
+  expect(a.listed.length === listed.count && a.listed.includes('as1.stp') && a.listed.includes('bare.gltf'),
     `the listing as written: ${j}`);
   expect(JSON.stringify(a.rows) === JSON.stringify(a.listed) && a.head === `Content root (${a.listed.length} files):`
     && a.after && a.shown, `a row per file, below the demo models: ${j}`);
@@ -13526,7 +13540,7 @@ await check('screenshot device pixels', async () => {
 // to save; the next model shown, its file.
 // Export...: the dialog, each format with its options, the save dialog asked with the name and type, the file made in
 // the model worker and written: GLB with Draco and with meshopt (their encoders in the browser), .gltf embedded and
-// with its .bin saved after (a second dialog), three.js JSON with edges, 3MF; the viewer's hiding applied when asked;
+// with its .bin saved after (a second dialog), with edges, 3MF; the viewer's hiding applied when asked;
 // the choices remembered; Cancel saving nothing; disabled with no model.
 // Another version on the server (update-check.ts), never polled: nothing fetched at load; version.json fetched as it
 // is (the server's, the same as the page's). Then answered by the page's fetch, wrapped to count, with another: the
@@ -13804,22 +13818,20 @@ await check('export', async () => {
     const gj = JSON.parse(text(x.bytes[0]));
     out.beside = { files: x.files, uri: gj.buffers[0].uri, length: gj.buffers[0].byteLength, bin: x.bytes[1]?.length,
       status: x.status };
-    x = await run('threejs', { edges: true });
-    const tj = text(x.bytes[0]);
-    out.threejs = { files: x.files, type: JSON.parse(tj).metadata.type, lines: tj.includes('"LineSegments"'),
-      boxes: x.shownBoxes };
+    x = await run('gltf', { embed: true, edges: true }, 'none');
+    out.lines = JSON.parse(text(x.bytes[0])).meshes.flatMap((m) => m.primitives).filter((p) => p.mode === 1).length;
     x = await run('3mf', { edges: false });
     out.threemf = { files: x.files, magic: text(x.bytes[0].subarray(0, 2)), boxes: x.shownBoxes };
-    // The viewer's hiding: a part hidden, three.js JSON with and without it applied.
+    // The viewer's hiding: a part hidden, glTF (hidden instances kept, written hidden) with and without it applied.
     const m = ui.panel().model;
     const hiddenCount = (b) => (text(b).match(/"visible":false/g) ?? []).length;
     ui.setHidden([m.nodes.find((n) => n.kind === 'part').id], true);
-    x = await run('threejs', { shown: false });
+    x = await run('gltf', { embed: true, keepHidden: true, shown: false }, 'none');
     const without = hiddenCount(x.bytes[0]);
-    x = await run('threejs', { shown: true });
+    x = await run('gltf', { embed: true, keepHidden: true, shown: true }, 'none');
     out.shown = [without, hiddenCount(x.bytes[0])];
     ui.showAll();
-    // Remembered: the next dialog starts with the last choice (three.js, applied).
+    // Remembered: the next dialog starts with the last choice (.gltf, applied).
     exp.getValue().call(exp.object);
     const d = await waitFor(() => document.querySelector('dialog.cv-dialog'));
     out.remembered = [d.querySelector('select[data-key=format]').value, d.querySelector('input[data-key=shown]').checked];
@@ -13848,7 +13860,7 @@ await check('export', async () => {
     && a.draco.status.name === 'as1.glb' && a.draco.status.how === 'saved',
   `GLB with Draco: ${j}`);
   // (Not empty: the model's meshes in them, 8,048 triangles; the worker had handed its own to the page.)
-  expect([a.draco, a.embedded, a.threejs, a.threemf].every((x) => x.files[0].size > 10_000), `sizes: ${j}`);
+  expect([a.draco, a.embedded, a.threemf].every((x) => x.files[0].size > 10_000), `sizes: ${j}`);
   expect(a.meshopt[0] === true && a.meshopt[1] === false, `GLB with meshopt: ${j}`);
   expect(a.none === false, `GLB uncompressed: ${j}`);
   // Read back with our importer: as many placed triangles as the viewer draws.
@@ -13862,12 +13874,11 @@ await check('export', async () => {
   expect(a.beside.files.map((f: { name: string }) => f.name).join() === 'as1.gltf,as1.bin' &&
     a.beside.uri === 'as1.bin' && a.beside.bin === a.beside.length && a.beside.status.bin === 'saved',
   `.gltf and its .bin: ${j}`);
-  expect(a.threejs.files[0].name === 'as1.json' && a.threejs.type === 'Object' && a.threejs.lines &&
-    !a.threejs.boxes.includes('instancing'), `three.js JSON: ${j}`);
+  expect(a.lines > 0, `.gltf with edges: ${j}`);
   expect(a.threemf.files[0].name === 'as1.3mf' && a.threemf.magic === 'PK' && a.threemf.boxes.includes('assembly') &&
     !a.threemf.boxes.includes('edges'), `3MF: ${j}`);
   expect(a.shown[1] === a.shown[0] + 1, `the viewer's hiding: ${j}`);
-  expect(a.remembered.join() === 'threejs,true' && a.cancelled === 0, `remembered, cancelled: ${j}`);
+  expect(a.remembered.join() === 'gltf,true' && a.cancelled === 0, `remembered, cancelled: ${j}`);
   expect(/glTF readers take lengths for metres/.test(a.glbCm.warning) && Math.abs(a.glbCm.scale - 0.1) < 1e-6,
     `glTF in centimetres: ${j}`);
   expect(a.stepIn.inch && a.stepIn.warning === '' && a.stepDefault, `STEP in inches, then its default: ${j}`);
@@ -14335,8 +14346,9 @@ if (staticServer) {
         return { triangles: viewer.stats().triangles, parts: viewer.model.parts, backend:
           viewer.model.meshing?.backend };
       })()`) as { triangles: number; parts: { done: number; failed: number }; backend: string };
-      expect(r.triangles === triangles && r.parts.failed === 0 && /^tess-kerne\+smlib /.test(r.backend),
-        `offline meshing: ${JSON.stringify(r)}`);
+      // (Healed, as the page heals by default.)
+      expect(r.triangles === healedTriangles && r.parts.failed === 0 && /^tess-kerne\+smlib /.test(r.backend),
+        `offline meshing: ${JSON.stringify(r)}, expected ${healedTriangles} triangles`);
       return undefined;
     } finally {
       await send('Target.closeTarget', { targetId });

@@ -24,7 +24,6 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   type Scene, type TargetName, type Tessellator, type Tidier, workTimes, type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
-import { threejsChunks } from '@ncotb/threejs-export';
 import { fixesNamed, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, type HealSceneOptions, PCURVE_FIT_TOLERANCE,
   poolHealer } from '@ncotb/cad-heal';
 import { healImported, importStep } from '@ncotb/step-import';
@@ -82,13 +81,6 @@ interface Written {
 }
 
 const FORMATS: Record<string, Format> = {
-  threejs: {
-    extensions: ['.json'],
-    description: 'three.js JSON Object Scene format 4 (THREE.ObjectLoader)',
-    target: 'rendering',
-    write: (scene, view, o) => ({ chunks: threejsChunks(scene, view, { name: o.name, doubleSided: o.doubleSided,
-      extras: o.extras, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) }) }),
-  },
   glb: {
     extensions: ['.glb'],
     description: 'glTF 2.0, binary',
@@ -205,19 +197,18 @@ ${PROFILE_LINES}
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
       --unit <mm|cm|m|in|ft>
-                           the length unit written (default: STEP and 3MF the source's, else mm; glTF and three.js
-                           m, their convention, which other readers assume whatever is written)
+                           the length unit written (default: STEP and 3MF the source's, else mm; glTF m, its
+                           convention, which other readers assume whatever is written)
       --with-edges         write B-rep edges (not 3MF, which has no lines)
       --with-curves        write wireframe curves and points (not 3MF)
-      --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (three.js
-                           lines are always unlit; not 3MF)
+      --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (not 3MF)
       --double-sided       render faces from both sides (not 3MF)
       --keep-hidden        glTF: write hidden instances with KHR_node_visibility; 3MF: as ordinary parts
-                           (default: left out); three.js always writes them hidden
+                           (default: left out)
       --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
                            which never writes them)
-      --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras,
-                           three.js userData, 3MF metadata); default: left out, as other systems don't read them
+      --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
+                           metadata); default: left out, as other systems don't read them
       --gltf-compression <draco|meshopt|none>
                            glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
                            lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)
@@ -284,8 +275,7 @@ ${PROFILE_LINES}
                            the target's meshing limits asked of the backends, each face's mesh chosen between the
                            backend's and the fallback's by its levels, a face in error withheld and its part
                            failing the run, as does a mesh not a closed manifold under manufacturing and analysis:
-                           exit 4, nothing written (default: 3MF manufacturing, glTF and three.js rendering, STEP
-                           none)
+                           exit 4, nothing written (default: 3MF manufacturing, glTF rendering, STEP none)
       --exclude-failing    with a target, the parts failing it (a face in error, a mesh not a closed manifold
                            under manufacturing or analysis, or a part that failed to tessellate) left out and the
                            rest written, their errors still said

@@ -1,5 +1,6 @@
-// A scene from a tree of nodes and meshes, as glTF and three.js JSON files hold one (the package's README.md): the
-// shared core of `gltf-import` and `threejs-import`, which read their files into a TreeNode and leave the rest here.
+// A scene from a tree of nodes and meshes, as glTF files hold one (the package's README.md): the core of
+// `gltf-import`, which reads its files into a TreeNode and leaves the rest here (as another tree format's importer
+// would).
 //
 // Our files (with our extras: the root's says millimetres, Z up below it) are read as the inverse of exportView and
 // the exporters: tree nodes are component instances (`extras.component.index`), part nodes placed parts
@@ -10,8 +11,8 @@
 // placement alone.
 //
 // Other files (nodes as components, meshes as parts): every node a component placed once, its meshes parts shared
-// wherever the file reuses them, a mesh's groups of triangles (glTF's primitives, as Onshape writes a face each;
-// three.js's geometry groups) its faces, numbered from 0, with their own materials; lines and points parts of curves
+// wherever the file reuses them, a mesh's groups of triangles (glTF's primitives, as Onshape writes a face each)
+// its faces, numbered from 0, with their own materials; lines and points parts of curves
 // and points, except a child named `edges` of only lines beside one triangle mesh, its edges (as our exporters write
 // B-rep edges without extras); the root from metres, Y up, to millimetres, Z up.
 
@@ -66,7 +67,7 @@ export interface TreeNode {
   children: TreeNode[];
 }
 
-/** Ours: the root's extras say what's beneath it, millimetres with Z up (gltf-export, threejs-export). */
+/** Ours: the root's extras say what's beneath it, millimetres with Z up (gltf-export). */
 export function isOurTree(root: TreeNode): boolean {
   return root.extras?.unit === 'millimetre' && root.extras.up === 'z';
 }
@@ -437,10 +438,9 @@ function fromOurs(root: TreeNode, b: Builder): { roots: Occurrence[]; rootParts:
  * A file's own tree: a node with meshes and nothing below it (in our layout, `ourLayout`, nothing but its own `edges`,
  * `curves` and `points`, as our exporters write a placed part) is a placed part, a part reference in its parent's
  * component, its meshes one part (merged: shared wherever the file reuses the same meshes); every other node a
- * component placed once, its own meshes parts. A mesh's triangle groups (a glTF mesh's primitives, a three.js
- * geometry's groups) are its part's faces, numbered from 0 in order, each with its material. `container`: the root
- * is the file's scene, its children the roots (glTF's scene, three.js's Scene object), each turned by `frame`; else
- * the root is a node, turned by it.
+ * component placed once, its own meshes parts. A mesh's triangle groups (a glTF mesh's primitives) are its part's
+ * faces, numbered from 0 in order, each with its material. `container`: the root is the file's scene, its children the
+ * roots (glTF's scene), each turned by `frame`; else the root is a node, turned by it.
  */
 function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4, container: boolean): {
   roots: Occurrence[]; rootParts: PartRef[] } {
@@ -663,7 +663,7 @@ export function axesOf(frame: Mat4): Mat4 | undefined {
 
 /**
  * The scene a tree holds: ours read back as written, others as their own tree, `frame` taking the root's frame to
- * millimetres, Z up (default MM_Z_UP: metres, Y up, as glTF and three.js are). `properties` are the file's own
+ * millimetres, Z up (default MM_Z_UP: metres, Y up, as glTF is). `properties` are the file's own
  * metadata, the scene's; but ours with the properties of the scene we exported have those, the file's own as their
  * `container`. `ourLayout`: our exporter wrote the file (its generator says so: GENERATORS), so without our extras a
  * placed part's children named `edges`, `curves` and `points` are its lines and points; in anyone else's file no node

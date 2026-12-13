@@ -1,3 +1,5 @@
 {
-  "@ncotb/tess-workers": "renamed @ncotb/kerne-workers"
+  "@ncotb/tess-workers": "renamed @ncotb/kerne-workers",
+  "@ncotb/threejs-export": "removed: use @ncotb/gltf-export",
+  "@ncotb/threejs-import": "removed: use @ncotb/gltf-import"
 }

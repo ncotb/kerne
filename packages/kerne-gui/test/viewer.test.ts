@@ -219,7 +219,7 @@ test('formats: by extension, any case', () => {
   assert.equal(formatOf('a.stpZ'), 'step');
   assert.equal(formatOf('a.glb'), 'glb');
   assert.equal(formatOf('a.gltf'), 'gltf');
-  assert.equal(formatOf('a.json'), 'threejs');
+  assert.equal(formatOf('a.json'), undefined);
   assert.equal(formatOf('a.3MF'), '3mf');
   assert.equal(formatOf('a.bin'), undefined);
   assert.equal(formatOf('README'), undefined);
