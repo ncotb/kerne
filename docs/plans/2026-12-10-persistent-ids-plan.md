@@ -40,7 +40,7 @@ Contents:
 1. **The scope of uniqueness.** Decided (b): "Decided (the user)", below.
 2. **What the first ids are.** Decided (a): "Decided (the user)", below.
 3. **Where the counter lives.** Decided (a): "Decided (the user)", below.
-4. **Ids for mesh-only parts** (glTF, three.js, 3MF, AP242 tessellated): faces and lines numbered from the counter at import, in place of 0, 1, 2... and `null`.
+4. **Ids for mesh-only parts.** Decided (a): "Decided (the user)", below.
 
 ## Decided (the user)
 
@@ -52,6 +52,8 @@ Contents:
 
 - **The counter in the B-rep buffer** (decision 3, the user, 2026-12-13): a next-id column in the buffer's `part` row; the scene-wide counter for parts and scene nodes lives in the scene. The counter travels with the buffer (to workers, through cad-heal and the backends, into our zip format and the JSON dump), so code holding only a buffer makes fresh ids without reusing a retired one. A layout change (cad-brep's `layout.ts`, the generated C headers, a version bump every reader checks); each edit of a buffer raises the counter, and validateBrep checks every id is below it. Alternative:
   - (b) the counter beside the buffer, in cad-scene's `Part` (`part.nextId`), passed with the buffer to workers and healing and returned with their results: no layout change, the buffer's bytes as they are, but every tool taking a bare buffer (cad-heal, step-export, `BrepBuilder`, a JSON dump, a third party) needs the counter passed separately, a buffer alone can't stop a retired id's reuse, and our zip format writes the counter as a field of its own beside each part.
+- **Mesh-only parts' ids from a counter too** (decision 4, the user, 2026-12-13): a mesh-only part's faces and lines (glTF, 3MF, three.js, AP242 tessellated) get persistent ids as B-rep rows do: the source's where it has them (AP242's `#`, our extras' written ids), else from the part's counter above them, unique in the part and never reused; the counter in the scene's `Part`, since such a part has no B-rep buffer. Picks, paths, colours and diagnostics address a mesh-only face as a B-rep face; code that indexes a face by its id (the viewer's paths for imported meshes and their saved links, the importers' tests) moves to looking it up. Alternative:
+  - (b) places as ids (0, 1, 2...; lines none), a mesh-only part's face ids positions rather than persistent ids, persistent ids only for B-rep rows and scene nodes: no change to the importers, the viewer or saved links, but such a face can't be referred to across edits (one dropped or added renumbers the rest), two rules for ids by kind of part, and id 0 legal there and not in a B-rep.
 
 ## Steps
 
