@@ -20,7 +20,7 @@ import type { Format } from './formats.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
-import { deflectionsOf, healingOf, keepsFailing, minAngleOf, TARGET, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
+import { deflectionsOf, healingOf, keepsFailing, minAngleOf, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
   type TessellationSettings } from './tessellation.ts';
 
 /**
@@ -349,10 +349,10 @@ export function meshBuffers(mesh: Mesh | undefined): ArrayBuffer[] {
 /**
  * A part's mesh as the page gets it under a target: its defects (Mesh.defectFaces, defectEdgePositions) dropped where
  * the target only warns of them (its `crit-manifold` has no error level: rendering's), so that only errors are marked
- * red and drawn as alerts; kept without a target (an error then: tessellateScene's `manifold`).
+ * red and drawn as alerts.
  */
-export function defectsInError(mesh: Mesh, target: TargetName | undefined): Mesh {
-  if (!target || TARGETS[target].levels['crit-manifold'].error !== undefined) return mesh;
+export function defectsInError(mesh: Mesh, target: TargetName): Mesh {
+  if (TARGETS[target].levels['crit-manifold'].error !== undefined) return mesh;
   if (!mesh.defectFaces && !mesh.defectEdgePositions) return mesh;
   const { defectFaces: _f, defectEdgePositions: _e, ...rest } = mesh;
   return rest;
@@ -438,7 +438,7 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   // Each part's mesh, to find its backend after (its Lod's, added once every part is meshed).
   const made = new Map<number, Mesh>();
   const meshed = tessellateScene(scene, counted.tess, { ...deflectionsOf(settings),
-    ...(min !== undefined ? { minAngle: min } : {}), target: target ?? settings.target ?? TARGET,
+    ...(min !== undefined ? { minAngle: min } : {}), target,
     keepFailingFaces: keepsFailing(settings), edges: true, outlines: true,
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)

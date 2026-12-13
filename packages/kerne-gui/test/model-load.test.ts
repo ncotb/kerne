@@ -145,7 +145,7 @@ test("defectsInError: a mesh's defects dropped under a target that only warns of
   assert.ok(!('defectFaces' in warned) && !('defectEdgePositions' in warned));
   assert.equal(warned.positions, m.positions);
   assert.deepEqual(m.defectFaces, [4], 'the mesh itself as it was');
-  for (const t of ['manufacturing', 'analysis', undefined] as const) assert.equal(defectsInError(m, t), m, String(t));
+  for (const t of ['manufacturing', 'analysis'] as const) assert.equal(defectsInError(m, t), m, String(t));
   const none = { ...m, defectFaces: undefined, defectEdgePositions: undefined };
   assert.equal(defectsInError(none, 'rendering'), none);
 });
