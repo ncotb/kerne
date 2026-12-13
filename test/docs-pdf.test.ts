@@ -14,10 +14,11 @@ test('docs-pdf: every tracked Markdown document but CLAUDE.md, sorted; the index
   assert.ok(html.includes('href="../api/"'));
 });
 
-test('docs-pdf: the index\'s groups, the README, packages by name, other documents, the roadmap and plans, done last',
+test('docs-pdf: the index\'s groups, the README, packages by name (kerne-gui among them), other documents, the '
+  + 'roadmap and plans, done last',
   () => {
-  const names: Record<string, string> = { 'z-first': '@ncotb/a-pkg', 'a-second': '@ncotb/b-pkg',
-    'kerne-gui': '@ncotb/kerne-gui' };
+  const names: Record<string, string> = { 'z-first': '@ncotb/a-pkg', 'a-second': '@ncotb/c-pkg',
+    'kerne-gui': '@ncotb/b-pkg' };
   const docs = ['CHANGELOG.md', 'README.md', 'docs/plans/2026-01-02-x-plan.md', 'docs/plans/2026-01-01-roadmap-plan.md',
     'docs/plans/done/2025-01-01-old-plan.md', 'docs/testing.md', 'packages/a-second/README.md',
     'packages/a-second/docs/dev-notes.md', 'packages/kerne-gui/README.md', 'packages/z-first/docs/dev-notes.md',
@@ -25,7 +26,7 @@ test('docs-pdf: the index\'s groups, the README, packages by name, other documen
   assert.deepEqual(groups(docs, (d) => names[d]!), [
     { title: 'kerne', docs: ['README.md'] },
     { title: 'Packages', docs: ['packages/z-first/README.md', 'packages/z-first/docs/dev-notes.md',
-      'packages/a-second/README.md', 'packages/a-second/docs/dev-notes.md', 'packages/kerne-gui/README.md'] },
+      'packages/kerne-gui/README.md', 'packages/a-second/README.md', 'packages/a-second/docs/dev-notes.md'] },
     { title: 'Other documents', docs: ['CHANGELOG.md', 'corpus_checks/README.md', 'docs/testing.md'] },
     { title: 'Plans', docs: ['docs/plans/2026-01-01-roadmap-plan.md', 'docs/plans/2026-01-02-x-plan.md'] },
     { title: 'Plans done', docs: ['docs/plans/done/2025-01-01-old-plan.md'] },

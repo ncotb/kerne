@@ -24,7 +24,7 @@ export function documents(root = repo): string[] {
 
 /**
  * The documents in the index's groups, in order: the repository's README; each package's (its README, then its other
- * documents), the packages in the API reference's order (by name; kerne-gui, not in it, last); the other documents
+ * documents), the packages by name (the API reference's order); the other documents
  * but the plans; the roadmap, then the other plans; the plans done.
  */
 export function groups(docs: readonly string[], packageName: (dir: string) => string = (dir) =>
@@ -33,8 +33,7 @@ export function groups(docs: readonly string[], packageName: (dir: string) => st
   const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   const pkg = (d: string) => /^packages\/([^/]+)\//.exec(d)?.[1];
   const dirs = [...new Set(docs.map(pkg).filter((x) => x !== undefined))];
-  const key = (dir: string) => (dir === 'kerne-gui' ? '\uffff' : packageName(dir));
-  dirs.sort((a, b) => byPath(key(a), key(b)));
+  dirs.sort((a, b) => byPath(packageName(a), packageName(b)));
   const packages = dirs.flatMap((dir) => docs.filter((d) => pkg(d) === dir).sort((a, b) =>
     Number(b.endsWith(`${dir}/README.md`)) - Number(a.endsWith(`${dir}/README.md`)) || byPath(a, b)));
   const plan = (d: string) => d.startsWith('docs/plans/');
