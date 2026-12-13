@@ -2,9 +2,10 @@
 
 # Deploys the viewer to GitHub Pages from this machine (packages/kerne-gui/docs/dev-notes.md): builds it
 # (packages/kerne-gui, with the backends' WebAssembly modules as built here, which git doesn't hold) from a clean commit
-# that is already on the remote, so the source the build's licenses.md points to is public, and force-pushes the build
-# as the only commit of the gh-pages branch (history doesn't grow by the build's 12 MB each time). .nojekyll keeps Pages
-# from dropping files whose names start with "_". The demo models aren't deployed: the viewer fetches them from the
+# that is already on the remote, so the source the build's licenses.md points to is public, and force-pushes the build,
+# with the library packages' API reference at api/ (scripts/api-docs.ts), as the only commit of the gh-pages branch
+# (history doesn't grow by the build's 12 MB each time). .nojekyll keeps Pages from dropping files whose names start
+# with "_" (the API reference's, api/, among them). The demo models aren't deployed: the viewer fetches them from the
 # mcad-step dataset (packages/kerne-gui/src/demo.ts). The first deploy creates the branch; then, once, set Pages to
 # deploy from it, its root (the repository's Settings, Pages), which can't be chosen before it exists.
 #   scripts/deploy-viewer.sh [--dry-run]   (--dry-run: build and commit, print where, don't push; unpushed allowed)
@@ -46,6 +47,9 @@ fi
 out="$(mktemp -d "${TMPDIR:-/tmp}/kerne-gui-deploy.XXXXXX")"
 site="$out/site"
 (cd packages/kerne-gui && node ../../node_modules/vite/bin/vite.js build --outDir "$site" --logLevel warn)
+# The library packages' API reference beside it (scripts/api-docs.ts), at api/: after the build, so the service
+# worker doesn't precache its pages.
+node scripts/api-docs.ts --out "$site/api"
 touch "$site/.nojekyll"
 git -C "$site" init --quiet -b "$branch"
 git -C "$site" add -A

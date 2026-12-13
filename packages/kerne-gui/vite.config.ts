@@ -1,4 +1,5 @@
-// The viewer's Vite config: the content root at /content/ (dev and preview servers), LAN and https by option, and in
+// The viewer's Vite config: the content root at /content/ and the library packages' API reference at /api/ (dev and
+// preview servers: server/api-docs.ts), LAN and https by option, and in
 // builds a progressive web app: a service worker that precaches everything the app needs, the OCCT, SMLib and
 // tess-kerne modules included, so a device that loaded it once can use it offline (docs/dev-notes.md). Options come
 // from the environment (server/options.ts). Draco's decoder (for glTF, in the model worker) is found by its bundled URL
@@ -11,19 +12,24 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { kerne, kerneWorkbox, licenses, VITE_LICENSES } from '@ncotb/vite';
+import { apiMiddleware } from './server/api-docs.ts';
 import { contentMiddleware } from './server/content.ts';
 import { optionsFromEnv } from './server/options.ts';
 import { datasetCatalog } from './src/demo.ts';
 
 const opts = optionsFromEnv(process.env);
 
+// (The reference as `npm run api-docs` last made it from this tree.)
+const apiDocs = path.resolve(import.meta.dirname, '../../workdir/api-docs');
 const content = (): Plugin => ({
   name: 'kerne-gui-content',
   configureServer(server) {
     server.middlewares.use(contentMiddleware(opts.contentRoot));
+    server.middlewares.use(apiMiddleware(apiDocs));
   },
   configurePreviewServer(server) {
     server.middlewares.use(contentMiddleware(opts.contentRoot));
+    server.middlewares.use(apiMiddleware(apiDocs));
   },
 });
 
@@ -93,7 +99,7 @@ const pwa = VitePWA({
   injectRegister: 'auto',
   includeAssets: ['icon.svg'],
   manifest: {
-    name: 'kerne-gui', short_name: 'kerne-gui', description: 'Views STEP, glTF and three.js models',
+    name: 'kerne-gui', short_name: 'kerne-gui', description: 'Views STEP, glTF and 3MF models',
     display: 'standalone', background_color: '#404040', theme_color: '#1f1f1f',
     icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
   },
@@ -106,8 +112,8 @@ const pwa = VitePWA({
       return { manifest: entries, warnings: [] };
     }],
     // Navigations the app shell mustn't answer: models from the dev or preview server's content root (fetched, not
-    // cached).
-    navigateFallbackDenylist: [/\/content\//],
+    // cached), and the API reference deployed beside the app (scripts/deploy-viewer.sh), not precached either.
+    navigateFallbackDenylist: [/\/content\//, /\/api\//],
     clientsClaim: true,
     skipWaiting: true,
   },

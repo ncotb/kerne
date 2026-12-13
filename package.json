@@ -40,6 +40,7 @@
     "viewer": "node packages/kerne-gui/bin/viewer.ts",
     "deploy-viewer": "scripts/deploy-viewer.sh",
     "npm-check": "node scripts/npm-check.ts",
+    "api-docs": "node scripts/api-docs.ts",
     "publish-npm": "node scripts/publish-npm.ts"
   },
   "engines": {
@@ -48,6 +49,6 @@
   "devDependencies": {
     "@types/node": "^24.19.2",
     "acorn": "8.19.0",
-    "typescript": "^7.0.2"
+    "typescript": "7.0.2"
   }
 }
