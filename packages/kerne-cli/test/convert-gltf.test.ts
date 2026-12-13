@@ -143,3 +143,27 @@ test('convert: --gltf-instancing; --keep-empty', { skip }, async () => {
   assert.deepEqual(refusal(await run([cube, '-j', '0', '-o', path.join(tmp, 'i.3mf'), '--keep-empty'])),
     [1, 'notFor', { option: 'keep-empty', format: '3mf' }]);
 });
+
+// --subtree: as1's rod assembly (two nuts and the rod) alone, in its own frame, the same as the library's pipeline on
+// cad-scene's subScene; a path naming nothing (or below a part) refused before meshing.
+test('convert: --subtree, one node of the tree in its own frame', { skip }, async () => {
+  const { subScene, TreePaths } = await import('@ncotb/cad-scene');
+  const tess = new OcctTessellator();
+  await tess.init();
+  const { scene: whole } = await importStep(fs.readFileSync(assembly));
+  const node = new TreePaths(whole).find('as1/rod-assembly_1')!;
+  const scene = subScene(whole, node)!;
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering' });
+  tess.dispose();
+  const out = path.join(tmp, 'rod.glb');
+  const r = await run([assembly, '-b', 'occt', '--no-heal', '-o', out, '--subtree', 'as1/rod-assembly_1', '-j', '0',
+    '--gltf-compression', 'none']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.summary!.parts.placed, 3);
+  assert.deepEqual(new Uint8Array(fs.readFileSync(out)), (await glb(scene, exportView(scene, { ...meshDeflections({}),
+    target: 'rendering' }), { name: 'as1-oc-214-mat', compression: 'none' })).bytes);
+  for (const given of ['as1/rod-assembly_9', 'as1/rod-assembly_1/nut_1/faces', 'nope']) {
+    assert.deepEqual(refusal(await run([assembly, '-o', out, '--subtree', given, '-j', '0'])), [1, 'subtree',
+      { given }], given);
+  }
+});
