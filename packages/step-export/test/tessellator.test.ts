@@ -43,7 +43,7 @@ test('a model request: written as STEP (the same bytes as stepPartBytes), its ro
     data: new Uint8Array(d.buffer) });
   const sent = inner.seen[0]!;
   const w = stepPartBytes(d);
-  assert.deepEqual(sent, { ...base, format: 'step', data: w.data, rootId: w.rootId });
+  assert.deepEqual(sent, { target: TARGETS.rendering, ...base, format: 'step', data: w.data, rootId: w.rootId });
   assert.ok(parseStep(sent.data).index.position(w.rootId) >= 0);
   assert.deepEqual(r.diagnostics.map((x) => [x.code, x.data]), [['export.stepWrite', { problem: 'edgeRange',
     count: 12, ids: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], writing: true }], [MESHED.code, MESHED.data]]);

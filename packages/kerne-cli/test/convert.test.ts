@@ -673,6 +673,14 @@ test('convert: the target by format (glTF and three.js rendering, 3MF and STEP w
     if (workers === '0') { assert.deepEqual(partsFailing(a), []); continue; }
     assert.deepEqual(partsFailing(a), [['warning', 'analysis', ['number'], true]]);
     assert.deepEqual(counted(a), [1, 1, 1, 0, 0]);
+    // (Written as a node without a mesh: the GLB's JSON chunk, after its 12-byte header and the chunk's 8.)
+    const glbJson = (file: string) => {
+      const bytes = fs.readFileSync(file);
+      return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString('utf8')) as
+        { nodes?: { name?: string; mesh?: number }[]; meshes?: unknown[] };
+    };
+    const written = glbJson(out);
+    assert.deepEqual([written.nodes?.length, written.nodes?.[0]?.mesh, written.meshes], [1, undefined, undefined]);
     // (A foreign backend's distance and angle unchecked: never in error.)
     assert.deepEqual(summaries(a), [['warning', 'analysis', 6, [['crit-longest-edge', 6]], undefined]]);
     const inError = (x: Run) => saidWith(x, 'face.verdict').filter((d) => d.severity === 'error' && d.data.error

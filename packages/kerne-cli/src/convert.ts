@@ -718,7 +718,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails.
   const asked = minAngle ?? target?.meshing.minAngle;
   const wanted = { ...deflections, ...(asked !== undefined ? { minAngle: asked } : {}),
-    ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'] };
+    ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'],
+    // (glTF writes a part failing its target as a node without a mesh.)
+    bare: format.gltf === true };
   const failing = target ? failingParts(scene, meshes, target.name, deflections, asked) : [];
   // (Before the failing parts' levels go: those with faces withheld, for the summary and --strict.)
   const withheldParts = target ? scene.parts.flatMap((p, i) =>
