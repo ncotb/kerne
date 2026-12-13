@@ -88,7 +88,9 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         // A build has licenses.md beside the page (vite.config.ts); the dev server doesn't.
         ...(import.meta.env.PROD ? [{ text: ' What the viewer bundles, and under which licenses: ' },
           { text: 'licenses.md', href: new URL('licenses.md', document.baseURI).href }, { text: '.' }] : [])],
-        [{ text: 'Source: ' }, { text: REPOSITORY.replace('https://', ''), href: REPOSITORY }],
+        // (The libraries' API reference beside the page: a deploy's api/, the dev server's /api/, both relative.)
+        [{ text: 'Source: ' }, { text: REPOSITORY.replace('https://', ''), href: REPOSITORY }, { text: '; the ' +
+          'libraries\' ' }, { text: 'API reference', href: new URL('api/', document.baseURI).href }, { text: '.' }],
         ...(client ? [[{ text: 'Client details', action: client, key: 'clientDetails' }]] : []),
         ...(model ? [[{ text: 'Current model (' }, { text: 'details', key: 'modelDetails', action: () =>
           void showFileDetails(model.properties, model.stretched, model.file) }, { text: ', ' },
