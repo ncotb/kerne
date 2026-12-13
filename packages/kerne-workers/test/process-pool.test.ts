@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { FallbackTessellator, hasCode, PoolError, type PoolErrorCode, TARGETS, TessellationError, type TessellationRequest } from '@ncotb/cad-scene';
+import { FallbackTessellator, hasCode, PoolError, type PoolErrorCode, TARGETS, TessellationError,
+  type TessellationRequest } from '@ncotb/cad-scene';
 import { cpuReader, KernePool, type KernePoolOptions, spawnProcessWorker } from '../src/node.ts';
 
 // The pool over child processes: what a crash in a worker does to the pool, which worker threads can't test (a
@@ -42,14 +43,16 @@ test('a child process gives results whole, with their typed arrays, and the back
   }
 });
 
-for (const [what, mode, exit] of [['an abort', 11, { signal: 'SIGABRT' }], ['a segfault', 12, { signal: 'SIGSEGV' }],
-  ['an exit', 5, { exitCode: 3 }]] as const) {
-  test(`${what} in a child fails its request as a lost worker, with its signal or exit code; the pool replaces the child and goes on`, async () => {
+const crashes: [string, number, { signal?: string; exitCode?: number }][] = [['an abort', 11, { signal: 'SIGABRT' }],
+  ['a segfault', 12, { signal: 'SIGSEGV' }], ['an exit', 5, { exitCode: 3 }]];
+for (const [what, mode, exit] of crashes) {
+  test(`${what} in a child fails its request as a lost worker, with its signal or exit code; the pool replaces the `
+    + 'child and goes on', async () => {
     const { t, spawns } = await pool({ workers: 1 });
     try {
       const before = (await t.tessellate(req(0))).backend;
-      await assert.rejects(t.tessellate(req(mode)), pooled('workerLost', (e) => e.signal === (exit as { signal?: string })
-        .signal && e.exitCode === (exit as { exitCode?: number }).exitCode));
+      await assert.rejects(t.tessellate(req(mode)), pooled('workerLost',
+        (e) => e.signal === exit.signal && e.exitCode === exit.exitCode));
       const after = (await t.tessellate(req(0))).backend;
       assert.notEqual(after, before);
       assert.equal(spawns(), 2);
