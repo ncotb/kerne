@@ -254,6 +254,7 @@ const PINS: [BrepDiagnosticCode, unknown, string][] = [
     ['brep.itemPoint', { row: 26, id: 701, at: 3 }, 'item 26 (#701): point at 3'],
     ['brep.copyIds', { row: 0 }, 'copy 0: no id or no source id'],
     ['brep.copyIdTwice', { row: 1, id: 78 }, 'copy 1: id #78 given twice'],
+    ['brep.copyWithoutRow', { row: 2, id: 41 }, 'copy 2: id #41 is no row\'s'],
     ['brep.copyPath', { row: 0, first: 0, count: 99 }, 'copy 0: path 0, 99 out of range'],
     ['brep.copyPathId', { row: 26 }, 'copy 26: a path with an instance without an id'],
     ['brep.duplicateId', { table: 'face', row: 3, id: 21, first: 0 }, 'face 3: source id #21, as face 0'],

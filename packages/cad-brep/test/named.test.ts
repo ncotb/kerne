@@ -40,6 +40,7 @@ const CASES: { [C in BrepDiagnosticCode]: [BrepDiagnosticData[C], Named[]][] } =
   'brep.itemPoint': [[{ row: 26, id: 38, at: 4 }, [{ kind: 'item', id: 38 }]]],
   'brep.copyIds': [[{ row: 27 }, []]],
   'brep.copyIdTwice': [[{ row: 28, id: 39 }, [{ kind: 'entity', id: 39 }]]],
+  'brep.copyWithoutRow': [[{ row: 2, id: 41 }, [{ kind: 'entity', id: 41 }]]],
   'brep.copyPath': [[{ row: 29, first: 1, count: 2 }, []]],
   'brep.copyPathId': [[{ row: 30 }, []]],
   'brep.duplicateId': [[{ table: 'vertex', row: 31, id: 40, first: 2 }, [{ kind: 'vertex', id: 40 }]]],

@@ -109,6 +109,8 @@ export interface BrepDiagnosticData {
   'brep.copyPath': { row: number; first: number; count: number };
   /** A copy's path with an instance without an id. */
   'brep.copyPathId': { row: number };
+  /** A copy whose id no row has. */
+  'brep.copyWithoutRow': { row: number; id: number };
   /** A source id given to two rows (`first` the earlier). */
   'brep.duplicateId': { table: TableName; row: number; id: number; first: number };
   /** A row without an id (every row has one: its source's, or a fresh one, cad-brep's ids.ts). */
@@ -222,6 +224,7 @@ export const BREP_MESSAGES: { [C in BrepDiagnosticCode]: (data: BrepDiagnosticDa
   'brep.copyIdTwice': (x) => `copy ${x.row}: id #${x.id} given twice`,
   'brep.copyPath': (x) => `copy ${x.row}: path ${x.first}, ${x.count} out of range`,
   'brep.copyPathId': (x) => `copy ${x.row}: a path with an instance without an id`,
+  'brep.copyWithoutRow': (x) => `copy ${x.row}: id #${x.id} is no row's`,
   'brep.duplicateId': (x) => `${x.table} ${x.row}: source id #${x.id}, as ${x.table} ${x.first}`,
   'brep.noId': (x) => `${x.table} ${x.row}: no id`,
   'brep.idPastCounter': (x) => `${x.table} ${x.row}: id #${x.id} not below the counter, ${x.next}`,

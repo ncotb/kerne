@@ -705,6 +705,13 @@ test('Topo.split: the second piece and each use\'s second copies with fresh ids,
   assert.deepEqual(copies(m).map((x) => x[1]), [9, 9, d.coedge.id[kept]]);
   assert.deepEqual(copies(m).map((x) => x[0]).filter((x) => !m.coedge.id.includes(x as number)
     && !m.edge.id.includes(x as number)), [], 'every copy row an id of the model');
+  // A second pass (coincidentEdges' merges) making the first piece (400, a row of the given copy table) a use of the
+  // second (401): 400's row gone, so its copy row too, the rest kept.
+  const split = splitFirst(cube(300, 400)).m, t = new Topo(split);
+  t.replace([...split.edge.id].indexOf(400), [...split.edge.id].indexOf(401));
+  const merged = t.write().model;
+  assert.deepEqual(copies(merged).map((x) => x[0]), [401, 402, 403]);
+  assert.deepEqual(validateBrep(merged).filter((x) => x.code === 'brep.copyWithoutRow'), []);
 });
 
 /**

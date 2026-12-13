@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   BrepBuilder, type BrepData, type BrepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData, BrepFormatError,
   type BrepFormatCode, type BrepFormatData,
-  brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, largestId, MAX_DIAGNOSTICS, NotAddedError, openBrep,
+  brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, ID_TABLES, largestId, MAX_DIAGNOSTICS, NotAddedError,
+  openBrep,
   rowCount,
   SHELL_KIND, validateBrep,
 } from '../src/index.ts';
@@ -593,6 +594,11 @@ test('validateBrep finds each kind of defect', () => {
       want('brep.idPastCounter', { table: 'shell', row: 0, id: 150, next: 150 })],
     ['copy id past the counter', INST, (d) => { d.copy.id[0] = 4000000; },
       want('brep.idPastCounter', { table: 'copy', row: 0, id: 4000000, next: INST().finish().part.nextId[0]! })],
+    // The row of copy 1's id given another id (below the counter, no row's): copy 1 left without its row.
+    ['copy without its row', INST, (d) => {
+      const at = ID_TABLES.find((t) => d[t].id.includes(d.copy.id[1]!))!;
+      d[at].id[d[at].id.indexOf(d.copy.id[1]!)] = 3;
+    }, want('brep.copyWithoutRow', { row: 1, id: 79 })],
   ];
   const seen = new Set<string>(), missed: string[] = [];
   for (const [what, make, plant, w] of cases) {
