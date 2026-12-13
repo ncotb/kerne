@@ -119,6 +119,9 @@ export interface CoincidentResult {
 const sub = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) =>
   Math.hypot(a[i]! - b[j]!, a[i + 1]! - b[j + 1]!, a[i + 2]! - b[j + 2]!);
 
+/** Loops visited by Topo's despike and uses (each walks every loop), for the growth tests. */
+export const topoWork = { loopVisits: 0 };
+
 /** The model's topology as lists, edited, then written as a model again. */
 export class Topo {
   v: V[] = [];
@@ -275,6 +278,7 @@ export class Topo {
   /** Each loop's consecutive uses of edge e there and back removed (repeatedly); loops left empty removed, and faces
    * left with none. */
   despike(e: number): void {
+    topoWork.loopVisits += this.l.length;
     for (let li = 0; li < this.l.length; li++) {
       const loop = this.l[li]!, cs = loop.coedges;
       let again = cs.length > 0;
@@ -300,6 +304,7 @@ export class Topo {
   }
 
   uses(e: number): number {
+    topoWork.loopVisits += this.l.length;
     let n = 0;
     for (let li = 0; li < this.l.length; li++) for (const c of this.l[li]!.coedges) if (this.c[c]!.edge === e) n++;
     return n;
