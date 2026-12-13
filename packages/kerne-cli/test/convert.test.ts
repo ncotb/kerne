@@ -18,11 +18,11 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KernePool } from '@ncotb/kerne-workers';
-import { failedParts, failingParts, fallbackOf, listed, notManifoldParts, stepconv, type StepconvSummary,
-  summaryText } from '../src/stepconv.ts';
+import { failedParts, failingParts, fallbackOf, listed, notManifoldParts, convert, type ConvertSummary,
+  summaryText } from '../src/convert.ts';
 import { type RefusalCode, refusalMessage } from '../src/refusals.ts';
 import { assembly, kerneBuilt, cube, load, refusal, refusedWith, root, run, saidWith, sink, skip, smlibBuilt, tmp,
-  triangles, wireframe } from './stepconv-helpers.ts';
+  triangles, wireframe } from './convert-helpers.ts';
 
 type Run = Awaited<ReturnType<typeof run>>;
 /** A run's parts: all, tessellated (absent: not meshed), with B-rep models, placed; and its triangles. */
@@ -40,13 +40,13 @@ const fellBack = (r: Run) => r.summary!.diagnostics.list.some((d) => d.code.star
 const errorIds = (r: Run) => r.summary!.diagnostics.list.filter((d) => d.severity === 'error')
   .map((d) => d.source?.id);
 
-test('stepconv: the same file as the library pipeline, in a worker pool and on the main thread', { skip }, async () => {
+test('convert: the same file as the library pipeline, in a worker pool and on the main thread', { skip }, async () => {
   const out = path.join(tmp, 'as1.json');
   // The library's own pipeline, for comparison.
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  // stepconv's default meshing is the library's (medium).
+  // convert's default meshing is the library's (medium).
   await tessellateScene(scene, new StepTessellator(tess), { edges: true });
   tess.dispose();
   const expected = threejsJson(scene, exportView(scene, { ...meshDeflections({}), edges: true, curves: true }),
@@ -87,7 +87,7 @@ test('stepconv: the same file as the library pipeline, in a worker pool and on t
   assert.deepEqual([...sides], [THREE.DoubleSide]);
 });
 
-test('stepconv: --coarse, --medium, --fine, each value replaced by -d or --angular-deflection', { skip }, async () => {
+test('convert: --coarse, --medium, --fine, each value replaced by -d or --angular-deflection', { skip }, async () => {
   const out = path.join(tmp, 'profile.json');
   const tess = new OcctTessellator();
   await tess.init();
@@ -121,7 +121,7 @@ test('stepconv: --coarse, --medium, --fine, each value replaced by -d or --angul
   assert.ok(counts[0]! < counts[1]! && counts[1]! < counts[2]!, `coarse < medium < fine: ${counts}`);
 });
 
-test('stepconv: --angular-deflection in degrees', { skip }, async () => {
+test('convert: --angular-deflection in degrees', { skip }, async () => {
   const out = path.join(tmp, 'angular.json');
   const tess = new OcctTessellator();
   await tess.init();
@@ -137,7 +137,7 @@ test('stepconv: --angular-deflection in degrees', { skip }, async () => {
   assert.ok(triangles(load(fine)) > triangles(load(fs.readFileSync(out, 'utf8'))));
 });
 
-test('stepconv: AP242 tessellated geometry read as it is', { skip }, async () => {
+test('convert: AP242 tessellated geometry read as it is', { skip }, async () => {
     // A cube of complex triangulated faces (strips): read, nothing meshed.
     const cubeTess = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/bug33638.stp');
     const out = path.join(tmp, 'tess.json');
@@ -147,7 +147,7 @@ test('stepconv: AP242 tessellated geometry read as it is', { skip }, async () =>
     assert.equal(triangles(load(fs.readFileSync(out, 'utf8'))), 12);
   });
 
-test('stepconv: --strict exits 3 when a part fails, with the output written', { skip }, async () => {
+test('convert: --strict exits 3 when a part fails, with the output written', { skip }, async () => {
   // The cube with its shell's faces replaced by a reference to nothing: OCCT makes no shape.
   const broken = path.join(tmp, 'broken.stp');
   const text = fs.readFileSync(cube, 'latin1');
@@ -170,7 +170,7 @@ test('stepconv: --strict exits 3 when a part fails, with the output written', { 
   assert.deepEqual(counted(whole), [1, 1, 1, 1, 12]);
 });
 
-test('stepconv: wireframe curves on request; --workers 0 starts no worker, -j 1 one per backend',
+test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 one per backend',
   { skip: skip || (!fs.existsSync(wireframe) && 'corpus not fetched') }, async () => {
   const out = path.join(tmp, 'wire.json');
   const names = () => { const n: string[] = [];
@@ -194,7 +194,7 @@ test('stepconv: wireframe curves on request; --workers 0 starts no worker, -j 1 
   }
 });
 
-test('stepconv: each part tidied (joined, filled, oriented) in the pool, by tessellateScene too; with --workers 0, '
+test('convert: each part tidied (joined, filled, oriented) in the pool, by tessellateScene too; with --workers 0, '
   + 'here', { skip: skip || (!kerneBuilt && 'tess-kerne not built') }, async () => {
   const out = path.join(tmp, 'tidied.json');
   const run0 = KernePool.prototype.run;
@@ -215,7 +215,7 @@ test('stepconv: each part tidied (joined, filled, oriented) in the pool, by tess
   }
 });
 
-test('stepconv: --timeout reaches the pool: at 1 ms every part times out, and the run still writes its output',
+test('convert: --timeout reaches the pool: at 1 ms every part times out, and the run still writes its output',
   { skip }, async () => {
   const out = path.join(tmp, 'timeout.json');
   const r = await run([assembly, '-o', out, '--timeout', '0.001', '--target', 'none', '-j', '2']);
@@ -232,7 +232,7 @@ test('stepconv: --timeout reaches the pool: at 1 ms every part times out, and th
   }
 });
 
-test('stepconv says the pool\'s time per part: the analysis target\'s 900 s, else the pool\'s 120 s; --timeout '
+test('convert says the pool\'s time per part: the analysis target\'s 900 s, else the pool\'s 120 s; --timeout '
   + 'wins over the target\'s', { skip }, async () => {
   const out = path.join(tmp, 'limit.json');
   const said = async (args: string[]) => {
@@ -249,7 +249,7 @@ test('stepconv says the pool\'s time per part: the analysis target\'s 900 s, els
   assert.equal((await run([cube, '-o', out, '-j', '0', '--target', 'analysis'])).summary!.timeoutMs, undefined);
 });
 
-test('stepconv: the cache answers a second run', { skip }, async () => {
+test('convert: the cache answers a second run', { skip }, async () => {
   // (kerne's cache: the fallback's, smlib's, asked nothing.)
   const cached = (r: Run) => r.summary!.caches.filter((c) => c.name === 'kerne').map((c) => [c.name, c.hits,
     c.failureHits, c.misses, c.errors]);
@@ -277,7 +277,7 @@ test('stepconv: the cache answers a second run', { skip }, async () => {
 const opensUp = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/bug28118_18547.stp');
 const overArea = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/'
   + 'HEAD_BACK.stp');
-test('stepconv: --fallback: a part OCCT meshes badly meshed by SMLib (the default), or not with none; bad choices',
+test('convert: --fallback: a part OCCT meshes badly meshed by SMLib (the default), or not with none; bad choices',
   { skip: skip || (!smlibBuilt && 'kerne-smlib not built') || (!fs.existsSync(overArea) && 'corpus not fetched') },
   async () => {
   const out = path.join(tmp, 'fallback.json');
@@ -315,7 +315,7 @@ test('stepconv: --fallback: a part OCCT meshes badly meshed by SMLib (the defaul
 });
 
 // SMLib in a worker pool and on the main thread: the library's pipeline with SMLib, not OCCT's (8048 triangles).
-test('stepconv: smlib', { skip: skip || (!smlibBuilt && 'kerne-smlib not built') }, async () => {
+test('convert: smlib', { skip: skip || (!smlibBuilt && 'kerne-smlib not built') }, async () => {
   const tess = new SmlibTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
@@ -338,7 +338,7 @@ test('stepconv: smlib', { skip: skip || (!smlibBuilt && 'kerne-smlib not built')
 // minAngle; --keep-failing keeps a face failed by construction, seen as meshed: conical-surface's face #77 at a
 // deflection of 1.2e-6 mm, past its point cap (it meshes within the cap from 3e-6 up), whatever the mesher's other
 // failures.
-test('stepconv: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt && 'tess-kerne not built') },
+test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt && 'tess-kerne not built') },
   async () => {
   const expected = async (minAngle?: number) => {
     const tess = new KerneTessellator();
@@ -387,7 +387,7 @@ test('stepconv: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuil
   }
 });
 
-test('stepconv: standard input and output, gzipped input', { skip }, async () => {
+test('convert: standard input and output, gzipped input', { skip }, async () => {
   const stdin = new PassThrough();
   stdin.end(gzipSync(fs.readFileSync(cube)));
   const r = await run(['-', '-o', '-', '-f', 'threejs', '-j', '0'], stdin);
@@ -397,7 +397,7 @@ test('stepconv: standard input and output, gzipped input', { skip }, async () =>
   assert.equal(triangles(o), 12);
 });
 
-test('stepconv: usage errors and failures', async () => {
+test('convert: usage errors and failures', async () => {
   // Outputs in the temporary directory, so a broken check that goes on to convert writes nothing elsewhere.
   const scratch = path.join(tmp, 'usage.json');
   // (A usage error is said before the input is read: these cases name a file that doesn't exist, so they run
@@ -468,7 +468,7 @@ test('stepconv: usage errors and failures', async () => {
     '--keep-empty', '--extras']) await usage([input, '-o', stp, o], 'notFor', { option: o.slice(2), format: 'step' });
   const help = await run(['-h']);
   assert.equal(help.code, 0);
-  assert.match(help.stdout, /^Usage: stepconv/);
+  assert.match(help.stdout, /^Usage: kerne-cli convert/);
   assert.match(help.stdout,
     /--timeout <s> +per part, in a worker \(default 120; under the analysis target\n +900\); 0: none/);
   assert.match(help.stdout, /threejs +\.json/);
@@ -477,12 +477,13 @@ test('stepconv: usage errors and failures', async () => {
   assert.match(help.stdout, /3mf +\.3mf/);
   assert.match(help.stdout, /step +\.stp, \.step/);
   // Standard error: a usage refusal's words, then the usage (--help's).
-  assert.equal((await run([input])).stderr, `stepconv: ${refusalMessage('noOutput', {})}\n\n${help.stdout}`);
+  assert.equal((await run([input])).stderr,
+    `kerne-cli convert: ${refusalMessage('noOutput', {})}\n\n${help.stdout}`);
   // Failures: an unreadable input; an output that can't be opened (nothing written); said without the usage.
   const missing = await run([path.join(tmp, 'missing.stp'), '-o', path.join(tmp, 'x.json')]);
   const read = refusedWith(missing, 'read');
   assert.deepEqual([missing.code, read?.input, read?.nodeCode], [2, path.join(tmp, 'missing.stp'), 'ENOENT']);
-  assert.equal(missing.stderr, `stepconv: ${missing.refused!.message}\n`);
+  assert.equal(missing.stderr, `kerne-cli convert: ${missing.refused!.message}\n`);
   if (fs.existsSync(cube)) {
     const bad = await run([cube, '-o', path.join(tmp, 'no/such/dir/x.json'), '-j', '0']);
     const write = refusedWith(bad, 'write');
@@ -490,7 +491,7 @@ test('stepconv: usage errors and failures', async () => {
   }
 });
 
-test('stepconv: STEP, the same as the library, nothing meshed; --step-meshes meshes; --step-schema ap214', { skip },
+test('convert: STEP, the same as the library, nothing meshed; --step-meshes meshes; --step-schema ap214', { skip },
   async () => {
     const concat = (cs: Iterable<Uint8Array>) => Buffer.concat([...cs]);
     const { scene } = await importStep(new Uint8Array(fs.readFileSync(assembly)));
@@ -514,7 +515,7 @@ test('stepconv: STEP, the same as the library, nothing meshed; --step-meshes mes
     assert.equal(back.parts[0]!.lods[0]!.linearDeflection, 0.2);
   });
 
-test('stepconv: --unit, as the library writes it; the format\'s default without it', { skip }, async () => {
+test('convert: --unit, as the library writes it; the format\'s default without it', { skip }, async () => {
   const concat = (cs: Iterable<Uint8Array>) => Buffer.concat([...cs]);
   const { scene } = await importStep(new Uint8Array(fs.readFileSync(assembly)));
   const out = path.join(tmp, 'as1-in.stp');
@@ -533,10 +534,10 @@ test('stepconv: --unit, as the library writes it; the format\'s default without 
   assert.ok(Math.abs(scale - 1) < 1e-9, JSON.stringify(top));
 });
 
-test('stepconv: the bin script', { skip }, () => {
+test('convert: the bin script', { skip }, () => {
   const out = path.join(tmp, 'bin.json');
   const stderr = execFileSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/stepconv.ts'), cube, '-o', out, '-j', '1'],
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', out, '-j', '1'],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.equal(stderr, '');
   assert.equal(triangles(load(fs.readFileSync(out, 'utf8'))), 12);
@@ -548,15 +549,15 @@ test('stepconv: the bin script', { skip }, () => {
 // what it prints comes back as warnings.)
 const noisy = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/bug32314_corrupted.stp');
 
-test("stepconv: a broken file's problems are warnings, nothing printed but the output",
+test("convert: a broken file's problems are warnings, nothing printed but the output",
   { skip: skip || (!fs.existsSync(noisy) && 'corpus not fetched') }, () => {
   const json = path.join(tmp, 'noisy-summary.json');
   for (const workers of ['0', '2']) {
     const r = spawnSync(process.execPath,
-      [path.join(import.meta.dirname, '../bin/stepconv.ts'), noisy, '-o', '-', '-f', 'threejs', '-b', 'occt',
-        '--target', 'none', '-j', workers, '--summary-json', json],
+      [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', noisy, '-o', '-', '-f', 'threejs',
+        '-b', 'occt', '--target', 'none', '-j', workers, '--summary-json', json],
       { encoding: 'utf8', maxBuffer: 2 ** 28 });
-    const d = JSON.parse(fs.readFileSync(json, 'utf8')) as StepconvSummary;
+    const d = JSON.parse(fs.readFileSync(json, 'utf8')) as ConvertSummary;
     assert.equal(r.status, 0);
     assert.ok(JSON.parse(r.stdout).object, `workers ${workers}`);
     // Nothing on standard error but the summary's lines: parts, times, healing's and meshing's by part, the
@@ -575,7 +576,7 @@ test("stepconv: a broken file's problems are warnings, nothing printed but the o
   }
 });
 
-test('stepconv: the summary lists the first 20 errors and warnings, errors first, each in the order found', () => {
+test('convert: the summary lists the first 20 errors and warnings, errors first, each in the order found', () => {
   // (Diagnostics whose message is their text: import.step's.)
   const said = (severity: Diagnostic['severity'], text: string) => coded(severity, 'import.step', { text, code: 'x' });
   const d = (severity: Diagnostic['severity'], n: number, id?: number): Diagnostic => ({
@@ -605,7 +606,7 @@ test('stepconv: the summary lists the first 20 errors and warnings, errors first
     '  warning: warning 24', '  info: info 1', 28]);
 });
 
-test('stepconv: --describe-target prints a target\'s levels, meshing limits and fallback trigger; bad names refused',
+test('convert: --describe-target prints a target\'s levels, meshing limits and fallback trigger; bad names refused',
   async () => {
   const d = await run(['--describe-target', 'manufacturing']);
   assert.equal(d.code, 0);
@@ -626,7 +627,7 @@ test('stepconv: --describe-target prints a target\'s levels, meshing limits and 
     [1, 'needs', { option: 'exclude-failing', needs: 'target' }]);
 });
 
-test('stepconv: the target by format (glTF and three.js rendering, 3MF manufacturing); a part failing it fails the '
+test('convert: the target by format (glTF and three.js rendering, 3MF manufacturing); a part failing it fails the '
   + 'run, nothing written, unless --exclude-failing', { skip }, async () => {
   // Each part's summary under a target, by its source id: the criteria of the faces withheld, each with how many.
   const summaries = (r: Run) => saidWith(r, 'target.summary').map((d) => [d.severity, d.data.target.name,
@@ -700,15 +701,15 @@ test('stepconv: the target by format (glTF and three.js rendering, 3MF manufactu
 // The summary as data (--summary-json, onSummary): the same object both ways, its counts the text's, the faces withheld
 // by criterion (the cube's 6 faces under analysis, each past crit-longest-edge, from tess-kerne's worker knowing the
 // part's size), the part failing the target, a part with no mesh failed, STEP output not tessellated.
-test('stepconv: the summary as data, to --summary-json and onSummary', { skip }, async () => {
+test('convert: the summary as data, to --summary-json and onSummary', { skip }, async () => {
   const runs = async (args: string[]) => {
     const file = path.join(tmp, 'summary.json');
     fs.rmSync(file, { force: true });
-    let told: StepconvSummary | undefined;
+    let told: ConvertSummary | undefined;
     const out = sink(), err = sink();
-    const code = await stepconv([...args, '--summary-json', file], { stdout: out.stream, stderr: err.stream,
+    const code = await convert([...args, '--summary-json', file], { stdout: out.stream, stderr: err.stream,
       stdin: Readable.from([]) }, { onSummary: (s) => { told = s; } });
-    const data = JSON.parse(fs.readFileSync(file, 'utf8')) as StepconvSummary;
+    const data = JSON.parse(fs.readFileSync(file, 'utf8')) as ConvertSummary;
     assert.deepEqual(data, JSON.parse(JSON.stringify(told)));
     return { code, data, stderr: err.text() };
   };
@@ -844,7 +845,7 @@ test('failingParts: a mesh not a closed manifold (Mesh.defectFaces) fails manufa
   }
 });
 
-test('stepconv: --encoding: names in raw GBK guessed and read so, or read in the encoding given', { skip },
+test('convert: --encoding: names in raw GBK guessed and read so, or read in the encoding given', { skip },
   async () => {
     // as1 with nut_3 named in GBK's raw bytes (D7F3 D0CD: \u5de6 \u578b).
     const gbk = path.join(tmp, 'as1-gbk.stp');

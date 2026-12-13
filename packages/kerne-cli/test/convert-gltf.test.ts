@@ -10,9 +10,9 @@ import { glb, gltfJson } from '@ncotb/gltf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
-import { assembly, cube, hidden, refusal, refusedWith, root, run, saidWith, skip, tmp } from './stepconv-helpers.ts';
+import { assembly, cube, hidden, refusal, refusedWith, root, run, saidWith, skip, tmp } from './convert-helpers.ts';
 
-test('stepconv: GLB and .gltf with its .bin, the same as the library; hidden instances; standard output', { skip },
+test('convert: GLB and .gltf with its .bin, the same as the library; hidden instances; standard output', { skip },
   async () => {
   const tess = new OcctTessellator();
   await tess.init();
@@ -33,16 +33,16 @@ test('stepconv: GLB and .gltf with its .bin, the same as the library; hidden ins
   assert.match(expected.json, /"uri":"model.bin"/);
   // GLB to standard output; .gltf can't go there.
   const stdout = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/stepconv.ts'), cube, '-o', '-', '-f', 'glb', '-j', '0', '-q']);
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'glb', '-j', '0', '-q']);
   assert.equal(stdout.status, 0);
   assert.equal(stdout.stdout.subarray(0, 4).toString('latin1'), 'glTF');
   // (In the temporary directory, so that a broken check writes its '-.bin' there.)
   const usage = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/stepconv.ts'), cube, '-o', '-', '-f', 'gltf'],
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'gltf'],
     { cwd: tmp, encoding: 'utf8' });
-  assert.equal(usage.status, 1);
-  assert.deepEqual(refusal(await run([cube, '-o', '-', '-f', 'gltf'])), [1, 'sidecarToStdout',
-    { format: 'gltf', sidecar: '.bin' }]);
+  const inProcess = await run([cube, '-o', '-', '-f', 'gltf']);
+  assert.deepEqual([usage.status, usage.stderr], [1, inProcess.stderr]);
+  assert.deepEqual(refusal(inProcess), [1, 'sidecarToStdout', { format: 'gltf', sidecar: '.bin' }]);
   // If the .bin can't be written, neither file is left.
   const blocked = path.join(tmp, 'blocked.gltf');
   fs.mkdirSync(path.join(tmp, 'blocked.bin'));
@@ -55,7 +55,7 @@ test('stepconv: GLB and .gltf with its .bin, the same as the library; hidden ins
 // A solid with a curve set and points beside it: edges, curves and points.
 const mixed = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/trj6_as1-td-214.stp');
 
-test('stepconv: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-embed',
+test('convert: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-embed',
   { skip: skip || (!fs.existsSync(mixed) && 'corpus not fetched') }, async () => {
   const out = path.join(tmp, 'flags.gltf');
   // Each run embedded, so the .gltf alone has everything.
@@ -86,8 +86,8 @@ test('stepconv: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-emb
   assert.deepEqual(unlitMaterials, [unlit.meshes[edgeMesh].primitives[0].material]);
   // Embedded .gltf to standard output.
   const stdout = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/stepconv.ts'), cube, '-o', '-', '-f', 'gltf', '--gltf-embed', '-j', '0',
-    '-q'], { cwd: tmp, encoding: 'utf8' });
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'gltf', '--gltf-embed',
+      '-j', '0', '-q'], { cwd: tmp, encoding: 'utf8' });
   assert.equal(stdout.status, 0);
   assert.equal(JSON.parse(stdout.stdout).asset.version, '2.0');
   // --gltf-embed with other formats; --unlit-lines is accepted for three.js, whose lines are always unlit.
@@ -99,7 +99,7 @@ test('stepconv: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-emb
     { option: 'gltf-embed', format: 'gltfFile' }]);
 });
 
-test('stepconv: glTF leaves hidden instances out, with a warning, unless --keep-hidden',
+test('convert: glTF leaves hidden instances out, with a warning, unless --keep-hidden',
   { skip: skip || (!fs.existsSync(hidden) && 'corpus not fetched') }, async () => {
   const out = path.join(tmp, 'hidden.gltf');
   const used = () => JSON.parse(fs.readFileSync(out, 'utf8')).extensionsUsed.filter(
@@ -114,7 +114,7 @@ test('stepconv: glTF leaves hidden instances out, with a warning, unless --keep-
   assert.deepEqual(used(), ['KHR_node_visibility']);
 });
 
-test('stepconv: --gltf-instancing; --keep-empty', { skip }, async () => {
+test('convert: --gltf-instancing; --keep-empty', { skip }, async () => {
   const out = path.join(tmp, 'instancing.gltf');
   const gltf = async (args: string[]) => {
     const r = await run([assembly, '-o', out, '--gltf-embed', '-j', '2', '-q', ...args]);

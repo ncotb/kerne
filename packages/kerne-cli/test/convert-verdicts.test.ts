@@ -1,4 +1,4 @@
-// stepconv's verdicts on a real part with faces OCCT finds unsound (the user's lightarm, AP242, unhealed: healing mends
+// convert's verdicts on a real part with faces OCCT finds unsound (the user's lightarm, AP242, unhealed: healing mends
 // those faces): their area can't be checked, an error under the target, so the fallback is asked and mends them;
 // without one they're withheld, each with its own error. Needs the built OCCT and SMLib modules and the demo models
 // (test_corpus/demos/pull.sh); skipped without them.
@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { occtBuilt, root, run, saidWith, smlibBuilt, tmp } from './stepconv-helpers.ts';
+import { occtBuilt, root, run, saidWith, smlibBuilt, tmp } from './convert-helpers.ts';
 
 const lightarm = path.join(root, 'test_corpus/demos/lightarm.stpZ');
 const skip = !occtBuilt || !smlibBuilt ? 'kerne-occt or kerne-smlib not built' : !fs.existsSync(lightarm)

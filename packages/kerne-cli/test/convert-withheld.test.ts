@@ -1,4 +1,4 @@
-// stepconv's summary of the faces withheld (withheldOf): their criteria classed at the deflection the target floors
+// convert's summary of the faces withheld (withheldOf): their criteria classed at the deflection the target floors
 // the part's to, as tessellateScene judged them, not the one asked.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import { box } from '../../cad-brep/test/models.ts';
 import { quads } from '../../cad-scene/test/meshes.ts';
 import { CHECK, oracleMeasures, type Scene, TARGETS, type TessellationResult, type Tessellator, tessellateScene }
   from '@ncotb/cad-scene';
-import { withheldOf } from '../src/stepconv.ts';
+import { withheldOf } from '../src/convert.ts';
 
 test('withheldOf: a 140 m part\'s withheld face 4 mm off its surface is in error by crit-area alone under '
   + 'rendering (1.4 mm its floored deflection), by crit-distance too under manufacturing (0.1 mm)', async () => {

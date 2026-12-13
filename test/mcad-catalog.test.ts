@@ -70,8 +70,8 @@ test('a file whose hash is known is taken from the catalog, not computed again; 
     assert.deepEqual(c.models.map((m: { name: string }) => m.name), ['a']);
     assert.deepEqual(c.models[0].files, [{ ...stats, path: 'models/a.stpZ' }]);
     assert.deepEqual(await updateCatalog(table, dir, { previews: false }), []);
-    // Another version's catalog: computed again, by the importer and stepconv at each profile (here on a model of
-    // four parts), on this host.
+    // Another version's catalog: computed again, by the importer and kerne-cli convert at each profile (here on a model
+    // of four parts), on this host.
     const c2 = JSON.parse(fs.readFileSync(path.join(dir, 'catalog.json'), 'utf8'));
     fs.writeFileSync(path.join(dir, 'catalog.json'), catalogText({ ...c2, version: VERSION + 1 }));
     const model = zlib.gzipSync(stepOf(healTestScene()));

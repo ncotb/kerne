@@ -114,7 +114,7 @@ test('inputs and outputs: gzip, standard input, -o, errors', async () => {
   assert.match(missing.err, /can't read/);
   const help = await run(['--help']);
   assert.equal(help.code, 0);
-  assert.match(help.out.toString(), /^Usage: step2json/);
+  assert.match(help.out.toString(), /^Usage: kerne-cli step2json/);
 });
 
 test('backpressure: output to a slow stream arrives complete and in order', async () => {
@@ -135,7 +135,8 @@ test('backpressure: output to a slow stream arrives complete and in order', asyn
 
 test('the bin script runs under Node with type stripping', () => {
   const out = execFileSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/step2json.ts'), input, '-q', '--ndjson'], { encoding: 'utf8' });
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'step2json', input, '-q', '--ndjson'],
+    { encoding: 'utf8' });
   assert.equal(out.split('\n')[1], '{"data":{}}');
 });
 

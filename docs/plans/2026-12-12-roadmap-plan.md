@@ -100,7 +100,7 @@ From `coverage_corpus.log` (own-tessellator 9cefb365, 2026-12-07, healed, medium
 | a seam's side unsettled | 3 | a sphere, a torus (`trj4_k1_geo-pe-*`, `bm2_pe_t4-A`) | tess-kerne's seam rule |
 | holes or loops without extent, an edge not sampled, no triangles | 6 | planes | each its own case |
 
-The five one-face parts of `bug26451_Test_STEP.stp` (faces #18555, #19169, #19941, #20203, #20441) are among the boundary crossings; healing meshes three of them since (`heal_effect_kerne.log`). On the release tree, `stepconv_corpus.log` (2026-12-11, with targets) shows what the fallback took in the end: 5 parts whole (2 with no triangles, 3 timed out) and 6 faces in 3 parts.
+The five one-face parts of `bug26451_Test_STEP.stp` (faces #18555, #19169, #19941, #20203, #20441) are among the boundary crossings; healing meshes three of them since (`heal_effect_kerne.log`). On the release tree, `convert_corpus.log` (2026-12-11, with targets) shows what the fallback took in the end: 5 parts whole (2 with no triangles, 3 timed out) and 6 faces in 3 parts.
 
 ### The demo models (`demos.txt`: 29 files, 219,853 faces)
 
