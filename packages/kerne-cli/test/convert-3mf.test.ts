@@ -123,7 +123,7 @@ test('convert: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, -
   assert.equal(kept.model.items.length, lax.model.items.length + 1);
   // To standard output.
   const stdout = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), cube, '-o', '-', '-f', '3mf', '-j', '0', '-q']);
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', '3mf', '-j', '0', '-q']);
   assert.equal(stdout.status, 0);
   assert.equal((await read3mf(new Uint8Array(stdout.stdout), { full: false })).items.length, 1);
   // 3MF flags with other formats; lines and double-sided faces with 3MF.

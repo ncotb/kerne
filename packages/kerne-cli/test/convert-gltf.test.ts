@@ -33,16 +33,16 @@ test('convert: GLB and .gltf with its .bin, the same as the library; hidden inst
   assert.match(expected.json, /"uri":"model.bin"/);
   // GLB to standard output; .gltf can't go there.
   const stdout = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), cube, '-o', '-', '-f', 'glb', '-j', '0', '-q']);
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'glb', '-j', '0', '-q']);
   assert.equal(stdout.status, 0);
   assert.equal(stdout.stdout.subarray(0, 4).toString('latin1'), 'glTF');
   // (In the temporary directory, so that a broken check writes its '-.bin' there.)
   const usage = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), cube, '-o', '-', '-f', 'gltf'],
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'gltf'],
     { cwd: tmp, encoding: 'utf8' });
-  assert.equal(usage.status, 1);
-  assert.deepEqual(refusal(await run([cube, '-o', '-', '-f', 'gltf'])), [1, 'sidecarToStdout',
-    { format: 'gltf', sidecar: '.bin' }]);
+  const inProcess = await run([cube, '-o', '-', '-f', 'gltf']);
+  assert.deepEqual([usage.status, usage.stderr], [1, inProcess.stderr]);
+  assert.deepEqual(refusal(inProcess), [1, 'sidecarToStdout', { format: 'gltf', sidecar: '.bin' }]);
   // If the .bin can't be written, neither file is left.
   const blocked = path.join(tmp, 'blocked.gltf');
   fs.mkdirSync(path.join(tmp, 'blocked.bin'));
@@ -86,8 +86,8 @@ test('convert: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-embe
   assert.deepEqual(unlitMaterials, [unlit.meshes[edgeMesh].primitives[0].material]);
   // Embedded .gltf to standard output.
   const stdout = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), cube, '-o', '-', '-f', 'gltf', '--gltf-embed', '-j', '0',
-    '-q'], { cwd: tmp, encoding: 'utf8' });
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'gltf', '--gltf-embed',
+      '-j', '0', '-q'], { cwd: tmp, encoding: 'utf8' });
   assert.equal(stdout.status, 0);
   assert.equal(JSON.parse(stdout.stdout).asset.version, '2.0');
   // --gltf-embed with other formats; --unlit-lines is accepted for three.js, whose lines are always unlit.
