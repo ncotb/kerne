@@ -1,5 +1,5 @@
 flowchart TD
-  CLI["kerne-cli: stepconv"] --> SI["step-import: importStep"]
+  CLI["kerne-cli convert"] --> SI["step-import: importStep"]
   GUI["kerne-gui: load, heal again"] --> SI
   GUI --> HS
   SI -->|"healImported, at its end"| HS["cad-heal: healScene"]

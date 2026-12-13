@@ -17,6 +17,12 @@ export interface ExportViewOptions extends LodWanted {
   edges?: boolean;
   /** Keep wireframe curves and isolated points. Default false (the package's README.md). */
   curves?: boolean;
+  /**
+   * Also list the placed parts with nothing to draw (no level, or one without triangles, edges or curves kept), in
+   * `ExportNode.bare` and `ExportView.bare`, for formats that write a node without geometry (a part failing its
+   * target, written without meshes). Default false: such parts are left out.
+   */
+  bare?: boolean;
 }
 
 /** A part as it appears: its mesh, and its triangles grouped by material. */
@@ -52,7 +58,19 @@ export interface ExportNode {
   transform: Mat4;
   /** The component's parts that have something to draw. */
   parts: ExportPart[];
+  /** With `ExportViewOptions.bare`, the component's parts with nothing to draw. */
+  bare?: ExportBare[];
   children: ExportNode[];
+}
+
+/** A placed part with nothing to draw (`ExportViewOptions.bare`). */
+export interface ExportBare {
+  part: number;
+  /** From the part's coordinates to the node's (or the scene's, at the top). */
+  transform: Mat4;
+  visible: boolean;
+  ref: PartRef;
+  index: number;
 }
 
 /** A placed part that has something to draw. */
@@ -70,6 +88,8 @@ export interface ExportView {
   looks: Look[];
   /** The scene's root parts that have something to draw. */
   parts: ExportPart[];
+  /** With `ExportViewOptions.bare`, the scene's root parts with nothing to draw. */
+  bare?: ExportBare[];
   roots: ExportNode[];
 }
 
@@ -124,12 +144,17 @@ export function exportView(scene: Scene, opts: ExportViewOptions = {}): ExportVi
     list.push(pi);
   }
 
-  // A component instance's placed parts (the empty path's: the root parts).
-  const placedParts = (refs: readonly PartRef[], path: number[]): ExportPart[] => {
+  // A component instance's placed parts (the empty path's: the root parts), those with nothing to draw in `bare`
+  // where asked.
+  const placedParts = (refs: readonly PartRef[], path: number[], bare?: ExportBare[]): ExportPart[] => {
     const out: ExportPart[] = [];
     for (const pi of resolved.get(path.join('/')) ?? []) {
       const look = lookFor(pi.part, pi.material, pi.faceMaterials);
-      if (look === undefined) continue;
+      if (look === undefined) {
+        bare?.push({ part: pi.part, transform: pi.ref.transform, visible: pi.visible, ref: pi.ref,
+          index: refs.indexOf(pi.ref) });
+        continue;
+      }
       out.push({ look, transform: multiply(pi.ref.transform, translation(looks[look]!.mesh.origin)),
         visible: pi.visible, ref: pi.ref, index: refs.indexOf(pi.ref) });
     }
@@ -143,7 +168,9 @@ export function exportView(scene: Scene, opts: ExportViewOptions = {}): ExportVi
       path, component: occ.component, occurrence: occ, name: occ.name ?? comp.name, transform: occ.transform, parts: [],
       children: [],
     };
-    node.parts = placedParts(comp.parts, path);
+    const bare = opts.bare ? [] as ExportBare[] : undefined;
+    node.parts = placedParts(comp.parts, path, bare);
+    if (bare?.length) node.bare = bare;
     comp.children.forEach((child, i) => {
       if (onPath.has(child.component)) return;
       onPath.add(child.component);
@@ -152,23 +179,26 @@ export function exportView(scene: Scene, opts: ExportViewOptions = {}): ExportVi
     });
     return node;
   };
-  const parts = placedParts(scene.rootParts ?? [], []);
+  const bare = opts.bare ? [] as ExportBare[] : undefined;
+  const parts = placedParts(scene.rootParts ?? [], [], bare);
   const roots = scene.roots.map((occ, i) => visit(occ, [i], new Set([occ.component])));
-  return { looks, parts, roots };
+  return { looks, parts, ...(bare?.length ? { bare } : {}), roots };
 }
 
 /**
- * The view without the tree nodes that have nothing beneath them for which `keep` holds (by default any placed part):
- * exporters leave out empty nodes unless asked to keep them. Kept nodes keep all their parts.
+ * The view without the tree nodes that have nothing beneath them for which `keep` holds (by default any placed part),
+ * or for whose bare parts (`ExportViewOptions.bare`) `keepBare` holds (by default any): exporters leave out empty
+ * nodes unless asked to keep them. Kept nodes keep all their parts.
  */
-export function pruneView(view: ExportView,
-  keep: (p: ExportNode['parts'][number]) => boolean = () => true): ExportView {
+export function pruneView(view: ExportView, keep: (p: ExportPart) => boolean = () => true,
+  keepBare: (p: ExportBare) => boolean = () => true): ExportView {
   const prune = (n: ExportNode): ExportNode | undefined => {
     const children = n.children.map(prune).filter((c) => c !== undefined);
-    if (!children.length && !n.parts.some(keep)) return undefined;
+    if (!children.length && !n.parts.some(keep) && !n.bare?.some(keepBare)) return undefined;
     return { ...n, children };
   };
-  return { looks: view.looks, parts: view.parts, roots: view.roots.map(prune).filter((r) => r !== undefined) };
+  return { looks: view.looks, parts: view.parts, ...(view.bare ? { bare: view.bare } : {}),
+    roots: view.roots.map(prune).filter((r) => r !== undefined) };
 }
 
 /**

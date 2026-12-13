@@ -6,7 +6,8 @@ import { BrepBuilder, decode, openBrep, rowCount } from '@ncotb/cad-brep';
 import { box, cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { areaMessage } from '../src/tessellate.ts';
-import { FallbackTessellator, ORACLE_DISAGREE, ORACLE_REPLACE, oracleAreas, oracleMeasures, tessellateScene, type Scene,
+import { coded, FallbackTessellator, ORACLE_DISAGREE, ORACLE_REPLACE, oracleAreas, oracleMeasures, tessellateScene,
+  type Scene,
   type TessellateOptions, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
 
@@ -42,7 +43,7 @@ function fake(areas: Record<number, number | [number, boolean]> = {}, extra: Par
   return t;
 }
 
-const run = async (t: Tessellator, s = scene(), opts: TessellateOptions = {}) => {
+const run = async (t: Tessellator, s = scene(), opts: TessellateOptions = { target: 'rendering' }) => {
   const r = await tessellateScene(s, t, opts);
   return { s, part: s.parts[0]!, diagnostics: r.diagnostics };
 };
@@ -65,7 +66,7 @@ test('measures: the oracle\'s where the backend\'s are off by more than ORACLE_D
   const past = await run(fake({ 23: 1 + ORACLE_DISAGREE * 1.01 }));
   assert.equal(past.part.measures!.faces.get(23)!.area, 1);
   // Opted out: the backend's, and so face 22's mesh (1 of 3) is short: an error.
-  const kept = await run(fake({ 22: 3 }), scene(), { oracle: false });
+  const kept = await run(fake({ 22: 3 }), scene(), { target: 'rendering', oracle: false });
   assert.equal(kept.part.measures!.faces.get(22)!.area, 3);
   assert.equal(kept.part.measures!.by, 'fake 1');
   assert.deepEqual(kept.diagnostics.map((d) => [d.code, d.data]), [['mesh.areaOff', { faces: [22] }]]);
@@ -115,20 +116,25 @@ test('faces meshed short of or over their area are errors, by the measures, the 
   const [c0, , c2] = [0, 1, 2].map(corner);
   const by = [0, 1, 2].map((i) => c0![i]! - c2![i]!) as [number, number, number];
   const big = quads(model, { face: 24, corner: 0, by });
-  const { part, diagnostics } = await run(fake({ 24: 2 }, { positions: big.positions }));
+  // (Under manufacturing, where an open mesh is an error, the faces in error kept: the target's verdicts aside.)
+  const strict: TessellateOptions = { target: 'manufacturing', keepFailingFaces: true };
+  const judged = (d: { code?: string }) => d.code === 'face.verdict' || d.code === 'target.summary';
+  const { part, diagnostics } = await run(fake({ 24: 2 }, { positions: big.positions }), scene(), strict);
   assert.equal(part.measures!.faces.get(24)!.area, 1);
-  const errors = diagnostics.filter((d) => d.severity === 'error');
+  const errors = diagnostics.filter((d) => d.severity === 'error' && !judged(d));
   // (The corner pulled out in face 24's mesh alone opens the mesh there too.)
   assert.deepEqual(errors.map(unworded), [{ severity: 'error', code: 'mesh.notManifold', data: { open: 4,
     misoriented: 0, nonManifold: 0, vertices: 0, faces: [24, 21, 25], edges: [] }, source: { format: 'step', id: 7 } },
   { severity: 'error', code: 'mesh.areaOff', data: { faces: [24] }, source: { format: 'step', id: 7 } }]);
-  // Measures from the source (an export's) judge the mesh too; this run measures nothing.
+  // Measures from the source (an export's) judge the mesh too, kept though this run measures (its records' areas).
   const t = fake();
   const given = scene({ by: 'source', faces: new Map(FACES.map((id) => [id, { area: id === 21 ? 0.5 : 1,
     perimeter: 4, valid: true }])) });
-  const g = await run(t, given);
-  assert.deepEqual(t.asked, [false]);
-  assert.deepEqual(g.diagnostics.map((d) => [d.code, d.data]), [['mesh.areaOff', { faces: [21] }]]);
+  const g = await run(t, given, strict);
+  assert.deepEqual(t.asked, [true]);
+  assert.equal(g.part.measures!.by, 'source');
+  assert.deepEqual(g.diagnostics.filter((d) => !judged(d)).map((d) => [d.code, d.data]),
+    [['mesh.areaOff', { faces: [21] }]]);
 });
 
 test('the area error names at most 10 faces, in order', () => {
@@ -165,20 +171,23 @@ test('the oracle leaves out faces sharing an id (which of them it measured can\'
 });
 
 test('the measures name the backend that made the result, the oracle with it where it replaced any', async () => {
-  // The primary leaves face 23 out; the fallback ("b") measures face 22 at 3, which the oracle replaces.
+  // The primary fails the part (no triangles, an error); the fallback ("b") measures face 22 at 3, which the oracle
+  // replaces.
   const named = (name: string, t: Tessellator): Tessellator => ({ ...t, info: { ...t.info, name } });
-  const a = named('a', fake({}, { faces: quads(model).faces.filter((f) => f.entityId !== 23) }));
-  const t = new FallbackTessellator(a, named('b', fake({ 22: 3 })), { perFace: false });
+  const a = named('a', fake({}, { faces: [], indices: new Uint32Array(), diagnostics: [coded('error',
+    'mesh.partFailed', { backend: 'a', kind: 'other', reason: 'x' })] }));
+  const t = new FallbackTessellator(a, named('b', fake({ 22: 3 })));
   await t.init();
   const { part } = await run(t);
   assert.equal(part.measures!.by, 'b 1, the area oracle\'s for 1 face');
   assert.equal(part.lods[0]!.backend, 'b 1');
 });
 
-test('a face without triangles isn\'t an area error (the backend says it failed to mesh)', async () => {
+test('a face without triangles isn\'t an area error (the target says it has none)', async () => {
   const { diagnostics } = await run(fake({}, { faces: quads(model).faces.map((f) => (f.entityId === 23
     ? { ...f, count: 0 } : f)) }));
-  assert.deepEqual(diagnostics.filter((d) => d.severity === 'error'), []);
+  assert.deepEqual(diagnostics.filter((d) => d.severity === 'error').map((d) => [d.code, d.source]),
+    [['face.noTriangles', { format: 'step', id: 23 }]]);
 });
 
 test('the oracle on a thin cone to its apex, the apex vertex a little off the axis (its points miss by more)',

@@ -20,7 +20,7 @@ const skip = !built ? 'kerne-occt not built (run packages/kerne-occt/build.sh)' 
 test('an assembly tessellated by OCCT in two workers, a fresh one per part, equals OCCT on this thread', { skip },
   async () => {
   const { scene } = await importStep(fs.readFileSync(file));
-  const opts = { linearDeflection: 0.5, angularDeflection: 0.5, edges: true };
+  const opts = { target: 'rendering' as const, linearDeflection: 0.5, angularDeflection: 0.5, edges: true };
   const direct = new OcctTessellator();
   await direct.init();
   const expected = await tessellateScene(scene, new StepTessellator(direct), opts);

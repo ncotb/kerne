@@ -1,10 +1,10 @@
 // The release check before publishing to npm: the staged packages (npm-stage.ts) packed, and the tarballs, not the
 // workspace, installed into a scratch project that then uses them as a dependent repository would: every package's
 // every export imported in Node; a consumer's TypeScript typechecked against the published declarations; the
-// installed stepconv and step2json run on a STEP file (tess-kerne with kerne-smlib its fallback, healed, OCCT, each
-// exporter); and a page built with Vite and @ncotb/vite that imports a STEP file and meshes it with tess-kerne and
-// kerne-smlib in a worker pool, run in headless Chrome. It catches a file left out, a `.ts` path left in compiled
-// code, an export or a declaration missing.
+// installed kerne-cli convert and kerne-cli step2json run on a STEP file (tess-kerne with kerne-smlib its fallback,
+// healed, OCCT, each exporter); and a page built with Vite and @ncotb/vite that imports a STEP file and meshes it with
+// tess-kerne and kerne-smlib in a worker pool, run in headless Chrome. It catches a file left out, a `.ts` path left in
+// compiled code, an export or a declaration missing.
 //   node scripts/npm-check.ts [--keep]   (needs the modules built, the corpus and network access for the external
 //   dependencies; --keep leaves the scratch project, which it names)
 
@@ -112,15 +112,15 @@ check(tsc.status === 0, `a consumer's TypeScript typechecked${tsc.status ? `: ${
 const bin = (name: string) => path.join(app, 'node_modules/.bin', name);
 fs.copyFileSync(STEP, path.join(app, 'model.stp'));
 for (const [args, out] of [[['model.stp', '-o', 'out.glb'], 'out.glb'], [['--heal', 'model.stp', '-o', 'out.3mf'],
-  'out.3mf'], [['-b', 'occt', 'model.stp', '-o', 'out.json'], 'out.json'], [['model.stp', '-o', 'out.step'],
-  'out.step']] as const) {
-  const r = run(bin('stepconv'), [...args], app);
+  'out.3mf'], [['-b', 'occt', 'model.stp', '-o', 'out.gltf', '--gltf-embed'], 'out.gltf'],
+  [['model.stp', '-o', 'out.step'], 'out.step']] as const) {
+  const r = run(bin('kerne-cli'), ['convert', ...args], app);
   const size = fs.existsSync(path.join(app, out)) ? fs.statSync(path.join(app, out)).size : 0;
-  check(r.status === 0 && size > 1000, `stepconv ${args.join(' ')}${r.status === 0 && size > 1000 ? ''
+  check(r.status === 0 && size > 1000, `kerne-cli convert ${args.join(' ')}${r.status === 0 && size > 1000 ? ''
     : `: exit ${r.status}, ${size} bytes: ${r.stderr.slice(-1500)}`}`);
 }
-const json = run(bin('step2json'), ['model.stp'], app);
-check(json.status === 0 && /"format": ?"kerne/.test(json.stdout), `step2json${json.status === 0 ? ''
+const json = run(bin('kerne-cli'), ['step2json', 'model.stp'], app);
+check(json.status === 0 && /"format": ?"kerne/.test(json.stdout), `kerne-cli step2json${json.status === 0 ? ''
   : `: ${json.stderr.slice(-1500)}`}`);
 
 // A page built with Vite and the preset: a STEP file imported and meshed in a worker pool, in headless Chrome.

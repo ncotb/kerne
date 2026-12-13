@@ -63,7 +63,7 @@ export type RecordedEvent = { t: number } & (
     pointerType: string; button: number; buttons: number; mods: string }
   | { type: 'wheel'; x: number; y: number; deltaY: number; deltaMode: number }
   | { type: 'pick'; x: number; y: number; add: boolean; path: string | null; point?: number[] }
-  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double'; paths: string[] }
+  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared'; paths: string[] }
   /** A node's appearance override set exactly (the tree's Override Appearance...). */
   | { type: 'appearance'; path: string; override: AppearanceOverride }
   | { type: 'control'; path: string; value?: unknown; shift?: true }
@@ -104,6 +104,11 @@ export interface Recording {
   version: 1;
   /** When it began (ISO 8601). */
   started: string;
+  /**
+   * Whether what acts on the selection (Hide selected, Make transparent, the menu's on it...) clears it after: true
+   * since 2026-12-12; older recordings, without it, replay with the selection kept, as they were made.
+   */
+  selectionCleared?: true;
   userAgent: string;
   /** The page's address when it began. */
   page: string;
@@ -221,7 +226,7 @@ export class Recorder {
   start(): void {
     const canvas = this.viewer.renderer.domElement;
     this.t0 = performance.now();
-    this.rec = { format: RECORDING_FORMAT, version: 1, started: new Date().toISOString(),
+    this.rec = { format: RECORDING_FORMAT, version: 1, started: new Date().toISOString(), selectionCleared: true,
       userAgent: navigator.userAgent, page: location.href,
       window: { width: innerWidth, height: innerHeight, scale: devicePixelRatio },
       view: { width: canvas.clientWidth, height: canvas.clientHeight }, ...side(),
@@ -422,8 +427,9 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   let due = performance.now();
   let previous = 0;
   // (The settings a replay sets aren't remembered: the user's stay as they were.)
-  const remember = ui.remember;
+  const remember = ui.remember, keep = ui.keepSelection;
   ui.remember = false;
+  ui.keepSelection = !rec.selectionCleared;
   try {
   for (const [k, e] of rec.events.entries()) {
     if (signal?.aborted) return stopped();
@@ -496,9 +502,10 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       }
       applied++;
     } else if (e.type === 'select' && (e.source === 'tree' || e.source === 'id' || e.source === 'list' ||
-      e.source === 'double')) {
+      e.source === 'double' || e.source === 'cleared')) {
       // Selections by pick and through the interface come back with their pick and api events; Pick...'s list's
-      // (ui.ts), and a double click's undoing its first click's pick, as the selections they made.
+      // (ui.ts), a double click's undoing its first click's pick, and the clearing after what acted on the selection
+      // (ui.ts's thenClear: a menu's items replay as their overrides), as the selections they made.
       ui.select(resolve(e.paths) as number[], e.source === 'id' ? 'id' : 'api');
       applied++;
     } else if (e.type === 'camera') {
@@ -560,6 +567,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   } finally {
     show?.dispose();
     ui.remember = remember;
+    ui.keepSelection = keep;
   }
   return { events: rec.events.length, steps, applied, divergences };
 }

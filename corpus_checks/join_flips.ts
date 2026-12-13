@@ -1,6 +1,6 @@
 // The fallback's holes and the join's split refusals (joinEdges' splitFlips, "a split would turn a triangle over"):
-// each file imported, its parts healed (cad-heal's default fixes, in the pool's workers, as stepconv's --heal), then
-// meshed by tessellateScene through ours then SMLib (FallbackTessellator, per face) at each run given
+// each file imported, its parts healed (cad-heal's default fixes, in the pool's workers, as kerne-cli convert's
+// --heal), then meshed by tessellateScene through ours then SMLib (FallbackTessellator, per face) at each run given
 // (profile:target). Every composite (ours's mesh with faces taken from SMLib's) the fallback tidies is joined here
 // first as the tidy will (joinEdges on the composite, then zipFaces on the faces taken beside edges it leaves open,
 // as zipJoin does): for each face taken, its edges the join leaves open with why (JoinSkip, and splitFlips' whys, the

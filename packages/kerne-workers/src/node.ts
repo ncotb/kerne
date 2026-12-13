@@ -4,7 +4,8 @@ import { Worker } from 'node:worker_threads';
 import { KernePoolBase, type KernePoolOptions } from './pool.ts';
 import type { KerneWorker } from './protocol.ts';
 
-export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, type KernePoolOptions, PooledTessellator,
+export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase, type KernePoolOptions,
+  PooledTessellator,
   type RequestTimes, type RunOptions } from './pool.ts';
 export type { BackendSpec, JobSpec, KerneWorker } from './protocol.ts';
 export { NO_BACKEND } from './serve.ts';

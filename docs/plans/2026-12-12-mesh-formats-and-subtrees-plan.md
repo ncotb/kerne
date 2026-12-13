@@ -31,7 +31,7 @@ Contents:
 - **Checks, as an oracle more than a format:**
   - `corpus_checks/threejs_corpus.ts`: three.js's own `ObjectLoader` against the export view;
   - `roundtrip_corpus`: its lossless form (to 1e-4 mm);
-  - `stepconv_corpus`: read back with `ObjectLoader`;
+  - `convert_corpus`: read back with `ObjectLoader`;
   - kerne-cli's tests: about 20 compare `.json` outputs byte for byte;
   - the viewer: `export-model`, `model-load` and `viewer` tests;
   - the browser check: its `as1.json` fixtures, loads and export checks;
@@ -109,7 +109,7 @@ One at a time, in this order; each with the alternatives.
    - the viewer's unit tests;
    - the browser check's `as1.json` fixtures and export checks;
    - `npm-check.ts`'s try;
-   - `stepconv_corpus`'s read-back.
+   - `convert_corpus`'s read-back.
 
    Retire `threejs_corpus` and its log; take `roundtrip_corpus`'s `json` form out, or replace it per decision 5.
 5. Retire both names on npm: entries in `scripts/npm-retired.json` ("removed: use @ncotb/gltf-export" and "... gltf-import"), in the same commit as the deletion, as that file's rule says. The deprecation happens at the next `npm run publish-npm`.
@@ -189,6 +189,6 @@ The roadmap's waves ([`2026-12-12-roadmap-plan.md`](2026-12-12-roadmap-plan.md))
 ## Checks
 
 - Each step's unit tests, the browser check in dev and in a build, and planted bugs.
-- The corpus checks whose logs change (`stepconv_corpus`, `roundtrip_corpus`; `threejs_corpus` retired), rerun one at a time.
+- The corpus checks whose logs change (`convert_corpus`, `roundtrip_corpus`; `threejs_corpus` retired), rerun one at a time.
 - The npm dry run (`npm run publish-npm -- --dry-run`) showing both retired names to be deprecated.
 - Before the merge to main, the full gate.

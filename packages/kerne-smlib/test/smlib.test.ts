@@ -10,7 +10,7 @@ import { BrepBuilder, brepFromJson, brepToJson, curveEvaluatorOf, decode, rowCou
   from '@ncotb/cad-brep';
 import { importStep } from '@ncotb/step-import';
 import type { BrepData, BrepJson } from '@ncotb/cad-brep';
-import { BackendError, type BackendErrorCode, coded, failedPart, hasCode } from '@ncotb/cad-scene';
+import { TARGETS, BackendError, type BackendErrorCode, coded, failedPart, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
@@ -37,7 +37,8 @@ const backend = () => shared ??= (async () => {
   return t;
 })();
 // (SMLib meshes at the request's edges' angle, its wrapper's choice: these fixtures were made at 0.26 for both.)
-const request = (d: BrepData, lin = 0.01, edges = true): TessellationRequest => ({ format: 'cad-brep',
+const request = (d: BrepData, lin = 0.01, edges = true): TessellationRequest => ({ target: TARGETS.rendering,
+  format: 'cad-brep',
   data: new Uint8Array(d.buffer), origin: [0, 0, 0], linearDeflection: lin, angularDeflection: 0.26,
   edgeAngularDeflection: 0.26, measures: true, edges });
 const mesh = async (d: BrepData, lin = 0.01) => (await backend()).tessellate(request(d, lin));
@@ -559,14 +560,10 @@ test('a real part (trj3_s1-id-203.stp): a face healing spoils, meshed again alon
 test('the module: its version names the build; init without a version for a compiled module is a caller bug',
   { skip }, async () => {
     const t = await backend();
-    assert.match(t.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+, unbudgeted$/);
+    assert.match(t.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+$/);
     const unhealed = new SmlibTessellator({ heal: false });
     await unhealed.init();
-    assert.match(unhealed.info.version, /, unhealed, unbudgeted$/);
-    // With an estimator, no "unbudgeted".
-    const budgeted = new SmlibTessellator();
-    await budgeted.init({ estimate: () => Promise.resolve(undefined) });
-    assert.match(budgeted.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+$/);
+    assert.match(unhealed.info.version, /, unhealed$/);
     const r = await unhealed.tessellate(request(MODELS.cube().finish()));
     assert.equal(areas(r).size, 6);
     const wasm = await WebAssembly.compile(fs.readFileSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm')));
@@ -939,7 +936,7 @@ test('the scale option: models built 32 and 1024 times larger give the same resu
     const tube = oneFace(c, turned, [[fwd(at(0))], [rev(at(5))]]);
     assert.ok(within(areas(await mesh(tube)).get(1)?.area, 20 * Math.PI, 0.01));
     await sameScaled('a revolution off the origin', tube);
-    assert.match((await scaledBackend(1024)).info.version, /, scale 1024, unbudgeted$/);
+    assert.match((await scaledBackend(1024)).info.version, /, scale 1024$/);
     for (const scale of [0, 0.5, 3, Infinity]) assert.throws(() => new SmlibTessellator({ scale }), RangeError);
   });
 

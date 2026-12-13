@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
 import { tagged, tagOf } from './models.ts';
-import { coded, dispatchOrder, failedPart, hasCode, tessellateScene, type Scene, type TessellationRequest,
+import { coded, dispatchOrder, failedPart, faceRecords, hasCode, tessellateScene, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
 /** A fake backend's note (a neutral code). */
 const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOut: 0 });
@@ -51,7 +51,7 @@ for (const concurrency of [1, 3]) {
     const t = fake();
     const finished: number[] = [];
     const r = await tessellateScene(scene(), t,
-      { linearDeflection: 0.254, angularDeflection: 0.5, concurrency,
+      { target: 'rendering', linearDeflection: 0.254, angularDeflection: 0.5, concurrency,
       onPart: (i, _m, done, total) => { finished.push(i); assert.equal(total, 5);
       assert.equal(done, finished.length); } });
     assert.equal(t.peak, concurrency);
@@ -106,7 +106,8 @@ for (const concurrency of [1, 3]) {
           if (tagOf(q.data) === 4) throw new Error('store');
           return [0, 3].includes(tagOf(q.data));
         } });
-      const r = await tessellateScene(sized(), t, { linearDeflection: 0.254, angularDeflection: 0.5, concurrency,
+      const r = await tessellateScene(sized(), t, { target: 'rendering', linearDeflection: 0.254,
+        angularDeflection: 0.5, concurrency,
         ...(order ? { order } : {}), ...more });
       return { r, seen: t.seen.map((q) => tagOf(q.data)), asked: t.asked.map((q) => tagOf(q.data)),
         // (But the dispatched one's meter, which isn't in the cache's key.)
@@ -146,7 +147,8 @@ test('tessellateScene keeps results with only curves or only points, with their 
     if (i === 1) Object.assign(r, { points: new Float32Array([1, 2, 3, 4, 5, 6]), pointIds: [8, null] });
     return r;
   };
-  const r = await tessellateScene(scene(), t, { linearDeflection: 1, angularDeflection: 0.5, parts: [0, 1, 2] });
+  const r = await tessellateScene(scene(), t, { target: 'rendering', linearDeflection: 1, angularDeflection: 0.5,
+    parts: [0, 1, 2] });
   assert.deepEqual([...r.meshes.keys()], [0, 1]);
   const [a, b] = [r.meshes.get(0)!, r.meshes.get(1)!];
   assert.deepEqual([a.curvePositions, a.curves, a.points],
@@ -163,31 +165,32 @@ test('tessellateScene: the meshing profile (default medium), its values replaced
     return [p3.linearDeflection, p3.angularDeflection];
   };
   const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) < 1e-12);
-  assert.ok(near(await requests(undefined), [0.1, Math.PI / 12]), 'default: medium');
-  assert.ok(near(await requests({ profile: 'coarse' }), [0.2, Math.PI / 6]), 'coarse');
-  assert.ok(near(await requests({ profile: 'fine' }), [0.05, Math.PI / 24]), 'fine');
-  assert.ok(near(await requests({ profile: 'fine', linearDeflection: 0.03 }), [0.03, Math.PI / 24]), 'distance');
-  assert.ok(near(await requests({ angularDeflection: 0.5 }), [0.1, 0.5]), 'angle');
+  assert.ok(near(await requests({ target: 'rendering' }), [0.1, Math.PI / 12]), 'default: medium');
+  assert.ok(near(await requests({ target: 'rendering', profile: 'coarse' }), [0.2, Math.PI / 6]), 'coarse');
+  assert.ok(near(await requests({ target: 'rendering', profile: 'fine' }), [0.05, Math.PI / 24]), 'fine');
+  assert.ok(near(await requests({ target: 'rendering', profile: 'fine', linearDeflection: 0.03 }), [0.03,
+    Math.PI / 24]), 'distance');
+  assert.ok(near(await requests({ target: 'rendering', angularDeflection: 0.5 }), [0.1, 0.5]), 'angle');
 });
 
-test('tessellateScene: minAngle passed to each request and kept on its level where given; else neither has one',
+test('tessellateScene: minAngle passed to each request and kept on its level where given; else the target\'s',
   async () => {
-  for (const minAngle of [undefined, 0.2]) {
+  // (Each target's: 10 degrees.)
+  for (const [minAngle, want] of [[undefined, Math.PI / 18], [0.2, 0.2]] as const) {
     const t = fake(), s = scene();
-    await tessellateScene(s, t, minAngle === undefined ? {} : { minAngle });
+    await tessellateScene(s, t, { target: 'rendering', ...(minAngle === undefined ? {} : { minAngle }) });
     const p3 = t.seen.find((q) => tagOf(q.data) === 3)!;
-    assert.equal(p3.minAngle, minAngle);
-    assert.ok('minAngle' in p3 === (minAngle !== undefined));
+    assert.ok(Math.abs(p3.minAngle! - want) < 1e-15, `${p3.minAngle}`);
     const lods = s.parts.flatMap((p) => p.lods).filter((l) => l.from === 'tessellated');
     assert.ok(lods.length > 0);
-    for (const l of lods) assert.equal(l.minAngle, minAngle);
+    for (const l of lods) assert.ok(Math.abs(l.minAngle! - want) < 1e-15);
   }
 });
 
 test('tessellateScene: memoryBudget passed to each part\'s request where given; else none has one', async () => {
   for (const memoryBudget of [undefined, 2 ** 31, 0]) {
     const t = fake(), s = scene();
-    await tessellateScene(s, t, memoryBudget === undefined ? {} : { memoryBudget });
+    await tessellateScene(s, t, { target: 'rendering', ...(memoryBudget === undefined ? {} : { memoryBudget }) });
     assert.ok(t.seen.length > 0);
     for (const q of t.seen) {
       assert.equal(q.memoryBudget, memoryBudget);
@@ -202,7 +205,7 @@ test('tessellateScene: a part\'s analysis (healed) passed with its request, its 
   const healed = s.parts.find((p) => p.brep && tagOf(new Uint8Array(p.brep.model.buffer)) === 3)!;
   const bytes = new Uint8Array([7, 6, 5, 4, 3, 2, 1, 0]);
   healed.brep!.analysis = { buffer: bytes.buffer } as never;
-  await tessellateScene(s, t);
+  await tessellateScene(s, t, { target: 'rendering' });
   const p3 = t.seen.find((q) => tagOf(q.data) === 3)!;
   assert.deepEqual(p3.analysis, bytes);
   for (const q of t.seen.filter((x) => tagOf(x.data) !== 3)) assert.ok(!('analysis' in q));
@@ -233,7 +236,8 @@ test('tessellateScene outlines: faces with no triangles or no range outlined; a 
     }
     return r;
   };
-  const r = await tessellateScene(s, t, { linearDeflection: 0.2, angularDeflection: 0.5, outlines: true });
+  const r = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.2, angularDeflection: 0.5,
+    outlines: true });
   // Part 0: nothing failed (without measures, a face with triangles is whole), as it was.
   assert.equal(r.meshes.get(0)!.faceOutlines, undefined);
   assert.equal(r.meshes.get(0)!.faceOutlinePositions, undefined);
@@ -254,14 +258,15 @@ test('tessellateScene outlines: faces with no triangles or no range outlined; a 
   assert.deepEqual(r.diagnostics.filter((d) => hasCode(d, 'tessellation.failed')).map((d) => [d.severity, d.data]),
     [['error', { error: 'boom' }]]);
   // Off by default: no outlines, failed parts absent.
-  const plain = await tessellateScene(s, fake(), { linearDeflection: 0.2 });
+  const plain = await tessellateScene(s, fake(), { target: 'rendering', linearDeflection: 0.2 });
   assert.ok(!plain.meshes.has(2) && [...plain.meshes.values()].every((m) => !m.faceOutlines));
   // A part without faces to outline: as before.
   s.parts[2]!.brep = { model: tagged(2) };
-  assert.ok(!(await tessellateScene(s, fake(), { outlines: true })).meshes.has(2));
+  assert.ok(!(await tessellateScene(s, fake(), { target: 'rendering', outlines: true })).meshes.has(2));
 });
 
-test('tessellateScene measures: asked for and kept per part (who measured), not asked again; failures judged by them',
+test('tessellateScene measures: asked for (the records\' areas) and kept per part (who measured), a part\'s own not '
+  + 'replaced; failures judged by them',
   async () => {
   // Part 0's faces: 10 a unit square (area 1, meshed whole), 11 the same square measured at 2 (half missing), 12
   // measured but not meshed, 13 invalid (unverified). The backend outlines 11 (its own edges), which a face that
@@ -282,11 +287,14 @@ test('tessellateScene measures: asked for and kept per part (who measured), not 
         { entityId: 11, area: 2, perimeter: 6, valid: true }, { entityId: 12, area: 1, perimeter: 4, valid: true },
         { entityId: 13, area: 1, perimeter: 4, valid: false }] } : {}) };
   };
-  // Part 1 has measures already (read from a file, say): not asked for, kept.
+  // Part 1 has measures already (read from a file, say): asked for all the same (the target's records need them),
+  // its own kept.
   const theirs = { by: 'source', faces: new Map([[10, { area: 1, perimeter: 4, valid: true }]]) };
   s.parts[1]!.measures = theirs;
-  const r = await tessellateScene(s, t, { linearDeflection: 0.01, angularDeflection: 0.5, outlines: true });
-  assert.deepEqual(asked, [true, false]);
+  // (The faces in error kept: what's judged here is the measures' failures, not the target's.)
+  const r = await tessellateScene(s, t, { target: 'rendering', keepFailingFaces: true, linearDeflection: 0.01,
+    angularDeflection: 0.5, outlines: true });
+  assert.deepEqual(asked, [true, true]);
   assert.equal(s.parts[0]!.measures!.by, 'fake 1');
   assert.deepEqual([...s.parts[0]!.measures!.faces.keys()], [10, 11, 12, 13]);
   assert.equal(s.parts[1]!.measures, theirs);
@@ -298,18 +306,19 @@ test('tessellateScene measures: asked for and kept per part (who measured), not 
   assert.deepEqual(m.faces.map((f) => [f.source, f.count]), [[10, 6], [11, 6], [13, 6], [12, 0]]);
   // Part 1 judged by its own measures: only face 10 measured, meshed whole; the rest by the no-triangles rule.
   assert.equal(r.meshes.get(1)!.faceOutlines!.map((o) => o.source).join(), '12,12,12,12');
-  // Off: not asked for.
+  // Off: asked for all the same, not kept.
   asked.length = 0;
   const plain = scene();
   plain.parts = [plain.parts[0]!];
-  await tessellateScene(plain, t, { linearDeflection: 0.01, measures: false });
-  assert.deepEqual(asked, [false]);
+  await tessellateScene(plain, t, { target: 'rendering', linearDeflection: 0.01, measures: false });
+  assert.deepEqual(asked, [true]);
   assert.equal(plain.parts[0]!.measures, undefined);
 });
 
 test('tessellateScene measures: a face several shells use counted (its uses), so its copies aren\'t excess',
   async () => {
-  // A unit square (face 10) in two shells, as AP209's solids share faces; the backend meshes it once in each.
+  // A unit square (face 10) in two shells, as AP209's solids share faces; the backend meshes it once in each, the same
+  // way round, as both shells use it.
   const b = new BrepBuilder();
   const corners = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]];
   const vs = corners.map((point) => b.addVertex({ point }));
@@ -331,10 +340,11 @@ test('tessellateScene measures: a face several shells use counted (its uses), so
   s.parts = [{ ...s.parts[0]!, brep: { model: b.finish() } }];
   const t = fake();
   t.tessellate = async (req) => ({ origin: req.origin!, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0),
-    indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2),
+    indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3),
     faces: [{ entityId: 10, start: 0, count: 6 }, { entityId: 10, start: 6, count: 6 }], diagnostics: [],
     ...(req.measures ? { measures: [{ entityId: 10, area: 1, perimeter: 4, valid: true }] } : {}) });
-  const r = await tessellateScene(s, t, { linearDeflection: 0.01, angularDeflection: 0.5, outlines: true });
+  const r = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5,
+    outlines: true });
   assert.deepEqual(s.parts[0]!.measures!.faces.get(10), { area: 1, perimeter: 4, valid: true, uses: 2 });
   assert.equal(r.meshes.get(0)!.faceOutlines, undefined);
 });
@@ -342,14 +352,14 @@ test('tessellateScene measures: a face several shells use counted (its uses), so
 test('a backend that takes no B-rep models: nothing meshed, an error saying so', async () => {
   const t = fake();
   const r = await tessellateScene(scene(), { ...t, info: { ...t.info, formats: ['step'] } },
-    { linearDeflection: 0.2, angularDeflection: 0.5 });
+    { target: 'rendering', linearDeflection: 0.2, angularDeflection: 0.5 });
   assert.equal(r.meshes.size, 0);
   assert.equal(t.seen.length, 0);
   assert.deepEqual(r.diagnostics, [coded('error', 'tessellation.brepRefused',
     { count: 5, backend: 'fake 1', formats: ['step'] })]);
   // A scene without B-rep parts: nothing to say.
   const none = await tessellateScene({ ...scene(), parts: [scene().parts[3]!] }, { ...t, info: { ...t.info,
-    formats: ['step'] } });
+    formats: ['step'] } }, { target: 'rendering' });
   assert.deepEqual(none.diagnostics, []);
 });
 
@@ -369,7 +379,16 @@ test('tessellateScene outlines: a part whose outlining throws keeps its mesh, wi
   // (A model whose edges can't be read: outlining it throws; meshing it doesn't, the fake backend reading its tag.)
   const model = Object.create(tagged(0, [10]), { edge: { get() { throw new RangeError('lost'); } } });
   s.parts = [{ ...s.parts[0]!, brep: { model } }];
-  const r = await tessellateScene(s, fake(), { linearDeflection: 0.01, angularDeflection: 0.5, outlines: true });
+  // (Its records made where the backend ran, as a pool's worker makes them, from a readable copy of the model: made
+  // on this thread, they'd read the edges too.)
+  const t = fake(), base = t.tessellate;
+  t.tessellate = async (req) => {
+    const r = await base(req);
+    return { ...r, records: faceRecords(req, r, tagged(0, [10])) };
+  };
+  // (Its face kept, though the fake's triangle is in none of its faces: the outlining is what's tested.)
+  const r = await tessellateScene(s, t, { target: 'rendering', keepFailingFaces: true, linearDeflection: 0.01,
+    angularDeflection: 0.5, outlines: true });
   assert.ok(r.meshes.get(0)?.indices.length, 'its mesh kept');
   assert.deepEqual(r.diagnostics.flatMap((d) => (hasCode(d, 'mesh.outlineFailed') ? [[d.severity, d.data.error,
     d.source]] : [])), [['warning', 'lost', { format: 'step', id: 100 }]]);

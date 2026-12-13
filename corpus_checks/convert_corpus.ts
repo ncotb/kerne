@@ -1,39 +1,38 @@
-// Phase 4 step 6: every corpus file through stepconv, with its defaults, in each format (three.js JSON, GLB, glTF with
-// its .bin, 3MF): stepconv's main in this process for every file, and the bin spawned for a sample. Each file is also
-// imported and tessellated here (as stepconv's defaults: kerne-workers pools of tess-kerne with SMLib its fallback,
-// each cached, the medium profile, no edges or curves) for the export view each output should come from; then, per
-// format:
-//   - the exit code the format's default target asks (rendering for three.js and glTF, manufacturing for 3MF:
+// Phase 4 step 6: every corpus file through kerne-cli convert, with its defaults, in each format (GLB, glTF with its
+// .bin, 3MF): convert() in this process for every file, and the bin spawned for a sample.
+// Each file is also imported and tessellated here (as kerne-cli convert's defaults: kerne-workers pools of tess-kerne
+// with SMLib its fallback, each cached, the medium profile, no edges or curves) for the export view each output should
+// come from; then, per format:
+//   - the exit code the format's default target asks (rendering for glTF, manufacturing for 3MF:
 //     packages/cad-scene/README.md): 4 with nothing written where a part fails it (a face withheld, no mesh, or,
 //     under manufacturing, a mesh not a closed, oriented manifold over its closed shells: Mesh.defectFaces), else 0;
-//     nothing on standard output; and its summary, as data (StepconvSummary, never its text), saying the scene's
+//     nothing on standard output; and its summary, as data (ConvertSummary, never its text), saying the scene's
 //     parts, B-rep parts and tessellated parts, the target's view's placed parts and triangles, the parts without a
 //     mesh, those failing the target and those failing it for their mesh, the faces withheld (each counted under a
 //     criterion), healing as the default heals, and a tessellation time with healing's in it;
-//   - the output read back with that format's own tools: three.js's ObjectLoader; the Khronos glTF-Validator (its
+//   - the output read back with that format's own tools: the Khronos glTF-Validator (its
 //     errors are problems; it knows no Draco) and glTF-Transform with the Draco decoder for GLB and for glTF with its
 //     .bin; lib3mf in strict mode for 3MF;
 //   - its placed parts, in tree order, with their names and triangle counts (the defaults write no extras, so no part
-//     indices), as the format's defaults have them: three.js every placed part with triangles, hidden ones invisible;
-//     glTF the visible ones; 3MF the visible ones whose
-//     welded mesh is a closed, oriented manifold of positive volume (the others are left out with warnings);
+//     indices), as the format's defaults have them: glTF the visible ones; 3MF the visible ones whose welded mesh is
+//     a closed, oriented manifold of positive volume (the others are left out with warnings);
 //   - in the sample, the bin's outputs byte-identical to main's, its exit code, standard output and summary
 //     (--summary-json, but for times and caches' counts) the same; its wall time against its times gives the startup.
 // A part failed on a pool's time limit (an error whose data's errorCode is cpuTimeout or timeout: the summary's
 // parts.failed errors, and this process's own meshing's) fails or not by the host's load and which core it ran on:
-// where such parts differ between stepconv's run and this process's expectation, the format's comparison is left out
-// and the parts named as timing-dependent, not a problem; where both have the same, compared as usual, parts named.
-// Prints, per format, sizes and the summary's import, tessellation and export times, what the fallback meshed (the
-// summary's: parts whole by why, a time limit's errorCode among them, and faces in parts), the exits by code, and the
-// runs exiting 4 with the criteria their withheld faces are in error by, the parts not manifold and without a mesh;
+// where such parts differ between kerne-cli convert's run and this process's expectation, the format's comparison is
+// left out and the parts named as timing-dependent, not a problem; where both have the same, compared as usual, parts
+// named. Prints, per format, sizes and the summary's import, tessellation and export times, what the fallback meshed
+// (the summary's: parts whole by why, a time limit's errorCode among them, and faces in parts), the exits by code, and
+// the runs exiting 4 with the criteria their withheld faces are in error by, the parts not manifold and without a mesh;
 // the parts over a time limit.
 // PLANT=cap: in about one file in 10 (corpus.ts's plantedPart), the expectation's first B-rep part made failed on the
 // CPU cap: each must be named timing-dependent, none a problem. PLANT=fail: the same failed for another reason: each a
 // problem.
-// Several files at once (runner.ts: CHILDREN, MESH_WORKERS), stepconv given --workers to fit (its outputs don't
-// depend on it; its times do).
+// Several files at once (runner.ts: CHILDREN, MESH_WORKERS), kerne-cli convert given --workers to fit (its outputs
+// don't depend on it; its times do).
 // Usage:
-//   node corpus_checks/stepconv_corpus.ts [file-list.txt] [max MB, default 1000] [sample size, default 20]
+//   node corpus_checks/convert_corpus.ts [file-list.txt] [max MB, default 1000] [sample size, default 20]
 //   (progress on standard error)
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -44,27 +43,26 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { KHRDracoMeshCompression, KHRMaterialsUnlit, KHRNodeVisibility } from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
-import * as THREE from 'three';
 import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type TargetName, manifoldProblems,
   meshDeflections, placedName, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef,
   type Scene } from '../packages/cad-scene/src/index.ts';
-import { stepconv, type FallbackCounts, type StepconvSummary } from '../packages/kerne-cli/src/stepconv.ts';
+import { convert, type ConvertSummary, type FallbackCounts } from '../packages/kerne-cli/src/convert.ts';
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
 import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
-import { cachedMesher, reportMeshCache, stepconvCacheArgs } from './mesh-cache.ts';
+import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  stepconv_corpus: { args: FULL, env: { CHILDREN: '2' } },
+  convert_corpus: { args: FULL, env: { CHILDREN: '2' } },
 };
 
-const BIN = path.join(repoDir, 'packages/kerne-cli/bin/stepconv.ts');
-const FORMATS = ['json', 'glb', 'gltf', '3mf'] as const;
+const BIN = path.join(repoDir, 'packages/kerne-cli/bin/kerne-cli.ts');
+const FORMATS = ['glb', 'gltf', '3mf'] as const;
 type Format = typeof FORMATS[number];
 // (healed: the runs that healed, whose tessellate is healing's and tessellation's time together.)
 const zero = () => ({ bytes: 0, import: 0, tessellate: 0, export: 0, wall: 0, parts: 0, triangles: 0, healed: 0 });
@@ -73,8 +71,6 @@ const zero = () => ({ bytes: 0, import: 0, tessellate: 0, export: 0, wall: 0, pa
 interface Result {
   placed: number; hidden: number; notSolid: number; triangles: number; sampled: number; startup: number[];
   totals: Record<Format, ReturnType<typeof zero>>; issues: [string, number][]; problems: string[];
-  /** Outputs too large to read back (three.js JSON past V8's longest string). */
-  tooLarge: string[];
   /** Each format's exit code; and where it was 4, the criteria the withheld faces are in error by, or "no mesh". */
   exits: [Format, number][];
   failing: [Format, string][];
@@ -102,12 +98,12 @@ let tess: FallbackTessellator, workers = 1, gltfIo: NodeIO, dir = '', binDir = '
  * A summary's times in seconds. Every run here meshes, so tessellation's time is healing's and meshing's together
  * (they overlap) and `heal` is absent.
  */
-function secs(s: StepconvSummary) {
+function secs(s: ConvertSummary) {
   return { import: s.times.import / 1000, tessellate: (s.times.tessellate ?? 0) / 1000,
     export: (s.times.export ?? 0) / 1000 };
 }
 /** A summary without what differs between runs of the same command: its times and its caches' counts. */
-const steady = ({ times: _t, caches: _c, ...rest }: StepconvSummary) => JSON.stringify(rest);
+const steady = ({ times: _t, caches: _c, ...rest }: ConvertSummary) => JSON.stringify(rest);
 
 /** Text collected from a stream. */
 function sink(): { stream: Writable; text: () => string } {
@@ -174,21 +170,8 @@ async function validate(bytes: Uint8Array, problem: (m: string) => void, issues:
 }
 
 /** The output's placed parts and triangles, read back with the format's own tools. */
-const STRING_LIMIT = 2 ** 29 - 24;
 async function readBack(format: Format, file: string, problem: (m: string) => void, issues: Map<string, number>):
-  Promise<{ name?: string; triangles: number; visible?: boolean }[] | undefined> {
-  if (format === 'json') {
-    // (A file longer than V8's longest string can't be read back whole: said, not compared.)
-    if (fs.statSync(file).size > STRING_LIMIT) return undefined;
-    const root = new THREE.ObjectLoader().parse(JSON.parse(fs.readFileSync(file, 'utf8')));
-    const out: { name: string; triangles: number; visible: boolean }[] = [];
-    root.traverse((o) => {
-      if (Object.keys(o.userData).length) problem('json: userData without --extras');
-      if ((o as THREE.Mesh).isMesh) out.push(
-        { name: o.name, triangles: (o as THREE.Mesh).geometry.index!.count / 3, visible: o.visible });
-    });
-    return out;
-  }
+  Promise<{ name?: string; triangles: number; visible?: boolean }[]> {
   if (format === 'glb' || format === 'gltf') {
     const bytes = fs.readFileSync(file);
     const dirOf = path.dirname(file);
@@ -204,11 +187,11 @@ async function readBack(format: Format, file: string, problem: (m: string) => vo
   return read.items.map((it) => ({ triangles: (read.meshes.get(it.object)?.triangles.length ?? 0) / 3 }));
 }
 
-/** Runs the bin, as a user would. */
+/** Runs the bin (kerne-cli convert), as a user would. */
 function spawn(args: string[]): Promise<{ code: number; stdout: string; stderr: string; ms: number }> {
   const t = performance.now();
   return new Promise((resolve) => {
-    execFile(process.execPath, [BIN, ...args], { maxBuffer: 1 << 26 }, (e, stdout, stderr) => {
+    execFile(process.execPath, [BIN, 'convert', ...args], { maxBuffer: 1 << 26 }, (e, stdout, stderr) => {
       resolve({ code: e ? (typeof e.code === 'number' ? e.code : -1) : 0, stdout, stderr, ms: performance.now() - t });
     });
   });
@@ -223,7 +206,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     await tess.init();
     gltfIo = new NodeIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression])
       .registerDependencies({ 'draco3d.decoder': await draco3d.createDecoderModule() });
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stepconv-corpus-'));
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-corpus-'));
     // The bin writes into a directory of its own, under the same names (a .gltf names its .bin).
     binDir = path.join(dir, 'bin');
     fs.mkdirSync(binDir);
@@ -231,17 +214,16 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
   async file(f, job) {
     const r: Result = { placed: 0, hidden: 0, notSolid: 0, triangles: 0, sampled: 0, startup: [],
       totals: Object.fromEntries(FORMATS.map((x) => [x, zero()])) as Result['totals'], issues: [], problems: [],
-      tooLarge: [], runs: [], exits: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
+      runs: [], exits: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
     const { scene } = await importStep(fs.readFileSync(f));
-    // (As stepconv meshes by default: its default profile, medium.)
+    // (As kerne-cli convert meshes by default: its default profile, medium.)
     const deflections = meshDeflections({ profile: DEFAULT_MESH_PROFILE });
     const brep = scene.parts.filter((p) => p.brep).length;
     // Each format's default target's levels (a level a target's alone), its view and the parts failing it.
-    const TARGET: Record<Format, TargetName> = { json: 'rendering', glb: 'rendering', gltf: 'rendering',
-      '3mf': 'manufacturing' };
+    const TARGET: Record<Format, TargetName> = { glb: 'rendering', gltf: 'rendering', '3mf': 'manufacturing' };
     const byTarget = new Map<TargetName, { meshed: number; view: ExportView; failing: number[]; failed: number[];
       notManifold: number[]; withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number;
       viewTriangles: number; timed: number[] }>();
@@ -287,7 +269,6 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     const partName = (p: { ref: PartRef }) => placedName(scene, p.ref);
     const placedOf = (f: Format) => byTarget.get(TARGET[f])!.placed;
     const expected: Record<Format, { name?: string; triangles: number; visible?: boolean }[]> = {
-      json: placedOf('json').map((p) => ({ name: partName(p), triangles: p.triangles, visible: p.visible })),
       glb: placedOf('glb').filter((p) => p.visible).map((p) => ({ name: partName(p), triangles: p.triangles })),
       gltf: placedOf('gltf').filter((p) => p.visible).map((p) => ({ name: partName(p), triangles: p.triangles })),
       '3mf': placedOf('3mf').filter((p) => p.visible && p.solid).map((p) => ({ triangles: p.triangles })),
@@ -302,8 +283,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const out = path.join(dir, `model.${format}`);
       const stdout = sink(), stderr = sink();
       const t = performance.now();
-      let s: StepconvSummary | undefined;
-      const code = await stepconv([f, '-o', out, '--workers', String(workers), ...stepconvCacheArgs()],
+      let s: ConvertSummary | undefined;
+      const code = await convert([f, '-o', out, '--workers', String(workers), ...convertCacheArgs()],
         { stdout: stdout.stream, stderr: stderr.stream, stdin: process.stdin }, { onSummary: (x) => { s = x; } });
       const wall = performance.now() - t;
       const fp = (m: string) => problem(`${format}: ${m}`);
@@ -323,7 +304,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       if (code !== wantCode) fp(`exit ${code}, expected ${wantCode}: ${stderr.text().split('\n')[0]}`);
       if (stdout.text()) fp('standard output not empty');
       if (!s) { fp('no summary'); continue; }
-      // (Healed as stepconv's default heals; each withheld face in error by one criterion at least, so counted
+      // (Healed as kerne-cli convert's default heals; each withheld face in error by one criterion at least, so counted
       // once at least over them.)
       const byCriterion = Object.values(s.withheld?.byCriterion ?? {}).reduce((n, x) => n + x, 0);
       const said = { exit: s.exit, parts: s.parts.total, meshed: s.parts.tessellated, brep: s.parts.brep,
@@ -359,7 +340,6 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       r.runs.push([wall, format]);
 
       const got = await readBack(format, out, fp, issues);
-      if (!got) { r.tooLarge.push(format); continue; }
       const e = expected[format];
       tt.parts += got.length;
       tt.triangles += got.reduce((n, p) => n + p.triangles, 0);
@@ -373,9 +353,9 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       if (job.sample) {
         const binOut = path.join(binDir, `model.${format}`);
         const binJson = path.join(dir, 'summary.json');
-        const b = await spawn([f, '-o', binOut, '--workers', String(workers), ...stepconvCacheArgs(),
+        const b = await spawn([f, '-o', binOut, '--workers', String(workers), ...convertCacheArgs(),
           '--summary-json', binJson]);
-        const bs = fs.existsSync(binJson) ? JSON.parse(fs.readFileSync(binJson, 'utf8')) as StepconvSummary
+        const bs = fs.existsSync(binJson) ? JSON.parse(fs.readFileSync(binJson, 'utf8')) as ConvertSummary
           : undefined;
         if (b.code !== code) fp(`bin exit ${b.code}, main ${code}`);
         if (b.stdout) fp('bin wrote standard output');
@@ -424,7 +404,6 @@ if (import.meta.main) {
     startup: [] as number[], problems: 0 };
   const issues = new Map<string, number>();
   const problems: string[] = [];
-  const tooLarge: string[] = [];
   const slowest: [number, string, Format][] = [];
   const exits = new Map<string, number>();
   const failing: string[] = [];
@@ -448,7 +427,6 @@ if (import.meta.main) {
         totals[x][k] += r.totals[x][k];
       }
       for (const [k, n] of r.issues) issues.set(k, (issues.get(k) ?? 0) + n);
-      for (const x of r.tooLarge) tooLarge.push(`${name} ${x}`);
       for (const [ms, x] of r.runs) slowest.push([ms, name, x]);
       for (const [x, code] of r.exits) exits.set(`${x} ${code}`, (exits.get(`${x} ${code}`) ?? 0) + 1);
       for (const [x, why] of r.failing) failing.push(`${name} ${x}: ${why}`);
@@ -487,7 +465,6 @@ if (import.meta.main) {
   console.log('slowest runs of main:');
   for (const [ms, name, format] of slowest.sort((a, b) => b[0] - a[0]).slice(0, 6)) console.log(
     `  ${s1(ms / 1000)}  ${format}  ${name}`);
-  if (tooLarge.length) console.log(`too large to read back: ${tooLarge.join(', ')}`);
   console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits].filter(([k]) => k.startsWith(`${x} `))
     .map(([k, n]) => `${k.split(' ')[1]}: ${n}`).sort().join(', ')}`).join('; ')}`);
   console.log(`runs exiting 4, a file in a format (its default target failed: the withheld faces by criterion, over `

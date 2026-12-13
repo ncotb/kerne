@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { PoolError, TessellationError, tessellateScene, type TessellationRequest, type Tessellator }
+import { TARGETS, PoolError, TessellationError, tessellateScene, type TessellationRequest, type Tessellator }
   from '@ncotb/cad-scene';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -20,7 +20,7 @@ const file = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset
 const built = ['packages/kerne-occt/dist/kerne_occt.wasm', 'packages/kerne-smlib/dist/kerne_smlib.wasm'].every(
   (f) => fs.existsSync(path.join(root, f)));
 const skip = !built ? 'backends not built' : !fs.existsSync(file) ? 'corpus not fetched' : false;
-const opts = { linearDeflection: 0.5, angularDeflection: 0.5, edges: true };
+const opts = { target: 'rendering' as const, linearDeflection: 0.5, angularDeflection: 0.5, edges: true };
 
 test("each backend's results from a directory, in a new process's store, equal the backend's own", { skip },
   async (t) => {
@@ -74,7 +74,8 @@ test("through a worker pool, traps are cached, a timeout and a worker's exit are
   const backend = { module: import.meta.resolve('../../kerne-workers/test/fake-backend.ts'),
     export: 'FakeTessellator' };
   const req = (...data: number[]): TessellationRequest => (
-    { format: 'step', data: new Uint8Array(data), linearDeflection: 0.1, angularDeflection: 0.5 });
+    { target: TARGETS.rendering, format: 'step', data: new Uint8Array(data), linearDeflection: 0.1,
+      angularDeflection: 0.5 });
   const store = new MemoryStore();
   const pool = new PooledTessellator(new KernePool({ backend, workers: 1, timeoutMs: 300 }));
   const c = { sent: 0 };

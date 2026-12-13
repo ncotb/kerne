@@ -48,7 +48,7 @@ test('diagnosticKey: the code and its kind fields; ids, counts, names and words 
     'info step.attribute owner=O name=n problem.kind=k');
   assert.equal(d('info', 'heal.tolerancesGrown', { by: 0.5, kind: 'edge' }), 'info heal.tolerancesGrown kind=edge');
   // `name` is a key field only where the code says so.
-  assert.equal(d('warning', 'import.shearKept', { name: 'g' }), 'warning import.shearKept');
+  assert.equal(d('warning', 'import.shearDropped', { node: 1, name: 'g' }), 'warning import.shearDropped');
   // A thrown error carried in a diagnostic: its pool error code a kind, its words and time limit not.
   assert.equal(d('error', 'tessellation.failed', { error: 'timed out after 120000 ms', errorCode: 'cpuTimeout',
     timeoutMs: 120000 }), 'error tessellation.failed errorCode=cpuTimeout');

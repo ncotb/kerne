@@ -1,4 +1,4 @@
-// step2json: STEP (Part 21, or gzipped .stpZ) to JSON. See the package's README.md.
+// kerne-cli step2json: STEP (Part 21, or gzipped .stpZ) to JSON. See the package's README.md.
 //
 //   raw mode (default): the lossless raw JSON of every instance (step-parser's json.ts), or NDJSON with --ndjson;
 //     streamed, so output size isn't limited by memory or string length. --names annotates attribute names.
@@ -19,7 +19,7 @@ export interface Io {
   stdin: Readable;
 }
 
-const USAGE = `Usage: step2json [options] <file.stp | file.stpZ | ->
+const USAGE = `Usage: kerne-cli step2json [options] <file.stp | file.stpZ | ->
 
 Converts a STEP file to JSON. '-' reads standard input.
 
@@ -39,7 +39,10 @@ Options:
   -h, --help             show this help
 `;
 
-/** Run step2json with these arguments; returns the exit code (0 success, 1 usage error, 2 failure). */
+/**
+ * Run kerne-cli step2json with these arguments (those after the subcommand); returns the exit code (0 success, 1 usage
+ * error, 2 failure).
+ */
 export async function step2json(argv: string[], io: Io): Promise<number> {
   let args;
   try {
@@ -60,12 +63,12 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
       },
     });
   } catch (e) {
-    io.stderr.write(`step2json: ${(e as Error).message}\n\n${USAGE}`);
+    io.stderr.write(`kerne-cli step2json: ${(e as Error).message}\n\n${USAGE}`);
     return 1;
   }
   const o = args.values;
   if (o.help) { io.stdout.write(USAGE); return 0; }
-  const usage = (msg: string) => { io.stderr.write(`step2json: ${msg}\n\n${USAGE}`); return 1; };
+  const usage = (msg: string) => { io.stderr.write(`kerne-cli step2json: ${msg}\n\n${USAGE}`); return 1; };
   if (args.positionals.length !== 1) return usage('expected one input file');
   if (o.mode !== 'raw' && o.mode !== 'semantic') return usage(`unknown mode '${o.mode}'`);
   if (o.mode === 'raw' && (o.instances || o.check || o.pretty)) return usage(
@@ -82,7 +85,7 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
     file = await readStep(input === '-' ? (
       Readable.toWeb(io.stdin) as ReadableStream<Uint8Array>) : fs.readFileSync(input), { encoding });
   } catch (e) {
-    io.stderr.write(`step2json: can't read ${input}: ${(e as Error).message}\n`);
+    io.stderr.write(`kerne-cli step2json: can't read ${input}: ${(e as Error).message}\n`);
     return 2;
   }
 
@@ -119,7 +122,7 @@ export async function step2json(argv: string[], io: Io): Promise<number> {
       await pump([new TextEncoder().encode(JSON.stringify(doc, null, o.pretty ? 2 : undefined) + '\n')], out);
     }
   } catch (e) {
-    io.stderr.write(`step2json: ${(e as Error).message}\n`);
+    io.stderr.write(`kerne-cli step2json: ${(e as Error).message}\n`);
     return 2;
   } finally {
     if (out !== io.stdout) await new Promise((resolve) => (out as fs.WriteStream).end(resolve));

@@ -73,7 +73,7 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 ### 2b. Manifold checks: misoriented edges apart, and vertices (added 2026-12-11)
 
 The three manifold checks are all by edges:
-- cad-scene's `manifoldProblems` (`src/mesh.ts`: 3MF export's `model` objects, `stepconv_corpus`);
+- cad-scene's `manifoldProblems` (`src/mesh.ts`: 3MF export's `model` objects, `convert_corpus`);
 - the records' `crit-manifold` (`records.ts`: `nonManifoldEdges`, per face, welded by position);
 - the viewer's `closesUp` (`kerne-gui/src/closure.ts`, section caps).
 
@@ -91,7 +91,7 @@ Changes, with section 2's record changes (one `RECORDS_VERSION` bump):
   - A vertex can also be non-manifold across faces, where shells touch at a point, so the part's joined mesh gets the same vertex check. Whether a part that's a closed solid with two shells touching at a vertex is an error under each target is a decision for the user.
 - **`manifoldProblems`:**
   - the vertex check added;
-  - its result as data (counts by kind), not text. Today it returns strings, which 3MF export puts in its message and `stepconv_corpus` counts. Data keeps the rule that nothing decides by text, and the message is built from it.
+  - its result as data (counts by kind), not text. Today it returns strings, which 3MF export puts in its message and `convert_corpus` counts. Data keeps the rule that nothing decides by text, and the message is built from it.
 - **`closesUp`:** the vertex check for caps (a section through a touching vertex) only if a case shows it matters. Its job is whether a mesh closes up, which edges already decide.
 - **`corpus_checks/manifold_corpus.ts`:** counts the new kinds per backend; how many corpus meshes have non-manifold vertices measured before deciding the targets' levels.
 - **Tests:** two tetrahedra sharing a vertex (passes the edge checks today, must fail the vertex check); a fan split at a vertex within one face; a Moebius strip (misoriented, not overused); a cube with one triangle turned (misoriented, orientable). Planted bugs: the fan walk stopping at the first fan, misoriented counted as overused, a shared vertex across faces missed.
@@ -139,7 +139,7 @@ The CLI writes each part's `meshForExport`; the viewer draws each part's `meshFo
 - **Keys and metadata.** A store holds meshes made under one `TessellationParameters`, its top-level metadata. Its keys are the hashes of the models and their analyses (below).
 - **Clearing.** A store whose parameters differ from the request's is cleared whole. In the viewer, switching profiles clears it, which the user wants.
 - **Failures aren't cached:** a failure may be a transient timeout on a loaded machine. A usable mesh is cached whichever backend made it, whatever the timeout was.
-- **The corpus rounds** order their checks so those meshing at one set of parameters run together (the six at the coarse profile, then `stepconv_corpus` at medium), since a change of parameters clears the round's store.
+- **The corpus rounds** order their checks so those meshing at one set of parameters run together (the six at the coarse profile, then `convert_corpus` at medium), since a change of parameters clears the round's store.
 
 ## `sourceBrepHash` covers the model and its analysis (the user, 2026-12-11)
 
@@ -202,7 +202,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
      - a store not cleared on a parameter change;
      - a failure cached;
    - the browser check's cases (Mesh again, export with and without the dialog);
-   - the corpus checks that read levels (`export_view`, `roundtrip_corpus`, `step_roundtrip`, `stepconv_corpus`, `unit_scale`) and their logs.
+   - the corpus checks that read levels (`export_view`, `roundtrip_corpus`, `step_roundtrip`, `convert_corpus`, `unit_scale`) and their logs.
 10. **Docs:** cad-scene's README (Part, Mesh, the slots, records, triage, tessellating), kerne-cli's, kerne-gui's README and dev notes, tess-cache's, step-import's and the 3MF, glTF and three.js packages' (what they read into `meshesFromFile`). CLAUDE.md's Decisions where they name levels.
 
 **What reads levels today** (files using `lods`, `Lod`, `addLod`, `chooseLod` or `MeshedBy`): cad-scene 12, kerne-gui 5, step-export 2, step-import 1, kerne-cli 1, 3mf-import 1, corpus checks 5.

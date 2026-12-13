@@ -105,7 +105,11 @@ export function defaultWorkers(): number {
   return Math.max(1, n - 1);
 }
 
-/** The pool itself, its workers from `spawnWorker`; node.ts and browser.ts export it as KernePool. */
+/**
+ * The pool itself, its workers from `spawnWorker` (required): node.ts and browser.ts export it as KernePoolBase, and
+ * KernePool over it with the platform's spawn as the default. A bundled app that always gives its own spawn takes the
+ * base, so the bundler doesn't keep the default's worker entry (its chunk) too.
+ */
 export class KernePoolBase {
   readonly workers: number;
   private readonly spawnWorker: () => KerneWorker;

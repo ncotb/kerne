@@ -25,6 +25,7 @@ Contents:
 | [api-docs](2026-12-10-api-docs-plan.md) | generated API documentation for every library package | its toolchain decision; each package's docs after that package's API settles | every package's sources (TSDoc) |
 | [scene-format evaluation](2026-12-10-scene-format-evaluation.md) | our own exact scene format | an evaluation, not yet a plan: it must write the slots and the persistent ids, so it becomes a plan after both | step-export or a new package |
 | [mesh-formats-and-subtrees](2026-12-12-mesh-formats-and-subtrees-plan.md) | three.js JSON removed (A); tree paths and `subScene` in cad-scene (B, C); the viewer's sub-tree menus and partial loads (D); kerne-cli's `--subtree` (E); STL and OBJ import and export (F-H) | A after the `kerne-cli` rename; F-H after the slots | threejs-import and -export (removed), cad-scene, kerne-cli, the viewer, the corpus checks, new stl and obj packages |
+| [load-independent-checks](2026-12-13-load-independent-checks-plan.md) | the browser checks and one corpus check that pass or fail by the host's load made deterministic (conditions, the viewer's own clock, timings relative to the host), and a harness that runs checks under a set load | its two decisions (the loaded run in the gate; `bug24024`'s timeout) | kerne-gui's browser check, one corpus check and the worker limits (step 7) |
 | [tess-kerne-failures](2026-12-12-tess-kerne-failures-plan.md) | a round on the faces tess-kerne still leaves to the fallback (the appendix) | late in the roadmap (wave 4), the user's choice; its list refreshed when it starts | tess-kerne, cad-geom's face API, cad-heal |
 
 ## The order
@@ -51,6 +52,8 @@ No two of these change the same files much, so the lanes can build them at once 
 | persistent-ids steps 1-2 (measure; the counter), with its decisions | sandbox4 after target-always | the builder and healing, which a9 and sandbox4 just changed: best done while they're fresh |
 | mesh-formats-and-subtrees A-E (three.js JSON removed first, merged right after the `kerne-cli` rename and before target-always's kerne-cli changes; then tree paths, `subScene`, the viewer's menus, `--subtree`) | the viewer agent | A touches kerne-cli's tests most, and leaves the slots one importer and one exporter fewer to move |
 | api-docs decision 1 (the toolchain) and its generation setup | the viewer agent | new files only; filling the docs waits for each API to settle | (decision 1 taken: TypeDoc on a pinned TypeScript 6 of its own)
+| load-independent-checks steps 1-6 and 8 (the harness, then each load-dependent browser check made deterministic) | the viewer agent | kerne-gui's tests only; beside or before the viewer's other wave-1 work |
+| load-independent-checks step 7 (`bug24024`'s meshing timeout in roundtrip_corpus), after its decision 2 | a lane (the corpus checks and the worker limits) | small; its own branch |
 
 Every plan's decisions go to the user one at a time, before its lane starts: target-always and the judge's first, since they gate the slots.
 
@@ -100,7 +103,7 @@ From `coverage_corpus.log` (own-tessellator 9cefb365, 2026-12-07, healed, medium
 | a seam's side unsettled | 3 | a sphere, a torus (`trj4_k1_geo-pe-*`, `bm2_pe_t4-A`) | tess-kerne's seam rule |
 | holes or loops without extent, an edge not sampled, no triangles | 6 | planes | each its own case |
 
-The five one-face parts of `bug26451_Test_STEP.stp` (faces #18555, #19169, #19941, #20203, #20441) are among the boundary crossings; healing meshes three of them since (`heal_effect_kerne.log`). On the release tree, `stepconv_corpus.log` (2026-12-11, with targets) shows what the fallback took in the end: 5 parts whole (2 with no triangles, 3 timed out) and 6 faces in 3 parts.
+The five one-face parts of `bug26451_Test_STEP.stp` (faces #18555, #19169, #19941, #20203, #20441) are among the boundary crossings; healing meshes three of them since (`heal_effect_kerne.log`). On the release tree, `convert_corpus.log` (2026-12-11, with targets) shows what the fallback took in the end: 5 parts whole (2 with no triangles, 3 timed out) and 6 faces in 3 parts.
 
 ### The demo models (`demos.txt`: 29 files, 219,853 faces)
 

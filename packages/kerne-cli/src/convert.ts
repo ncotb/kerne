@@ -1,5 +1,5 @@
-// stepconv: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's README.md
-// and each output format's package README.
+// kerne-cli convert: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's
+// README.md and each output format's package README.
 //
 //   import (step-import) -> heal the parts' models (cad-heal, --heal: in the pool's workers, or one without a backend
 //   when nothing is meshed) -> tessellate each part once it's healed, while others heal (a backend, in that pool
@@ -21,10 +21,10 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
   type Lod, type Diagnostic,
   type ExportView, hasCode, type LengthUnitName,
-  type Scene, type TargetName, type Tessellator, type Tidier, workTimes, type WorkTimes } from '@ncotb/cad-scene';
+  type MeshProfile, type Scene, type TargetName, type Tessellator, type Tidier, workTimes,
+    type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
-import { threejsChunks } from '@ncotb/threejs-export';
 import { fixesNamed, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, type HealSceneOptions, PCURVE_FIT_TOLERANCE,
   poolHealer } from '@ncotb/cad-heal';
 import { healImported, importStep } from '@ncotb/step-import';
@@ -34,7 +34,7 @@ import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-ca
 import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator } from '@ncotb/kerne-workers';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import type { Io } from './step2json.ts';
-import { type RefusalCode, type RefusalData, StepconvRefusal } from './refusals.ts';
+import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
 
 interface Format {
   extensions: string[];
@@ -47,8 +47,8 @@ interface Format {
   threemf?: boolean;
   /** STEP: the exact geometry, so meshed only with --step-meshes; takes the --step-* options, not the mesh ones. */
   step?: boolean;
-  /** The target its meshes are judged by unless --target says otherwise (cad-scene's README); absent: none. */
-  target?: TargetName;
+  /** The target its meshes are judged by unless --target says otherwise (cad-scene's README). */
+  target: TargetName;
   write(scene: Scene, view: ExportView, opts: FormatOptions): Promise<Written> | Written;
 }
 
@@ -82,13 +82,6 @@ interface Written {
 }
 
 const FORMATS: Record<string, Format> = {
-  threejs: {
-    extensions: ['.json'],
-    description: 'three.js JSON Object Scene format 4 (THREE.ObjectLoader)',
-    target: 'rendering',
-    write: (scene, view, o) => ({ chunks: threejsChunks(scene, view, { name: o.name, doubleSided: o.doubleSided,
-      extras: o.extras, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) }) }),
-  },
   glb: {
     extensions: ['.glb'],
     description: 'glTF 2.0, binary',
@@ -114,6 +107,8 @@ const FORMATS: Record<string, Format> = {
     extensions: ['.stp', '.step'],
     description: 'STEP AP242 (AP214: --step-schema), exact geometry; parts without it tessellated',
     step: true,
+    // (With --step-meshes; without, nothing is meshed.)
+    target: 'manufacturing',
     write: (scene, _view, o) => {
       const x = exportStep(scene, { name: o.name, schema: o.stepSchema, meshes: o.stepMeshes,
         ...(o.unit !== undefined ? { unit: o.unit } : {}) });
@@ -171,10 +166,15 @@ const describe = (d: Deflections) => `${d.linearDeflection} mm, ${+degrees(d.ang
 
 const FORMAT_LINES = Object.entries(FORMATS)
   .map(([k, f]) => `  ${k.padEnd(10)} ${f.extensions.join(', ').padEnd(12)} ${f.description}`).join('\n');
+/** parseArgs' options for the profiles' and targets' switches (--coarse, --rendering, ...), from their names. */
+const SWITCHES = Object.fromEntries([...MESH_PROFILE_NAMES, ...TARGET_NAMES]
+  .map((n) => [n, { type: 'boolean' as const, default: false }]));
+const PROFILE_SWITCHES = `      ${MESH_PROFILE_NAMES.map((n) => `--${n}`).join(', ')}`;
+const TARGET_SWITCHES = TARGET_NAMES.map((n) => `--${n}`).join(', ');
 const PROFILE_LINES = MESH_PROFILE_NAMES.map((n) => `${' '.repeat(29)}${n.padEnd(8)}${describe(MESH_PROFILES[n])}`)
   .join('\n');
 
-const USAGE = `Usage: stepconv [options] <file.stp | file.stpZ | -> -o <output>
+const USAGE = `Usage: kerne-cli convert [options] <file.stp | file.stpZ | -> -o <output>
 
 Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
 reads standard input; '-o -' writes standard output (with --format).
@@ -193,8 +193,9 @@ Options:
                            ${MAX_MIN_ANGLE_DEGREES} (default its own, 10; 0 none)
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
-                           fallback meshes them; not with --cache
-      --coarse, --medium, --fine
+                           fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
+                           not with --cache
+${PROFILE_SWITCHES}, --profile <name>
                            the meshing profile (default ${DEFAULT_MESH_PROFILE}), with its deflections:
 ${PROFILE_LINES}
   -d, --deflection <mm>    maximum distance between mesh and surface, in millimetres (default the profile's)
@@ -205,19 +206,18 @@ ${PROFILE_LINES}
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
       --unit <mm|cm|m|in|ft>
-                           the length unit written (default: STEP and 3MF the source's, else mm; glTF and three.js
-                           m, their convention, which other readers assume whatever is written)
+                           the length unit written (default: STEP and 3MF the source's, else mm; glTF m, its
+                           convention, which other readers assume whatever is written)
       --with-edges         write B-rep edges (not 3MF, which has no lines)
       --with-curves        write wireframe curves and points (not 3MF)
-      --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (three.js
-                           lines are always unlit; not 3MF)
+      --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (not 3MF)
       --double-sided       render faces from both sides (not 3MF)
       --keep-hidden        glTF: write hidden instances with KHR_node_visibility; 3MF: as ordinary parts
-                           (default: left out); three.js always writes them hidden
+                           (default: left out)
       --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
                            which never writes them)
-      --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras,
-                           three.js userData, 3MF metadata); default: left out, as other systems don't read them
+      --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
+                           metadata); default: left out, as other systems don't read them
       --gltf-compression <draco|meshopt|none>
                            glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
                            lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)
@@ -278,17 +278,18 @@ ${PROFILE_LINES}
                            ${TARGETS.analysis.limits!.timeoutMs! / 1000}); 0: none
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default ${DEFAULT_FILE_BYTES / 2 ** 20})
-      --strict             exit 3 if a part fails to tessellate or is excluded (the output is written all the
-                           same)
-      --target <name>      rendering, manufacturing, analysis or none: what the meshes are for (cad-scene's README):
-                           the target's meshing limits asked of the backends, each face's mesh chosen between the
-                           backend's and the fallback's by its levels, a face in error withheld and its part
-                           failing the run, as does a mesh not a closed manifold under manufacturing and analysis:
-                           exit 4, nothing written (default: 3MF manufacturing, glTF and three.js rendering, STEP
-                           none)
-      --exclude-failing    with a target, the parts failing it (a face in error, a mesh not a closed manifold
-                           under manufacturing or analysis, or a part that failed to tessellate) left out and the
-                           rest written, their errors still said
+      --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
+                           written without meshes (the output is written all the same)
+      --target <name>, ${TARGET_SWITCHES}
+                           what the meshes are for (cad-scene's README): the target's meshing limits asked of the
+                           backends, each face's mesh chosen between the backend's and the fallback's by its
+                           levels, a face in error withheld (a hole in its part), a part failing the target (no
+                           mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
+                           counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
+                           and STEP with --step-meshes manufacturing, glTF rendering)
+      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
+                           rather than withheld; not with --all-or-nothing
       --describe-target <name>
                            print the target's levels, each criterion's true limit, its meshing limits and when
                            the fallback is asked; exit
@@ -297,17 +298,12 @@ ${PROFILE_LINES}
   -q, --quiet              no summary on standard error
       --summary-json <file>
                            also write the summary as JSON to this file (the counts, times, failing parts and faces
-                           withheld by criterion: StepconvSummary), with --quiet too
+                           withheld by criterion: ConvertSummary), with --quiet too
   -h, --help               show this help
 `;
 
 /**
- * Run stepconv with these arguments; returns the exit code: 0 success, 1 usage error, 2 failure (nothing written), 3
- * with --strict, parts that failed to tessellate or were excluded (--exclude-failing), 4 parts failing the target
- * (nothing written).
- */
-/**
- * The scene of a STEP file, the file dropped. In a function of its own: a local of stepconv's, though dead, stays in
+ * The scene of a STEP file, the file dropped. In a function of its own: a local of convert's, though dead, stays in
  * its suspended frame's registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
  */
 async function importScene(source: Parameters<typeof readStep>[0], encoding: TextEncoding | 'auto'):
@@ -316,24 +312,29 @@ async function importScene(source: Parameters<typeof readStep>[0], encoding: Tex
 }
 
 /** --heal-on's or --heal-off's fixes (an alias, cad-heal's FIX_ALIASES, as its fixes), or the usage error. */
-function fixList(flag: 'heal-on' | 'heal-off', text: string | undefined): HealFix[] | StepconvRefusal {
+function fixList(flag: 'heal-on' | 'heal-off', text: string | undefined): HealFix[] | ConvertRefusal {
   if (text === undefined) return [];
   const names = text.split(',').map((s) => s.trim()).filter(Boolean);
   const bad = names.find((n) => !fixesNamed(n).length);
   if (bad !== undefined || !names.length) {
-    return new StepconvRefusal('notAllowed', { option: flag, given: bad ?? text, allowed: [...HEAL_FIXES] });
+    return new ConvertRefusal('notAllowed', { option: flag, given: bad ?? text, allowed: [...HEAL_FIXES] });
   }
   return [...new Set(names.flatMap((n) => fixesNamed(n)))];
 }
 
-export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {}): Promise<number> {
+/**
+ * Run kerne-cli convert with these arguments (those after the subcommand); returns the exit code: 0 success, 1 usage
+ * error, 2 failure (nothing written), 3 with --strict, faces withheld or parts written without meshes, 4 with
+ * --all-or-nothing, parts failing the target (nothing written).
+ */
+export async function convert(argv: string[], io: Io, opts: ConvertOptions = {}): Promise<number> {
   // A refusal told (onRefused) and said, the usage text after a usage refusal's words; its exit code.
-  const refuse = (r: StepconvRefusal) => {
+  const refuse = (r: ConvertRefusal) => {
     opts.onRefused?.(r);
-    io.stderr.write(`stepconv: ${r.message}\n${r.exit === 1 ? `\n${USAGE}` : ''}`);
+    io.stderr.write(`kerne-cli convert: ${r.message}\n${r.exit === 1 ? `\n${USAGE}` : ''}`);
     return r.exit;
   };
-  const no = <C extends RefusalCode>(code: C, data: RefusalData[C]) => refuse(new StepconvRefusal(code, data));
+  const no = <C extends RefusalCode>(code: C, data: RefusalData[C]) => refuse(new ConvertRefusal(code, data));
   // A thrown error as a failure's data: its words, and its code where it has one (the file system's).
   const said = (e: unknown) => {
     const nodeCode = (e as { code?: unknown }).code;
@@ -351,9 +352,8 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
         fallback: { type: 'string' },
         'min-angle': { type: 'string' },
         'keep-failing': { type: 'boolean', default: false },
-        coarse: { type: 'boolean', default: false },
-        medium: { type: 'boolean', default: false },
-        fine: { type: 'boolean', default: false },
+        ...SWITCHES,
+        profile: { type: 'string' },
         deflection: { type: 'string', short: 'd' },
         'angular-deflection': { type: 'string' },
         'edge-angular-deflection': { type: 'string' },
@@ -386,7 +386,8 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
         'cache-size': { type: 'string' },
         strict: { type: 'boolean', default: false },
         target: { type: 'string' },
-        'exclude-failing': { type: 'boolean', default: false },
+        'all-or-nothing': { type: 'boolean', default: false },
+        'keep-failing-faces': { type: 'boolean', default: false },
         'describe-target': { type: 'string' },
         verbose: { type: 'boolean', short: 'v', default: false },
         quiet: { type: 'boolean', short: 'q', default: false },
@@ -398,6 +399,8 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
     return no('args', said(e));
   }
   const o = args.values;
+  // (The profiles' and targets' switches, from their names.)
+  const switched = (n: string) => (o as Record<string, unknown>)[n] === true;
   if (o.help) { io.stdout.write(USAGE); return 0; }
   const isTarget = (x: string | undefined): x is TargetName => TARGET_NAMES.includes(x as TargetName);
   if (o['describe-target'] !== undefined) {
@@ -407,9 +410,13 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
     io.stdout.write(describeTarget(TARGETS[o['describe-target']]));
     return 0;
   }
-  if (o.target !== undefined && o.target !== 'none' && !isTarget(o.target)) {
+  if (o.target !== undefined && !isTarget(o.target)) {
     return no('targetName', { option: 'target', given: o.target, targets: [...TARGET_NAMES] });
   }
+  // (Each target as given, its switch or --target; two that agree are one.)
+  const targetsGiven = [...TARGET_NAMES.filter(switched).map((n) => [n, n]),
+    ...(o.target !== undefined ? [[o.target, `target ${o.target}`]] : [])] as [TargetName, string][];
+  if (new Set(targetsGiven.map(([n]) => n)).size > 1) return no('targets', { targets: targetsGiven.map(([, g]) => g) });
   if (args.positionals.length !== 1) return no('inputs', { given: args.positionals.length });
   if (o.output === undefined) return no('noOutput', {});
   let formatName = o.format;
@@ -421,9 +428,6 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   }
   const format = FORMATS[formatName];
   if (!format) return no('unknownFormat', { format: formatName });
-  const targetName = o.target === 'none' ? undefined : (o.target as TargetName | undefined) ?? format.target;
-  const target = targetName === undefined ? undefined : TARGETS[targetName];
-  if (o['exclude-failing'] && !target) return no('needs', { option: 'exclude-failing', needs: 'target' });
   const gltfGiven = (['gltf-embed', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing'] as const).find(
     (f) => o[f] !== undefined && o[f] !== false);
   if (gltfGiven && !format.gltf) return no('onlyFor', { option: gltfGiven, format: 'gltf' });
@@ -462,7 +466,16 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   const unit = unitName === undefined ? undefined : LENGTH_UNITS[unitName as LengthUnitName];
   // Whether parts are meshed: always, but for STEP without --step-meshes.
   const meshing = !format.step || o['step-meshes'];
-  if (target && !meshing) return no('needs', { option: 'target', needs: 'meshes' });
+  const targetGiven = targetsGiven[0];
+  if (targetGiven && !meshing) return no('needs', { option: targetGiven[1].split(' ')[0]!, needs: 'meshes' });
+  const meshOpt = (['all-or-nothing', 'keep-failing-faces'] as const).find((f) => o[f]);
+  if (meshOpt && !meshing) return no('needs', { option: meshOpt, needs: 'meshes' });
+  if (o['all-or-nothing'] && o['keep-failing-faces']) {
+    return no('together', { options: ['all-or-nothing', 'keep-failing-faces'] });
+  }
+  // (Every mesh is made for a target; none only where nothing is meshed.)
+  const target = meshing ? TARGETS[targetGiven?.[0] ?? format.target] : undefined;
+  const keepFailingFaces = o['keep-failing-faces'] || o['keep-failing'];
   const embed = o['gltf-embed'];
   if (format.sidecar && !embed && o.output === '-') {
     return no('sidecarToStdout', { format: formatName, sidecar: format.sidecar });
@@ -476,30 +489,37 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   }
   if (fallbackName === o.backend) return no('fallbackIsBackend', { backend: o.backend });
   // (The first number refused, said after all are read.)
-  let bad: StepconvRefusal | undefined;
+  let bad: ConvertRefusal | undefined;
   const number = (name: string, text: string | undefined, fallback: number, positive: boolean) => {
     const v = text === undefined ? fallback : Number(text);
     if (!(Number.isFinite(v) && (
       positive ? v > 0 : v >= 0))) {
-      bad ??= new StepconvRefusal('badNumber', { option: name, rule: positive ? 'positive' : 'nonNegative' });
+      bad ??= new ConvertRefusal('badNumber', { option: name, rule: positive ? 'positive' : 'nonNegative' });
     }
     return v;
   };
   // A profile's values, each replaced by --deflection, --angular-deflection or --edge-angular-deflection if given
   // (meshDeflections: each independently, so --angular-deflection alone keeps the profile's edges' angle).
-  const named = MESH_PROFILE_NAMES.filter((n) => o[n]);
-  if (named.length > 1) bad ??= new StepconvRefusal('profiles', { profiles: named });
+  const profileText = o.profile;
+  if (profileText !== undefined && !(MESH_PROFILE_NAMES as readonly string[]).includes(profileText)) {
+    return no('notAllowed', { option: 'profile', given: profileText, allowed: [...MESH_PROFILE_NAMES] });
+  }
+  // (Each profile as given, its switch or --profile; two that agree are one.)
+  const profilesGiven = [...MESH_PROFILE_NAMES.filter(switched).map((n) => [n, n]),
+    ...(profileText !== undefined ? [[profileText, `profile ${profileText}`]] : [])] as [MeshProfile, string][];
+  const named = [...new Set(profilesGiven.map(([n]) => n))];
+  if (named.length > 1) bad ??= new ConvertRefusal('profiles', { profiles: profilesGiven.map(([, g]) => g) });
   const profile = MESH_PROFILES[named[0] ?? DEFAULT_MESH_PROFILE];
   const deflection = number('deflection', o.deflection, profile.linearDeflection, true);
   const angularText = o['angular-deflection'];
   const angularDegrees = number('angular-deflection', angularText, degrees(profile.angularDeflection), true);
   if (angularDegrees > 180) {
-    bad ??= new StepconvRefusal('badNumber', { option: 'angular-deflection', rule: 'atMost', max: 180 });
+    bad ??= new ConvertRefusal('badNumber', { option: 'angular-deflection', rule: 'atMost', max: 180 });
   }
   const edgeText = o['edge-angular-deflection'];
   const edgeDegrees = number('edge-angular-deflection', edgeText, degrees(profile.edgeAngularDeflection), true);
   if (edgeDegrees > 180) {
-    bad ??= new StepconvRefusal('badNumber', { option: 'edge-angular-deflection', rule: 'atMost', max: 180 });
+    bad ??= new ConvertRefusal('badNumber', { option: 'edge-angular-deflection', rule: 'atMost', max: 180 });
   }
   const deflections = meshDeflections({ profile: named[0] ?? DEFAULT_MESH_PROFILE, linearDeflection: deflection,
     ...(angularText !== undefined ? { angularDeflection: (angularDegrees * Math.PI) / 180 } : {}),
@@ -508,7 +528,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   const minAngleText = o['min-angle'];
   const minAngleDegrees = number('min-angle', minAngleText, 0, false);
   if (minAngleDegrees > MAX_MIN_ANGLE_DEGREES) {
-    bad ??= new StepconvRefusal('badNumber', { option: 'min-angle', rule: 'atMost', max: MAX_MIN_ANGLE_DEGREES });
+    bad ??= new ConvertRefusal('badNumber', { option: 'min-angle', rule: 'atMost', max: MAX_MIN_ANGLE_DEGREES });
   }
   const minAngle = minAngleText === undefined ? undefined : (minAngleDegrees * Math.PI) / 180;
   const timeout = number('timeout', o.timeout, DEFAULT_TIMEOUT_MS / 1000, false);
@@ -531,8 +551,8 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
     return no('notAllowed', { option: 'encoding', given: encoding, allowed: ['auto', ...TEXT_ENCODINGS] });
   }
   const healOn = fixList('heal-on', o['heal-on']), healOff = fixList('heal-off', o['heal-off']);
-  if (healOn instanceof StepconvRefusal) return refuse(healOn);
-  if (healOff instanceof StepconvRefusal) return refuse(healOff);
+  if (healOn instanceof ConvertRefusal) return refuse(healOn);
+  if (healOff instanceof ConvertRefusal) return refuse(healOff);
   if (o['no-heal'] && (healOn.length || healOff.length || o['heal-fit'] !== undefined)) {
     return no('together', { options: ['no-heal', `heal-${healOn.length ? 'on' : healOff.length ? 'off' : 'fit'}`] });
   }
@@ -659,7 +679,7 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   })();
   const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
-    concurrency: Math.max(1, workers), ...(target ? { target } : {}), ...(feed ? { ready: feed } : {}),
+    concurrency: Math.max(1, workers), target: target!, keepFailingFaces, ...(feed ? { ready: feed } : {}),
     ...(tidier ? { tidier } : {}),
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
@@ -686,16 +706,24 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   // (Meshed: healing's wall time is in tessellation's, the two overlapping; `work` splits them.)
   lap(tess ? 'tessellate' : 'heal');
 
-  // With a target, the parts failing it: a face withheld (in error under it), or no mesh. The run fails unless
-  // --exclude-failing, which leaves them out of the view.
+  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails.
   const asked = minAngle ?? target?.meshing.minAngle;
   const wanted = { ...deflections, ...(asked !== undefined ? { minAngle: asked } : {}),
-    ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'] };
+    ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'],
+    // (glTF writes a part failing its target as a node without a mesh.)
+    bare: format.gltf === true };
   const failing = target ? failingParts(scene, meshes, target.name, deflections, asked) : [];
-  // The summary: as data (StepconvSummary, to --summary-json and onSummary) and as text from it on standard error.
+  // (Before the failing parts' levels go, read from them: those with faces withheld, for the summary and --strict;
+  // the faces withheld by criterion and the parts failing for their mesh, for the summary.)
+  const withheldParts = target ? scene.parts.flatMap((p, i) =>
+    (levelOf(p, target.name, deflections, asked)?.withheld?.length ? [i] : [])) : [];
+  const withheldFaces = target ? withheldOf(scene, target.name, deflections, asked) : undefined;
+  const notManifold = target ? notManifoldParts(scene, failing, target.name, deflections, asked) : [];
+  // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
-      deflections, diagnostics, failing, ...(target ? { target: target.name } : {}),
+      deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
+      ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
       ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
     opts.onSummary?.(data);
@@ -705,15 +733,21 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
     }
     if (!o.quiet) io.stderr.write(summaryText(data, diagnostics, o.verbose));
   };
-  if (failing.length && !o['exclude-failing']) {
-    diagnostics.unshift(coded('error', 'target.partsFailing', { target: target!.name, parts: failing.map((part) => {
-      const id = scene.parts[part]!.sources[0]?.id;
-      return id === undefined ? { part } : { part, id };
-    }) }));
+  const failingRefs = failing.map((part) => {
+    const id = scene.parts[part]!.sources[0]?.id;
+    return id === undefined ? { part } : { part, id };
+  });
+  if (failing.length && o['all-or-nothing']) {
+    diagnostics.unshift(coded('error', 'target.partsFailing', { target: target!.name, parts: failingRefs,
+      written: false }));
     abandon();
     // (The summary's placed parts and triangles those the output would have had.)
     report(4, meshes.size, exportView(scene, wanted), 0);
     return 4;
+  }
+  if (failing.length) {
+    diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
+      written: true }));
   }
   for (const i of failing) scene.parts[i]!.lods = [];
   // Each part's level made at these deflections and target (the scene holds them, its parts' levels).
@@ -746,17 +780,17 @@ export async function stepconv(argv: string[], io: Io, opts: StepconvOptions = {
   }
   lap('export');
 
-  const failed = scene.parts.filter((p, i) => p.brep && !meshes.has(i)).length + failing.filter((i) =>
-    meshes.has(i)).length;
-  const code = o.strict && failed ? 3 : 0;
+  // (The parts without a mesh are among the failing: meshed, every part has a target.)
+  const code = o.strict && (failing.length || withheldParts.length) ? 3 : 0;
   report(code, meshing ? meshes.size : undefined, view, written);
   return code;
 }
 
 /**
- * The brep parts failing the target named: meshed with a face withheld (Lod.withheld) at these deflections, smallest
- * angle and target, or, under a target whose crit-manifold is an error (manufacturing, analysis), not a closed,
- * oriented manifold over its closed shells (Mesh.defectFaces); or not meshed at all; by index.
+ * The brep parts failing the target named: not meshed at all, or, under a target whose crit-manifold is an error
+ * (manufacturing, analysis), meshed at these deflections, smallest angle and target with a face withheld
+ * (Lod.withheld: a hole) or not a closed, oriented manifold over its closed shells (Mesh.defectFaces); by index. Under
+ * rendering a face withheld leaves its part written with a hole.
  */
 export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, target: string, d: Deflections,
   minAngle?: number): number[] {
@@ -766,7 +800,7 @@ export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>,
     if (!part.brep) return;
     if (!meshes.has(i)) { out.push(i); return; }
     const lod = levelOf(part, target, d, minAngle);
-    if (lod?.withheld?.length || (manifold && lod?.mesh.defectFaces?.length)) out.push(i);
+    if (manifold && (lod?.withheld?.length || lod?.mesh.defectFaces?.length)) out.push(i);
   });
   return out;
 }
@@ -781,19 +815,19 @@ export function notManifoldParts(scene: Scene, failing: readonly number[], targe
   return failing.filter((i) => levelOf(scene.parts[i]!, target, d, minAngle)?.mesh.defectFaces?.length);
 }
 
-/** stepconv's options beyond its arguments, for callers in the same process. */
-export interface StepconvOptions {
+/** convert's options beyond its arguments, for callers in the same process. */
+export interface ConvertOptions {
   /** Told the run's summary as data, as --summary-json writes it (whatever --quiet). */
-  onSummary?: (s: StepconvSummary) => void;
+  onSummary?: (s: ConvertSummary) => void;
   /** Told why the run stopped before converting, where it did (its words standard error's). */
-  onRefused?: (r: StepconvRefusal) => void;
+  onRefused?: (r: ConvertRefusal) => void;
 }
 
 /**
- * A run's summary as data (--summary-json, StepconvOptions.onSummary): what its text says, for programs to read rather
+ * A run's summary as data (--summary-json, ConvertOptions.onSummary): what its text says, for programs to read rather
  * than parse. Parts by index into the scene, with their source's id where they have one; times in milliseconds.
  */
-export interface StepconvSummary {
+export interface ConvertSummary {
   /** The exit code. */
   exit: number;
   parts: { total: number; brep: number;
@@ -803,8 +837,12 @@ export interface StepconvSummary {
     placed: number;
     /** B-rep parts without a mesh (tessellation failed), each with why: its errors' codes and data. */
     failed: FailedPart[];
-    /** Under a target, the parts failing it (failingParts): left out with --exclude-failing, else nothing written. */
+    /**
+     * The parts failing the target (failingParts): written without meshes, or with --all-or-nothing nothing written.
+     */
     failing: PartRef[];
+    /** The parts with faces withheld (in error under the target), whether or not they fail it as parts. */
+    withheld: PartRef[];
     /**
      * Of `failing`, those whose mesh is not a closed, oriented manifold over its closed shells (Mesh.defectFaces) under
      * a target that makes that an error (manufacturing, analysis), with or without a face withheld; empty without one.
@@ -841,8 +879,8 @@ export interface StepconvSummary {
 
 /**
  * What the fallback backend meshed: parts whole (`fallback.part`), by why (the primary's first problem's kind, a
- * thrown one's as `threw:` and its `errorCode`, else `threw`), and the parts with faces by it (`fallback.faces`,
- * `fallback.face`) and those faces.
+ * thrown one's as `threw:` and its `errorCode`, else `threw`), and the parts with faces by it (`fallback.faces`) and
+ * those faces.
  */
 export interface FallbackCounts { whole: number; wholeBy: Record<string, number>; parts: number; faces: number }
 
@@ -853,7 +891,7 @@ const LIST_HOLE = '\u0000list';
  * --summary-json's text in pieces: the summary as JSON, indented, its diagnostics' list one entry a line, so a
  * long list never makes one string.
  */
-export function* summaryJson(s: StepconvSummary): Generator<string> {
+export function* summaryJson(s: ConvertSummary): Generator<string> {
   const { list, ...counts } = s.diagnostics;
   const text = JSON.stringify({ ...s, diagnostics: { ...counts, list: LIST_HOLE } }, null, 2);
   const hole = `"list": ${JSON.stringify(LIST_HOLE)}`, at = text.indexOf(hole);
@@ -903,20 +941,20 @@ export function fallbackOf(diagnostics: readonly Diagnostic[]): FallbackCounts {
       out.whole++;
       out.wholeBy[why] = (out.wholeBy[why] ?? 0) + 1;
     } else if (hasCode(d, 'fallback.faces')) for (const f of d.data.faces) add(d.source, f);
-    else if (hasCode(d, 'fallback.face')) add(d.source, d.data.face);
   }
   out.parts = faces.size;
   for (const set of faces.values()) out.faces += set.size;
   return out;
 }
 
-/** The summary's facts, from the run. */
+/** The summary's facts, from the run; what it reads from the parts' levels read before the failing parts' go. */
 export function summaryOf(scene: Scene, r: { exit: number; meshed: number | undefined;
   meshes: ReadonlyMap<number, unknown>; view: ExportView;
   written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
   cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
-  failing: readonly number[]; target?: string; minAngle?: number; keptFailing: boolean; timeoutMs?: number;
-  fallback?: boolean }): StepconvSummary {
+  failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
+  withheldFaces?: ConvertSummary['withheld']; target?: string; minAngle?: number;
+  keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
   const walk = (n: ExportView['roots'][number]) => {
@@ -937,8 +975,8 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     exit: r.exit,
     parts: { total: scene.parts.length, brep, ...(meshed ? { tessellated: r.meshed } : {}), placed,
       failed: meshed ? failedParts(scene, r.meshes, r.diagnostics).map(([i, errors]) => ({ ...ref(i), errors })) : [],
-      failing: r.failing.map(ref),
-      notManifold: r.target ? notManifoldParts(scene, r.failing, r.target, r.deflections, r.minAngle).map(ref) : [] },
+      failing: r.failing.map(ref), withheld: r.withheldParts.map(ref),
+      notManifold: r.notManifold.map(ref) },
     triangles,
     bytesWritten: r.written,
     profile: meshProfileOf(r.deflections) ?? 'custom',
@@ -954,7 +992,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     diagnostics: { errors: count('error'), warnings: count('warning'), notes: count('info'),
       list: r.diagnostics.map((d) => ({ severity: d.severity, code: d.code, data: d.data,
         ...(d.source ? { source: d.source } : {}) })) },
-    ...(r.target ? { withheld: withheldOf(scene, r.target, r.deflections, r.minAngle) } : {}),
+    ...(r.withheldFaces ? { withheld: r.withheldFaces } : {}),
     keptFailing: r.keptFailing,
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
@@ -974,7 +1012,7 @@ function levelOf(part: Scene['parts'][number], target: string, d: Deflections, m
  * linear one floored as the target floors it).
  */
 export function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
-  StepconvSummary['withheld']> {
+  ConvertSummary['withheld']> {
   const t = TARGETS[target as TargetName]!;
   const by: Partial<Record<Criterion, number>> = {};
   let faces = 0;
@@ -1000,7 +1038,7 @@ export function withheldOf(scene: Scene, target: string, d: Deflections, minAngl
  * part with --verbose; with healing and meshing, their wall time together, then each one's parts' time (in workers,
  * without their waits) and its share.
  */
-export function summaryText(d: StepconvSummary, diagnostics: readonly Diagnostic[], verbose: boolean): string {
+export function summaryText(d: ConvertSummary, diagnostics: readonly Diagnostic[], verbose: boolean): string {
   const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   const p = d.parts, t = d.times;
   let text: string;

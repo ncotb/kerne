@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_RENDER } from '../src/style.ts';
 import { fromQuery, renderChanges, toQuery, type ViewState } from '../src/view-state.ts';
-import { TARGET_NAMES } from '@ncotb/cad-scene';
+import { TARGETS, TARGET_NAMES } from '@ncotb/cad-scene';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES } from '../src/tessellation.ts';
 

@@ -1,7 +1,7 @@
 // The faces our own tessellator (tess-kerne) fails on the demo models (test_corpus/demos.txt, fetched by
 // test_corpus/demos/pull.sh: files from modern CAD systems), and whether the user sees a hole there: each
-// file imported, its parts healed (cad-heal's default fixes, in the pool's workers, as stepconv's --heal), then
-// meshed by tessellateScene at the medium profile through the fallback chain the user gets: ours, then SMLib, then
+// file imported, its parts healed (cad-heal's default fixes, in the pool's workers, as kerne-cli convert's --heal),
+// then meshed by tessellateScene at the medium profile through the fallback chain the user gets: ours, then SMLib, then
 // OCCT (cad-scene's FallbackTessellator, per face, with its join, fill and orient). Every face of every B-rep part
 // is counted:
 //   - ours alone: the faces ours's own result (as the chain got it, before any fallback) gives no triangles, each with
@@ -210,7 +210,7 @@ if (import.meta.main) {
     process.stderr.write(`${name}: healed, meshing ${scene.parts.filter((p) => p.brep).length} parts\n`);
     ours.results.clear();
     planted.clear();
-    const res = await tessellateScene(scene, chain, { profile: 'medium', concurrency: WORKERS,
+    const res = await tessellateScene(scene, chain, { target: 'manufacturing', profile: 'medium', concurrency: WORKERS,
       onPart: (_i, _m, done, n) => {
         if (done % 50 === 0 || done === n) process.stderr.write(`  ${name}: ${done}/${n}\n`);
       } });

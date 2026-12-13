@@ -1,5 +1,6 @@
-// Export...: a modal with the format and its options, stepconv's (export-model.ts), shown for the format chosen, and
-// whether to apply the viewer's hiding and opacity (export-shown.ts); the choices kept for next time in this page.
+// Export...: a modal with the format and its options, kerne-cli convert's (export-model.ts), shown for the format
+// chosen, and whether to apply the viewer's hiding and opacity (export-shown.ts); the choices kept for next time in
+// this page.
 
 import { showDialog } from './dialog.ts';
 import { LENGTH_UNITS } from '@ncotb/cad-scene';
@@ -12,7 +13,7 @@ export type ExportChoice = Omit<ExportRequest, 'name' | 'bin' | 'shown'> & { sho
 /** The last choices made in this page (not remembered across reloads: settings-store.ts). */
 let last: ExportChoice | undefined;
 
-/** The last choices made in this page (stepconv's defaults the first time). */
+/** The last choices made in this page (kerne-cli convert's defaults the first time). */
 export function rememberedExport(): ExportChoice {
   return last ? { ...last } : { ...DEFAULT_EXPORT, shown: false };
 }
@@ -87,7 +88,7 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   schema.dataset.key = 'stepSchema';
   schemaRow.append(schema);
   box.append(schemaRow);
-  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's and three.js's metres), or one chosen.
+  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's metres), or one chosen.
   const unitRow = document.createElement('label');
   unitRow.textContent = 'Unit';
   const unit = document.createElement('select');
@@ -109,9 +110,9 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
       (when === 'gltf' && f.gltf) || (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf)
       || (when === 'meshes' && !f.step) || (when === 'stepMeshes' && f.step && c.stepSchema === 'ap242'));
     schemaRow.hidden = !f.step;
-    const metres = f.gltf || c.format === 'threejs';
+    const metres = f.gltf;
     unit.options[0]!.text = metres ? 'Default: metre (the format\'s)' : 'Default: the source\'s, else millimetre';
-    unitNote.textContent = metres && c.unit !== 'default' && c.unit !== 'm' ? `${f.gltf ? 'glTF' : 'three.js'} `
+    unitNote.textContent = metres && c.unit !== 'default' && c.unit !== 'm' ? 'glTF '
       + 'readers take lengths for metres whatever is written: other applications will show the model at the wrong '
       + 'size.' : '';
     unitNote.hidden = !unitNote.textContent;

@@ -12,17 +12,12 @@ import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { OBJECT_TYPE, read3mf } from '../../3mf-export/test/read3mf.ts';
-import { assembly, cube, hidden, refusal, root, run, saidWith, skip, tmp } from './stepconv-helpers.ts';
+import { assembly, cube, hidden, refusal, root, run, saidWith, skip, tmp } from './convert-helpers.ts';
 
-test('stepconv: --extras in every format; --gltf-compression, --gltf-draco-bits', { skip }, async () => {
+test('convert: --extras in every format; --gltf-compression, --gltf-draco-bits', { skip }, async () => {
   const out = (ext: string) => path.join(tmp, `extras${ext}`);
   const ok = async (args: string[]) => { const r = await run([assembly, '-j', '2', '-q', ...args]);
     assert.equal(r.code, 0, r.stderr); };
-  // three.js: userData only with --extras.
-  await ok(['-o', out('.json')]);
-  assert.doesNotMatch(fs.readFileSync(out('.json'), 'utf8'), /"userData"/);
-  await ok(['-o', out('.json'), '--extras']);
-  assert.match(fs.readFileSync(out('.json'), 'utf8'), /"userData":\{"part":0/);
   // 3MF: our metadata only with --extras.
   const model = () => strFromU8(unzipSync(new Uint8Array(fs.readFileSync(out('.3mf'))))['3D/3dmodel.model']!);
   await ok(['-o', out('.3mf')]);
@@ -56,7 +51,7 @@ test('stepconv: --extras in every format; --gltf-compression, --gltf-draco-bits'
   const bad = async (args: string[]) => refusal(await run([cube, '-j', '0', ...args]));
   assert.deepEqual(await bad(['-o', out('.glb'), '--gltf-compression', 'zip']), [1, 'notAllowed',
     { option: 'gltf-compression', given: 'zip', allowed: ['draco', 'meshopt', 'none'] }]);
-  assert.deepEqual(await bad(['-o', out('.json'), '--gltf-compression', 'none']), [1, 'onlyFor',
+  assert.deepEqual(await bad(['-o', out('.3mf'), '--gltf-compression', 'none']), [1, 'onlyFor',
     { option: 'gltf-compression', format: 'gltf' }]);
   assert.deepEqual(await bad(['-o', out('.3mf'), '--gltf-draco-bits', '12']), [1, 'onlyFor',
     { option: 'gltf-draco-bits', format: 'gltf' }]);
@@ -71,12 +66,12 @@ test('stepconv: --extras in every format; --gltf-compression, --gltf-draco-bits'
 // Open shells only.
 const shells = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp');
 
-test('stepconv: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, --3mf-surfaces, --keep-hidden',
+test('convert: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, --3mf-surfaces, --keep-hidden',
   { skip: skip || ((!fs.existsSync(hidden) || !fs.existsSync(shells)) && 'corpus not fetched') }, async () => {
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  await tessellateScene(scene, new StepTessellator(tess));
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'manufacturing' });
   tess.dispose();
   const out = path.join(tmp, 'as1.3mf');
   const r = await run([assembly, '-b', 'occt', '-o', out, '-j', '2']);
@@ -123,7 +118,7 @@ test('stepconv: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, 
   assert.equal(kept.model.items.length, lax.model.items.length + 1);
   // To standard output.
   const stdout = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/stepconv.ts'), cube, '-o', '-', '-f', '3mf', '-j', '0', '-q']);
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', '3mf', '-j', '0', '-q']);
   assert.equal(stdout.status, 0);
   assert.equal((await read3mf(new Uint8Array(stdout.stdout), { full: false })).items.length, 1);
   // 3MF flags with other formats; lines and double-sided faces with 3MF.

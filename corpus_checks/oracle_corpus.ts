@@ -33,7 +33,7 @@
 import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, edgeParams, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
-import { failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
 import { modelFaceArea, trustedArea } from '../packages/cad-scene/src/area-oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
@@ -234,7 +234,10 @@ export const check: FileCheck<undefined, Result> = {
       : { heal: { heal: false } });
     R.files++;
     const meshes = new Map<number, Mesh | undefined>();
-    await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR,
+    await tessellateScene(scene, new StepTessellator(pool), { target: 'manufacturing',
+      // (Its meshes only referee disagreements: no face's referee withheld.)
+      keepFailingFaces: true, linearDeflection: LINEAR_MM,
+      angularDeflection: ANGULAR,
       measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const [pi, part] of scene.parts.entries()) {
       const d = part.brep?.model;
@@ -248,7 +251,8 @@ export const check: FileCheck<undefined, Result> = {
       let hasFree = false;
       for (let f = 0; f < rowCount(d, 'face'); f++) hasFree ||= LOOP_KINDS.has(d.surface.kind[d.face.surface[f]!]!);
       if (smlib && hasFree) {
-        const r = await smlib.tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer), origin: part.origin,
+        const r = await smlib.tessellate({ target: TARGETS.manufacturing, format: 'cad-brep',
+          data: new Uint8Array(d.buffer), origin: part.origin,
           linearDeflection: LINEAR_MM, angularDeflection: ANGULAR, measures: true }).catch((e: Error) => e);
         // (A part SMLib failed: thrown, or said so in its result.)
         if (r instanceof Error || failedPart(r)) R.smlibFailed++;
