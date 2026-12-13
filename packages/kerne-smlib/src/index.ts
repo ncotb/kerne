@@ -9,8 +9,9 @@ import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
 import { type BudgetPlan, DEFAULT_MEMORY_BUDGET, planBudget } from './budget.ts';
 
 export { builderWarnings, FAILURE_KINDS, meshDiagnostics, partFailed } from './builder.ts';
-export { type BudgetPlan, BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget } from
-  './budget.ts';
+export {
+  type BudgetPlan, BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, UNMEASURED_RATIO,
+} from './budget.ts';
 
 interface SmlibModule {
   HEAPU8: Uint8Array;

@@ -12,21 +12,26 @@ import { SURFACE_KIND } from '@ncotb/cad-brep';
 export const DEFAULT_MEMORY_BUDGET = 3.5 * 2 ** 30;
 
 /**
- * The bytes SMLib's module holds per triangle of a part at its peak (its B-rep copy and poly B-rep), over what it
- * holds after init: the largest measured on the parts of 50,000 triangles or more of a sample of the corpus (39
- * files, the medium profile: dev-notes.md), so the estimate errs high.
+ * The bytes SMLib's module holds at a part's peak, over what it holds after init, per triangle of the estimate (each
+ * face's expected triangles times its kind's ratio, which is what it multiplies): the largest measured on the parts
+ * of 100 MB or more of a sample of the corpus (39 files, the medium profile: dev-notes.md), rounded up, so the
+ * estimate errs high. Per SMLib triangle it would be lower; the estimate's own spread per part needs the margin.
  */
-export const BYTES_PER_TRIANGLE = 9000;
+export const BYTES_PER_TRIANGLE = 14000;
 
 /**
  * SMLib's triangles per tess-kerne expected triangle, by surface kind (cad-brep's SURFACE_KIND): each kind's sum over
- * the same sample's faces (2,207 parts, the medium profile: dev-notes.md); kinds it had none of, 1.
+ * the same sample's faces (2,207 parts, the medium profile: dev-notes.md); kinds it had none of, and faces without
+ * a kind, UNMEASURED_RATIO.
  */
 export const KIND_RATIO: Partial<Record<number, number>> = {
   [SURFACE_KIND.plane]: 1.26, [SURFACE_KIND.cylinder]: 1.37, [SURFACE_KIND.cone]: 1.11, [SURFACE_KIND.sphere]: 2.79,
   [SURFACE_KIND.torus]: 1.93, [SURFACE_KIND.bspline]: 1.76, [SURFACE_KIND.extrusion]: 0.51,
   [SURFACE_KIND.revolution]: 1.65,
 };
+
+/** The ratio of a kind KIND_RATIO doesn't have: its largest, so an unmeasured kind errs high. */
+export const UNMEASURED_RATIO = Object.values(KIND_RATIO).reduce<number>((a, b) => Math.max(a, b ?? 0), 0);
 
 /** The coarsest linear deflection the budget may ask for, as a fraction of the part's size. */
 export const COARSEST = 0.01;
@@ -47,7 +52,7 @@ export interface BudgetPlan {
 /** An estimate's bytes: each face's expected triangles times its kind's ratio, times the bytes a triangle. */
 function bytesOf(e: TriangleEstimate): number {
   let tris = 0;
-  for (const f of e.faces) tris += f.expected * (KIND_RATIO[f.surfaceKind] ?? 1);
+  for (const f of e.faces) tris += f.expected * (KIND_RATIO[f.surfaceKind] ?? UNMEASURED_RATIO);
   return tris * BYTES_PER_TRIANGLE;
 }
 
