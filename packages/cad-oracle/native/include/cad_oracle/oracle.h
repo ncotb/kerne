@@ -315,12 +315,13 @@ struct JudgedTriangles {
  * foot is found locally from a neighbour's (u, v) (a vertex's: the one that reached it), taken where within the
  * deflection, else by the global search in a window round that (u, v) where that lands within it, else over the
  * surface's domain (the first vertex of each connected piece so). The counts: samples, feet tried locally, windows
- * searched, searches over the domain, the boundary test's steps.
+ * searched, searches over the domain, the boundary test's steps, and the rectangles the windows' searches and the
+ * domain's examined (their work).
  */
 struct FaceJudgement {
   double deviation = NAN, angle = NAN;
   bool distanceJudged = false, angleJudged = false;
-  int64_t samples = 0, local = 0, windowed = 0, global = 0, boundaryWork = 0;
+  int64_t samples = 0, local = 0, windowed = 0, global = 0, boundaryWork = 0, windowRects = 0, globalRects = 0;
 };
 
 /** What judgeFace reuses across a part's faces: a slot per vertex of the mesh. */

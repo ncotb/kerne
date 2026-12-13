@@ -3,7 +3,7 @@
 // both surfaces in closed form (a point's foot on a cylinder or a sphere is along its radius).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepData } from '@ncotb/cad-brep';
+import { type BrepData, BrepBuilder, type Loop } from '@ncotb/cad-brep';
 import { cone, seamCylinder, spheres } from '../../cad-brep/test/models.ts';
 import { init, type JudgedMesh, Oracle, OracleError } from '../src/index.ts';
 
@@ -177,6 +177,67 @@ test('judgeMesh: the triangles in any order, the vertices still reached across t
   const rows = Uint32Array.from([...ix.subarray(0, 3 * 48), ...ix.subarray(3 * 4 * 48)]);
   const two = { ...c.mesh, indices: rows, faces: [{ entityId: 9, start: 0, count: rows.length }] };
   assert.equal(o.judgeMesh(two, 0.1).global, 2);
+});
+
+test('judgeMesh: samples far outside the surface (its middle ring 5 radii out, the deflection past that) found by '
+  + 'damped local feet: a neighbour\'s foot as the seed, the full Newton step overshoots', () => {
+  using o = new Oracle(module, seamCylinder().finish().buffer);
+  const n = 24, points: V[] = [], tris: number[][] = [];
+  const at = (i: number, j: number) => j * n + (i % n);
+  for (let j = 0; j <= 2; j++)
+    for (let i = 0; i < n; i++) {
+      const th = (2 * Math.PI * i) / n, r = R + (j === 1 ? 4 * R : 0);
+      points.push([r * Math.cos(th), r * Math.sin(th), (H * j) / 2]);
+    }
+  for (let j = 0; j < 2; j++)
+    for (let i = 0; i < n; i++) tris.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1),
+      at(i, j + 1)]);
+  const j = o.judgeMesh(meshOf(points, tris, 9), 50);
+  near(j.deviation[0]!, 4 * R, 1e-5);
+  assert.equal(j.global, 1);
+  // (Undamped, half the samples stall and are searched in windows.)
+  assert.ok(j.windowed < j.samples / 4, `${j.windowed} of ${j.samples}`);
+});
+
+/**
+ * A frustum as a revolution of a segment about z, from radius 2 at z = 0 to 3 at z = 5, face id 3: periodic in u and
+ * searched by branch and bound (not in closed form, as an elementary surface is).
+ */
+function frustum(): BrepData {
+  const b = new BrepBuilder(), Z: V = [0, 0, 1];
+  const s = Math.hypot(1, 5);
+  const line = b.addCurve({ kind: 'line', point: [2, 0, 0], direction: [1 / s, 0, 5 / s], magnitude: s });
+  const surface = b.addSurface({ kind: 'revolution', curve: line, axisOrigin: [0, 0, 0], axisDirection: Z });
+  const ring = (r: number, z: number) => {
+    const p = b.addVertex({ point: [r, 0, z] });
+    const c = b.addCurve({ kind: 'circle', radius: r, position: { origin: [0, 0, z], axis: Z, xDir: [1, 0, 0] } });
+    return b.addEdge({ curve: c, start: p, end: p, sameSense: true, range: [0, 2 * Math.PI] });
+  };
+  const loops: Loop[] = [{ kind: 'edge', bound: 'outer', coedges: [{ edge: ring(3, 5), orientation: 'reversed' }] },
+    { kind: 'edge', bound: 'outer', coedges: [{ edge: ring(2, 0), orientation: 'forward' }] }];
+  b.addFace({ surface, sameSense: true, loops });
+  const d = b.finish();
+  d.face.id[0] = 3;
+  return d;
+}
+
+test('judgeMesh: a window round a failed local foot\'s seed searched with a fraction of the domain\'s work (counted '
+  + 'in rectangles examined), its periodic direction included', () => {
+  using o = new Oracle(module, frustum().buffer);
+  const n = 24, m = 3, points: V[] = [], tris: number[][] = [];
+  const at = (i: number, j: number) => j * n + (i % n);
+  for (let j = 0; j <= m; j++)
+    for (let i = 0; i < n; i++) {
+      const th = (2 * Math.PI * i) / n, z = (5 * j) / m, r = 2 + z / 5;
+      points.push([r * Math.cos(th), r * Math.sin(th), z]);
+    }
+  for (let j = 0; j < m; j++)
+    for (let i = 0; i < n; i++) tris.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1),
+      at(i, j + 1)]);
+  // (The middles past a deflection under their chords' sagitta: each searched in a window, then over the domain.)
+  const j = o.judgeMesh(meshOf(points, tris, 3), 0.005);
+  assert.ok(j.windowed > 100 && j.global === j.windowed + 1, `${j.windowed} ${j.global}`);
+  assert.ok(j.windowRects >= j.windowed && 4 * j.windowRects < j.globalRects, `${j.windowRects} ${j.globalRects}`);
 });
 
 test('judgeMesh: a triangle thinner than the refinement floor counts for the angle only where turned past 90 deg',

@@ -111,6 +111,8 @@ struct SurfaceInversion {
    */
   bool hasFamily = false, familyU = false;
   double familyLo = 0, familyHi = 0, familyAt = 0;
+  /** The search's work: the rectangles it examined (a caller's count of growth, as tests count it). */
+  long rects = 0;
 };
 
 /** A foot found locally (localFoot). */

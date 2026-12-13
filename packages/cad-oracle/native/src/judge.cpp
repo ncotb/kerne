@@ -112,8 +112,9 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   // the seed, where that lands within it; else the global search over the domain. Each global search is for the
   // distance alone (a point at it, the normal's there): a window's distance is never less than the domain's, so a
   // foot taken from a window can only overstate a distance, as a local one can.
-  const auto global = [&](Vec3 x, Range ru, Range rv, const Vec2* seed, Foot& f) {
+  const auto global = [&](Vec3 x, Range ru, Range rv, const Vec2* seed, Foot& f, int64_t& rects) {
     const SurfaceInversion inv = cadgeom::invertSurface(*S, x, ru, rv, tol, seed, nullptr, true);
+    rects += inv.rects;
     if (inv.status != Status::ok) return false;
     f.distance = inv.distance, f.uv = inv.uv, f.singular = atSingular(inv.foot);
     return true;
@@ -138,7 +139,8 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
         };
         if (su > 0 && sv > 0) {
           out.windowed++;
-          if (global(x, window(seed->x, su, D.u, D.uPeriod), window(seed->y, sv, D.v, D.vPeriod), seed, f) &&
+          if (global(x, window(seed->x, su, D.u, D.uPeriod), window(seed->y, sv, D.v, D.vPeriod), seed, f,
+            out.windowRects) &&
             f.distance <= localLimit)
             return f;
           f = Foot{};
@@ -146,7 +148,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
       }
     }
     out.global++;
-    global(x, D.u, D.v, seed, f);
+    global(x, D.u, D.v, seed, f, out.globalRects);
     return f;
   };
   double worst = -1;

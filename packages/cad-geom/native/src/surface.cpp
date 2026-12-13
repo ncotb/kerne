@@ -475,7 +475,21 @@ LocalFoot localFoot(const Surface& s, Vec3 p, Vec2 start, bool damped) {
   return out;
 }
 
+namespace {
+SurfaceInversion invertSurfaceUncounted(const Surface& s0, Vec3 p, Range ru, Range rv, double tol, const Vec2* hint,
+  std::vector<SurfaceFoot>* all, bool distanceOnly, bool untilAmbiguous);
+} // namespace
+
 SurfaceInversion invertSurface(const Surface& s0, Vec3 p, Range ru, Range rv, double tol, const Vec2* hint,
+  std::vector<SurfaceFoot>* all, bool distanceOnly, bool untilAmbiguous) {
+  const long before = surfaces::inversionRects;
+  SurfaceInversion out = invertSurfaceUncounted(s0, p, ru, rv, tol, hint, all, distanceOnly, untilAmbiguous);
+  out.rects = surfaces::inversionRects - before;
+  return out;
+}
+
+namespace {
+SurfaceInversion invertSurfaceUncounted(const Surface& s0, Vec3 p, Range ru, Range rv, double tol, const Vec2* hint,
   std::vector<SurfaceFoot>* all, bool distanceOnly, bool untilAmbiguous) {
   SurfaceInversion out;
   const SurfaceImpl* impl = dynamic_cast<const SurfaceImpl*>(&s0);
@@ -773,5 +787,6 @@ SurfaceInversion invertSurface(const Surface& s0, Vec3 p, Range ru, Range rv, do
   }
   return out;
 }
+} // namespace
 
 } // namespace cadgeom

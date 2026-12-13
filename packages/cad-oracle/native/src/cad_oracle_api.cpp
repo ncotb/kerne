@@ -220,14 +220,15 @@ int32_t co_nesting(int32_t h, int32_t body, int32_t* out, int32_t max) {
 }
 
 /** Numbers per face co_judge_mesh writes. */
-constexpr int32_t kJudgeOut = 8;
+constexpr int32_t kJudgeOut = 10;
 
 /**
  * A mesh judged against the model (Oracle::judgeFace), face by face: `vertices` positions (3 floats each) relative to
  * (ox, oy, oz), triangles' indices, and `faces` faces as (face id, first index, index count) triples, `deflection` the
  * linear deflection it was made for. Into out[kJudgeOut f ..]: deviation, angle, judged (bit 1 the distance, 2 the
  * angle; 4 no face row of that id, or several), samples, feet tried locally, windows searched, searches over the
- * domain, the boundary test's steps. 0; -1 for a bad handle, -2 for a face's range past the indices.
+ * domain, the boundary test's steps, the rectangles the windows' searches examined, the domain's. 0; -1 for a bad
+ * handle, -2 for a face's range past the indices.
  */
 int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, double ox, double oy, double oz,
   const uint32_t* indices, uint32_t indexCount, const uint32_t* faces, uint32_t faceCount, double deflection,
@@ -248,7 +249,7 @@ int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, doub
     auto it = std::lower_bound(rows.begin(), rows.end(), std::make_pair(id, int32_t{-1}));
     const bool one = it != rows.end() && it->first == id && (it + 1 == rows.end() || (it + 1)->first != id);
     if (!one) {
-      o[0] = o[1] = NAN, o[2] = 4, o[3] = o[4] = o[5] = o[6] = o[7] = 0;
+      o[0] = o[1] = NAN, o[2] = 4, o[3] = o[4] = o[5] = o[6] = o[7] = o[8] = o[9] = 0;
       continue;
     }
     const JudgedTriangles t{positions, vertices, {ox, oy, oz}, indices + faces[3 * f + 1], faces[3 * f + 2] / 3};
@@ -257,6 +258,7 @@ int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, doub
     o[3] = static_cast<double>(j.samples), o[4] = static_cast<double>(j.local);
     o[5] = static_cast<double>(j.windowed), o[6] = static_cast<double>(j.global);
     o[7] = static_cast<double>(j.boundaryWork);
+    o[8] = static_cast<double>(j.windowRects), o[9] = static_cast<double>(j.globalRects);
   }
   return 0;
 }

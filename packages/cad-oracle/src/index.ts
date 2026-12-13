@@ -324,7 +324,8 @@ export interface JudgedMesh {
 /**
  * judgeMesh's answer: per face in the mesh's order, its id, crit-distance's value (`deviation`, mm) and crit-angle's
  * (`normalAngle`, radians), NaN where not judged; the samples, the feet tried locally, the global searches in a window
- * round a failed local foot's seed and over the surface's domain, and the boundary test's steps, over every face.
+ * round a failed local foot's seed and over the surface's domain, the boundary test's steps, and the rectangles those
+ * windows' searches and the domain's examined (their work), over every face.
  */
 export interface MeshJudgement {
   entityId: Uint32Array;
@@ -335,6 +336,8 @@ export interface MeshJudgement {
   windowed: number;
   global: number;
   boundaryWork: number;
+  windowRects: number;
+  globalRects: number;
 }
 
 /** The oracle of one model: its own copy of the buffer in the module, until dispose. */
@@ -507,7 +510,7 @@ export class Oracle {
     }
     const nv = Math.floor(mesh.positions.length / 3);
     const p = x._malloc(Math.max(4, 12 * nv)), q = x._malloc(Math.max(4, 4 * ix.length));
-    const r = x._malloc(Math.max(4, 12 * n)), o = x._malloc(Math.max(8, 64 * n));
+    const r = x._malloc(Math.max(4, 12 * n)), o = x._malloc(Math.max(8, 80 * n));
     try {
       new Float32Array(x.HEAPU8.buffer, p, 3 * nv).set(mesh.positions.length === 3 * nv ? mesh.positions
         : mesh.positions.subarray(0, 3 * nv));
@@ -519,15 +522,17 @@ export class Oracle {
       }
       const [ox, oy, oz] = [mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!];
       x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, o);
-      const O = x.HEAPF64.subarray(o / 8, o / 8 + 8 * n);
+      const O = x.HEAPF64.subarray(o / 8, o / 8 + 10 * n);
       const out: MeshJudgement = { entityId: new Uint32Array(n), deviation: new Float64Array(n),
-        normalAngle: new Float64Array(n), samples: 0, local: 0, windowed: 0, global: 0, boundaryWork: 0 };
+        normalAngle: new Float64Array(n), samples: 0, local: 0, windowed: 0, global: 0, boundaryWork: 0,
+        windowRects: 0, globalRects: 0 };
       // (A value not judged comes as NaN; the judged bits say the same.)
       for (let f = 0; f < n; f++) {
         out.entityId[f] = mesh.faces[f]!.entityId ?? 0;
-        out.deviation[f] = O[8 * f]!, out.normalAngle[f] = O[8 * f + 1]!;
-        out.samples += O[8 * f + 3]!, out.local += O[8 * f + 4]!, out.windowed += O[8 * f + 5]!;
-        out.global += O[8 * f + 6]!, out.boundaryWork += O[8 * f + 7]!;
+        out.deviation[f] = O[10 * f]!, out.normalAngle[f] = O[10 * f + 1]!;
+        out.samples += O[10 * f + 3]!, out.local += O[10 * f + 4]!, out.windowed += O[10 * f + 5]!;
+        out.global += O[10 * f + 6]!, out.boundaryWork += O[10 * f + 7]!;
+        out.windowRects += O[10 * f + 8]!, out.globalRects += O[10 * f + 9]!;
       }
       return out;
     } finally {
