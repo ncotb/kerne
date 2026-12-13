@@ -117,6 +117,15 @@ test('chooseLod: under rendering a large part\'s level coarser than asked but wi
   // (A part without a B-rep: no floor.)
   const { brep: _, ...bare } = part(big);
   assert.equal(chooseLod(bare, { linearDeflection: 0.1, target: 'rendering' })!.linearDeflection, 0.05);
+  // (A brep without its model, as a page's scene posted without models has: no floor. A model that throws on any
+  // read is read only under a target with a floor.)
+  const noModel = { ...part(big), brep: { model: undefined as never } };
+  assert.equal(chooseLod(noModel, { linearDeflection: 0.1, target: 'rendering' })!.linearDeflection, 0.05);
+  const unread = { ...part(big), brep: { model: new Proxy({}, { get() { throw new RangeError('read'); } }) as never } };
+  for (const target of [undefined, 'manufacturing', 'analysis'] as const) {
+    assert.equal(chooseLod(unread, { linearDeflection: 0.1, target })!.linearDeflection, 0.05, target);
+  }
+  assert.throws(() => chooseLod(unread, { linearDeflection: 0.1, target: 'rendering' }), RangeError);
 });
 
 // A box 140 m long and 1 mm across (its size 140 m, so 1.4 mm the floor), its first long face stated 30000 mm^2

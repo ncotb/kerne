@@ -59,8 +59,11 @@ export function chooseLod(part: Part, wanted: LodWanted = {}): Lod | undefined {
     && l.target === wanted.target);
   if (exact.length && wanted.linearDeflection !== undefined) return exact.at(-1);
   const target = wanted.target === undefined ? undefined : TARGETS[wanted.target as TargetName];
-  const w = wanted.linearDeflection === undefined || !part.brep ? wanted.linearDeflection
-    : deflectionFor(target, wanted.linearDeflection, modelSize(part.brep.model));
+  // (The model read only under a target with a floor, and only where it's there: a page's scene posted without its
+  // models, kerne-gui's postable, has parts whose brep has none.)
+  const model = target?.meshing.deflectionFloor === undefined ? undefined : part.brep?.model;
+  const w = wanted.linearDeflection === undefined || !model ? wanted.linearDeflection
+    : deflectionFor(target, wanted.linearDeflection, modelSize(model));
   const known = lods.filter((l) => l.linearDeflection !== undefined);
   if (w !== undefined && known.length) {
     const finer = known.filter((l) => l.linearDeflection! <= w);
