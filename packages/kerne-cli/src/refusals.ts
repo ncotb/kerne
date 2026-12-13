@@ -1,4 +1,4 @@
-// stepconv's refusals: why it stopped before converting, as a code and data (StepconvRefusal), and each code's one
+// convert's refusals: why it stopped before converting, as a code and data (ConvertRefusal), and each code's one
 // message builder (REFUSAL_MESSAGES, refusalMessage), whose words are what standard error says. A usage refusal (the
 // command line, exit 1) is followed there by the usage text; a failure (exit 2) isn't.
 
@@ -116,15 +116,15 @@ export function refusalMessage<C extends RefusalCode>(code: C, data: RefusalData
   return (REFUSAL_MESSAGES[code] as (d: RefusalData[C]) => string)(data);
 }
 
-/** Why stepconv stopped before converting: its code and data, the exit code it returns, the message its words. */
-export class StepconvRefusal<C extends RefusalCode = RefusalCode> extends Error {
+/** Why convert stopped before converting: its code and data, the exit code it returns, the message its words. */
+export class ConvertRefusal<C extends RefusalCode = RefusalCode> extends Error {
   readonly code: C;
   readonly data: RefusalData[C];
   /** 1 for a usage refusal, 2 for a failure. */
   readonly exit: 1 | 2;
   constructor(code: C, data: RefusalData[C]) {
     super(refusalMessage(code, data));
-    this.name = 'StepconvRefusal';
+    this.name = 'ConvertRefusal';
     this.code = code;
     this.data = data;
     this.exit = FAILURES.has(code) ? 2 : 1;

@@ -114,7 +114,7 @@ fi
 # Emscripten: the project's SDK, third_party/emsdk, first on PATH whatever emcc the shell has (checked below).
 . "$_sj_repo/scripts/emsdk-env.sh" "$_sj_repo" 2>/dev/null
 
-# The workspace's tools (stepconv, step2json), which npm install links into node_modules/.bin. Appended, so the dev
+# The workspace's tools (kerne-cli), which npm install links into node_modules/.bin. Appended, so the dev
 # dependencies' tools there (tsc, ...) don't shadow ones already installed; added once however often this is sourced.
 case ":$PATH:" in
   *":$_sj_repo/node_modules/.bin:"*) ;;

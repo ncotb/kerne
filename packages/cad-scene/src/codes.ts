@@ -163,7 +163,7 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'tessellation.failed': Thrown;
   /** B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. */
   'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
-  /** Parts failing a target, so nothing written (stepconv): each part and its source id where it has one. */
+  /** Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. */
   'target.partsFailing': { target: string; parts: { part: number; id?: number }[] };
   /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };

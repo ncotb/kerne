@@ -4,7 +4,7 @@ flowchart TD
   oracle["cad-oracle: lengths, areas, moments, fluxes, rays"]
   oracle --> workers["kerne-workers: areaOracle set as cad-scene's area oracle (setAreaOracle)"]
   workers --> judge["cad-scene: judging meshes (faceFailures, the fallback, Part.measures)"]
-  judge --> users["stepconv, the viewer's face measures"]
+  judge --> users["kerne-cli convert, the viewer's face measures"]
   oracle --> heal["cad-heal: measures kept in the analysis, shellVolumes, RayShellSide, nesting (orientShells)"]
   oracle --> checks["corpus checks: oracle_corpus, classify_corpus, heal_effect"]
   tk["tess-kerne: its projections of bare coedges"] -.->|"OracleOptions.projections"| oracle

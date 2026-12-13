@@ -14,8 +14,8 @@ export function yUpFrame(unit: number): Mat4 {
 }
 
 /**
- * The length units an export can be asked for, in millimetres per unit: what stepconv's --unit and the viewer's export
- * dialog offer. Each exporter's `unit` option takes the number; absent, its format's default.
+ * The length units an export can be asked for, in millimetres per unit: what kerne-cli convert's --unit and the
+ * viewer's export dialog offer. Each exporter's `unit` option takes the number; absent, its format's default.
  */
 export const LENGTH_UNITS = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 } as const;
 export type LengthUnitName = keyof typeof LENGTH_UNITS;

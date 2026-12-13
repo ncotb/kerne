@@ -20,7 +20,8 @@ const caches: CachedTessellator[] = [];
 
 /**
  * What a check meshes a scene through: `pool` behind a StepTessellator, behind the round's cache if there is one
- * (keyed on the model, as stepconv's --cache is, so stepconv's runs and the checks' share entries). One per pool.
+ * (keyed on the model, as kerne-cli convert's --cache is, so kerne-cli convert's runs and the checks' share entries).
+ * One per pool.
  */
 export function cachedMesher(pool: Tessellator): Tessellator {
   let t = made.get(pool);
@@ -39,8 +40,8 @@ export function cachedMesher(pool: Tessellator): Tessellator {
   return t;
 }
 
-/** The arguments that give stepconv the round's cache (none outside a round). */
-export const stepconvCacheArgs = (): string[] => {
+/** The arguments that give kerne-cli convert the round's cache (none outside a round). */
+export const convertCacheArgs = (): string[] => {
   const c = meshCacheDir();
   return c ? ['--cache', c.dir, '--cache-size', String(c.mb)] : [];
 };

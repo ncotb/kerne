@@ -1,11 +1,11 @@
-// The builders of stepconv's words: each refusal's message (the only test pinning their words), the summary's text,
+// The builders of convert's words: each refusal's message (the only test pinning their words), the summary's text,
 // and --summary-json's text in pieces.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { coded } from '@ncotb/cad-scene';
-import { REFUSAL_MESSAGES, type RefusalCode, type RefusalData, refusalMessage, StepconvRefusal }
+import { REFUSAL_MESSAGES, type RefusalCode, type RefusalData, refusalMessage, ConvertRefusal }
   from '../src/refusals.ts';
-import { type StepconvSummary, summaryJson, summaryText } from '../src/stepconv.ts';
+import { type ConvertSummary, summaryJson, summaryText } from '../src/convert.ts';
 
 const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
   args: [[{ said: "Unknown option '--x'", nodeCode: 'ERR_PARSE_ARGS_UNKNOWN_OPTION' }, "Unknown option '--x'"]],
@@ -70,26 +70,26 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
   heal: [[{ said: 'boom' }, "can't heal: boom"]],
 };
 
-test('stepconv refusals: each code\'s words from its data; the failures exit 2, the rest 1', () => {
+test('convert refusals: each code\'s words from its data; the failures exit 2, the rest 1', () => {
   assert.deepEqual(Object.keys(cases).sort(), Object.keys(REFUSAL_MESSAGES).sort());
   const failures = ['read', 'write', 'backendStart', 'heal'];
   for (const code of Object.keys(cases) as RefusalCode[]) {
     for (const [data, words] of cases[code]) {
       assert.equal(refusalMessage(code, data as never), words, code);
-      const r = new StepconvRefusal(code, data as never);
+      const r = new ConvertRefusal(code, data as never);
       assert.deepEqual([r.code, r.data, r.message, r.exit], [code, data, words, failures.includes(code) ? 2 : 1]);
     }
   }
 });
 
-const summary = (over: Partial<StepconvSummary> = {}): StepconvSummary => ({
+const summary = (over: Partial<ConvertSummary> = {}): ConvertSummary => ({
   exit: 0, parts: { total: 5, brep: 4, tessellated: 3, placed: 18, failed: [], failing: [], notManifold: [] },
   triangles: 8048, bytesWritten: 230_000, profile: 'medium',
   deflections: { linearDeflection: 0.1, angularDeflection: Math.PI / 12, edgeAngularDeflection: Math.PI / 24 },
   healed: false, times: { import: 1200, tessellate: 3400, export: 50 }, caches: [],
   diagnostics: { errors: 0, warnings: 1, notes: 1, list: [] }, keptFailing: false, ...over });
 
-test('stepconv summaryText: the summary\'s words from its data', () => {
+test('convert summaryText: the summary\'s words from its data', () => {
   const said = [coded('warning', 'import.step', { text: 'w', code: 'x' }), coded('info', 'import.step',
     { text: 'n', code: 'x' })];
   assert.equal(summaryText(summary(), said, false), '5 parts (3 of 4 brep parts tessellated), 18 placed; '
@@ -115,7 +115,7 @@ test('stepconv summaryText: the summary\'s words from its data', () => {
     + '0 errors, 0 warnings, 0 notes\n');
 });
 
-test('stepconv summaryJson: the summary as JSON, indented, in pieces: its list one entry a piece', () => {
+test('convert summaryJson: the summary as JSON, indented, in pieces: its list one entry a piece', () => {
   const list = Array.from({ length: 1000 }, (_, i) => ({ severity: 'info' as const, code: 'mesh.joined' as const,
     data: { edges: [i] }, ...(i % 2 ? { source: { format: 'step' as const, id: i } } : {}) }));
   for (const s of [summary(), summary({ diagnostics: { errors: 0, warnings: 0, notes: 1000, list } })]) {

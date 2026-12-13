@@ -1,4 +1,5 @@
+export { kerneCli, type Subcommand } from './cli.ts';
 export { step2json, type Io } from './step2json.ts';
-export { stepconv, type FailedPart, type FallbackCounts, type PartRef, type SaidDiagnostic, type StepconvOptions,
-  type StepconvSummary, summaryJson, summaryText } from './stepconv.ts';
-export { REFUSAL_MESSAGES, type RefusalCode, type RefusalData, refusalMessage, StepconvRefusal } from './refusals.ts';
+export { convert, type ConvertOptions, type ConvertSummary, type FailedPart, type FallbackCounts, type PartRef,
+  type SaidDiagnostic, summaryJson, summaryText } from './convert.ts';
+export { ConvertRefusal, REFUSAL_MESSAGES, type RefusalCode, type RefusalData, refusalMessage } from './refusals.ts';

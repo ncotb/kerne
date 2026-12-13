@@ -8,8 +8,8 @@
 // several APs) each with its size, gzipped and not, SHA-256, schema and what kerne makes of it:
 //   - by the importer (unhealed): its B-rep parts, distinct and placed, their faces, the length unit written, the
 //     model's bounding sphere (the importer's estimate: bounds.ts);
-//   - by stepconv at each profile (coarse, medium, fine), meshed as the viewer meshes it (tess-kerne, SMLib its
-//     fallback, healed, the rendering target): its triangles, placed; its errors and warnings; at medium the
+//   - by kerne-cli convert at each profile (coarse, medium, fine), meshed as the viewer meshes it (tess-kerne, SMLib
+//     its fallback, healed, the rendering target): its triangles, placed; its errors and warnings; at medium the
 //     tessellation's seconds, on the host `host` names (node scripts/host.ts's line).
 // An entry is `disabled` when the table's optional column `disabled` says yes: still in the dataset, but the viewer
 // doesn't offer it. The preview is the model's first file in the light theme's colours (`kerne-gui shot
@@ -23,7 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { partInstances } from '../packages/cad-scene/src/index.ts';
-import type { StepconvSummary } from '../packages/kerne-cli/src/index.ts';
+import type { ConvertSummary } from '../packages/kerne-cli/src/index.ts';
 import { main } from '../packages/kerne-gui/bin/viewer.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { DATASET, notReady, outputNames, parseTable, ROOT, type Row } from './mcad-step.ts';
@@ -56,7 +56,7 @@ export interface FileStats {
   triangles: Record<(typeof PROFILES)[number], number>;
   errors: number;
   warnings: number;
-  /** stepconv's tessellation at medium, seconds (on the catalog's host; healing's time in it, the two overlapping). */
+  /** kerne-cli convert's tessellation at medium, seconds (on the catalog's host; healing's time in it, overlapping). */
   meshSeconds: number;
 }
 
@@ -100,7 +100,7 @@ export async function structure(step: Uint8Array): Promise<Pick<FileStats, 'sche
 const round = (x: number) => Math.round(x * 1000) / 1000;
 const sha256 = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
-/** A file's stats, stepconv run at each profile on it. */
+/** A file's stats, kerne-cli convert run at each profile on it. */
 async function fileStats(dataset: string, rel: string, tmp: string): Promise<FileStats> {
   const file = path.join(dataset, rel);
   const gz = fs.readFileSync(file), step = new Uint8Array(zlib.gunzipSync(gz));
@@ -112,11 +112,12 @@ async function fileStats(dataset: string, rel: string, tmp: string): Promise<Fil
     const json = path.join(tmp, 'summary.json');
     fs.rmSync(json, { force: true });
     const run = spawnSync(process.execPath, ['--max-old-space-size=12000',
-      path.join(ROOT, 'packages/kerne-cli/bin/stepconv.ts'), `--${p}`, '--target', 'rendering', file, '-o',
-      path.join(tmp, 'm.glb'), '-q', '--summary-json', json], { encoding: 'utf8', maxBuffer: 256 << 20 });
-    if ((run.status !== 0 && run.status !== 4) || !fs.existsSync(json)) throw new Error(`stepconv ${rel} --${p}: `
-      + `exit ${run.status}: ${run.stderr.slice(-400)}`);
-    const r = JSON.parse(fs.readFileSync(json, 'utf8')) as StepconvSummary;
+      path.join(ROOT, 'packages/kerne-cli/bin/kerne-cli.ts'), 'convert', `--${p}`, '--target', 'rendering', file,
+      '-o', path.join(tmp, 'm.glb'), '-q', '--summary-json', json], { encoding: 'utf8', maxBuffer: 256 << 20 });
+    if ((run.status !== 0 && run.status !== 4) || !fs.existsSync(json)) {
+      throw new Error(`kerne-cli convert ${rel} --${p}: exit ${run.status}: ${run.stderr.slice(-400)}`);
+    }
+    const r = JSON.parse(fs.readFileSync(json, 'utf8')) as ConvertSummary;
     triangles[p] = r.triangles;
     if (p === 'medium') {
       [errors, warnings, meshSeconds] = [r.diagnostics.errors, r.diagnostics.warnings, r.times.tessellate! / 1000];

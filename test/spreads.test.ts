@@ -52,7 +52,7 @@ const ALLOWED: [string, string, string, string][] = [
   ['packages/cad-scene/src/tree-import.ts', 'Math.max', 'Array.from(b, Math.abs)', 'a 4 x 4 matrix'],
   ['packages/gltf-export/src/index.ts', 'String.fromCharCode', 'bytes.subarray(i, i + 3 * 8192)',
     'chunks of 24 576 bytes'],
-  ['packages/kerne-cli/src/stepconv.ts', 'this.inner.tessellate', 'a', 'a method\'s arguments passed on'],
+  ['packages/kerne-cli/src/convert.ts', 'this.inner.tessellate', 'a', 'a method\'s arguments passed on'],
   ['packages/kerne-gui/src/appearance-dialog.ts', 's.replaceChildren',
     'list.map(([v, t]) => new Option(t, v))', 'a select\'s own few options'],
   ['packages/kerne-gui/src/camera.ts', 'THREE.Vector3', 'v.dir', 'a vector'],

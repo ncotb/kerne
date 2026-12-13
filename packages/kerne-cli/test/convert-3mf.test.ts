@@ -12,9 +12,9 @@ import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { OBJECT_TYPE, read3mf } from '../../3mf-export/test/read3mf.ts';
-import { assembly, cube, hidden, refusal, root, run, saidWith, skip, tmp } from './stepconv-helpers.ts';
+import { assembly, cube, hidden, refusal, root, run, saidWith, skip, tmp } from './convert-helpers.ts';
 
-test('stepconv: --extras in every format; --gltf-compression, --gltf-draco-bits', { skip }, async () => {
+test('convert: --extras in every format; --gltf-compression, --gltf-draco-bits', { skip }, async () => {
   const out = (ext: string) => path.join(tmp, `extras${ext}`);
   const ok = async (args: string[]) => { const r = await run([assembly, '-j', '2', '-q', ...args]);
     assert.equal(r.code, 0, r.stderr); };
@@ -71,7 +71,7 @@ test('stepconv: --extras in every format; --gltf-compression, --gltf-draco-bits'
 // Open shells only.
 const shells = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp');
 
-test('stepconv: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, --3mf-surfaces, --keep-hidden',
+test('convert: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, --3mf-surfaces, --keep-hidden',
   { skip: skip || ((!fs.existsSync(hidden) || !fs.existsSync(shells)) && 'corpus not fetched') }, async () => {
   const tess = new OcctTessellator();
   await tess.init();
@@ -123,7 +123,7 @@ test('stepconv: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, 
   assert.equal(kept.model.items.length, lax.model.items.length + 1);
   // To standard output.
   const stdout = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/stepconv.ts'), cube, '-o', '-', '-f', '3mf', '-j', '0', '-q']);
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', '3mf', '-j', '0', '-q']);
   assert.equal(stdout.status, 0);
   assert.equal((await read3mf(new Uint8Array(stdout.stdout), { full: false })).items.length, 1);
   // 3MF flags with other formats; lines and double-sided faces with 3MF.

@@ -70,7 +70,7 @@ struct PartOptions {
    * doesn't stop a part of many faces past it). Counted from triangles, not the allocator, so the mesh is the same
    * bits on every host, and the same as without a budget where no face reaches a lowered cap. The C API's default is
    * WebAssembly's 4 GB less room for the rest (tess_kerne_api.cpp), which every caller of the module (browsers, Node,
-   * stepconv) gets.
+   * kerne-cli convert) gets.
    */
   double memoryBudget = 0;
   /**

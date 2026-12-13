@@ -33,10 +33,10 @@ First, so that every later CLI change is made under the new name once.
 - The corpus check `stepconv_corpus.ts` and its committed logs get a new name too (the logs' old runs stay as they are, under the new file name).
 - Checks: npm test, typecheck, the ASCII and link checks, the corpus check renamed run once, `npm-check` (the staged package's binary runs).
 
-Decision 1 (before this phase): the command's shape.
-- A: `kerne-cli` is today's stepconv as it is (`kerne-cli in.stp -o out.glb`), and `step2json` stays a command of its own.
-- B: `kerne-cli` takes subcommands (`kerne-cli convert in.stp -o out.glb`, `kerne-cli step2json in.stp`), with room for the later operations (booleans, healing alone, describing a target).
-- Also: whether `stepconv` stays for a while as an alias that warns (it's published on npm, alpha, so dropping it is allowed).
+Decision 1 (before this phase), decided by the user: B, subcommands, and no `stepconv` alias.
+- B (decided): `kerne-cli` takes subcommands (`kerne-cli convert in.stp -o out.glb`, `kerne-cli step2json in.stp`), with room for the later operations (booleans, healing alone, describing a target); `step2json`'s own command goes too. `kerne-cli` alone or with `--help` lists the subcommands; each has its own `--help`. The API: `convert()`, `ConvertOptions`, `ConvertSummary`, `ConvertRefusal`, and `kerneCli()` the command.
+- A (the alternative): `kerne-cli` is today's stepconv as it is (`kerne-cli in.stp -o out.glb`), and `step2json` stays a command of its own.
+- The alias (not taken): `stepconv` kept for a while as an alias that warns; it's published on npm, alpha, so dropping it is allowed.
 
 ## Phase 2: small alignments (easy; each a few lines and a test)
 
