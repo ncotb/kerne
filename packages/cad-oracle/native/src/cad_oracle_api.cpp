@@ -3,11 +3,13 @@
 // shells nested, in flat arrays of doubles. Status, method, flag, side and rejection codes are oracle.h's and
 // result.h's.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "cad_geom/model.h"
@@ -52,7 +54,7 @@ Integrand fluxIntegrand(Vec3 c) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t co_api_version() { return 9; }
+int32_t co_api_version() { return 10; }
 
 /** Why `k`'s name (oracle.h's whyName), "" past the last: for the wrapper's test of its numbering. */
 const char* co_why_name(int32_t k) { return k >= 0 ? whyName(static_cast<Why>(k)) : ""; }
@@ -215,6 +217,47 @@ int32_t co_nesting(int32_t h, int32_t body, int32_t* out, int32_t max) {
   const std::vector<int> n = e->oracle->nesting(body);
   for (int32_t i = 0; i < static_cast<int32_t>(n.size()) && i < max; i++) out[i] = n[i];
   return static_cast<int32_t>(n.size());
+}
+
+/** Numbers per face co_judge_mesh writes. */
+constexpr int32_t kJudgeOut = 7;
+
+/**
+ * A mesh judged against the model (Oracle::judgeFace), face by face: `vertices` positions (3 floats each) relative to
+ * (ox, oy, oz), triangles' indices, and `faces` faces as (face id, first index, index count) triples, `deflection` the
+ * linear deflection it was made for. Into out[kJudgeOut f ..]: deviation, angle, judged (bit 1 the distance, 2 the
+ * angle; 4 no face row of that id, or several), samples, feet found locally, by the global search, the boundary test's
+ * steps. 0; -1 for a bad handle, -2 for a face's range past the indices.
+ */
+int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, double ox, double oy, double oz,
+  const uint32_t* indices, uint32_t indexCount, const uint32_t* faces, uint32_t faceCount, double deflection,
+  double* out) {
+  Entry* e = entry(h);
+  if (!e) return -1;
+  for (uint32_t f = 0; f < faceCount; f++)
+    if (static_cast<uint64_t>(faces[3 * f + 1]) + faces[3 * f + 2] > indexCount) return -2;
+  // Face ids to rows, sorted; an id on several rows judged on none.
+  const cadgeom::Model& m = e->oracle->model();
+  std::vector<std::pair<uint32_t, int32_t>> rows(m.faces());
+  for (int32_t r = 0; r < m.faces(); r++) rows[r] = {m.u32(CBR_FACE_ID)[r], r};
+  std::sort(rows.begin(), rows.end());
+  JudgeScratch scratch;
+  for (uint32_t f = 0; f < faceCount; f++) {
+    double* o = out + kJudgeOut * f;
+    const uint32_t id = faces[3 * f];
+    auto it = std::lower_bound(rows.begin(), rows.end(), std::make_pair(id, int32_t{-1}));
+    const bool one = it != rows.end() && it->first == id && (it + 1 == rows.end() || (it + 1)->first != id);
+    if (!one) {
+      o[0] = o[1] = NAN, o[2] = 4, o[3] = o[4] = o[5] = o[6] = 0;
+      continue;
+    }
+    const JudgedTriangles t{positions, vertices, {ox, oy, oz}, indices + faces[3 * f + 1], faces[3 * f + 2] / 3};
+    const FaceJudgement j = e->oracle->judgeFace(it->second, t, deflection, scratch);
+    o[0] = j.deviation, o[1] = j.angle, o[2] = (j.distanceJudged ? 1 : 0) | (j.angleJudged ? 2 : 0);
+    o[3] = static_cast<double>(j.samples), o[4] = static_cast<double>(j.local), o[5] = static_cast<double>(j.global);
+    o[6] = static_cast<double>(j.boundaryWork);
+  }
+  return 0;
 }
 
 } // extern "C"

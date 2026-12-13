@@ -1,0 +1,276 @@
+// Oracle.judgeMesh (oracle.h's judgeFace): meshes of a cylinder and a hemisphere judged, against their sagitta and
+// facet angles in closed form and against a reference judge written here from the contract, the feet and normals of
+// both surfaces in closed form (a point's foot on a cylinder or a sphere is along its radius).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { type BrepData } from '@ncotb/cad-brep';
+import { seamCylinder, spheres } from '../../cad-brep/test/models.ts';
+import { init, type JudgedMesh, Oracle, OracleError } from '../src/index.ts';
+
+const module = await init();
+type V = [number, number, number];
+const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (s: number, a: V): V => [s * a[0], s * a[1], s * a[2]];
+const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = (a: V) => Math.sqrt(dot(a, a));
+
+/** A mesh of absolute points, positions as float32 relative to `origin`, one face. */
+function meshOf(points: V[], tris: number[][], id: number | null, origin: V = [0.5, -0.25, 1]): JudgedMesh {
+  const positions = new Float32Array(points.flatMap((p) => sub(p, origin)));
+  return { origin, positions, indices: Uint32Array.from(tris.flat()),
+    faces: [{ entityId: id, start: 0, count: 3 * tris.length }] };
+}
+
+/** The points as the judge reads them: float32 relative to the origin, plus the origin. */
+const read = (m: JudgedMesh, v: number): V => [m.positions[3 * v]! + m.origin[0]!, m.positions[3 * v + 1]!
+  + m.origin[1]!, m.positions[3 * v + 2]! + m.origin[2]!];
+
+/**
+ * The contract's judge (oracle.h's FaceJudgement), on a surface whose foot and normal are given in closed form
+ * (`normal` null at a singularity): interior vertices (`interior`, known from how the test built the mesh), every
+ * side's middle and every centroid for the distance; corners, middles and centroid for the angle, a triangle thinner
+ * than `floor` only where turned past pi / 2, one with a corner at a singularity not at all.
+ */
+function reference(m: JudgedMesh, interior: Set<number>, surface: (x: V) => { distance: number; normal: V | null },
+  sense: number, floor: number) {
+  let deviation = 0, angle = 0;
+  const ix = m.indices;
+  for (const v of interior) deviation = Math.max(deviation, surface(read(m, v)).distance);
+  for (let t = 0; t < ix.length / 3; t++) {
+    const c = [0, 1, 2].map((i) => read(m, ix[3 * t + i]!));
+    const mids = [mul(0.5, add(c[0]!, c[1]!)), mul(0.5, add(c[1]!, c[2]!)), mul(0.5, add(c[2]!, c[0]!))];
+    const centroid = mul(1 / 3, add(add(c[0]!, c[1]!), c[2]!));
+    for (const x of [...mids, centroid]) deviation = Math.max(deviation, surface(x).distance);
+    if (c.some((x) => surface(x).normal === null)) continue;
+    const n = cross(sub(c[1]!, c[0]!), sub(c[2]!, c[0]!)), twice = len(n);
+    const longest = Math.max(len(sub(c[1]!, c[0]!)), len(sub(c[2]!, c[1]!)), len(sub(c[0]!, c[2]!)));
+    const thin = twice / longest < floor;
+    for (const x of [...c, ...mids, centroid]) {
+      const N = surface(x).normal;
+      if (!N) continue;
+      const a = Math.acos(Math.max(-1, Math.min(1, sense * dot(mul(1 / twice, n), N))));
+      if (!(thin && a <= Math.PI / 2)) angle = Math.max(angle, a);
+    }
+  }
+  return { deviation, angle };
+}
+
+const R = 2, H = 5;
+/** seamCylinder's side (face id 9, radius 2, z from 0 to 5, outward), the axis z: a point's foot along its radius. */
+const onCylinder = (x: V) => {
+  const r = Math.hypot(x[0], x[1]);
+  return { distance: Math.abs(r - R), normal: [x[0] / r, x[1] / r, 0] as V };
+};
+
+/**
+ * seamCylinder's side meshed by n chords round and m rows up, the seam's vertices shared (the mesh closed round),
+ * wound outward unless `inward`: the rows' vertices inside the mesh are the interior ones (the top and bottom rings
+ * its boundary). `move` displaces vertices radially (by index).
+ */
+function cylinderMesh(n: number, m: number, opts: { inward?: boolean; move?: Map<number, number>;
+  extra?: { points: V[]; tris: number[][] } } = {}) {
+  const points: V[] = [], tris: number[][] = [], interior = new Set<number>();
+  const at = (i: number, j: number) => j * n + (i % n);
+  for (let j = 0; j <= m; j++)
+    for (let i = 0; i < n; i++) {
+      const th = (2 * Math.PI * i) / n, r = R + (opts.move?.get(at(i, j)) ?? 0);
+      points.push([r * Math.cos(th), r * Math.sin(th), (H * j) / m]);
+      if (j > 0 && j < m) interior.add(at(i, j));
+    }
+  for (let j = 0; j < m; j++)
+    for (let i = 0; i < n; i++) {
+      const q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+      tris.push([q[0]!, q[1]!, q[2]!], [q[0]!, q[2]!, q[3]!]);
+    }
+  if (opts.extra) {
+    const base = points.length;
+    points.push(...opts.extra.points);
+    for (const t of opts.extra.tris) tris.push(t.map((k) => k + base));
+  }
+  if (opts.inward) for (const t of tris) t.reverse();
+  return { mesh: meshOf(points, tris, 9), interior, sides: n * (m + 1) + 2 * n * m, triangles: 2 * n * m,
+    vertices: n * (m + 1) };
+}
+
+const near = (a: number, b: number, tol: number, what = '') => assert.ok(Math.abs(a - b) <= tol, `${what} ${a} ${b}`);
+const floorOf = (deflection: number) => Math.max(1e-5, 0.1 * deflection);
+
+test('judgeMesh: a cylinder\'s chords, the sagitta r(1 - cos(pi / n)) and the corners\' normals pi / n off the '
+  + 'facets\', as the reference judge has them; wound inward pi (a ring chord\'s middle has the facet\'s normal '
+  + 'exactly reversed); the face\'s sense turning both', () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  for (const n of [12, 24, 50]) {
+    const { mesh, interior } = cylinderMesh(n, 3);
+    const j = o.judgeMesh(mesh, 0.1);
+    assert.deepEqual([...j.entityId], [9]);
+    near(j.deviation[0]!, R * (1 - Math.cos(Math.PI / n)), 2e-6, `n ${n}`);
+    near(j.normalAngle[0]!, Math.PI / n, 2e-6, `n ${n}`);
+    const ref = reference(mesh, interior, onCylinder, 1, floorOf(0.1));
+    near(j.deviation[0]!, ref.deviation, 1e-6), near(j.normalAngle[0]!, ref.angle, 1e-6);
+    const inward = o.judgeMesh(cylinderMesh(n, 3, { inward: true }).mesh, 0.1);
+    near(inward.normalAngle[0]!, Math.PI, 1e-3, `inward n ${n}`);
+    near(inward.deviation[0]!, j.deviation[0]!, 1e-9);
+  }
+  // The face against its surface's normal: wound inward it's the one wound right.
+  const turned = seamCylinder().finish();
+  turned.face.sameSense[0] = 0;
+  using t = new Oracle(module, turned.buffer);
+  near(t.judgeMesh(cylinderMesh(24, 3, { inward: true }).mesh, 0.1).normalAngle[0]!, Math.PI / 24, 2e-6);
+  near(t.judgeMesh(cylinderMesh(24, 3).mesh, 0.1).normalAngle[0]!, Math.PI, 1e-3);
+});
+
+test('judgeMesh: a vertex inside the mesh moved 0.05 off counts its distance; one on its boundary only seeds (its '
+  + 'sides\' middles about half as far)', () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  const n = 24, m = 3, sag = R * (1 - Math.cos(Math.PI / n));
+  const inside = cylinderMesh(n, m, { move: new Map([[n + 5, 0.05]]) });
+  const ji = o.judgeMesh(inside.mesh, 0.1);
+  near(ji.deviation[0]!, 0.05, 1e-6);
+  near(ji.deviation[0]!, reference(inside.mesh, inside.interior, onCylinder, 1, floorOf(0.1)).deviation, 1e-6);
+  const edge = cylinderMesh(n, m, { move: new Map([[5, 0.05]]) });
+  const je = o.judgeMesh(edge.mesh, 0.1);
+  near(je.deviation[0]!, reference(edge.mesh, edge.interior, onCylinder, 1, floorOf(0.1)).deviation, 1e-6);
+  assert.ok(je.deviation[0]! < 0.025 + sag && je.deviation[0]! > 0.024, `${je.deviation[0]}`);
+});
+
+test('judgeMesh: each side\'s middle sampled once (shared by its two triangles), each vertex and centroid once; the '
+  + 'boundary test three steps a triangle; most feet found locally', () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  for (const [n, m] of [[24, 3], [40, 7]] as const) {
+    const c = cylinderMesh(n, m);
+    const j = o.judgeMesh(c.mesh, 0.1);
+    assert.equal(j.samples, c.vertices + c.sides + c.triangles, `${n} x ${m}`);
+    assert.equal(j.boundaryWork, 3 * c.triangles);
+    // (One global search to start; the rest local, within the deflection.)
+    assert.equal(j.global, 1, `${n} x ${m}`);
+    assert.equal(j.local, j.samples - 1);
+    // At half the sagitta, the middles past it found again globally (one a chord round each row): the same values.
+    const fine = o.judgeMesh(c.mesh, R * (1 - Math.cos(Math.PI / n)) / 2);
+    assert.ok(fine.global > n * (m + 1), `${fine.global}`);
+    near(fine.deviation[0]!, j.deviation[0]!, 1e-9), near(fine.normalAngle[0]!, j.normalAngle[0]!, 1e-9);
+  }
+});
+
+test('judgeMesh: a triangle thinner than the refinement floor counts for the angle only where turned past 90 deg',
+  () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  // A sliver along the bottom ring (its corners at 1 deg apart), its middle corner 0.0009 up: about 1.6e-4 thin, its
+  // facet about 60 deg off the surface's normal wound one way, 120 deg the other.
+  const e = 0.5 * Math.PI / 180, sag = R * (1 - Math.cos(e)), up = sag / Math.tan(Math.PI / 3);
+  const sliver = (turned: boolean) => {
+    const pts: V[] = [[R * Math.cos(1), R * Math.sin(1), 1], [R * Math.cos(1 + e), R * Math.sin(1 + e), 1 + up],
+      [R * Math.cos(1 + 2 * e), R * Math.sin(1 + 2 * e), 1]];
+    return { points: pts, tris: [turned ? [0, 1, 2] : [0, 2, 1]] };
+  };
+  for (const turned of [false, true]) {
+    const c = cylinderMesh(24, 3, { extra: sliver(turned) });
+    for (const deflection of [0.1, 1e-5]) {
+      const j = o.judgeMesh(c.mesh, deflection);
+      const ref = reference(c.mesh, c.interior, onCylinder, 1, floorOf(deflection));
+      near(j.normalAngle[0]!, ref.angle, 1e-5, `turned ${turned} at ${deflection}`);
+      const thin = deflection === 0.1;
+      if (thin && !turned) near(j.normalAngle[0]!, Math.PI / 24, 2e-6, 'exempt');
+      else near(j.normalAngle[0]!, turned ? 2 * Math.PI / 3 : Math.PI / 3, 0.02, `counted ${turned} ${deflection}`);
+    }
+  }
+});
+
+/** spheres()'s hemisphere (centre (10, 0, 0), radius 1, z >= 0), its face given id 7. */
+function hemisphere(): BrepData {
+  const d = spheres().finish();
+  d.face.id[0] = 6, d.face.id[1] = 7;
+  return d;
+}
+const C: V = [10, 0, 0];
+const onSphere = (x: V) => {
+  const r = sub(x, C), l = len(r);
+  // (The pole, (10, 0, 1): its normal undefined in the sphere's parameters.)
+  return { distance: Math.abs(l - 1), normal: Math.hypot(r[0], r[1]) < 1e-6 ? null : mul(1 / l, r) };
+};
+
+test('judgeMesh: a hemisphere whose fan at its pole is coarse: the fan judged by distance alone, the rest as the '
+  + 'reference judge has them', () => {
+  using o = new Oracle(module, hemisphere().buffer);
+  const n = 16, rows = [0, 10, 20, 30, 40, 50, 60].map((deg) => (deg * Math.PI) / 180);
+  const points: V[] = [], tris: number[][] = [], interior = new Set<number>();
+  for (let j = 0; j < rows.length; j++)
+    for (let i = 0; i < n; i++) {
+      const th = (2 * Math.PI * i) / n, la = rows[j]!;
+      points.push(add(C, [Math.cos(la) * Math.cos(th), Math.cos(la) * Math.sin(th), Math.sin(la)]));
+      if (j > 0) interior.add(j * n + i);
+    }
+  const pole = points.length;
+  points.push(add(C, [0, 0, 1]));
+  interior.add(pole);
+  const at = (i: number, j: number) => j * n + (i % n);
+  for (let j = 0; j + 1 < rows.length; j++)
+    for (let i = 0; i < n; i++) tris.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1),
+      at(i, j + 1)]);
+  const fan = tris.length;
+  for (let i = 0; i < n; i++) tris.push([at(i, rows.length - 1), at(i + 1, rows.length - 1), pole]);
+  const mesh = meshOf(points, tris, 7, C);
+  const j = o.judgeMesh(mesh, 0.05);
+  const ref = reference(mesh, interior, onSphere, 1, floorOf(0.05));
+  near(j.deviation[0]!, ref.deviation, 1e-6);
+  near(j.normalAngle[0]!, ref.angle, 1e-6);
+  // The fan's angles, were they counted: larger than the rest's.
+  const fanOnly = { ...mesh, indices: mesh.indices.slice(3 * fan) };
+  const withFan = reference(fanOnly, new Set(), (x) => ({ ...onSphere(x), normal: mul(1 / len(sub(x, C)),
+    sub(x, C)) }), 1, 0);
+  assert.ok(withFan.angle > j.normalAngle[0]! + 0.05, `${withFan.angle} ${j.normalAngle[0]}`);
+});
+
+test('judgeMesh: a symmetric triangle on a sphere, its corners 30 deg round an axis: its centroid the worst, 1 - '
+  + 'cos 30 deg off (the middles less) and, wound inward, pi off (its facet\'s normal the axis); wound outward its '
+  + 'corners\' 30 deg', () => {
+  using o = new Oracle(module, hemisphere().buffer);
+  const a = mul(1 / len([1, 0.2, 0.6]), [1, 0.2, 0.6]);
+  const e1 = mul(1 / len(cross(a, [0, 0, 1])), cross(a, [0, 0, 1])), e2 = cross(a, e1), al = Math.PI / 6;
+  const corners = [0, 1, 2].map((k) => {
+    const ph = (2 * Math.PI * k) / 3;
+    return add(C, add(mul(Math.cos(al), a), mul(Math.sin(al), add(mul(Math.cos(ph), e1), mul(Math.sin(ph), e2)))));
+  });
+  const out = dot(cross(sub(corners[1]!, corners[0]!), sub(corners[2]!, corners[0]!)), a) > 0;
+  const tri = (outward: boolean) => meshOf(corners, [outward === out ? [0, 1, 2] : [0, 2, 1]], 7, C);
+  const jo = o.judgeMesh(tri(true), 0.05), ji = o.judgeMesh(tri(false), 0.05);
+  near(jo.deviation[0]!, 1 - Math.cos(al), 1e-6), near(ji.deviation[0]!, 1 - Math.cos(al), 1e-6);
+  near(jo.normalAngle[0]!, al, 1e-6);
+  near(ji.normalAngle[0]!, Math.PI, 1e-3);
+});
+
+test('judgeMesh: faces it can\'t judge NaN (no id, an id not in the model, no triangles); a face past the indices '
+  + 'refused (faceRange)', () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  const { mesh } = cylinderMesh(12, 2);
+  const faces = [{ entityId: null, start: 0, count: mesh.indices.length },
+    { entityId: 12345, start: 0, count: mesh.indices.length }, { entityId: 9, start: 0, count: 0 },
+    { entityId: 9, start: 0, count: mesh.indices.length }];
+  const j = o.judgeMesh({ ...mesh, faces }, 0.1);
+  assert.deepEqual([...j.entityId], [0, 12345, 9, 9]);
+  assert.deepEqual([...j.deviation].map(Number.isNaN), [true, true, true, false]);
+  assert.deepEqual([...j.normalAngle].map(Number.isNaN), [true, true, true, false]);
+  // (The work summed over the faces: the one judged twice, the same.)
+  const once = o.judgeMesh(mesh, 0.1), twice = o.judgeMesh({ ...mesh, faces: [faces[3]!, faces[3]!] }, 0.1);
+  assert.deepEqual([j.samples, j.local, j.global, j.boundaryWork], [once.samples, once.local, once.global,
+    once.boundaryWork]);
+  assert.deepEqual([twice.samples, twice.boundaryWork], [2 * once.samples, 2 * once.boundaryWork]);
+  // A face with no id isn't the model's face 0's.
+  const zero = seamCylinder().finish();
+  zero.face.id[0] = 0;
+  using z = new Oracle(module, zero.buffer);
+  assert.ok(Number.isNaN(z.judgeMesh({ ...mesh, faces: [faces[0]!] }, 0.1).deviation[0]));
+  // A face's triangles from its own start: a triangle far off ahead of them not its.
+  const far = Float32Array.from([...mesh.positions, 50, 50, 50]), nv = mesh.positions.length / 3;
+  const ahead = { ...mesh, positions: far, indices: Uint32Array.from([0, 1, nv, ...mesh.indices]),
+    faces: [{ entityId: 9, start: 3, count: mesh.indices.length }] };
+  assert.equal(o.judgeMesh(ahead, 0.1).deviation[0], once.deviation[0]);
+  assert.throws(() => o.judgeMesh({ ...mesh, faces: [{ entityId: 9, start: 3, count: mesh.indices.length }] }, 0.1),
+    (e) => e instanceof OracleError && e.code === 'faceRange' && e.data.face === 0);
+});
