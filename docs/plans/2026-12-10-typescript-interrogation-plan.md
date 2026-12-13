@@ -70,7 +70,7 @@ Not yet checked: whether `invertCurve`'s batch form covers `edgeParams`' trim us
    - (a) everything in cad-geom's TypeScript layer: the interrogation with its module, and a caller wanting a search without the scene model doesn't pull in cad-scene; but `faceOutlines` (display polylines for faces that failed to mesh) is a meshing concern, not interrogation;
    - (b) everything in cad-scene: the outlines' and `bulge.ts`'s callers already there, and step-export already depends on cad-scene; but geometric searches in the scene package, so anything wanting one (cad-heal, the corpus checks) pulls in the scene layer.
 4. **The area oracles: decided (the user, 2026-12-13).**
-   - **`corpus_checks/area_oracle.ts` stays sampled and independent of cad-geom, its limits stated.** It is the reference the oracle checks judge the others by, and moving it onto cad-geom would judge cad-geom by cad-geom ("expectations written independently"). It gets its own copy of the integral, which it now shares with cad-scene's `area-oracle.ts`. The alternative was (b) moving it onto cad-geom's searches: one search implementation in the repository, but a cad-geom bug could agree with itself and pass.
+   - **`corpus_checks/area_oracle.ts` stays sampled and independent of cad-geom, its limits stated.** It is the reference the oracle checks judge the others by, and moving it onto cad-geom would judge cad-geom by cad-geom ("expectations written independently"). It gets its own copy of the integral, which it now shares with cad-scene's `area-oracle.ts`. The alternative was (b) moving it onto cad-geom's searches: one search implementation in the repository, but a cad-geom bug could agree with itself and pass. **Where it lives (the user, 2026-12-13):** the independent reference, the file side (`corpus_checks/area_oracle.ts`'s reading of the STEP file) and the model side (`modelFaceArea`, with its own sampled edge parameters), with the integral, moves into cad-oracle's `test/reference/`, beside the tests that judge cad-oracle by it; the corpus checks import it from there, as `heal_again` imports cad-heal's test utilities and `step_roundtrip` step-export's `test/compare.ts`. A package test never imports from `corpus_checks/`. The alternative was dropping the model side (less code kept, but cad-oracle's tests and the corpus checks would compare against the file-side reference alone, which can't see faces healing changed).
    - **cad-scene's area oracle is retired: cad-oracle is the only one.** Every host that judges meshes loads it at startup, and a judge without it fails by its code rather than falling back. One oracle with stated errors, no second set of evaluators, and its `edgeParams` use goes. The alternatives were (b) keeping it as a second opinion and each thread's default, moved onto cad-geom's `edgeParams` (hosts without cad-oracle still judge analytic faces, but two oracles to keep and the second no longer independent), and (c) keeping it sampled outside the move (independent, but a sampled search left in cad-scene, named with its limits).
 
 ## Callers of the break
@@ -96,16 +96,14 @@ Every import of what leaves, on own-tessellator 9b7a69e9 (import statements pars
 
 | Importer | Names | Moves to |
 |---|---|---|
-| `corpus_checks/area_oracle.ts` | the integral, its types and helpers, `modelFaceArea`, `trustedArea` | its own copy (decision 4) |
-| corpus checks `oracle_corpus`, `area_model`, `kerne_corpus`, `smlib_occt`; cad-oracle `test/oracle.test.ts`; `test/area_oracle.test.ts` | `modelFaceArea`, `trustedArea` (the model's areas as an independent reference) | the corpus reference's copy, if it keeps the model side (open: below) |
+| `corpus_checks/area_oracle.ts` | the integral, its types and helpers, `modelFaceArea`, `trustedArea` | cad-oracle's `test/reference/` (decision 4): the file side, the model side with its own sampled edge parameters, and the integral; `area_oracle.ts` stays a check that imports it |
+| corpus checks `oracle_corpus`, `area_model`, `kerne_corpus`, `smlib_occt`; cad-oracle `test/oracle.test.ts`; `test/area_oracle.test.ts` | `modelFaceArea`, `trustedArea` (the model's areas as an independent reference) | cad-oracle's `test/reference/` |
 | cad-scene `test/oracle.test.ts` (the sphere guard and the others), `test/fallback.test.ts` | `modelFaceArea`, `TS_AREA_ORACLE`, `setAreaOracle` | to the reference's tests, or cad-oracle set |
 | cad-scene `src/fallback.ts` (`badFaces`) | `oracleAreas` | stays; on a thread without cad-oracle it now throws (not set) |
 | kerne-workers `src/serve.ts` | `setAreaOracle` | stays (it sets cad-oracle's) |
 | backends and tests using `oracleMeasures` | `oracleMeasures` | stay; tests that measure on their own thread set cad-oracle |
 
 **Hosts that load at startup** (decision 1's cad-geom handle; cad-oracle where meshes are judged on that thread): kerne-gui's main thread and its model worker (outlines of failed faces are made where `tessellateScene` runs, and `badFaces` judges there for in-process backends); kerne-cli; kerne-workers' worker (already loads cad-oracle); the tests and the corpus checks (a shared helper each). step-import already takes cad-geom's module for healing (`geomModule`, default `init()`): it reads the handle instead.
-
-**Open:** whether the corpus reference's own copy keeps the model side (`modelFaceArea`, with its own sampled edge parameters), so cad-oracle's tests and the four corpus checks keep an independent reference on the B-rep model, or those compare against the file-side reference only.
 
 ## Steps
 
