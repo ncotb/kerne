@@ -63,11 +63,11 @@ export async function keyPrefix(info: TessellatorInfo): Promise<{ backend: strin
  * backend's name and version, the request's deflections (both angles: the edges' as edgeAngle resolves it, so a request
  * without one keys as one naming its default), its options (its minAngle, maxEdge, elementaryStretchCap,
  * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and memoryBudget where given, the last also
- * where the backend's init gave one, TessellatorInfo.memoryBudget; not its target, which no backend reads), the
- * options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload, and its analysis
- * where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's meshes don't change). Not whether it
- * asks for edges or measures: a backend's triangles don't depend on them (`Tessellator`), so one entry serves requests
- * with and without.
+ * where the backend's init gave one, TessellatorInfo.memoryBudget, and expectedTriangles where given; not its target,
+ * which no backend reads), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions),
+ * its payload, and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's
+ * meshes don't change). Not whether it asks for edges or measures: a backend's triangles don't depend on them
+ * (`Tessellator`), so one entry serves requests with and without.
  */
 export async function cacheKey(info: TessellatorInfo, req: TessellationRequest): Promise<string> {
   const head = new TextEncoder().encode(JSON.stringify([
@@ -86,6 +86,9 @@ export async function cacheKey(info: TessellatorInfo, req: TessellationRequest):
     // (The request's, else the one the backend's init set: TessellatorInfo.memoryBudget.)
     ...((req.memoryBudget ?? info.memoryBudget) !== undefined
       ? [['memoryBudget', req.memoryBudget ?? info.memoryBudget]] : []),
+    // (A fallback's counts from its primary, which its memory budget coarsens by; NaN, no count, as null.)
+    ...(req.expectedTriangles ? [['expectedTriangles', req.expectedTriangles.partSize,
+      Array.from(req.expectedTriangles.entityId), Array.from(req.expectedTriangles.expected)]] : []),
     // (The options the backend's init was given that change meshes, sorted by name: TessellatorInfo.meshOptions.)
     ...(info.meshOptions && Object.keys(info.meshOptions).length
       ? [['meshOptions', Object.keys(info.meshOptions).sort().map((k) => [k, info.meshOptions![k]])]] : []),

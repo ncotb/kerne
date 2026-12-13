@@ -244,6 +244,35 @@ test('by target: each side\'s crit-triangles the other\'s backend cap where it h
   assert.equal((await plain.t.tessellate(request())).backend, 'a 1, with 1 face by b 1');
 });
 
+test('by target: the fallback given the primary\'s expected counts from its records (expectedTriangles), the '
+  + 'primary none; not where the primary failed the part, nor without a target', async () => {
+  const counts = [100, 101, 102, 103, 104, 105];
+  const reported = (r: TessellationResult): TessellationResult => ({ ...r, reported: FACES.map((entityId, k) => ({
+    entityId, deviationCheck: 3, deviation: NaN, normalCheck: 3, normalAngle: NaN, expected: counts[k]! })) });
+  // (Face 26 not reported: no count, NaN.)
+  const partly = (r: TessellationResult): TessellationResult => ({ ...r, reported: r.reported!.slice(0, 5) });
+  const { t, pa, pb } = await both(() => partly(reported(without(sound(), 23))), sound);
+  await t.tessellate(request());
+  assert.equal(pa.seen[0]!.expectedTriangles, undefined);
+  const given = pb.seen[0]!.expectedTriangles!;
+  assert.deepEqual([...given.entityId], FACES);
+  assert.deepEqual([...given.expected], [...counts.slice(0, 5), NaN]);
+  assert.ok(Number.isNaN(given.partSize));
+  const broke = coded('error', 'mesh.partFailed', { backend: 'a', kind: 'readFailed', reason: 'it broke' });
+  const failed = (): TessellationResult => ({ ...reported({ origin: [0, 0, 0], positions: new Float32Array(),
+    indices: new Uint32Array(), faces: [], diagnostics: [broke] }) });
+  for (const primary of [failed, () => new Error('timeout')]) {
+    const f = await both(primary, sound);
+    await f.t.tessellate(request());
+    assert.equal(f.pb.seen.length, 1);
+    assert.equal(f.pb.seen[0]!.expectedTriangles, undefined);
+  }
+  const plain = await both(() => reported(without(sound(), 23)), sound);
+  await plain.t.tessellate(request({ target: undefined }));
+  assert.equal(plain.pb.seen.length, 1);
+  assert.equal(plain.pb.seen[0]!.expectedTriangles, undefined);
+});
+
 test('by target: without one, today\'s rules (no records asked)', async () => {
   const { t, pa } = await both(() => without(sound(), 23), sound);
   const r = await t.tessellate(request({ target: undefined }));

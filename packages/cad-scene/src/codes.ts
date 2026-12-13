@@ -202,12 +202,13 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'smlib.folded': { count: number };
   /**
    * The part's estimated memory (bytes, from tess-kerne's expected triangles) passed its memory budget, so SMLib meshed
-   * it at a coarser linear deflection, `from` -> `to` mm, its estimate there `estimate` (kerne-smlib).
+   * it at a coarser linear deflection, `from` -> `to` mm, its estimate there by the 1/d rule `estimate` (kerne-smlib).
    */
   'smlib.memoryCoarsened': { budget: number; estimate: number; from: number; to: number };
   /**
-   * The part's estimated memory passed its memory budget even at the coarsest linear deflection the budget allows
-   * (`linearDeflection` mm, a hundredth of the part's size), so SMLib meshed nothing (kerne-smlib).
+   * The part's estimated memory passed its memory budget, by the 1/d rule, even at the coarsest linear deflection the
+   * budget allows (`linearDeflection` mm, a hundredth of the part's size, or the request's where that's coarser),
+   * its estimate there `estimate`, so SMLib meshed nothing (kerne-smlib).
    */
   'smlib.memoryRefused': { budget: number; estimate: number; linearDeflection: number };
   /**

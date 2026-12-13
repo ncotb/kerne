@@ -31,11 +31,6 @@ export interface TessellatorInfo {
   /** Whether results include wireframe curves and points (`curves`, `points`). */
   supportsCurves: boolean;
   /**
-   * Whether its init takes an `estimate` option (TriangleEstimator), which kerne-workers' worker supplies from its
-   * tess-kerne (kerne-smlib's memory budget).
-   */
-  takesEstimator?: boolean;
-  /**
    * Whether the backend reads a request's `analysis` (its meshes depend on it, so a cache keys on it); absent or
    * false: it ignores it.
    */
@@ -119,6 +114,12 @@ export interface TessellationRequest {
    * WebAssembly's 4 GB less half a GB). Lower on phones.
    */
   memoryBudget?: number;
+  /**
+   * The part's expected triangles from the primary's meshing of it, which FallbackTessellator gives its fallback
+   * where the primary meshed the part under a target, for a backend's memory budget (kerne-smlib's); others ignore
+   * it. In a cache's key: a budget coarsens by it.
+   */
+  expectedTriangles?: ExpectedTriangles;
   /**
    * The target (targets.ts) a tessellator choosing among backends chooses each face's mesh by (FallbackTessellator,
    * which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing limits, the fields
@@ -233,17 +234,11 @@ export interface FaceRecords {
 }
 
 /**
- * A part's expected triangles for a request, each face's as tess-kerne would cap its first meshing (expected_counts.h,
- * the counts triage judges every backend's faces by), with its surface's kind (cad-brep's SURFACE_KIND); and the
- * part's size (tess-kerne's partSize, about its box's diagonal, in mm).
+ * A part's expected triangles by face, as another backend's meshing of the same request counted them: tess-kerne's
+ * records (FaceRecords' entityId, expected and partSize), each face's count its point cap meshed it to on its last
+ * meshing, NaN where it has none.
  */
-export interface TriangleEstimate {
-  faces: { face: number; expected: number; surfaceKind: number }[];
-  partSize: number;
-}
-
-/** A request's part estimated (TriangleEstimate); undefined where it can't be (a model tess-kerne refuses). */
-export type TriangleEstimator = (req: TessellationRequest) => Promise<TriangleEstimate | undefined>;
+export type ExpectedTriangles = Pick<FaceRecords, 'entityId' | 'expected' | 'partSize'>;
 
 /** kerne-smlib's counts of its run (TessellationResult.smlib), each 0 where nothing happened. */
 export interface SmlibStats {
