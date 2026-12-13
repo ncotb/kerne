@@ -140,8 +140,9 @@ export class Topo {
   /** The given model's copies by id. */
   private copyOf = new Map<number, { source: number; path: number[] }>();
   /**
-   * The next fresh id: one above every id in the given model, its copies' included, and at least `firstFreshId` (the
-   * source file's, so none is another entity's there: HealOptions.firstFreshId).
+   * The next fresh id: one above every id in the given model, its copies' included, and at least its counter
+   * (`part.nextId`) and `firstFreshId` (the source file's, so none is another entity's there:
+   * HealOptions.firstFreshId); written back as the model's counter.
    */
   private nextId = 1;
 
@@ -190,7 +191,7 @@ export class Topo {
     const tables = ['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face', 'shell', 'body', 'item'] as const;
     for (const t of tables) for (const x of d[t].id) if (x > top) top = x;
     for (const x of this.copies) top = Math.max(top, x.id, x.source);
-    this.nextId = Math.max(top + 1, firstFreshId);
+    this.nextId = Math.max(top + 1, firstFreshId, d.part.nextId[0]!);
   }
 
   /**
@@ -398,6 +399,7 @@ export class Topo {
       Object.assign(columns, { 'copy.id': copies.map((x) => x.id), 'copy.source': copies.map((x) => x.source),
         'copy.first': first, 'copy.count': copies.map((x) => x.path.length), 'pool.copyPath': path });
     }
+    columns['part.nextId'] = [Math.min(this.nextId, 0xffffffff)];
     const model = writeBrep((c) => columns[`${c.table}.${c.column}`]
       ?? (d as unknown as Record<string, Record<string, ArrayLike<number>>>)[c.table]![c.column]!);
     return { model, vertexFrom: Int32Array.from(vs, (x) => x.from), edgeFrom: Int32Array.from(es, (x) => x.from),
