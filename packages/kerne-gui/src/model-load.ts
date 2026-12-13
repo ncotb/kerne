@@ -183,7 +183,9 @@ export const PROGRESS_MS = 200;
 
 /**
  * The scene without its parts' B-rep models (the model worker meshes; the page needs none):
- * what can be posted to another thread.
+ * what can be posted to another thread. Its parts' `brep` is there (a part has a B-rep) but its `model` isn't, which
+ * Brep's type doesn't allow, knowingly: library code given these parts must not read the model (cad-scene's chooseLod
+ * reads it only where it's present).
  */
 export function postable(scene: Scene): Scene {
   return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { model: undefined as never } } : p)) };

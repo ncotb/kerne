@@ -27,7 +27,7 @@ import type { Ui } from './ui.ts';
 import { backendsFromQuery, deflectionFromQuery, deflectionQuery, fromQuery, healingFromQuery, renderChanges, toQuery,
   type CameraState, type ViewState } from
   './view-state.ts';
-import type { TessellationSettings } from './tessellation.ts';
+import { TARGET, type TessellationSettings } from './tessellation.ts';
 import type { EdgeDetection } from './edges.ts';
 import type { LoadProgress, MeshedWith, Viewer } from './viewer.ts';
 import { askPermission, filesOf, handlesOf, keepHandles, permission, takeHandles } from './file-handles.ts';
@@ -295,6 +295,8 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
       for (const [k, v] of deflectionQuery(m, spell ? undefined : DEVICE_PROFILES[viewer.device])) {
         url.searchParams.set(k, v);
       }
+      // Its target where it isn't the default, so the link meshes it for the same purpose.
+      if (m.target && m.target !== TARGET) url.searchParams.set('target', m.target);
     }
     // The view after #, which no server sees: a long hide= or select= list would outgrow the request line servers take
     // (GitHub Pages refuses a query over about 8 KB, Node's dev server about 16 KB).

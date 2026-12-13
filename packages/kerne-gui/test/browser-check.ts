@@ -50,7 +50,9 @@ const content = path.join(tmp, 'content');
 fs.mkdirSync(content);
 
 // The models, and what the scene says they hold.
-const { scene } = await importStep(fs.readFileSync(step));
+// (Unhealed, as the check's pages mesh it: their Heal B-reps off. Healed, some parts mesh otherwise: HEAL_VERSION 31's
+// p-curve ranges move 2 triangles each on the rod, the bolt and the plate.)
+const { scene } = await importStep(fs.readFileSync(step), { heal: { heal: false } });
 // The viewer's meshing (tessellation.ts: tess-kerne, SMLib its fallback, the rendering target) on a desktop (the
 // library's default profile, medium); and on a phone, coarse.
 const viewerTess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
@@ -117,8 +119,7 @@ fs.writeFileSync(path.join(content, 'heal.stp'), stepOf(healTestScene()));
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/pr1ct.stp'),
   path.join(content, 'pr1ct.stp'));
 // (A face tess-kerne fails past its deflection, alone in its part: the demo 6dof-arm-concept's #119's cylinder #1231
-// (test_corpus/demos/pull.sh); and one it fails by construction, whatever its mesher's progress: conical-surface's #77
-// at 1.2e-6 mm, past its point cap.)
+// (test_corpus/demos/pull.sh); conical-surface for the address's part= and face=.)
 fs.copyFileSync(path.join(repo, 'test_corpus/demos/6dof-arm-concept.stpZ'), path.join(content, 'arm.stpZ'));
 // A part whose mesh isn't a closed manifold, healed (#7827: mesh edges used four times).
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/'
@@ -1257,9 +1258,9 @@ await check('override appearance', async () => {
   const j = JSON.stringify({ ...a, rec: undefined });
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
-  expect(JSON.stringify(ownItems(a.items as string[])) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Expand all",' +
-      '"Collapse all"]' && !!a.closed, `the menu (an assembly's: its subtree's folding too): ${j}`);
+  expect(JSON.stringify(ownItems(a.items as string[])) === '["Expand all","Collapse all","Hide","Show","Reveal",' +
+      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
+    !!a.closed, `the menu (an assembly's: its subtree's folding first): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
     first.disabled && first.value === '1' && first.options.includes('Inherit') &&
@@ -1437,9 +1438,10 @@ await check('reveal', async () => {
     // A node's menu (the tree's): its items, greyed or not; one chosen.
     const menu = async (id, choose) => {
       ui.panel().onContextMenu(id, 100, 100);
-      // (The node's own items: Details and the groups' buttons left out.)
+      // (The node's own items: Details, an assembly's Expand all and Collapse all, and the groups' buttons left out.)
       const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].filter((b) => !['details',
-        'pick', 'appearanceGroup', 'selectionGroup'].includes(b.dataset.action)).map((b) => (b.disabled ? '-' : '')
+        'pick', 'expandAll', 'collapseAll', 'appearanceGroup', 'selectionGroup'].includes(b.dataset.action))
+        .map((b) => (b.disabled ? '-' : '')
         + b.textContent);
       if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === choose).click();
       else document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
@@ -3764,6 +3766,9 @@ await check('tree', async () => {
     // placement).
     ui.showAll();
     await frame();
+    // (Hide selected cleared the selection, and with it where a shift-click starts: the first part's row clicked again.)
+    click(await rowOf(partIds[1]));
+    await frame();
     // Shift-click: from the row last clicked; with nothing selected (cleared from elsewhere), that row alone.
     click(await rowOf(partIds[2]), false, true);
     await frame();
@@ -4332,7 +4337,8 @@ await check('bench', async () => {
   expect(a.peeled[0]! >= 1 && a.peeled[0]! <= 8 && a.peeled.slice(1, 9).every((p) => p === 0) &&
     a.peeled.slice(9, 17).every((p, i) => p >= 1 && p <= i + 1) && a.peeled[17] === 0 && a.peeled[18]! >= 1 &&
     a.peeled[18]! <= 8, `the layers peeled: ${j}`);
-  expect(a.times && a.parts === 18 && a.triangles === 17706 && a.device === 'desktop', `the timings and model: ${j}`);
+  expect(a.times && a.parts === 18 && a.triangles === triangles && a.device === 'desktop',
+    `the timings and model (${triangles} triangles): ${j}`);
   expect(a.render && a.overrides, `the settings and overrides as they were: ${j}`);
   expect(a.link, `About's link to it: ${j}`);
   const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench`, `(async () => {
@@ -6419,14 +6425,14 @@ await check('heal pcurveMissing', async () => {
 // with backend=kerne and no fallback, its triangles those it gives here in Node, at the controls' default min angle and
 // at 0 (fewer, the request's minAngle) after Mesh again, in meshedWith; its two controls in B-Rep Meshing (no folder
 // of tess-kerne's); healing in the same
-// workers before kerne meshes, on (heal.stp's fixes said) and off; keepFailing=1, a face that kerne fails by
-// construction (conical-surface's #77 at a deflection of 1.2e-6 mm, past its point cap, set in the page: the address
-// sets no deflection)
-// meshed then (kerne given KEEP_FAILING), its pool's meshes not cached (no lookups, though the assembly's are cached
-// from above), the backend saying so; minAngle= ignored with another backend, said.
+// workers before kerne meshes, on (heal.stp's fixes said) and off; keepFailing=1 (kerne given KEEP_FAILING), its
+// pool's meshes not cached (no lookups, though the assembly's are cached from above), the backend saying so, and a
+// face kerne folds (face-failed's #20019, its fallback none) kept, where without it the face is withheld; minAngle=
+// ignored with another backend, said.
 await check('tess-kerne', async () => {
   const placedTriangles = async (minAngle?: number) => {
-    const { scene: s } = await importStep(fs.readFileSync(step));
+    // (Unhealed, as the page meshes it.)
+    const { scene: s } = await importStep(fs.readFileSync(step), { heal: { heal: false } });
     const t = new KerneTessellator();
     await t.init();
     const { meshes } = await tessellateScene(s, new StepTessellator(t), minAngle === undefined ? {} : { minAngle });
@@ -6510,23 +6516,21 @@ await check('tess-kerne', async () => {
   // (Its fallback, SMLib, cached; kerne's pool not: as1 meshed by kerne alone, so no lookups at all.)
   expect(!e.meshing.cache || (e.meshing.cache.misses === 0 && e.meshing.cache.hits === 0),
     `keepFailing=1, kerne cached: ${l}`);
+  // A face tess-kerne folds (face-failed's #20019), its fallback none: withheld, its error the target's verdict; with
+  // keepFailing=1, kept as tess-kerne made it, unjudged.
   for (const keep of ['0', '1']) {
-    const f = await page(`?backend=kerne&fallback=none&keepFailing=${keep}&check`, `(async () => {
+    const f = await page(`?url=${encodeURIComponent('/content/face-failed.stp')}&backend=kerne&fallback=none`
+      + `&keepFailing=${keep}&check`, `(async () => {
       await cadViewer.ready;
-      ui.setMeshing({ profile: 'custom', linearDeflection: 1.2e-6 });
-      await ui.openUrl('/content/conical-surface.step');
       await cadViewer.idle();
       const ds = viewer.model.diagnostics;
-      return { parts: viewer.model.parts, errors: ds.filter((d) => d.severity === 'error').map((d) => d.message),
-        failed: ds.filter((d) => d.code === 'mesh.facesFailed').length,
-        deflection: viewer.model.meshedWith.linearDeflection,
-        kept: ds.filter((d) => d.code === 'mesh.keptDefects').map((d) => d.data.defects.map((x) => x.entityId)) };
-    })()`) as { after: { parts: { total: number; done: number; failed: number }; errors: string[]; failed: number;
-      deflection: number; kept: number[][] } };
+      return { parts: viewer.model.parts, keep: viewer.model.meshedWith.keepFailing,
+        withheld: ds.filter((d) => d.code === 'face.verdict' && d.data.error).map((d) => d.data.face) };
+    })()`) as { after: { parts: { total: number; done: number; failed: number }; keep: boolean;
+      withheld: number[] } };
     const g = f.after, m = JSON.stringify(g);
-    // (At its point cap: kept with its defect said by default, keepDefects; kept as it is, unjudged, keepFailing=1.)
-    expect(g.deflection === 1.2e-6 && !g.failed && (keep === '1'
-      || (g.kept.length === 1 && g.kept[0]!.includes(77))), `conical-surface at 1.2e-6, keepFailing=${keep}: ${m}`);
+    expect(g.parts.done === 1 && g.keep === (keep === '1') && (keep === '1' ? g.withheld.length === 0
+      : g.withheld.includes(20019)), `face-failed, its fallback none, keepFailing=${keep}: ${m}`);
   }
   const o = await page(`?url=${encodeURIComponent('/content/as1.stp')}&backend=occt&minAngle=5&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -6538,7 +6542,7 @@ await check('tess-kerne', async () => {
 });
 // B-Rep Meshing's Target (tessellation.ts's target, rendering by default): what the meshes are for, sent with each
 // request; another target and Mesh again meshes for it (its judge's diagnostics say so), recorded as the control; the
-// address's target= opens with it, a bad one said and left out.
+// address's target= opens with it, and the page's link carries it (not the default's), a bad one said and left out.
 await check('meshing target', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -6549,7 +6553,8 @@ await check('meshing target', async () => {
     const under = (name) => viewer.model.diagnostics.filter((d) => (typeof d.data?.target === 'string'
       ? d.data.target : d.data?.target?.name) === name).length;
     const first = { value: t.getValue(), options: [...t.$select.options].map((o) => o.textContent),
-      meshedWith: viewer.model.meshedWith.target, rendering: under('rendering'), analysis: under('analysis') };
+      meshedWith: viewer.model.meshedWith.target, rendering: under('rendering'), analysis: under('analysis'),
+      linkTarget: new URL(ui.link?.() ?? 'x:').searchParams.get('target') };
     cadViewer.record(true);
     // (Chosen and pressed as a user does: a change by setValue isn't a recorded one.)
     t.$select.selectedIndex = 2;
@@ -6564,21 +6569,23 @@ await check('meshing target', async () => {
     return { first, after, events: rec.events.filter((e) => e.type === 'control').map((e) => e.path + '=' +
       JSON.stringify(e.value ?? null)) };
   })()`) as { after: { first: { value: string; options: string[][]; meshedWith: string; rendering: number;
-    analysis: number }; after: { meshedWith: string; rendering: number; analysis: number };
+    analysis: number; linkTarget: string | null }; after: { meshedWith: string; rendering: number; analysis: number };
     events: string[] } };
   const a = r.after, j = JSON.stringify(a);
   // (as1 passes rendering, so nothing is said under it; analysis says why its faces fail.)
   expect(a.first.value === 'rendering' && a.first.meshedWith === 'rendering' && a.first.rendering === 0
-    && a.first.analysis === 0 && a.first.options.join() === 'Rendering,Manufacturing,Analysis',
-  `rendering by default: ${j}`);
+    && a.first.analysis === 0 && a.first.options.join() === 'Rendering,Manufacturing,Analysis' &&
+    a.first.linkTarget === null, `rendering by default, not in the link: ${j}`);
   expect(a.after.meshedWith === 'analysis' && a.after.analysis > 0 && a.after.rendering === 0,
     `analysis, meshed again: ${j}`);
   expect(a.events.includes('Settings/B-Rep Meshing/Target="analysis"'), `recorded: ${j}`);
   const q = await page(`?url=${encodeURIComponent('/content/as1.stp')}&target=manufacturing&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
-    return { target: viewer.settings.target, meshedWith: viewer.model.meshedWith.target };
-  })()`) as { after: { target: string; meshedWith: string } };
-  expect(q.after.target === 'manufacturing' && q.after.meshedWith === 'manufacturing', `target=: ${JSON.stringify(q)}`);
+    return { target: viewer.settings.target, meshedWith: viewer.model.meshedWith.target, link: ui.link?.() };
+  })()`) as { after: { target: string; meshedWith: string; link?: string } };
+  expect(q.after.target === 'manufacturing' && q.after.meshedWith === 'manufacturing' &&
+    new URL(q.after.link ?? 'x:').searchParams.get('target') === 'manufacturing',
+  `target=, opened with and linked: ${JSON.stringify(q)}`);
   const bad = await page(`?url=${encodeURIComponent('/content/as1.stp')}&target=print&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     return { target: viewer.settings.target, problems: cadViewer.addressProblems() };
@@ -6724,13 +6731,14 @@ await check('link to this view', async () => {
     === 'thin', `a phone: off, its thin edges (not the desktop's) only; on, coarse and thin: ${j}`);
   return undefined;
 });
-// Going to a face from the address, and why it failed: conical-surface with kerne alone at a deflection of 1.2e-6 mm
-// from the address (linearDeflection=: custom, in meshedWith, in the page's link), face=77 (a face kerne fails by
-// construction there, at its point cap): selected, the tree's detail on, revealed and zoomed to (the camera nearer than
-// the whole model's), its Details saying it failed and why (the target's cause), the problems dialog (check=dialogs)
-// with its error (kept with its defect, a warning, but past the rendering target's triangle ceiling, so withheld); with
-// keepFailing=1 (no target then) and heal=1 the same link selects the face meshed (triangles, no cause); part=12 the
-// part; an id matching nothing, one that isn't an id, and a profile= that names none, said in the address's problems.
+// Going to a face from the address, and why it failed: face-failed with kerne alone at the medium profile's deflection
+// from the address (linearDeflection=: custom, in meshedWith, in the page's link), face=20019 (face-failed's face that
+// tess-kerne folds, its fallback none): selected, the tree's detail on, revealed and zoomed to (the camera nearer than
+// the whole model's), its Details saying it failed and why (the target's cause, crit-folds), the problems dialog
+// (check=dialogs) with its error; with keepFailing=1 (no target then) and heal=1 the same link selects the face meshed
+// (triangles, no cause); on conical-surface, part=12 the part; an id matching nothing, one that isn't an id, and a
+// profile= that names none, said in the address's problems. (What happens at tess-kerne's point cap is cad-scene's
+// tests'.)
 await check('go to a face', async () => {
   const look = `(async () => {
     await cadViewer.idle();
@@ -6745,7 +6753,7 @@ await check('go to a face', async () => {
       details: ui.details(), panel: document.getElementById('details').textContent,
       height: (viewer.camera.top - viewer.camera.bottom) / viewer.camera.zoom,
       meshedWith: viewer.model.meshedWith, link: ui.link?.(),
-      verdict: viewer.model.diagnostics.find((x) => x.code === 'face.verdict' && x.data.face === 77 && x.data.error),
+      verdict: viewer.model.diagnostics.find((x) => x.code === 'face.verdict' && x.data.face === 20019 && x.data.error),
       kept: viewer.model.diagnostics.filter((x) => x.code === 'mesh.keptDefects').map((x) => ({
         severity: x.severity, defects: x.data.defects.map((y) => ({ face: y.entityId, capped: !!y.capped })) })) };
     viewer.zoomAll();
@@ -6760,32 +6768,31 @@ await check('go to a face', async () => {
     verdict?: { message: string; data: { by: string; findings: { criterion: string }[] } };
     kept: { severity: string; defects: { face: number; capped: boolean }[] }[];
     meshedWith: { backend: string; keepFailing: boolean; heal: boolean; profile: string; linearDeflection: number } };
-  const url = `?url=${encodeURIComponent('/content/conical-surface.step')}&backend=kerne&fallback=none`
-    + '&linearDeflection=1.2e-6';
-  const f = (await page(`${url}&face=77&check=dialogs`, look) as { after: Got }).after, j = JSON.stringify(f);
-  expect(f.meshedWith.profile === 'custom' && f.meshedWith.linearDeflection === 1.2e-6
-    && new URL(f.link ?? 'x:').searchParams.get('linearDeflection') === '0.0000012'
+  // (The medium profile's deflection given: custom, the same meshes.)
+  const url = `?url=${encodeURIComponent('/content/face-failed.stp')}&backend=kerne&fallback=none`
+    + '&linearDeflection=0.1';
+  const f = (await page(`${url}&face=20019&check=dialogs`, look) as { after: Got }).after, j = JSON.stringify(f);
+  expect(f.meshedWith.profile === 'custom' && f.meshedWith.linearDeflection === 0.1
+    && new URL(f.link ?? 'x:').searchParams.get('linearDeflection') === '0.1'
     && new URL(f.link ?? 'x:').searchParams.get('edgeAngularDeflection') === '7.5', `the address's deflection, `
     + `meshed with and linked: ${j}`);
-  expect(f.selected.length === 1 && f.selected[0]!.endsWith('/face#77') && f.detail, `face=77 selected: ${j}`);
+  expect(f.selected.length === 1 && f.selected[0]!.endsWith('/face#20019') && f.detail, `face=20019 selected: ${j}`);
   expect(f.height < f.all, `zoomed to it: ${j}`);
-  // (At its point cap there, tess-kerne keeps the face with its mesh, keepDefects, a warning; but its triangles are
-  // past the rendering target's ceiling, `crit-triangles`, so the target withholds it: failed, its error the cause.)
+  // (Folded, an error under the rendering target: withheld, failed, its error the cause.)
   expect(f.details.includes('Failed to mesh: its outline is drawn in red') && !!f.verdict
     && f.verdict.data.by === 'tess-kerne'
-    && f.verdict.data.findings.map((x) => x.criterion).join() === 'crit-triangles'
+    && f.verdict.data.findings.map((x) => x.criterion).includes('crit-folds')
     && f.details.includes(`Cause: ${f.verdict.message}`), `its Details: ${j}`);
-  expect(f.rows.length === 1 && f.rows[0]![0] === 'error #77' && f.kept.length === 1
-    && f.kept[0]!.severity === 'warning' && JSON.stringify(f.kept[0]!.defects) === '[{"face":77,"capped":true}]',
-    `kept with its defect said, then withheld: ${j}`);
+  expect(f.rows.length === 1 && f.rows[0]![0] === 'error #20019', `its error in the problems: ${j}`);
   expect(!f.problems.length, `nothing said: ${j}`);
-  const k = (await page(`${url}&keepFailing=1&heal=1&face=77&check`, look) as { after: Got }).after;
+  const k = (await page(`${url}&keepFailing=1&heal=1&face=20019&check`, look) as { after: Got }).after;
   const l = JSON.stringify(k);
   expect(k.meshedWith.keepFailing && k.meshedWith.heal && k.selected.length === 1
-    && k.selected[0]!.endsWith('/face#77'), `keepFailing=1, heal=1, face=77: ${l}`);
+    && k.selected[0]!.endsWith('/face#20019'), `keepFailing=1, heal=1, face=20019: ${l}`);
   expect(k.details.some((x) => /^Triangles: [1-9]/.test(x)) && !k.details.some((x) => x.startsWith('Cause:'))
     && !k.details.some((x) => x.startsWith('Failed')), `the face kept, meshed: ${l}`);
-  const p = (await page(`${url}&part=12&face=999999,x1&profile=best&check`, look) as { after: Got }).after;
+  const conical = `?url=${encodeURIComponent('/content/conical-surface.step')}&backend=kerne&fallback=none`;
+  const p = (await page(`${conical}&part=12&face=999999,x1&profile=best&check`, look) as { after: Got }).after;
   const q = JSON.stringify(p);
   expect(p.selected.length === 1 && !p.selected[0]!.includes('face#'), `part=12: ${q}`);
   const has = (x: object) => p.problems.some((y) => JSON.stringify(y) === JSON.stringify(x));
@@ -7832,7 +7839,9 @@ await check('keyboard shortcuts', async () => {
     out.shifted.push(key('@', { code: 'Digit2', shiftKey: true }), key('3'));
     control('Fit').setValue(true);
     out.shiftedCalls = take();
-    out.h = [key('h'), hidden()];
+    out.h = [key('h'), hidden(), ui.selected().length];
+    // (h cleared the selection: selected again for s.)
+    ui.select([part.id]);
     out.s = [key('s'), hidden()];
     // (Escape does nothing: the selection kept.)
     ui.select([part.id]);
@@ -7891,7 +7900,7 @@ await check('keyboard shortcuts', async () => {
   })()`, { first: `localStorage.removeItem('kerne-gui.keyboard');` }) as { after: { f: [boolean, string[]];
     fSelected: [boolean, string[]]; views: boolean[]; viewCalls: string[]; shifted: boolean[];
     shiftedCalls: string[]; e: string[];
-    h: [boolean, boolean]; s: [boolean, boolean]; escape: [boolean, number]; space: [boolean, number];
+    h: [boolean, boolean, number]; s: [boolean, boolean]; escape: [boolean, number]; space: [boolean, number];
     tree: boolean[]; g: string[];
     control: string; ignored: boolean[];
     ignoredCalls: string[]; recorded: string[]; hints: [string, string, boolean, boolean, boolean][] } };
@@ -7903,7 +7912,8 @@ await check('keyboard shortcuts', async () => {
     'fit isoLeftFront', `1 to 9 then 0: the views, in order, fitting: ${j}`);
   expect(a.shifted.join() === 'true,true,true,true,true' && a.shiftedCalls.join() ===
     'front,isoBackLeft,isoLeftFront,fit back,left', `shift: Fit the other way: ${j}`);
-  expect(a.h.join() === 'true,true' && a.s.join() === 'true,false', `h hides the selection, s shows it: ${j}`);
+  expect(a.h.join() === 'true,true,0' && a.s.join() === 'true,false',
+    `h hides the selection and clears it, s shows it: ${j}`);
   expect(a.escape.join() === 'false,1' && a.space.join() === 'true,0',
     `Space: nothing selected; Escape: left alone: ${j}`);
   expect(a.tree[0] !== a.tree[1] && a.tree[0] === a.tree[2], `t: the tree shown or not: ${j}`);
@@ -8280,13 +8290,17 @@ await check('control folders', async () => {
     // Older recordings: Details, and the opacity controls before their folder, replayed as the controls now. (A part
     // selected: the opacity buttons are greyed with nothing selected, a press of one then doing nothing.)
     const control = (name) => ui.controls().find((c) => c.key === name);
-    ui.select([viewer.nodes.nodes.find((n) => n.kind === 'part').id]);
+    const onePart = viewer.nodes.nodes.find((n) => n.kind === 'part').id;
+    ui.select([onePart]);
     cadViewer.record(true);
     control('Selected details').setValue('off');
     control('Selected details')._callOnFinishChange();
     control('Opacity').setValue(0.3);
     control('Opacity')._callOnFinishChange();
     control('Make transparent').$button.click();
+    // (Make transparent cleared the selection: selected again, through the interface, which replay makes again, so
+    // Restore opacity isn't greyed.)
+    cadViewer.select([viewer.nodes.pathOf(onePart)]);
     control('Restore opacity').$button.click();
     const rec = cadViewer.record(false);
     const paths = rec.events.filter((e) => e.type === 'control').map((e) => e.path);
