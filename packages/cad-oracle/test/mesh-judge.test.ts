@@ -435,6 +435,55 @@ test('judgeMesh: a corner within its edge\'s or vertex\'s tolerance of the surfa
   assert.equal(jm.allowanceWork, 4 + 4 + 2 * (n - 2));
 });
 
+/**
+ * A face on the plane z = 0 (normal +z), id 12, bounded by a cubic Bezier edge that loops (`POLES`, tolerance `tol`)
+ * and the line back: the curve's speed and turn vary fast, so a corner's nearest sample can be far along it from its
+ * foot.
+ */
+const POLES: V[] = [[-1, 0, 0], [3, 2, 0], [-3, 2, 0], [1, 0, 0]];
+const bezier = (t: number): V => {
+  const u = 1 - t, w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+  return [0, 1, 2].map((c) => w.reduce((s, wi, i) => s + wi * POLES[i]![c]!, 0)) as V;
+};
+function loopFace(tol: number): BrepData {
+  const b = new BrepBuilder();
+  const position = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
+  const s = b.addSurface({ kind: 'plane', position });
+  const v0 = b.addVertex({ point: POLES[0]! }), v1 = b.addVertex({ point: POLES[3]! });
+  const curve = b.addCurve({ kind: 'bspline', degree: 3, knots: [0, 1], multiplicities: [4, 4], poles: POLES,
+    closed: false, selfIntersect: true, form: 'unspecified' });
+  const loop = b.addEdge({ curve, start: v0, end: v1, sameSense: true, range: [0, 1], tolerance: tol });
+  const line = b.addEdge({ curve: b.addCurve({ kind: 'line', point: POLES[3]!, direction: [-1, 0, 0], magnitude: 2 }),
+    start: v1, end: v0, sameSense: true, range: [0, 1] });
+  b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [
+    { edge: loop, orientation: 'forward' }, { edge: line, orientation: 'forward' }] }] });
+  const d = b.finish();
+  d.face.id[0] = 12;
+  return d;
+}
+
+test('judgeMesh: a corner allowed a curved edge\'s tolerance exactly where within it of the curve (its distance '
+  + 'from 20,001 points along it), where Newton\'s steps from the nearest sample go astray', () => {
+  const tol = 0.3;
+  using o = new Oracle(module, loopFace(tol).buffer);
+  const along: V[] = [];
+  for (let i = 0; i <= 20000; i++) along.push(bezier(i / 20000));
+  let seed = 12345, n = 0;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let i = 0; i < 600; i++) {
+    // (A single triangle: the corner, and the line edge's two ends, on it.)
+    const x: V = [-2.5 + 5 * rnd(), -0.5 + 2.5 * rnd(), 1e-4 + 0.5 * tol * rnd()];
+    let d = Infinity;
+    for (const p of along) d = Math.min(d, len(sub(p, x)));
+    // (Within 2e-3 of the tolerance, where the points along it can't tell.)
+    if (Math.abs(d - tol) < 2e-3) continue;
+    const j = o.judgeMesh(meshOf([x, POLES[0]!, POLES[3]!], [[0, 1, 2]], 12, [0, 0, 0]), 0.1);
+    assert.equal(j.allowed, d <= tol ? 1 : 0, `${x} at ${d}`);
+    n += d <= tol ? 1 : 0;
+  }
+  assert.ok(n > 50, `${n}`);
+});
+
 /** spheres()'s hemisphere (centre (10, 0, 0), radius 1, z >= 0), its face given id 7. */
 function hemisphere(): BrepData {
   const d = spheres().finish();

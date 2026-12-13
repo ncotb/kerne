@@ -63,6 +63,8 @@ struct NearEdge {
 
 /** Samples per smooth span of an edge, and at most this many over an edge. */
 constexpr int kEdgeSpanSamples = 8, kEdgeSamples = 512;
+/** Newton's steps from each start, and halvings of a step that doesn't come nearer. */
+constexpr int kEdgeNewton = 16, kEdgeHalvings = 12;
 
 /** Builds `e`'s samples and box; false where the curve can't be sampled. */
 bool sampleEdge(NearEdge& e) {
@@ -92,29 +94,38 @@ bool sampleEdge(NearEdge& e) {
 }
 
 /**
- * x's distance from the edge's curve, no more than the true one's nearest sample's: from the nearest sample, Newton's
- * steps on (C(t) - x) . C'(t) within the range, kept where they come nearer.
+ * x's distance from the edge's curve, no more than its nearest sample's: from each sample nearer than both its
+ * neighbours (a local least, where the curve may come nearest), damped Newton steps on (C(t) - x) . C'(t) within the
+ * range, a step that doesn't come nearer halved (a fast-turning curve's full step overshoots), the least kept.
  */
-double edgeDistance(const NearEdge& e, Vec3 x) {
-  size_t best = 0;
-  double d = INFINITY;
-  for (size_t i = 0; i < e.at.size(); i++)
-    if (const double di = norm(e.at[i] - x); di < d) d = di, best = i;
-  double t = e.ts[best];
-  cadgeom::CurvePoint q;
-  for (int it = 0; it < 8; it++) {
-    if (e.curve->eval(t, 2, q) != Status::ok) break;
-    const Vec3 g = q.p - x;
-    const double f = dot(g, q.d1), df = dot(q.d1, q.d1) + dot(g, q.d2);
-    if (!(df > 0)) break;
-    const double tn = std::clamp(t - f / df, e.range.lo, e.range.hi);
-    cadgeom::CurvePoint qn;
-    if (e.curve->eval(tn, 0, qn) != Status::ok) break;
-    const double dn = norm(qn.p - x);
-    if (!(dn < d)) break;
-    d = dn, t = tn;
+double edgeDistance(const NearEdge& e, Vec3 x, int64_t& work) {
+  const size_t n = e.at.size();
+  std::vector<double> ds(n);
+  for (size_t i = 0; i < n; i++) ds[i] = norm(e.at[i] - x);
+  double best = INFINITY;
+  for (size_t i = 0; i < n; i++) {
+    if ((i > 0 && ds[i - 1] < ds[i]) || (i + 1 < n && ds[i + 1] < ds[i])) continue;
+    work++;
+    double t = e.ts[i], d = ds[i];
+    cadgeom::CurvePoint q;
+    for (int it = 0; it < kEdgeNewton; it++) {
+      if (e.curve->eval(t, 2, q) != Status::ok) break;
+      const Vec3 g = q.p - x;
+      const double f = dot(g, q.d1), df = dot(q.d1, q.d1) + dot(g, q.d2);
+      // (Where the second derivative makes Newton's slope wrong, a steepest step sized by the first.)
+      double step = df > 0 ? -f / df : -f / std::fmax(dot(q.d1, q.d1), 1e-300);
+      bool nearer = false;
+      for (int h = 0; h < kEdgeHalvings && !nearer; h++, step *= 0.5) {
+        const double tn = std::clamp(t + step, e.range.lo, e.range.hi);
+        cadgeom::CurvePoint qn;
+        if (e.curve->eval(tn, 0, qn) != Status::ok) continue;
+        if (const double dn = norm(qn.p - x); dn < d) d = dn, t = tn, nearer = true;
+      }
+      if (!nearer) break;
+    }
+    best = std::fmin(best, d);
   }
-  return d;
+  return best;
 }
 
 /** b moved by whole periods to within half a period of a, in each periodic direction. */
@@ -327,8 +338,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
       const NearEdge& e = nearEdges[i];
       out.allowanceWork++;
       if (x.x < e.lo.x || x.y < e.lo.y || x.z < e.lo.z || x.x > e.hi.x || x.y > e.hi.y || x.z > e.hi.z) continue;
-      out.allowanceWork++;
-      if (edgeDistance(e, x) <= e.tol) {
+      if (edgeDistance(e, x, out.allowanceWork) <= e.tol) {
         t = std::fmax(t, e.tol), lastEdge = i;
         break;
       }
