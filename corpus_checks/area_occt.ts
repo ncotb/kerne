@@ -50,10 +50,12 @@ const bins = [1e-9, 1e-6, 1e-4, 1e-3, 1e-2, 0.1, Infinity];
 const bin = (h: number[], x: number) => h[bins.findIndex((b) => x <= b)]!++;
 /**
  * A file's tallies, or the run's (addInto); `failed` the files that couldn't be imported, `meshFailed` the parts that
- * failed to mesh (a timeout, a backend error), whose faces OCCT doesn't measure.
+ * failed to mesh (a timeout, a backend error), whose faces OCCT doesn't measure; `withheld` the trusted faces left out
+ * of the comparison because the target withheld their mesh (Lod.withheld), not losses.
  */
 const fresh = () => ({ files: 0, skipped: 0, parts: 0, compared: 0, planted: 0, plantedSeen: 0, plantedSlack: 0,
-  unmeasured: 0, coverage: new Map<string, number>(), areaHist: bins.map(() => 0), perimHist: bins.map(() => 0),
+  unmeasured: 0, withheld: 0, coverage: new Map<string, number>(), areaHist: bins.map(() => 0),
+    perimHist: bins.map(() => 0),
   judged: new Map<string, number>(), offRows: [] as string[], undetectedRows: [] as string[],
   alarmRows: [] as string[], failed: [] as string[], meshFailed: [] as string[], missed: [] as string[] });
 type Tallies = ReturnType<typeof fresh>;
@@ -135,7 +137,7 @@ export const check: FileCheck<undefined, Tallies> = {
     }
     T.files++;
     const meshes = new Map<number, Mesh | undefined>();
-    const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { target: 'rendering',
+    const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { target: 'manufacturing',
       linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const d of diagnostics) {
@@ -167,8 +169,13 @@ export const check: FileCheck<undefined, Tallies> = {
       const d = LINEAR_MM;
       const occtMeasures = part.measures?.faces;
       // The faces compared, in id order (deterministic planting).
-      const ids = [...results.keys()].filter((id) => { const r = results.get(id)!;
+      const trustedIds = [...results.keys()].filter((id) => { const r = results.get(id)!;
         return trusted(r, TRUST) && r.area >= d * d; }).sort((a, b) => a - b);
+      // (The faces in error under the target, their meshes withheld: counted apart, from the level's data.)
+      const withheld = new Set(part.lods.find((l) => l.from === 'tessellated' && l.target === 'manufacturing')
+        ?.withheld ?? []);
+      const ids = trustedIds.filter((id) => !withheld.has(id));
+      T.withheld += trustedIds.length - ids.length;
       let mesh = meshes.get(i);
       const plantedHere = new Set<number>();
       const measures = new Map(occtMeasures ?? []);
@@ -254,14 +261,15 @@ if (import.meta.main) {
       if ('error' in out) all.failed.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`);
       else addInto(all, out.result);
     });
-  const { files, skipped, parts, compared, planted, plantedSeen, plantedSlack, unmeasured, coverage, areaHist,
-    perimHist, judged, offRows, undetectedRows, alarmRows } = all;
+  const { files, skipped, parts, compared, planted, plantedSeen, plantedSlack, unmeasured, withheld, coverage,
+    areaHist, perimHist, judged, offRows, undetectedRows, alarmRows } = all;
   // (Printed as each file failed, before.)
   for (const l of all.failed) console.log(l);
   const pct = (n: number, t: number) => `${(100 * n / Math.max(t, 1)).toFixed(1)} %`;
   console.log(`${files} files (${skipped} over the size limit), ${parts} parts; ${compared} faces compared (trusted by `
     + `the oracle, at least ${(LINEAR_MM ** 2).toPrecision(2)} mm^2, measured by OCCT)`
-    + `${unmeasured ? `; ${unmeasured} trusted faces OCCT didn't measure` : ''}`);
+    + `${unmeasured ? `; ${unmeasured} trusted faces OCCT didn't measure` : ''}`
+    + `${withheld ? `; ${withheld} trusted faces withheld under manufacturing, not compared` : ''}`);
   if (all.meshFailed.length) console.log(`${all.meshFailed.length} parts failed to mesh, their faces unmeasured:\n`
     + all.meshFailed.map((l) => `  ${l}`).join('\n'));
   if (plant) {

@@ -31,7 +31,7 @@
 // (progress on standard error)
 
 import fs from 'node:fs';
-import { exportView, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances, placedName,
+import { TARGETS, exportView, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances, placedName,
   pruneView, tessellateScene, validate, viewDifferences, type ExportView, type ExportNode, type Mat4, type PartRef,
   type Scene } from '../packages/cad-scene/src/index.ts';
 import { import3mf } from '../packages/3mf-import/src/index.ts';
@@ -62,7 +62,9 @@ if (unitName !== undefined && !Object.hasOwn(LENGTH_UNITS, unitName)) throw new 
 const unit = unitName === undefined ? {} : { unit: LENGTH_UNITS[unitName as keyof typeof LENGTH_UNITS] };
 // Coarse: this check only consumes meshes, which need not be fine to check what's done with them.
 const meshing = meshDeflections({ profile: 'coarse' });
-const opts = { ...meshing, edges: true, curves: true };
+// (The rendering target's level: tessellateScene's below.)
+const opts = { ...meshing, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle, edges: true,
+  curves: true };
 
 const FORMS = ['json', 'glb', 'glb-draco', 'glb-meshopt', 'glb-instanced', '3mf', '3mf-assembly'] as const;
 type Form = typeof FORMS[number];

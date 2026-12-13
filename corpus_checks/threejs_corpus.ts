@@ -12,7 +12,7 @@
 // Usage: node corpus_checks/threejs_corpus.ts [file-list.txt] [max MB, default 1000]  (progress on standard error)
 import fs from 'node:fs';
 import * as THREE from 'three';
-import { meshDeflections, exportView, multiply, tessellateScene, type ExportNode,
+import { TARGETS, meshDeflections, exportView, multiply, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { threejsChunks } from '../packages/threejs-export/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -66,7 +66,9 @@ export const check: FileCheck<undefined, Tallies> = {
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
       { target: 'rendering', ...MESHING, edges: true, concurrency: workers });
-    const view = exportView(scene, { ...MESHING, edges: true, curves: true });
+    const view = exportView(scene, { ...MESHING, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle,
+      edges: true,
+      curves: true });
 
     const te = performance.now();
     const chunks: string[] = [];

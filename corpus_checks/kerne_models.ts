@@ -210,7 +210,7 @@ if (import.meta.main) {
     process.stderr.write(`${name}: healed, meshing ${scene.parts.filter((p) => p.brep).length} parts\n`);
     ours.results.clear();
     planted.clear();
-    const res = await tessellateScene(scene, chain, { target: 'rendering', profile: 'medium', concurrency: WORKERS,
+    const res = await tessellateScene(scene, chain, { target: 'manufacturing', profile: 'medium', concurrency: WORKERS,
       onPart: (_i, _m, done, n) => {
         if (done % 50 === 0 || done === n) process.stderr.write(`  ${name}: ${done}/${n}\n`);
       } });

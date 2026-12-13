@@ -155,7 +155,7 @@ export const check: FileCheck<undefined, Result> = {
     R.files++;
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { target: 'rendering', ...MESHING, edges: true, concurrency: workers, orient: false,
+      { target: 'manufacturing', ...MESHING, edges: true, concurrency: workers, orient: false,
       dropDegenerate: false });
     for (const [part, mesh] of meshes) {
       if (!mesh.indices.length) continue;

@@ -11,7 +11,7 @@
 // Usage: node corpus_checks/export_view.ts [file-list.txt] [max MB, default 1000]  (progress per file on standard
 // error)
 import fs from 'node:fs';
-import { meshDeflections, exportView, identity, multiply, partInstances, tessellateScene, type ExportNode,
+import { TARGETS, meshDeflections, exportView, identity, multiply, partInstances, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -65,7 +65,9 @@ export const check: FileCheck<undefined, Tallies> = {
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
       { target: 'rendering', ...MESHING, edges: true, concurrency: workers });
-    const view = exportView(scene, { ...MESHING, edges: true, curves: true });
+    const view = exportView(scene, { ...MESHING, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle,
+      edges: true,
+      curves: true });
 
     // The view's placed parts, with world transforms, by path and position among the component's drawn parts.
     const placed = new Map<string, { look: number; world: Mat4; visible: boolean }[]>();

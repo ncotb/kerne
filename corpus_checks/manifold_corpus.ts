@@ -374,7 +374,7 @@ export const check: FileCheck<string, Tallies> = {
     // (The parts, per backend by part index, with an error that faces failed to mesh: mesh.facesFailed.)
     const facesFailed: Set<number>[] = BACKENDS.map(() => new Set());
     if (RAW) results = await Promise.all(parts.map((p) => {
-      const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
+      const req: TessellationRequest = { target: TARGETS.manufacturing, format: 'cad-brep',
         data: new Uint8Array(p.brep!.model.buffer),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: false };
       return Promise.all(BACKENDS.map((b, bi) => pools[b].tessellate(req).catch((e: Error) => {
@@ -386,7 +386,8 @@ export const check: FileCheck<string, Tallies> = {
     else {
       // (Three runs over one scene at once: each only adds its levels to the parts, and its meshes come back by part.)
       const index = new Map(parts.map((p, k) => [scene.parts.indexOf(p), k]));
-      const byBackend = await Promise.all(BACKENDS.map((b) => tessellateScene(scene, pools[b], { target: 'rendering',
+      const byBackend = await Promise.all(BACKENDS.map((b) => tessellateScene(scene, pools[b],
+        { target: 'manufacturing',
         linearDeflection: LIN, angularDeflection: ANG, parts: [...index.keys()], concurrency: 4 * workers,
         measures: false,
         onPart: (i) => ctx.progress(`${LABEL[b]} ${name} #${scene.parts[i]!.sources[0]!.id}`) })));

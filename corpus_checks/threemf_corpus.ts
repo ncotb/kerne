@@ -17,7 +17,7 @@
 // Prints the 3MF sizes and the export and read times. Usage:
 //   node corpus_checks/threemf_corpus.ts [file-list.txt] [max MB, default 1000]  (progress on standard error)
 import fs from 'node:fs';
-import { meshDeflections, exportView, identity, multiply, scaling, tessellateScene, type ExportNode,
+import { TARGETS, meshDeflections, exportView, identity, multiply, scaling, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { modelUnit, threemf } from '../packages/3mf-export/src/index.ts';
 import { OBJECT_TYPE, read3mf, type Read3mf } from '../packages/3mf-export/test/read3mf.ts';
@@ -102,8 +102,9 @@ export const check: FileCheck<undefined, Tallies> = {
     };
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { target: 'rendering', ...MESHING, concurrency: workers });
-    const view = exportView(scene, MESHING);
+      { target: 'manufacturing', ...MESHING, concurrency: workers });
+    const view = exportView(scene, { ...MESHING, target: 'manufacturing',
+      minAngle: TARGETS.manufacturing.meshing.minAngle });
 
     const te = performance.now();
     const out = threemf(scene, view, { nonManifold: 'surface', hidden: 'keep' });
