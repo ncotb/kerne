@@ -39,6 +39,11 @@ export interface ExportRequest {
   unit: 'default' | LengthUnitName;
   /** The viewer's hiding and opacity (export-shown.ts): materials added, and the overrides in place of the scene's. */
   shown?: { materials: Material[]; overrides: InstanceOverride[] };
+  /**
+   * A node of the model as loaded (its tree path, as the viewer's tree names it) exported alone, with what's beneath
+   * it, in its own frame (cad-scene's subScene); empty or absent: the whole model.
+   */
+  subtree?: string;
 }
 
 /**

@@ -32,6 +32,11 @@ export interface Source {
   siblings?: Map<string, Blob>;
   /** Its bytes, from its reading until they're handed to the model worker (then detached). */
   bytes?: ArrayBuffer;
+  /**
+   * The node of its tree loaded alone, with what's beneath it, in its own frame (a tree path in the whole file:
+   * Open File Subtree..., `subtree=`); absent: the whole file. Read again (Mesh again, a reload), the same.
+   */
+  subtree?: string;
 }
 
 /** A SHA-256 in hex. */

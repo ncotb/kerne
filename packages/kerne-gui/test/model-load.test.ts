@@ -9,6 +9,7 @@ import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, Tesse
 import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, LentError,
   levelBuffers, loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable,
   takeBack, type ModelEvent, type ModelInput } from '../src/model-load.ts';
+import { OpenError } from '../src/outcomes.ts';
 import type { PartModel } from '../src/part-model.ts';
 import { exportView, healFix, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
@@ -758,4 +759,23 @@ test('meshModelIn: healing\'s time and meshing\'s apart (healing made slow: mesh
     () => false);
   const { healMs, meshMs } = (events.at(-1) as Extract<ModelEvent, { type: 'done' }>).meshing!;
   assert.ok(healMs! >= 1000 && meshMs! < healMs!, `${healMs} ${meshMs}`);
+});
+
+// A sub-tree loaded alone (ModelSource.subtree, Open File Subtree...): the import cut to that node, in its own frame,
+// before anything is meshed; a path the file's tree has no node at, an open's failure of its own kind (noSubtree).
+test('loadModelIn: a sub-tree alone; one the tree has no node at, noSubtree', async () => {
+  const s = fixture();
+  s.parts = s.parts.map(({ brep: _, ...p }, i) => ({ ...p, lods: [{ mesh: i === 0 ? plate() : wire(),
+    from: 'source' as const }] }));
+  const bytes = () => ({ format: 'glb' as const, bytes: glbOf });
+  const glbOf = (await glb(s, exportView(s, { edges: true, curves: true }), { extras: true, hidden: 'extension' }))
+    .bytes;
+  const events: ModelEvent[] = [];
+  await loadModelIn({ input: bytes(), subtree: 'asm/left' }, DEFAULT_SETTINGS, 2, fake().tessellation,
+    (e) => events.push(e), () => false);
+  const scene = (events.find((e) => e.type === 'scene') as { scene: Scene }).scene;
+  assert.deepEqual([scene.roots.length, scene.roots[0]!.name, scene.components.length, scene.parts.length,
+    Array.from(scene.roots[0]!.transform)], [1, 'left', 1, 2, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]);
+  await assert.rejects(loadModelIn({ input: bytes(), subtree: 'asm/nowhere' }, DEFAULT_SETTINGS, 2,
+    fake().tessellation, () => {}, () => false), (e) => e instanceof OpenError && e.code === 'noSubtree');
 });

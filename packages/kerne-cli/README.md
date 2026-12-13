@@ -4,6 +4,8 @@
 
 The `kerne-cli` command, with two subcommands: `convert` (STEP to glTF, 3MF or STEP) and `step2json` (STEP to JSON).
 
+**API reference:** [@ncotb/kerne-cli](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-cli.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 
@@ -194,6 +196,9 @@ Options:
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
+      --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
+                           the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
+                           joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
       --heal, --no-heal    heal the parts' B-rep models before anything else reads them (cad-heal), or leave them
                            exactly as imported (default: healed); what healing
                            changed is in the warnings, a tolerance grown past its limit an error

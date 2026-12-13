@@ -4,6 +4,8 @@
 
 Rigid motions: the exponential and logarithm maps of SO(3) and SE(3), and screw (Chasles) interpolation between poses.
 
+**API reference:** [@ncotb/cad-kinematics](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-kinematics.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

@@ -4,6 +4,8 @@
 
 glTF 2.0 importer: GLB or .gltf (with Draco or meshopt) to the cad-scene model, read with glTF-Transform.
 
+**API reference:** [@ncotb/gltf-import](https://ncotb.github.io/kerne/api/modules/_ncotb_gltf-import.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

@@ -4,6 +4,8 @@
 
 OCCT tessellation backend for kerne: a part's B-rep model (or STEP) to meshes with face and edge ids, as WebAssembly.
 
+**API reference:** [@ncotb/kerne-occt](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-occt.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

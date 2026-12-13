@@ -4,6 +4,8 @@
 
 3MF importer: core, Materials colours and Production model parts to the cad-scene model, read in pieces.
 
+**API reference:** [@ncotb/3mf-import](https://ncotb.github.io/kerne/api/modules/_ncotb_3mf-import.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

@@ -4,6 +4,8 @@
 
 A part's exact geometry, its B-rep model (curves, surfaces, topology), as one typed buffer: the format, its builder, views, validation, geometry and JSON, and C headers for backends and kernels.
 
+**API reference:** [@ncotb/cad-brep](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-brep.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
 <!--typst-begin-exclude-->
 Contents:
 

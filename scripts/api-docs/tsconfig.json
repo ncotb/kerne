@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["../../node_modules/@types"],
+    "noEmit": true
+  },
+  "include": ["../../packages/*/src"],
+  "exclude": ["../../packages/kerne-gui"]
+}

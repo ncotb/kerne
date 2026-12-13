@@ -1289,7 +1289,8 @@ await check('override appearance', async () => {
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
   expect(JSON.stringify(ownItems(a.items as string[])) === '["Expand all","Collapse all","Hide","Show","Reveal",' +
-      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
+      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance...",' +
+      '"Copy Tree Path","Export..."]' &&
     !!a.closed, `the menu (an assembly's: its subtree's folding first): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
@@ -1319,7 +1320,7 @@ await check('override appearance', async () => {
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
     '["Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance..."]',
+        '"Override Appearance...","Copy Tree Path","Export..."]',
     `a long press: ${j}`);
   // Recorded once each change was made (the box's input not, its change yes), Hide and Show selected as buttons.
   expect(a.rec.events.filter((e) => e.type === 'appearance').length === 7, `recorded: ${JSON.stringify(
@@ -1790,19 +1791,22 @@ await check('tree menu hide and show', async () => {
   const a = r.after;
   const j = JSON.stringify({ ...a, rec: undefined });
   expect(JSON.stringify(ownItems(a.plain!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' && !a.plain!.open &&
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
+      '"Export..."]' && !a.plain!.open &&
     JSON.stringify(a.plain!.own) === '{"hidden":true}' && a.plain!.hidden && !a.plain!.drawn, `Hide: ${j}`);
   expect(JSON.stringify(ownItems(a.shown!.items)) ===
     '["Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance..."]' &&
+        '"Override Appearance...","Copy Tree Path",' +
+      '"Export..."]' &&
     JSON.stringify(a.shown!.own) === '{"hidden":false}' && !a.shown!.hidden && a.shown!.drawn, `Show: ${j}`);
   expect(JSON.stringify(a.hidden!.own) === '{"transparent":true,"alpha":0.5,"triangleEdges":true,"hidden":true}' &&
     a.hidden!.panel === 'hide', `Hide keeping the rest, the panel following: ${j}`);
   expect(a.removed!.own === null && !a.removed!.hidden && a.removed!.drawn && a.removed!.panel === 'inherit',
     `removed: ${j}`);
   expect(JSON.stringify(ownItems(a.after!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]',
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
+      '"Export..."]',
     `no Remove without: ${j}`);
   type Several = { items: string[]; open: boolean; owns: unknown[]; selected: number[]; focused: number };
   const mu = a.multi as unknown as { hide: Several; show: Several; remove: Several; outside: Several; opened: Several;
@@ -1823,7 +1827,8 @@ await check('tree menu hide and show', async () => {
     '"Remove Appearance Override 2","Override Appearance..."]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
     `Remove on the selection: ${j}`);
   expect(JSON.stringify(ownItems(mu.outside.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
+      '"Export..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
   // The focus (the outlined row) moved to each row right-clicked.
@@ -3429,7 +3434,10 @@ await check('tap marks and cube faces', async () => {
     })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
     const results: { face: string; at: number[]; back: number[] }[] = [];
     for (const f of faces) for (const p of f.points) {
+      // (Once the viewer has drawn the pose, the cube's with it: it draws at most 30 frames a second, so under load two
+      // animation frames may pass without a draw, and a tap then picks the cube as it was.)
       const b = await evaluate(sid, `(async () => { viewer.setCamera(${JSON.stringify(f.pose)});
+        viewer.redraw(); await viewer.frames.whenIdle();
         await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
         const b = viewer.gnomonBox.getBoundingClientRect(); return [b.left, b.bottom]; })()`) as number[];
       await touch('touchStart', [[p[0]! + b[0]!, p[1]! + b[1]!]]);
@@ -5067,6 +5075,73 @@ await check('operation notices', async () => {
 // dialog staying open; Select by ID (Selection) reads what's typed in its dialog: a part's id selects every placement,
 // a face's turns the tree's detail on and selects its face nodes, anything else is said; the details panel lists the
 // selection's ids, cut short past about 50 characters.
+// Sub-trees (cad-scene's tree paths and subScene): as1's rod assembly loaded alone by the address (subtree=), its tree
+// just it, the link carrying it; Copy Tree Path on a part of it copying the whole file's path; a part's Export... with
+// its Sub-tree filled in (the path in the model as loaded), the file holding that part alone; and a path the file's
+// tree has no node at, an open's failure of its own kind.
+await check('sub-trees', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&subtree=${encodeURIComponent(
+    'as1/rod-assembly_1')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const m = ui.panel().model;
+    const paths = m.nodes.filter((n) => n.kind === 'assembly' || n.kind === 'part').map((n) => m.pathOf(n.id)).sort();
+    ui.panel().setExpanded(m.nodes.filter((n) => n.kind === 'assembly').map((n) => n.id));
+    await frame();
+    const menu = async (path, action) => {
+      const id = m.find(path);
+      ui.panel().scrollToRow(id, 0);
+      await frame();
+      const row = [...document.querySelectorAll('#tree .tree-row')].find((x) => +x.dataset.id === id);
+      const b = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 20,
+        clientY: b.top + 5 }));
+      [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((x) => x.dataset.action === action)
+        .click();
+      await frame();
+    };
+    let copied;
+    navigator.clipboard.writeText = async (t) => { copied = t; };
+    await menu('rod-assembly_1/nut_2', 'copyTreePath');
+    await new Promise((res) => setTimeout(res, 50));
+    const copy = { copied, outcome: ui.outcomes().at(-1) };
+    // A part's Export..., uncompressed GLB, its bytes kept.
+    let bytes;
+    window.showSaveFilePicker = async (o) => ({ name: o.suggestedName, createWritable: async () => ({
+      write: async (d) => { bytes = new Uint8Array(await d.arrayBuffer()); }, close: async () => {} }) });
+    await menu('rod-assembly_1/nut_1', 'exportNode');
+    let d;
+    for (let i = 0; i < 200 && !d; i++) { d = document.querySelector('dialog.cv-dialog'); if (!d) await frame(); }
+    const field = d.querySelector('input[data-key=subtree]').value;
+    const choose = (key, v) => { const x = d.querySelector('select[data-key=' + key + ']'); x.value = v;
+      x.dispatchEvent(new Event('change')); };
+    choose('format', 'glb');
+    choose('compression', 'none');
+    d.querySelector('button.primary').click();
+    for (let i = 0; i < 600 && ui.outcomes().at(-1)?.op !== 'export'; i++) await frame();
+    const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + new DataView(bytes.buffer,
+      bytes.byteOffset).getUint32(12, true))));
+    return { paths, subtree: viewer.model.subtree, link: cadViewer.link(), copy, field,
+      exported: { outcome: ui.outcomes().at(-1), names: json.nodes.map((n) => n.name) } };
+  })()`) as { after: { paths: string[]; subtree: string; link: string; copy: { copied: string; outcome: {
+    op: string; path: string; ok: boolean } }; field: string; exported: { outcome: { op: string; ok: boolean;
+      name: string }; names: string[] } } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(JSON.stringify(a.paths) === '["rod-assembly_1","rod-assembly_1/nut_1","rod-assembly_1/nut_2",' +
+    '"rod-assembly_1/rod_1"]' && a.subtree === 'as1/rod-assembly_1', `loaded alone: ${j}`);
+  expect(new URL(a.link, 'https://x').searchParams.get('subtree') === 'as1/rod-assembly_1', `the link: ${j}`);
+  expect(a.copy.copied === 'as1/rod-assembly_1/nut_2' && a.copy.outcome.op === 'copyPath' && a.copy.outcome.ok
+    && a.copy.outcome.path === a.copy.copied, `Copy Tree Path: ${j}`);
+  expect(a.field === 'rod-assembly_1/nut_1' && a.exported.outcome.op === 'export' && a.exported.outcome.ok
+    && a.exported.outcome.name === 'nut_1.glb' && a.exported.names.includes('nut_1')
+    && !a.exported.names.some((n) => n === 'nut_2' || n === 'rod_1'), `a part's Export...: ${j}`);
+  const missing = (await page(`?url=${encodeURIComponent('/content/as1.stp')}&subtree=${encodeURIComponent(
+    'as1/nope')}&check`, `(async () => { await cadViewer.ready; await cadViewer.idle();
+    return ui.outcomes().at(-1); })()`) as { after: { op: string; ok: boolean; code: string } }).after;
+  expect(missing.op === 'open' && !missing.ok && missing.code === 'noSubtree', `no such node: ${JSON.stringify(
+    missing)}`);
+  return undefined;
+});
 await check('step ids', async () => {
   const copy = (await page(`?url=${encodeURIComponent('/content/broken.stp')}&check=dialogs`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -8377,7 +8452,8 @@ await check('control folders', async () => {
     then: { on: { full: boolean; label: string; shown: string }; off: { full: boolean; label: string;
       shown: string } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
-  expect(a.file.join() === 'Open file...,Load Demo or URL...,Save original...,Export...,About...,Settings...',
+  expect(a.file.join() === 'Open file...,Open File Subtree...,Load Demo or URL...,Save original...,Export...,'
+    + 'About...,Settings...',
     `File: ${j}`);
   expect(a.view.join() === 'Show the tree,Faces, edges, curves, vertices,Render edges,Render vertices,' +
     'Triangle edges,Mesh edge detection...,Screenshot...,Link to this view...,Enter fullscreen,Zoom all,' +
@@ -9082,7 +9158,10 @@ await check('about', async () => {
   expect(a.title === 'kerne' && /By Marsette Vona and Claude \(Anthropic\)\./.test(a.text) &&
     /AGPL-3\.0-only/.test(a.text) && /LGPL-2\.1/.test(a.text) &&
     /the demo models \(Load Demo or URL\.\.\.\) each under its own/.test(a.text), `the text: ${j}`);
+  // (The API reference beside the page, wherever it's served: the dev server's /api/, a build's api/ below its path.)
   expect(a.links.some((l) => l.href === 'https://github.com/ncotb/kerne') &&
+    a.links.some((l) => new URL(l.href).pathname === `${base}api/`) &&
+    a.links.some((l) => new URL(l.href).pathname === `${base}pdf/`) &&
     a.links.every((l) => l.target === '_blank' && l.rel === 'noopener'), `the links: ${j}`);
   expect(base === '/' ? a.status === undefined : a.status === 200, `licenses.md (a build's only): ${j}`);
   expect(!a.links.some((l) => /\.pdf$/.test(l.href)), `no PDFs: ${j}`);
@@ -12743,9 +12822,15 @@ if (!staticServer) await check('shot', async () => {
   // The controls hidden (the shot is of the view alone), and nothing covers the view (fits leave out only a tree lying
   // over it), so the model's sphere is drawn at its centre: shot's page, opened here, fits in the whole width.
   expect(new URL(report.page).searchParams.get('controls') === '0', `controls shown: ${report.page}`);
-  const shotPage = await page(new URL(report.page).search + '&check', `(() => ({ hidden: ui.gui._hidden,
-    fit: viewer.fitAspect(), aspect: viewer.renderer.domElement.clientWidth / viewer.renderer.domElement.clientHeight
-    }))()`) as { after: { hidden: boolean; fit: number; aspect: number } };
+  // (Once the canvas has followed its container's last resize, which a ResizeObserver does after layout: the fit reads
+  // the container, so measured mid-resize the two disagree, as they did under load.)
+  const shotPage = await page(new URL(report.page).search + '&check', `(async () => {
+    const c = viewer.renderer.domElement, box = c.parentElement;
+    for (let i = 0; i < 300 && (c.clientWidth !== box.clientWidth || c.clientHeight !== box.clientHeight); i++) {
+      await new Promise((res) => requestAnimationFrame(res));
+    }
+    return { hidden: ui.gui._hidden, fit: viewer.fitAspect(), aspect: c.clientWidth / c.clientHeight };
+  })()`) as { after: { hidden: boolean; fit: number; aspect: number } };
   expect(shotPage.after.hidden && Math.abs(shotPage.after.fit - shotPage.after.aspect) < 1e-9,
     `shot's page fits in the whole width: ${JSON.stringify(shotPage.after)}`);
   // Wider than a phone, where the tree would open with the model unless shot closes it.
@@ -13170,7 +13255,8 @@ await check('replay in real time', async () => {
       to: to.position, stopped, after,
       marker: !!document.querySelector('.replay-pointer') };
   })()`) as { after: { t0: number; end: number; meshed?: number; log: [number, string, unknown, unknown][];
-    report: { applied: number; aborted?: { kind: string } }; from: number[]; to: number[];
+    report: { applied: number; aborted?: { kind: string }; timing: { event: number; due: number; at: number }[] };
+    from: number[]; to: number[];
     stopped: { applied: number; aborted?: { kind: string } }; after: number; marker: boolean;
     fast: { applied: number; aborted?: { kind: string } }; showing: boolean[]; foldersBefore: string;
     foldersAfter: string } };
@@ -13183,28 +13269,33 @@ await check('replay in real time', async () => {
     shininess: rel(at('Shininess')), end: rel(a.end) };
   const j = JSON.stringify({ times, report: a.report, stopped: a.stopped, after: a.after });
   console.log(`replay in real time: ${j}`);
-  const close = (t: number, want: number) => Math.abs(t - want) <= 150;
-  // The first event no sooner than recorded (later by the replay's own start).
-  expect(times.edgesOff >= 90 && times.edgesOff <= 700 && close(times.edgesOn - times.edgesOff, 500),
-    `the gaps kept: ${j}`);
-  // The drag from 1600 to 2400 ms, the pause after it cut from 5.6 s to 1 s: 1 s from the frame the drag ended in (the
-  // camera where it ended), not 5.6 s. (From there: the replay doesn't catch up, so the drag's own events, each waiting
-  // for the viewer, may end it later than recorded, by more on a slower host.)
+  // The schedule, from the replay's own times (each event's due time and when it was applied: the host's load makes
+  // events late, which says nothing of the schedule): every event when due or after, never before; the gaps kept (the
+  // first at 100 ms, the second 500 ms after it); the drag from 1600 to 2400 ms, then the pause after it cut from 5.6 s
+  // to 1 s, from when the drag's last event was due, or applied where that was late (the replay doesn't catch up).
+  const tm = a.report.timing, due = (k: number) => tm.find((x) => x.event === k)!;
+  const recorded = [100, 600, 1600, 2000, 2400, 2400, 8000, 8100, 8150, 8650];
+  expect(tm.length === 10 && tm.every((x) => x.at >= x.due - 1), `every event when due or after: ${j}`);
+  // Each due its recorded gap after the last (cut to 1 s: the pause after the drag, 5.6 s), from the last's due time,
+  // or from when it was applied where that was late.
+  const off = tm.slice(1).map((x, k) => x.due - (Math.max(tm[k]!.due, tm[k]!.at) + Math.min(recorded[k + 1]!
+    - recorded[k]!, 1000)));
+  expect(Math.abs(tm[0]!.due - 100) <= 2 && off.every((d) => Math.abs(d) <= 5),
+    `the gaps kept, the pause cut: ${JSON.stringify({ off, tm })} ${j}`);
+  expect(due(6).due - Math.max(due(5).due, due(5).at) <= 1000 + 5, `the pause cut: ${JSON.stringify(tm)} ${j}`);
+  // And applied as due where the host keeps up: the first change within a frame or two of its time.
+  expect(times.edgesOff >= 90, `the first event no sooner than recorded: ${j}`);
   const dist = (p: number[], q: number[]) => Math.hypot(...p.map((v, i) => v - q[i]!));
-  const ended = rel(a.log.find((l) => l[1] === 'camera' && l[0] - a.t0 > times.edgesOn &&
-    dist(l[2] as number[], a.to) < 1e-6)?.[0]);
-  expect(ended - times.edgesOn >= 1800 - 150 && close(times.ao - ended, 1000), `the pause cut: ${JSON.stringify(
-    { ended })} ${j}`);
-  // The drag, 1000 to 1800 ms after the second change.
+  // The drag, 1000 to 1800 ms after the second change: on the frames the host drew in it (as many as its load allows:
+  // 18 at most at 30 a second, 10 measured under load), the camera between its ends on most, the pointer on all.
   const drag = a.log.filter((l) => l[1] === 'camera' && l[0] - a.t0 > times.edgesOn + 1100 &&
     l[0] - a.t0 < times.edgesOn + 1700);
   const between = drag.filter((l) => dist(l[2] as number[], a.from) > 1e-3 && dist(l[2] as number[], a.to) > 1e-3);
-  expect(drag.length > 10 && between.length > drag.length * 0.8 && drag.every((l) => l[3] === true),
+  expect(drag.length >= 3 && between.length > drag.length * 0.8 && drag.every((l) => l[3] === true),
     `the camera turning through the drag, the pointer shown (${between.length} of ${drag.length} frames): ${j}`);
   const last = a.log.filter((l) => l[1] === 'camera').at(-1)!;
   expect(dist(last[2] as number[], a.to) < 1e-6, `the camera where the drag ended: ${JSON.stringify(last)}`);
   expect(times.meshed > times.ao && times.smaa >= times.meshed, `the control after Mesh again waits for it: ${j}`);
-  expect(close(times.shininess - times.smaa, 500), `the gap after a late step kept: ${j}`);
   expect(a.report.applied === 7 && !a.report.aborted && !a.marker, `the replay: ${j}`);
   expect(a.stopped.aborted?.kind === 'stopped' && a.stopped.applied === 1 && a.after === 1, `stopped: ${j}`);
   expect(a.showing.length === 5 && a.showing.every(Boolean) && a.foldersBefore.includes('true') &&

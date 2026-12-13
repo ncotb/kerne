@@ -11,6 +11,7 @@ import { threemf, threemfAsync } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { exportStep } from '@ncotb/step-export';
 import { EXPORT_FORMATS, type ExportRequest } from './export-formats.ts';
+import { subtreeOf } from './subtree.ts';
 
 export interface Exported {
   /** The file's pieces; a .gltf not embedded has its buffer in `bin`. */
@@ -26,8 +27,11 @@ export interface Exported {
  */
 export async function exportModel(scene: Scene, wanted: LodWanted, r: ExportRequest,
   draco: Record<string, unknown> = {}, pause?: () => Promise<void>): Promise<Exported> {
-  const s: Scene = r.shown ? { ...scene, materials: [...scene.materials, ...r.shown.materials],
+  const shown: Scene = r.shown ? { ...scene, materials: [...scene.materials, ...r.shown.materials],
     overrides: r.shown.overrides } : scene;
+  // (After the viewer's hiding, whose overrides' paths are the whole model's.)
+  const s = r.subtree ? subtreeOf(shown, r.subtree) : shown;
+  if (!s) throw new Error(`no node ${r.subtree} in the model`);
   // (Absent: each format's default.)
   const unit = r.unit === 'default' || r.unit === undefined ? {} : { unit: LENGTH_UNITS[r.unit] };
   if (r.format === 'step') {
