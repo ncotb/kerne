@@ -4,6 +4,21 @@
 
 Exact measures of kerne's B-rep models (edge lengths, face perimeters, areas and moments) by integration over the exact geometry, independent of every mesher, as C++ compiled to WebAssembly.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [WebAssembly](#webassembly)
+* [Documentation](#documentation)
+* [What it is](#what-it-is)
+* [Usage](#usage)
+* [API](#api)
+* [How a face's area is computed](#how-a-faces-area-is-computed)
+* [Architecture](#architecture)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

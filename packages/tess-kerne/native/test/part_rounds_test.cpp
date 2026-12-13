@@ -517,12 +517,12 @@ TEST_CASE("keepSteiner seeds from a face's fourth meshing exactly: a face meshed
   CHECK(fewer > 0 && more > 0);
 }
 
-TEST_CASE("the rounds end once no split changes an edge: clampedCornerTight's face still asks a split "
+TEST_CASE("the rounds end once no split changes an edge: spikePlaneFar's face still asks a split "
           "EdgeMesh::split drops, the rounds short of the cap") {
-  // (Its loop reversing in (u, v), the crossing segments' spans asked split within the floor; the spike's sample 0.02
-  // from the corner, past the tolerance, so not moved off the side. Meshing it again on the same edges would ask the
-  // same, every round to the cap.)
-  cadgeom::Model m = load("clampedCornerTight");
+  // (Its loop reversing in (u, v) at the spike, the crossing segments' spans asked split within the floor; the spike
+  // longer than the tolerance, so not moved. Meshing it again on the same edges would ask the same, every round to
+  // the cap.)
+  cadgeom::Model m = load("spikePlaneFar");
   PartOptions o = options(0.1, 0.26);
   PartMesher pm(m, o);
   int wanting = 0;

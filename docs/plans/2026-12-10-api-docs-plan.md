@@ -2,6 +2,18 @@
 
 Written 2026-12-10 on viewer-refinement (after 079dbbab). **Deferred until after the 0.5.0 release** (the user): TSDoc added across the sources now would conflict with the merge from own-tessellator. Nothing written or changed yet.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [The problem](#the-problem)
+* [What exists (measured 2026-12-10)](#what-exists-measured-2026-12-10)
+* [The toolchain question: TypeScript 7](#the-toolchain-question-typescript-7)
+* [C and C++ surfaces (measured 2026-12-10)](#c-and-c-surfaces-measured-2026-12-10)
+* [Decisions to make (each to the user, one at a time)](#decisions-to-make-each-to-the-user-one-at-a-time)
+* [Steps](#steps)
+* [Checks](#checks)
+<!--typst-end-exclude-->
+
 ## The problem
 
 The READMEs' API sections (cad-scene's "The API"; the `## API` sections of cad-geom, cad-heal, cad-oracle and tess-kerne; the name lists in several `## Usage` sections) list exported names with no parameters, no description per name, and no links to the code or to a full description. They aren't usable as reference documentation.
@@ -45,7 +57,7 @@ Three tiers, by who calls them:
 
 ## Decisions to make (each to the user, one at a time)
 
-1. **The generator:** per the options above (try 1, else 2).
+1. **The generator:** decided (the user, 2026-12-12): option 2, TypeDoc on a pinned TypeScript 6 of its own, since no TypeDoc release supports TypeScript 7 yet (TypeDoc 0.28.20 accepts 5.0 to 6.0; TypeScript 7.1 still a release candidate); option 1 by changing the pin once a TypeDoc release supports 7.1. With it, the root `package.json`'s `typescript` pinned exactly (now `^7.0.2`). Started when the roadmap's wave 1 begins ([`2026-12-12-roadmap-plan.md`](2026-12-12-roadmap-plan.md)).
 2. **The output:** hosted HTML (for example `https://ncotb.github.io/kerne/api/`, deployed with the viewer: searchable, nicer to browse; not on GitHub's file view or npm), or Markdown committed in each package (for example `packages/<p>/docs/api/`: readable on GitHub and npm and through `scripts/md2pdf.sh`; hundreds of generated files, each regenerated with its source, a staleness test as cad-scene's codes table has).
 3. **The READMEs' API sections:** replaced by a short overview of each package's main entry points (a few names, each a link into the reference) plus the link to the whole reference; or removed in favour of the link alone.
 4. **C and C++:** which tiers get a reference (1, and 2 as a contributor reference, is the suggestion), with which generator, and where it lives beside the TypeScript one.

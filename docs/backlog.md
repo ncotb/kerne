@@ -2,6 +2,19 @@
 
 Known work not yet scheduled. Work that belongs to one package is in that package's `docs/dev-notes.md`, under "Backlog"; this list holds the rest: new formats, work across packages, the tests', and open questions.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Each package's](#each-packages)
+* [Formats](#formats)
+* [Geometry and tessellation](#geometry-and-tessellation)
+* [Tests and checks](#tests-and-checks)
+* [Dependencies](#dependencies)
+* [Documentation](#documentation)
+* [Open questions](#open-questions)
+* [Evaluated, not taken](#evaluated-not-taken)
+<!--typst-end-exclude-->
+
 ## Each package's
 
 - STEP: [step-parser](../packages/step-parser/docs/dev-notes.md) (large files, Part 21 edition 3), [step-schemas](../packages/step-schemas/docs/dev-notes.md) (dictionaries, WHERE rules), [step-import](../packages/step-import/docs/dev-notes.md) (PMI, attributes, materials, SHUOs, tessellated extras, styles).

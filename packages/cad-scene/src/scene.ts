@@ -250,9 +250,12 @@ export interface Brep {
    */
   analysis?: BrepAnalysis;
   /**
-   * How long healing this part took (milliseconds of wall time in the thread or worker it healed in: cad-heal's
-   * HealedPart.ms), where healScene healed it; absent where it wasn't healed or its healing failed. Not part of the
-   * model or its analysis: it changes with the host's load.
+   * How long the healing that made the model took (milliseconds of wall time in the thread or worker it healed in:
+   * cad-heal's HealedPart.ms). Present exactly where cad-brep's healingOf(model, analysis) says the model is a healed
+   * one (a healing row whose fixes aren't 0; a model healing off put back as its source is not): cad-heal's healScene
+   * keeps it where healing again fails elsewhere or gives the model back as it was, and whatever replaces the model
+   * with another (rigid.ts's copies) drops it with the analysis. Not part of the model or its analysis: it changes
+   * with the host's load.
    */
   healMs?: number;
   /**

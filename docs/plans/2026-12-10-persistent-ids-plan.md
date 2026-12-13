@@ -2,6 +2,17 @@
 
 Written 2026-12-10 on viewer-refinement (after 6f0feb03). The goal: every referable thing in a scene (scene nodes, B-rep rows, mesh faces and lines) has an integer id that is unique, never reused, and kept across our own save and load and across our own edits, so references to them (view links, recordings, selections, a future kernel's operation history) can be persistent within one scene's life. How other open source CAD systems name faces, edges and vertices persistently is surveyed in the appendix.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Scope and caveats (the user's)](#scope-and-caveats-the-users)
+* [Where ids are today (findings)](#where-ids-are-today-findings)
+* [Decisions to make (each to the user, one at a time)](#decisions-to-make-each-to-the-user-one-at-a-time)
+* [Steps](#steps)
+* [Tests and checks](#tests-and-checks)
+* [Appendix: persistent naming in open source CAD](#appendix-persistent-naming-in-open-source-cad)
+<!--typst-end-exclude-->
+
 ## Scope and caveats (the user's)
 
 - **Within one scene's life:** a file imported once, then healed, edited by our own (future) kernel operations, and saved and loaded in our own format (`2026-12-10-scene-format-evaluation.md`: the lean is JSON plus raw buffers in a zip container).

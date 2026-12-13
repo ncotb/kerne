@@ -65,7 +65,7 @@ test('the parts\' times: each phase\'s, by part, its jobs\' from a worker taking
     const s = healTestScene(), feed = partFeed();
     const healer: PartHealer = async (req, _p, meter) => {
       await pool.run({ ...fake, export: 'fakeJob' }, { mode: 'wait', ms: heals[req.source!.id - 100] }, { meter });
-      return { model: req.model, changed: false, diagnostics: [], ms: 0 };
+      return { model: req.model, changed: false, state: 'healed', diagnostics: [], ms: 0 };
     };
     // (A backend in the pool that waits a part's delay, its request's meter told by the pool.)
     const tess: Tessellator = {

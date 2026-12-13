@@ -4,6 +4,7 @@
 // target; and chooseFace, the choice between two backends' meshes of a face by their classes (the same README).
 // The one place the levels are defined.
 
+import type { BrepData } from '@ncotb/cad-brep';
 import { AREA, CHECK, EXPECTED, ORIENTATION } from './records.ts';
 import type { FaceRecords } from './tessellator.ts';
 
@@ -61,11 +62,12 @@ export interface Target {
    * free-form faces' stretch capped from the start, the budgets past which those caps give way, shape flips after
    * meshing; sent in each request (TessellationRequest's minAngle, maxEdge, elementaryStretchCap,
    * elementaryWidthSize, freeFormStretchCap, elementaryStretchBudget, freeFormStretchBudget, flipShape), which
-   * backends that can't aim at one ignore.
+   * backends that can't aim at one ignore. `deflectionFloor`: the linear deflection's floor as a fraction of the
+   * part's size (deflectionFor), so a very large part meshes coarser; absent: none.
    */
   meshing: { minAngle: number; maxEdge?: number; elementaryStretchCap?: number; elementaryWidthSize?: number;
     freeFormStretchCap?: number; elementaryStretchBudget?: number; freeFormStretchBudget?: number;
-    flipShape?: boolean };
+    flipShape?: boolean; deflectionFloor?: number };
   /**
    * Where FallbackTessellator asks the fallback for a part: wherever a primary face is in error under the target
    * (`error`), or wherever one misses any true limit, warned of or in error (`warn`); and wherever the part failed.
@@ -92,7 +94,8 @@ export const H_MULTIPLE = 64;
 const common = { 'crit-complete': { error: 1 }, 'crit-oriented': { warn: 1 }, 'crit-turned': { warn: 1 },
   'crit-triangles': { error: 1 }, 'crit-degenerate': { warn: 1 }, 'crit-self-intersection': {} };
 export const TARGETS: Readonly<Record<TargetName, Target>> = {
-  rendering: { name: 'rendering', ceiling: DESKTOP_CEILING, fallbackOn: 'error', meshing: { minAngle: deg(10) },
+  rendering: { name: 'rendering', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
+    meshing: { minAngle: deg(10), deflectionFloor: 1e-5 },
     levels: { ...common, 'crit-manifold': { warn: 1 }, 'crit-area': { warn: 1, errorFraction: 0.25 },
       'crit-distance': { warn: 1, error: 10 }, 'crit-angle': { warn: 1 },
       'crit-folds': { warn: 1, warnFraction: 0.001, errorFraction: 0.05 }, 'crit-smallest-angle': {},
@@ -111,6 +114,37 @@ export const TARGETS: Readonly<Record<TargetName, Target>> = {
       'crit-folds': { warn: 1, errorFraction: 0.001 }, 'crit-smallest-angle': { warn: 1, error: 1.5 },
       'crit-longest-edge': { warn: 1, error: 1.5 } } },
 };
+
+/**
+ * A part's size for the deflection floor: the diagonal of its B-rep vertices' box (finite points; 0 for none), from the
+ * model itself, so it follows the model's hash (a cache's key, meshing again) and nothing else.
+ */
+export function modelSize(model: BrepData): number {
+  const p = model.vertex.point, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  let any = false;
+  for (let i = 0; i + 2 < p.length; i += 3) {
+    const x = p[i]!, y = p[i + 1]!, z = p[i + 2]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    any = true;
+    if (x < lo[0]!) lo[0] = x;
+    if (x > hi[0]!) hi[0] = x;
+    if (y < lo[1]!) lo[1] = y;
+    if (y > hi[1]!) hi[1] = y;
+    if (z < lo[2]!) lo[2] = z;
+    if (z > hi[2]!) hi[2] = z;
+  }
+  return any ? Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) : 0;
+}
+
+/**
+ * The linear deflection a part is meshed and judged at under `target`: the one asked, or the target's floor
+ * (meshing.deflectionFloor x `size`, the part's: modelSize) where that's larger. Every request, judgement and choice
+ * of a level under a target takes it from here, so triage judges against the deflection the mesh was made at.
+ */
+export function deflectionFor(target: Target | undefined, linearDeflection: number, size: number): number {
+  const f = target?.meshing.deflectionFloor;
+  return f === undefined || !(size > 0) ? linearDeflection : Math.max(linearDeflection, f * size);
+}
 
 /**
  * A part's time limit in a worker under `target`, ms: the target's (Target.limits), the host's own (`hostMs`, where it

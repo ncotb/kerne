@@ -4,6 +4,17 @@
 
 Scene model to 3MF (core specification, zipped with fflate).
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [What it writes](#what-it-writes)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh

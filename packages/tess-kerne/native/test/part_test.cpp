@@ -291,10 +291,10 @@ TEST_CASE("a cusp on a side of the domain (sideCusp): two edges' uses clamped on
   "inside the face, no collinear overlap left by repairTouches at the first sampling or after the rounds, the face "
   "meshed; so in a strip narrower than the tolerance (sideCuspNarrow), after the rounds; none laid outside the domain "
   "where the loop crosses itself (sideCuspShort, left failed); bug31251_Albatros #832 unhealed "
-  "(albatrosCollinearSide), its uses past the tolerance, left failed") {
+  "(albatrosCollinearSide), its uses past the tolerance in 3D, judged on the surface: meshed, its cusp off the side") {
   // (sideCusp's moved run: points whose 3D x is past 1, their (u, v) off the side, inside, where none was. Albatros's
-  // face at these options is left with 40, 92 and 374 overlaps after the rounds: its two curves 0.08 to 0.9 um apart
-  // under a tolerance of 1e-5 mm, collinear only through the clamping: tess-kerne's backlog.)
+  // two curves are 0.08 to 0.9 um apart under a tolerance of 1e-5 mm, collinear only through the clamping: judged by
+  // their 3D points it was left with 40, 92 and 374 overlaps after the rounds, and failed.)
   for (double d : {0.1, 0.01, 0.002}) {
     for (const char* name : {"sideCusp", "sideCuspNarrow", "sideCuspShort"}) {
       const bool full = !std::strcmp(name, "sideCusp"), meshed = std::strcmp(name, "sideCuspShort") != 0;
@@ -319,11 +319,21 @@ TEST_CASE("a cusp on a side of the domain (sideCusp): two edges' uses clamped on
           inside, outside, static_cast<int>(fm.status), fm.cause.c_str());
       CHECK(ok);
     }
+    // (Albatros's cusp on u = 1 for v in 2.58e-4 to 3.33e-4: judged on the surface, its moved points off the side.)
     cadgeom::Model a = load("albatrosCollinearSide");
     REQUIRE(a.ok());
     PartMesher pa(a, options(d, 0.26));
-    CHECK(pa.face(0).status != cadgeom::Status::ok);
-    CHECK(collinearOverlaps(pa.edges().face(0)) > 0);
+    const FaceBoundary al = pa.edges().face(0);
+    int off = 0;
+    for (const auto& L : al.loops)
+      for (const BoundaryPoint& q : L) off += q.uv.y >= 2.5e-4 && q.uv.y <= 3.4e-4 && q.uv.x < 1;
+    const int alOverlaps = collinearOverlaps(al);
+    if (pa.face(0).status != cadgeom::Status::ok || alOverlaps || !off)
+      std::printf("  albatrosCollinearSide d %g: status %d (%s), overlaps %d, %d off the side\n", d,
+        static_cast<int>(pa.face(0).status), pa.face(0).cause.c_str(), alOverlaps, off);
+    CHECK(pa.face(0).status == cadgeom::Status::ok);
+    CHECK_EQ(alOverlaps, 0);
+    CHECK(off > 0);
   }
 }
 
@@ -898,16 +908,16 @@ TEST_CASE("a spike on a plane (spikePlane): its point on the next-but-one segmen
   }
   // (clampedCorner at d = 0.1: its sample 0.02 from the corner kept, both feet clamped onto u = 1, the loop running
   // down to the corner and back up the side, the sample's foot on the side: moved off it, the face meshed. Under a
-  // tolerance of 0.01, clampedCornerTight, the sample is past it: left, the face refused.)
+  // tolerance of 0.01, clampedCornerTight, the sample is past it in 3D, its move refused so: judged on the surface,
+  // where the side's points stand, moved too.)
   for (const char* name : {"clampedCorner", "clampedCornerTight"}) {
     cadgeom::Model m = load(name);
     REQUIRE(m.ok());
     PartMesher pm(m, options(0.1, 0.26));
-    const bool tight = std::strcmp(name, "clampedCornerTight") == 0;
-    if ((pm.face(0).status == cadgeom::Status::ok) == tight)
+    if (pm.face(0).status != cadgeom::Status::ok)
       std::printf("  %s: status %d (%s), repaired %d\n", name, static_cast<int>(pm.face(0).status),
         pm.face(0).cause.c_str(), pm.face(0).foldsRepaired);
-    CHECK((pm.face(0).status == cadgeom::Status::ok) != tight);
+    CHECK(pm.face(0).status == cadgeom::Status::ok);
   }
 }
 

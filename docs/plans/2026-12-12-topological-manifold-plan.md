@@ -2,6 +2,16 @@
 
 A work plan (after 0.5.0). The user approved the direction on 2026-12-12; the decisions marked below are still theirs. No library is imported and nothing here is specific to any one consumer: the aim is that a mesh in memory says, by data, which of its vertices are one point, so that "manifold" is a property of its index topology rather than the answer of a check that welds by position.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [The problem](#the-problem)
+* [The representation](#the-representation)
+* [Steps](#steps)
+* [Decisions for the user](#decisions-for-the-user)
+* [Not in this plan](#not-in-this-plan)
+<!--typst-end-exclude-->
+
 ## The problem
 
 A mesh in memory (`Mesh`, `TessellationResult`) is split at every face boundary: each face has its own vertices, with its own surface normals, so a cube is 24 vertices and, as an index buffer, six disconnected squares. Split vertices are right for shading and for single-index formats (glTF, three.js, GPU buffers). But every "is it manifold, is it closed" answer today comes from welding by exact position first: cad-scene's `weld` (mesh.ts) behind `manifoldProblems`, the open edges (open-edges.ts), the records (records.ts), orientation (orient.ts), the 3MF exporter, and the viewer's closure test (kerne-gui closure.ts). So:

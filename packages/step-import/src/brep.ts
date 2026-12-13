@@ -129,10 +129,13 @@ export function largestIdOf(r: Reader): number {
   return n;
 }
 
+/** The join's tolerance where the file gives no uncertainty, in its length unit (the builder's joinTolerance). */
+const JOIN_IN_UNIT = 1e-6;
+
 /** The B-rep of a shape representation's items (positions), in its unit. */
 export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: Warn): StepBrepResult {
   const b = new BrepBuilder(o.uncertainty !== undefined ? { uncertainty: o.uncertainty } : {},
-    { firstFreshId: largestIdOf(r) + 1 });
+    { firstFreshId: largestIdOf(r) + 1, joinTolerance: JOIN_IN_UNIT * o.length });
   const A = o.angle, L = o.length;
   const counts: Record<string, number> = {};
   const count = (k: string) => { counts[k] = (counts[k] ?? 0) + 1; };

@@ -2,6 +2,14 @@
 
 Notes for anything touching licenses, contributions, or code that could derive from another project. *Not legal advice.*
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [The project's licenses](#the-projects-licenses)
+* [OCCT and clean-room discipline](#occt-and-clean-room-discipline)
+* [Other sources](#other-sources)
+<!--typst-end-exclude-->
+
 ## The project's licenses
 
 - AGPL-3.0-only (version 3 only) for every package, the viewer and the tools, except `kerne-occt`, which stays LGPL-2.1 with the Open CASCADE exception, as OCCT is (it links OCCT itself, hence its own package). Versions before 0.2.0 were Apache-2.0.

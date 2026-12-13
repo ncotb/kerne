@@ -135,8 +135,10 @@ function stretchPart(part: Part, of: number, k: M3, keepMeasures: boolean): { pa
       }
       out.brep = { ...part.brep, model: data, ...(vertexBox ? { vertexBox } : {}) };
       if (!vertexBox) delete out.brep.vertexBox;
-      // An analysis is tied to its model's bytes; this copy is another model (healing analyses it again).
+      // An analysis is tied to its model's bytes; this copy is another model (healing analyses it again), not a healed
+      // one, so without a healing time either.
       delete out.brep.analysis;
+      delete out.brep.healMs;
     }
   }
   if (part.measures && s !== undefined && !keepMeasures) {

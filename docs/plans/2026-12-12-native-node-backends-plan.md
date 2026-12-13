@@ -2,6 +2,17 @@
 
 A work plan (after 0.5.0), from `docs/backlog.md`'s "Native backends for Node". The direction is in the backlog; the decisions marked below are the user's.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [The goal](#the-goal)
+* [Why](#why)
+* [What we have](#what-we-have)
+* [Steps](#steps)
+* [Decisions for the user](#decisions-for-the-user)
+* [Not in this plan](#not-in-this-plan)
+<!--typst-end-exclude-->
+
 ## The goal
 
 The CLI (`kerne-cli`, `stepconv`) and other Node consumers run our native modules (tess-kerne, cad-geom, cad-oracle, and in turn SMLib and OCCT) as native code through Node-API, instead of their WebAssembly builds. Browsers keep the WebAssembly modules unchanged, and Node falls back to them wherever no native build is installed for the platform. Nothing changes for callers: the same `Tessellator` interface, the same results, chosen by the package's export conditions and what's installed.

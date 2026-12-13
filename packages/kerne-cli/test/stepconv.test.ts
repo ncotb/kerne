@@ -57,10 +57,10 @@ test('stepconv: the same file as the library pipeline, in a worker pool and on t
     assert.equal(r.code, 0, r.stderr);
     assert.equal(fs.readFileSync(out, 'utf8'), expected, `workers ${workers}`);
     // (Healed by default: healing's time; on the five parts, their tolerances grown and p-curves kept off by at most
-    // 1e-3 mm, notes, not warnings.)
+    // 1e-3 mm, and four parts' edges' ranges put on their p-curves' domains, notes, not warnings.)
     assert.deepEqual([counted(r), Math.round(r.summary!.bytesWritten / 1e5), meshing(r), r.summary!.healed,
       Object.keys(r.summary!.times), bySeverity(r)], [[5, 5, 5, 18, 8048], 2, ['medium', 0.1, 15, 7.5], true,
-      ['import', 'tessellate', 'export', 'work'], [0, 0, 10]]);
+      ['import', 'tessellate', 'export', 'work'], [0, 0, 14]]);
   }
   const loaded = load(expected);
   assert.equal(loaded.name, 'as1-oc-214-mat');
@@ -560,11 +560,13 @@ test("stepconv: a broken file's problems are warnings, nothing printed but the o
     assert.equal(r.status, 0);
     assert.ok(JSON.parse(r.stdout).object, `workers ${workers}`);
     // Nothing on standard error but the summary's lines: parts, times, healing's and meshing's by part, the
-    // counts, then the first 20 errors and warnings and a line saying there are more.
-    const listedLines = Math.min(20, d.diagnostics.errors + d.diagnostics.warnings) + 1;
+    // counts, then the first 20 errors and warnings and, past 20, a line saying there are more.
+    const problems = d.diagnostics.errors + d.diagnostics.warnings;
+    const listedLines = Math.min(20, problems) + (problems > 20 ? 1 : 0);
     assert.equal(r.stderr.split('\n').length - 1, 4 + listedLines, r.stderr);
-    // (Healed by default: healing's warnings among them.)
-    assert.deepEqual([d.diagnostics.errors, d.diagnostics.warnings, d.diagnostics.notes], [3, 39, 0]);
+    // (Healed by default: healing's warnings among them, and its notes of p-curves rewritten in their edges' parameters
+    // and ranges put on their domains.)
+    assert.deepEqual([d.diagnostics.errors, d.diagnostics.warnings, d.diagnostics.notes], [3, 16, 23]);
     const dangling = d.diagnostics.list.filter((x) => x.code === 'import.danglingRefs' && x.source?.id === 392938);
     assert.deepEqual(dangling.map((x) => x.severity), ['warning']);
     const ids = (dangling[0]!.data as { ids: number[] }).ids;

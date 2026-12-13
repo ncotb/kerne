@@ -64,7 +64,7 @@ export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> exte
 }
 
 /** The module's C API version this layer speaks (cg_api_version). */
-const API_VERSION = 3;
+const API_VERSION = 4;
 
 type Fn = (...args: number[]) => number;
 interface GeomExports {
@@ -239,8 +239,10 @@ export interface FaceInfo {
   poles: { isoU: boolean; at: number }[];
   /** Its coedges whose p-curve range is the p-curve's own, its curve's parameters missing its vertices. */
   ownRanges: number;
-  /** Its coedges without a p-curve, their edges' curves projected. */
+  /** Its coedges without a p-curve, or with one wholly off the surface's domain, their edges' curves projected. */
   projected: number;
+  /** Of those, the ones with a p-curve wholly off the surface's domain (by more than rounding, its unperiodic way). */
+  offDomain: number;
   /**
    * Of those, the ones placed on their feet though not within the edge's tolerance (project.h's offSurfaceLimit, the
    * mesher's rule): the curve off the surface, or no fit within it; and the worst such p-curve's deviation.
@@ -746,15 +748,15 @@ export class Geometry {
 
   /** The face's loops as geom2d sees them: the 3D tolerance used, the periods, the edge loops, the pole lines. */
   faceInfo(face: number, tol3d = NaN): FaceInfo {
-    const [s, out] = this.call('face_info', face, tol3d, { out: 'f64', n: 10 });
+    const [s, out] = this.call('face_info', face, tol3d, { out: 'f64', n: 11 });
     if (s !== 0) {
       return { status: faceStatus(s), tolerance: NaN, uPeriod: 0, vPeriod: 0, loops: 0, poles: [], ownRanges: 0,
-        projected: 0, placedOffSurface: 0, placedUnfitted: 0, placedError: 0 };
+        projected: 0, offDomain: 0, placedOffSurface: 0, placedUnfitted: 0, placedError: 0 };
     }
     const o = out as Float64Array, v = this.scratch(), poles: FaceInfo['poles'] = [];
     for (let i = 0; i < o[4]!; i++) poles.push({ isoU: v[2 * i] === 1, at: v[2 * i + 1]! });
     return { status: 'ok', tolerance: o[0]!, uPeriod: o[1]!, vPeriod: o[2]!, loops: o[3]!, poles, ownRanges: o[5]!,
-      projected: o[6]!, placedOffSurface: o[7]!, placedUnfitted: o[8]!, placedError: o[9]! };
+      projected: o[6]!, offDomain: o[10]!, placedOffSurface: o[7]!, placedUnfitted: o[8]!, placedError: o[9]! };
   }
 
   /**

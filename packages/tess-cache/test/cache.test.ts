@@ -47,8 +47,8 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
       offSurface: { kind: 'vertex', id: 4, distance: 0.25 } }];
     r.backend = 'a 1, with 1 face by b 1';
     // A backend's account of its run (kerne-smlib's).
-    r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, folded: 4, unjoined: 5,
-      times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
+    r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, remeasured: 2, remeasuredFine: 1, folded: 4,
+      unjoined: 5, times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
     // tess-kerne's account of its run.
     r.kerne = { failedFaces: [{ entityId: 13, status: 'invalidModel', kind: 'boundaryCrossing', cause: 'x; y' }],
       unsplit: [12], capped: [], unsettled: [], sampled: [12], splitsDropped: [{ entityId: 12, count: 2 }],
@@ -125,22 +125,22 @@ test('keys are the same where crypto.subtle is missing (insecure contexts), and 
     assert.equal(await cacheKey(info, req), k);
     assert.deepEqual(await keyPrefix(info), p);
   } finally { Object.defineProperty(globalThis, 'crypto', own); }
-  const prefix = createHash('sha256').update(JSON.stringify([10, 'fake', '1'])).digest('hex').slice(0, 12);
-  assert.equal(p.version, `F10_fake_${prefix}_`);
-  assert.equal(FORMAT_TAG, 'F10_');
+  const prefix = createHash('sha256').update(JSON.stringify([11, 'fake', '1'])).digest('hex').slice(0, 12);
+  assert.equal(p.version, `F11_fake_${prefix}_`);
+  assert.equal(FORMAT_TAG, 'F11_');
 });
 
 test('the key changes with the backend, every request option and the payload, and only with them', async () => {
   const k = await cacheKey(info, req);
-  assert.match(k, /^F10_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
+  assert.match(k, /^F11_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
   const p = await keyPrefix(info);
-  assert.equal(p.backend, 'F10_fake_');
+  assert.equal(p.backend, 'F11_fake_');
   assert.ok(k.startsWith(p.version) && p.version.startsWith(p.backend));
-  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F10_fake_');
+  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F11_fake_');
   assert.notEqual((await keyPrefix({ ...info, version: '2' })).version, p.version);
-  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F10_occt-8-1-x-y_');
-  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F10_-_');
-  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F10_${'a'.repeat(32)}_`);
+  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F11_occt-8-1-x-y_');
+  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F11_-_');
+  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F11_${'a'.repeat(32)}_`);
   assert.equal(await cacheKey({ ...info }, { ...req, data: new Uint8Array([1, 2, 3]) }), k);
   // Nor do edges and measures (an entry records whether its request asked for them).
   assert.equal(await cacheKey(info, { ...req, measures: true }), k);
@@ -404,7 +404,7 @@ test('an entry stored under format 8\'s key (diagnostics without the target\'s, 
     const store = new MemoryStore();
     const fake = new Fake();
     const now = await cacheKey(fake.info, r0());
-    const old = now.replace(/^F10_/, 'F9_');
+    const old = now.replace(/^F11_/, 'F10_');
     assert.notEqual(old, now);
     // (A well-formed entry, so only its key keeps it from being read.)
     await store.set(old, encodeEntry({ at: 1, result: result(true), edges: true, measures: true }));

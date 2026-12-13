@@ -2,6 +2,17 @@
 
 The backlog item ([`docs/backlog.md`](../backlog.md), "Geometry and tessellation"): "The TypeScript interrogation still sampled, moved onto cad-geom or kept with its limits stated". To be done after the 0.5.0 release. The findings below are from own-tessellator 89fdacf8 (2026-12-10) and the Lead's answers that day; check them against the branch the work starts from. Updated 2026-12-12 against viewer-refinement 9bd58f06, after its 0.5.0 merge: `Brep.outline` is gone (7977480e), and cad-geom's dependency on cad-brep is a runtime one.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Status](#status)
+* [What is sampled, and who calls it](#what-is-sampled-and-who-calls-it)
+* [What cad-geom already has (the Lead)](#what-cad-geom-already-has-the-lead)
+* [Dependencies](#dependencies)
+* [Decisions](#decisions)
+* [Steps](#steps)
+<!--typst-end-exclude-->
+
 ## Status
 
 - The item is open. It hasn't changed since d86de86f, and cad-brep's dev notes still say "this layer stays sampled".

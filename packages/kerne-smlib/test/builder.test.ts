@@ -47,9 +47,10 @@ test('a whole part\'s failure by return code: the builder\'s refusal, a throw, o
 
 test('a meshed part: its faces failed and left out with their ids, its open edges with theirs', () => {
   const { stats, diagnostics } = meshDiagnostics({ failures: 2, leftOut: 1, failedFaces: [8, 3], leftOutFaces: [11],
-    unjoined: 3, unjoinedEdges: [20, 21], retried: 2, improved: 1, folded: 4,
+    unjoined: 3, unjoinedEdges: [20, 21], retried: 2, improved: 1, remeasured: 5, remeasuredFine: 3, folded: 4,
     tessStatuses: [[1001, 3], [1003, 1]], tessStatusFaces: [17] });
-  assert.deepEqual(stats, { failures: 2, leftOut: 1, retried: 2, improved: 1, folded: 4, unjoined: 3 });
+  assert.deepEqual(stats, { failures: 2, leftOut: 1, retried: 2, improved: 1, remeasured: 5, remeasuredFine: 3,
+    folded: 4, unjoined: 3 });
   assert.deepEqual(diagnostics, [
     coded('error', 'mesh.facesFailed', { count: 3, faces: [8, 3, 11] }),
     coded('info', 'smlib.retried', { retried: 2, improved: 1 }),
