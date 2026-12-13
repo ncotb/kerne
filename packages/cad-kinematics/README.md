@@ -43,7 +43,7 @@ Rigid motions in 3D, with no dependencies (`src/index.ts`): the exponential and 
 
 ### Conventions
 
-Matrices are column-major `Float64Array`s, as cad-scene's: a rotation is 3x3 (`R[c * 3 + r]`), a pose 4x4 (`T[c * 4 + r]`), a rotation $R$ and a translation $p$ with the last row $0\ 0\ 0\ 1$:
+Matrices are `Float64Array`s in column-major order, as cad-scene's: the entry in row $r$ and column $c$ (both from 0) is at index `c * 3 + r` of a rotation's 9 numbers, 3x3, and at `c * 4 + r` of a pose's 16, 4x4, so each column's entries are consecutive. A pose holds a rotation $R$ and a translation $p$, its last row $0\ 0\ 0\ 1$:
 
 $$
 T = \begin{bmatrix} R & p \cr 0 & 1 \end{bmatrix}
