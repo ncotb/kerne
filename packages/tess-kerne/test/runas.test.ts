@@ -5,6 +5,7 @@
 // are the same, positions within a few float steps), report progress, and stop when the progress function throws.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { hasCode, MESH_PROFILES, TARGETS, type TessellationResult } from '@ncotb/cad-scene';
@@ -108,4 +109,26 @@ test('runAs native: progress reported; a progress function that throws stops the
   await assert.rejects(n.tessellate(req(data), () => { throw new Stop(); }), Stop);
   const r = await n.tessellate(req(data));
   assert.ok(r.indices.length > 0 && !unavailable(r));
+});
+
+// (The budget reaches the build only through its setter, and a test model can't need half a machine's memory: the
+// test watches the setter.)
+test('runAs: the memory budget each call is given: natively half the machine\'s memory, the WebAssembly module\'s '
+  + 'own default otherwise (-1); an init\'s or a request\'s budget either way', async (t) => {
+  const seen = async (runAs: 'native' | 'wasm', init: object, extra: object) => {
+    const k = new KerneTessellator();
+    await k.init({ runAs, ...init });
+    const core = (k as unknown as { m: { _tc_set_memory_budget: (b: number) => void } }).m;
+    const set = core._tc_set_memory_budget, got: number[] = [];
+    core._tc_set_memory_budget = (b) => { got.push(b); set(b); };
+    await k.tessellate({ ...req(cube()), ...extra });
+    return got;
+  };
+  assert.deepEqual(await seen('wasm', {}, {}), [-1]);
+  assert.deepEqual(await seen('wasm', { memoryBudget: 5e8 }, {}), [5e8]);
+  assert.deepEqual(await seen('wasm', { memoryBudget: 5e8 }, { memoryBudget: 7e8 }), [7e8]);
+  if (!fs.existsSync(binding)) return t.skip(notBuilt);
+  assert.deepEqual(await seen('native', {}, {}), [os.totalmem() / 2]);
+  assert.deepEqual(await seen('native', { memoryBudget: 5e8 }, {}), [5e8]);
+  assert.deepEqual(await seen('native', {}, { memoryBudget: 0 }), [0]);
 });
