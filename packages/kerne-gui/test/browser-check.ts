@@ -1791,19 +1791,22 @@ await check('tree menu hide and show', async () => {
   const a = r.after;
   const j = JSON.stringify({ ...a, rec: undefined });
   expect(JSON.stringify(ownItems(a.plain!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' && !a.plain!.open &&
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
+      '"Export..."]' && !a.plain!.open &&
     JSON.stringify(a.plain!.own) === '{"hidden":true}' && a.plain!.hidden && !a.plain!.drawn, `Hide: ${j}`);
   expect(JSON.stringify(ownItems(a.shown!.items)) ===
     '["Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance..."]' &&
+        '"Override Appearance...","Copy Tree Path",' +
+      '"Export..."]' &&
     JSON.stringify(a.shown!.own) === '{"hidden":false}' && !a.shown!.hidden && a.shown!.drawn, `Show: ${j}`);
   expect(JSON.stringify(a.hidden!.own) === '{"transparent":true,"alpha":0.5,"triangleEdges":true,"hidden":true}' &&
     a.hidden!.panel === 'hide', `Hide keeping the rest, the panel following: ${j}`);
   expect(a.removed!.own === null && !a.removed!.hidden && a.removed!.drawn && a.removed!.panel === 'inherit',
     `removed: ${j}`);
   expect(JSON.stringify(ownItems(a.after!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]',
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
+      '"Export..."]',
     `no Remove without: ${j}`);
   type Several = { items: string[]; open: boolean; owns: unknown[]; selected: number[]; focused: number };
   const mu = a.multi as unknown as { hide: Several; show: Several; remove: Several; outside: Several; opened: Several;
@@ -1824,7 +1827,8 @@ await check('tree menu hide and show', async () => {
     '"Remove Appearance Override 2","Override Appearance..."]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
     `Remove on the selection: ${j}`);
   expect(JSON.stringify(ownItems(mu.outside.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance..."]' &&
+      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
+      '"Export..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
   // The focus (the outlined row) moved to each row right-clicked.
@@ -8445,7 +8449,8 @@ await check('control folders', async () => {
     then: { on: { full: boolean; label: string; shown: string }; off: { full: boolean; label: string;
       shown: string } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
-  expect(a.file.join() === 'Open file...,Load Demo or URL...,Save original...,Export...,About...,Settings...',
+  expect(a.file.join() === 'Open file...,Open File Subtree...,Load Demo or URL...,Save original...,Export...,'
+    + 'About...,Settings...',
     `File: ${j}`);
   expect(a.view.join() === 'Show the tree,Faces, edges, curves, vertices,Render edges,Render vertices,' +
     'Triangle edges,Mesh edge detection...,Screenshot...,Link to this view...,Enter fullscreen,Zoom all,' +
