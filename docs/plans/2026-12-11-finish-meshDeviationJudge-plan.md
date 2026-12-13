@@ -40,12 +40,11 @@ Contents:
 
 `CHECK` today: `unchecked`, `measured` (the worst found; passes where within), `lowerBound` (stopped at the first point past the limit), `passed` (nothing past, no value), `failedUnmeasured`. The judge's value is the worst at its samples: a lower bound on the face's worst, whether it passes or not.
 
-Alternatives (a decision for the user):
+Decided by the user (2026-12-13): **new `CHECK` codes**, shaped to become the mesh-slots plan's enum in wave 2 (`measured | bounded | sampled | unmeasured | not-applicable`, its section 2), so that wave 2's change is a rename or a merge, not a redesign. The new code is `sampled` (5): the worst at the judge's samples, a value always present, a lower bound on the face's worst (wave 2's `sampled` under its own name; `lowerBound` merges into it then). tess-kerne's sampled faces take it where they report a value. The risk of codes (a consumer testing `=== CHECK.measured` reads a sampled value as no value) is met by one helper for "has a value" (`hasValue(check)`) used by every consumer (classify, `compareFaces`, the corpus checks), each tested with a sampled value, and a plant dropping `sampled` from the helper caught. The viewer reads no codes: it shows the `face.verdict` message, built from `CriterionFinding`, which gains `sampled` for the builder's words.
 
-- **A new column**, `sampled: Uint8Array` per face, bits for `crit-distance` and `crit-angle`. `CHECK` keeps meaning how the value relates to the limit. tess-kerne can set the `crit-angle` bit truthfully (its normals are always sampled), and the `crit-distance` bit on the faces it now counts in its "sampled" diagnostic.
-- **New `CHECK` codes** (`sampledMeasured`, `sampledPassed`). One column per criterion as now, but it mixes how a value was found with what it says.
+The alternative, not taken: **a new column**, `sampled: Uint8Array` per face, bits for `crit-distance` and `crit-angle`, `CHECK` keeping only how the value relates to the limit (one meaning per field, but one more column through the JSON, the cache and every consumer, and two fields to read for a value's standing).
 
-Either way: `RECORDS_VERSION` goes to 5 (cached records measured without the judge are meshed again where records are asked), `recordsJson` and `recordsFromJson` carry it, and the README's `FaceRecords` and `CHECK` tables say it.
+Then: `RECORDS_VERSION` goes to 5 (cached records measured without the judge are meshed again where records are asked), `recordsJson` and `recordsFromJson` carry it, and the README's `FaceRecords` and `CHECK` tables say it.
 
 Classifying under a target (`classify`): a sampled value past the limit is as much a failure as a measured one, since a sample never overstates. A sampled pass is a pass that may miss a point between samples. The viewer's face details should show "sampled" beside the value.
 
