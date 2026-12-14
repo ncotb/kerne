@@ -49,13 +49,44 @@ export function groups(docs: readonly string[], packageName: (dir: string) => st
   ].filter((g) => g.docs.length);
 }
 
-/** The index page: the documents' PDFs by their paths, in groups (groups). */
-export function indexHtml(docs: readonly string[], packageName?: (dir: string) => string): string {
+/** A document's title, its `#` heading (its code spans as plain text); its path where it has none. */
+export function titleOf(doc: string, root = repo): string {
+  const h = /^# (.+)$/m.exec(fs.readFileSync(path.join(root, doc), 'utf8'))?.[1];
+  return h ? h.replace(/`([^`]*)`/g, '$1').trim() : doc.replace(/\.md$/, '');
+}
+
+/**
+ * The index page: the documents' PDFs in groups (groups), named rather than by path: a package as one entry, its
+ * README (`3mf-export package readme`) with its other documents after it in parentheses (`dev notes`, or their titles);
+ * the repository's README as `kerne readme`; a plan by its title and its date (unless the title has it); every other
+ * document by its title.
+ */
+export function indexHtml(docs: readonly string[], packageName?: (dir: string) => string,
+  title: (doc: string) => string = (d) => titleOf(d)): string {
   const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  const sections = groups(docs, packageName).map((g) => `<h2>${esc(g.title)}</h2>\n<ul>\n${g.docs.map((d) => {
-    const pdf = d.replace(/\.md$/, '.pdf');
-    return `<li><a href="${esc(pdf)}">${esc(pdf)}</a></li>`;
-  }).join('\n')}\n</ul>`).join('\n');
+  const a = (d: string, text: string) => `<a href="${esc(d.replace(/\.md$/, '.pdf'))}">${esc(text)}</a>`;
+  const pkg = (d: string) => /^packages\/([^/]+)\//.exec(d)?.[1];
+  const name = (d: string) => {
+    if (d === 'README.md') return 'kerne readme';
+    if (path.basename(d) === 'dev-notes.md') return 'dev notes';
+    const date = /^docs\/plans\/(?:done\/)?(\d{4}-\d{2}-\d{2})-/.exec(d)?.[1];
+    // (Its date after a plan's title, unless the title says it.)
+    return date && !title(d).includes(date) ? `${title(d)} (${date})` : title(d);
+  };
+  const items = (g: { title: string; docs: string[] }) => {
+    if (g.title !== 'Packages') return g.docs.map((d) => `<li>${a(d, name(d))}</li>`);
+    // (Each package's documents together, as groups lists them: its README first.)
+    const byPackage = new Map<string, string[]>();
+    for (const d of g.docs) byPackage.set(pkg(d)!, [...byPackage.get(pkg(d)!) ?? [], d]);
+    return [...byPackage].map(([dir, ds]) => {
+      const readme = ds.find((d) => d === `packages/${dir}/README.md`);
+      const others = ds.filter((d) => d !== readme).map((d) => a(d, name(d)));
+      const head = readme ? a(readme, `${dir} package readme`) : `${esc(dir)} package`;
+      return `<li>${head}${others.length ? ` (${others.join(', ')})` : ''}</li>`;
+    });
+  };
+  const sections = groups(docs, packageName).map((g) => `<h2>${esc(g.title)}</h2>\n<ul>\n${items(g).join('\n')}\n`
+    + '</ul>').join('\n');
   return `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" `
     + `content="width=device-width, initial-scale=1"><title>kerne documents</title><style>body{font:16px/1.5 `
     + `system-ui,sans-serif;margin:2em auto;max-width:48em;padding:0 16px}</style></head><body>\n<h1>kerne `

@@ -10,7 +10,7 @@ The test corpus is separate: see `../test_corpus/README.md`. The system tools th
 
 | Directory | Upstream | Pinned at | Used by |
 |---|---|---|---|
-| `OCCT/` | https://github.com/Open-Cascade-SAS/OCCT | `3d097a0328` (2026-08-24, 8.1.0 development) | The custom Emscripten build of the OCCT tessellation backend: `../packages/kerne-occt/build-occt.sh` builds its static libraries (and `occt_overlay/test/` there links against them). |
+| `OCCT/` | https://github.com/Open-Cascade-SAS/OCCT | `3d097a0328` (2026-08-24, 8.1.0 development) | The custom Emscripten build of the OCCT tessellation backend: `../packages/kerne-occt/build-occt.sh` builds its static libraries. |
 | `stepcode/` | https://github.com/stepcode/stepcode | `24783b4485` (2026-09-28) | `data/ap203`, `ap203e2`, `ap214e3`, `ap242`: the EXPRESS schemas `npm run gen -w step-schemas` turns into `packages/step-schemas/dict/`, and that package's freshness test (skipped if the checkout is missing). The dictionaries are committed, so this is needed only to regenerate them. |
 | `usd-brep/` | https://github.com/NVIDIA-Omniverse/usd-brep | `3fd5b95485` (2026-10-21, release 1.0.1) | SMLib (`source/SMLib`) and its `SM_API` layer (`source/SM_API`), which `../packages/kerne-smlib/build-smlib.sh` builds for the SMLib tessellation backend; its `.agents/` notes document SMLib's B-rep model and operations. The rest (USD, Python, tools) unused. |
 | `eigen/` | https://gitlab.com/libeigen/eigen | `bc3b39870e` (release 5.0.1) | Header-only linear algebra for `../packages/cad-geom` and the packages built on it (`tess-kerne`); their `build.sh` refuses any header outside an allow-list of modules (`Core`, `Dense`, `LU`, `Cholesky`, `QR`, `SVD`, `Eigenvalues`, `Geometry`, `Householder`, `Jacobi`). |

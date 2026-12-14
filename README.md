@@ -103,7 +103,7 @@ None of these comes with the repository. `source env.sh` (below) checks every on
 | CMake | 3.10+ | configuring the OCCT build |
 | make | any | building OCCT |
 | Emscripten (emsdk) | 6.0.12 exactly, fetched | compiling OCCT, SMLib, our wrappers and our own C++ to WebAssembly; it brings its own clang, so the OCCT build needs no other C++ compiler. Not installed on the system: `scripts/fetch-emsdk.sh` installs the pinned emsdk and Emscripten into `third_party/emsdk/` (about 1.7 GB), which `env.sh` and the build scripts use whatever `emcc` the shell has |
-| a C/C++ toolchain for the host (Xcode command-line tools, or gcc) | any | `npm test`, which builds the C++ tests of `cad-geom`, `cad-oracle` and `tess-kerne` to run natively (under AddressSanitizer and UBSan), SMLib's native build (`T=native`), and the optional native test of the `VBernstein` patch (`packages/kerne-occt/occt_overlay/test/table_test.cpp`) |
+| a C/C++ toolchain for the host (Xcode command-line tools, or gcc) | any | `npm test`, which builds the C++ tests of `cad-geom`, `cad-oracle` and `tess-kerne` to run natively (under AddressSanitizer and UBSan), and SMLib's native build (`T=native`) |
 | python3 with `venv` | 3.8+, optional | extracting the JT, QIF and IGES specifications' text; the `VBernstein` patch's tests |
 | Typst | 0.15.1, fetched | `scripts/md2pdf.sh` (PDFs of the Markdown documents); not installed on the system: `scripts/fetch-typst.sh` fetches the official binary and the Typst packages it uses, pinned and checksummed, into `third_party/typst/` (`md2pdf.sh` does so itself on first use) |
 
