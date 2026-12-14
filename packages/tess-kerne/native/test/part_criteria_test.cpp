@@ -65,6 +65,92 @@ TEST_CASE("the criteria's facet tests on the boundary's own points (setBoundaryP
   CHECK(c->accept(thin));
 }
 
+TEST_CASE("the tilt on the boundary's own points takes a corner within its tolerance at the surface's point (as "
+  "cad-oracle's judge): tilted past the angle only past it, never refused; the turn as shipped whatever it") {
+  // (pcurveNear's plane, z = 0 at (x, y) = (u, v), floor 0.01, angle 0.26: the triangle (0, 0), (3, 0), (0, 3).)
+  cadgeom::Model m = load("pcurveNear");
+  REQUIRE(m.ok());
+  cadgeom::Status st;
+  auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  auto c = makeCriteria(m, 0, *s, cadgeom::Box2{{-3, 3}, {-3, 3}}, Deflections{0.1, 0.26}, st);
+  REQUIRE(c);
+  const Vec2 t[3] = {{0, 0}, {3, 0}, {0, 3}};
+  // The first corner's own point (2.5, 2.5, 0), 2.5 sqrt 2 = 3.536 from the surface's (0, 0, 0), turns the facet
+  // as shipped: refused within that tolerance too; not tilted for the record within it (the judge's facet the
+  // surface's), turned past it (a turn is past the angle).
+  c->setBoundaryPoints({{t[0], Vec3{2.5, 2.5, 0}, 3.6}});
+  CHECK(!c->accept(t));
+  CHECK(c->refusal(t) == Refusal::normalFacet);
+  CHECK(!c->tiltedPastTolerance(t));
+  c->setBoundaryPoints({{t[0], Vec3{2.5, 2.5, 0}, 3.5}});
+  CHECK(!c->accept(t));
+  CHECK(c->tiltedPastTolerance(t));
+  // Its own point h above the surface's: the facet's normal (3h, 3h, 9), atan(sqrt 2 h / 3) from the plane's, past
+  // 0.26 from h = 3 tan(0.26) / sqrt 2 = 0.5644 on. Accepted whatever h (the angle judged on the surface's points);
+  // tilted at h = 0.6 (0.2756 rad) past its tolerance 0.1, not within 0.7, nor at h = 0.5 (0.2315 rad).
+  c->setBoundaryPoints({{t[0], Vec3{0, 0, 0.6}, 0.1}});
+  CHECK(c->accept(t));
+  CHECK(c->tiltedPastTolerance(t));
+  c->setBoundaryPoints({{t[0], Vec3{0, 0, 0.6}, 0.7}});
+  CHECK(!c->tiltedPastTolerance(t));
+  c->setBoundaryPoints({{t[0], Vec3{0, 0, 0.5}, 0.1}});
+  CHECK(c->accept(t));
+  CHECK(!c->tiltedPastTolerance(t));
+  // Past the floor's thinness with its own point, its side alone judged: (0, 0), (3, 0), (0, 0.006), its first corner's
+  // own point (0, 0, 0.005), the facet's normal (3e-5, 0.015, 0.018), 0.0078 high over its longest side 3, 0.69 rad
+  // from the plane's: not tilted for the record. 0.008 up in y instead: (4e-5, 0.015, 0.024), 0.0094 high, still thin;
+  // 0.011 up, (5.5e-5, 0.015, 0.033), 0.0121 high: tilted, 0.43 rad.
+  for (const auto& [y, tilted] : {std::pair{0.006, false}, {0.008, false}, {0.011, true}}) {
+    const Vec2 thin[3] = {{0, 0}, {3, 0}, {0, y}};
+    c->setBoundaryPoints({{thin[0], Vec3{0, 0, 0.005}, 0}});
+    CHECK(c->tiltedPastTolerance(thin) == tilted);
+  }
+  // Without the boundary's points none is tilted; nor without an angle (0: no angle judged).
+  c->setBoundaryPoints({});
+  CHECK(!c->tiltedPastTolerance(t));
+  auto c0 = makeCriteria(m, 0, *s, cadgeom::Box2{{-3, 3}, {-3, 3}}, Deflections{0.1, 0}, st);
+  REQUIRE(c0);
+  c0->setBoundaryPoints({{t[0], Vec3{0, 0, 0.6}, 0.1}});
+  CHECK(!c0->tiltedPastTolerance(t));
+  // A facet the surface's own points tilt past the angle is no tilt of a gap's (normalsRefusal's to judge): on
+  // seamCylinder (radius 2), (0, 0), (1, 0), (0.5, 2) spans 1 rad round, its facet 0.5 rad from its side corners'
+  // normals; with a boundary point elsewhere, not tilted; its first corner's own point 0.5 out from the axis, tilted.
+  {
+    cadgeom::Model mc = load("seamCylinder");
+    auto sc = cadgeom::makeSurface(mc, mc.faceSurface(0), st);
+    auto cc = makeCriteria(mc, 0, *sc, cadgeom::Box2{{0, 2 * M_PI}, {0, 5}}, Deflections{0.01, 0.26}, st);
+    REQUIRE(cc);
+    const Vec2 wide[3] = {{0, 0}, {1, 0}, {0.5, 2}};
+    CHECK(cc->refusal(wide) != Refusal::none);
+    cc->setBoundaryPoints({{{3, 3}, Vec3{0, 0, 0}, 0}});
+    CHECK(!cc->tiltedPastTolerance(wide));
+    cadgeom::SurfacePoint q;
+    REQUIRE(sc->eval(0, 0, 0, q) == cadgeom::Status::ok);
+    cc->setBoundaryPoints({{wide[0], q.p + 0.25 * q.p, 0}});
+    CHECK(cc->tiltedPastTolerance(wide));
+  }
+  // At a pole (spheres' upper hemisphere, its pole at v = pi / 2), a corner there at the surface's point: the facet
+  // not judged (as the judge skips a pole's samples). The same triangle away from it, a corner's own point 0.3 out
+  // along its normal: tilted.
+  {
+    cadgeom::Model ms = load("spheres");
+    auto ss = cadgeom::makeSurface(ms, ms.faceSurface(1), st);
+    auto cs = makeCriteria(ms, 1, *ss, cadgeom::Box2{{0, 2 * M_PI}, {0, M_PI / 2}}, Deflections{0.01, 0.26}, st);
+    REQUIRE(cs);
+    for (const double v0 : {M_PI / 2, 0.5}) {
+      const Vec2 tri[3] = {{1, v0}, {1, v0 - 0.3}, {1.3, v0 - 0.3}};
+      Vec2 ccw[3] = {tri[0], tri[1], tri[2]};
+      if (cadgeom::cross(tri[1] - tri[0], tri[2] - tri[0]) < 0) std::swap(ccw[1], ccw[2]);
+      cadgeom::SurfacePoint q;
+      REQUIRE(ss->eval(tri[1].x, tri[1].y, 0, q) == cadgeom::Status::ok);
+      Vec3 n;
+      REQUIRE(ss->normal(tri[1].x, tri[1].y, n) == cadgeom::Status::ok);
+      cs->setBoundaryPoints({{tri[1], q.p + 0.3 * n, 0}});
+      CHECK(cs->tiltedPastTolerance(ccw) == (v0 != M_PI / 2));
+    }
+  }
+}
+
 TEST_CASE("a needle too thin for float32 to show its facet's side (at most 4 float32 steps high at its corners' "
   "largest coordinate from the output's origin) with a corner the mesher placed isn't refused for its facet's turn; "
   "with every corner the boundary's, or as a smooth pole's fan, it is") {
@@ -1366,7 +1452,7 @@ TEST_CASE("a fold (cad-geom's folds.h): a triangle with a corner within the floo
     std::unique_ptr<cadgeom::Surface> s4;
     auto b = criteria("doubledStrip", s4);
     REQUIRE(b);
-    std::vector<std::pair<Vec2, Vec3>> own;
+    std::vector<SurfaceCriteria::OwnPoint> own;
     for (Vec2 x : across) {
       cadgeom::SurfacePoint q;
       s4->eval(x.x, x.y, 0, q);

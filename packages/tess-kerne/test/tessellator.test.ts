@@ -1342,6 +1342,14 @@ test('reported: each meshed face\'s deviation and normal checks and point cap co
   const b = (await u.tessellate({ ...req('cube'), data: new Uint8Array(bulge.buffer), linearDeflection: 0.01 }))
     .reported![0]!;
   assert.deepEqual([b.deviationCheck, Math.round(b.deviation * 1e4) / 1e4], [CHECK.lowerBound, 0.5]);
+  // A plane's vertex 3 off it (liftedVertex): its facets there tilted past the angle, its normal check failed
+  // unmeasured; within the vertex's tolerance (3.01) passed.
+  const lifted = async (vertexTolerance: number) => {
+    const d = withIds(TESS_MODELS.liftedVertex().finish());
+    d.vertex.tolerance[0] = vertexTolerance;
+    return (await u.tessellate({ ...req('cube'), data: new Uint8Array(d.buffer) })).reported![0]!.normalCheck;
+  };
+  assert.deepEqual([await lifted(NaN), await lifted(3.01)], [CHECK.failedUnmeasured, CHECK.passed]);
   // The cube's planes: every check passed, each face's count its first meshing's (no split rounds on planes).
   const cube = await u.tessellate(req('cube'));
   const counts = u.expectedCounts(req('cube'));
