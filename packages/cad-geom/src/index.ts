@@ -38,6 +38,8 @@ export interface GeometryErrorData {
    * (cg_api_version where it has none), or its API version and this layer's.
    */
   module: { missing?: string; version?: { have: number; want: number } };
+  /** geomModule() called before a host loaded the module (init). */
+  notReady: Record<string, never>;
 }
 export type GeometryErrorCode = keyof GeometryErrorData;
 
@@ -48,6 +50,7 @@ const GEOMETRY_ERROR_MESSAGES: { readonly [C in GeometryErrorCode]: (d: Geometry
   module: (d) => `cad-geom: the module ${d.missing !== undefined ? `lacks ${d.missing}`
     : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-geom/build.sh `
     + 'module), with its glue from the same build',
+  notReady: () => 'cad-geom: the module is not loaded: await init() at startup, before geomModule()',
 };
 
 /** A Geometry's refusal: `code` its kind, `data` its facts, the message made from them. */
@@ -102,19 +105,32 @@ async function fetchBytes(url: URL): Promise<BufferSource> {
 }
 
 let defaultModule: Promise<GeomModule> | undefined;
+/** The module geomModule() answers: the first one init loaded. */
+let loaded: GeomModule | undefined;
 
 /**
  * Loads the module: a host's glue and wasm (a bundler's URLs, bytes, a compiled module), or the package's dist/ by
- * default, that one loaded once and shared.
+ * default, that one loaded once and shared. The first module loaded is the one geomModule() answers from then on: a
+ * host awaits init once at startup, and code that can't wait (synchronous callers) takes it from there.
  */
-export function init(opts?: GeomInitOptions): Promise<GeomModule> {
-  if (opts === undefined || (opts.glue === undefined && opts.wasm === undefined)) {
-    return defaultModule ??= load({}).catch((e) => {
+export async function init(opts?: GeomInitOptions): Promise<GeomModule> {
+  const m = await (opts === undefined || (opts.glue === undefined && opts.wasm === undefined)
+    ? defaultModule ??= load({}).catch((e) => {
       defaultModule = undefined;
       throw e;
-    });
-  }
-  return load(opts);
+    })
+    : load(opts));
+  loaded ??= m;
+  return m;
+}
+
+/**
+ * The module the host loaded (init's first), for synchronous callers; GeometryError 'notReady' before it's loaded:
+ * a host that didn't await init at startup, a bug to fix there, never answered by sampling instead.
+ */
+export function geomModule(): GeomModule {
+  if (loaded === undefined) throw new GeometryError('notReady', {});
+  return loaded;
 }
 
 async function load(opts: GeomInitOptions): Promise<GeomModule> {
