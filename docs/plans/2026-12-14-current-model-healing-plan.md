@@ -8,6 +8,7 @@ Contents:
 * [Decided (the user)](#decided-the-user)
 * [Where re-healing lives today (findings)](#where-re-healing-lives-today-findings)
 * [What changes](#what-changes)
+* [What a second healing must keep](#what-a-second-healing-must-keep)
 * [Steps](#steps)
 * [Tests and checks](#tests-and-checks)
 * [What the user should know](#what-the-user-should-know)
@@ -70,6 +71,7 @@ At 376004a8:
     - `edge.givenTolerance` and `vertex.givenTolerance`, which tess-kerne reads;
     - `pcurveFrom`;
     - `face.turned` and `shell.turned`, as facts about this healing. The oracle and the viewer read them; nothing turns anything back.
+  - Facts about the model that an earlier healing established, and that this healing neither redoes nor undoes, are carried forward. See [What a second healing must keep](#what-a-second-healing-must-keep).
   - `healing.strayPoles` becomes this healing's count. `heal.strayPoleKept` (its code, builder and data in cad-scene's `heal-codes.ts`) goes: a healing finds no stray poles that an earlier one moved.
 - **`compactCurves`:** every curve row nothing references is dropped, as the builder's `finish` drops them, so rule 13 holds with no exception. `trimsAsBases`'s stepped-past rows go the same way.
   - A test asserts that a healed model rebuilds byte for byte. Its fixtures are ones where pcurveReparam and pcurveReplace fire, plus `trimsAsBases`.
@@ -94,6 +96,39 @@ At 376004a8:
   - cad-scene README, where it says healing off puts sources back;
   - kerne-gui README's settings line (the viewer step);
   - the CHANGELOG.
+
+## What a second healing must keep
+
+An analysis written by healing b on a model a healed would describe b alone. Three of a's facts describe the model rather than a's acts, and two readers depend on them:
+
+- **`face.turned` bits 4 and 8 (a loose face's side settled by looseSide).** cad-oracle (`oracle.cpp`) treats a loose face on a surface closed both ways as side-in-question unless one of these bits is set.
+  - Such a face gets the `loose` flag, so `trusted` is false and judging won't rely on its area.
+  - On a torus whose loops run clockwise about the normal, the area becomes the torus less the loops (`area_closed.cpp`) where the settled face's would be the loops' own region with `orientation` flagged.
+  - So a loose face settled by a and left alone by b would be measured wrongly, or not trusted, after b. That happens whenever b runs without looseSide.
+  - Where b runs looseSide, it decides the face again from its neighbours. The face then runs as they say, so b marks it kept (bit 8), and nothing is lost.
+- **`shell.facing` and `shell.facingFrom`.** These are written only when orientShells runs (`shellRows`). `shellsOriented` (cad-scene `orient.ts`) reads `facingFrom`.
+  - After `h(h(m, defaults), shellsOff)` it would say false, though a oriented the shells. A backend's mesh turned against them would then be warned of without `healed: backend` (`mesh.turned`'s data).
+  - The mesh is still turned right (`orientResult` runs either way), so the loss is the attribution in the warning's data, not geometry.
+  - kerne-gui's Details (`geometry-info.ts`) also shows `shell.volume` from these rows, so after such a b no volume would be shown.
+- **The healing row's** fixes, fit and version are b's. That is right: they say how this model was last healed, and the "kept" shortcut compares them.
+
+**How the plan handles it: carry forward what b leaves standing.** Healing is given the model's analysis anyway (to tell "kept"). Where it is a's:
+
+- Each face of b's result takes bit 8 if its input face (through the face map the topology fixes already compose, `rowsFrom`'s `faceFrom`) had bit 4 or 8, and b's looseSide didn't decide it. Bit 4 becomes 8, because the face already runs the settled way in b's input. Faces b dropped, split or merged keep nothing.
+- Where b doesn't run orientShells, each shell's `facing` and `facingFrom` are a's, since nothing but orientShells turns a shell. `volume` is a's where b changed no face of the shell, else NaN. `shell.turned` stays b's (0): b turned nothing.
+- Bits 1 and 2 (this healing flipped or turned the face) are not carried: they record an act, and no reader takes them as a state.
+
+**Tests** (cad-heal):
+
+- a turns, b doesn't. The fixture: a shell given inside out beside a loose torus face whose loop runs against its neighbours. a is the defaults, which orient the shell and settle the face. b is `{ fixes: { orientShells: false, looseSide: false } }`.
+- After `h(h(m, a), b)`:
+  - `shellsOriented` is true, and the shell's `facing` and `facingFrom` are a's;
+  - the torus face has bit 8;
+  - cad-oracle's measure of the face equals its measure under `h(m, a)`: no `loose` flag, the same area;
+  - the volume is a's, since b changed no face of the shell.
+- A second fixture where b drops a face of the shell (a sliver): the volume is NaN, and facing is still carried.
+- Planted bugs: nothing carried, bit 4 carried as 4, carried over b's own decision, volume carried across a face change. Each must be caught.
+- heal_again's composition lines also count parts where `shellsOriented` or the settled faces differ between `h(m, a)` and `h(h(m, a), b)` for a b that runs neither fix. That count is expected to be none.
 
 ## Steps
 
@@ -124,9 +159,14 @@ Steps 1-5 go on one branch from t2-persistent-ids' head once it's on own-tessell
 - **heal_again** (corpus):
   - Per set: invalid codes healing adds, and "JSON round trip changed the bytes", expected to be none.
   - Idempotence per set, through healing for real: `h(h(m, a), a)` against `h(m, a)` but for fresh ids.
-  - Composition per pair: `h(h(m, a), b)` valid, canonical, and the same bytes on a second run.
+  - Composition per pair: `h(h(m, a), b)` valid and canonical, with the carried facts (above) unchanged where b runs neither fix. Determinism (the same bytes twice) is the unit tests' job: here it would double the run.
   - Its plants as now (a planted part, the swapped shells), plus one planted non-canonical result.
   - The lead's request: the two parts from 2026-12-14's run (trj8_k1-pe-214 #2265, Median_cx-fs01_bicycle #2781) named in the log's idempotence lines. Their `source.model` difference goes with the table.
+  - **Its time, one memory-heavy run in one slot.**
+    - 2026-12-14's run at t2-persistent-ids 53f4a854 took 4 h 6 min: CHILDREN=2, load 0.9, peak 2.2 GB in the parent and 2.0 GiB a child. That is 25 healings a part: 5 sets once, then 20 pairs of different sets. The 5 pairs of the same set returned at once (`kept`).
+    - The new check heals 30 a part: the 5 once, 5 idempotence healings for real, and the 20 compositions. That is 1.2 times the work, about 4 h 55 min at CHILDREN=2. A healing of a healed model has less to fix, so this is an upper bound.
+    - To keep it near 4 h: CHILDREN=3, which needs about 6 GiB for the children (inside the 16 GB budget), for about 3 h 20 min where the third child gets a core. The log's environment then says CHILDREN=3.
+    - Either way it's one run, so T5 gives it a single slot: 5 h at CHILDREN=2, or 4 h at CHILDREN=3 with margin.
 - **Other corpus checks** whose logs may move with HEAL_VERSION's bytes are those that heal: heal_effect and kerne_corpus's healed rows, and anything keyed by the mesh cache. Rerun them one at a time in later slots, as the lead orders.
 
 ## What the user should know
