@@ -2,8 +2,9 @@
 // border around them, or the whole window with its controls, redrawn or by the browser's tab capture where there is
 // one) and its width in device pixels, starting at full size, what it shows on screen at the screen's resolution
 // (Full size goes back to it), at most the window's (the model's at most the view's, whose pixels it's read from),
-// and for the model as PNG a transparent background. The choices but the width are kept for next time in this page:
-// the width depends on the window.
+// for the model as PNG a transparent background, and the view's background colour in the image (the view's own until
+// one's chosen here). The choices but the width are kept for next time in this page: the width depends on the
+// window.
 
 import { showDialog } from './dialog.ts';
 import type { ImageFormat } from './screenshot.ts';
@@ -22,6 +23,8 @@ export interface ScreenshotChoice {
   transparent: boolean;
   /** The model alone: the view's pixels around the model's at full size (device pixels; scaled with the image). */
   border: number;
+  /** The view's background in the image, `#rrggbb` (not for a transparent one or the tab's capture). */
+  background: string;
 }
 
 /** One kind's size in device pixels: at full size, the widest offered, the image's height at a width. */
@@ -33,6 +36,8 @@ export interface ScreenshotSizes {
   window: ShotSize;
   /** Whether the browser can capture its tab. */
   tab: boolean;
+  /** The view's background now, `#rrggbb`: the dialog's until one's chosen in it. */
+  background: string;
 }
 
 /** The model's border at first (device pixels). */
@@ -41,10 +46,13 @@ export const DEFAULT_BORDER = 4;
 /** The largest width offered (browsers' canvases are limited to about 16k pixels a side). */
 export const MAX_WIDTH = 16384;
 
-/** The last choices made in this page (not remembered across reloads: settings-store.ts), but the width. */
-let last: Omit<ScreenshotChoice, 'width'> | undefined;
+/**
+ * The last choices made in this page (not remembered across reloads: settings-store.ts), but the width; the
+ * background only once one's been chosen in the dialog (till then, the view's as it is).
+ */
+let last: Omit<ScreenshotChoice, 'width' | 'background'> & { background?: string } | undefined;
 
-function remembered(): Omit<ScreenshotChoice, 'width'> {
+function remembered(): Omit<ScreenshotChoice, 'width' | 'background'> & { background?: string } {
   return last ? { ...last } : { format: 'png', what: 'model', how: 'redraw', transparent: false,
     border: DEFAULT_BORDER };
 }
@@ -83,6 +91,11 @@ export async function askScreenshot(sizes: ScreenshotSizes): Promise<ScreenshotC
   const border = Object.assign(document.createElement('input'), { type: 'number', min: '0', step: '1',
     value: String(kept.border), className: 'border' });
   const borderRow = labelled('Border (pixels)', border);
+  const colour = Object.assign(document.createElement('input'), { type: 'color', className: 'background',
+    value: kept.background ?? sizes.background });
+  let colourChosen = kept.background !== undefined;
+  colour.addEventListener('input', () => { colourChosen = true; });
+  const colourRow = labelled('Background', colour);
   const width = Object.assign(document.createElement('input'), { type: 'number', min: '1', step: '1' });
   const full = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Full size',
     className: 'full-size' });
@@ -93,7 +106,8 @@ export async function askScreenshot(sizes: ScreenshotSizes): Promise<ScreenshotC
   const widthRow = labelled('Width (pixels)', row);
   const height = document.createElement('p');
   height.className = 'note';
-  box.append(labelled('Format', format), labelled('Shows', what), howRow, transparentRow, borderRow, widthRow, height);
+  box.append(labelled('Format', format), labelled('Shows', what), howRow, transparentRow, colourRow, borderRow,
+    widthRow, height);
   if (!sizes.model) {
     const note = document.createElement('p');
     note.className = 'note';
@@ -116,6 +130,7 @@ export async function askScreenshot(sizes: ScreenshotSizes): Promise<ScreenshotC
     howRow.hidden = what.value !== 'window' || !sizes.tab;
     transparentRow.hidden = what.value !== 'model' || format.value !== 'png';
     border.disabled = what.value !== 'model';
+    colour.disabled = what.value === 'model' ? format.value === 'png' && transparent.checked : how.value === 'tab';
     width.max = String(most());
     if (!edited) width.value = String(Math.round(size().width));
     const s = size(), w = value();
@@ -128,6 +143,8 @@ export async function askScreenshot(sizes: ScreenshotSizes): Promise<ScreenshotC
     show();
   });
   what.addEventListener('change', show);
+  how.addEventListener('change', show);
+  transparent.addEventListener('change', show);
   border.addEventListener('input', show);
   border.addEventListener('change', () => {
     border.value = String(margin());
@@ -147,8 +164,9 @@ export async function askScreenshot(sizes: ScreenshotSizes): Promise<ScreenshotC
     buttons: [{ label: 'Save...', value: 'save', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   if (r.button !== 'save') return undefined;
   const choice: ScreenshotChoice = { format: format.value as ImageFormat, what: what.value as ScreenshotWhat,
-    how: how.value as ScreenshotHow, width: value(), transparent: transparent.checked, border: margin() };
+    how: how.value as ScreenshotHow, width: value(), transparent: transparent.checked, border: margin(),
+    background: colour.value };
   last = { format: choice.format, what: choice.what, how: choice.how, transparent: choice.transparent,
-    border: choice.border };
+    border: choice.border, ...(colourChosen ? { background: choice.background } : {}) };
   return choice;
 }

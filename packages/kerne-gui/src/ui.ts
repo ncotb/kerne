@@ -492,7 +492,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           heightAt: (w) => modelShot(box, view, k, w).height };
       }),
       window: { ...win, max: win.width, heightAt: (w) => heightFor(w, win) },
-      tab: canCaptureTab() });
+      tab: canCaptureTab(), background: `#${viewer.backgroundColor().toString(16).padStart(6, '0')}` });
     if (!choice) return;
     const ext = choice.format === 'png' ? '.png' : '.jpg';
     const name = `${model.name.replace(/\.[^.]*$/, '') || 'model'}${ext}`;
@@ -508,6 +508,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         return r.button === 'save' ? saveTarget(name, type) : undefined;
       }
     };
+    const background = parseInt(choice.background.slice(1), 16);
     try {
       const tab = choice.what === 'window' && choice.how === 'tab';
       let image = tab ? await captureTab(choice.width) : undefined;
@@ -521,11 +522,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           if (!now) throw new Error('the model is out of view');
           const shot = modelShot(bordered(now, choice.border), viewRect(), canvasScale(), choice.width);
           image = viewer.viewImage(shot.crop, shot.width, { transparent: choice.transparent &&
-            choice.format === 'png' });
-        } else image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot(), choice.width);
+            choice.format === 'png', background });
+        } else {
+          image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot({ background }),
+            choice.width);
+        }
       }
-      const bg = getComputedStyle(document.documentElement).getPropertyValue('--view-bg').trim() || '#404040';
-      const blob = await encode(image, choice.format, bg);
+      const blob = await encode(image, choice.format, choice.background);
       await t.write([blob]);
       say(`${t.how} ${name} (${image.width} x ${image.height})`);
     } catch (e) {

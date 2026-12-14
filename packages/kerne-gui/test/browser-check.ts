@@ -13539,7 +13539,17 @@ await check('screenshot', async () => {
         border.dispatchEvent(new Event('change'));
       }
       shown.borderDisabled = border.disabled;
-      if (o.transparent !== undefined) clear.checked = o.transparent;
+      if (o.transparent !== undefined) {
+        clear.checked = o.transparent;
+        clear.dispatchEvent(new Event('change'));
+      }
+      const colour = d.querySelector('input.background');
+      shown.backgroundAtOpen = colour.value;
+      if (o.background) {
+        colour.value = o.background;
+        colour.dispatchEvent(new Event('input'));
+      }
+      shown.backgroundDisabled = colour.disabled;
       shown.transparentShown = !clear.closest('label').hidden;
       shown.width = +width.value;
       if (o.width) {
@@ -13677,6 +13687,30 @@ await check('screenshot', async () => {
     } catch (e) { tab = { error: String(e) }; }
     const remembered = (await run({ cancel: true })).shown;
     const cancelled = files.length;
+    // The background colour: the view's until one's chosen in the dialog, then that one (the view's own kept); not for
+    // a transparent background; the whole window redrawn on it too.
+    const hex = () => '#' + viewer.backgroundColor().toString(16).padStart(6, '0');
+    const viewBg = hex();
+    viewer.setBackground(0x123456);
+    await cadViewer.idle();
+    const colours = { follows: (await run({ what: 'model', format: 'png', transparent: false, cancel: true }))
+      .shown.backgroundAtOpen };
+    const red = await run({ what: 'model', format: 'png', background: '#ff0000' });
+    colours.red = (await read(red.file.bytes, [[0, 0], [1, 1]])).px;
+    colours.viewAfter = viewer.backgroundColor();
+    viewer.setBackground(undefined);
+    await cadViewer.idle();
+    const jpegRed = await run({ what: 'model', format: 'jpeg' });
+    colours.kept = jpegRed.shown.backgroundAtOpen;
+    colours.jpeg = (await read(jpegRed.file.bytes, [[0, 0], [1, 1]])).px;
+    colours.transparentOff = (await run({ what: 'model', format: 'png', transparent: true, cancel: true }))
+      .shown.backgroundDisabled;
+    colours.opaqueOn = (await run({ what: 'model', format: 'png', transparent: false, cancel: true }))
+      .shown.backgroundDisabled === false;
+    const green = await run({ what: 'window', how: 'redraw', format: 'png', background: '#00ff00' });
+    const cvr = viewer.renderer.domElement.getBoundingClientRect();
+    colours.window = (await read(green.file.bytes, [[(cvr.left + 4) / innerWidth, (cvr.top + 4) / innerHeight]])).px;
+    colours.viewBg = [viewBg, hex()];
     // The model right of the controls' left edge, below them: taken whole, its pixels and the border, the controls
     // folded to their title bar (as on a phone) or open over it (the picture leaves them out).
     const whole = () => { const r = viewer.renderer.domElement.getBoundingClientRect(); return viewer.modelCover({
@@ -13701,7 +13735,7 @@ await check('screenshot', async () => {
     const away = (await run({ cancel: true })).shown;
     return { order, before, after: shot._disabled, expected, model, clear, borders, bg: [bgBefore, bgAfter],
       clearShown: c1.shown.transparentShown, twice, jpeg, win, tab, remembered, cancelled,
-      away, controls, status: document.getElementById('status').textContent };
+      away, controls, colours, status: document.getElementById('status').textContent };
   })()`) as { after: Record<string, any> };
   const a = r.after;
   const j = JSON.stringify({ ...a, model: { ...a.model, file: undefined }, twice: undefined, win: { ...a.win,
@@ -13749,6 +13783,11 @@ await check('screenshot', async () => {
     'tab'), `remembered (the last saved: the tab capture's choices): ${j}`);
   expect(a.cancelled === 0, `cancelled, nothing saved: ${j}`);
   expect(a.away.what === 'window' && !a.away.modelOffered, `out of view, only the window: ${j}`);
+  const co = a.colours, is = (p: number[], q: number[]) => near(p, q, 8);
+  expect(co.follows === '#123456' && is(co.red[0], [255, 0, 0]) && is(co.red[1], [255, 0, 0]) &&
+    co.viewAfter === 0x123456 && co.kept === '#ff0000' && is(co.jpeg[0], [255, 0, 0]) && co.transparentOff === true &&
+    co.opaqueOn && is(co.window[0], [0, 255, 0]) && co.viewBg[0] === co.viewBg[1],
+    `the background colour: the view's at first, the one chosen after, the view's own kept: ${JSON.stringify(co)}`);
   const ct = a.controls;
   expect(Math.abs(ct.folded - (ct.cover.width + 8)) <= 1 && Math.abs(ct.unfolded - (ct.coverOpen.width + 8)) <= 1 &&
     ct.coverOpen.left > ct.gui,
@@ -13786,6 +13825,9 @@ await check('screenshot device pixels', async () => {
     const show = (v) => { what.value = v; what.dispatchEvent(new Event('change')); return +width.value; };
     const cv = viewer.renderer.domElement, rc = cv.getBoundingClientRect();
     const out = { dpr: devicePixelRatio, canvas: [cv.width, rc.width], inner: innerWidth,
+      // (A new page: the view's background, not one chosen in the last page's dialog.)
+      background: [d.querySelector('input.background').value,
+        '#' + viewer.backgroundColor().toString(16).padStart(6, '0')],
       label: what.options[0].textContent, fullText: full?.textContent };
     out.model = show('model');
     out.typed = type(123);
@@ -13806,7 +13848,8 @@ await check('screenshot device pixels', async () => {
     return out;
   })()`, { scale: 2 })).after as Record<string, any>;
   const j = JSON.stringify(r), k = r.canvas[0] / r.canvas[1];
-  expect(r.dpr === 2 && k === 2 && r.label === 'The model (cropped to it)' && r.fullText === 'Full size',
+  expect(r.dpr === 2 && k === 2 && r.label === 'The model (cropped to it)' && r.fullText === 'Full size' &&
+    r.background[0] === r.background[1],
     `two device pixels a CSS pixel; the choices' names: ${j}`);
   expect(r.model > 0 && r.typed === 123 && r.back === r.model && r.model2 === r.model,
     `the model at full size, in device pixels; Full size back to it: ${j}`);
