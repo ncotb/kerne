@@ -1,5 +1,6 @@
-// KerneTessellator's builds: the native binding (runAs 'native', build.sh native) where it loads, else the
-// WebAssembly module with kerne.nativeUnavailable on each result; each result's ranAs. Where the binding is built:
+// KerneTessellator's builds: the native binding (by default, or runAs 'native'; build.sh native) where it loads,
+// else the WebAssembly module, with kerne.nativeUnavailable on each result where the binding was asked for or failed
+// to load; each result's ranAs. Where the binding is built:
 // both builds mesh every cad-brep test model alike (libm's last bits may differ, which can tip a refinement
 // decision: spheres' faces do, by under 1 %: the same faces, each one's triangles within 2 %, and where the triangles
 // are the same, positions within a few float steps), report progress, and stop when the progress function throws.
@@ -8,10 +9,11 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { after, test } from 'node:test';
 import { hasCode, MESH_PROFILES, TARGETS, type TessellationResult } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
-import { bindingOf, KerneTessellator, VERSION } from '../src/index.ts';
+import { bindingOf, KerneTessellator, VERSION, workerIsolation } from '../src/index.ts';
 
 const pkg = path.join(import.meta.dirname, '..');
 const binding = path.join(pkg, 'dist', `tess_kerne-${process.platform}-${process.arch}.node`);
@@ -22,13 +24,57 @@ const cube = () => new Uint8Array(MODELS.cube().finish().buffer);
 
 const unavailable = (r: TessellationResult) => r.diagnostics.find((d) => hasCode(d, 'kerne.nativeUnavailable'));
 
-test('runAs: the WebAssembly module by default, saying so on each result, nothing said of the native build',
-  async () => {
-  const t = new KerneTessellator();
-  await t.init();
-  const r = await t.tessellate(req(cube()));
-  assert.deepEqual([r.ranAs, unavailable(r)], ['wasm', undefined]);
-  assert.ok(r.indices.length > 0);
+// A copy of the package's sources beside a dist holding only the WebAssembly module and glue (and `extra`, a file
+// named as this platform's binding), its imports resolved through the repository's node_modules: where dist has no
+// binding, as on a platform without one.
+const copies: string[] = [];
+after(() => { for (const dir of copies) fs.rmSync(dir, { recursive: true, force: true }); });
+async function withoutBinding(extra?: string): Promise<typeof import('../src/index.ts')> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tess-kerne-'));
+  copies.push(dir);
+  fs.cpSync(path.join(pkg, 'src'), path.join(dir, 'src'), { recursive: true });
+  fs.copyFileSync(path.join(pkg, 'package.json'), path.join(dir, 'package.json'));
+  fs.mkdirSync(path.join(dir, 'dist'));
+  for (const f of ['tess_kerne.mjs', 'tess_kerne.wasm']) {
+    fs.symlinkSync(path.join(pkg, 'dist', f), path.join(dir, 'dist', f));
+  }
+  if (extra) fs.copyFileSync(extra, path.join(dir, 'dist', path.basename(binding)));
+  fs.symlinkSync(path.join(pkg, '../../node_modules'), path.join(dir, 'node_modules'));
+  return await import(pathToFileURL(path.join(dir, 'src', 'index.ts')).href) as typeof import('../src/index.ts');
+}
+
+test('runAs unset: the native binding where its file is there, nothing said; the WebAssembly module where it isn\'t, '
+  + 'or with a module or glue given, nothing said; a binding there that fails to load said on each result',
+  async (t) => {
+  const absent = await withoutBinding();
+  const a = new absent.KerneTessellator();
+  await a.init();
+  const ra = await a.tessellate(req(cube()));
+  assert.deepEqual([ra.ranAs, unavailable(ra)], ['wasm', undefined]);
+  assert.ok(ra.indices.length > 0);
+  assert.equal(absent.workerIsolation(), 'thread');
+  const broken = await withoutBinding(path.join(pkg, 'package.json'));
+  const b = new broken.KerneTessellator();
+  await b.init();
+  const rb = await b.tessellate(req(cube()));
+  const d = unavailable(rb)!;
+  assert.ok(d && hasCode(d, 'kerne.nativeUnavailable'));
+  assert.deepEqual([rb.ranAs, d.data.kind, d.data.file], ['wasm', 'loadFailed', path.basename(binding)]);
+  // (Only the file's presence is checked: the child process falls back.)
+  assert.equal(broken.workerIsolation(), 'process');
+  if (!fs.existsSync(binding)) return t.skip(notBuilt);
+  const n = new KerneTessellator();
+  await n.init();
+  const rn = await n.tessellate(req(cube()));
+  assert.deepEqual([rn.ranAs, unavailable(rn)], ['native', undefined]);
+  for (const given of [{ wasm: pathToFileURL(path.join(pkg, 'dist', 'tess_kerne.wasm')).href },
+    { glue: pathToFileURL(path.join(pkg, 'dist', 'tess_kerne.mjs')).href }]) {
+    const w = new KerneTessellator();
+    await w.init(given);
+    const rw = await w.tessellate(req(cube()));
+    assert.deepEqual([rw.ranAs, unavailable(rw)], ['wasm', undefined], Object.keys(given)[0]);
+    assert.equal(workerIsolation(given), 'thread', Object.keys(given)[0]);
+  }
 });
 
 test('runAs native: a binding missing or failing to load leaves the WebAssembly module meshing, each result saying '
@@ -40,6 +86,11 @@ test('runAs native: a binding missing or failing to load leaves the WebAssembly 
   assert.ok(d && hasCode(d, 'kerne.nativeUnavailable'));
   assert.deepEqual([r.ranAs, d.severity, d.data.kind, d.data.file], ['wasm', 'warning', 'missing', 'no-such.node']);
   assert.ok(r.indices.length > 0);
+  // A file given asks for the binding, runAs unset too.
+  const given = new KerneTessellator();
+  await given.init({ native: path.join(pkg, 'dist', 'no-such.node') });
+  const g = await given.tessellate(req(cube()));
+  assert.deepEqual([g.ranAs, unavailable(g)?.data.kind], ['wasm', 'missing']);
   // Said again on the next result, and a failed part's too.
   const again = await missing.tessellate(req(cube()));
   assert.ok(unavailable(again));
@@ -52,8 +103,8 @@ test('runAs native: a binding missing or failing to load leaves the WebAssembly 
   assert.ok(hasCode(b, 'kerne.nativeUnavailable'));
   assert.equal(b.data.kind, 'loadFailed');
   assert.ok(b.data.reason.length > 0);
-  // Init again without asking for it: nothing said.
-  await broken.init();
+  // Init again asking for the module: nothing said.
+  await broken.init({ runAs: 'wasm' });
   assert.equal(unavailable(await broken.tessellate(req(cube()))), undefined);
 });
 
@@ -138,3 +189,14 @@ test('runAs: the memory budget each call is given: natively half the machine\'s 
   assert.deepEqual(await seen('native', { memoryBudget: 5e8 }, {}), [5e8]);
   assert.deepEqual(await seen('native', {}, { memoryBudget: 0 }), [0]);
 });
+
+test("workerIsolation: 'process' only where init would load the native binding: runAs native or unset, and its file "
+  + 'there', (t) => {
+    assert.equal(workerIsolation({ runAs: 'wasm' }), 'thread');
+    assert.equal(workerIsolation({ runAs: 'native', native: path.join(pkg, 'dist', 'no-such.node') }), 'thread');
+    // (Given explicitly, any file there: only its presence is checked, nothing loaded.)
+    assert.equal(workerIsolation({ runAs: 'native', native: path.join(pkg, 'package.json') }), 'process');
+    if (!fs.existsSync(binding)) return t.skip(notBuilt);
+    assert.equal(workerIsolation({ runAs: 'native' }), 'process');
+    assert.equal(workerIsolation(), 'process');
+  });

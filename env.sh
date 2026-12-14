@@ -158,9 +158,9 @@ _sj_report error emscripten "$_sj_emcc" "=$(sed -nE 's/^VERSION=//p' "$_sj_repo/
 
 # Optional tools.
 # Python: third_party/pull.sh installs pypdf into a local venv (third_party/.venv) to extract the JT, QIF and IGES
-# documents' text (pypdf isn't an npm package); packages/kerne-occt/occt_overlay/test/compare.py also uses it.
+# documents' text (pypdf isn't an npm package).
 _sj_py=$(_sj_have python3 --version)
-if _sj_report warning python3 "$_sj_py" 3.8.0 "optional: JT text extraction in third_party/pull.sh, overlay tests"; then
+if _sj_report warning python3 "$_sj_py" 3.8.0 "optional: JT text extraction in third_party/pull.sh"; then
   if python3 -c 'import venv, ensurepip' >/dev/null 2>&1; then
     printf '  %-8s %-12s %s\n' ok py-venv "python3 -m venv"
   else
@@ -172,7 +172,7 @@ if _sj_report warning python3 "$_sj_py" 3.8.0 "optional: JT text extraction in t
 else
   _sj_fix_pkg python3 "brew install python" "python3 python3-venv" python3
 fi
-_sj_report warning c++ "$(_sj_have c++ --version)" "" "optional: native occt_overlay/test/table_test.cpp" ||
+_sj_report warning c++ "$(_sj_have c++ --version)" "" "npm test's native C++ tests (scripts/build-tests.sh)" ||
   _sj_fix_pkg c++ "xcode-select --install" g++ gcc-c++
 # The native tests' time limit per test binary (cad-geom's native/test/run.sh): timeout, else coreutils' gtimeout,
 # as Homebrew names it; macOS ships neither, and without them the tests run with no limit.

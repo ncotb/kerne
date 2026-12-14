@@ -222,6 +222,30 @@ function nativeFile(): string {
   return decodeURIComponent(new URL(`../dist/tess_kerne-${p?.platform}-${p?.arch}.node`, import.meta.url).pathname);
 }
 
+/**
+ * Whether `init(options)` tries the native binding: runAs 'native', or runAs unset with no module or glue given
+ * (a caller passing either means the WebAssembly module).
+ */
+function triesNative(options: Record<string, unknown>): boolean {
+  return options.runAs === 'native'
+    || options.runAs === undefined && options.wasm === undefined && options.glue === undefined;
+}
+
+/**
+ * For kerne-workers' Node pool (its `isolation` 'auto'): 'process' where KerneTessellator's `init(options)` will
+ * mesh natively (by default, or with runAs 'native', and the binding's file there; a crash then ends the whole
+ * process, so the pool runs its workers as child processes), else 'thread'. Only the file's presence is checked, so
+ * as not to load native code into the caller: a binding there that fails to load falls back to WebAssembly in the
+ * child.
+ */
+export function workerIsolation(options: Record<string, unknown> = {}): 'process' | 'thread' {
+  if (!triesNative(options)) return 'thread';
+  const node = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+  const fs = node?.getBuiltinModule?.('node:fs') as { existsSync(p: string): boolean } | undefined;
+  const file = typeof options.native === 'string' ? options.native : nativeFile();
+  return fs?.existsSync(file) ? 'process' : 'thread';
+}
+
 /** The native binding at `file` loaded, or why it couldn't be. */
 function loadNative(file: string): NativeExports | { kind: 'missing' | 'loadFailed' | 'notNode'; reason: string } {
   const node = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown;
@@ -335,12 +359,14 @@ export interface KerneInitOptions {
   /** Names the build in `info.version` in place of its build id; required with a compiled module. */
   version?: string;
   /**
-   * Which build meshes: 'wasm' (the default), the WebAssembly module; 'native', the Node-API binding for this
-   * platform (build.sh native: dist/tess_kerne-<platform>-<arch>.node; Node only), and where it can't be loaded the
-   * WebAssembly module, each result saying so (kerne.nativeUnavailable). Each result says which ran (`ranAs`).
+   * Which build meshes: 'wasm', the WebAssembly module; 'native', the Node-API binding for this platform (build.sh
+   * native: dist/tess_kerne-<platform>-<arch>.node; Node only), and where it can't be loaded the WebAssembly module,
+   * each result saying so (kerne.nativeUnavailable). Unset: the binding where its file exists in Node and no `wasm`
+   * or `glue` is given, else the module, warned only of a binding there (or a `native` file given) that failed to
+   * load or is of another API version. Each result says which ran (`ranAs`).
    */
   runAs?: 'native' | 'wasm';
-  /** The native binding's file, in place of dist's for this platform (with runAs 'native'). */
+  /** The native binding's file, in place of dist's for this platform (where the binding is tried). */
   native?: string | URL;
   /**
    * Uses without p-curves given one projected from their edge's 3D curve (part.h's PartOptions::projectMissingPcurves;
@@ -605,13 +631,17 @@ export class KerneTessellator implements Tessellator {
     if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
       'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
       'needsVersion');
-    if (opts.runAs === 'native') {
+    if (triesNative(opts as Record<string, unknown>)) {
       const file = opts.native === undefined ? nativeFile() : opts.native instanceof URL
         ? decodeURIComponent(opts.native.pathname) : String(opts.native);
       const b = loadNative(file);
       const name = file.slice(file.lastIndexOf('/') + 1);
       if ('kind' in b) {
-        this.nativeUnavailable = coded('warning', 'kerne.nativeUnavailable', { ...b, file: name });
+        // (Unasked, no binding or not Node is the module by design; a binding there that fails is worth saying.)
+        const asked = opts.runAs === 'native' || opts.native !== undefined;
+        if (asked || b.kind === 'loadFailed') {
+          this.nativeUnavailable = coded('warning', 'kerne.nativeUnavailable', { ...b, file: name });
+        }
       } else if (b.apiVersion() !== API_VERSION || typeof b.buildId !== 'string') {
         this.nativeUnavailable = coded('warning', 'kerne.nativeUnavailable', { kind: 'apiVersion', file: name,
           reason: '' });

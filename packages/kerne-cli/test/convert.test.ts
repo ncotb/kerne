@@ -197,9 +197,11 @@ test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 o
   const names = async () => { const n: string[] = [];
     (await loadFile(out)).traverse((x) => { if (x instanceof THREE.LineSegments) n.push(x.name); });
     return n; };
+  // (Workers are threads, or child processes for a native tess-kerne.)
   let started = 0;
   const count = () => started++;
   diagnostics_channel.subscribe('worker_threads', count);
+  diagnostics_channel.subscribe('child_process', count);
   try {
     assert.equal((await run([wireframe, '-o', out, '-j', '0', ...NONE])).code, 0);
     assert.deepEqual(await names(), []);
@@ -213,6 +215,7 @@ test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 o
     assert.equal(started, 3);
   } finally {
     diagnostics_channel.unsubscribe('worker_threads', count);
+    diagnostics_channel.unsubscribe('child_process', count);
   }
 });
 
