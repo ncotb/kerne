@@ -208,6 +208,17 @@ test('strayPole\'s moved poles where a fix changed the rows (the analysis holdin
   assert.deepEqual(bytes(again.analysis!), bytes(direct.analysis!));
   assert.deepEqual(said(again), said(direct));
   assert.deepEqual([has(again, 'heal.strayPoles'), has(again, 'heal.strayPoleKept')], [true, false]);
+  // freshIdsApart compares the kept source model as a model: its counter raised is no difference, a point moved one.
+  const kept = (f: (d: BrepData) => void) => {
+    const x = openAnalysis(again.analysis!.buffer.slice(0)), d = openBrep(x.source.model.slice());
+    f(d);
+    x.source.model.set(new Uint8Array(d.buffer));
+    return freshIdsApart({ model: again.model, analysis: x }, direct, m.part.nextId[0]!).problems;
+  };
+  assert.deepEqual(kept(() => {}), [], 'the control');
+  assert.deepEqual(kept((d) => { d.part.nextId[0]! += 5; }), [], 'the kept model\'s counter raised');
+  assert.deepEqual(kept((d) => { d.vertex.point[0]! += 1e-9; }),
+    [{ what: 'analysis', table: 'source', column: 'model' }], 'a point of the kept model moved');
 });
 
 test('a healed model healed again by another HEAL_VERSION, or with an analysis not saying it was healed: healed again '

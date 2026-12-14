@@ -2,8 +2,8 @@
 // by its data.
 
 import assert from 'node:assert/strict';
-import { ANALYSIS_COLUMNS, type BrepAnalysis, type BrepData, type BrepDiagnostic, COLUMNS, ID_TABLES, validateBrep }
-  from '@ncotb/cad-brep';
+import { ANALYSIS_COLUMNS, type BrepAnalysis, type BrepData, type BrepDiagnostic, COLUMNS, ID_TABLES, openBrep,
+  validateBrep } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
 import { type Diagnostic, type DiagnosticCode, type DiagnosticData, hasCode } from '@ncotb/cad-scene';
 
@@ -83,8 +83,8 @@ export interface FreshIdDifference {
  * column alike, the ids below `base` equal, the fresh ids paired one to one in the order the id columns hold them
  * (each table's ids, then the copy table's ids, sources and paths), and `actual`'s counter at least `expected`'s (a
  * counter is never lowered: a model healed before keeps its first healing's). Their analyses, where given, alike but
- * for the model's hash. Empty where they're the same; `fresh` the pairing, actual's id to expected's. Shared with
- * corpus_checks/heal_again.ts.
+ * for the model's hash, the source model they keep (`source.model`) compared as a model the same way. Empty where
+ * they're the same; `fresh` the pairing, actual's id to expected's. Shared with corpus_checks/heal_again.ts.
  */
 export function freshIdsApart(actual: { model: BrepData; analysis?: BrepAnalysis },
   expected: { model: BrepData; analysis?: BrepAnalysis }, base: number):
@@ -119,8 +119,14 @@ export function freshIdsApart(actual: { model: BrepData; analysis?: BrepAnalysis
     for (const { table, column } of ANALYSIS_COLUMNS) {
       if (table === 'analysis' && column === 'model') continue;
       const x = p[table]![column]!, y = q[table]![column]!;
-      if (x.length !== y.length) problems.push({ what: 'analysis', table, column, lengths: [x.length, y.length] });
-      else {
+      // (The source model kept whole: a model, compared as one, its counter raised by healing as the model's is.)
+      if (table === 'source' && column === 'model' && x.length && y.length) {
+        const kept = freshIdsApart({ model: openBrep(x as Uint8Array) }, { model: openBrep(y as Uint8Array) },
+          base);
+        if (kept.problems.length) problems.push({ what: 'analysis', table, column });
+      } else if (x.length !== y.length) {
+        problems.push({ what: 'analysis', table, column, lengths: [x.length, y.length] });
+      } else {
         for (let k = 0; k < x.length; k++) {
           if (!Object.is(x[k], y[k])) problems.push({ what: 'analysis', table, column, index: k });
         }
