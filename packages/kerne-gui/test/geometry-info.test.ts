@@ -110,7 +110,7 @@ test("geometry: a face's edges by id: each once (a seam used twice), its edge lo
   const plane = b.addSurface({ kind: 'plane', position: XY });
   const v = [0, 1, 2].map((i) => b.addVertex({ point: [i, i * i, 0] }));
   const line = () => b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1 });
-  const e = [[51, 0, 1], [52, 1, 2], [53, 2, 0], [0, 0, 2]].map(([id, a, z]) => b.addEdge({ ...(id ? { id } : {}),
+  const e = [[51, 0, 1], [52, 1, 2], [53, 2, 0], [54, 0, 2]].map(([id, a, z]) => b.addEdge({ id,
     curve: line(), start: v[a!]!, end: v[z!]!, sameSense: true }));
   const use = (edge: number) => ({ edge, orientation: 'forward' as const });
   b.addFace({ id: 60, surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
@@ -119,7 +119,7 @@ test("geometry: a face's edges by id: each once (a seam used twice), its edge lo
   b.addFace({ id: 61, surface: plane, sameSense: true, loops: [{ kind: 'vertex', bound: 'outer', sense: true,
     vertex: v[0]! }] });
   const d = b.finish();
-  assert.deepEqual(faceEdges(d, 60), [51, 52, 53]);
+  assert.deepEqual(faceEdges(d, 60), [51, 52, 53, 54]);
   assert.deepEqual(faceEdges(d, 61), []);
   assert.deepEqual(faceEdges(d, 99), []);
 });

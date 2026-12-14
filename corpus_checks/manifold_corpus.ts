@@ -43,6 +43,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
   from './corpus.ts';
+import { backendOptions, runAsLine } from './run_as.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -348,7 +349,8 @@ export const check: FileCheck<string, Tallies> = {
   async setup({ meshWorkers }) {
     workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
     const pool = (b: Backend, cls: string) => new PooledTessellator(new KernePool({
-      backend: { module: import.meta.resolve(`../packages/${PKG[b]}/src/index.ts`), export: cls }, workers,
+      backend: { module: import.meta.resolve(`../packages/${PKG[b]}/src/index.ts`), export: cls,
+        ...backendOptions(PKG[b]) }, workers,
       ...(b === 'kerne' ? { cpuTimeoutMs: CPU_MS, timeoutMs: 4 * CPU_MS } : { timeoutMs: TIMEOUT_MS }) }));
     pools = { kerne: pool('kerne', 'KerneTessellator'), occt: pool('occt', 'OcctTessellator'),
       smlib: pool('smlib', 'SmlibTessellator') };
@@ -511,7 +513,7 @@ if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   // (runFiles reads it, in this process.)
   process.env.IDLE_MS ??= '0';
-  console.log(await checkHeader());
+  console.log(await checkHeader(runAsLine()));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const ls = lists(argv[0]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));

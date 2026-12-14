@@ -3118,6 +3118,32 @@ TEST_CASE("localFoot: continued from a nearby foot, held along a side (its own s
   CHECK(std::fabs(a.distance - 1) < 1e-9);
   CHECK(norm(a.point - Vec3{5 * std::cos(1.0), 5 * std::sin(1.0), 2}) < 5e-6);
   CHECK(a.iterations > 0);
+  // p ten radii out, half a radian round from the start: Gauss-Newton's u step is about 10 sin 0.5 = 4.8, far past
+  // the foot and farther from p, so the full step stalls; damped, the step halved till nearer converges.
+  const Vec3 far{50 * std::cos(0.5), 50 * std::sin(0.5), 2};
+  LocalFoot stalled = localFoot(*cyl, far, {0, 2});
+  CHECK(stalled.status == Status::noConvergence);
+  CHECK(stalled.uv.x == 0);
+  LocalFoot damped = localFoot(*cyl, far, {0, 2}, true);
+  CHECK(damped.status == Status::ok);
+  CHECK(std::fabs(damped.uv.x - 0.5) < 1e-6);
+  CHECK(std::fabs(damped.distance - 45) < 1e-9);
+  // p 20000 radii out, 0.01 round from the start: the step (about 200) still overshoots halved 12 times, so the search
+  // stops at the start, unconverged (its stall test reads the full step, not the last halved one).
+  LocalFoot overshot = localFoot(*cyl, {1e5 * std::cos(0.5), 1e5 * std::sin(0.5), 2}, {0.49, 2}, true);
+  CHECK(overshot.status == Status::noConvergence);
+  CHECK(overshot.uv.x == 0.49);
+  // A torus (radii 10 and 1), p 9 out beyond its tube at (0.3, 0.5), from (0.25, 0): both steps overshoot, the tube's
+  // about 9 sin 0.5 = 4.3 radians; halving u's alone leaves v's, so the step is halved in both.
+  const double tr[11] = {0, 0, 0, 0, 0, 1, 1, 0, 0, 10, 1};
+  std::unique_ptr<Surface> torus = closeInFact(surfaces::makeTorus(tr), 1e-7);
+  const Vec3 radial{std::cos(0.3), std::sin(0.3), 0};
+  const Vec3 out = 10.0 * radial + 10.0 * (std::cos(0.5) * radial + Vec3{0, 0, std::sin(0.5)});
+  LocalFoot tube = localFoot(*torus, out, {0.25, 0}, true);
+  CHECK(tube.status == Status::ok);
+  CHECK(std::fabs(tube.uv.x - 0.3) < 1e-6);
+  CHECK(std::fabs(tube.uv.y - 0.5) < 1e-6);
+  CHECK(std::fabs(tube.distance - 9) < 1e-9);
   // Started a period over, it stays there (continued, not reduced).
   LocalFoot b = localFoot(*cyl, {6 * std::cos(1.0), 6 * std::sin(1.0), 2}, {0.9 + 2 * kPi, 1.8});
   CHECK(b.status == Status::ok);

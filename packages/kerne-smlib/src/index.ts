@@ -150,8 +150,6 @@ export class SmlibTessellator implements Tessellator {
     const { glue, wasm, version } = opts;
     this.times = opts.times ?? false;
     this.memoryBudget = opts.memoryBudget;
-    // (In its info, for a cache's key: a mesh made under one budget isn't another's.)
-    if (opts.memoryBudget !== undefined) this.info.memoryBudget = opts.memoryBudget;
     if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
       'kerne-smlib: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
       'needsVersion');

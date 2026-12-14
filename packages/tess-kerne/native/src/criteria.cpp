@@ -457,39 +457,44 @@ private:
    * The boundary's own points by (u, v)'s bits (setBoundaryPoints), sorted by them, each (u, v) once (its last point):
    * flat, as a part holds every face's through its rounds (the passes after meshing ask them), a node each adding up.
    */
-  struct OwnPoint {
+  struct KeyedPoint {
     uint64_t u, v;
     Vec3 p;
+    double tolerance;
   };
-  std::vector<OwnPoint> boundary_;
-  void setBoundaryPoints(const std::vector<std::pair<Vec2, Vec3>>& points) override {
+  std::vector<KeyedPoint> boundary_;
+  void setBoundaryPoints(const std::vector<OwnPoint>& points) override {
     // (By (u, v), then the order given: of a (u, v)'s points the last kept.)
     std::vector<uint32_t> order(points.size());
     for (uint32_t i = 0; i < order.size(); i++) order[i] = i;
-    auto key = [&](uint32_t i) { return std::tuple{bits(points[i].first.x), bits(points[i].first.y), i}; };
+    auto key = [&](uint32_t i) { return std::tuple{bits(points[i].uv.x), bits(points[i].uv.y), i}; };
     std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return key(a) < key(b); });
     auto sameUv = [&](uint32_t a, uint32_t b) {
-      return bits(points[a].first.x) == bits(points[b].first.x) && bits(points[a].first.y) == bits(points[b].first.y);
+      return bits(points[a].uv.x) == bits(points[b].uv.x) && bits(points[a].uv.y) == bits(points[b].uv.y);
     };
     size_t n = 0;
     for (size_t k = 0; k < order.size(); k++) n += k == 0 || !sameUv(order[k], order[k - 1]);
-    std::vector<OwnPoint>().swap(boundary_);
+    std::vector<KeyedPoint>().swap(boundary_);
     boundary_.reserve(n);
     for (uint32_t i : order) {
-      const OwnPoint q{bits(points[i].first.x), bits(points[i].first.y), points[i].second};
+      const KeyedPoint q{bits(points[i].uv.x), bits(points[i].uv.y), points[i].point, points[i].tolerance};
       if (!boundary_.empty() && boundary_.back().u == q.u && boundary_.back().v == q.v) boundary_.back() = q;
       else boundary_.push_back(q);
     }
   }
   /** The boundary's own point at (u, v) (setBoundaryPoints), else null. */
-  const Vec3* boundaryAt(Vec2 uv) const {
+  const KeyedPoint* ownAt(Vec2 uv) const {
     if (boundary_.empty()) return nullptr;
     const uint64_t u = bits(uv.x), v = bits(uv.y);
     auto it = std::lower_bound(boundary_.begin(), boundary_.end(), std::pair<uint64_t, uint64_t>{u, v},
-      [](const OwnPoint& a, const std::pair<uint64_t, uint64_t>& k) {
+      [](const KeyedPoint& a, const std::pair<uint64_t, uint64_t>& k) {
         return a.u != k.first ? a.u < k.first : a.v < k.second;
       });
-    return it != boundary_.end() && it->u == u && it->v == v ? &it->p : nullptr;
+    return it != boundary_.end() && it->u == u && it->v == v ? &*it : nullptr;
+  }
+  const Vec3* boundaryAt(Vec2 uv) const {
+    const KeyedPoint* k = ownAt(uv);
+    return k ? &k->p : nullptr;
   }
   /**
    * The face's width (setBoundaryLoops), and with Deflections::narrowSize on a narrow face or widthSize on any the size
@@ -618,6 +623,19 @@ private:
     for (int i = 0; i < 3; i++) {
       const Vec3* b = boundaryAt(t[i]);
       q[i] = b ? (any = true, *b) : p[i];
+    }
+    return any;
+  }
+  /**
+   * A triangle's corners as cad-oracle's judge takes them (a gap the model allows doesn't tilt the facet): the
+   * boundary's own point at a corner on it that lies off the surface past its tolerance (setBoundaryPoints), else p's;
+   * whether any corner is such a point.
+   */
+  bool allowed(const Vec2 t[3], const Vec3 p[3], Vec3 q[3]) const {
+    bool any = false;
+    for (int i = 0; i < 3; i++) {
+      const KeyedPoint* b = ownAt(t[i]);
+      q[i] = b && norm(b->p - p[i]) > b->tolerance ? (any = true, b->p) : p[i];
     }
     return any;
   }
@@ -1203,6 +1221,22 @@ private:
    * near a fold (nearFold), except in a smooth pole's fan (`fan`). */
   bool turnRefused(const Vec2 t[3], const Vec3 p[3], const Vec3 q[3], bool fan) const {
     return (fan || (!unresolved(t, p) && !nearFold(p))) && turnedAsOutput(t, p, q);
+  }
+  bool tiltedPastTolerance(const Vec2 t[3]) const override {
+    if (boundary_.empty() || !(d_.angular > 0)) return false;
+    Vec3 p[3], q[3];
+    if (!corners(t, p) || !allowed(t, p, q)) return false;
+    for (const Vec3& s : poles_)
+      for (int i = 0; i < 3; i++)
+        if (norm(q[i] - s) <= tolerance_) return false;
+    const Vec3 g = facet(q);
+    const double gl = norm(g), longest = std::max({norm(q[1] - q[0]), norm(q[2] - q[1]), norm(q[0] - q[2])});
+    if (!(gl > 1e-9 * longest * longest) || gl / longest <= floor_) return false;
+    for (int i = 0; i < 3; i++) {
+      Vec3 n;
+      if (cornerNormal(t, i, n) == Status::ok && dot(g, n) < std::cos(d_.angular) * gl) return true;
+    }
+    return false;
   }
   /**
    * Too thin for the output to show which way it faces: at most kUnresolvedSteps float32 steps high (twice its area

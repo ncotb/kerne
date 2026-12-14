@@ -50,8 +50,11 @@ export type FromWorker =
 export interface KerneWorker {
   post(msg: ToWorker): void;
   onMessage(cb: (msg: FromWorker) => void): void;
-  /** An uncaught error, or the worker exiting on its own. */
-  onError(cb: (err: Error) => void): void;
+  /**
+   * An uncaught error, or the worker exiting on its own: with the signal that ended its process or the code it exited
+   * with, where the handle knows them.
+   */
+  onError(cb: (err: Error, exit?: { signal?: string; exitCode?: number }) => void): void;
   terminate(): void;
   /** Node only: whether the worker keeps the process alive. The pool releases idle workers. */
   ref?(): void;

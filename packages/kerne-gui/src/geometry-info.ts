@@ -201,8 +201,7 @@ export function faceEdges(d: BrepData, id: number): number[] {
   for (let l = first; l < first + d.face.loopCount[f]!; l++) {
     if (d.loop.kind[l] !== LOOP_KIND.edge) continue;
     for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) {
-      const e = d.edge.id[d.coedge.edge[c]!]!;
-      if (e) edges.add(e);
+      edges.add(d.edge.id[d.coedge.edge[c]!]!);
     }
   }
   return [...edges];

@@ -171,6 +171,11 @@ test('codes: the verdicts\' and the fallback\'s messages from their data', () =>
     limit: 0.1, unmeasured: true }] }),
     'face #3: off its surface past 0.1 mm (by how much not measured) (a\'s mesh; a warning under the rendering '
     + 'target\'s limits)');
+  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-distance',
+    value: 0.5, limit: 0.1, sampled: true }, { criterion: 'crit-angle', value: Math.PI / 4, limit: Math.PI / 12,
+    sampled: true }] }),
+    'face #3: up to 0.5 mm off its surface where sampled, past 0.1; its normals up to 45 deg off where sampled, '
+    + 'past 15 (a\'s mesh; an error under the rendering target\'s limits, so withheld)');
   assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-manifold',
     value: 2 }], kept: true }),
     'face #3: 2 edges not manifold or not sewn (a\'s mesh; an error under the rendering target\'s limits, kept as '
@@ -228,8 +233,6 @@ test('problemsWords: each kind of a mesh\'s problems in words, joined', () => {
     [{ kind: 'open', count: 1 }, 'open along 1 edge'],
     [{ kind: 'open', count: 4 }, 'open along 4 edges'],
     [{ kind: 'notManifold', shells }, messageOf('mesh.notManifold', shells)],
-    [{ kind: 'pastDeflection', count: 2, primary: 'a' },
-      '2 faces past the deflection where a kept one past its limits'],
     [{ kind: 'target', count: 1, on: 'error', target: 'rendering' }, '1 face in error under the rendering target'],
     [{ kind: 'target', count: 2, on: 'warn', target: 'analysis' }, '2 faces missing a true limit under the analysis '
       + 'target'],

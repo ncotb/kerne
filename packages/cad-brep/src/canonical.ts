@@ -373,7 +373,8 @@ export function canonical(x: CanonicalInput): Canonical {
     }
     const closed = count.size ? [...count.values()].every(([a, b]) => a === 1 && b === 1)
       : !g.some((u) => UNBOUNDED.has(x.surface(faces[u.face]!.surface).kind)) && g[0]!.declared === 'closed';
-    const id = first ? g[0]!.id : undefined;
+    // (A later piece a copy of the declared shell: a fresh id, its copy row naming the shell's.)
+    const id = first ? g[0]!.id : x.fresh(g[0]!.id);
     shells.push({ kind: closed ? 'closed' : 'open', declared: g[0]!.declared, faces: g.map((u) => u.face),
       ...(id === undefined ? {} : { id }) });
     return shells.length - 1;

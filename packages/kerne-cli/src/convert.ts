@@ -195,6 +195,11 @@ Options:
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
                            not with --cache
+      --run-as <build>     kerne: native, its Node-API binding for this platform (build.sh native), the
+                           WebAssembly module where it can't be loaded (each part warned of); or wasm, its
+                           WebAssembly module, as the viewer meshes. Default native where the binding's file is
+                           there, its pool's workers then child processes (on this thread with --workers 0), else
+                           wasm
 ${PROFILE_SWITCHES}, --profile <name>
                            the meshing profile (default ${DEFAULT_MESH_PROFILE}), with its deflections:
 ${PROFILE_LINES}
@@ -355,6 +360,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         fallback: { type: 'string' },
         'min-angle': { type: 'string' },
         'keep-failing': { type: 'boolean', default: false },
+        'run-as': { type: 'string' },
         ...SWITCHES,
         profile: { type: 'string' },
         deflection: { type: 'string', short: 'd' },
@@ -544,7 +550,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('needs', { option: 'cache-size', needs: 'cache' });
   }
   const kerne = o.backend === 'kerne' || fallbackName === 'kerne';
-  for (const f of ['min-angle', 'keep-failing'] as const) {
+  const runAs = o['run-as'];
+  if (runAs !== undefined && runAs !== 'native' && runAs !== 'wasm') {
+    return no('notAllowed', { option: 'run-as', given: runAs, allowed: ['native', 'wasm'] });
+  }
+  for (const f of ['min-angle', 'keep-failing', 'run-as'] as const) {
     if (o[f] !== undefined && o[f] !== false && !kerne) return no('needs', { option: f, needs: 'kerne' });
   }
   if (o['keep-failing'] && o.cache !== undefined) return no('together', { options: ['keep-failing', 'cache'] });
@@ -620,7 +630,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     const store = o.cache === undefined ? undefined : new FileStore({ dir: o.cache, maxBytes: cacheMb * 2 ** 20 });
     const make = async (name: string, b: { module: string; export: string }): Promise<Tessellator> => {
       let t: Tessellator;
-      const options = name === 'kerne' && o['keep-failing'] ? { ...KEEP_FAILING } : undefined;
+      const options = name === 'kerne' && (o['keep-failing'] || runAs) ? { ...(o['keep-failing'] ? KEEP_FAILING : {}),
+        ...(runAs ? { runAs } : {}) } : undefined;
       if (workers > 0) {
         const p = new KernePool(
           { backend: { module: import.meta.resolve(b.module), export: b.export, ...(options ? { options } : {}) },

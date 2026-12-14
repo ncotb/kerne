@@ -12,11 +12,12 @@ import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode
 /** A BackendError with `code`, and `and` of it. */
 const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
   e instanceof BackendError && e.code === code && and(e);
-import { MODELS } from '../../cad-brep/test/models.ts';
+import { idsClearedAbove, MODELS } from '../../cad-brep/test/models.ts';
 import { judgeByTarget } from '../../cad-scene/src/tessellate.ts';
 import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
-import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, openBrep } from '../../cad-brep/src/index.ts';
+import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, openBrep }
+  from '../../cad-brep/src/index.ts';
 import { type KerneFactory, KerneTessellator, INSERTED_KINDS,
   progressReporter, STRETCH_BUDGET, VERSION } from '../src/index.ts';
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
@@ -132,10 +133,10 @@ function areas(r: TessellationResult): Map<number | null, number> {
 const bytes = (r: TessellationResult) => JSON.stringify([Array.from(r.positions), Array.from(r.normals ?? []),
   Array.from(r.indices), r.faces, r.edges, Array.from(r.edgePositions ?? []), r.diagnostics]);
 
-test('info: the workspace version and the module\'s hash, AGPL-3.0-only, cad-brep only', { skip }, async () => {
+test('info: the workspace version and the build\'s id, AGPL-3.0-only, cad-brep only', { skip }, async () => {
   assert.equal(VERSION, pkg.version);
   const t = await tessellator();
-  assert.match(t.info.version, new RegExp(`^${pkg.version.replace(/\./g, '\\.')}, wasm [0-9a-f]{12}$`));
+  assert.match(t.info.version, new RegExp(`^${pkg.version.replace(/\./g, '\\.')}, [0-9a-f]{12}$`));
   assert.equal(t.info.license, 'AGPL-3.0-only');
   assert.equal(t.info.license, pkg.license);
   assert.deepEqual(t.info.formats, ['cad-brep']);
@@ -260,7 +261,9 @@ test('a fold of two planes, one built facing down with its sense false: both up,
 
 test('a model without ids: faces and edges with null entityIds, still meshed', { skip }, async () => {
   const t = await tessellator();
-  const r = await t.tessellate(req('withoutIds'));
+  // (The rows given no ids without one, as a model made otherwise may have them: the builder gives each a fresh one.)
+  const r = await t.tessellate({ ...req('withoutIds'),
+    data: new Uint8Array(idsClearedAbove(MODELS.withoutIds().finish(), 30).buffer) });
   assert.ok(r.faces.some((f) => f.entityId === null && f.count > 0));
   assert.ok(r.faces.some((f) => f.entityId !== null && f.count > 0));
   assert.ok(r.edges!.some((e) => e.entityId === null));
@@ -286,7 +289,8 @@ test('loose items as the other backends give them: curve items and wire edges as
   // In item order: circle, ellipse, B-splines, polyline, trimmed, the composite's segment (row 7), offset.
   const rows = [1, 2, 5, 6, 7, 8, 7, 10];
   assert.equal(r.curves!.length, rows.length);
-  assert.deepEqual(r.kerne!.curvesLeftOut, [501, 0, 0, 0]);
+  // (By id: the line's #501, the others' the builder's: the hyperbola's, parabola's and composite's rows 3, 4 and 9.)
+  assert.deepEqual(r.kerne!.curvesLeftOut, [501, ...[3, 4, 9].map((k) => d.curve.id[k])]);
   // Each polyline within the deflection of its curve: its points on it, its chords' quarter points within 0.01.
   r.curves!.forEach((c, i) => {
     const dist = off(d, rows[i]!);
@@ -305,20 +309,23 @@ test('loose items as the other backends give them: curve items and wire edges as
   const near = (p: number[], q: number[]) => Math.hypot(...p.map((x, j) => x - q[j]!)) < 1e-5;
   assert.ok(near(at(r, circle.start), at(r, circle.start + circle.count - 1)));
   assert.deepEqual([at(r, last.start), at(r, last.start + last.count - 1)], [[1, 1, 1], [0, 0, 0]]);
-  assert.ok(r.curves!.every((c) => c.entityId === null));
+  // (Each by its item's id, which the builder gave as its curve row's; the composite's segment by its composite's.)
+  assert.deepEqual(r.curves!.map((c) => c.entityId), [1, 2, 5, 6, 7, 8, 9, 10].map((k) => d.curve.id[k]));
   assert.deepEqual(Array.from(r.points!), [9, 8, 7]);
   assert.deepEqual(r.pointIds, [701]);
   // Minus the origin, as faces are.
   const o = await t.tessellate({ ...req('everyKind'), edges: false, origin: [1, 2, 3] });
   assert.deepEqual(Array.from(o.points!), [8, 6, 4]);
   assert.ok(near(Array.from(o.curvePositions!.subarray(0, 3)), at(r, 0).map((x, j) => x - [1, 2, 3][j]!)));
-  // A wire body's edges, from vertex to vertex: (5, 0, 0) to (6, 0, 0) and on to (6, 1, 0), no ids.
+  // A wire body's edges, from vertex to vertex: (5, 0, 0) to (6, 0, 0) and on to (6, 1, 0), by their ids (given none:
+  // the builder's).
   const w = await t.tessellate({ ...req('facetedAndWire'), edges: false });
-  assert.deepEqual(w.curves!.map((c) => [c.entityId, c.count]), [[null, 2], [null, 2]]);
+  assert.deepEqual(w.curves!.map((c) => [c.entityId, c.count]), [[29, 2], [30, 2]]);
   assert.deepEqual(Array.from(w.curvePositions!), [5, 0, 0, 6, 0, 0, 6, 0, 0, 6, 1, 0]);
   assert.equal(w.points, undefined);
-  // Points without an id null.
-  const n = await t.tessellate(req('withoutIds'));
+  // Points without an id null (cleared: the builder gives every row one).
+  const n = await t.tessellate({ ...req('withoutIds'),
+    data: new Uint8Array(idsClearedAbove(MODELS.withoutIds().finish(), 30).buffer) });
   assert.deepEqual(n.pointIds, [null, 30]);
   assert.deepEqual(Array.from(n.points!), [5, 5, 5, 6, 6, 6]);
   assert.equal(n.curves, undefined);
@@ -599,7 +606,10 @@ test('init({areaBalance}): 2% by default, a narrow face\'s area within it; 0 lea
 test('an edge off its face\'s surface past max(d, tol): the face kept, the edge and its distance said, past the '
   + 'limits; with keepDefects off, failed for it', { skip }, async () => {
   // (edgeBulge: a 10 mm square whose top side is an arc 0.5 over it, its use placed on its feet: 50 x 0.01.)
-  const data = new Uint8Array(TESS_MODELS.edgeBulge().finish().buffer);
+  const model = TESS_MODELS.edgeBulge().finish(), data = new Uint8Array(model.buffer);
+  // (The builder's ids: the face's, and the arc's, the edge on a circle.)
+  const face = model.face.id[0]!, arc = [...model.edge.id].find((_, k) => decode.curve(model,
+    decode.edge(model, k).curve!).kind === 'circle')!;
   const run = async (keepDefects: boolean) => {
     const t = new KerneTessellator();
     await t.init({ keepDefects });
@@ -607,16 +617,16 @@ test('an edge off its face\'s surface past max(d, tol): the face kept, the edge 
   };
   const kept = await run(true);
   assert.equal(failedCauses(kept).size, 0);
-  const what = '50 x the larger of d and tol, edge #0 0.5 mm off its surface, past the limits';
+  const what = `50 x the larger of d and tol, edge #${arc} 0.5 mm off its surface, past the limits`;
   // (As numbers too: none turned, 50 x max(d, tol), not capped, the edge and its distance.)
-  assert.deepEqual(kept.defects, [{ entityId: 0, pastLimits: true, what, turned: 0, deviation: 50, capped: false,
-    offSurface: { kind: 'edge', id: 0, distance: 0.5 } }]);
+  assert.deepEqual(kept.defects, [{ entityId: face, pastLimits: true, what, turned: 0, deviation: 50, capped: false,
+    offSurface: { kind: 'edge', id: arc, distance: 0.5 } }]);
   const failed = await run(false);
   assert.equal([...failedCauses(failed).values()][0],
-    'invalidModel: an edge (#0) 0.5 mm off its surface, 50 x max(d, tol)');
-  assert.deepEqual([...failedKinds(failed)], [[0, 'offSurfacePastLimit']]);
+    `invalidModel: an edge (#${arc}) 0.5 mm off its surface, 50 x max(d, tol)`);
+  assert.deepEqual([...failedKinds(failed)], [[face, 'offSurfacePastLimit']]);
   assert.deepEqual(failed.kerne!.failedFaces.map(({ entityId, offSurface }) => ({ entityId, offSurface })),
-    [{ entityId: 0, offSurface: { kind: 'edge', id: 0, distance: 0.5, ratio: 50 } }]);
+    [{ entityId: face, offSurface: { kind: 'edge', id: arc, distance: 0.5, ratio: 50 } }]);
 });
 
 test('init({countAngles}): the faces\' triangles under the minimum angle said, by angle; none without it',
@@ -846,10 +856,29 @@ test('faces with deviations sampled, said: a B-spline dome\'s at its pole; a tor
     assert.equal(await sampled(new Uint8Array(MODELS.spheres().finish().buffer)), 0);
   });
 
+test('reported: a face whose deviation was sampled reports its measured worst as sampled (a lower bound); a face '
+  + 'bounded, as measured or passed', { skip }, async () => {
+  // bsplineApexHole at a cap of 20 points: kept with triangles refused for their deviation, then measured within the
+  // limit, its deviation sampled at its apex.
+  const t = new KerneTessellator();
+  await t.init({ maxPointsPerFace: 20, failCapped: false });
+  const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(bsplineApexHole().finish().buffer),
+    linearDeflection: 0.002 });
+  const [x] = r.reported!;
+  assert.deepEqual(r.kerne!.sampled, [x!.entityId]);
+  assert.equal(x!.deviationCheck, CHECK.sampled);
+  assert.ok(x!.deviation > 0 && x!.deviation <= 0.002, `${x!.deviation}`);
+  // The cube's planes, bounded: passed.
+  const cube = await (await tessellator()).tessellate(req('cube'));
+  assert.ok(cube.reported!.every((y) => y.deviationCheck === CHECK.passed));
+});
+
 test('faces failed to mesh, each by status and cause: a plane with no loops (no natural extent); its sphere meshed',
   { skip }, async () => {
     const t = await tessellator();
-    const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(loopless().finish().buffer) });
+    // (Its rows without ids, as a model made otherwise may have them.)
+    const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(idsClearedAbove(loopless().finish(), 0)
+      .buffer) });
     assert.equal(r.faces.length, 2);
     assert.equal(r.faces[0]!.count, 0);
     assert.ok(r.faces[1]!.count > 0);
@@ -1063,12 +1092,13 @@ test('bytes that aren\'t a model: an error, no triangles, the part failed as not
 test('a loop against its face\'s sense (a projected seam use\'s side contradicting it): meshed, reported with its id',
   { skip }, async () => {
   const t = await tessellator();
-  const run = async (model: { finish(): { buffer: ArrayBuffer } }) => t.tessellate({ ...req('cube'),
+  const run = async (model: { finish(): BrepData }) => t.tessellate({ ...req('cube'),
     data: new Uint8Array(model.finish().buffer) });
   const flipped = await run(seamFlipped());
   assert.ok(flipped.indices.length > 0);
-  // (By id: the fixture's face has none, 0.)
-  assert.deepEqual(flipped.kerne!.againstSense, [0], JSON.stringify(flipped.diagnostics));
+  // (By id: the fixture's face's, the builder's.)
+  assert.deepEqual(flipped.kerne!.againstSense, [seamFlipped().finish().face.id[0]],
+    JSON.stringify(flipped.diagnostics));
   const valid = await run(seamByInversion());
   assert.deepEqual(valid.kerne!.againstSense, []);
 });
@@ -1286,7 +1316,7 @@ test('init({capFloor, capMultiple, capCeiling}): a face past max(floor, multiple
 
 test('reported: each meshed face\'s deviation and normal checks and point cap count, as its triage record takes '
   + 'them; its turned triangles as the record measures them', { skip }, async () => {
-  // (Ids for the fixtures' faces, which have none: records are by id.)
+  // (Ids of the test's own for the fixtures' faces: records are by id.)
   const withIds = (d: BrepData) => {
     d.face.id.forEach((_, k) => { d.face.id[k] = 100 + k; });
     return d;
@@ -1312,6 +1342,14 @@ test('reported: each meshed face\'s deviation and normal checks and point cap co
   const b = (await u.tessellate({ ...req('cube'), data: new Uint8Array(bulge.buffer), linearDeflection: 0.01 }))
     .reported![0]!;
   assert.deepEqual([b.deviationCheck, Math.round(b.deviation * 1e4) / 1e4], [CHECK.lowerBound, 0.5]);
+  // A plane's vertex 3 off it (liftedVertex): its facets there tilted past the angle, its normal check failed
+  // unmeasured; within the vertex's tolerance (3.01) passed.
+  const lifted = async (vertexTolerance: number) => {
+    const d = withIds(TESS_MODELS.liftedVertex().finish());
+    d.vertex.tolerance[0] = vertexTolerance;
+    return (await u.tessellate({ ...req('cube'), data: new Uint8Array(d.buffer) })).reported![0]!.normalCheck;
+  };
+  assert.deepEqual([await lifted(NaN), await lifted(3.01)], [CHECK.failedUnmeasured, CHECK.passed]);
   // The cube's planes: every check passed, each face's count its first meshing's (no split rounds on planes).
   const cube = await u.tessellate(req('cube'));
   const counts = u.expectedCounts(req('cube'));
@@ -1573,12 +1611,8 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   const fromInit = await u.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.01,
     angularDeflection: 0.26 });
   assert.deepEqual(fromInit.indices, tight.indices);
-  // (In its info for a cache's key, init's; absent without one, the module's default.)
-  assert.equal(u.info.memoryBudget, budget);
-  assert.equal(t.info.memoryBudget, 0);
-  await u.init();
-  assert.equal('memoryBudget' in u.info, false);
-  assert.equal('meshOptions' in u.info, false);
+  // (Never in its info, nor its mesh options: a cache doesn't key on the budget.)
+  assert.deepEqual(['memoryBudget' in u.info, 'meshOptions' in u.info], [false, false]);
   // (The other options init was given that change meshes in its info too, by name in order; not the module, its
   // name, the counts or the budget; one given as undefined not given; a value not a scalar a caller's bug.)
   await u.init({ stepOverTangles: false, collapseNeedles: false, develop: false, minAngle: 0.1, failCapped: undefined,
@@ -1621,5 +1655,7 @@ test('a tangled edge (tangledEdge: its curve crossing itself) stepped over and s
 
 // (Last: the codes the tessellations above said, each checked against result.kerne: every one.)
 test('kerne.* diagnostics: every code said by a tessellation above, agreeing with result.kerne', { skip }, () => {
-  assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).sort());
+  // (kerne.nativeUnavailable says which build ran, not what the run did: runas.test.ts's.)
+  assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).filter((c) =>
+    c !== 'kerne.nativeUnavailable').sort());
 });

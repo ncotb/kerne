@@ -43,7 +43,7 @@ test('bug24383\'s shape: the stray pole moved onto its neighbours, the curve\'s 
   assert.deepEqual(pole(r.model, 4), [0.5, 1, 0], 'the other poles kept');
   assert.equal(r.changed, true);
   assert.equal(x!.severity, 'warning');
-  assert.deepEqual(rounded(dataOf(x, 'heal.strayPoles')), { moves: [{ curve: { id: 0, row: 0 }, pole: 1,
+  assert.deepEqual(rounded(dataOf(x, 'heal.strayPoles')), { moves: [{ curve: { id: d.curve.id[0], row: 0 }, pole: 1,
     out: 5.2e7 }], size: 2, far: FAR, span: SPAN });
 });
 

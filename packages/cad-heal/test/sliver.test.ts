@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { collapseSlivers, LONG, MOVE_PART } from '../src/fix/sliver.ts';
 import { hasCode, healFix } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, fixErrors, rounded } from './util.ts';
 
 const module = await init();
 
@@ -95,7 +95,7 @@ function strip({ tol = 0.2, width = 0.1, top = 5, alone = false, item = false, s
 /** The faces collapseSlivers removes (ids). */
 const taken = (d: BrepData) => collapseSlivers(module, d)?.slivers.map((x) => x.face) ?? [];
 const refused = (d: BrepData) => collapseSlivers(module, d)?.refused;
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const ids = (xs: ArrayLike<number>) => Array.from(xs).sort((a, b) => a - b);
 
 /** Each loop running end to end (each coedge's end its next's start). */

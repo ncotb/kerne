@@ -23,7 +23,7 @@ test('vertexTolerance: a vertex 0.05 off an edge\'s curve\'s end has its toleran
     'heal.tolerancesGrown').growths;
   assert.deepEqual(g.map((x) => [x.kind, x.fixes]).sort(), [['edge', ['vertexTolerance']],
     ['vertex', ['vertexTolerance']]]);
-  assert.ok(g.some((x) => x.kind === 'vertex' && x.id === 0 && x.start === 1e-6), JSON.stringify(g));
+  assert.ok(g.some((x) => x.kind === 'vertex' && x.id === d.vertex.id[0] && x.start === 1e-6), JSON.stringify(g));
   assert.ok(Math.abs(r.model.edge.tolerance[SEAM]! - GROWTH * 0.05) < 1e-9, 'the seam edge\'s too');
   const a = await analysisFor(r.model, r.analysis!);
   assert.equal(a.vertex.toleranceFrom[0], PROVENANCE.healed);

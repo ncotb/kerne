@@ -5,14 +5,14 @@
 // their natural extent. Faces sharing an edge share its points exactly, so the result is closed wherever the model
 // is. The module's C API is native/src/tess_kerne_api.cpp.
 
-import type { EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest, TessellationResult,
-  Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
+import type { Diagnostic, EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest,
+  TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
 import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256,
   splitByPosition } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 30;
+const API_VERSION = 31;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -88,6 +88,8 @@ interface KerneExports {
   _malloc(n: number): number;
   _free(p: number): void;
   _tc_api_version: Fn;
+  /** The build's id (build.sh's build_id), a C string; absent in a module built before it. */
+  _tc_build_id?: Fn;
   _tc_tessellate: Fn;
   _tc_set_project: Fn;
   _tc_set_check_deviation: Fn;
@@ -152,6 +154,172 @@ interface KerneExports {
   _tc_free: Fn;
 }
 
+/**
+ * The result's arrays: each one's type, the module's function giving it, the count it's sized by and how many numbers
+ * per count. The native binding (native/node/tess_kerne_node.cpp) gives the same arrays by the same names.
+ */
+const ARRAYS = {
+  positions: ['f32', '_tc_positions', '_tc_num_vertices', 3],
+  normals: ['f32', '_tc_normals', '_tc_num_vertices', 3],
+  indices: ['u32', '_tc_indices', '_tc_num_indices', 1],
+  faces: ['u32', '_tc_faces', '_tc_num_faces', 3],
+  edges: ['u32', '_tc_edges', '_tc_num_edges', 4],
+  edgeAngles: ['f32', '_tc_edge_angles', '_tc_num_edges', 1],
+  edgePositions: ['f32', '_tc_edge_positions', '_tc_num_edge_points', 3],
+  curves: ['u32', '_tc_curves', '_tc_num_curves', 3],
+  curvePositions: ['f32', '_tc_curve_positions', '_tc_num_curve_points', 3],
+  points: ['f32', '_tc_points', '_tc_num_points', 3],
+  pointIds: ['u32', '_tc_point_ids', '_tc_num_points', 1],
+  reported: ['f64', '_tc_reported', '_tc_num_reported', 6],
+  projections: ['f64', '_tc_projections', '_tc_num_projections', 1],
+} as const;
+type ArrayName = keyof typeof ARRAYS;
+type ArrayOf<N extends ArrayName> = { f32: Float32Array; u32: Uint32Array; f64: Float64Array }[typeof ARRAYS[N][0]];
+type Setters = { [K in keyof KerneExports as K extends `_tc_set_${string}` ? K extends '_tc_set_analysis' ? never
+  : K : never]: Fn };
+
+/**
+ * What this layer calls of a build of tess-kerne, the WebAssembly module (wasmCore) or the native binding: the
+ * module's setters as they are; the calls that take a part's bytes, its analysis set for the call; the last
+ * result's arrays (copies) and diagnostics; its progress hook, set for a call.
+ */
+export interface KerneCore extends Setters {
+  apiVersion(): number;
+  tessellate(data: Uint8Array, analysis: Uint8Array | undefined, linear: number, angular: number, ox: number,
+    oy: number, oz: number, edges: number): number;
+  /** Each face's id and expected count, 2 numbers a face; null where the model is refused. */
+  expectedCounts(data: Uint8Array, analysis: Uint8Array | undefined, linear: number, angular: number):
+    Float64Array | null;
+  partSize(data: Uint8Array): number;
+  array<N extends ArrayName>(name: N): ArrayOf<N>;
+  diag(): string;
+  free(): void;
+  memoryBytes(): number;
+  progress: ProgressHook | undefined;
+}
+
+/** The native binding's exports (native/node/tess_kerne_node.cpp): KerneCore's calls, progress by setProgress. */
+type NativeExports = Setters & Omit<KerneCore, keyof Setters | 'progress' | 'memoryBytes'> & {
+  setProgress(hook: ProgressHook | undefined): void;
+  /** The build's id, the module's for the same sources (build.sh's build_id). */
+  buildId: string;
+};
+
+/** The core over the native binding: native memory is given back as each result is freed, so none is held. */
+function nativeCore(b: NativeExports): KerneCore {
+  let hook: ProgressHook | undefined;
+  return {
+    ...b,
+    memoryBytes: () => 0,
+    get progress() { return hook; },
+    set progress(h) { hook = h; b.setProgress(h); },
+  };
+}
+
+/** The native binding's file for this platform and architecture, in dist (build.sh native). */
+function nativeFile(): string {
+  const p = (globalThis as { process?: { platform: string; arch: string } }).process;
+  return decodeURIComponent(new URL(`../dist/tess_kerne-${p?.platform}-${p?.arch}.node`, import.meta.url).pathname);
+}
+
+/**
+ * Whether `init(options)` tries the native binding: runAs 'native', or runAs unset with no module or glue given
+ * (a caller passing either means the WebAssembly module).
+ */
+function triesNative(options: Record<string, unknown>): boolean {
+  return options.runAs === 'native'
+    || options.runAs === undefined && options.wasm === undefined && options.glue === undefined;
+}
+
+/**
+ * For kerne-workers' Node pool (its `isolation` 'auto'): 'process' where KerneTessellator's `init(options)` will
+ * mesh natively (by default, or with runAs 'native', and the binding's file there; a crash then ends the whole
+ * process, so the pool runs its workers as child processes), else 'thread'. Only the file's presence is checked, so
+ * as not to load native code into the caller: a binding there that fails to load falls back to WebAssembly in the
+ * child.
+ */
+export function workerIsolation(options: Record<string, unknown> = {}): 'process' | 'thread' {
+  if (!triesNative(options)) return 'thread';
+  const node = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+  const fs = node?.getBuiltinModule?.('node:fs') as { existsSync(p: string): boolean } | undefined;
+  const file = typeof options.native === 'string' ? options.native : nativeFile();
+  return fs?.existsSync(file) ? 'process' : 'thread';
+}
+
+/** The native binding at `file` loaded, or why it couldn't be. */
+function loadNative(file: string): NativeExports | { kind: 'missing' | 'loadFailed' | 'notNode'; reason: string } {
+  const node = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown;
+    dlopen?: (m: { exports: unknown }, file: string) => void } }).process;
+  const fs = node?.getBuiltinModule?.('node:fs') as { existsSync(p: string): boolean } | undefined;
+  if (!fs || !node?.dlopen) return { kind: 'notNode', reason: '' };
+  if (!fs.existsSync(file)) return { kind: 'missing', reason: '' };
+  // (dlopen, not require: whatever the file's name, only a native addon, never JSON or JavaScript.)
+  const m: { exports: unknown } = { exports: {} };
+  try {
+    node.dlopen(m, file);
+  } catch (e) {
+    return { kind: 'loadFailed', reason: e instanceof Error ? e.message : String(e) };
+  }
+  return bindingOf(m.exports);
+}
+
+/** A loaded addon's exports as tess-kerne's binding, or loadFailed where they aren't (another addon). */
+export function bindingOf(exports: unknown): NativeExports | { kind: 'loadFailed'; reason: string } {
+  const b = exports as Partial<Record<keyof NativeExports, unknown>>;
+  return typeof b.apiVersion === 'function' && typeof b.tessellate === 'function' ? b as NativeExports
+    : { kind: 'loadFailed', reason: 'not tess-kerne\'s binding' };
+}
+
+/** The core over the WebAssembly module: bytes copied into its memory for a call, arrays sliced out of it. */
+function wasmCore(m: KerneExports): KerneCore {
+  // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB. malloc's blocks
+  // are 8-byte aligned, as the analysis's columns need.)
+  const put = (b: Uint8Array | undefined): number => {
+    if (!b?.length) return 0;
+    const p = m._malloc(b.length) >>> 0;
+    m.HEAPU8.set(b, p);
+    return p;
+  };
+  const withBytes = <T>(data: Uint8Array, analysis: Uint8Array | undefined, f: (p: number) => T): T => {
+    const p = put(data), an = put(analysis);
+    m._tc_set_analysis(an, an ? analysis!.length : 0);
+    try {
+      return f(p);
+    } finally {
+      m._free(p);
+      if (an) m._free(an);
+      m._tc_set_analysis(0, 0);
+    }
+  };
+  const setters = Object.fromEntries(Object.entries(m).filter(([k]) => k.startsWith('_tc_set_')
+    && k !== '_tc_set_analysis')) as unknown as Setters;
+  return {
+    ...setters,
+    apiVersion: () => m._tc_api_version(),
+    tessellate: (data, analysis, linear, angular, ox, oy, oz, edges) => withBytes(data, analysis, (p) =>
+      m._tc_tessellate(p, data.length, linear, angular, ox, oy, oz, edges)),
+    expectedCounts: (data, analysis, linear, angular) => withBytes(data, analysis, (p) => {
+      const n = m._tc_expected_counts(p, data.length, linear, angular);
+      if (n < 0) return null;
+      const at = (m._tc_expected_out() >>> 0) >>> 3;
+      return m.HEAPF64.slice(at, at + 2 * n);
+    }),
+    partSize: (data) => withBytes(data, undefined, (p) => m._tc_part_size(p, data.length)),
+    array: <N extends ArrayName>(name: N): ArrayOf<N> => {
+      const [type, fn, count, per] = ARRAYS[name];
+      const at = m[fn]() >>> 0, n = m[count]() * per;
+      const heap = type === 'f32' ? m.HEAPF32 : type === 'u32' ? m.HEAPU32 : m.HEAPF64;
+      const i = at / heap.BYTES_PER_ELEMENT;
+      return heap.slice(i, i + n) as ArrayOf<N>;
+    },
+    diag: () => m.UTF8ToString(m._tc_diag() >>> 0),
+    free: () => m._tc_free(),
+    memoryBytes: () => m.HEAPU8.buffer.byteLength,
+    get progress() { return m.tcProgress; },
+    set progress(h) { m.tcProgress = h; },
+  };
+}
+
 /** Emscripten's module factory: the default export of the JavaScript glue built with the module. */
 export type KerneFactory = (moduleArg: {
   instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => object;
@@ -160,12 +328,13 @@ export type KerneFactory = (moduleArg: {
 }) => Promise<unknown>;
 
 /**
- * Init options that leave meshes as they are: the module's source and name, the counts said in info diagnostics, and
- * the memory budget, which has its own field (TessellatorInfo.memoryBudget). Every other option given is in
- * TessellatorInfo.meshOptions, a new one too: one wrongly there costs a cache only entries, one missing wrong meshes.
+ * Init options that leave meshes as they are: the module's source, build and name, the counts said in info
+ * diagnostics, and the memory budget, which no cache keys on (tess-cache's README says why). Every other option given
+ * is in TessellatorInfo.meshOptions, a new one too: one wrongly there costs a cache only entries, one missing wrong
+ * meshes.
  */
-const NOT_MESH_OPTIONS = new Set(['glue', 'wasm', 'version', 'countInsertions', 'countAngles', 'countRounds',
-  'listPoles', 'countExpected', 'memoryBudget']);
+const NOT_MESH_OPTIONS = new Set(['glue', 'wasm', 'version', 'runAs', 'native', 'countInsertions', 'countAngles',
+  'countRounds', 'listPoles', 'countExpected', 'memoryBudget']);
 
 /** The init options given that change meshes, by name in order (TessellatorInfo.meshOptions). */
 function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number | string> {
@@ -187,8 +356,18 @@ export interface KerneInitOptions {
   glue?: KerneFactory | URL | string;
   /** The module: its bytes, its URL, or compiled (then `version` is required). Default dist/tess_kerne.wasm. */
   wasm?: BufferSource | URL | string | WebAssembly.Module;
-  /** Names the build in `info.version` in place of the module's hash; required with a compiled module. */
+  /** Names the build in `info.version` in place of its build id; required with a compiled module. */
   version?: string;
+  /**
+   * Which build meshes: 'wasm', the WebAssembly module; 'native', the Node-API binding for this platform (build.sh
+   * native: dist/tess_kerne-<platform>-<arch>.node; Node only), and where it can't be loaded the WebAssembly module,
+   * each result saying so (kerne.nativeUnavailable). Unset: the binding where its file exists in Node and no `wasm`
+   * or `glue` is given, else the module, warned only of a binding there (or a `native` file given) that failed to
+   * load or is of another API version. Each result says which ran (`ranAs`).
+   */
+  runAs?: 'native' | 'wasm';
+  /** The native binding's file, in place of dist's for this platform (where the binding is tried). */
+  native?: string | URL;
   /**
    * Uses without p-curves given one projected from their edge's 3D curve (part.h's PartOptions::projectMissingPcurves;
    * default true), else placed by inversion: for comparing the two, and tests.
@@ -352,8 +531,9 @@ export interface KerneInitOptions {
   /**
    * The part's memory budget in bytes, against which each face's point cap is lowered to fit what the part holds
    * and its meshing takes, with a warning naming the faces (part.h's PartOptions::memoryBudget); 0: none; absent: the
-   * module's, WebAssembly's 4 GB less half a GB. Lower on phones. A request's memoryBudget takes its place for that
-   * request.
+   * WebAssembly module's, its 4 GB less half a GB, and the native build's, half the machine's memory (a pool of
+   * several workers divides it by the part memory budget it gives each request). Lower on phones. A request's
+   * memoryBudget takes its place for that request.
    */
   memoryBudget?: number;
 }
@@ -403,10 +583,16 @@ export class KerneTessellator implements Tessellator {
     name: 'tess-kerne', version: VERSION, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true,
     supportsEdges: true, supportsCurves: true, readsAnalysis: true,
   };
-  private m: KerneExports | undefined;
+  private m: KerneCore | undefined;
+  private ranAs: 'native' | 'wasm' = 'wasm';
+  /** The native build's default memory budget, half the machine's memory (the module's is its own). */
+  private nativeBudget: number | undefined;
+  /** Why the native build asked for isn't the one meshing, said on each result. */
+  private nativeUnavailable: Diagnostic | undefined;
 
   async init(opts: KerneInitOptions = {}): Promise<void> {
     const { glue, wasm, version } = opts;
+    this.nativeUnavailable = undefined;
     this.project = opts.projectMissingPcurves ?? true;
     this.checkDeviation = opts.checkDeviation ?? true;
     this.countInsertions = opts.countInsertions ?? false;
@@ -437,15 +623,38 @@ export class KerneTessellator implements Tessellator {
     this.freeFormStretchBudget = opts.freeFormStretchBudget ?? STRETCH_BUDGET;
     this.flipShape = opts.flipShape ?? false;
     this.memoryBudget = opts.memoryBudget;
-    // (In its info, for a cache's key: a mesh made under one budget isn't another's, nor under other options.)
-    if (opts.memoryBudget !== undefined) this.info.memoryBudget = opts.memoryBudget;
-    else delete this.info.memoryBudget;
+    this.nativeBudget = undefined;
+    // (In its info, for a cache's key: a mesh made under other options isn't another's.)
     const meshOptions = meshOptionsOf(opts);
     if (Object.keys(meshOptions).length) this.info.meshOptions = meshOptions;
     else delete this.info.meshOptions;
     if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
       'tess-kerne: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
       'needsVersion');
+    if (triesNative(opts as Record<string, unknown>)) {
+      const file = opts.native === undefined ? nativeFile() : opts.native instanceof URL
+        ? decodeURIComponent(opts.native.pathname) : String(opts.native);
+      const b = loadNative(file);
+      const name = file.slice(file.lastIndexOf('/') + 1);
+      if ('kind' in b) {
+        // (Unasked, no binding or not Node is the module by design; a binding there that fails is worth saying.)
+        const asked = opts.runAs === 'native' || opts.native !== undefined;
+        if (asked || b.kind === 'loadFailed') {
+          this.nativeUnavailable = coded('warning', 'kerne.nativeUnavailable', { ...b, file: name });
+        }
+      } else if (b.apiVersion() !== API_VERSION || typeof b.buildId !== 'string') {
+        this.nativeUnavailable = coded('warning', 'kerne.nativeUnavailable', { kind: 'apiVersion', file: name,
+          reason: '' });
+      } else {
+        this.m = nativeCore(b);
+        this.ranAs = 'native';
+        const os = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process
+          ?.getBuiltinModule?.('node:os') as { totalmem(): number } | undefined;
+        if (os) this.nativeBudget = os.totalmem() / 2;
+        this.info.version = `${VERSION}, ${version ?? b.buildId}`;
+        return;
+      }
+    }
     const glueUrl = glue === undefined ? new URL('../dist/tess_kerne.mjs', import.meta.url).href : String(glue);
     const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as KerneFactory;
     let bytes: Uint8Array | undefined, module: WebAssembly.Module;
@@ -470,11 +679,14 @@ export class KerneTessellator implements Tessellator {
       throw new Error(`tess-kerne: the module's API isn't version ${API_VERSION}: rebuild it (packages/tess-kerne/`
         + 'build.sh module), with its glue from the same build');
     }
-    // (The module's first 6 bytes of SHA-256 as hex, as kerne-smlib names its builds.)
-    const id = version ?? (bytes ? Array.from((await sha256(bytes as BufferSource)).subarray(0, 6),
-      (b) => b.toString(16).padStart(2, '0')).join('') : undefined);
-    this.info.version = `${VERSION}${id ? `, wasm ${id}` : ''}`;
-    this.m = m;
+    // (The build's id, which the native build of the same sources shares, so a cache serves either's meshes to
+    // both; a module without one named by its first 6 bytes of SHA-256 as hex, as kerne-smlib names its builds.)
+    const id = version ?? (m._tc_build_id ? m.UTF8ToString(m._tc_build_id() >>> 0) : bytes
+      ? `wasm ${Array.from((await sha256(bytes as BufferSource)).subarray(0, 6),
+        (b) => b.toString(16).padStart(2, '0')).join('')}` : undefined);
+    this.info.version = `${VERSION}${id ? `, ${id}` : ''}`;
+    this.m = wasmCore(m);
+    this.ranAs = 'wasm';
   }
 
   async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void):
@@ -486,50 +698,41 @@ export class KerneTessellator implements Tessellator {
         { format: req.format });
     }
     const origin = req.origin ?? [0, 0, 0];
-    // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB.)
-    const ptr = m._malloc(req.data.length) >>> 0;
-    m.HEAPU8.set(req.data, ptr);
-    const an = this.configure(req);
+    this.configure(req);
     let rc: number;
-    m.tcProgress = onProgress ? progressReporter(onProgress) : undefined;
+    m.progress = onProgress ? progressReporter(onProgress) : undefined;
     try {
-      // (Edges always, to judge the mesh by; left out of the result unless asked for.)
-      rc = m._tc_tessellate(ptr, req.data.length, req.linearDeflection, req.angularDeflection, origin[0], origin[1],
+      // (Edges always, to judge the mesh by; left out of the result unless asked for. The part's analysis where
+      // healing gave one: its healed p-curves placed as projected, edges and vertices grown past repair judged at
+      // their starting tolerances.)
+      rc = m.tessellate(req.data, req.analysis, req.linearDeflection, req.angularDeflection, origin[0], origin[1],
         origin[2], 1);
     } finally {
-      m._free(ptr);
-      if (an) m._free(an);
-      m._tc_set_analysis(0, 0);
-      m.tcProgress = undefined;
+      m.progress = undefined;
     }
-    const diag = JSON.parse(m.UTF8ToString(m._tc_diag() >>> 0)) as Record<string, unknown>;
-    const diagnostics: TessellationResult['diagnostics'] = [];
+    const diag = JSON.parse(m.diag()) as Record<string, unknown>;
+    const diagnostics: TessellationResult['diagnostics'] = this.nativeUnavailable ? [this.nativeUnavailable] : [];
     if (rc !== 0) {
-      m._tc_free();
+      m.free();
       const failedPart = { kind: String(diag.errorKind), reason: String(diag.error) };
       diagnostics.push(coded('error', 'mesh.partFailed', { backend: 'tess-kerne', ...failedPart }));
       const kerne: KerneStats = { failedPart, failedFaces: [], unsplit: [], capped: [], unsettled: [], sampled: [],
         splitsDropped: [], refused: { faces: [], triangles: 0, poleSlivers: 0, by: {} },
         projections: { within: 0, past: 0, byInversion: 0 }, loosened: [], fanned: [], stripped: [] };
       return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [],
-        splitOfBy: 'position', diagnostics, kerne };
+        splitOfBy: 'position', diagnostics, kerne, ranAs: this.ranAs };
     }
-    const f32 = (p: number, n: number) => m.HEAPF32.slice((p >>> 0) >>> 2, ((p >>> 0) >>> 2) + n);
-    const u32 = (p: number, n: number) => m.HEAPU32.slice((p >>> 0) >>> 2, ((p >>> 0) >>> 2) + n);
     const id = (x: number) => (x === 0 ? null : x);
-    const nv = m._tc_num_vertices();
-    const positions = f32(m._tc_positions(), nv * 3), normals = f32(m._tc_normals(), nv * 3);
-    const indices = u32(m._tc_indices(), m._tc_num_indices());
-    const fd = u32(m._tc_faces(), m._tc_num_faces() * 3);
+    const positions = m.array('positions'), normals = m.array('normals'), indices = m.array('indices');
+    const fd = m.array('faces');
     const faces: TessellationResult['faces'] = [];
     for (let i = 0; i < fd.length; i += 3) faces.push({ entityId: id(fd[i]!), start: fd[i + 1]!, count: fd[i + 2]! });
     // (Classes by position until the backend reports its own: split.ts.)
     const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
-      ...splitByPosition(positions), splitOfBy: 'position' };
+      ...splitByPosition(positions), splitOfBy: 'position', ranAs: this.ranAs };
     // What the meshing measured of each meshed face, for its triage record (records.ts): 6 numbers each.
-    const nr = m._tc_num_reported();
+    const x = m.array('reported'), nr = x.length / 6;
     if (nr) {
-      const at = (m._tc_reported() >>> 0) >>> 3, x = m.HEAPF64.slice(at, at + 6 * nr);
       result.reported = [];
       for (let i = 0; i < nr; i++) result.reported.push({ entityId: x[6 * i]!, deviationCheck: x[6 * i + 1]!,
         deviation: x[6 * i + 2]!, normalCheck: x[6 * i + 3]!, normalAngle: x[6 * i + 4]!, expected: x[6 * i + 5]! });
@@ -538,12 +741,11 @@ export class KerneTessellator implements Tessellator {
     // through the projections this mesh made of the uses without p-curves where it made them (tc_projections),
     // so the oracle needn't make them again; they aren't kept in the result.
     if (req.measures) {
-      const n = m._tc_num_projections(), at = (m._tc_projections() >>> 0) >>> 3;
-      result.oracle = oracleMeasures(req.data, req.analysis, n ? m.HEAPF64.slice(at, at + n) : undefined);
+      const pr = m.array('projections');
+      result.oracle = oracleMeasures(req.data, req.analysis, pr.length ? pr : undefined);
     }
-    const ne = m._tc_num_edges();
-    const ed = u32(m._tc_edges(), ne * 4), angles = f32(m._tc_edge_angles(), ne);
-    const edgePositions = f32(m._tc_edge_positions(), m._tc_num_edge_points() * 3);
+    const ed = m.array('edges'), angles = m.array('edgeAngles'), ne = angles.length;
+    const edgePositions = m.array('edgePositions');
     const edges: NonNullable<TessellationResult['edges']> = [];
     for (let i = 0; i < ne; i++) {
       const e: NonNullable<TessellationResult['edges']>[number] = { entityId: id(ed[4 * i]!), start: ed[4 * i + 1]!,
@@ -557,20 +759,19 @@ export class KerneTessellator implements Tessellator {
     const open = openEdgesDiagnostic(req.data, { positions, indices, faces, edges, edgePositions });
     if (open) diagnostics.push(open);
     // The model's loose items: curve items and wire bodies' edges as polylines, point items as points.
-    const nc = m._tc_num_curves();
-    if (nc) {
-      const cd = u32(m._tc_curves(), nc * 3);
-      result.curvePositions = f32(m._tc_curve_positions(), m._tc_num_curve_points() * 3);
+    const cd = m.array('curves');
+    if (cd.length) {
+      result.curvePositions = m.array('curvePositions');
       result.curves = [];
       for (let i = 0; i < cd.length; i += 3) result.curves.push({ entityId: id(cd[i]!), start: cd[i + 1]!,
         count: cd[i + 2]! });
     }
-    const np = m._tc_num_points();
-    if (np) {
-      result.points = f32(m._tc_points(), np * 3);
-      result.pointIds = Array.from(u32(m._tc_point_ids(), np), id);
+    const pointIds = m.array('pointIds');
+    if (pointIds.length) {
+      result.points = m.array('points');
+      result.pointIds = Array.from(pointIds, id);
     }
-    m._tc_free();
+    m.free();
     const list = (k: string) => (Array.isArray(diag[k]) ? diag[k] as number[] : []);
     const strings = (k: string) => (Array.isArray(diag[k]) ? diag[k] as string[] : []);
     // The run as data (result.kerne), what the diagnostics say in words: each failed face's status (result.h's
@@ -737,19 +938,12 @@ export class KerneTessellator implements Tessellator {
   /**
    * The module set to mesh as `req` asks (this tessellator's options, the request's minAngle, maxEdge,
    * elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, the budgets and analysis), for tc_tessellate and
-   * tc_expected_counts alike: the analysis's copy in the module's memory (0: none), to free.
+   * tc_expected_counts alike (the analysis is set by the call that takes it).
    */
   private configure(req: Pick<TessellationRequest, 'angularDeflection' | 'edgeAngularDeflection' | 'minAngle'
     | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize' | 'freeFormStretchCap' | 'elementaryStretchBudget'
-    | 'freeFormStretchBudget' | 'flipShape' | 'memoryBudget' | 'analysis' | 'measures'>):
-    number {
+    | 'freeFormStretchBudget' | 'flipShape' | 'memoryBudget' | 'measures'>): void {
     const m = this.m!;
-    // (The part's analysis where healing gave one: its healed p-curves placed as projected, edges and vertices grown
-    // past repair judged at their starting tolerances. malloc's blocks are 8-byte aligned, as the analysis's columns
-    // need.)
-    const an = req.analysis?.length ? m._malloc(req.analysis.length) >>> 0 : 0;
-    if (an) m.HEAPU8.set(req.analysis!, an);
-    m._tc_set_analysis(an, an ? req.analysis!.length : 0);
     m._tc_set_project(this.project ? 1 : 0);
     m._tc_set_check_deviation(this.checkDeviation ? 1 : 0);
     m._tc_set_count_insertions(this.countInsertions ? 1 : 0);
@@ -780,9 +974,8 @@ export class KerneTessellator implements Tessellator {
     this.lastFreeFormBudget = req.freeFormStretchBudget ?? this.freeFormStretchBudget;
     m._tc_set_stretch_budgets(req.elementaryStretchBudget ?? this.elementaryStretchBudget, this.lastFreeFormBudget);
     m._tc_set_flip_shape((req.flipShape ?? this.flipShape) ? 1 : 0);
-    m._tc_set_memory_budget(req.memoryBudget ?? this.memoryBudget ?? -1);
+    m._tc_set_memory_budget(req.memoryBudget ?? this.memoryBudget ?? this.nativeBudget ?? -1);
     m._tc_set_edge_angle(edgeAngle(req));
-    return an;
   }
 
   /**
@@ -795,21 +988,12 @@ export class KerneTessellator implements Tessellator {
     | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>): Map<number, number> {
     const m = this.m;
     if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
-    const ptr = m._malloc(req.data.length) >>> 0;
-    m.HEAPU8.set(req.data, ptr);
-    const an = this.configure(req);
-    try {
-      const n = m._tc_expected_counts(ptr, req.data.length, req.linearDeflection, req.angularDeflection);
-      if (n < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.expectedCounts' });
-      const at = (m._tc_expected_out() >>> 0) >>> 3, x = m.HEAPF64.slice(at, at + 2 * n);
-      const out = new Map<number, number>();
-      for (let i = 0; i < n; i++) if (x[2 * i]! && x[2 * i + 1]! > 0) out.set(x[2 * i]!, x[2 * i + 1]!);
-      return out;
-    } finally {
-      m._free(ptr);
-      if (an) m._free(an);
-      m._tc_set_analysis(0, 0);
-    }
+    this.configure(req);
+    const x = m.expectedCounts(req.data, req.analysis, req.linearDeflection, req.angularDeflection);
+    if (!x) throw new BrepFormatError('refused', { reader: 'KerneTessellator.expectedCounts' });
+    const out = new Map<number, number>();
+    for (let i = 0; i < x.length; i += 2) if (x[i]! && x[i + 1]! > 0) out.set(x[i]!, x[i + 1]!);
+    return out;
   }
 
   /**
@@ -819,19 +1003,13 @@ export class KerneTessellator implements Tessellator {
   partSize(data: Uint8Array): number {
     const m = this.m;
     if (!m) throw new BackendError('KerneTessellator: call init() first', 'notInitialized');
-    const ptr = m._malloc(data.length) >>> 0;
-    m.HEAPU8.set(data, ptr);
-    try {
-      const size = m._tc_part_size(ptr, data.length);
-      if (size < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.partSize' });
-      return size;
-    } finally {
-      m._free(ptr);
-    }
+    const size = m.partSize(data);
+    if (size < 0) throw new BrepFormatError('refused', { reader: 'KerneTessellator.partSize' });
+    return size;
   }
 
   memoryBytes(): number {
-    return this.m?.HEAPU8.buffer.byteLength ?? 0;
+    return this.m?.memoryBytes() ?? 0;
   }
 
   dispose(): void {

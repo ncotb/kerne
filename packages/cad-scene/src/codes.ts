@@ -58,6 +58,8 @@ export interface CriterionFinding {
   limit?: number;
   ratio?: number;
   unmeasured?: boolean;
+  /** The value the worst at samples, a lower bound on the face's worst. */
+  sampled?: boolean;
 }
 
 /** What a target's messages say of it: its name and the meshing limits its criteria words name. */
@@ -76,9 +78,17 @@ export interface CriterionFaces {
 /** Each code's data. Lists are whole (a message may name only the first few). */
 /**
  * An error a request threw, as data: its message (`error`), and where it's a PoolError or TessellationError, its
- * `errorCode` and its time limit (`timeoutMs`) where it has one (errors.ts's thrownData).
+ * `errorCode`, its time limit (`timeoutMs`) where it has one, and a lost worker's signal or exit code (errors.ts's
+ * thrownData).
  */
-export interface Thrown { error: string; errorCode?: PoolErrorCode; timeoutMs?: number }
+export interface Thrown {
+  error: string;
+  errorCode?: PoolErrorCode;
+  timeoutMs?: number;
+  /** A lost worker's (errorCode 'workerLost'): the signal that ended its process, or the code it exited with. */
+  signal?: string;
+  exitCode?: number;
+}
 
 /** What was wrong with a backend's mesh of a part (fallback.ts's judgeResult and the target's choice), by kind. */
 export type MeshProblem =
@@ -94,8 +104,6 @@ export type MeshProblem =
   | { kind: 'open'; count: number }
   /** A closed shell's mesh not a closed, oriented manifold: mesh.notManifold's data. */
   | { kind: 'notManifold'; shells: DiagnosticData['mesh.notManifold'] }
-  /** Faces of the fallback's mesh past the deflection where `primary` kept one past its limits. */
-  | { kind: 'pastDeflection'; count: number; primary: string }
   /** Faces the target wants replaced: in error (`on` 'error'), or missing a true limit. */
   | { kind: 'target'; count: number; on: 'error' | 'warn'; target: string }
   /** An error the result said: its words, code and data. */
@@ -274,8 +282,6 @@ export function problemsWords(problems: readonly MeshProblem[]): string {
       case 'pastLimits': return `${faces(x.count)} kept with a defect past the backend's limits`;
       case 'open': return `open along ${x.count} ${plural(x.count, 'edge', 'edges')}`;
       case 'notManifold': return DIAGNOSTIC_MESSAGES['mesh.notManifold'](x.shells);
-      case 'pastDeflection': return `${faces(x.count)} past the deflection where ${x.primary} kept one past its `
-        + 'limits';
       case 'target': return `${faces(x.count)} ${x.on === 'error' ? 'in error' : 'missing a true limit'} under the `
         + `${x.target} target`;
       case 'said': return x.text;
@@ -329,10 +335,11 @@ function reason(c: CriterionFinding, who: string): string {
       ? `its mesh can't be checked against its area (${who} finds its geometry unsound)`
       : `its mesh's area ${num(v)} against ${num(l)} (${pct(c.ratio ?? 0)} ${v < l ? 'short' : 'over'})`;
     case 'crit-distance': return c.unmeasured ? `off its surface past ${num(l)} mm (by how much not measured)`
-      : `up to ${num(v)} mm off its surface, past ${num(l)}`;
+      : `up to ${num(v)} mm off its surface${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
     case 'crit-angle': return c.unmeasured
       ? `its normals off past ${num(l * 180 / Math.PI)} deg (by how much not measured)`
-      : `its normals up to ${num(v * 180 / Math.PI)} deg off, past ${num(l * 180 / Math.PI)}`;
+      : `its normals up to ${num(v * 180 / Math.PI)} deg off${c.sampled ? ' where sampled' : ''}, past `
+        + `${num(l * 180 / Math.PI)}`;
     case 'crit-turned': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
     case 'crit-folds': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
     case 'crit-smallest-angle': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;

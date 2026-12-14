@@ -10,6 +10,7 @@ import { TARGETS, MESH_PROFILES, type TessellationResult } from '../packages/cad
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KerneTessellator } from '../packages/tess-kerne/src/index.ts';
 import { defectsOf, failedCauses } from './kerne_causes.ts';
+import { kerneOptions } from './run_as.ts';
 
 if (import.meta.main) {
   // `needles`: also none of the faces' triangles past an aspect (its longest side over its altitude) of 1000.
@@ -173,7 +174,7 @@ if (import.meta.main) {
   const tessellators = new Map<boolean, KerneTessellator>();
   async function tessellator(develop: boolean): Promise<KerneTessellator> {
     let t = tessellators.get(develop);
-    if (!t) tessellators.set(develop, t = new KerneTessellator()), await t.init({ develop });
+    if (!t) tessellators.set(develop, t = new KerneTessellator()), await t.init({ develop, ...kerneOptions() });
     return t;
   }
   let bad = 0;

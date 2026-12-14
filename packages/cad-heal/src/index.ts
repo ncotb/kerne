@@ -16,7 +16,7 @@
 // WebAssembly module, `init`).
 
 import { analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, healingOf, LOOP_KIND, MEASURE_TRUST,
-  modelHash, openBrep, PROVENANCE, rowCount, writeAnalysis } from '@ncotb/cad-brep';
+  modelHash, openBrep, PROVENANCE, rowCount, withFreshIds, writeAnalysis } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
   shellBox, solidShells, STATUS } from '@ncotb/cad-oracle';
@@ -400,6 +400,10 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // (bases.ts); the trimmed rows of healing's own then unreferenced dropped.
   const bases = trimsAsBases(healed);
   if (bases.based) healed = compactCurves(bases.model, sourceCurves);
+  // Every row a fix made without an id (a vertex, an edge, a fitted p-curve) given a fresh one (cad-brep's ids.ts),
+  // before the analysis, which is tied to the model's bytes.
+  const ids = withFreshIds(healed, opts.firstFreshId);
+  healed = ids.model;
   // The oracle's measure of every face as judging takes it (its relTol and projection, the model alone), kept in the
   // analysis so a judge of the healed model's meshes reads it rather than measuring again.
   progress({ stage: 'judging' });
@@ -408,7 +412,8 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const changed = before ? !sameBytes(healed, model) : pre.edited || edit.edited || !!split || !!close || !!collapse
     || !!join || !!slivers || !!fins || !!sense || !!merge || !!trim || !!touch || !!flat || !!shells?.perm
     || !!shells?.flipped.length
-    || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0 || bases.based > 0;
+    || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0 || bases.based > 0
+    || ids.given > 0;
   const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
     rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat)))))))));
   const out = await analysisOf(healed, givenRows(given, rows), curves,

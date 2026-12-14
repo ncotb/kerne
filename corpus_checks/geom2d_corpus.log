@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.4; speed 6032 on 1 thread, 75079 on 18
-517 files, 3258 B-rep parts, 86142 faces, 84880 judged (79928 with projected p-curves), with OCCT; 293 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.6; speed 6060 on 1 thread, 74435 on 18
+517 files, 3258 B-rep parts, 86142 faces, 84880 judged (79928 with projected p-curves), with OCCT; 295 s
 
 ## Faces not judged
   641  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): plane

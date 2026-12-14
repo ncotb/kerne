@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import type { TessellationRequest, TessellationResult, Tessellator } from '@ncotb/cad-scene';
+import { MESH_PROFILES, TARGETS, type TessellationRequest, type TessellationResult, type Tessellator }
+  from '@ncotb/cad-scene';
+import { MODELS } from '../../cad-brep/test/models.ts';
 import { conformance } from '../../cad-scene/test/conformance.ts';
 import { KerneTessellator } from '../src/index.ts';
 
@@ -52,3 +54,14 @@ test('tess-kerne conforms; results without classes, with invalid ones or with to
         all.map((m) => `${m}:nothingMeshed`));
     } finally { t.dispose(); }
   });
+
+test('tess-kerne\'s native binding conforms (build.sh native; skipped without it)', async (t) => {
+  const binding = path.join(import.meta.dirname, '..', 'dist', `tess_kerne-${process.platform}-${process.arch}.node`);
+  if (!fs.existsSync(binding)) return t.skip('tess-kerne\'s native binding not built (run build.sh native)');
+  const k = new KerneTessellator();
+  await k.init({ runAs: 'native' });
+  const r = await k.tessellate({ ...MESH_PROFILES.coarse, target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(MODELS.cube().finish().buffer) });
+  assert.equal(r.ranAs, 'native');
+  assert.deepEqual(await conformance(k), []);
+});
