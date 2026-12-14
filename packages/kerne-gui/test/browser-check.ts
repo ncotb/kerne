@@ -13686,7 +13686,8 @@ await check('screenshot', async () => {
     await cadViewer.idle();
     const cover = whole();
     const folded = (await run({ what: 'model', cancel: true })).shown.width;
-    // (A folder open, so they reach down past the model's top. The view's size can change with them: its own box.)
+    // (A folder open, so they reach down past the model's top. The window's height is still settling after headless
+    // Chrome's tab capture above, whose sharing bar shrinks it: each state's own box.)
     ui.gui.open();
     ui.gui.folders[0].open();
     await cadViewer.idle();
