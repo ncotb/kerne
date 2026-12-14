@@ -1,28 +1,34 @@
-// Healing again with other options (cad-heal's healPart given a healed model's analysis): on every B-rep part, its
-// model healed by each option set (SETS), then each healed model healed again by every other set, which must give
-// what healing the source with that set does, byte for byte (the model and its analysis) but for fresh ids (paired one
-// to one, the counter at least as high: cad-heal's test/util.ts freshIdsApart) and saying the same (but
-// where the first healing moved stray poles and its analysis holds no source model: said kept in strayPole's place,
-// which the check counts apart); healed
-// again by its own set, the model and analysis given back, nothing said; and no curve row healing appended left
-// unreferenced. Per pair: parts compared, parts differing, and per difference (a table and column of the model or the
-// analysis, or the diagnostics) its count and examples. Parts whose first healing takes over CAP_S seconds of CPU
-// time (default 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's
-// healed model is valid: validateBrep's diagnostics by code where the healed model has more of a code than the
-// source, and a JSON round trip (through the builder, which makes a model canonical) to the same bytes.
+// Healing healed models (cad-heal's healPart works on the model it's given): on every B-rep part, its model healed by
+// each option set (SETS), each healed model then
+// - valid and canonical: validateBrep's diagnostics by code where it has more of a code than the source, and a JSON
+//   round trip (through the builder, which makes a model canonical) to the same bytes where the source's does;
+// - idempotent: healed again by its own set for real (no analysis given, so no shortcut), the same model but for fresh
+//   ids (cad-heal's test/util.ts freshIdsApart); and given its analysis, given back as it is, nothing said;
+// - healed by every other set given its analysis (composition): valid and canonical as above, its model what healing
+//   it without the analysis gives (the analysis carries forward facts of its own, never changes the model: not
+//   compared here, as that doubles the run; cad-heal's unit tests do), and where the second set runs neither
+//   orientShells nor looseSide, the facts carried forward as the first healing left them: whether its shells were
+//   oriented (cad-scene's shellsOriented) and which loose faces' sides were settled (turned bits 4 and 8).
+// Per set and pair: parts compared, parts differing, and per difference its count and examples. Parts whose first
+// healing takes over CAP_S seconds of CPU time (default 30) are skipped and counted, so the run stays bounded (each
+// part heals 2 x SETS + SETS x (SETS - 1) times). NAMED parts' idempotence is said apart, part by part.
 // Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
-//   PLANT=1 (on by default, as its log was made: PLANT=0 off): every tenth part's re-heal given its analysis with one
-//   coedge's givenPcurve changed (a planted provenance error), and its defaults' healed model, where it has two shells
-//   or more, with a face use swapped between two shells (a shell in pieces), to show the check sees them: each an extra
-//   case, counted only as planted and seen, never in the per-set and per-pair counts. The run exits 1 if nothing was
-//   planted or a plant went unseen (corpus.ts' plantVerdict).
+//   PLANT=1 (on by default, as its log was made: PLANT=0 off): in every tenth part, its defaults' healed model with a
+//   curve row nothing references appended (a non-canonical result), compared with its healing again with a vertex
+//   moved (an idempotence failure), and healed again by a set running neither fix from an analysis whose shells say
+//   nothing of their facing (a carried fact lost); and its defaults' healed model, where it has two shells or more,
+//   with a face use swapped between two shells (a shell in pieces). Each must show, each counted only as planted and
+//   seen, never in the per-set and per-pair counts. The run exits 1 if nothing was planted or a plant went unseen
+//   (corpus.ts' plantVerdict).
 import fs from 'node:fs';
 import { analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND, openAnalysis,
   openBrep, rowCount, SHELL_KIND, validateBrep } from '../packages/cad-brep/src/index.ts';
 import { init, type GeomModule } from '../packages/cad-geom/src/index.ts';
-import { healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
+import { fixesOn, healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
+import { ModelEdit } from '../packages/cad-heal/src/edit.ts';
+import { looseFaces } from '../packages/cad-heal/src/fix/side.ts';
 import { freshIdsApart } from '../packages/cad-heal/test/util.ts';
-import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
+import { shellsOriented } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
@@ -39,8 +45,11 @@ const SETS: Record<string, HealOptions> = {
   allOn: { fixes: { pcurveMissingOnPlane: true, pcurveMissingOnElementary: true, pcurveMissingOnFreeForm: true } },
   fineFit: { fixes: { pcurveMissingOnFreeForm: true }, pcurveFitTolerance: 1e-4 },
   tolerancesOff: { fixes: { edgeTolerance: false, vertexTolerance: false, pcurveEnds: false } },
-  shellsOff: { fixes: { orientShells: false } },
+  shellsOff: { fixes: { orientShells: false, looseSide: false } },
 };
+/** The parts whose idempotence the log names (two whose healing again differed in an earlier version's run). */
+const NAMED = ['gkv311-opencascade-dataset/step/trj8_k1-pe-214.stp #2265',
+  'gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2781'];
 const CAP_S = Number(process.env.CAP_S ?? 30), EXAMPLES = 4;
 const plant = logEnv(import.meta.filename, logs)('PLANT') === '1';
 /** This thread's CPU time, in seconds. */
@@ -52,68 +61,52 @@ const tally = (t: Tally, k: string, ex: string) => {
   e.n++;
   if (e.ex.length < EXAMPLES) e.ex.push(ex);
 };
+type Counts = { parts: number; differ: number; why: Tally };
 const fresh = () => ({ files: 0, parts: 0, healed: 0, capped: 0, cappedEx: [] as string[], heals: 0, ms: 0,
-  planted: 0, plantedSeen: 0, keptSaid: 0, plantedShells: 0, plantedShellsSeen: 0,
-  /** Per set: healed models validateBrep says more of a code of than of the source, or that a round trip changes. */
+  /** Plants by kind: how many made, how many seen. */
+  planted: {} as Record<string, { made: number; seen: number }>,
+  /** Per set: healed models invalid (more of a validateBrep code than the source, or not canonical). */
   invalid: {} as Record<string, Tally>,
-  pairs: {} as Record<string, { parts: number; differ: number; why: Tally }> });
+  /** Per set: idempotence (healed again for real, and given back with its analysis). */
+  idem: {} as Record<string, Counts>,
+  /** Per pair: composition. */
+  pairs: {} as Record<string, Counts>,
+  /** The NAMED parts found: per set, its idempotence's whys (none: idempotent). */
+  named: {} as Record<string, Record<string, string[]>> });
 type Result = ReturnType<typeof fresh>;
 
-/** The columns two buffers of a layout differ in, as table.column (with the rows where their counts differ). */
 /**
- * Why a healing again differs from the expected: given back changed or said something with the same options; a
- * column of the model's or the analysis's tables different (`lengths` where its lengths differ); the diagnostics;
- * stray poles an earlier healing moved not said kept; curve rows appended unreferenced.
+ * Why a healing differs from what it should be: invalid (a validateBrep code, the round trip); given back changed or
+ * said something; a column of the model different from the one it should equal; a carried fact lost.
  */
-type Why = { kind: 'notGivenBack' | 'saidSomething' | 'diagnostics' | 'keptNotSaid' | 'unreferenced' }
-  | { kind: 'column'; what: 'model' | 'analysis'; table: string; column: string; lengths?: [number, number] };
-const WHY_WORDS = { notGivenBack: 'the same options: not given back', saidSomething: 'the same options: something said',
-  diagnostics: 'the diagnostics', keptNotSaid: 'stray poles moved before not said kept',
-  unreferenced: 'curve rows healing appended unreferenced' } as const;
+type Why = { kind: 'invalid'; code: string } | { kind: 'notGivenBack' | 'saidSomething' | 'oriented' | 'settled' }
+  | { kind: 'column'; table: string; column: string; lengths?: [number, number] };
+const WHY_WORDS = { notGivenBack: 'given its analysis and the same set: not given back',
+  saidSomething: 'given its analysis and the same set: something said',
+  oriented: 'shellsOriented not as the first healing left it', settled: 'loose faces settled not as the first '
+    + 'healing left them' } as const;
 /** What a why tallies by: itself as JSON, a column's lengths left out (that they differ kept); read back by whyOf. */
 const whyKey = (w: Why) => JSON.stringify(w.kind === 'column' && w.lengths ? { ...w, lengths: [0, 0] } : w);
 const whyOf = (k: string) => JSON.parse(k) as Why;
 /** A why in words, for people. */
 const whyWords = (w: Why) => (w.kind === 'column'
-  ? `${w.what} ${w.table}.${w.column}${w.lengths ? ' (lengths differ)' : ''}` : WHY_WORDS[w.kind]);
+  ? `model ${w.table}.${w.column}${w.lengths ? ' (lengths differ)' : ''}`
+  : w.kind === 'invalid' ? w.code : WHY_WORDS[w.kind]);
+const ROUND_TRIP = 'JSON round trip changed the bytes';
 
 /**
- * The columns of the model and of its analysis where `x` differs from `y` but for fresh ids (cad-heal's freshIdsApart:
- * the fresh ids, those at or above the source's counter `base`, paired one to one; x's counter at least y's, as a
- * counter is never lowered; the analysis's model hash left out), each column once.
+ * The columns of the model where `x` differs from `y` but for fresh ids (cad-heal's freshIdsApart: the fresh ids,
+ * those at or above the source's counter `base`, paired one to one; x's counter at least y's), each column once.
  */
-function differ(x: { model: BrepData; analysis?: BrepAnalysis }, y: { model: BrepData; analysis?: BrepAnalysis },
-  base: number): Why[] {
+function differ(x: BrepData, y: BrepData, base: number): Why[] {
   const out = new Map<string, Why>();
-  for (const d of freshIdsApart(x, y, base).problems) {
-    const key = `${d.what} ${d.table} ${d.column}`;
-    const lengths = d.lengths ? { lengths: d.lengths } : {};
-    if (!out.has(key)) out.set(key, { kind: 'column', what: d.what, table: d.table, column: d.column, ...lengths });
+  for (const d of freshIdsApart({ model: x }, { model: y }, base).problems) {
+    const key = `${d.table} ${d.column}`;
+    if (!out.has(key)) {
+      out.set(key, { kind: 'column', table: d.table, column: d.column, ...d.lengths ? { lengths: d.lengths } : {} });
+    }
   }
   return [...out.values()];
-}
-/** What healing said, compared by its data; without strayPole's diagnostics where `strayPoles`. */
-const said = (ds: Diagnostic[], strayPoles = false) => ds.filter((d) => !strayPoles || healFix(d) !== 'strayPole')
-  .map((d) => JSON.stringify([d.severity, d.code, d.data, d.source])).join('\n');
-
-/**
- * The curve rows from `from` on that nothing references: no coedge as its p-curve, no edge as its curve, and no
- * referenced curve as its basis (trimmed, offset) or segment (composite). Walked here, not by cad-heal's own
- * compactCurves, which this checks.
- */
-function unreferenced(m: BrepData, from: number): number {
-  const n = rowCount(m, 'curve'), used = new Uint8Array(n), I = m.pool.curveInt;
-  for (const k of m.coedge.pcurve) if (k >= 0) used[k] = 1;
-  for (const k of m.edge.curve) if (k >= 0) used[k] = 1;
-  for (let k = n - 1; k >= 0; k--) {
-    if (!used[k]) continue;
-    const at = m.curve.int[k]!;
-    if (m.curve.kind[k] === CURVE_KIND.trimmed || m.curve.kind[k] === CURVE_KIND.offset) used[I[at]!] = 1;
-    else if (m.curve.kind[k] === CURVE_KIND.composite) for (let j = 0; j < I[at]!; j++) used[I[at + 2 + 3 * j]!] = 1;
-  }
-  let out = 0;
-  for (let k = from; k < n; k++) if (!used[k]) out++;
-  return out;
 }
 
 /** validateBrep's diagnostics of a model by severity and code. */
@@ -126,6 +119,12 @@ function validation(m: BrepData): Map<string, number> {
 /** Whether a JSON round trip (through the builder) gives a model's bytes back. */
 function roundTrips(m: BrepData): boolean {
   return Buffer.compare(Buffer.from(brepFromJson(brepToJson(m)).buffer), Buffer.from(m.buffer)) === 0;
+}
+
+/** The loose faces whose side the analysis says healing settled (turned bits 4 or 8), as their ids. */
+function settled(m: BrepData, a: BrepAnalysis | undefined): string {
+  if (!a || analysisRowCount(a, 'face') !== rowCount(m, 'face')) return '';
+  return looseFaces(m).filter((f) => a.face.turned[f]! & 12).map((f) => m.face.id[f]!).sort((x, y) => x - y).join();
 }
 
 /**
@@ -158,16 +157,27 @@ function plantedShells(m: BrepData): BrepData | undefined {
   return c;
 }
 
-/** The analysis with one coedge's givenPcurve changed (a planted provenance error), or none where nothing changes. */
-function plantedAnalysis(a: BrepAnalysis, m: BrepData): BrepAnalysis | undefined {
+/** A copy of a model with a 2D curve row nothing references appended (not canonical). */
+function plantedCurve(m: BrepData): BrepData {
+  const e = new ModelEdit(m);
+  e.addCurve2({ kind: CURVE_KIND.polyline, reals: [0, 0, 1, 1], ints: [2] });
+  return e.finish();
+}
+
+/** A copy of a model with its first vertex moved by a micron (another model), or none without vertices. */
+function plantedVertex(m: BrepData): BrepData | undefined {
+  if (!rowCount(m, 'vertex')) return undefined;
+  const c = openBrep(m.buffer.slice(0));
+  c.vertex.point[0]! += 1e-3;
+  return c;
+}
+
+/** The analysis with its shells saying nothing of their facing (a carried fact lost), or none where they say none. */
+function plantedFacing(a: BrepAnalysis): BrepAnalysis | undefined {
+  if (!shellsOriented(a)) return undefined;
   const b = openAnalysis(new Uint8Array(a.buffer.slice(0)));
-  for (let c = 0; c < rowCount(m, 'coedge'); c++) {
-    if (b.coedge.givenPcurve[c]! >= 0) {
-      b.coedge.givenPcurve[c] = -1;
-      return b;
-    }
-  }
-  return undefined;
+  b.shell.facingFrom.fill(0);
+  return b;
 }
 
 export const check: FileCheck<undefined, Result> = {
@@ -181,12 +191,17 @@ export const check: FileCheck<undefined, Result> = {
     R.files++;
     const started = Date.now(), name = shortName(file);
     const { scene } = await importStep(new Uint8Array(fs.readFileSync(file)), { heal: { heal: false } });
+    const seen = (kind: string, shows: boolean) => {
+      const p = R.planted[kind] ??= { made: 0, seen: 0 };
+      p.made++;
+      if (shows) p.seen++;
+    };
     for (const part of scene.parts) {
       const m = part.brep?.model;
       if (!m) continue;
       R.parts++;
       const where = `${name} #${part.sources[0]!.id}`, at = (what: string) => ctx.progress(`${where}: ${what}`);
-      const once: Record<string, Awaited<ReturnType<typeof healPart>>> = {};
+      const base = m.part.nextId[0]!, once: Record<string, Awaited<ReturnType<typeof healPart>>> = {};
       let capped = false;
       for (const [k, o] of Object.entries(SETS)) {
         at(`healing (${k})`);
@@ -210,66 +225,69 @@ export const check: FileCheck<undefined, Result> = {
       const planting = plant && plantedPart(where);
       at('validating');
       const before = validation(m), trips = roundTrips(m);
-      // (What a healed model shows as invalid; the planted copy's apart, only to count it seen.)
-      const invalid = (healed: BrepData): string[] => {
-        const out: string[] = [];
-        for (const [code, n] of validation(healed)) if (n > (before.get(code) ?? 0)) out.push(code);
-        if (trips && !roundTrips(healed)) out.push('JSON round trip changed the bytes');
+      // (What a healed model shows as invalid; the planted copies apart, only to count them seen.)
+      const invalid = (healed: BrepData): Why[] => {
+        const out: Why[] = [];
+        for (const [code, n] of validation(healed)) {
+          if (n > (before.get(code) ?? 0)) out.push({ kind: 'invalid', code });
+        }
+        if (trips && !roundTrips(healed)) out.push({ kind: 'invalid', code: ROUND_TRIP });
         return out;
       };
+      const count = (C: Counts, why: Why[]) => {
+        C.parts++;
+        if (!why.length) return;
+        C.differ++;
+        for (const w of why) {
+          tally(C.why, whyKey(w), w.kind === 'column' && w.lengths ? `${where} (lengths ${w.lengths.join(' and ')})`
+            : where);
+        }
+      };
       for (const [k, h] of Object.entries(once)) {
+        if (planting && k === 'defaults') {
+          const shells = plantedShells(h.model);
+          if (shells) seen('shells swapped', invalid(shells).length > 0);
+          if (trips) seen('a curve nothing references', invalid(plantedCurve(h.model)).length > 0);
+        }
         if (!h.changed) continue;
         const T = R.invalid[k] ??= {};
-        for (const w of invalid(h.model)) tally(T, w, where);
-        const plantedHere = planting && k === 'defaults' ? plantedShells(h.model) : undefined;
-        if (plantedHere) {
-          R.plantedShells++;
-          if (invalid(plantedHere).length) R.plantedShellsSeen++;
-        }
+        for (const w of invalid(h.model)) tally(T, whyWords(w), where);
       }
       for (const [A, a] of Object.entries(once)) {
-        for (const [B, b] of Object.entries(once)) {
+        // Idempotence: for real, and the shortcut given the analysis.
+        at(`healing (${A}) again (${A})`);
+        const idem = await healPart(a.model, SETS[A]!, module);
+        R.heals++;
+        const why = differ(idem.model, a.model, base);
+        const kept = await healPart(a.model, SETS[A]!, module, undefined, a.analysis);
+        if (kept.model !== a.model || kept.analysis !== a.analysis) why.push({ kind: 'notGivenBack' });
+        if (kept.diagnostics.length) why.push({ kind: 'saidSomething' });
+        count(R.idem[A] ??= { parts: 0, differ: 0, why: {} }, why);
+        if (NAMED.includes(where)) (R.named[where] ??= {})[A] = why.map(whyWords);
+        if (planting && A === 'defaults') {
+          const moved = plantedVertex(a.model);
+          if (moved) seen('a vertex moved', differ(idem.model, moved, base).length > 0);
+        }
+        // Composition: every other set, given the analysis.
+        for (const [B, o] of Object.entries(SETS)) {
+          if (A === B) continue;
           at(`healing (${A}) again (${B})`);
-          // (A planted analysis healed again apart, only to count it seen: the pair's counts are the unplanted
-          // healings', so a PLANT=1 run's totals are findings as a plain run's are.)
-          if (planting && A !== B && A === 'defaults' && a.analysis) {
-            const p = plantedAnalysis(a.analysis, a.model);
-            if (p) {
-              R.planted++;
-              const x = await healPart(a.model, SETS[B]!, module, undefined, p);
-              R.heals++;
-              if (differ(x, b, m.part.nextId[0]!).length) R.plantedSeen++;
-            }
-          }
-          const twice = await healPart(a.model, SETS[B]!, module, undefined, a.analysis);
+          const twice = await healPart(a.model, o, module, undefined, a.analysis);
           R.heals++;
-          const key = `h(h(m, ${A}), ${B})`, P = R.pairs[key] ??= { parts: 0, differ: 0, why: {} };
-          P.parts++;
-          const why: Why[] = [];
-          if (A === B) {
-            if (twice.model !== a.model || twice.analysis !== a.analysis) why.push({ kind: 'notGivenBack' });
-            if (twice.diagnostics.length) why.push({ kind: 'saidSomething' });
-          } else {
-            for (const x of differ(twice, b, m.part.nextId[0]!)) why.push(x);
-            // (Poles an earlier healing moved stay moved, said kept, where healing again starts from the source's
-            // values; where the analysis holds the source model (a fix changed the rows), from that model, moving
-            // them again as healing the source does, said as it says them.)
-            const moved = (a.analysis?.healing.strayPoles[0] ?? 0) > 0 && !analysisRowCount(a.analysis!, 'source');
-            if (said(twice.diagnostics, moved) !== said(b.diagnostics, moved)) why.push({ kind: 'diagnostics' });
-            if (moved) {
-              R.keptSaid++;
-              if (twice.diagnostics.filter((d) => hasCode(d, 'heal.strayPoleKept')).length !== 1) {
-                why.push({ kind: 'keptNotSaid' });
-              }
-            }
+          const w = invalid(twice.model), on = new Set(fixesOn(o));
+          if (!on.has('orientShells') && shellsOriented(twice.analysis) !== shellsOriented(a.analysis)) {
+            w.push({ kind: 'oriented' });
           }
-          if (unreferenced(twice.model, rowCount(m, 'curve'))) why.push({ kind: 'unreferenced' });
-          if (why.length) {
-            P.differ++;
-            for (const w of why) {
-              tally(P.why, whyKey(w), w.kind === 'column' && w.lengths ? `${where} (lengths ${w.lengths.join(' and ')})`
-                : where);
-            }
+          if (!on.has('looseSide') && settled(twice.model, twice.analysis) !== settled(a.model, a.analysis)) {
+            w.push({ kind: 'settled' });
+          }
+          count(R.pairs[`h(h(m, ${A}), ${B})`] ??= { parts: 0, differ: 0, why: {} }, w);
+          const lost = planting && A === 'defaults' && !on.has('orientShells') && a.analysis
+            ? plantedFacing(a.analysis) : undefined;
+          if (lost) {
+            const x = await healPart(a.model, o, module, undefined, lost);
+            R.heals++;
+            seen('shells\' facing lost', shellsOriented(x.analysis) !== shellsOriented(a.analysis));
           }
         }
       }
@@ -294,23 +312,36 @@ if (import.meta.main) {
     + `${((Date.now() - started) / 1000).toFixed(0)} s wall, ${(all.ms / 1000).toFixed(0)} s in files`);
   console.log(`Sets: ${Object.entries(SETS).map(([k, o]) => `${k} ${JSON.stringify(o)}`).join('; ')}`);
   if (plant) {
-    console.log(`PLANT=1: ${all.planted} planted, ${all.plantedSeen} seen; ${all.plantedShells} shells planted, `
-      + `${all.plantedShellsSeen} seen (each checked apart: the counts below are of the unplanted healings alone)`);
-    plantVerdict(all.planted + all.plantedShells, all.plantedSeen + all.plantedShellsSeen);
+    const kinds = Object.entries(all.planted);
+    console.log(`PLANT=1: ${kinds.map(([k, p]) => `${k} ${p.made} planted, ${p.seen} seen`).join('; ')} (each checked `
+      + 'apart: the counts below are of the unplanted healings alone)');
+    // (Every kind planted at least once, or the run fails as one with nothing planted.)
+    plantVerdict(kinds.length < 4 ? 0 : kinds.reduce((s, [, p]) => s + p.made, 0),
+      kinds.reduce((s, [, p]) => s + p.seen, 0));
   }
   console.log('Healed models invalid (more of a validateBrep code than the source has, or a JSON round trip changing '
-    + 'them), per set:');
+    + 'them where it gives the source back), per set:');
   for (const [k, T] of Object.entries(all.invalid)) {
     const rows = Object.entries(T).sort((x, y) => y[1].n - x[1].n);
     console.log(`  ${k}: ${rows.length ? '' : 'none'}`);
     for (const [w, e] of rows) console.log(`    ${String(e.n).padStart(5)}  ${w}  (${e.ex.join('; ')})`);
   }
-  console.log(`${all.keptSaid} healings again of parts whose stray poles an earlier healing moved (said kept, their `
-    + 'diagnostics compared but for strayPole\'s)');
-  for (const [k, P] of Object.entries(all.pairs)) {
-    console.log(`  ${k}: ${P.differ} of ${P.parts} parts differ`);
-    for (const [w, e] of Object.entries(P.why).sort((x, y) => y[1].n - x[1].n)) {
-      console.log(`    ${String(e.n).padStart(5)}  ${whyWords(whyOf(w))}  (${e.ex.join('; ')})`);
+  const counts = (title: string, C: Record<string, Counts>) => {
+    console.log(title);
+    for (const [k, P] of Object.entries(C)) {
+      console.log(`  ${k}: ${P.differ} of ${P.parts} parts differ`);
+      for (const [w, e] of Object.entries(P.why).sort((x, y) => y[1].n - x[1].n)) {
+        console.log(`    ${String(e.n).padStart(5)}  ${whyWords(whyOf(w))}  (${e.ex.join('; ')})`);
+      }
     }
+  };
+  counts('Idempotence, per set: h(h(m, A), A) healed for real against h(m, A) but for fresh ids; given its analysis, '
+    + 'given back:', all.idem);
+  for (const n of NAMED) {
+    const r = all.named[n];
+    console.log(`  ${n}: ${!r ? 'not found (or skipped, or no set changed it)' : Object.entries(r).map(([k, w]) =>
+      `${k} ${w.length ? w.join(', ') : 'idempotent'}`).join('; ')}`);
   }
+  counts('Composition, per pair: h(h(m, A), B) given its analysis, valid and canonical, the carried facts as h(m, A) '
+    + 'left them where B runs neither orientShells nor looseSide:', all.pairs);
 }

@@ -33,7 +33,6 @@ test('heal codes: each builder\'s message from its data', () => {
     + '3\'s area isn\'t trusted)');
   assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'side' }), 'orientShells: shell #9 '
     + 'oriented by point classification alone (its exact volume unsure: unknown)');
-  assert.equal(m('heal.strayPoleKept', { count: 3 }), 'strayPole: 3 stray poles moved by an earlier healing kept');
   assert.equal(m('heal.failed', { error: 'lost' }), 'healing failed (lost): the model as imported');
   assert.equal(m('heal.failed', { error: 'gone', pool: 'workerLost', job: 'healJob' }), 'healing failed (gone): the '
     + 'model as imported');

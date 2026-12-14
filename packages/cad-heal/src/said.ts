@@ -64,10 +64,6 @@ export function tightSaid(d: BrepData, t: Tight, fit: number, diagnostics: Diagn
   if (t.left.length) diagnostics.push(coded('info', 'heal.tightLeft', { faces: t.left.map(name), fit: MIN_FIT }));
 }
 
-/** The warning for poles strayPole moved in an earlier healing, which healing again can't put back. */
-export function keptPoles(n: number, source?: SourceId): Diagnostic {
-  return { ...coded('warning', 'heal.strayPoleKept', { count: n }), ...(source ? { source } : {}) };
-}
 
 /** trimOvershoot's diagnostic: a warning with the trims' count, the largest move and the tolerances it left. */
 export function overshootSaid(r: TrimResult, diagnostics: Diagnostic[]): void {

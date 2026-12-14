@@ -1,6 +1,6 @@
 // orientShells: a solid's closed shell facing the wrong way turned in the model (by its exact signed volume and point
-// classification), said, recorded in the analysis, and turned back when healing again puts the source back; a face
-// whose loops run against its sense flipped where its neighbours agree with the loops.
+// classification), said, recorded in the analysis, and left turned when healed again; a face whose loops run against
+// its sense flipped where its neighbours agree with the loops.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type BrepData, BrepBuilder, openAnalysis, openBrep } from '@ncotb/cad-brep';
@@ -10,7 +10,7 @@ import { healPart } from '../src/index.ts';
 import { faceSenses, facesOf, loopTurns, loopWinding, shellVerdicts, turnShells } from '../src/fix/shells.ts';
 import { Geometry, init as initGeom } from '@ncotb/cad-geom';
 import { type Diagnostic, hasCode, healFix } from '@ncotb/cad-scene';
-import { dataOf, freshIdsApart } from './util.ts';
+import { dataOf, healedAgain } from './util.ts';
 
 const geom = await initGeom(), oracle = await initOracle();
 
@@ -53,28 +53,33 @@ test('a void facing into the material, an outer shell facing in, both: turned, s
       rows.map((r) => [r, 'both']));
     const a = openAnalysis(new Uint8Array(h.analysis!.buffer));
     assert.deepEqual([...a.shell.turned], [0, 1].map((s) => (rows as readonly number[]).includes(s) ? 1 : 0));
-    // Healing again with the same options: the same model; with orientShells off: the source back, byte for byte.
+    // Healing again with the same options: the same model; with orientShells off: the healed model healed so, still
+    // turned, the shells' facing carried forward and nothing said turned.
     const again = await healPart(h.model, {}, geom, undefined, h.analysis);
     assert.equal(again.model, h.model);
-    const off = await healPart(h.model, { fixes: { orientShells: false } }, geom, undefined, h.analysis);
-    assert.ok(same(off.model, (await healPart(d, { fixes: { orientShells: false } }, geom)).model));
-    assert.deepEqual(volumes(off.model), volumes(d));
-    // With healing off: the source.
-    assert.ok(same((await healPart(h.model, { heal: false }, geom, undefined, h.analysis)).model, d));
+    const off = await healedAgain(geom, h, { fixes: { orientShells: false } }, `${outerSense} ${voidSense}`);
+    assert.deepEqual(volumes(off.model), [64, -1]);
+    const oa = openAnalysis(new Uint8Array(off.analysis!.buffer));
+    assert.deepEqual([[...oa.shell.facing], [...oa.shell.facingFrom], [...oa.shell.turned]], [[1, 2], [3, 3], [0, 0]]);
+    // With healing off: the healed model and its analysis as they are.
+    const none = await healPart(h.model, { heal: false }, geom, undefined, h.analysis);
+    assert.deepEqual([none.model, none.analysis, none.state], [h.model, h.analysis, 'kept']);
   }
 });
 
-test('the analysis\'s coedge rows follow a turned shell\'s: healing again with other options as healing the source '
-  + 'with them', async () => {
-  // The void facing in, healed with p-curves made on its planes (their provenance and the source's none per row):
-  // healed again with the defaults, the same as the source healed with the defaults.
+test('a turned shell healed again with other options: its p-curves as the first healing made them, given now',
+  async () => {
+  // The void facing in, healed with p-curves made on its planes (healed on the turned shell's rows): healed again with
+  // the defaults, every use's p-curve the model's own.
   const d = model(true, true);
   const h = await healPart(d, { fixes: { pcurveMissingOnPlane: true } }, geom);
   const a = openAnalysis(new Uint8Array(h.analysis!.buffer));
   assert.ok([...a.coedge.pcurveFrom].some((x) => x === 3), 'p-curves made');
-  const again = await healPart(h.model, {}, geom, undefined, h.analysis);
-  const direct = await healPart(d, {}, geom);
-  assert.deepEqual(freshIdsApart(again, direct, d.part.nextId[0]!).problems, []);
+  const again = await healedAgain(geom, h, {});
+  const ga = openAnalysis(new Uint8Array(again.analysis!.buffer));
+  assert.ok(again.model.coedge.pcurve.every((k) => k >= 0));
+  assert.deepEqual([...ga.coedge.pcurveFrom], [...again.model.coedge.pcurve].map(() => 1));
+  assert.deepEqual(volumes(again.model), [64, -1]);
 });
 
 test('the analysis\'s coedge rows follow a turned shell\'s where the source gave some p-curves and not others',
@@ -90,17 +95,14 @@ test('the analysis\'s coedge rows follow a turned shell\'s where the source gave
   const h = await healPart(src, { fixes: { pcurveReplace: false } }, geom);
   const ha = openAnalysis(new Uint8Array(h.analysis!.buffer));
   assert.ok(ha.shell.turned[1] === 1);
-  // Each healed row's provenance its own: given exactly where its p-curve is the source's (healing made none here),
-  // and the source's p-curve recorded in its row.
+  // Each healed row's provenance its own: given exactly where its p-curve is the given model's (healing made none
+  // here), on the turned shell's rows as on the rest.
   for (let c = 0; c < h.model.coedge.pcurve.length; c++) {
     assert.equal(ha.coedge.pcurveFrom[c] === 1, h.model.coedge.pcurve[c]! >= 0, `row ${c}`);
-    assert.equal(ha.coedge.givenPcurve[c], h.model.coedge.pcurve[c], `row ${c}`);
   }
   for (const opts of [{}, { fixes: { orientShells: false } }, { fixes: { pcurveMissingOnPlane: true } }]) {
-    const again = await healPart(h.model, opts, geom, undefined, h.analysis);
-    const direct = await healPart(src, opts, geom);
-    assert.ok(same(again.model, direct.model), JSON.stringify(opts));
-    assert.ok(Buffer.from(again.analysis!.buffer).equals(Buffer.from(direct.analysis!.buffer)), JSON.stringify(opts));
+    const again = await healedAgain(geom, h, opts, JSON.stringify(opts));
+    assert.deepEqual(volumes(again.model), [64, -1], JSON.stringify(opts));
   }
 });
 
@@ -126,10 +128,9 @@ test('a face turned whole and a shell turned in one part: the analysis\'s rows f
   assert.ok(ha.face.turned[f]! & 2 && ha.shell.turned[1] === 1, 'both turned');
   for (let c = 0; c < h.model.coedge.pcurve.length; c++) {
     assert.equal(ha.coedge.pcurveFrom[c] === 1, h.model.coedge.pcurve[c]! >= 0, `row ${c}`);
-    assert.equal(ha.coedge.givenPcurve[c], h.model.coedge.pcurve[c], `row ${c}`);
   }
-  const off = await healPart(h.model, { fixes: { orientShells: false } }, geom, undefined, h.analysis);
-  assert.ok(same(off.model, (await healPart(src, { fixes: { orientShells: false } }, geom)).model));
+  const off = await healedAgain(geom, h, { fixes: { orientShells: false } });
+  assert.deepEqual(volumes(off.model), volumes(h.model), 'still turned');
 });
 
 test('loops: a face wound against its neighbours turned whole, then its sense to its loops\'; a face disputed by a '
@@ -161,9 +162,9 @@ test('loops: a face wound against its neighbours turned whole, then its sense to
   assert.deepEqual(volumes(h.model), [1]);
   const a = openAnalysis(new Uint8Array(h.analysis!.buffer));
   assert.deepEqual([...a.face.turned].slice(0, 2), [3, 0]);
-  // Healing again with orientShells off: the damaged source back.
-  const off = await healPart(h.model, { fixes: { orientShells: false } }, geom, undefined, h.analysis);
-  assert.ok(same(off.model, (await healPart(reversed(), { fixes: { orientShells: false } }, geom)).model));
+  // Healing again with orientShells off: the cube as healed.
+  const off = await healedAgain(geom, h, { fixes: { orientShells: false } });
+  assert.ok(same(off.model, cube().finish()), 'still the cube as built');
 });
 
 test('turnShells: its own inverse; each turned face\'s sense flipped, its loops reversed and their uses flipped',
@@ -223,9 +224,9 @@ test('faces: a face whose loops run against its sense flipped where its neighbou
   assert.ok(Math.abs(a.shell.volume[0]! - 1) < 1e-9, `${a.shell.volume[0]}`);
   assert.deepEqual([...a.shell.facingFrom], [3]);
   assert.deepEqual([...a.face.turned], [1, 0, 0, 0, 0, 0]);
-  // Healing again with orientShells off: the source back.
-  const off = await healPart(h.model, { fixes: { orientShells: false } }, geom, undefined, h.analysis);
-  assert.ok(same(off.model, (await healPart(d, { fixes: { orientShells: false } }, geom)).model));
+  // Healing again with orientShells off: the face stays flipped.
+  const off = await healedAgain(geom, h, { fixes: { orientShells: false } });
+  assert.equal(off.model.face.sameSense[0], cube().finish().face.sameSense[0]);
   // One face on its own (a sheet of one unit square, counter-clockwise about +z), its sense against its loop (its
   // plane's normal +z, the face's sense false): no neighbour to tell, so left, noted.
   const b = new BrepBuilder();

@@ -10,7 +10,7 @@ export { type BrepData, type BrepTables, BrepFormatError, COLUMNS, type ColumnSp
 export { BREP_FORMAT_MESSAGES, type BrepFormatCode, type BrepFormatData, type BrepReader, NotAddedError }
   from './columns.ts';
 export { brepSourceOf } from './sources.ts';
-export { BrepBuilder, type BuilderOptions } from './builder.ts';
+export { BrepBuilder, type BuilderOptions, SURFACE_CURVES } from './builder.ts';
 export { ID_TABLES, largestId, withFreshIds } from './ids.ts';
 export { trimAsBasis } from './canonical.ts';
 export { transformBrep } from './bake.ts';

@@ -1,11 +1,12 @@
 // cad-heal: the healing pass on a scene's B-rep models (packages/cad-heal/README.md, docs/dev-notes.md). Healing
 // makes a healed model per part, which replaces the part's model in the scene, so every consumer (the tessellators, the
 // oracle, the exporters) sees the same repairs. What it changes is in the healed model's own rows (p-curves it makes or
-// reparameterizes, tolerances it grows), and where each value came from, with the source's tolerance, is in the healed
+// reparameterizes, tolerances it grows), and where each value came from, with the tolerance before, is in the healed
 // model's analysis buffer (cad-brep's analysis-layout.ts: pcurveFrom, toleranceFrom, givenTolerance, and toleranceError
-// where a growth is past repair, which the mesher judges at the tolerance healing started from), with the source's
-// values healing replaced (givenPcurve, givenRange, givenTolerance) and how it healed (the healing row), so a healed
-// model heals again with other options from the source's values, as healing the source with them would.
+// where a growth is past repair, which the mesher judges at the tolerance healing started from), with how it healed
+// (the healing row). Healing works on the model it's given: a healed model healed again with other options is that
+// model healed with them, and nothing goes back to the source (reload it to start again). What an earlier healing
+// established of the model and this one leaves standing (faces' sides settled, shells' facing) is carried forward.
 //
 // One master switch (`heal`: on wherever healPart or healScene is called, in importers HEAL_BY_DEFAULT) leaves every
 // model exactly as imported when off; under it, each fix can be turned off by name. Each p-curve fix reports one
@@ -16,7 +17,7 @@
 // WebAssembly module, `init`).
 
 import { analysisRowCount, type BrepAnalysis, type BrepData, FACING, FACING_FROM, healingOf, LOOP_KIND, MEASURE_TRUST,
-  modelHash, openBrep, PROVENANCE, rowCount, withFreshIds, writeAnalysis } from '@ncotb/cad-brep';
+  modelHash, PROVENANCE, rowCount, withFreshIds, writeAnalysis } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule, init } from '@ncotb/cad-geom';
 import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJECT, JUDGE_REL_TOL, METHOD, Oracle,
   shellBox, solidShells, STATUS } from '@ncotb/cad-oracle';
@@ -27,7 +28,7 @@ import { type CurvesRecord, healCurves } from './curves.ts';
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
-import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, keptPoles, looseSaid,
+import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
   loopsTurnedSaid, flatSaid, overshootSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid, splitSaid, tightSaid,
   touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
@@ -67,8 +68,8 @@ export interface HealedPart {
   analysis?: BrepAnalysis;
   /**
    * What `model` is: 'healed' a model this call healed; 'kept' a healed model given back as it was (healed by these
-   * options and HEAL_VERSION already); 'none' not a healed one (cad-brep's healingOf: no healing row, or one whose
-   * fixes are 0, a healed model put back as its source). healScene's Brep.healMs follows it.
+   * options and HEAL_VERSION already, or healing off); 'none' not a healed one (cad-brep's healingOf: no healing row,
+   * or one whose fixes are 0). healScene's Brep.healMs follows it.
    */
   state: 'healed' | 'kept' | 'none';
   diagnostics: Diagnostic[];
@@ -83,12 +84,11 @@ export interface HealedPart {
 /**
  * Heals one part's model (structured-clonable in and out, for workers). `module` is cad-geom's (default: init()'s);
  * `source` the part's, given to its diagnostics. `analysis` the model's (its hash the model's, else a throw: the
- * caller paired them wrongly): where it says the model is a healed one (its healing row), healing starts from the
- * source's values it keeps (p-curves, ranges, tolerances), so the result is what healing the source with these
- * options gives, but for what healing can't undo: strayPole's moved poles stay moved, said in a warning in its
- * diagnostic's place, whatever these options say of strayPole; healed by these same options and this
- * HEAL_VERSION already, the model and analysis are given back as they are, nothing said. The result's curve rows
- * healing appended and nothing references are dropped (compact.ts). `ms` the call's wall time.
+ * caller paired them wrongly). Healing works on the model as given, healed before or not. Where the analysis says it
+ * was healed by these same options and this HEAL_VERSION already, or no fix is on, the model and analysis are given
+ * back as they are, nothing said. Else the result's analysis is this healing's, with what the given analysis says
+ * of the model and this healing leaves standing carried forward (carried's rule). The result has no curve row nothing
+ * references (compact.ts), so it's canonical. `ms` the call's wall time.
  */
 export async function healPart(model: BrepData, opts: HealOptions = {}, module?: GeomModule, source?: SourceId,
   analysis?: BrepAnalysis): Promise<HealedPart> {
@@ -101,34 +101,21 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const fixes = new Set(fixesOn(opts));
   if (!fixes.size && !analysis) return { model, changed: false, state: 'none', diagnostics: [] };
   const fit = opts.pcurveFitTolerance ?? PCURVE_FIT_TOLERANCE;
-  const before = analysis ? await healedBy(model, analysis) : undefined;
-  if (!fixes.size && !before?.fixes) {
-    return { model, changed: false, ...(before ? { analysis: before.analysis } : {}), state: 'none', diagnostics: [] };
-  }
-  if (before && before.fixes === fixesMask(fixes) && Object.is(before.fit, fit) && before.version === HEAL_VERSION) {
-    return { model, changed: false, analysis: before.analysis, state: 'kept', diagnostics: [] };
-  }
-  const given = before?.source ? before.source
-    : before?.restorable ? restored(model, before.analysis, before.sourceCurves) : model;
-  // Healing off on a healed model: the source's values back, and an analysis of its healing row alone (no fixes; the
-  // poles strayPole moved still counted, so healing again says they're kept).
+  // (healingOf checks the analysis is the model's.)
+  const before = analysis ? await healingOf(model, analysis) : undefined;
+  // Healing off: the model as it is, with its analysis (still the model's); a healed one stays healed.
   if (!fixes.size) {
-    const poles = before!.source ? 0 : before!.strayPoles;
-    const diagnostics: Diagnostic[] = poles ? [keptPoles(poles, source)] : [];
-    const out = writeAnalysis({ analysis: { model: await modelHash(given), uncertainty: [tolerances(given).part],
-      measureRelTol: [NaN], measureProject: [0] },
-      healing: { fixes: [0], pcurveFitTolerance: [fit], version: [HEAL_VERSION],
-        sourceCurves: [rowCount(given, 'curve')], strayPoles: [poles] } });
-    const changed = !sameBytes(given, model);
-    return { model: changed ? given : model, changed, analysis: out, state: 'none', diagnostics };
+    return { model, changed: false, ...(analysis ? { analysis } : {}), state: before?.fixes ? 'kept' : 'none',
+      diagnostics: [] };
   }
-  const sourceCurves = before?.source ? rowCount(given, 'curve') : before?.sourceCurves ?? rowCount(model, 'curve');
-  const diagnostics: Diagnostic[] = [];
+  if (before?.fixes === fixesMask(fixes) && Object.is(before.pcurveFitTolerance, fit)
+    && before.version === HEAL_VERSION) {
+    return { model, changed: false, analysis: analysis!, state: 'kept', diagnostics: [] };
+  }
+  const given = model, diagnostics: Diagnostic[] = [];
   // The curves' own fixes first, into a model of their own, so the face API measures the curves as fixed.
   const progress = opts.progress ?? (() => {}), pre = new ModelEdit(given);
   progress({ fix: 'strayPole' });
-  const kept = before?.source ? 0 : before?.strayPoles ?? 0;
-  if (kept) diagnostics.push(keptPoles(kept));
   const moved = fixes.has('strayPole') ? movePoles(given, pre, diagnostics) : 0;
   let fixed = pre.finish();
   const geom = module ?? await init();
@@ -209,7 +196,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     tightSaid(fixed, tight, fit, diagnostics);
   }
   curves = healCurves(g, fixed, fixes, edit, diagnostics, undefined, progress, fit, tight?.fit);
-  healed = compactCurves(edit.finish(), sourceCurves);
+  healed = compactCurves(edit.finish());
   if (fixes.has('coincidentEdges')) {
     progress({ fix: 'coincidentEdges' });
     merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed }, opts.firstFreshId);
@@ -397,29 +384,27 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     }
   }
   // Rule 4 where healing gave an edge the range its use's trims are, so a rebuild (from JSON) gives the model back
-  // (bases.ts); the trimmed rows of healing's own then unreferenced dropped.
+  // (bases.ts); then every curve row nothing references dropped (rule 13: the trimmed rows, the curves of what the
+  // fixes after the curves' dropped), so the result is canonical.
   const bases = trimsAsBases(healed);
-  if (bases.based) healed = compactCurves(bases.model, sourceCurves);
+  healed = compactCurves(bases.based ? bases.model : healed);
   // Every row a fix made without an id (a vertex, an edge, a fitted p-curve) given a fresh one (cad-brep's ids.ts),
   // before the analysis, which is tied to the model's bytes.
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
+  const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
+    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat)))))))));
+  const decided = [...loose?.reversed ?? [], ...loose?.kept ?? []];
+  const carry = carried(analysis, given, healed, rows, new Set(decided), new Set([...bounds.flatMap((b) =>
+    [...b.turned, ...b.reversed]), ...loose?.reversed ?? []]), !!shells);
   // The oracle's measure of every face as judging takes it (its relTol and projection, the model alone), kept in the
   // analysis so a judge of the healed model's meshes reads it rather than measuring again.
   progress({ stage: 'judging' });
-  const judged = await judgingMeasures(healed, progress, [...loose?.reversed ?? [], ...loose?.kept ?? []]);
+  const judged = await judgingMeasures(healed, progress, [...decided, ...carry.settled]);
   progress({ stage: 'finishing' });
-  const changed = before ? !sameBytes(healed, model) : pre.edited || edit.edited || !!split || !!close || !!collapse
-    || !!join || !!slivers || !!fins || !!sense || !!merge || !!trim || !!touch || !!flat || !!shells?.perm
-    || !!shells?.flipped.length
-    || !!shells?.turnedFaces.length || !!loose?.reversed.length || bounds.length > 0 || bases.based > 0
-    || ids.given > 0;
-  const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
-    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat)))))))));
-  const out = await analysisOf(healed, givenRows(given, rows), curves,
-    { fixes: fixesMask(fixes), fit, sourceCurves, strayPoles: kept + moved }, judged, shells,
-    join || split || close || collapse || slivers || fins || sense || merge || trim || touch || flat ? given
-      : undefined, loose, bounds, lateBounds);
+  const changed = !sameBytes(healed, model);
+  const out = await analysisOf(healed, givenRows(given, rows), curves, { fixes: fixesMask(fixes), fit,
+    strayPoles: moved }, judged, shells, loose, bounds, lateBounds, carry);
   if (source) for (const x of diagnostics) x.source = source;
   return { model: changed ? healed : model, changed, analysis: out, state: 'healed', diagnostics };
 }
@@ -441,57 +426,6 @@ function bareProjections(g: Geometry, d: BrepData): Float64Array {
 }
 
 
-/**
- * What a model's analysis says of how it was healed (its healing row), or nothing where it's not a healed one:
- * `restorable` where it keeps the source's values (its vertex, edge and coedge rows; healing off's analysis has none,
- * its model the source's but for moved poles); `source` the source model itself where healing changed its topology.
- */
-async function healedBy(model: BrepData, analysis: BrepAnalysis) {
-  // (healingOf checks the analysis is the model's: `analysis` is then read as it is.)
-  const h = await healingOf(model, analysis), a = analysis;
-  if (!h) return;
-  const restorable = (['vertex', 'edge', 'coedge'] as const)
-    .every((t) => analysisRowCount(a, t) === rowCount(model, t));
-  // (Where healing changed the topology, the source itself: the given values are of the healed rows.)
-  const source = analysisRowCount(a, 'source') ? openBrep(a.source.model.slice()) : undefined;
-  return { analysis: a, restorable, source, fixes: h.fixes, fit: h.pcurveFitTolerance, version: h.version,
-    sourceCurves: h.sourceCurves, strayPoles: h.strayPoles };
-}
-
-/**
- * A healed model with the source's values its analysis keeps put back (coedges' p-curves and ranges, edges' ranges,
- * tolerances), the shells orientShells turned turned back, healing's curve rows then unreferenced dropped: the source
- * but for strayPole's poles.
- */
-function restored(model: BrepData, a: BrepAnalysis, sourceCurves: number): BrepData {
-  const edit = new ModelEdit(model);
-  for (let c = 0; c < rowCount(model, 'coedge'); c++) {
-    edit.set('coedge', 'pcurve', c, a.coedge.givenPcurve[c]!);
-    for (const k of [2 * c, 2 * c + 1]) edit.set('coedge', 'range', k, a.coedge.givenRange[k]!);
-  }
-  for (let e = 0; e < rowCount(model, 'edge'); e++) {
-    edit.set('edge', 'tolerance', e, a.edge.givenTolerance[e]!);
-    for (const k of [2 * e, 2 * e + 1]) edit.set('edge', 'range', k, a.edge.givenRange[k]!);
-  }
-  for (let v = 0; v < rowCount(model, 'vertex'); v++) edit.set('vertex', 'tolerance', v, a.vertex.givenTolerance[v]!);
-  // (The given values are in the turned model's rows, as the analysis is: put back first, then the shells turned back,
-  // which moves them with their rows.)
-  let out = edit.finish();
-  const turned: number[] = [];
-  for (let s = 0; s < analysisRowCount(a, 'shell'); s++) if (a.shell.turned[s]) turned.push(s);
-  if (turned.length) out = turnShells(out, turned).model;
-  const flipped: number[] = [], whole = new Set<number>(), loops = new Set<number>();
-  for (let f = 0; f < analysisRowCount(a, 'face'); f++) {
-    if (a.face.turned[f]! & 1) flipped.push(f);
-    if (a.face.turned[f]! & 2) whole.add(f);
-    if (a.face.turned[f]! & 4) loops.add(f);
-  }
-  if (flipped.length) out = flipSenses(out, flipped);
-  if (whole.size) out = turnFaces(out, whole).model;
-  if (loops.size) out = turnFaces(out, loops, false).model;
-  return compactCurves(out, sourceCurves);
-}
-
 /** Whether two models' buffers hold the same bytes. */
 function sameBytes(x: BrepData, y: BrepData): boolean {
   const a = new Uint8Array(x.buffer), b = new Uint8Array(y.buffer);
@@ -512,9 +446,10 @@ function movePoles(model: BrepData, edit: ModelEdit, diagnostics: Diagnostic[]):
 /** The healed model's analysis: provenance of p-curves and tolerances, the source's tolerances, the deviations
  * measured; the rest not computed (NaN, none). */
 async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRecord,
-  how: { fixes: number; fit: number; sourceCurves: number; strayPoles: number }, judged: JudgedRows,
-  shells?: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] },
-  sourceModel?: BrepData, loose?: SideResult, bounds: BoundsResult[] = [], late?: BoundsResult): Promise<BrepAnalysis> {
+  how: { fixes: number; fit: number; strayPoles: number }, judged: JudgedRows,
+  shells: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] } | undefined,
+  loose: SideResult | undefined, bounds: BoundsResult[], late: BoundsResult | undefined, carry: Carried):
+  Promise<BrepAnalysis> {
   const nv = rowCount(healed, 'vertex'), ne = rowCount(healed, 'edge'), nc = rowCount(healed, 'coedge');
   // What's indexed by coedge, in the healed model's rows: loopSense's reversed faces' loops' rows are reversed, then
   // turned shells', then looseSide's faces' (each perm new to old, its own inverse: each reverses loops in place).
@@ -564,20 +499,18 @@ async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRec
       toleranceError: past('vertex', nv, start.vertex) },
     edge: { range: healed.edge.range, rangeFrom: curves.edgeRangeFrom, measured: nan(ne),
       first: new Int32Array(ne).fill(-1), count: new Int32Array(ne), toleranceFrom: from('edge', ne),
-      givenTolerance: source.edge.tolerance, toleranceError: past('edge', ne, start.edge),
-      givenRange: source.edge.range },
+      givenTolerance: source.edge.tolerance, toleranceError: past('edge', ne, start.edge) },
     coedge: { range: nan(2 * nc), rangeFrom: zero(nc), deviation: byRow(curves.deviation), face, loop,
-      pcurveFrom: byRow(curves.pcurveFrom), givenPcurve: byRow(source.coedge.pcurve),
-      givenRange: byRow(source.coedge.range, 2) },
+      pcurveFrom: byRow(curves.pcurveFrom) },
     // (perm is its own inverse: loops reversed in place, a loop reversed twice back as it was.)
     trace: traceRows(perm ? curves.traces.map((t) => ({ ...t, coedge: perm[t.coedge]! })) : curves.traces),
-    ...(shells ? { shell: shellRows(healed, shells.verdicts) } : {}),
+    ...(shells ? { shell: shellRows(healed, shells.verdicts) } : carry.shell ? { shell: carry.shell } : {}),
     face: { ...faceRows(healed, [...bounds.flatMap((b) => b.turned), ...shells?.flipped ?? []],
-      shells?.turnedFaces ?? [], [...bounds.flatMap((b) => b.reversed), ...loose?.reversed ?? []], loose?.kept ?? []),
+      shells?.turnedFaces ?? [], [...bounds.flatMap((b) => b.reversed), ...loose?.reversed ?? []],
+      [...loose?.kept ?? [], ...carry.settled]),
     ...judged },
     healing: { fixes: [how.fixes], pcurveFitTolerance: [how.fit], version: [HEAL_VERSION],
-      sourceCurves: [how.sourceCurves], strayPoles: [how.strayPoles] },
-    ...(sourceModel ? { source: { model: new Uint8Array(sourceModel.buffer) } } : {}),
+      strayPoles: [how.strayPoles] },
   });
 }
 
@@ -587,7 +520,7 @@ async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRec
  * a fix made it).
  */
 type GivenRows = Pick<BrepData, 'part'> & { vertex: Pick<BrepData['vertex'], 'point' | 'tolerance'>;
-  edge: Pick<BrepData['edge'], 'tolerance' | 'range'>; coedge: Pick<BrepData['coedge'], 'pcurve' | 'range'> };
+  edge: Pick<BrepData['edge'], 'tolerance'> };
 
 function givenRows(given: BrepData, merge: RowsFrom | undefined): GivenRows {
   if (!merge) return given;
@@ -604,10 +537,7 @@ function givenRows(given: BrepData, merge: RowsFrom | undefined): GivenRows {
   return { part: given.part,
     vertex: { point: pick(given.vertex.point, merge.vertexFrom, 3, NaN, m.vertex.point),
       tolerance: pick(given.vertex.tolerance, merge.vertexFrom, 1, NaN) },
-    edge: { tolerance: pick(given.edge.tolerance, merge.edgeFrom, 1, NaN),
-      range: pick(given.edge.range, merge.edgeFrom, 2, NaN) },
-    coedge: { pcurve: pick(given.coedge.pcurve, merge.coedgeFrom, 1, -1),
-      range: pick(given.coedge.range, merge.coedgeFrom, 2, NaN) } };
+    edge: { tolerance: pick(given.edge.tolerance, merge.edgeFrom, 1, NaN) } };
 }
 
 /**
@@ -654,8 +584,8 @@ function trimmedRecord(r: CurvesRecord, trim: TrimResult): CurvesRecord {
 
 
 /**
- * The analysis's shell rows (every model shell): the oracle's signed volume and error, how the shell faced as the
- * source gave it (by the volume's sign or point classification), and whether healing turned it.
+ * The analysis's shell rows (every model shell): the oracle's signed volume and error, how the shell faced as healing
+ * was given it (by the volume's sign or point classification), and whether healing turned it.
  */
 function shellRows(model: BrepData, verdicts: ShellVerdict[]) {
   const n = rowCount(model, 'shell'), volume = new Float64Array(2 * n).fill(NaN);
@@ -671,6 +601,69 @@ function shellRows(model: BrepData, verdicts: ShellVerdict[]) {
     if (v.wrong) turned[s] = 1;
   }
   return { volume, facing, facingFrom, turned };
+}
+
+/** What carried gives analysisOf: the faces to mark settled (bit 8), and shell rows where orientShells didn't run. */
+interface Carried {
+  settled: number[];
+  shell?: ReturnType<typeof shellRows>;
+}
+
+/**
+ * What the analysis `a` of the model healing was given (`given`) says of the model that this healing left standing,
+ * on the healed model's rows (`rows` the topology fixes' maps, healed to given; none: the same rows):
+ * - each loose face (looseSide's, in no shell) that maps to one given face of side settled (bit 4 or 8: looseSide
+ *   decided it, so it runs as settled), unless this healing's looseSide decided it (`decided`): it's settled, as bit 8
+ *   says. A face no given face maps to, or that shares its given face with another, keeps nothing;
+ * - where orientShells didn't run (`oriented` false) and `a` has shell rows, each shell's facing and how it was found,
+ *   from the given shell holding every face it has from one, and its volume where its faces are exactly that shell's
+ *   and none was turned by this healing (`turned`), else NaN; both the other way where `a`'s healing turned the shell.
+ *   `turned` stays 0: nothing turned the shell.
+ * Nothing where there's no analysis or its tables aren't the given model's rows (not analysed).
+ */
+function carried(a: BrepAnalysis | undefined, given: BrepData, healed: BrepData, rows: RowsFrom | undefined,
+  decided: ReadonlySet<number>, turned: ReadonlySet<number>, oriented: boolean): Carried {
+  const out: Carried = { settled: [] };
+  if (!a) return out;
+  const from = rows?.faceFrom ?? Int32Array.from({ length: rowCount(healed, 'face') }, (_, f) => f);
+  const uses = new Int32Array(rowCount(given, 'face'));
+  for (const g of from) if (g >= 0) uses[g]!++;
+  if (analysisRowCount(a, 'face') === rowCount(given, 'face')) {
+    for (const f of looseFaces(healed)) {
+      const g = from[f]!;
+      if (g >= 0 && uses[g] === 1 && (a.face.turned[g]! & 12) && !decided.has(f)) out.settled.push(f);
+    }
+  }
+  if (oriented || analysisRowCount(a, 'shell') !== rowCount(given, 'shell') || !rowCount(given, 'shell')) return out;
+  const shellsOf = new Map<number, number[]>();
+  for (let s = 0; s < rowCount(given, 'shell'); s++) {
+    for (let u = given.shell.first[s]!; u < given.shell.first[s]! + given.shell.count[s]!; u++) {
+      const g = given.faceUse.face[u]!;
+      (shellsOf.get(g) ?? shellsOf.set(g, []).get(g)!).push(s);
+    }
+  }
+  const n = rowCount(healed, 'shell'), volume = new Float64Array(2 * n).fill(NaN);
+  const facing = new Uint8Array(n), facingFrom = new Uint8Array(n);
+  for (let s = 0; s < n; s++) {
+    const faces: number[] = [];
+    for (let u = healed.shell.first[s]!; u < healed.shell.first[s]! + healed.shell.count[s]!; u++) {
+      faces.push(healed.faceUse.face[u]!);
+    }
+    const mapped = faces.map((f) => from[f]!).filter((g) => g >= 0);
+    if (!mapped.length) continue;
+    // (The first given shell holding every mapped face: a face of two shells names both.)
+    const g = (shellsOf.get(mapped[0]!) ?? []).find((x) => mapped.every((f) => shellsOf.get(f)!.includes(x)));
+    if (g === undefined) continue;
+    // (a's row is of the shell as its healing was given it: one it turned faces and measures the other way now.)
+    const flip = a.shell.turned[g] === 1, was = a.shell.facing[g]!;
+    facing[s] = flip && was ? (was === FACING.out ? FACING.in : FACING.out) : was;
+    facingFrom[s] = a.shell.facingFrom[g]!;
+    const same = mapped.length === faces.length && faces.length === given.shell.count[g]
+      && new Set(mapped).size === mapped.length && !faces.some((f) => turned.has(f));
+    if (same) volume[2 * s] = (flip ? -1 : 1) * a.shell.volume[2 * g]!, volume[2 * s + 1] = a.shell.volume[2 * g + 1]!;
+  }
+  out.shell = { volume, facing, facingFrom, turned: new Uint8Array(n) };
+  return out;
 }
 
 /** The analysis's face rows (every model face): nothing measured, how orientShells turned each face. */
@@ -746,7 +739,7 @@ export interface HealRequest {
   model: BrepData;
   options: Omit<HealOptions, 'progress'>;
   source?: SourceId;
-  /** The model's analysis, where it has one (a healed model's: healing again starts from the source's values). */
+  /** The model's analysis, where it has one (a healed model's: what it says of the model carried forward). */
   analysis?: BrepAnalysis;
 }
 
@@ -833,22 +826,24 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
 
 /**
  * Heals every part's model in the scene in place, its analysis (of the healed model) set beside it, and its diagnostics
- * added to the scene's in the parts' order however many heal at once. A part healed before (its analysis says so) heals
- * again from its source's values, and with healing off is put back as its source (healPart's rules). `progress` is told
+ * added to the scene's in the parts' order however many heal at once. A part healed before heals as it is (healPart's
+ * rules); with healing off nothing is done, a part healed before staying healed. `progress` is told
  * each part as it starts, and where healing is in it after the part's name. A part a healer elsewhere fails on (its
  * worker crashed, a time limit) keeps its model as it was, with a warning; healing here throws, as does a pool disposed
  * (kerne-workers' PoolError 'disposed') unless the signal stopped healing.
  */
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
-  // Healing off: only the parts healed before, put back as their sources.
-  const off = !fixesOn(opts).length;
   const { progress, healer, concurrency, onPart, onReady, signal, order, ...given } = opts;
   const fresh = given.firstFreshId ?? scene.firstFreshId;
   const options = fresh !== undefined ? { ...given, firstFreshId: fresh } : given;
   const heal: PartHealer = healer
     ?? ((req, said) => healPart(req.model, { ...req.options, progress: said }, module, req.source, req.analysis));
-  const parts = scene.parts.flatMap((p, i) => (p.brep && (!off || p.brep.analysis) ? [i] : []));
-  if (onReady) scene.parts.forEach((p, i) => { if (p.brep && off && !p.brep.analysis) onReady(i); });
+  // Healing off: every part ready as it is.
+  if (!fixesOn(opts).length) {
+    if (onReady) scene.parts.forEach((p, i) => { if (p.brep) onReady(i); });
+    return;
+  }
+  const parts = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
   if (!parts.length) return;
   // (Each part's healing time is this healing's: Part.work.)
   for (const i of parts) if (scene.parts[i]!.work?.heal) delete scene.parts[i]!.work!.heal;

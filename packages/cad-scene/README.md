@@ -559,7 +559,6 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `heal.shellShares` | `{ shell: Row }` | orientShells: a shell facing the wrong way left as built, sharing faces with another. |
 | `heal.tightCaught` | `{ faces: Row[]; fit: number; tightest: number }` | pcurveTight: faces given p-curves fitted within `fit` mm, down to `tightest`. |
 | `heal.tightLeft` | `{ faces: Row[]; fit: number }` | pcurveTight: faces whose loops collapse even fitted within `fit` mm, left as they are. |
-| `heal.strayPoleKept` | `{ count: number }` | strayPole: poles an earlier healing moved, which healing again keeps. |
 | `heal.strayPoles` | `{ moves: { curve: Row; pole: number; out: number }[]; size: number; far: number; span: number }` | strayPole: poles moved onto their neighbours' common point (`far`, `span`: the rule's limits). |
 | `heal.trimOvershoot` | `{ trimmed: { face: number; edges: [number, number]; vertex: number; moved: number; tails: [number, number]; tolBefore: number; tolAfter: number }[]; dropped: number }` | trimOvershoot: consecutive edges trimmed at their crossing; `dropped` uses' p-curves dropped. |
 | `heal.looseSide` | `{ faces: Row[]; how: 'byNeighbours' \| 'againstSense' \| 'undecided' }` | looseSide: loose faces' loops reversed (by their neighbours' side, or against their sense), or left. |

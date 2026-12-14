@@ -105,7 +105,6 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'heal.shellShares': [[{ shell: row(9) }, shell(9)]],
   'heal.tightCaught': [[{ faces: [row(10)], fit: 0.1, tightest: 0.01 }, face(10)]],
   'heal.tightLeft': [[{ faces: [row(10)], fit: 0.1 }, face(10)]],
-  'heal.strayPoleKept': [[{ count: 1 }, []]],
   'heal.strayPoles': [[{ moves: [{ curve: row(11), pole: 2, out: 3 }], size: 1, far: 2, span: 0.1 }, curve(11)]],
   'heal.trimOvershoot': [[{ trimmed: [{ face: 12, edges: [13, 14], vertex: 15, moved: 0.1, tails: [0.1, 0.2],
     tolBefore: 0.1, tolAfter: 0.2 }], dropped: 0 }, [...face(12), ...edge(13, 14), ...vertex(15)]]],
