@@ -1427,7 +1427,7 @@ test('expectedCounts with the edges\' angle: a boundary sampled finer than the f
 const B24383 = path.join(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step/'
   + 'bug24383_224013.stp');
 test('init({thinTilt}): bug24383 #11\'s small tori, their thin triangles\' facets tilting past the angle, a few '
-  + 'percent over their areas unbounded (0), under 2% and less than half that by default (twice the angle), within '
+  + 'percent over their areas unbounded (0), under 2% and two thirds of that by default (twice the angle), within '
   + 'half a percent at the angle (1)', { timeout: 600_000,
   skip: skip || (!fs.existsSync(B24383) ? 'corpus not pulled' : false) }, async () => {
   const { importStep } = await import('../../step-import/src/index.ts');
@@ -1474,7 +1474,9 @@ test('kerne.overPatch, record only: a face 1% or more over its patch listed with
   // (lanternSliver's boundary sags past its surface: over its patch by far more than its thin facets account for.)
   const unbounded = listed(await at('lanternSliver', 0), 1.1, 1.3);
   assert.ok(listed(await at('lanternSliver'), 1.01, unbounded) < 1.1);
-  assert.equal((await new KerneTessellator().tessellate(req('cube'))).kerne!.overPatch, undefined);
+  const t = new KerneTessellator();
+  await t.init();
+  assert.equal((await t.tessellate(req('cube'))).kerne!.overPatch, undefined);
 });
 
 const GKV = path.join(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step/');

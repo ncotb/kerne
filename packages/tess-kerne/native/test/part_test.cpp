@@ -3363,7 +3363,10 @@ TEST_CASE("flipShape (off by default): lanternBand5's facets across its thin ban
     const bool against = name[12] == 'A';
     cadgeom::Model m = load(name);
     REQUIRE(m.ok());
-    PartOptions on = options(0.03, 0.26), off = on;
+    // (Thin facets' tilt unbounded, Deflections::thinTilt 0: bounded, they're refined and there's little to flip.)
+    PartOptions on = options(0.03, 0.26);
+    on.d.thinTilt = 0;
+    PartOptions off = on;
     on.flipShape = true;
     on.countAngles = off.countAngles = true;
     PartMesher a(m, on), b(m, off);
@@ -3378,7 +3381,9 @@ TEST_CASE("flipShape (off by default): lanternBand5's facets across its thin ban
     cadgeom::Status st;
     auto surface = closedSurface(m, cadgeom::Tolerances(m), 0, st);
     REQUIRE(surface);
-    auto crit = makeCriteria(m, 0, *surface, cadgeom::Box2{{-M_PI, M_PI}, {-0.8, 0.8}}, Deflections{0.03, 0.26}, st);
+    Deflections unbounded{0.03, 0.26};
+    unbounded.thinTilt = 0;
+    auto crit = makeCriteria(m, 0, *surface, cadgeom::Box2{{-M_PI, M_PI}, {-0.8, 0.8}}, unbounded, st);
     REQUIRE(crit);
     struct Seen {
       double area = 0, worstNormal = 0;
@@ -4015,7 +4020,10 @@ TEST_CASE("a narrow face retried far over its patch is sized by its width (PartO
   cadgeom::Model m = load("distortedNarrow");
   REQUIRE(m.ok());
   for (double size : {2.0, 0.0}) {
+    // (Thin facets' tilt unbounded, Deflections::thinTilt 0: bounded, distortedNarrow isn't far enough over its patch
+    // to be retried.)
     PartOptions o = options(0.1, 0.26);
+    o.d.thinTilt = 0;
     o.retryNarrowSize = size;
     PartMesher pm(m, o);
     const FaceMesh& fm = pm.face(0);

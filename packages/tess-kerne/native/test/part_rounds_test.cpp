@@ -763,13 +763,17 @@ TEST_CASE("retryStretch (the default): a lantern, its mesh far over its patch, m
         fm.points[fm.triangles[t + 2]] - fm.points[fm.triangles[t]]));
     return a;
   };
+  // (Thin facets' tilt unbounded, Deflections::thinTilt 0: bounded, the lantern's thin facets are refined and its
+  // mesh isn't far enough over its patch to be retried.)
   PartOptions o = options(0.1, 0.26);
+  o.d.thinTilt = 0;
+  PartOptions r = o;
   o.retryStretch = 0;
   PartMesher plain(m, o);
   REQUIRE(plain.face(0).status == cadgeom::Status::ok);
   CHECK(!plain.face(0).retried);
   CHECK(area(plain.face(0)) > 1.1 * exact);
-  PartMesher retried(m, options(0.1, 0.26));
+  PartMesher retried(m, r);
   const FaceMesh& fm = retried.face(0);
   REQUIRE(fm.status == cadgeom::Status::ok);
   if (!(std::fabs(area(fm) / exact - 1) < 0.01)) std::printf("  lanternBand: area %g of %g\n", area(fm), exact);
@@ -1002,6 +1006,8 @@ TEST_CASE("collapseTurned's sweeps taking fewer turned: lmp1FewerTurned's #10823
   REQUIRE(m.ok());
   PartOptions o = options(0.1, 15 * M_PI / 180);
   o.edgeAngle = 7.5 * M_PI / 180;
+  // (Thin facets' tilt unbounded, Deflections::thinTilt 0: bounded, refinement leaves fewer turned there to mend.)
+  o.d.thinTilt = 0;
   REQUIRE(o.collapseTurned);
   // (The output's origin as the importer sets it, the centre of the vertices' box: they turn as shipped.)
   Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};

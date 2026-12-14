@@ -1133,16 +1133,17 @@ TEST_CASE("the criteria's metric: sizes from the principal curvatures, every dir
   // Thin triangles (twice the area over the longest side within the refinement floor, max(tolerance, 0.1 x d) = 0.1
   // at d 1): the facet not held to the angle, only to its corners' side. On the radius 2 cylinder three points round
   // it 0.2 rad apart, the middle 0.005 along it: about 0.011 thick, its facet 64 degrees off its corners' normals,
-  // which are within 0.2 rad of one another: accepted at 15 degrees; turned over, refused; as a smooth pole's fan
-  // (acceptFan), held to the angle however thin, refused. A thick one past the angle (0.2 rad round, 2 along, about
+  // which are within 0.2 rad of one another: past twice the angle (Deflections::thinTilt's default), refused, its
+  // corners on the surface; turned over, refused; as a smooth pole's fan (acceptFan), held to the angle however
+  // thin, refused. A thick one past the angle (0.2 rad round, 2 along, about
   // 0.4 mm thick, at 0.01 rad) refused for its facet.
   {
     auto t = criteria("seamCylinder", 0, {{0, 2 * M_PI}, {0, 5}}, 1.0, 0.26, s);
     const Vec2 thin[3] = {{1, 2}, {1.2, 2}, {1.1, 2.005}};
     const Vec2 thinOver[3] = {{1, 2}, {1.1, 2.005}, {1.2, 2}};
     CHECK(!t->belowFloor(thin));
-    CHECK(t->accept(thin));
-    CHECK(t->refusal(thin) == Refusal::none);
+    CHECK(!t->accept(thin));
+    CHECK(t->refusal(thin) == Refusal::normalFacet);
     CHECK(!t->accept(thinOver));
     CHECK(t->refusal(thinOver) == Refusal::normalFacet);
     CHECK(!t->acceptFan(thin));

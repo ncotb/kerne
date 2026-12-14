@@ -752,9 +752,20 @@ private:
     // refining there makes thinner triangles across it without end. Not a pole's fan, sized for its angle.)
     if (!fan && nearFold(p)) return Refusal::none;
     const bool deep = !fan && unresolved(t, p);
+    // (A thin triangle whose facet the output can't resolve stays unbounded: too thin for float32 (deep), or with a
+    // corner whose own point, which the output ships, is off the surface by enough to tilt its facet past the angle,
+    // its height x tan(angle). Refining there crowds points round the boundary point, whose triangles turn as
+    // shipped and which no collapse mends: lmp1NeedleOrder's #1040745.)
+    bool loose = false;
+    if (thin && !deep && thinC > -2) {
+      const double reach = gl / longest * std::tan(std::min(d_.angular, 0.5 * M_PI - 1e-9));
+      for (int i = 0; i < 3 && !loose; i++)
+        if (const Vec3* own = boundaryAt(t[i])) loose = norm(*own - p[i]) >= reach;
+    }
+    const double thinLimit = deep || loose ? -2 : thinC;
     for (int i = 0; i < 3; i++) {
       if (!has[i]) continue;
-      if (facet && ((!deep && facetAgainst(g, n[i])) || dot(g, n[i]) < (thin ? thinC : c) * gl))
+      if (facet && ((!deep && facetAgainst(g, n[i])) || dot(g, n[i]) < (thin ? thinLimit : c) * gl))
         return Refusal::normalFacet;
       for (int j = i + 1; j < 3; j++)
         if (d_.angular > 0 && has[j] && dot(n[i], n[j]) < c) return Refusal::normalSpread;
