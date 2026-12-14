@@ -110,9 +110,10 @@ Settings/Lighting/Specular
 Settings/Lighting/Ambient light
 Settings/Lighting/Headlight
 Settings/Lighting/Ambient occlusion
+Settings/Lighting/AO method
+Settings/Lighting/AO quality
 Settings/Lighting/AO intensity
 Settings/Lighting/AO radius (pixels)
-Settings/Lighting/AO quality
 Settings/Lighting/Depth-peeled transparency
 Settings/Lighting/Maximum layers
 Settings/Lighting/Reset lighting to defaults
