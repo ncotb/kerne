@@ -46,7 +46,7 @@ node --max-old-space-size=8192 corpus_checks/convert_corpus.ts
 node --max-old-space-size=12000 corpus_checks/step_roundtrip.ts
 ```
 
-**tess-kerne's build:** every check that meshes with tess-kerne (`backend_speed`, `convert_corpus`, `coverage_corpus`, `heal_effect` with `BACKENDS` naming `kerne`, `join_flips`, `kerne_cases`, `kerne_corpus`, `kerne_models`, `manifold_corpus`) takes `RUN_AS=native` or `RUN_AS=wasm` (`run_as.ts`: tess-kerne's `runAs`, `--run-as` for `kerne-cli convert`; unset, its default, native where its binding is built), and says the build that meshed on the line after the host's; any other value stops the check as it starts. `round.ts --run-as <build>` gives it to every check of the round. The mesh cache keys both builds alike, so a run with a cache of its own (a round empties its own first) meshes with one build only.
+**tess-kerne's build:** every check that meshes with tess-kerne (`backend_speed`, `convert_corpus`, `coverage_corpus`, `heal_effect` with `BACKENDS` naming `kerne`, `join_flips`, `judge_corpus` with `MODE=kerne`, `kerne_cases`, `kerne_corpus`, `kerne_models`, `manifold_corpus`) takes `RUN_AS=native` or `RUN_AS=wasm` (`run_as.ts`: tess-kerne's `runAs`, `--run-as` for `kerne-cli convert`; unset, its default, native where its binding is built), and says the build that meshed on the line after the host's; any other value stops the check as it starts. `round.ts --run-as <build>` gives it to every check of the round. The mesh cache keys both builds alike, so a run with a cache of its own (a round empties its own first) meshes with one build only.
 
 ## The checks
 
