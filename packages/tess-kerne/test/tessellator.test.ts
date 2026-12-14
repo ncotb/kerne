@@ -1426,8 +1426,9 @@ test('expectedCounts with the edges\' angle: a boundary sampled finer than the f
 
 const B24383 = path.join(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step/'
   + 'bug24383_224013.stp');
-test('init({thinTiltLimit}): bug24383 #11\'s small tori, their thin triangles\' facets tilting past the angle, a few '
-  + 'percent over their areas off, within half a percent at 1% and by default (2%)', { timeout: 600_000,
+test('init({thinTilt}): bug24383 #11\'s small tori, their thin triangles\' facets tilting past the angle, a few '
+  + 'percent over their areas unbounded (0), under 2% and less than half that by default (twice the angle), within '
+  + 'half a percent at the angle (1)', { timeout: 600_000,
   skip: skip || (!fs.existsSync(B24383) ? 'corpus not pulled' : false) }, async () => {
   const { importStep } = await import('../../step-import/src/index.ts');
   const { init: initOracle, Oracle } = await import('../../cad-oracle/src/index.ts');
@@ -1438,48 +1439,42 @@ test('init({thinTiltLimit}): bug24383 #11\'s small tori, their thin triangles\' 
     angularDeflection: 15 * Math.PI / 180 };
   using o = new Oracle(await initOracle(), p.brep!.model.buffer);
   const exact = (id: number) => o.face(Array.from(d.face.id).indexOf(id)).area.value;
-  const off = new KerneTessellator(), on = new KerneTessellator(), dflt = new KerneTessellator();
-  await off.init({ thinTiltLimit: 0 }), await on.init({ thinTiltLimit: 0.01 }), await dflt.init();
-  const a = areas(await off.tessellate(rq)), b = areas(await on.tessellate(rq)), c = areas(await dflt.tessellate(rq));
+  const off = new KerneTessellator(), one = new KerneTessellator(), dflt = new KerneTessellator();
+  await off.init({ thinTilt: 0 }), await one.init({ thinTilt: 1 }), await dflt.init();
+  const a = areas(await off.tessellate(rq)), b = areas(await one.tessellate(rq)), c = areas(await dflt.tessellate(rq));
   for (const id of [11519, 11258]) {
-    const before = a.get(id)! / exact(id) - 1, after = b.get(id)! / exact(id) - 1;
+    const unbounded = a.get(id)! / exact(id) - 1, atAngle = b.get(id)! / exact(id) - 1;
     const byDefault = c.get(id)! / exact(id) - 1;
-    assert.ok(before > 0.02, `#${id} off: ${before}`);
-    assert.ok(Math.abs(after) <= 0.005, `#${id} at 1%: ${after}`);
-    assert.ok(Math.abs(byDefault) <= 0.005, `#${id} by default: ${byDefault}`);
+    assert.ok(unbounded > 0.03, `#${id} unbounded: ${unbounded}`);
+    assert.ok(byDefault > 0 && byDefault < 0.02 && byDefault < unbounded / 1.5, `#${id} by default: ${byDefault}`);
+    assert.ok(Math.abs(atAngle) <= 0.005, `#${id} at the angle: ${atAngle}`);
   }
 });
 
-test('kerne.thinTrigger, record only: smallTorusPatch\'s face, over its patch, judged and held at any limit under its '
-  + 'excess, with its triangles given; listed not held at a limit past it; none with the limit off, nor past 1 + half '
-  + 'a limit over its ratio',
+test('kerne.overPatch, record only: a face 1% or more over its patch listed with its ratio and triangles '
+  + '(smallTorusPatch unbounded, lanternSliver both ways), none under it (smallTorusPatch by default, the cube)',
 { skip }, async () => {
-  const rq = { ...req('cube'), data: new Uint8Array(TESS_MODELS.smallTorusPatch().finish().buffer),
-    linearDeflection: 0.1, angularDeflection: 15 * Math.PI / 180 };
-  const at = async (thinTiltLimit: number) => {
+  const at = async (name: 'smallTorusPatch' | 'lanternSliver', thinTilt?: number) => {
     const t = new KerneTessellator();
-    await t.init({ thinTiltLimit });
-    return t.tessellate(rq);
+    await t.init(thinTilt === undefined ? {} : { thinTilt });
+    return t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS[name]().finish().buffer),
+      linearDeflection: 0.1, angularDeflection: 0.26 });
   };
-  const off = await at(0);
-  assert.equal(off.kerne!.thinTrigger, undefined);
-  const r = await at(1e-9);
-  const face = r.faces[0]!;
-  assert.equal(r.faces.length, 1);
-  assert.equal(r.kerne!.thinTrigger!.length, 1);
-  const x = r.kerne!.thinTrigger![0]!;
-  assert.equal(x.entityId, face.entityId ?? 0);
-  assert.ok(x.ratio > 1 && x.ratio < 1.1, `${x.ratio}`);
-  assert.ok(x.held === 1 || x.held === 2, `${x.held}`);
-  assert.equal(x.trianglesBefore, off.faces[0]!.count / 3);
-  assert.equal(x.trianglesAfter, face.count / 3);
-  // (A limit past its excess but whose half isn't: listed, judged and not held, its triangles as they were; one
-  // whose half is past it: not listed.)
-  const below = await at(1.5 * (x.ratio - 1));
-  assert.equal(below.kerne!.thinTrigger!.length, 1);
-  assert.equal(below.kerne!.thinTrigger![0]!.held, 0);
-  assert.equal(below.kerne!.thinTrigger![0]!.trianglesAfter, below.kerne!.thinTrigger![0]!.trianglesBefore);
-  assert.equal((await at(2.5 * (x.ratio - 1))).kerne!.thinTrigger, undefined);
+  const listed = (r: Awaited<ReturnType<typeof at>>, lo: number, hi: number) => {
+    assert.equal(r.faces.length, 1);
+    assert.equal(r.kerne!.overPatch!.length, 1);
+    const x = r.kerne!.overPatch![0]!;
+    assert.equal(x.entityId, r.faces[0]!.entityId ?? 0);
+    assert.equal(x.triangles, r.faces[0]!.count / 3);
+    assert.ok(x.ratio >= lo && x.ratio < hi, `${x.ratio}`);
+    return x.ratio;
+  };
+  listed(await at('smallTorusPatch', 0), 1.01, 1.05);
+  assert.equal((await at('smallTorusPatch')).kerne!.overPatch, undefined);
+  // (lanternSliver's boundary sags past its surface: over its patch by far more than its thin facets account for.)
+  const unbounded = listed(await at('lanternSliver', 0), 1.1, 1.3);
+  assert.ok(listed(await at('lanternSliver'), 1.01, unbounded) < 1.1);
+  assert.equal((await new KerneTessellator().tessellate(req('cube'))).kerne!.overPatch, undefined);
 });
 
 const GKV = path.join(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step/');

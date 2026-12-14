@@ -72,6 +72,8 @@ struct Result {
   std::string diag;
 };
 thread_local Result result;
+/** The diag's overPatch record: the faces whose mesh is over its patch (FaceMesh::patchRatio) by this or more. */
+constexpr double kOverPatch = 0.01;
 /** tc_expected_counts' last answer: face id, expected count (0: none), 2 numbers each. */
 thread_local std::vector<double> expectedOut;
 /** records.ts's CHECK codes. */
@@ -128,8 +130,8 @@ thread_local bool keepDefects = PartOptions{}.keepDefects;
 thread_local bool develop = PartOptions{}.develop;
 // PartOptions::areaBalance for the next calls (0: none).
 thread_local double areaBalance = PartOptions{}.areaBalance;
-// PartOptions::thinTiltLimit for the next calls (0: never).
-thread_local double thinTiltLimit = PartOptions{}.thinTiltLimit;
+// Deflections::thinTilt for the next calls (0: thin facets exempt whatever their tilt).
+thread_local double thinTilt = Deflections{}.thinTilt;
 // PartOptions::collapseNeedles for the next calls.
 thread_local bool collapseNeedles = PartOptions{}.collapseNeedles;
 // PartOptions::stepOverTangles for the next calls.
@@ -223,7 +225,7 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.keepDefects = keepDefects;
   opts.develop = develop;
   opts.areaBalance = areaBalance;
-  opts.thinTiltLimit = thinTiltLimit;
+  opts.d.thinTilt = thinTilt;
   opts.collapseNeedles = collapseNeedles;
   opts.stepOverTangles = stepOverTangles;
   opts.fanUnderTolerance = fanUnderTolerance;
@@ -245,7 +247,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 32; }
+int tc_api_version() { return 33; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -360,10 +362,10 @@ void tc_set_develop(int on) { develop = on != 0; }
  */
 void tc_set_area_balance(double limit) { areaBalance = limit >= 0 ? limit : PartOptions{}.areaBalance; }
 /**
- * How far over its patch a face's mesh may be before it's meshed again holding its thin triangles to the angle, for
- * the next calls (PartOptions::thinTiltLimit; default 0.02, 0 never); a negative value the default.
+ * How far a triangle thinner than the refinement floor may tilt against its corners' normals, as a multiple of the
+ * angle, for the next calls (Deflections::thinTilt; default 2, 0 no bound); a negative value the default.
  */
-void tc_set_thin_tilt_limit(double limit) { thinTiltLimit = limit >= 0 ? limit : PartOptions{}.thinTiltLimit; }
+void tc_set_thin_tilt(double k) { thinTilt = k >= 0 ? k : Deflections{}.thinTilt; }
 /** Whether the next calls collapse their faces' needles (PartOptions::collapseNeedles); default 1. */
 void tc_set_collapse_needles(int on) { collapseNeedles = on != 0; }
 /** Whether the next calls step over edges whose curves cross themselves (PartOptions::stepOverTangles); default 1. */
@@ -807,18 +809,17 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       "\"]";
   }
   fallbacks += "]";
-  // (PartMesher::thinRecord, at half thinTiltLimit's trigger or past it: the faces near it, for the record.)
-  std::string thinTrigger = "[";
+  // (Record only: the faces given whose mesh is over its patch by kOverPatch or more, FaceMesh::patchRatio.)
+  std::string overPatch = "[";
   for (int f = 0; f < m.faces(); f++) {
-    const ThinRecord& r = pm.thinRecord(f);
-    if (!(opts.thinTiltLimit > 0) || !(r.ratio >= 1 + 0.5 * opts.thinTiltLimit)) continue;
     const FaceMesh& fm = pm.face(f);
-    char b[128];
-    std::snprintf(b, sizeof b, "%s%u,%.9g,%d,%zu,%zu", thinTrigger.size() > 1 ? "," : "", faceId[f], r.ratio, r.held,
-      r.trianglesBefore, fm.status == Status::ok ? fm.triangles.size() / 3 : size_t{0});
-    thinTrigger += b;
+    if (fm.status != Status::ok || fm.triangles.empty() || !(fm.patchRatio >= 1 + kOverPatch)) continue;
+    char b[96];
+    std::snprintf(b, sizeof b, "%s%u,%.9g,%zu", overPatch.size() > 1 ? "," : "", faceId[f], fm.patchRatio,
+      fm.triangles.size() / 3);
+    overPatch += b;
   }
-  thinTrigger += "]";
+  overPatch += "]";
   // Each tangle stepped over: [edge id, lo, hi, reach, face ids...].
   std::string tangles = "[";
   for (const Tangle& g : pm.edges().tangles()) {
@@ -842,7 +843,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     ",\"overBudget\":" + ids(overBudget) + ",\"overBudgetExpected\":" + overBudgetExpected + "]" +
     ",\"memoryCapped\":" + ids(memoryCapped) + ",\"memoryCappedFrom\":" + memoryCappedFrom + "]" +
     ",\"memoryCappedTo\":" + memoryCappedTo + "]" + ",\"memoryBudget\":" + num(opts.memoryBudget) +
-    ",\"tangles\":" + tangles + ",\"thinTrigger\":" + thinTrigger +
+    ",\"tangles\":" + tangles + ",\"overPatch\":" + overPatch +
     ",\"kept\":" + kept +
     "]" +
     ",\"refusedBy\":" + ids(refusedBy) + ",\"inserted\":" + ids(inserted) + ",\"thin\":" + ids(thin) +
@@ -1005,9 +1006,8 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * cad-geom's Singularity::kind, x, y, z], absolute), "expected" (with
  * tc_set_count_expected, each face's [face id, triangles its size metric expects: FaceMesh::expectedTriangles,
  * triangles meshed], for every face its mesher meshed, 0 meshed where it failed after: at its point cap, say),
- * "thinTrigger" (record only: the faces PartOptions::thinTiltLimit's pass judged at a patch ratio of at least 1 +
- * half the limit, 5 numbers each [face id, the ratio, 0 not held, 1 held and put back, 2 held and kept, its triangles
- * as the pass found it, its triangles given (0 where it failed after)]: PartMesher::thinRecord), "curvesLeftOut"
+ * "overPatch" (record only: the faces given whose mesh is over its patch by at least kOverPatch, 3 numbers each
+ * [face id, FaceMesh::patchRatio, triangles]), "curvesLeftOut"
  * (the loose curves not given, or a composite's segments not: not made, unbounded, an edge not sampled) and
  * "curvesUnconverged" (those given whose sampling ran out of refinement), by id}.
  */

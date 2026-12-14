@@ -735,11 +735,12 @@ TEST_CASE("freezeCapped: a face frozen at its cap while its neighbour still spli
 TEST_CASE("retryStretch: a sliver, its boundary farther from its surface than it is wide, not retried for its patch "
   "ratio, which then says nothing of it") {
   // lanternSliver: lanternBand's circles 0.3 outside the tube, the band 0.16 across; at d 0.1 its ratio is past 1.1
-  // (thinTiltLimit off: it would mesh it again holding its thin triangles, the ratio then under 1.1).
+  // (thin facets' tilt unbounded, Deflections::thinTilt 0: bounded, its thin triangles are refined and the ratio
+  // falls under 1.1).
   cadgeom::Model m = load("lanternSliver");
   REQUIRE(m.ok());
   PartOptions o = options(0.1, 0.26);
-  o.thinTiltLimit = 0;
+  o.d.thinTilt = 0;
   PartMesher pm(m, o);
   const FaceMesh& fm = pm.face(0);
   REQUIRE(fm.status == cadgeom::Status::ok);
@@ -916,74 +917,80 @@ bool sameMesh(const FaceMesh& a, const FaceMesh& b) {
 }
 }  // namespace
 
-TEST_CASE("thinTiltLimit (0.02 by default): a face over its patch meshed again holding its thin triangles; one it "
-  "can't keep (newly capped) put back bit for bit; faces within the limit untouched") {
-  // smallTorusPatch: a small torus's patch (R 2.269, r 0.254), a little over its patch at d 0.1.
+TEST_CASE("Deflections::thinTilt (2 by default): a thin facet tilting past twice the angle refused, so a small "
+  "torus's mesh comes near its area; unbounded (0) or without an angle as before; tighter, more triangles; the "
+  "stress case at a tenth of the angle ends") {
+  // smallTorusPatch: a small torus's patch (R 2.269, r 0.254), exact area r (R (v1 - v0) + r (sin v1 - sin v0))
+  // (u1 - u0); at d 0.1 and 15 degrees its thin triangles' facets tilt and its mesh is over that area unbounded.
   cadgeom::Model m = load("smallTorusPatch");
   REQUIRE(m.ok());
+  const double R = 2.269, r = 0.254, u1 = 1.77, v0 = M_PI / 2, v1 = 3.05;
+  const double exact = r * (R * (v1 - v0) + r * (std::sin(v1) - std::sin(v0))) * u1;
+  auto excess = [&](const FaceMesh& fm) {
+    double a = 0;
+    for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+      const Vec3 p = fm.points[fm.triangles[t]], q = fm.points[fm.triangles[t + 1]],
+        w = fm.points[fm.triangles[t + 2]];
+      a += 0.5 * norm(cross(q - p, w - p));
+    }
+    return a / exact - 1;
+  };
   PartOptions o = options(0.1, 15 * M_PI / 180);
-  CHECK(o.thinTiltLimit == 0.02);
-  o.thinTiltLimit = 0;
-  PartMesher off(m, o);
-  REQUIRE(off.face(0).status == cadgeom::Status::ok);
-  CHECK_EQ(off.thinRemeshed(), 0);
-  // (The record: nothing judged with the limit off.)
-  CHECK_EQ(off.thinRecord(0).ratio, 0.0);
-  CHECK_EQ(off.thinRecord(0).held, 0);
-  const size_t offTriangles = off.face(0).triangles.size() / 3;
-  // (Under 1% over its patch: not meshed again at 1%, bit for bit as off.)
-  {
+  CHECK(o.d.thinTilt == 2);
+  auto at = [&](double k) {
     PartOptions p = o;
-    p.thinTiltLimit = 0.01;
-    PartMesher within(m, p);
-    CHECK_EQ(within.thinRemeshed(), 0);
-    CHECK(sameMesh(within.face(0), off.face(0)));
-    // (Judged, not held: its ratio its mesh's, over 1 and under 1.01; its triangles as they were.)
-    const ThinRecord& r = within.thinRecord(0);
-    CHECK_EQ(r.ratio, off.face(0).patchRatio);
-    CHECK(r.ratio > 1);
-    CHECK(r.ratio <= 1.01);
-    CHECK_EQ(r.held, 0);
-    CHECK_EQ(r.trianglesBefore, offTriangles);
+    p.d.thinTilt = k;
+    return std::make_unique<PartMesher>(m, p);
+  };
+  const auto off = at(0), two = at(2), one = at(1), three = at(3);
+  for (const PartMesher* pm : {off.get(), two.get(), one.get(), three.get()}) {
+    REQUIRE(pm->face(0).status == cadgeom::Status::ok);
+    CHECK(!pm->face(0).capped);
   }
-  // (At any limit under its excess it's meshed again; capped at its first meshing's points, the second is capped and
-  // not kept: the first put back, as with the limit off.)
-  o.thinTiltLimit = 1e-9;
-  o.maxPointsPerFace = static_cast<int>(off.face(0).points.size());
-  PartOptions capOff = o;
-  capOff.thinTiltLimit = 0;
-  PartMesher cappedOff(m, capOff);
-  REQUIRE(cappedOff.face(0).status == cadgeom::Status::ok);
-  REQUIRE(!cappedOff.face(0).capped);
-  PartMesher capped(m, o);
-  CHECK_EQ(capped.thinRemeshed(), 1);
-  CHECK_EQ(capped.thinKept(), 0);
-  CHECK(sameMesh(capped.face(0), cappedOff.face(0)));
-  CHECK_EQ(capped.thinRecord(0).held, 1);
-  CHECK_EQ(capped.thinRecord(0).ratio, cappedOff.face(0).patchRatio);
-  CHECK_EQ(capped.thinRecord(0).trianglesBefore, cappedOff.face(0).triangles.size() / 3);
-  // (Uncapped, kept: its thin triangles held, so no fewer points.)
-  o.maxPointsPerFace = -1;
-  PartMesher kept(m, o);
-  CHECK_EQ(kept.thinRemeshed(), 1);
-  if (kept.thinKept() == 1) CHECK(kept.face(0).points.size() >= off.face(0).points.size());
-  // (Recorded as held, kept or put back as the pass decided (this face sits near the halving rule's line, kept as
-  // WebAssembly and not by this test's native build, under the sanitizers), its triangles before the first meshing's.)
-  CHECK_EQ(kept.thinRecord(0).held, kept.thinKept() == 1 ? 2 : 1);
-  CHECK_EQ(kept.thinRecord(0).ratio, off.face(0).patchRatio);
-  CHECK_EQ(kept.thinRecord(0).trianglesBefore, offTriangles);
-  // (Faces within the limit: no meshing again, bit for bit as off.)
-  for (const char* name : {"longBand", "quarterDisc", "wholeTorus", "torusOuterBand"}) {
-    cadgeom::Model n = load(name);
+  // (Unbounded, over its area by more than half a percent; bounded at twice the angle, within it.)
+  CHECK(excess(off->face(0)) > 0.005);
+  CHECK(std::fabs(excess(two->face(0))) < 0.005);
+  // (Tighter, more triangles: the thin facets refused are refined.)
+  const size_t n0 = off->face(0).triangles.size(), n1 = one->face(0).triangles.size(),
+    n2 = two->face(0).triangles.size(), n3 = three->face(0).triangles.size();
+  CHECK(n2 > n0);
+  CHECK(n1 >= n2);
+  CHECK(n2 >= n3);
+  CHECK(n3 >= n0);
+  // (Without an angle there's nothing to multiply: as unbounded, bit for bit.)
+  {
+    PartOptions p = options(0.1, 0), q = p;
+    q.d.thinTilt = 0;
+    PartMesher a(m, p), b(m, q);
+    CHECK(sameMesh(a.face(0), b.face(0)));
+  }
+  // (The stress case: a tenth of the angle, 1.5 degrees, every thin facet nearly flat against its corners: refined
+  // down to the floor, it ends, ok and under its point cap, near its area.)
+  {
+    const auto tight = at(0.1);
+    CHECK(tight->face(0).status == cadgeom::Status::ok);
+    CHECK(!tight->face(0).capped);
+    CHECK(tight->face(0).triangles.size() > n1);
+    CHECK(std::fabs(excess(tight->face(0))) < 0.005);
+    cadgeom::Model n = load("distortedNarrow");
     REQUIRE(n.ok());
     PartOptions p = options(0.1, 15 * M_PI / 180);
-    p.thinTiltLimit = 0;
+    p.d.thinTilt = 0.1;
     PartMesher a(n, p);
-    p.thinTiltLimit = 0.01;
-    PartMesher b(n, p);
-    CHECK_EQ(b.thinRemeshed(), 0);
     for (int f = 0; f < n.faces(); f++) {
-      if (!sameMesh(a.face(f), b.face(f))) std::printf("  %s face %d: other bits with thinTiltLimit\n", name, f);
+      CHECK(a.face(f).status == cadgeom::Status::ok);
+      CHECK(!a.face(f).capped);
+    }
+  }
+  // (Faces whose thin triangles don't tilt: bit for bit as unbounded.)
+  for (const char* name : {"longBand", "bands64", "curvedNarrow"}) {
+    cadgeom::Model n = load(name);
+    REQUIRE(n.ok());
+    PartOptions p = options(0.1, 15 * M_PI / 180), q = p;
+    q.d.thinTilt = 0;
+    PartMesher a(n, p), b(n, q);
+    for (int f = 0; f < n.faces(); f++) {
+      if (!sameMesh(a.face(f), b.face(f))) std::printf("  %s face %d: other bits with thinTilt\n", name, f);
       CHECK(sameMesh(a.face(f), b.face(f)));
     }
   }

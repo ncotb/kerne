@@ -15,8 +15,8 @@
 //     keepDefects: turned, past its deflection, at its point cap), by defect;
 //   - totals per file, per class and per surface kind (the primitives apart from the rest), and every failed or kept
 //     face listed (file, part, face, surface kind, class, cause or defect, whether the fallback meshes it).
-//   - record only, tess-kerne's thin-tilt pass (KerneStats.thinTrigger): the faces it judged near its trigger, those
-//     within 0.1, 0.5 and 1 % of it counted, each within 1 % listed.
+//   - record only, ours's faces over their patch (KerneStats.overPatch): those 1, 2 and 5 % or more over counted, each
+//     2 % or more listed.
 // Usage: node --max-old-space-size=12000 corpus_checks/kerne_models.ts [list, default test_corpus/demos.txt]
 //   WORKERS=<n> workers per backend (default 6); CPU_MS=<ms> ours's limit per part in CPU time (default 600000)
 //   HEAL_ON=<fixes> healing's fixes on beyond the defaults (cad-heal's names or FIX_ALIASES')
@@ -176,10 +176,9 @@ if (import.meta.main) {
 
   const total = counts(), perFile = new Map<string, Counts>();
   const listed: string[] = [], keptListed: string[] = [];
-  // (Record only: tess-kerne's thinTrigger, the faces its thin-tilt pass judged near its trigger, 1 + its
-  // thinTiltLimit, 0.02 by default; how many sit near it tells how often a mesh's small change flips the pass.)
-  const TRIGGER = 1.02;
-  const near: { what: string; ratio: number; held: number; before: number; after: number }[] = [];
+  // (Record only: tess-kerne's overPatch, the faces whose mesh is over its patch by 1 % or more, so the area excess
+  // its thin facets' tilt bound leaves shows.)
+  const over: { what: string; ratio: number; triangles: number }[] = [];
   /** Parts the chain gives no triangles: with no faces (wireframe-only, empty) by representation, and with faces. */
   const noFaces = new Map<string, number>(), noTriangles: string[] = [];
   /**
@@ -274,8 +273,8 @@ if (import.meta.main) {
         ? (r.kerne?.failedFaces ?? []).map((x) => [x.entityId, x] as const) : []);
       const keptBy = new Map(r && !(r instanceof Error) ? defectsOf(r).map((x) => [x.entityId, x] as const) : []);
       if (r && !(r instanceof Error)) {
-        for (const x of r.kerne?.thinTrigger ?? []) near.push({ what: `${name}\t#${p.sources[0]!.id}\t#${x.entityId}`,
-          ratio: x.ratio, held: x.held, before: x.trianglesBefore, after: x.trianglesAfter });
+        for (const x of r.kerne?.overPatch ?? []) over.push({ what: `${name}\t#${p.sources[0]!.id}\t#${x.entityId}`,
+          ratio: x.ratio, triangles: x.triangles });
       }
       const whole = !r ? 'not meshed by ours (no request)'
         : r instanceof Error ? `part failed: ${r.message.split('\n')[0]}`
@@ -372,18 +371,11 @@ if (import.meta.main) {
   for (const l of listed) console.log(`  ${l}`);
   console.log('\nevery face ours keeps with a defect: file, part, face, surface, defect: as said');
   for (const l of keptListed) console.log(`  ${l}`);
-  console.log(`\nthe thin-tilt pass's trigger (patch ratio past ${TRIGGER}), record only: faces judged at `
-    + `${1 + (TRIGGER - 1) / 2} or more ${near.length}, held ${near.filter((x) => x.held).length}, kept `
-    + `${near.filter((x) => x.held === 2).length} (triangles ${near.reduce((t, x) => t + x.before, 0)} -> `
-    + `${near.reduce((t, x) => t + x.after, 0)})`);
-  for (const band of [0.001, 0.005, 0.01]) {
-    const n = near.filter((x) => Math.abs(x.ratio / TRIGGER - 1) <= band);
-    console.log(`  within ${band * 100} % of it: ${n.length} (under it ${n.filter((x) => x.ratio <= TRIGGER).length}, `
-      + `past it ${n.filter((x) => x.ratio > TRIGGER).length}, kept held ${n.filter((x) => x.held === 2).length})`);
-  }
-  console.log('  each within 1 %: file, part, face, ratio, held (0 no, 1 put back, 2 kept), triangles before, after');
-  for (const x of near.filter((y) => Math.abs(y.ratio / TRIGGER - 1) <= 0.01)) {
-    console.log(`  ${x.what}\t${x.ratio.toFixed(5)}\t${x.held}\t${x.before}\t${x.after}`);
+  console.log('\nours\'s faces over their patch (mesh area over the surface\'s under it), record only: '
+    + [0.01, 0.02, 0.05].map((e) => `${e * 100} % or more ${over.filter((x) => x.ratio >= 1 + e).length}`).join(', '));
+  console.log('  each 2 % or more: file, part, face, ratio, triangles');
+  for (const x of over.filter((y) => y.ratio >= 1.02).sort((a, b) => b.ratio - a.ratio)) {
+    console.log(`  ${x.what}\t${x.ratio.toFixed(5)}\t${x.triangles}`);
   }
   if (PLANT === 'curves') {
     console.log(`\nPLANT=curves: ${looseMissing.length} parts' curves not delivered, of ${curvesPlanted} planted`);

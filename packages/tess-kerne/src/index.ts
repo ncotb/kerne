@@ -11,7 +11,7 @@ import { BrepFormatError } from '@ncotb/cad-brep';
 import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 32;
+const API_VERSION = 33;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -100,7 +100,7 @@ interface KerneExports {
   _tc_set_fail_capped: Fn;
   _tc_set_develop: Fn;
   _tc_set_area_balance: Fn;
-  _tc_set_thin_tilt_limit: Fn;
+  _tc_set_thin_tilt: Fn;
   _tc_set_collapse_needles: Fn;
   _tc_set_step_over_tangles: Fn;
   _tc_set_fan_under_tolerance: Fn;
@@ -430,11 +430,11 @@ export interface KerneInitOptions {
    */
   areaBalance?: number;
   /**
-   * How far over its patch a face's mesh may be (its triangles' 3D area over their (u, v) area times |S_u x S_v|, less
-   * 1) before it's meshed again with its triangles thinner than the refinement floor held to the angle too (part.h's
-   * PartOptions::thinTiltLimit: their facets, waived, tilt by up to the angle and add area); default 0.02, 0 for never.
+   * How far a triangle thinner than the refinement floor may tilt against its corners' normals, as a multiple of the
+   * angle, before it's refused as any facet past the angle (criteria.h's Deflections::thinTilt: a tilted facet adds
+   * area); default 2, 0 for no bound.
    */
-  thinTiltLimit?: number;
+  thinTilt?: number;
   /**
    * Collapse each face's needles once meshed (part.h's PartOptions::collapseNeedles: thinner than the refinement
    * floor, the corners' normals agreeing, the facet against all three); default true.
@@ -558,7 +558,7 @@ export class KerneTessellator implements Tessellator {
   private failCapped = true;
   private develop = true;
   private areaBalance = -1;
-  private thinTiltLimit = -1;
+  private thinTilt = -1;
   private collapseNeedles = true;
   private stepOverTangles = true;
   private fanUnderTolerance = true;
@@ -604,7 +604,7 @@ export class KerneTessellator implements Tessellator {
     this.failCapped = opts.failCapped ?? true;
     this.develop = opts.develop ?? true;
     this.areaBalance = opts.areaBalance ?? -1;
-    this.thinTiltLimit = opts.thinTiltLimit ?? -1;
+    this.thinTilt = opts.thinTilt ?? -1;
     this.collapseNeedles = opts.collapseNeedles ?? true;
     this.stepOverTangles = opts.stepOverTangles ?? true;
     this.fanUnderTolerance = opts.fanUnderTolerance ?? true;
@@ -861,11 +861,11 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push(coded('warning', 'kerne.memoryCapped', { faces: memoryCapped.map((face, i) => ({ face,
         from: cappedFrom[i]!, to: cappedTo[i]! })), budget: Number(diag['memoryBudget']) }));
     }
-    const near = list('thinTrigger');
-    if (near.length) {
-      stats.thinTrigger = [];
-      for (let i = 0; i + 4 < near.length; i += 5) stats.thinTrigger.push({ entityId: near[i]!, ratio: near[i + 1]!,
-        held: near[i + 2] as 0 | 1 | 2, trianglesBefore: near[i + 3]!, trianglesAfter: near[i + 4]! });
+    const over = list('overPatch');
+    if (over.length) {
+      stats.overPatch = [];
+      for (let i = 0; i + 2 < over.length; i += 3) stats.overPatch.push({ entityId: over[i]!, ratio: over[i + 1]!,
+        triangles: over[i + 2]! });
     }
     const graded = list('graded'), gradedStretch = list('gradedStretch');
     stats.graded = graded.map((entityId, i) => ({ entityId, stretch: gradedStretch[i]! }));
@@ -964,7 +964,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_fail_capped(this.failCapped ? 1 : 0);
     m._tc_set_develop(this.develop ? 1 : 0);
     m._tc_set_area_balance(this.areaBalance);
-    m._tc_set_thin_tilt_limit(this.thinTiltLimit);
+    m._tc_set_thin_tilt(this.thinTilt);
     m._tc_set_collapse_needles(this.collapseNeedles ? 1 : 0);
     m._tc_set_step_over_tangles(this.stepOverTangles ? 1 : 0);
     m._tc_set_fan_under_tolerance(this.fanUnderTolerance ? 1 : 0);

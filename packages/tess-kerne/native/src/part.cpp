@@ -287,7 +287,6 @@ struct PartMesher::Impl {
   static constexpr double kCrossingGrowth = 1.5;
   static constexpr int kCrossingRuns = 3;
   std::vector<double> capKeep, patchRatio;
-  std::vector<ThinRecord> thinRecords;
   /** The memos' bytes together (estimated; declared first, as their destructors count it down). */
   size_t memoBytes = 0, memoPeak = 0;
   /** Per face, its criteria's verdicts kept across its meshings (PartOptions::reuseVerdicts), made as first meshed. */
@@ -392,7 +391,7 @@ struct PartMesher::Impl {
   /** In the rounds: the poles whose rings were shrunk for a split asked inside them, the faces meshed again for it. */
   int ringsShrunk = 0, ringFacesRemeshed = 0;
   /** Faces meshed again by balanceArea, over its passes. */
-  int areaBalanced = 0, areaUndone = 0, thinRemeshed = 0, thinKept = 0;
+  int areaBalanced = 0, areaUndone = 0;
   /** The progress of the pass under way (PartOptions::progress). */
   PartProgress at;
   void report(const PartProgress& p) const {
@@ -1247,34 +1246,6 @@ struct PartMesher::Impl {
     stateTo(lantern, f, x.lantern), stateTo(sliver, f, x.sliver), stateTo(meshedAt, f, x.meshedAt);
     stateTo(faceBox, f, x.faceBox), stateTo(collapseInfo, f, x.collapse);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
-  }
-
-  /** PartOptions::thinTiltLimit's pass: each face far enough over its patch meshed again holding thin triangles. */
-  void holdThin() {
-    if (!(o.thinTiltLimit > 0)) return;
-    const int nf = m.faces();
-    for (int f = 0; f < nf; f++) {
-      const FaceMesh& fm = faces[f];
-      if (fm.status != Status::ok || isFrozen(f) || !criteria[f] || !surfaces[f] || fm.triangles.empty()) continue;
-      const double before = patchRatio[f];
-      ThinRecord& rec = thinRecords[f];
-      rec.ratio = before, rec.trianglesBefore = fm.triangles.size() / 3;
-      if (!(before > 1 + o.thinTiltLimit)) continue;
-      rec.held = 1;
-      const bool cappedBefore = fm.capped;
-      const FaceState was = saveFace(f);
-      criteria[f]->setHoldThin(true);
-      if (f < static_cast<int>(memos.size())) memos[f].reset();
-      meshFace(f), thinRemeshed++;
-      const FaceMesh& n = faces[f];
-      if (n.status == Status::ok && (!n.capped || cappedBefore) && patchRatio[f] - 1 <= 0.5 * (before - 1)) {
-        capCheck(f), thinKept++;
-        rec.held = 2;
-        continue;
-      }
-      criteria[f]->setHoldThin(false);
-      restoreFace(f, was);
-    }
   }
 
   void checkDeviation() {
@@ -3547,7 +3518,6 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});
   I.capKeep.assign(nf, 0), I.patchRatio.assign(nf, 0);
-  I.thinRecords.assign(nf, ThinRecord{});
   I.memos.resize(nf);
   I.meshedAt.assign(nf, 0);
   I.criteriaStatus.assign(nf, Status::unsupported);
@@ -3769,20 +3739,12 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   // (The faces balanceArea meshed again may want splits of their own: the rounds once more.)
   I.balanceArea();
   if (I.areaBalanced) runRounds(I.rounds + kRetryRounds);
-  I.holdThin();
-  if (I.thinKept) {
-    // (The faces kept ask splits of their neighbours, whose boundaries change: balanced once more.)
-    runRounds(I.rounds + kRetryRounds);
-    const int balanced = I.areaBalanced;
-    I.balanceArea();
-    if (I.areaBalanced > balanced) runRounds(I.rounds + kRetryRounds);
-  }
   I.meshFrozenAgain();
   I.stripFailed();
   I.memos.clear();
   for (int f = 0; f < nf; f++) I.dropCaches(f);
   if (I.o.collapseTurned) I.collapseTurned();
-  // (Once, on the meshes as the rounds, areaBalance, thinTiltLimit and collapseTurned leave them: inside every
+  // (Once, on the meshes as the rounds, areaBalance and collapseTurned leave them: inside every
   // meshing, collapsing changes the refused triangles and so the rounds' splits, and the meshes after can hold needles
   // it can't mend; before collapseTurned, a needle's collapse can take away the move that mends a turned triangle.)
   if (I.o.collapseNeedles)
@@ -3802,8 +3764,6 @@ const EdgeMesh& PartMesher::edges() const { return *impl_->em; }
 int PartMesher::rounds() const { return impl_->rounds; }
 int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
-int PartMesher::thinRemeshed() const { return impl_->thinRemeshed; }
-int PartMesher::thinKept() const { return impl_->thinKept; }
 void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
   const Impl& I = *impl_;
   const Model& m = I.m;
@@ -3838,7 +3798,6 @@ void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
     if (it != at.end() && it->first == b) keys[k] = it->second;
   }
 }
-const ThinRecord& PartMesher::thinRecord(int f) const { return impl_->thinRecords[f]; }
 size_t PartMesher::verdictPeak() const { return impl_->memoPeak; }
 
 } // namespace tesskerne

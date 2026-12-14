@@ -378,15 +378,6 @@ struct PartOptions {
    * is left. The refinement floor still holds.
    */
   double areaBalance = 0.02;
-  /**
-   * A face whose mesh is over its patch (patchRatio's: its triangles' 3D area over their (u, v) area times |S_u x S_v|
-   * at each centroid) past 1 + this, after the rounds and areaBalance, meshed again with its triangles thinner than
-   * the refinement floor held to the angle too (SurfaceCriteria::setHoldThin): their facets, waived, tilt by up to
-   * the angle, each adding area by up to 1 / cos of its tilt. Kept where it's ok, not capped where it wasn't, and at
-   * most half as far over its patch (the triangles it still refuses judged as any face's); else put back as it was.
-   * Where any is kept, the rounds once more and areaBalance again (the neighbours whose edges they split). 0: never.
-   */
-  double thinTiltLimit = 0.02;
 };
 
 /** FaceMesh::thinByAngle's bins: under 1, 2, 5, 8 and 10 degrees, and the rest. */
@@ -560,17 +551,6 @@ struct FaceMesh {
   int foldsRepaired = 0;
 };
 
-/**
- * What PartOptions::thinTiltLimit's pass saw of a face (record only): the patch ratio it judged (0: not judged, the
- * face not ok, frozen or without triangles), whether it held the face's thin triangles (0 no, 1 held and put back, 2
- * held and kept), and the face's triangles as the pass found it (the rounds after it may mesh the face again).
- */
-struct ThinRecord {
-  double ratio = 0;
-  int held = 0;
-  size_t trianglesBefore = 0;
-};
-
 class PartMesher {
 public:
   PartMesher(const cadgeom::Model& model, const PartOptions& options);
@@ -589,13 +569,8 @@ public:
    */
   int ringsShrunk() const;
   int ringFacesRemeshed() const;
-  /** PartOptions::thinTiltLimit's faces meshed again, and those kept so. */
-  int thinRemeshed() const;
-  int thinKept() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */
   size_t verdictPeak() const;
-  /** Face f's ThinRecord. */
-  const ThinRecord& thinRecord(int f) const;
   /**
    * Face f's points' topological keys, in FaceMesh::points' order, for the classes of output vertices that are one
    * point (the C API's tc_split_of): a point at a model vertex's point that ends an edge the face uses, that vertex's
