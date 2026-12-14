@@ -20,6 +20,7 @@
 //     so the faces each target now warns of or withholds for them alone, by criterion, examples listed.
 // Usage: node corpus_checks/judge_corpus.ts [list] [max MB, default 1000]   (progress on standard error)
 //   WORKERS=<n> workers per backend in each process (default: the process's share, halved for two backends)
+//   RUN_AS=native|wasm tess-kerne's build (run_as.ts; unset its default), named in the header
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
@@ -28,9 +29,9 @@ import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, shortName } from './corpus.ts';
+import { backendOptions, runAsLine } from './run_as.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
-import { hostLine } from '../scripts/host.ts';
 
 const MODE = process.env.MODE === 'foreign' ? 'foreign' : 'kerne';
 const { linearDeflection: D, angularDeflection: ANG } = MESH_PROFILES.medium;
@@ -93,7 +94,8 @@ export const check: FileCheck<undefined, Tallies> = {
       : [['kerne-smlib', 'SmlibTessellator'], ['kerne-occt', 'OcctTessellator']];
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / names.length)));
     pools = names.map(([pkg, cls]) => ({ name: pkg!, t: new PooledTessellator(new KernePool({
-      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls! }, workers })) }));
+      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls!,
+        ...backendOptions(pkg!) }, workers })) }));
     await Promise.all(pools.map((p) => p.t.init()));
     if (MODE === 'kerne') oracleModule = await initOracle();
   },
@@ -249,7 +251,7 @@ function foreign(T: Tallies, note: Note, where: string, who: string, rec: FaceRe
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
-  console.log(await hostLine());
+  console.log(await checkHeader(runAsLine()));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children } = division();
