@@ -6407,12 +6407,12 @@ await check('mesh again', async () => {
   return undefined;
 });
 /** The healing the model's diagnostics say of heal.stp's stray pole and tolerances, by code, sorted. */
-const HEALING_SAID = `(() => viewer.model.diagnostics.filter((d) => ['heal.strayPoles', 'heal.strayPoleKept',
-  'heal.tolerancesGrown'].includes(d.code)).map((d) => d.code).sort())()`;
+const HEALING_SAID = `(() => viewer.model.diagnostics.filter((d) => ['heal.strayPoles', 'heal.tolerancesGrown']
+  .includes(d.code)).map((d) => d.code).sort())()`;
 // Healing in the browser (cad-heal and cad-geom's module in the tessellation pool's workers, as Vite bundles them):
 // heal=1 in the address heals before meshing (its warnings the model's, its settings in meshedWith); Heal B-reps
-// unticked and Mesh again, the models put back as imported in place (but the moved pole, said kept); healOff= a fix
-// off; without heal=, HEAL_BY_DEFAULT; the checkbox and its closed fixes folder.
+// unticked and Mesh again, the models kept as healed (its warnings and meshedWith's healing still the healing they
+// had); healOff= a fix off; without heal=, HEAL_BY_DEFAULT; the checkbox and its closed fixes folder.
 await check('heal B-reps', async () => {
   const healingSaid = HEALING_SAID;
   const again = `(async () => {
@@ -6444,8 +6444,8 @@ await check('heal B-reps', async () => {
     && !a.meshedWith.healFixes.pcurveMissingOnFreeForm, `meshed with healing: ${j}`);
   expect(a.triangles > 0 && a.parts.total === 4 && a.parts.failed === 0, `meshed: ${j}`);
   expect(a.closed && a.fixes.join() === [...HEAL_FIXES, 'Fit (mm)'].join(), `the fixes and the fit, closed: ${j}`);
-  expect(a.off.said.join() === 'heal.strayPoleKept' && !a.off.heal && a.off.triangles > 0,
-    `unticked, meshed again as imported in place (the moved pole said kept): ${j}`);
+  expect(a.off.said.join() === a.said.join() && a.off.heal && a.off.triangles === a.triangles,
+    `unticked, meshed again in place as healed (its healing still said): ${j}`);
   const f = await page(`?url=${encodeURIComponent('/content/heal.stp')}&healOff=strayPole&check`, `(async () => {
     await cadViewer.idle();
     return { said: ${healingSaid}, heal: viewer.settings.heal, fix: viewer.settings.healFixes.strayPole };
@@ -6462,10 +6462,11 @@ await check('heal B-reps', async () => {
 });
 
 // Mesh again with other healing heals again in place: no question, the file not fetched again, the same scene (the
-// model worker's models healed again from their analyses' source values), the view and the selection kept; unticked,
-// the models put back as imported, but heal.stp's stray pole, which stays moved, said kept; ticked again, healed as at
-// first. The page keeps no copy of the file: the source has its size and SHA-256 only. Recorded and replayed in
-// another page: the same end, nothing diverging.
+// model worker's models), the view and the selection kept; unticked, the models kept as healed, its healing still
+// said; ticked again, kept. The page keeps no copy of the file: the source has its size and SHA-256 only. Recorded and
+// replayed in another page: the same end, nothing diverging. With dialogs: unticked or a fix off, a dialog says the
+// models stay healed and offers Load again, which reads the file again and heals it as the settings ask (unticked: not
+// at all), recorded and replayed.
 await check('re-heal in place', async () => {
   const healingSaid = HEALING_SAID;
   const r = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check`, `(async () => {
@@ -6514,15 +6515,14 @@ await check('re-heal in place', async () => {
   const a = r.after, j = JSON.stringify(a);
   expect(a.kept.bytes && a.kept.sha && a.kept.size === fs.statSync(path.join(content, 'heal.stp')).size && a.bytes,
     `no copy of the file kept, its size and SHA-256: ${j}`);
-  const kept = 'heal.strayPoleKept', grown = 'heal.tolerancesGrown';
-  expect(a.first.said.join() === ['heal.strayPoles', grown].join(), `healed at first: ${j}`);
-  expect(!a.off.asked && !a.off.heal && a.off.same && a.off.fetched === 0 && a.off.triangles > 0
-    && a.off.said.join() === kept,
-    `unticked: in place, nothing asked or fetched, as imported but the pole, said kept: ${j}`);
+  const healed = ['heal.strayPoles', 'heal.tolerancesGrown'].join();
+  expect(a.first.said.join() === healed, `healed at first: ${j}`);
+  expect(!a.off.asked && a.off.heal && a.off.same && a.off.fetched === 0 && a.off.triangles === a.first.triangles
+    && a.off.said.join() === healed,
+    `unticked: in place, nothing asked or fetched, kept as healed, its healing still said: ${j}`);
   expect(a.off.selected.join() === a.path && a.off.target.join() === '1,2,3', `the selection and the view kept: ${j}`);
   expect(!a.on.asked && a.on.heal && a.on.same && a.on.fetched === 0 && a.on.triangles === a.first.triangles
-    && a.on.said.join() === [kept, grown].join(),
-    `ticked again: healed in place as at first, the pole said kept: ${j}`);
+    && a.on.said.join() === healed, `ticked again: kept, as at first: ${j}`);
   expect(!a.warned.some((w) => /meshing again from the models failed/.test(w)), `nothing failed in place: ${j}`);
   // Recorded (unticked, Mesh again; ticked, Mesh again) and replayed in another page (heal=1): the same end.
   const rec = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check`, `(async () => {
@@ -6557,6 +6557,74 @@ await check('re-heal in place', async () => {
   expect(!played.after.aborted && !played.after.open && played.after.heal && played.after.control
     && played.after.triangles === rec.after.triangles && !played.after.divergences.length,
     `replayed: ${JSON.stringify(played.after)}`);
+  // With dialogs: a fix off, then healing off, each Mesh again saying the models stay healed; the second's Load again
+  // pressed, recorded. Then replayed (no dialogs: the recorded press loads again).
+  const dl = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check=dialogs`, `(async () => {
+    await cadViewer.idle();
+    const url = new URL('/content/heal.stp', location.href).href, fetchWas = window.fetch;
+    let fetched = 0;
+    window.fetch = (u, o) => {
+      if (new URL(String(u), location.href).href === url) fetched++;
+      return fetchWas(u, o);
+    };
+    const dialog = async () => {
+      let d;
+      for (let t = 0; t < 100 && !d; t++) {
+        await new Promise((res) => setTimeout(res, 50));
+        d = document.querySelector('dialog.cv-dialog[open][data-key="healingKept"]');
+      }
+      return d;
+    };
+    const graph0 = viewer.graph;
+    void ui.showSettings();
+    ui.folders().find((f) => f.key === 'Healing fixes').open();
+    const fix = ui.controls().find((c) => c.key === 'strayPole');
+    fix.$input.click();
+    await ui.meshAgain();
+    await cadViewer.idle();
+    const d1 = await dialog();
+    const fixSaid = { open: !!d1, text: d1?.textContent ?? '', same: viewer.graph === graph0, fetched };
+    d1?.querySelector('button[value="ok"]')?.click();
+    cadViewer.record(true);
+    ui.controls().find((c) => c.key === 'Heal B-reps').$input.click();
+    await ui.meshAgain();
+    await cadViewer.idle();
+    const d2 = await dialog();
+    const offSaid = { open: !!d2, text: d2?.textContent ?? '', same: viewer.graph === graph0, fetched,
+      heal: viewer.model.meshedWith.heal };
+    d2?.querySelector('button[value="load"]')?.click();
+    await new Promise((res) => setTimeout(res, 200));
+    await ui.opened();
+    await cadViewer.idle();
+    const loaded = { same: viewer.graph === graph0, fetched, heal: viewer.model.meshedWith.heal,
+      said: ${healingSaid}, triangles: viewer.stats().triangles, open: !!document.querySelector('dialog[open][data-key="healingKept"]') };
+    const r = cadViewer.record(false);
+    return { fixSaid, offSaid, loaded, rec: r, events: r.events.filter((e) => e.type === 'control').map((e) =>
+      e.path + (e.value === undefined ? '' : '=' + e.value)) };
+  })()`) as { after: { fixSaid: { open: boolean; text: string; same: boolean; fetched: number };
+    offSaid: { open: boolean; text: string; same: boolean; fetched: number; heal: boolean };
+    loaded: { same: boolean; fetched: number; heal: boolean; said: string[]; triangles: number; open: boolean };
+    rec: unknown; events: string[] } };
+  const g = dl.after, gj = JSON.stringify({ ...g, rec: undefined });
+  expect(g.fixSaid.open && /strayPole/.test(g.fixSaid.text) && /Load again/.test(g.fixSaid.text)
+    && g.fixSaid.same && g.fixSaid.fetched === 0, `a fix off: meshed in place, the dialog names it: ${gj}`);
+  expect(g.offSaid.open && /healing off/.test(g.offSaid.text) && g.offSaid.same && g.offSaid.fetched === 0
+    && g.offSaid.heal, `healing off: meshed in place as healed, the dialog says so: ${gj}`);
+  expect(!g.loaded.same && g.loaded.fetched === 1 && !g.loaded.heal && g.loaded.said.length === 0
+    && g.loaded.triangles > 0 && !g.loaded.open, `Load again: the file read again, not healed, not asked again: ${gj}`);
+  expect(g.events.join() === 'Settings/B-Rep Healing/Heal B-reps=false,About/Mesh again,Mesh again/Load again',
+    `recorded: ${gj}`);
+  const replayed = await page(`?url=${encodeURIComponent('/content/heal.stp')}&heal=1&check`, `(async () => {
+    await cadViewer.idle();
+    const report = await cadViewer.replay(${JSON.stringify(dl.after.rec)});
+    await cadViewer.idle();
+    return { aborted: report.aborted, heal: viewer.model.meshedWith.heal, said: ${healingSaid},
+      triangles: viewer.stats().triangles, divergences: report.divergences };
+  })()`) as { after: { aborted?: { kind: string }; heal: boolean; said: string[]; triangles: number;
+    divergences: Div[] } };
+  const p = replayed.after;
+  expect(!p.aborted && !p.heal && p.said.length === 0 && p.triangles === g.loaded.triangles
+    && !p.divergences.length, `Load again replayed: ${JSON.stringify(p)}`);
   return undefined;
 });
 

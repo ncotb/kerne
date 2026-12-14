@@ -505,8 +505,8 @@ export const HEAL_MODULE = '@ncotb/cad-heal';
 /**
  * What healIn did to a scene: the healing it was healed with (healingOf; PART_HEALED where a healing was cancelled
  * partway, its models part healed) and healing's diagnostics. The models as imported aren't kept (they'd cost as much
- * memory as the scene's own): other healing heals each part again from its source's values, which its analysis keeps
- * (cad-heal's healPart).
+ * memory as the scene's own): other healing heals the models as they are (cad-heal's healPart), and only loading the
+ * file again gives them back.
  */
 interface Healing { key: string; diagnostics: Diagnostic[] }
 const healings = new WeakMap<Scene, Healing>();
@@ -514,17 +514,16 @@ const healings = new WeakMap<Scene, Healing>();
 const healingNow = new WeakMap<Scene, Promise<unknown>>();
 /**
  * A healing key no settings make: the scene's models part healed, by a healing cancelled before it ended (healing it
- * again heals each part as asked, from whatever healing it had).
+ * again heals each part as asked, as it is).
  */
 const PART_HEALED = '\0part healed';
 
 /**
  * The scene's models healed as the settings ask, in `pool`'s workers, `workers` at once (none asked: as imported),
  * with healing's diagnostics (and whether it healed now); its parts' healing told as it goes, and each part ready to
- * mesh to `onReady` (healScene's: at once where it isn't healed). Healed already as asked (or as imported,
- * none asked): kept. Healed otherwise (or a healing of it cancelled partway): healed again in place, each part from
- * its source's values (its analysis's), or put back as its source with healing off; a pole strayPole moved stays
- * moved, said.
+ * mesh to `onReady` (healScene's: at once where it isn't healed). Healed already as asked: kept. None asked: kept
+ * as it is, healed or not, with the diagnostics of the healing it had (healing off undoes nothing: the file loaded
+ * again does). Healed otherwise (or a healing of it cancelled partway): each part healed again in place as it is.
  */
 export async function healIn(scene: Scene, settings: Partial<TessellationSettings>,
   pool: Pick<KernePoolBase, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
@@ -533,13 +532,13 @@ export async function healIn(scene: Scene, settings: Partial<TessellationSetting
   const now = (async () => {
     await prior?.catch(() => {});
     const key = healingOf(settings), was = healings.get(scene);
-    if ((was?.key ?? '') === key) return { diagnostics: was?.diagnostics ?? [], healed: false };
+    if (!key || (was?.key ?? '') === key) return { diagnostics: was?.diagnostics ?? [], healed: false };
     const before = scene.diagnostics.length;
     // (Marked before the first part changes: a cancel or a throw leaves its models part healed.)
     healings.set(scene, { key: PART_HEALED, diagnostics: [] });
-    // The parts healScene heals (healing off: those healed before, put back), each told as it's done.
-    const index = new Map<unknown, number>(scene.parts.flatMap((p, i) => (p.brep && (key || p.brep.analysis)
-      ? [[p.brep.model, i] as const] : [])));
+    // The parts healScene heals, each told as it's done.
+    const index = new Map<unknown, number>(scene.parts.flatMap((p, i) => (p.brep ? [[p.brep.model, i] as const]
+      : [])));
     emit({ type: 'healing', parts: [...index.values()] });
     const healer = poolHealer(pool, HEAL_MODULE);
     const tellHealed: PartHealer = (req, progress) => healer(req, progress).finally(() => {
@@ -547,7 +546,7 @@ export async function healIn(scene: Scene, settings: Partial<TessellationSetting
       if (part !== undefined && !cancelled()) emit({ type: 'healed', part });
     });
     try {
-      await healScene(scene, { heal: !!key, fixes: settings.healFixes, ...(settings.healFit === undefined ? {}
+      await healScene(scene, { heal: true, fixes: settings.healFixes, ...(settings.healFit === undefined ? {}
         : { pcurveFitTolerance: settings.healFit }), concurrency: workers, healer: tellHealed, order: 'largest',
         ...(onReady ? { onReady } : {}) });
     } finally {

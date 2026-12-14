@@ -1882,7 +1882,8 @@ export class Viewer {
    * import): each part keeps its mesh until its new one comes; one that fails is then shown as a load shows it (the
    * file's own level, else its faces' outlines, else nothing). The view stays. Resolves true once every part is meshed
    * or has failed (or a newer load replaced it); false, having done nothing, where it can't (no model shown whole):
-   * load it again instead. Other healing heals the worker's models again in place (model-load.ts's healIn). Rejects if
+   * load it again instead. Other healing heals the worker's models again in place, as they are; healing off leaves
+   * them as they are, healed or not, and meshedWith keeps the healing they had (model-load.ts's healIn). Rejects if
    * the worker can't (it lost the model): load it again.
    */
   async meshAgain(): Promise<boolean> {
@@ -1901,7 +1902,11 @@ export class Viewer {
     // (Every model the last run handed over come first: those it lends back are all there are.)
     await this.quiet;
     if (gen !== this.generation) return true;
+    const was = model.meshedWith;
     model.meshedWith = meshedWithOf(this.settings);
+    if (!this.settings.heal && was?.heal) {
+      Object.assign(model.meshedWith, { heal: true, healFixes: { ...was.healFixes }, healFit: was.healFit });
+    }
     const wanted = wantedOf(this.settings);
     const brep = graph.scene.parts.flatMap((p, i) => (p.brep && graph.placements.has(i) ? [i] : []));
     const parts = model.parts = { total: brep.length, done: 0, failed: 0 };

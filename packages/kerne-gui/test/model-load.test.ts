@@ -612,8 +612,9 @@ test('loadModelIn with heal on: the scene first, then healing in the pool (its p
   }
 });
 
-test('meshModelIn (Mesh again) with other healing: as imported, healed as asked; healed the same again: kept; healed '
-  + 'otherwise, or cancelled partway: healed again in place (off: the sources back), a moved pole kept, said',
+test('meshModelIn (Mesh again) with other healing: as imported, healed as asked; healed the same again: kept; off: '
+  + 'kept as healed, its healing\'s diagnostics; healed otherwise, or cancelled partway: healed again in place as '
+  + 'it is',
   async () => {
   const off = { ...DEFAULT_SETTINGS, heal: false };
   // (Each run's models taken back after it, as the page lends them for the next.)
@@ -655,18 +656,24 @@ test('meshModelIn (Mesh again) with other healing: as imported, healed as asked;
   assert.deepEqual(heals, []);
   assert.equal(bytes(kept.parts[stray]!.brep!.model), healed);
   const healedBytes = kept.parts.map((p) => bytes(p.brep!.model));
-  // Off: each healed part put back as its source in place, but the moved pole, which stays, said.
-  const o = await again(kept, off);
-  assert.deepEqual(o.said, ['strayPole'], 'the moved poles said kept');
-  kept.parts.forEach((p, i) => {
-    if (i !== stray) assert.equal(bytes(p.brep!.model), imported[i]!, `part ${i}: as imported`);
-  });
-  assert.notEqual(bytes(kept.parts[stray]!.brep!.model), imported[stray]!, 'the pole still moved');
-  // A fix off, then on again: healed in place, as healing the file afresh would, the pole said kept.
+  // Off: nothing run, each part as healed, the healing it had still said.
+  assert.deepEqual(await again(kept, off), { runs: 0, said: a.said });
+  assert.deepEqual(heals, []);
+  assert.deepEqual(kept.parts.map((p) => bytes(p.brep!.model)), healedBytes, 'off: as healed');
+  // On again as it was: kept, nothing run.
+  assert.deepEqual(await again(kept, on), { runs: 0, said: a.said });
+  assert.deepEqual(kept.parts.map((p) => bytes(p.brep!.model)), healedBytes, 'on again: as healed');
+  // A fix off: the healed models healed again as they are, the pole the first healing moved not found again.
   const noPole = await again(kept, { ...on, healFixes: { ...on.healFixes, pcurveReplace: false } });
-  assert.ok(noPole.said!.includes('strayPole'), noPole.said!.join());
-  assert.deepEqual(await again(kept, on), { runs: 4, said: a.said });
-  assert.deepEqual(kept.parts.map((p) => bytes(p.brep!.model)), healedBytes, 'as healed the first time');
+  assert.equal(noPole.runs, 4);
+  assert.deepEqual(heals, ['healing 4', 'healed', 'healed', 'healed', 'healed', 'healing 0']);
+  assert.ok(!noPole.said!.includes('strayPole'), noPole.said!.join());
+  assert.notEqual(bytes(kept.parts[stray]!.brep!.model), imported[stray]!, 'the pole still moved');
+  // On again: healed again as it is (nothing restored), the pole still not found.
+  const back = await again(kept, on);
+  assert.equal(back.runs, 4);
+  assert.ok(!back.said!.includes('strayPole'), back.said!.join());
+  assert.notEqual(bytes(kept.parts[stray]!.brep!.model), imported[stray]!, 'the pole still moved');
   // Cancelled while healing: part healed; healed again as asked from there, in place.
   const fresh = await load();
   let calls = 0;
