@@ -1,15 +1,15 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 20.1; speed 4810 on 1 thread, 27943 on 18
-517 files, 3258 B-rep parts, 254017 curves, with OCCT
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.1; speed 6016 on 1 thread, 76895 on 18
+517 files, 3258 B-rep parts, 248262 curves, with OCCT
 
 ## Curves made (cad-geom's status, geometry.ts's evaluator), by kind
   89032  line 3D: cad-geom ok, geometry.ts evaluates
   66202  circle 3D: cad-geom ok, geometry.ts evaluates
   60331  bspline 3D: cad-geom ok, geometry.ts evaluates
-  14013  line 2D: cad-geom ok, geometry.ts evaluates
-  9978  bspline 2D: cad-geom ok, geometry.ts evaluates
-  9214  trimmed 3D: cad-geom ok, geometry.ts evaluates
+  13992  line 2D: cad-geom ok, geometry.ts evaluates
+  9941  bspline 2D: cad-geom ok, geometry.ts evaluates
+  3865  trimmed 3D: cad-geom ok, geometry.ts evaluates
   2872  ellipse 3D: cad-geom ok, geometry.ts evaluates
-  1895  trimmed 2D: cad-geom ok, geometry.ts evaluates
+  1547  trimmed 2D: cad-geom ok, geometry.ts evaluates
   231  circle 2D: cad-geom ok, geometry.ts evaluates
   196  composite 3D: cad-geom ok, geometry.ts evaluates
   17  hyperbola 3D: cad-geom ok, geometry.ts evaluates
@@ -23,8 +23,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/OCC22459-TEST2.stp #48 curve #43
 
 ## Points against geometry.ts, relative to max(1, |p|), by kind
-  bspline 2D: 69846
-    <= 1e-14: 69846
+  bspline 2D: 69587
+    <= 1e-14: 69587
   bspline 3D: 422317
     <= 1e-14: 422212
     <= 1e-12: 105
@@ -45,22 +45,22 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
     <= 1e-14: 45
   hyperbola 3D: 85
     <= 1e-14: 85
-  line 2D: 70065
-    <= 1e-14: 70065
+  line 2D: 69960
+    <= 1e-14: 69960
   line 3D: 445160
     <= 1e-14: 445160
   parabola 3D: 20
     <= 1e-14: 20
   polyline 3D: 98
     <= 1e-14: 98
-  trimmed 2D: 13265
-    <= 1e-14: 13265
-  trimmed 3D: 64498
-    <= 1e-14: 64498
+  trimmed 2D: 10829
+    <= 1e-14: 10829
+  trimmed 3D: 27055
+    <= 1e-14: 27055
 
 ## First derivatives against geometry.ts, relative to max(1, |d1|), by kind
-  bspline 2D: 68403
-    <= 1e-14: 65568
+  bspline 2D: 68144
+    <= 1e-14: 65309
     <= 1e-12: 2816
     <= 1e-10: 19
     worst 5.121e-12  gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 curve #4032 at 4.715874411820929
@@ -92,19 +92,19 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
     <= 1e-14: 45
   hyperbola 3D: 85
     <= 1e-14: 85
-  line 2D: 70065
-    <= 1e-14: 70065
+  line 2D: 69960
+    <= 1e-14: 69960
   line 3D: 445160
     <= 1e-14: 445160
   parabola 3D: 20
     <= 1e-14: 20
   polyline 3D: 98
     <= 1e-14: 98
-  trimmed 2D: 13265
-    <= 1e-14: 13265
-  trimmed 3D: 64448
-    <= 1e-14: 64316
-    <= 1e-12: 132
+  trimmed 2D: 10829
+    <= 1e-14: 10829
+  trimmed 3D: 27021
+    <= 1e-14: 26901
+    <= 1e-12: 120
     worst 1.037e-13  gkv311-opencascade-dataset/step/OCC5099.stp #71 curve #3447 at 0.004325451174714286
     worst 8.209e-14  gkv311-opencascade-dataset/step/OCC5099.stp #71 curve #735 at 9.520887616094992
     worst 6.877e-14  gkv311-opencascade-dataset/step/OCC5099.stp #71 curve #236 at 0.632795862416428
@@ -113,7 +113,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
   14932  bspline 3D: at a break
   1443  bspline 2D: at a break
   131  composite 3D: at a break
-  50  trimmed 3D: at a break
+  34  trimmed 3D: at a break
 
 ## Vertices inverted: cad-geom against geometry.ts
   423186  the same foot

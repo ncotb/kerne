@@ -1,7 +1,7 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 9.5; speed 5139 on 1 thread, 53321 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 0.6; speed 6019 on 1 thread, 74720 on 18
 517 files (0 over 1000 MB skipped), 3258 B-rep parts
-import 15.5 s (the models built); the subsets they replace 1.5 s to build
-models 107.7 MB, subsets 323.5 MB
+import 12.1 s (the models built); the subsets they replace 1.2 s to build
+models 107.2 MB, subsets 323.5 MB
 
 ## rows by kind
      2552 body sheet
@@ -10,12 +10,12 @@ models 107.7 MB, subsets 323.5 MB
     24220 coedges with a p-curve
    411866 coedges
      2127 curve 2D bspline rational
-     9978 curve 2D bspline
+     9941 curve 2D bspline
       231 curve 2D circle
         6 curve 2D ellipse
         9 curve 2D hyperbola
-    14013 curve 2D line
-     1895 curve 2D trimmed
+    13992 curve 2D line
+     1547 curve 2D trimmed
     11079 curve 3D bspline rational
     60331 curve 3D bspline
     66202 curve 3D circle
@@ -25,7 +25,7 @@ models 107.7 MB, subsets 323.5 MB
     89032 curve 3D line
         4 curve 3D parabola
        14 curve 3D polyline
-     9214 curve 3D trimmed
+     3865 curve 3D trimmed
     14756 edges from curve-bounded surfaces
         5 edges the nested-edge repair replaced
         5 edges the nested-edge repair used (outside the closure)
