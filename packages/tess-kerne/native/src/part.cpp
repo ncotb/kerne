@@ -3798,6 +3798,40 @@ int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
 int PartMesher::thinRemeshed() const { return impl_->thinRemeshed; }
 int PartMesher::thinKept() const { return impl_->thinKept; }
+void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
+  const Impl& I = *impl_;
+  const Model& m = I.m;
+  const FaceMesh& fm = I.faces[f];
+  // (A point's exact position, -0 as 0, as three words.)
+  using Bits = std::array<uint64_t, 3>;
+  auto bitsOf = [](Vec3 p) {
+    Bits b;
+    const double x[3] = {p.x + 0.0, p.y + 0.0, p.z + 0.0};
+    std::memcpy(b.data(), x, sizeof x);
+    return b;
+  };
+  // Every sample of the face's edges by position, sorted, each position once with its least key.
+  std::vector<std::pair<Bits, uint64_t>> at;
+  for (int e : I.edgesOf[f]) {
+    const std::vector<Vec3>& P = I.em->edge(e).points;
+    for (size_t i = 0; i < P.size(); i++) {
+      uint64_t key = kEdgeKey | static_cast<uint64_t>(e) << 32 | i;
+      if (e < m.edges() && (i == 0 || i + 1 == P.size()))
+        for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+          if (v >= 0 && bitsOf(m.vertexPoint(v)) == bitsOf(P[i])) key = std::min(key, static_cast<uint64_t>(v));
+      at.push_back({bitsOf(P[i]), key});
+    }
+  }
+  std::sort(at.begin(), at.end());
+  at.erase(std::unique(at.begin(), at.end(), [](const auto& a, const auto& b) { return a.first == b.first; }),
+    at.end());
+  keys.assign(fm.points.size(), kNoKey);
+  for (size_t k = 0; k < fm.points.size(); k++) {
+    const Bits b = bitsOf(fm.points[k]);
+    auto it = std::lower_bound(at.begin(), at.end(), b, [](const auto& x, const Bits& y) { return x.first < y; });
+    if (it != at.end() && it->first == b) keys[k] = it->second;
+  }
+}
 size_t PartMesher::verdictPeak() const { return impl_->memoPeak; }
 
 } // namespace tesskerne

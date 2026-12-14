@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode, KERNE_MESSAGES, openEdges,
-  oracleMeasures, setAreaOracle, TARGETS, type TessellationProgress, type TessellationResult } from '@ncotb/cad-scene';
+  oracleMeasures, setAreaOracle, TARGETS, type TessellationProgress, type TessellationResult, checkSplitOf,
+  splitByPosition, topologyProblems } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
 const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
@@ -1646,3 +1647,83 @@ test('kerne.* diagnostics: every code said by a tessellation above, agreeing wit
   assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).filter((c) =>
     c !== 'kerne.nativeUnavailable').sort());
 });
+
+/** A result's classes of more than one vertex, each its members ascending. */
+function classes(r: TessellationResult): number[][] {
+  const by = new Map<number, number[]>();
+  const s = r.splitOf;
+  if (s) for (let v = 0; v < s.length; v++) by.set(s[v]!, [...(by.get(s[v]!) ?? []), v]);
+  return [...by.values()].filter((c) => c.length > 1);
+}
+
+test('splitOf by topology: a cube\'s corners three faces\' each, a void\'s box apart from its outer one, a seam\'s two '
+  + 'sides one, a crease\'s copies one, and the spheres\' as their points; points that only coincide stay apart',
+{ skip }, async () => {
+  const t = await tessellator();
+  const run = async (data: Uint8Array) => t.tessellate({ ...req('cube'), data });
+  const of = (name: keyof typeof MODELS) => run(new Uint8Array(MODELS[name]().finish().buffer));
+  for (const name of ['cube', 'withVoid', 'seamCylinder', 'spheres'] as const) {
+    const r = await of(name);
+    assert.equal(r.splitOfBy, 'topology', name);
+    assert.deepEqual(checkSplitOf(r), [], name);
+  }
+  // The cube's planes meshed on their corners alone: 8 classes of 3; with its void, 16 (its inner box's 8 its own).
+  for (const [name, corners] of [['cube', 8], ['withVoid', 16]] as const) {
+    const r = await of(name);
+    assert.equal(r.positions.length / 3, 3 * corners, name);
+    assert.deepEqual(classes(r).map((c) => c.length), new Array(corners).fill(3), name);
+    assert.deepEqual(topologyProblems(r), { by: 'topology', problems: [] }, name);
+  }
+  // The seam (x = 2, y = 0): each of its points twice, u = 0 and u = 2 pi; every other point alone.
+  const cyl = await of('seamCylinder');
+  const onSeam = (v: number) => cyl.positions[3 * v] === 2 && cyl.positions[3 * v + 1] === 0;
+  const pairs = classes(cyl);
+  assert.ok(pairs.length >= 2);
+  assert.ok(pairs.every((c) => c.length === 2 && c.every(onSeam)));
+  let seam = 0;
+  for (let v = 0; v < cyl.positions.length / 3; v++) seam += onSeam(v) ? 1 : 0;
+  assert.equal(seam, 2 * pairs.length);
+  // The spheres: no two points coincide but by topology (a pole's, a cut's two sides), so as a weld would say.
+  const sp = await of('spheres');
+  assert.deepEqual(sp.splitOf, splitByPosition(sp.positions).splitOf);
+  // Two squares on z = 0, (0, 0)-(1, 1) and (1, 0)-(2, 1) along x = 1, or (1, 1)-(2, 2) at the corner (1, 1): their
+  // own vertices and edges there, so apart by topology, though a weld joins the side's two ends or the corner; given
+  // the one edge, its two ends one.
+  const squares = (dx: number, dy: number, shared: boolean) => {
+    const b = new BrepBuilder();
+    const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+    const corners = [[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+      [[dx, dy, 0], [dx + 1, dy, 0], [dx + 1, dy + 1, 0], [dx, dy + 1, 0]]];
+    const vs = corners.map((cs) => cs.map((point) => b.addVertex({ point })));
+    if (shared) vs[1]![0] = vs[0]![1]!, vs[1]![3] = vs[0]![2]!;
+    const edge = (p: number, q: number, from: number[], to: number[]) => b.addEdge({ curve: b.addCurve({
+      kind: 'line', point: from, direction: [to[0]! - from[0]!, to[1]! - from[1]!, 0], magnitude: 1 }), start: p,
+      end: q, sameSense: true, range: [0, 1] });
+    const sides = vs.map((v, k) => v.map((p, i) => edge(p, v[(i + 1) % 4]!, corners[k]![i]!,
+      corners[k]![(i + 1) % 4]!)));
+    const coedges = sides.map((es) => es.map((e) => ({ edge: e, orientation: 'forward' as 'forward' | 'reversed' })));
+    if (shared) coedges[1]![3] = { edge: sides[0]![1]!, orientation: 'reversed' };
+    const faces = coedges.map((cs) => b.addFace({ surface: plane, sameSense: true,
+      loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: cs }] }));
+    const shell = b.addShell({ kind: 'open', faces: faces.map((face) => ({ face, sense: true })) });
+    b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+    return run(new Uint8Array(b.finish().buffer));
+  };
+  for (const [dx, dy, welded] of [[1, 0, 2], [1, 1, 1]] as const) {
+    const r = await squares(dx, dy, false);
+    assert.equal(r.positions.length / 3, 8);
+    assert.deepEqual(classes(r), []);
+    assert.equal(splitByPosition(r.positions).splitOf!.filter((x, v) => x !== v).length, welded);
+  }
+  const joined = await squares(1, 0, true);
+  assert.deepEqual(classes(joined).map((c) => c.length), [2, 2]);
+  assert.deepEqual(checkSplitOf(joined), []);
+  // One face creased along x = 5 and y = 4: its points on a crease copied, a side each (the crossing's four), and no
+  // edge sample under them, so one point by their face alone; a weld of the one face says the same.
+  const roof = await run(new Uint8Array(TESS_MODELS.roofCross().finish().buffer));
+  assert.equal(roof.faces.length, 1);
+  assert.ok(classes(roof).length >= 3);
+  assert.ok(classes(roof).some((c) => c.length === 4));
+  assert.deepEqual(roof.splitOf, splitByPosition(roof.positions).splitOf);
+});
+

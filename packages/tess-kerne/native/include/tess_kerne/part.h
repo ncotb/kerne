@@ -583,6 +583,16 @@ public:
   int thinKept() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */
   size_t verdictPeak() const;
+  /**
+   * Face f's points' topological keys, in FaceMesh::points' order, for the classes of output vertices that are one
+   * point (the C API's tc_split_of): a point at a model vertex's point that ends an edge the face uses, that vertex's
+   * key (v); else at a sample of an edge the face uses (a model edge or a pseudo-edge), that sample's
+   * (kEdgeKey | e << 32 | i); else kNoKey, the face's own. Matched by exact position (-0 as 0), the least key where
+   * several are there (a vertex's before an edge's). Faces share a point by sharing its key, so points that only
+   * coincide in space stay apart.
+   */
+  static constexpr uint64_t kNoKey = ~uint64_t{0}, kEdgeKey = uint64_t{1} << 63;
+  void boundaryKeys(int f, std::vector<uint64_t>& keys) const;
 
 private:
   struct Impl;
