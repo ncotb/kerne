@@ -24,7 +24,7 @@ import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJE
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
 import { coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
   type Scene, type SourceId, spanOf, type WorkMeter } from '@ncotb/cad-scene';
-import { type CurvesRecord, healCurves } from './curves.ts';
+import { bareOnGrown, type CurvesRecord, healCurves } from './curves.ts';
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
@@ -197,6 +197,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   }
   curves = healCurves(g, fixed, fixes, edit, diagnostics, undefined, progress, fit, tight?.fit);
   healed = compactCurves(edit.finish());
+  const grownBare = bareOnGrown(fixed, healed, fixes);
   if (fixes.has('coincidentEdges')) {
     progress({ fix: 'coincidentEdges' });
     merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed }, opts.firstFreshId);
@@ -230,10 +231,12 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   }
   // The uses those fixes left bare (a merged edge's uses from its second edge's faces, a split or trimmed use whose
   // p-curve couldn't be cut) given p-curves where their surface's pcurveMissing fix is on, as the curves' fixes give
-  // every bare use, before the ends are measured again: else healing the result makes them. Only those fixes (and
-  // pcurveReparam, whose range clamp takes the written p-curves' domains), on the rows as they are now.
+  // every bare use, before the ends are measured again: else healing the result makes them. So too a use whose
+  // projection failed at its edge's tolerance where the curves' fixes then grew it (in several pieces at the source's,
+  // one at the grown). Only those fixes (and pcurveReparam, whose range clamp takes the written p-curves' domains), on
+  // the rows as they are now.
   const missing = MISSING_FIXES.filter((x) => fixes.has(x));
-  if ((merge || trim || touch) && missing.length) {
+  if ((merge || trim || touch || grownBare) && missing.length) {
     progress({ fix: missing[0]! });
     const only = new Set<HealFix>(fixes.has('pcurveReparam') ? [...missing, 'pcurveReparam'] : missing);
     const after = new ModelEdit(healed);

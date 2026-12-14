@@ -93,6 +93,33 @@ function roundingApart(a: Curve2, d: BrepData, row: number): boolean {
   return true;
 }
 
+/** The fix that makes face `f`'s bare uses a p-curve: by its surface's kind. */
+export function missingFixOf(d: BrepData, f: number): HealFix {
+  const kind = d.surface.kind[d.face.surface[f]!]!;
+  return kind === SURFACE_KIND.plane ? 'pcurveMissingOnPlane' : CLOSED_FORM.has(kind) ? 'pcurveMissingOnElementary'
+    : 'pcurveMissingOnFreeForm';
+}
+
+/**
+ * Whether a use of `after` (the curves' fixes' result on `before`, the same rows) is left bare where its face's
+ * pcurveMissing fix is on and its edge's tolerance grew (past the one `before` judges it by, the part's where it
+ * gives none): the projection that failed was at the tolerance before.
+ */
+export function bareOnGrown(before: BrepData, after: BrepData, fixes: ReadonlySet<HealFix>): boolean {
+  const tol = tolerances(before);
+  for (let f = 0; f < rowCount(after, 'face'); f++) {
+    if (!fixes.has(missingFixOf(after, f))) continue;
+    for (let l = after.face.firstLoop[f]!; l < after.face.firstLoop[f]! + after.face.loopCount[f]!; l++) {
+      if (after.loop.kind[l] !== LOOP_KIND.edge) continue;
+      for (let c = after.loop.first[l]!; c < after.loop.first[l]! + after.loop.count[l]!; c++) {
+        const e = after.coedge.edge[c]!;
+        if (after.coedge.pcurve[c]! < 0 && after.edge.tolerance[e]! > tol.edge(e)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * A 2D curve's domain as the face API gives it for the curve's row (curveInfo): a B-spline's [U[p], U[n]] of its knots
  * expanded by their multiplicities, a circle's or ellipse's one turn from 0, every other kind unbounded.
@@ -133,6 +160,10 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   // The edges whose range misses a kept or written p-curve's domain by rounding, and per edge the interval those
   // p-curves' domains share.
   const clampTo = new Set<number>(), domains = new Map<number, [number, number]>();
+  // Per edge, the p-curves the pass writes for its uses (as placed on their surface's domain, over the range before
+  // the clamp), to place again where the clamp moves the range.
+  const writtenOn = new Map<number, { c: number; surface: number; curve: Curve2; error: number;
+    periods: () => [number, number] }[]>();
   // pcurveMissingOnElementary's and pcurveMissingOnFreeForm's p-curves made, and the uses left without (by why).
   const made = new Map<HealFix, { t: Tally; worst: number }>(), notMade = new Map<HealFix, ByWhy<PcurveWhy>>();
   // (Kept off their edges' curves by at most smallLimit both ways: an info apart from the warning.)
@@ -172,9 +203,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
   for (let f = 0; f < rowCount(d, 'face'); f++) {
     const surface = d.face.surface[f]!, onPlane = d.surface.kind[surface] === SURFACE_KIND.plane;
     const closedForm = CLOSED_FORM.has(d.surface.kind[surface]!);
-    // The fix that makes the face's bare uses a p-curve: by its surface's kind.
-    const missing: HealFix = onPlane ? 'pcurveMissingOnPlane' : closedForm ? 'pcurveMissingOnElementary'
-      : 'pcurveMissingOnFreeForm';
+    const missing = missingFixOf(d, f);
     // Each coedge's p-curve parameters along its use, where it's one piece, and the face's periods: the face API's,
     // asked only where needed, since the face API's first query on a face projects every coedge of it that has no
     // p-curve (the cost the pcurveMissing fixes' switches are for).
@@ -218,6 +247,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     const written = new Map<number, { curve: Curve2; range: [number, number] }>();
     const wrote = (curve: Curve2, e: number, range: [number, number], c: number, error: number) => {
       written.set(c, { curve, range });
+      const on = writtenOn.get(e) ?? writtenOn.set(e, []).get(e)!;
+      on.push({ c, surface, curve, error, periods: readPeriods });
       // Its domain bounds the edge's range as a kept p-curve's does, where healing the healed model keeps it as it is
       // (within its edge's tolerance, edgeTolerance growing that to cover `error`, its deviation) and would clamp the
       // range onto it there.
@@ -650,6 +681,21 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     if (!(lo < hi)) continue;
     edit.set('edge', 'range', 2 * e, up ? lo : hi), edit.set('edge', 'range', 2 * e + 1, up ? hi : lo);
     record.edgeRangeFrom[e] = PROVENANCE.healed;
+    if (lo === lo0 && hi === hi0) continue;
+    // The edge's written p-curves placed again over the range as clamped (a line's end a rounding past its surface's
+    // side there where it wasn't over the range before), as healing the result would place them.
+    const moved: [number, number] = up ? [lo, hi] : [hi, lo];
+    for (const w of writtenOn.get(e) ?? []) {
+      const r = placeOn(g, w.surface, g.surfaceInfo(w.surface), w.curve, moved, w.periods, PLACE_SAMPLES);
+      if (!r || r === 'undecided' || !(r.moved <= PLACE_AT_MOST * Math.max(tol.edge(e), w.error))) continue;
+      edit.set('coedge', 'pcurve', w.c, pcurveRow(e, w.surface, r.placed.curve));
+      record.deviation[w.c] = w.error + r.moved;
+      needs(e, w.error + r.moved);
+      const o = onDomain.get('pcurveReparam')
+        ?? onDomain.set('pcurveReparam', { t: new Tally(), past: 0, moved: 0 }).get('pcurveReparam')!;
+      o.t.add(coedgeRef(w.c)), o.past = Math.max(o.past, r.placed.du, r.placed.dv);
+      o.moved = Math.max(o.moved, r.moved);
+    }
   }
   progress({ stage: 'ranges' });
   // vertexTolerance: each edge's curve's ends against its vertices, over the range its p-curves are in.
