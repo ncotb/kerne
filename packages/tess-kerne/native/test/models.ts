@@ -675,6 +675,30 @@ export function sideCusp(variant: 'short' | 'narrow' | '' = ''): BrepBuilder {
 export const albatrosCollinearSide = (): BrepBuilder => cut('albatros-collinear-side.cbr');
 
 /**
+ * A plane face on z = 0 (uncertainty 1e-3), the square of vertices (0, 0), (10, 0), (10, 10), (0, 10), its loop's
+ * lines in that order, vertex `at` h above the plane. `curves`: the two lines meeting there run through it, so their
+ * points off the plane go from h at the vertex to none at their other ends; else they lie on the plane, the vertex
+ * alone off it.
+ */
+export function liftedCorner(h: number, curves: boolean, at = 0): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-3 });
+  const c = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]];
+  c[at]![2] = h;
+  const v = c.map((point) => b.addVertex({ point }));
+  const edges = c.map((p0, i) => {
+    const q0 = c[(i + 1) % c.length]!;
+    const p = curves || i !== at ? p0 : [p0[0]!, p0[1]!, 0], q = curves || (i + 1) % c.length !== at ? q0
+      : [q0[0]!, q0[1]!, 0];
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: [q[0]! - p[0]!, q[1]! - p[1]!,
+      q[2]! - p[2]!], magnitude: 1 }), start: v[i]!, end: v[(i + 1) % c.length]!, sameSense: true, range: [0, 1] });
+  });
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'plane', position: AXIS }), sameSense: true, loops: [{
+    kind: 'edge', bound: 'outer', sense: true, coedges: edges.map((edge) => ({ edge, orientation: 'forward' as const }))
+  }] }));
+  return b;
+}
+
+/**
  * A plane face on z = 0 under an uncertainty of 0.01 whose one loop of lines crosses itself once: (0, 0), (10, 0),
  * (10, 10), (2, 10), (2, 2 - w / 8), (2 + w, 2), (2 + w, 2 + w), (1, 2 + w), (1, 1); the lines from (2, 10) down
  * and from (2 + w, 2 + w) back to (1, 2 + w) cross at (2, 2 + w), no sample of either there. Split there, the curl
@@ -4511,6 +4535,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   tangledCylinderFace: () => tangledCylinder(0.002, 0.003),
   curlPlane: () => curlPlane(), curlPlaneNarrow: () => curlPlane(0.005),
   curlPlaneLifted: () => curlPlane(4, 0.5),
+  liftedCorner: () => liftedCorner(3, true), liftedVertex: () => liftedCorner(3, false),
+  liftedVertexAt2: () => liftedCorner(3, false, 2),
   underToleranceTriangles,
   poleEdgeLune, ballWithFlat: () => ballWithFlat(),
   ballWithFlatCap: () => ballWithFlat(true), ballAlone: () => ballWithFlat(false, 'none'),

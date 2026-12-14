@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, BrepFormatError, CURVE_KIND, rowCount }
-  from '@ncotb/cad-brep';
+import { analysisFor, analysisRowCount, type BrepAnalysis, type BrepData, BrepFormatError, CURVE_KIND, ID_TABLES,
+  openAnalysis, openBrep, rowCount, writeBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { coded, type Diagnostic, hasCode, healFix, type Scene } from '@ncotb/cad-scene';
 import { ModelEdit } from '../src/edit.ts';
 import { compactCurves, fixesMask, HEAL_FIXES, HEAL_VERSION, healPart, healScene, type HealOptions } from
   '../src/index.ts';
 import { bsplineCylinder, cylinderSide, line2, strayPole } from './models.ts';
+import { freshIdsApart } from './util.ts';
 
 const module = await init();
 const TWO_PI = 2 * Math.PI;
@@ -72,8 +73,8 @@ for (const [name, make] of Object.entries(MODELS)) {
           assert.deepEqual(twice.diagnostics, [], `${what}: nothing said`);
           continue;
         }
-        assert.deepEqual(bytes(twice.model), bytes(b.model), `${what}: the model is h(m, ${B})'s`);
-        assert.deepEqual(bytes(twice.analysis!), bytes(b.analysis!), `${what}: the analysis is h(m, ${B})'s`);
+        assert.deepEqual(freshIdsApart(twice, b, m.part.nextId[0]!).problems, [],
+          `${what}: the model and analysis are h(m, ${B})'s but for fresh ids`);
         assert.deepEqual(said(twice), said(b), `${what}: says what h(m, ${B}) does`);
         assert.equal(twice.changed, bytes(twice.model).join() !== bytes(a.model).join(), `${what}: changed`);
         assert.deepEqual(unreferenced(twice.model, rowCount(m, 'curve')), [], `${what}: no unreferenced rows`);
@@ -81,6 +82,46 @@ for (const [name, make] of Object.entries(MODELS)) {
     }
   });
 }
+
+test('freshIdsApart: a re-healed model is the direct one but for fresh ids; any other difference is said', async () => {
+  // traced healed with the defaults, then all on: its two fresh ids above the direct healing's.
+  const m = MODELS.traced!(), base = m.part.nextId[0]!;
+  const direct = await healPart(m, SETS.allOn!, module);
+  const twice = await again(await healPart(m, {}, module), SETS.allOn!);
+  const control = freshIdsApart(twice, direct, base);
+  assert.deepEqual(control.problems, [], 'the control');
+  assert.ok([...control.fresh].some(([x, y]) => x !== y), 'fresh ids that differ, paired');
+  const plant = (f: (d: BrepData, a: BrepAnalysis) => void) => {
+    const d = openBrep(twice.model.buffer.slice(0)), a = openAnalysis(twice.analysis!.buffer.slice(0));
+    f(d, a);
+    return freshIdsApart({ model: d, analysis: a }, direct, base).problems.length;
+  };
+  // The rows with fresh ids, by table: two to plant with.
+  const freshOf = (d: BrepData) => ID_TABLES.flatMap((t) => [...d[t].id].flatMap((x, k) => x >= base ? [{ t, k, x }]
+    : []));
+  const fresh = freshOf(twice.model);
+  assert.ok(fresh.length >= 2, 'two fresh ids');
+  const [f0, f1] = [fresh[0]!, fresh[1]!];
+  const planted: [string, (d: BrepData, a: BrepAnalysis) => void][] = [
+    ['a point moved', (d) => { d.vertex.point[0]! += 1e-9; }],
+    ['a reference changed', (d) => { d.coedge.edge[0] = d.coedge.edge[1]!; }],
+    ['an id below the base changed', (d) => { d.face.id[0] = d.face.id[0] === base - 1 ? base - 2 : base - 1; }],
+    ['a fresh id made a below-base one', (d) => { d[f0.t].id[f0.k] = d.face.id[0]!; }],
+    ['two rows one fresh id', (d) => { d[f1.t].id[f1.k] = f0.x; }],
+    ['the counter lowered', (d) => { d.part.nextId[0] = direct.model.part.nextId[0]! - 1; }],
+    ['an analysis value changed', (_, a) => { a.edge.measured[0] = 1 + (a.edge.measured[0] || 0); }],
+  ];
+  for (const [what, f] of planted) assert.ok(plant(f) > 0, what);
+  // Planted on the expected side: two of actual's fresh ids paired with one of expected's; a column longer.
+  const expected = (f: (d: BrepData) => BrepData) => freshIdsApart(twice,
+    { model: f(openBrep(direct.model.buffer.slice(0))), analysis: direct.analysis }, base).problems.length;
+  const [g0, g1] = freshOf(direct.model);
+  assert.ok(expected((d) => (d[g1!.t].id[g1!.k] = g0!.x, d)) > 0, 'two fresh ids paired with one');
+  const columns = (d: BrepData) => d as unknown as Record<string, Record<string, ArrayLike<number>>>;
+  assert.ok(expected((d) => writeBrep((c) => c.table === 'pool' && c.column === 'curveReal'
+    ? [...d.pool.curveReal, 0] : columns(d)[c.table]![c.column]!)) > 0, 'a column longer');
+  assert.ok(freshIdsApart(twice, { model: direct.model }, base).problems.length > 0, 'an analysis on one side only');
+});
 
 test('a model healed again and again with options in turn is no larger than healing its source with the last',
   async () => {
@@ -93,7 +134,7 @@ test('a model healed again and again with options in turn is no larger than heal
     }
     const last = await healPart(m, SETS[order[(3 * order.length - 1) % order.length]!]!, module);
     assert.equal(h.model.buffer.byteLength, last.model.buffer.byteLength, name);
-    assert.deepEqual(bytes(h.model), bytes(last.model), name);
+    assert.deepEqual(freshIdsApart(h, last, m.part.nextId[0]!).problems, [], name);
   }
 });
 
@@ -167,6 +208,17 @@ test('strayPole\'s moved poles where a fix changed the rows (the analysis holdin
   assert.deepEqual(bytes(again.analysis!), bytes(direct.analysis!));
   assert.deepEqual(said(again), said(direct));
   assert.deepEqual([has(again, 'heal.strayPoles'), has(again, 'heal.strayPoleKept')], [true, false]);
+  // freshIdsApart compares the kept source model as a model: its counter raised is no difference, a point moved one.
+  const kept = (f: (d: BrepData) => void) => {
+    const x = openAnalysis(again.analysis!.buffer.slice(0)), d = openBrep(x.source.model.slice());
+    f(d);
+    x.source.model.set(new Uint8Array(d.buffer));
+    return freshIdsApart({ model: again.model, analysis: x }, direct, m.part.nextId[0]!).problems;
+  };
+  assert.deepEqual(kept(() => {}), [], 'the control');
+  assert.deepEqual(kept((d) => { d.part.nextId[0]! += 5; }), [], 'the kept model\'s counter raised');
+  assert.deepEqual(kept((d) => { d.vertex.point[0]! += 1e-9; }),
+    [{ what: 'analysis', table: 'source', column: 'model' }], 'a point of the kept model moved');
 });
 
 test('a healed model healed again by another HEAL_VERSION, or with an analysis not saying it was healed: healed again '
@@ -178,7 +230,8 @@ test('a healed model healed again by another HEAL_VERSION, or with an analysis n
   const a = openAnalysis(old);
   a.healing.version[0] = HEAL_VERSION + 1;
   const r = await healPart(h.model, {}, module, undefined, a);
-  assert.deepEqual(bytes(r.model), bytes(h.model), 'the same model');
+  assert.deepEqual(freshIdsApart({ model: r.model }, { model: h.model }, m.part.nextId[0]!).problems, [],
+    'the same model but for fresh ids');
   assert.deepEqual(said(r), said(h), 'healed again, so said again');
 });
 
@@ -194,21 +247,22 @@ test('healScene heals a healed scene again from its parts\' analyses: as healing
   await healScene(scene as unknown as Scene, SETS.freeForm!, module);
   assert.notEqual(scene.parts[0]!.brep.model, m, 'p-curves made');
   await healScene(scene as unknown as Scene, SETS.defaults!, module);
-  assert.deepEqual(bytes(scene.parts[0]!.brep.model), bytes(m), 'bare again: the source');
+  assert.deepEqual(freshIdsApart({ model: scene.parts[0]!.brep.model }, { model: m }, m.part.nextId[0]!).problems, [],
+    'bare again: the source, its counter kept');
 });
 
 test('healing off on a healed model: the source as it was, but for moved poles (said kept), an analysis of the '
   + 'healing row alone; healing it again as healing the source', async () => {
   for (const [name, make] of Object.entries(MODELS)) {
     const m = make(), a = await healPart(m, {}, module), off = await again(a, { heal: false });
-    assert.deepEqual(bytes(off.model), bytes(m), `${name}: the source`);
+    assert.deepEqual(freshIdsApart({ model: off.model }, { model: m }, m.part.nextId[0]!).problems, [],
+      `${name}: the source, its counter kept`);
     assert.equal(off.changed, a.changed, `${name}: changed where healing had changed it`);
     const t = await analysisFor(off.model, off.analysis!);
     assert.deepEqual([analysisRowCount(t, 'healing'), t.healing.fixes[0], analysisRowCount(t, 'coedge')], [1, 0, 0]);
     assert.deepEqual(said(off), [], `${name}: nothing said`);
     const back = await again(off, SETS.allOn!), direct = await healPart(m, SETS.allOn!, module);
-    assert.deepEqual(bytes(back.model), bytes(direct.model), `${name}: healed again`);
-    assert.deepEqual(bytes(back.analysis!), bytes(direct.analysis!), `${name}: its analysis`);
+    assert.deepEqual(freshIdsApart(back, direct, m.part.nextId[0]!).problems, [], `${name}: healed again`);
     assert.deepEqual(said(back), said(direct), name);
     const offAgain = await again(off, { heal: false });
     assert.equal(offAgain.model, off.model, `${name}: off again, given back`);
@@ -231,7 +285,9 @@ test('healScene with healing off puts back the parts healed before, the others a
   await healScene({ ...scene, parts: [scene.parts[0]!] } as unknown as Scene, SETS.allOn!, module);
   assert.notEqual(scene.parts[0]!.brep.model, healed);
   await healScene(scene as unknown as Scene, { heal: false }, module);
-  assert.deepEqual(bytes(scene.parts[0]!.brep.model), bytes(healed), 'the healed part its source');
+  const back = scene.parts[0]!.brep.model;
+  assert.deepEqual(freshIdsApart({ model: back }, { model: healed }, healed.part.nextId[0]!).problems, [],
+    'the healed part its source, its counter kept');
   assert.equal(scene.parts[1]!.brep.model, plain, 'the other as it was');
 });
 

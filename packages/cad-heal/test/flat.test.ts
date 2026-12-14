@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepData, BrepBuilder, rowCount, validateBrep, writeBrep }
+import { type BrepData, BrepBuilder, rowCount, writeBrep }
   from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { init as initOracle } from '@ncotb/cad-oracle';
@@ -9,9 +9,10 @@ import { healPart } from '../src/index.ts';
 import { dropFlatPieces, shellPieces } from '../src/fix/flat.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { assertRebuiltBut } from './models.ts';
+import { fixErrors } from './util.ts';
 
 const module = await init(), om = await initOracle();
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.code);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.code);
 
 /**
  * A lens: two faces at z = 0.5 sharing their edges, from x = `at`: the first a plane facing up, the second `lens`

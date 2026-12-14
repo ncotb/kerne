@@ -1397,6 +1397,52 @@ TEST_CASE("a point ships (shippedAt) as float32 minus the output's origin, a bou
   CHECK((f[0] == g[0] && f[1] == g[1] && f[2] == g[2]));
 }
 
+TEST_CASE("a corner off its plane by 3 (liftedCorner, liftedVertex): its mesh's facets there tilted past the angle "
+  "for the record (FaceMesh::tiltedPastTolerance) past its tolerance, the edge's or at its end the vertex's; none "
+  "within it; the same mesh either way") {
+  // (A tilt there: a facet from (0, 0, 3) to two points on the plane is atan(3 / their line's distance from (0, 0))
+  // from the plane's normal, past 0.26 within 11.3 of it; the triangles at that corner reach no farther.)
+  // (liftedVertexAt2: the vertex at (10, 10) lifted instead, reached along its loop the other way from (0, 0).)
+  const tessfixtures::Model* lc = tessfixtures::model("liftedCorner");
+  const tessfixtures::Model* lv = tessfixtures::model("liftedVertex");
+  const tessfixtures::Model* lv2 = tessfixtures::model("liftedVertexAt2");
+  REQUIRE((lc && lv && lv2));
+  // (vertexTol the lifted vertex's tolerance, others' the rest's.)
+  auto mesh = [](const tessfixtures::Model* fx, double edgeTol, double vertexTol, std::vector<int32_t>* triangles,
+    double others = NAN) {
+    std::vector<uint8_t> b(fx->data, fx->data + fx->size);
+    cadgeom::Model m(b.data(), b.size());
+    for (int e = 0; e < m.edges(); e++) const_cast<double*>(m.f64(CBR_EDGE_TOLERANCE))[e] = edgeTol;
+    const int at = fx == tessfixtures::model("liftedVertexAt2") ? 2 : 0;
+    for (int v = 0; v < m.vertices(); v++) const_cast<double*>(m.f64(CBR_VERTEX_TOLERANCE))[v] = v == at
+      ? vertexTol : others;
+    PartMesher pm(m, options(0.1, 0.26));
+    const FaceMesh& fm = pm.face(0);
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK(!fm.triangles.empty());
+    if (triangles) *triangles = fm.triangles;
+    return fm.tiltedPastTolerance;
+  };
+  std::vector<int32_t> a, b;
+  // Its lines through (0, 0, 3), 3 down to none along them: past every tolerance under 3 at the corner.
+  CHECK(mesh(lc, NAN, NAN, &a) > 0);
+  CHECK(mesh(lc, 1, 2.9, nullptr) > 0);
+  // Within the edges' tolerance, the vertex's own aside (the larger taken): none.
+  CHECK_EQ(mesh(lc, 3.01, NAN, &b), 0);
+  CHECK(a == b);
+  CHECK_EQ(mesh(lc, 3.01, 0.5, nullptr), 0);
+  // Its lines on the plane, the vertex alone 3 off it: within the vertex's tolerance none, past it some.
+  CHECK(mesh(lv, NAN, NAN, nullptr) > 0);
+  CHECK(mesh(lv, 2.9, NAN, nullptr) > 0);
+  CHECK(mesh(lv, NAN, 2.9, nullptr) > 0);
+  CHECK_EQ(mesh(lv, NAN, 3.01, nullptr), 0);
+  CHECK(mesh(lv2, NAN, 2.9, nullptr) > 0);
+  CHECK_EQ(mesh(lv2, NAN, 3.01, nullptr), 0);
+  // Its neighbours' tolerance its edges' other ends': not its own.
+  CHECK(mesh(lv, NAN, NAN, nullptr, 3.01) > 0);
+  CHECK(mesh(lv2, NAN, NAN, nullptr, 3.01) > 0);
+}
+
 TEST_CASE("setBoundaryPoints: each (u, v) ships as its own point, of a (u, v) given twice the later; others as the "
   "surface's; points set again replace them") {
   cadgeom::Model m = load("pcurveNear");
@@ -1409,16 +1455,16 @@ TEST_CASE("setBoundaryPoints: each (u, v) ships as its own point, of a (u, v) gi
   const int n = 12;
   auto uvAt = [](int i, int j) { return Vec2{-2 + 0.25 * i, -2 + 0.125 * j}; };
   auto own = [](int i, int j, int pass) { return Vec3{100.0 + i, 200.0 + j, 1.0 + pass}; };
-  std::vector<std::pair<Vec2, Vec3>> points;
+  std::vector<SurfaceCriteria::OwnPoint> points;
   for (int k = 0; k < n * n; k++) {
     const int i = (k * 7) % n, j = (k * 5 + k / n) % n;
     points.push_back({uvAt(i, j), own(i, j, 0)});
   }
   for (int k = 0; k < n * n; k += 3)
-    points.push_back({points[k].first, Vec3{points[k].second.x, points[k].second.y, 2}});
+    points.push_back({points[k].uv, Vec3{points[k].point.x, points[k].point.y, 2}});
   c->setBoundaryPoints(points);
   std::map<std::pair<double, double>, Vec3> expect;
-  for (const auto& [uv, p] : points) expect[{uv.x, uv.y}] = p;
+  for (const auto& q : points) expect[{q.uv.x, q.uv.y}] = q.point;
   CHECK(expect.size() > 100);
   int twice = 0;
   for (const auto& [uv, p] : expect) {
@@ -3057,7 +3103,9 @@ TEST_CASE("an edge far off its face's surface: meshed where its feet allow, the 
     strict.keepDefects = false;
     PartMesher sm(m, strict);
     CHECK(sm.face(0).status == cadgeom::Status::invalidModel);
-    CHECK_EQ(sm.face(0).cause, std::string("an edge (#0) 0.5 mm off its surface, 50 x max(d, tol)"));
+    // (The arc, edge row 0, by the id the builder gave it.)
+    CHECK_EQ(sm.face(0).cause, "an edge (#" + std::to_string(m.u32(CBR_EDGE_ID)[0]) +
+      ") 0.5 mm off its surface, 50 x max(d, tol)");
   CHECK(sm.face(0).code == FaceCause::offSurfacePastLimit);
     CHECK(sm.face(0).triangles.empty());
   }

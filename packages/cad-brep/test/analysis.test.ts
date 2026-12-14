@@ -175,8 +175,8 @@ test('openAnalysis refuses a buffer whose header is corrupt, and a model buffer;
     const format = <C extends BrepFormatCode>(code: C, data: Partial<BrepFormatData[C]>) => (e: unknown) =>
       e instanceof BrepFormatError && e.code === code
       && Object.entries(data).every(([k, v]) => isDeepStrictEqual((e.data as Record<string, unknown>)[k], v));
-    assert.throws(() => openAnalysis(d.buffer), format('magic', { magic: 'CBR6', want: 'CBA8' }));
-    assert.throws(() => openBrep(a.buffer), format('magic', { magic: 'CBA8', want: 'CBR6' }));
+    assert.throws(() => openAnalysis(d.buffer), format('magic', { magic: 'CBR7', want: 'CBA8' }));
+    assert.throws(() => openBrep(a.buffer), format('magic', { magic: 'CBA8', want: 'CBR7' }));
     assert.throws(() => openAnalysis(new ArrayBuffer(8 + 8 * ANALYSIS_COLUMNS.length - 1)),
       format('tooShort', { bytes: 8 + 8 * ANALYSIS_COLUMNS.length - 1 }));
     const col = (table: string, column: string) =>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, BrepFormatError } from '../../cad-brep/src/index.ts';
+import { BrepBuilder, BrepFormatError, largestId, openBrep, validateBrep } from '../../cad-brep/src/index.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { fixesOn, HEAL_FIXES, type HealProgress, healPart, healScene, type HealSceneProgress, UnknownFixError }
   from '../src/index.ts';
@@ -21,6 +21,24 @@ test('fixesOn: every fix but the pcurveMissing ones and shortEdgeCollapse by def
   assert.deepEqual(fixesOn({ fixes: { edgeTolerance: true } }), byDefault);
   assert.throws(() => fixesOn({ fixes: { noSuchFix: false } as never }),
     (e) => e instanceof UnknownFixError && e.fix === 'noSuchFix');
+});
+
+test('healPart gives a row without an id a fresh one, from firstFreshId where above: changed, though nothing else is',
+  async () => {
+  const geom = await (await import('@ncotb/cad-geom')).init();
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  box(b);
+  const sound = b.finish();
+  // (A control: the box itself needs nothing.)
+  assert.equal((await healPart(sound, {}, geom)).changed, false);
+  // Its first face's id cleared, as a model made otherwise than by the builder may have it.
+  const d = openBrep(sound.buffer.slice(0));
+  d.face.id[0] = 0;
+  const r = await healPart(d, {}, geom);
+  assert.equal(r.changed, true);
+  assert.equal(r.model.face.id[0], largestId(d) + 1);
+  assert.deepEqual(validateBrep(r.model).filter((x) => x.code === 'brep.noId'), []);
+  assert.equal((await healPart(d, { firstFreshId: 5000 }, geom)).model.face.id[0], 5000);
 });
 
 test('healPart with heal false gives the model as it is', async () => {

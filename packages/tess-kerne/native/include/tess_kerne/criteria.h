@@ -116,16 +116,33 @@ public:
    * meshing), not to its corners' side alone.
    */
   virtual void setHoldThin(bool hold) { (void)hold; }
+  /** A boundary point the output has: its (u, v), its own 3D point, and how far off the surface its model allows. */
+  struct OwnPoint {
+    cadgeom::Vec2 uv;
+    cadgeom::Vec3 point;
+    /** The largest of the part's tolerance, its edge's and at an edge's end its vertex's (as cad-oracle's judge). */
+    double tolerance = 0;
+  };
   /**
    * The boundary's own 3D points by their (u, v) (an edge's curve points, which its faces share and the mesh outputs):
    * a triangle is also refused as turned over when its facet with these at its corners where it has them, as the
-   * output has it, faces against the mean of its corners' normals (the part's own check of its output). The other
-   * tests, the deviation and the normals' angles, stay judged on the surface's points, so a boundary off its surface
-   * within the face's tolerance isn't refused for being where the model put it; but the deviation's limit is the
+   * output has it, faces against the mean of its corners' normals (the part's own check of its output, whatever their
+   * tolerance). The other tests, the deviation and the normals' angles, stay judged on the surface's points, so a
+   * boundary off its surface isn't refused for being where the model put it; but the deviation's limit is the
    * deflection less what the sag and a corner's distance from the surface together would put past the part's
-   * deviation check (max(d, the face's tolerance)), where that distance is under it. None by default.
+   * deviation check (max(d, the face's tolerance)), where that distance is under it. Their tolerances are for
+   * tiltedPastTolerance. None by default.
    */
-  virtual void setBoundaryPoints(const std::vector<std::pair<cadgeom::Vec2, cadgeom::Vec3>>& points) { (void)points; }
+  virtual void setBoundaryPoints(const std::vector<OwnPoint>& points) { (void)points; }
+  /**
+   * For the record only (FaceMesh::tiltedPastTolerance), never a refusal: the triangle's facet, with its corners as
+   * cad-oracle's judge takes them (the boundary's own point where it lies off the surface past its tolerance,
+   * setBoundaryPoints, else the surface's), past the angular deflection from a corner's normal, where a corner
+   * lies off the surface past its tolerance; not a triangle thinner than the refinement floor (its side alone judged),
+   * nor one within the face's tolerance of a pole or apex (as cad-oracle's judge). (Refinement can't mend such a
+   * tilt: thinning the triangle along the boundary tilts it more.)
+   */
+  virtual bool tiltedPastTolerance(const cadgeom::Vec2 tri[3]) const { (void)tri; return false; }
   /**
    * Its memos of the surface's points and normals freed, each made again to the same bits when next asked: a part
    * holds every face's criteria through its rounds, and each face's memos (up to a million points each) add up.

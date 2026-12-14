@@ -203,15 +203,16 @@ test('a mirrored B-rep part: what rebuilding its model says passed on to the sce
   const pc = c.addCurve({ kind: 'circle', position: { origin: [1, 1], xDir: [1, 0] }, radius: 0.5, id: 77 });
   c.addItem({ kind: 'face', ref: c.addFace({ surface: cyl, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
     sense: true, coedges: [{ edge: e, orientation: 'forward', pcurve: pc }] }] }) });
-  const s = scene();
-  s.parts[1] = { ...s.parts[1]!, sources: [{ format: 'step', id: 5 }], brep: { model: c.finish() } };
+  const s = scene(), model = c.finish();
+  s.parts[1] = { ...s.parts[1]!, sources: [{ format: 'step', id: 5 }], brep: { model } };
   s.rootParts = [{ part: 1, transform: M(MIRROR_X) }];
   s.roots = [];
   s.components = [];
   rigidPlacements(s);
   assert.deepEqual(s.diagnostics.filter((d) => hasCode(d, 'import.brepStretched')).map((d) => [d.severity,
     hasCode(d, 'import.brepStretched') && [d.data.code, d.data.data], d.source]), [
-    ['warning', ['brep.faceSegmentNoEnds', { id: 0 }], { format: 'step', id: 5 }],
+    // (The face given without an id: its fresh one.)
+    ['warning', ['brep.faceSegmentNoEnds', { id: model.face.id[0] }], { format: 'step', id: 5 }],
     ['warning', ['brep.curve2Refused', { row: pc, id: 77, why: 'conicMirrored' }], { format: 'step', id: 5 }]]);
 });
 

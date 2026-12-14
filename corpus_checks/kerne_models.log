@@ -1,4 +1,4 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.1; speed 6032 on 1 thread, 76491 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.1; speed 5829 on 1 thread, 69961 on 18
 profile medium (linear 0.1 mm, angular 0.2617993877991494), healed, chain ours -> SMLib -> OCCT; WORKERS=6 CPU_MS=600000
 
 per file: faces; failed by ours alone (by class); holes after the fallback (by class); kept with defects by ours, meshed (by defect)
@@ -41,22 +41,22 @@ parts the chain gives no triangles: with faces 0; with no faces 13 (GEOMETRICALL
 
 parts with loose curves or points (curve items, wire bodies, point items): 13; whose curves or points no backend delivers: 0
 
-ours's time, CPU (the worker thread's) summed over parts: 2212.1 s; the slowest parts: CPU s, wall s, file, part, faces
-  43.3	43.4	../demos/ender3-printer.stpZ	#131637	348 faces
-  37.6	37.6	../demos/race-car.stpZ	#172440	2857 faces
-  36.7	40.8	../demos/ftc-23511-decode.stpZ	#153887	91 faces
-  36.7	42.9	../demos/ftc-23511-decode.stpZ	#153886	91 faces
-  31.5	31.5	../demos/sit-stand-ap214.stpZ	#1663	150 faces
-  31.5	31.5	../demos/sit-stand-ap203.stpZ	#1663	150 faces
-  31.4	31.5	../demos/sit-stand-ap242.stpZ	#1655	150 faces
-  29.7	30.4	../demos/ftc-23511-decode.stpZ	#154197	24 faces
-  27.1	27.1	../demos/automotive-engine.stpZ	#2422	343 faces
-  24.9	24.9	../demos/ftc-23511-decode.stpZ	#154206	688 faces
-  23.4	23.4	../demos/ftc-23511-decode.stpZ	#154164	7 faces
-  22.7	22.7	../demos/ftc-23511-decode.stpZ	#154182	1596 faces
-  22.5	22.5	../demos/race-car.stpZ	#172878	2490 faces
-  22.4	22.4	../demos/race-car.stpZ	#172353	478 faces
-  21.2	21.2	../demos/race-car.stpZ	#173505	1130 faces
+ours's time, CPU (the worker thread's) summed over parts: 2220.7 s; the slowest parts: CPU s, wall s, file, part, faces
+  45.1	45.1	../demos/ender3-printer.stpZ	#131637	348 faces
+  38.1	38.1	../demos/race-car.stpZ	#172440	2857 faces
+  32.9	32.9	../demos/sit-stand-ap203.stpZ	#1663	150 faces
+  32.7	32.7	../demos/sit-stand-ap214.stpZ	#1663	150 faces
+  32.6	32.6	../demos/sit-stand-ap242.stpZ	#1655	150 faces
+  30.4	30.4	../demos/ftc-23511-decode.stpZ	#154197	24 faces
+  27.2	27.2	../demos/automotive-engine.stpZ	#2422	343 faces
+  25.6	25.6	../demos/ftc-23511-decode.stpZ	#154206	688 faces
+  23.2	25.4	../demos/ftc-23511-decode.stpZ	#153886	91 faces
+  23.1	23.1	../demos/ftc-23511-decode.stpZ	#153887	91 faces
+  23.0	23.0	../demos/ftc-23511-decode.stpZ	#154182	1596 faces
+  22.9	22.9	../demos/race-car.stpZ	#172878	2490 faces
+  22.3	22.3	../demos/race-car.stpZ	#172353	478 faces
+  22.1	22.1	../demos/ftc-23511-decode.stpZ	#154164	7 faces
+  21.6	21.6	../demos/race-car.stpZ	#173505	1130 faces
 
 per surface kind: faces, failed by ours alone, holes after the fallback, kept with defects
   primitives (plane, cylinder, cone, sphere, torus): 190280 faces, failed 19, holes 0, kept 2

@@ -10,7 +10,7 @@ import { healPart } from '../src/index.ts';
 import { faceSenses, facesOf, loopTurns, loopWinding, shellVerdicts, turnShells } from '../src/fix/shells.ts';
 import { Geometry, init as initGeom } from '@ncotb/cad-geom';
 import { type Diagnostic, hasCode, healFix } from '@ncotb/cad-scene';
-import { dataOf } from './util.ts';
+import { dataOf, freshIdsApart } from './util.ts';
 
 const geom = await initGeom(), oracle = await initOracle();
 
@@ -74,8 +74,7 @@ test('the analysis\'s coedge rows follow a turned shell\'s: healing again with o
   assert.ok([...a.coedge.pcurveFrom].some((x) => x === 3), 'p-curves made');
   const again = await healPart(h.model, {}, geom, undefined, h.analysis);
   const direct = await healPart(d, {}, geom);
-  assert.ok(same(again.model, direct.model));
-  assert.ok(Buffer.from(again.analysis!.buffer).equals(Buffer.from(direct.analysis!.buffer)));
+  assert.deepEqual(freshIdsApart(again, direct, d.part.nextId[0]!).problems, []);
 });
 
 test('the analysis\'s coedge rows follow a turned shell\'s where the source gave some p-curves and not others',
@@ -256,7 +255,7 @@ test('a void the volume alone says faces the wrong way: turned, with a warning t
   const alone = shellVerdicts(d, oracle, unsure as never);
   assert.deepEqual(alone.verdicts.map((v) => [v.wrong, v.by]), [[false, 'volume'], [true, 'volume']]);
   assert.ok(alone.diagnostics.some((x) => x.severity === 'warning' && hasCode(x, 'heal.shellOrientedBy')
-    && x.data.shell.row === 1 && x.data.shell.id === 0 && x.data.by === 'volume'
+    && x.data.shell.row === 1 && x.data.shell.id === d.shell.id[1] && x.data.by === 'volume'
     && x.data.why === 'noClearOffset'),
   JSON.stringify(alone.diagnostics));
   const sure = { side: () => ({ side: 'outside' as const }) };
@@ -468,10 +467,10 @@ test('a void point classification alone says faces the wrong way, its volume unt
   const untrusted = (f: number) => (f === 6 ? { area: { value: 1, error: 1, status: 'ok' as const }, perimeter: {
     value: 4, error: 0, status: 'ok' as const }, method: 'closedForm' as const, flags: [], offSurface: 0, boundary: 0 }
     : undefined);
-  const r = shellVerdicts(model(true, true), oracle, { side: () => ({ side: 'outside' }) } as never, untrusted);
+  const d = model(true, true), r = shellVerdicts(d, oracle, { side: () => ({ side: 'outside' }) } as never, untrusted);
   assert.deepEqual(r.verdicts.map((v) => [v.wrong, v.by]), [[false, 'both'], [true, 'side']]);
   assert.deepEqual(r.diagnostics.filter((x) => hasCode(x, 'heal.shellOrientedBy')).map((x) => x.data),
-    [{ shell: { id: 0, row: 1 }, by: 'side', why: { kind: 'areaUntrusted', face: 6 } }]);
+    [{ shell: { id: d.shell.id[1], row: 1 }, by: 'side', why: { kind: 'areaUntrusted', face: 6 } }]);
 });
 
 test('a shell\'s volume and point classification disagreeing: left, said with the side the classification gave', () => {

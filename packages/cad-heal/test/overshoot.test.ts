@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, BrepBuilder, type BrepData, PROVENANCE, validateBrep } from '@ncotb/cad-brep';
+import { analysisFor, BrepBuilder, type BrepData, PROVENANCE } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { trimOvershoots } from '../src/fix/overshoot.ts';
 import { healFix } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, fixErrors, rounded } from './util.ts';
 
 const module = await init();
 
@@ -88,7 +88,7 @@ function overshoot(o: number,
   return b.finish();
 }
 
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const row = (xs: ArrayLike<number>, id: number) => Array.from(xs).indexOf(id);
 const near = (a: number, b: number, eps: number, what: string) => assert.ok(Math.abs(a - b) <= eps, `${what}: ${a}`);
 

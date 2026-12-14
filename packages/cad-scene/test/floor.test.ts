@@ -103,6 +103,26 @@ test('tessellateScene: crit-distance judged against the floored deflection: 2 mm
   assert.deepEqual(m, { withheld: [face], severity: 'error', limit: 0.1 });
 });
 
+test('tessellateScene: a sampled crit-distance or crit-angle (a lower bound) judged as a measured one, its verdict\'s '
+  + 'finding said sampled; a measured one not', async () => {
+  const face = quads(big).faces[0]!.entityId!;
+  const findings = async (deviationCheck: number, normalCheck: number) => {
+    const off = (): TessellationResult => ({ ...sound(big), reported: [{ entityId: face, deviationCheck,
+      deviation: 2, normalCheck, normalAngle: 1.5, expected: 2 }] });
+    const s = sceneOf(big);
+    const out = await tessellateScene(s, fake(off), { target: 'manufacturing', linearDeflection: 0.1,
+      angularDeflection: 0.5 });
+    const verdict = out.diagnostics.find((d) => hasCode(d, 'face.verdict') && d.source?.id === face);
+    return { withheld: s.parts[0]!.lods[0]!.withheld ?? [], findings: verdict && hasCode(verdict, 'face.verdict')
+      ? verdict.data.findings.filter((f) => f.criterion === 'crit-distance' || f.criterion === 'crit-angle')
+        .map((f) => [f.criterion, f.value, f.sampled]) : [] };
+  };
+  assert.deepEqual(await findings(CHECK.sampled, CHECK.sampled), { withheld: [face],
+    findings: [['crit-distance', 2, true], ['crit-angle', 1.5, true]] });
+  assert.deepEqual(await findings(CHECK.measured, CHECK.lowerBound), { withheld: [face],
+    findings: [['crit-distance', 2, undefined], ['crit-angle', 1.5, undefined]] });
+});
+
 test('chooseLod: under rendering a large part\'s level coarser than asked but within its floor is chosen; '
   + 'without the target, or on a small part, the finer', () => {
   const mesh = {} as Mesh;

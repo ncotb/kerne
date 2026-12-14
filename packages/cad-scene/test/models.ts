@@ -10,7 +10,7 @@ import { BrepBuilder, type BrepData, openBrep } from '@ncotb/cad-brep';
 export function tagged(tag = 0, faces: readonly number[] = []): BrepData {
   const b = new BrepBuilder();
   b.addItem({ kind: 'point', point: [tag, 0, 0] });
-  if (!faces.length) return b.finish();
+  if (!faces.length) return untagged(b.finish());
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const uses = faces.map((id) => {
     const corners = [[2 * id, 0, 0], [2 * id + 1, 0, 0], [2 * id + 1, 1, 0], [2 * id, 1, 0]];
@@ -27,7 +27,17 @@ export function tagged(tag = 0, faces: readonly number[] = []): BrepData {
   });
   const shell = b.addShell({ kind: 'open', faces: uses });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
-  return b.finish();
+  return untagged(b.finish());
+}
+
+/**
+ * The model with its tag's point item without an id, as the builder never leaves one: no backend is asked for an item
+ * without an id (cad-scene's missingWires), so the fakes needn't mesh the tag.
+ */
+function untagged(d: BrepData): BrepData {
+  const out = openBrep(d.buffer.slice(0));
+  out.item.id[0] = 0;
+  return out;
 }
 
 /** The tag of the model a `cad-brep` request carries. */
