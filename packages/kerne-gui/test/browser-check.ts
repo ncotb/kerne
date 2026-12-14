@@ -5943,23 +5943,29 @@ await check('phone', async () => {
     for (let k = 1; k <= 4; k++) await touch('touchMove', opened.x + 15 * k);
     await touch('touchEnd');
     const dragged = await evaluate(sessionId, widths) as W;
-    // Screenshot...'s model width with the tree over the view: starting right of the tree, in device pixels.
+    // Screenshot...'s model width with the tree over the view: the model under it too, in device pixels.
     const shotWidth = await evaluate(sessionId, `(async () => {
       const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+      // (Moved so its pixels reach 40 pixels under the tree.)
+      const view = viewer.renderer.domElement.getBoundingClientRect();
+      const under = viewer.modelCover({ left: view.left, top: view.top, width: view.width, height: view.height });
+      viewer.panBy(document.getElementById('side').getBoundingClientRect().right - 40 - under.left, 0);
+      await cadViewer.idle();
       const shot = ui.controls().find((c) => c.key === 'Screenshot...');
       const done = shot.getValue().call(shot.object);
       let d;
       for (let i = 0; i < 100 && !(d = document.querySelector('dialog.cv-dialog')); i++) await frame();
-      const w = +d.querySelector('input[type=number]').value, what = d.querySelectorAll('select')[1].value;
+      const w = +d.querySelector('.width-row input').value, what = d.querySelectorAll('select')[1].value;
       d.querySelector('button[value=cancel]').click();
       await done;
       const c = viewer.modelCircle(), cv = viewer.renderer.domElement.getBoundingClientRect();
       const side = document.getElementById('side').getBoundingClientRect().right;
-      const g = ui.gui.domElement.getBoundingClientRect().left;
-      const left = Math.max(cv.left, side, c.x - c.r), right = Math.min(cv.right, g > left ? g : cv.right, c.x + c.r);
-      // (In device pixels: the canvas's.)
+      // The model's pixels in the whole view, under the tree too, with the default border of 4 device pixels, cut at
+      // the view's edge.
       const k = viewer.renderer.domElement.width / cv.width;
-      return { w, what, side, from: c.x - c.r, expected: Math.round((Math.round(right) - Math.round(left)) * k) };
+      const m = viewer.modelCover({ left: cv.left, top: cv.top, width: cv.width, height: cv.height });
+      const left = Math.max(cv.left, m.left - 4 / k), right = Math.min(cv.right, m.left + m.width + 4 / k);
+      return { w, what, side, from: m.left, expected: Math.round((right - left) * k) };
     })()`) as { w: number; what: string; side: number; from: number; expected: number };
     // A width set where it fit (as before turning the phone upright): capped at 40 pixels from the window's edge.
     const wide = await evaluate(sessionId, `(document.documentElement.style.setProperty('--side', '500px'),
@@ -5992,7 +5998,7 @@ await check('phone', async () => {
   expect(a.treeClosed && a.guiClosed, `closed at first: ${j}`);
   const sw = r.then?.shotWidth;
   expect(!!sw && sw.what === 'model' && sw.from < sw.side && Math.abs(sw.w - sw.expected) <= 1,
-    `Screenshot...'s model width beside the tree over the view: ${JSON.stringify(sw)}`);
+    `Screenshot...'s model width with the tree over the view, the model under it taken too: ${JSON.stringify(sw)}`);
   expect(r.then?.focus.panel === true && !r.then.focus.select, `Override Appearance's focus on a touch screen: ${
     JSON.stringify(r.then?.focus)}`);
   expect(a.device.detected === 'phone' && a.device.used === 'phone' && a.device.profile === 'coarse' &&
@@ -13455,8 +13461,9 @@ await check('open errors', async () => {
   return undefined;
 });
 // Screenshot..., in View between Mesh edge detection... and Link to this view...: disabled with no model; the model at
-// its default width, the square of its sphere's circle within the view between the tree and the controls (worked out
-// here from the camera), and at twice that (or the view's width), as wide and as tall as the dialog said; with a
+// its default width, cropped to its pixels (its triangles' corners' box, worked out here from the camera) with the
+// default border; with no border its pixels on every side, with 6 six clear rows and columns on each side, the border
+// off for the window and kept; at twice the width (or the view's width), as wide and as tall as the dialog said; with a
 // transparent background (over the view's, the opaque image again); JPEG (no transparency offered); the whole window
 // redrawn, as wide as the window, the controls' pixels in it and the view's; the browser's tab capture where headless
 // Chrome gives one; the choices remembered; Cancel saving nothing; the model out of view: only the window offered.
@@ -13473,6 +13480,10 @@ await check('screenshot', async () => {
     await cadViewer.idle();
     viewer.flightMs = 0;
     viewer.zoomAll();
+    // (Small, and to the left, so there's room to move it right, under the controls, below.)
+    const cam = viewer.cameraState();
+    viewer.setCamera({ ...cam, height: 3 * cam.height });
+    viewer.panBy(-120, 0);
     await cadViewer.idle();
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
@@ -13513,14 +13524,21 @@ await check('screenshot', async () => {
       const d = await waitFor(() => document.querySelector('dialog.cv-dialog select')?.closest('dialog'));
       if (!d) throw new Error('no Screenshot dialog: ' + document.querySelector('dialog.cv-dialog')?.textContent);
       const [format, what, how] = d.querySelectorAll('select');
-      const width = d.querySelector('input[type=number]');
+      const width = d.querySelector('.width-row input');
       const shown = { format: format.value, what: what.value, how: how.value, modelOffered: !what.options[0].disabled,
         howShown: !how.closest('label').hidden };
       if (o.what) { what.value = o.what; what.dispatchEvent(new Event('change')); }
       if (o.how) { how.value = o.how; how.dispatchEvent(new Event('change')); }
       if (o.format) { format.value = o.format; format.dispatchEvent(new Event('change')); }
-      const clear = d.querySelector('input[type=checkbox]');
+      const clear = d.querySelector('input[type=checkbox]'), border = d.querySelector('input.border');
       shown.clearAtOpen = clear.checked;
+      shown.borderAtOpen = +border.value;
+      if (o.border !== undefined) {
+        border.value = String(o.border);
+        border.dispatchEvent(new Event('input'));
+        border.dispatchEvent(new Event('change'));
+      }
+      shown.borderDisabled = border.disabled;
       if (o.transparent !== undefined) clear.checked = o.transparent;
       shown.transparentShown = !clear.closest('label').hidden;
       shown.width = +width.value;
@@ -13541,22 +13559,28 @@ await check('screenshot', async () => {
       }
       return { shown, file: files[0] };
     };
-    // The model's box, worked out here: its sphere through the camera, within the tree's right and the controls' left.
-    const s = viewer.modelSphere(), cv = viewer.renderer.domElement.getBoundingClientRect();
-    const toPx = (p) => { const q = p.clone().project(viewer.camera); return [cv.left + (q.x + 1) / 2 * cv.width,
-      cv.top + (1 - q.y) / 2 * cv.height]; };
-    const [cx, cy] = toPx(s.center);
-    const up = s.center.clone().add(viewer.camera.up.clone().normalize().multiplyScalar(s.radius)), [, uy] = toPx(up);
-    const rad = Math.abs(uy - cy);
-    const left = Math.max(cv.left, document.getElementById('side').getBoundingClientRect().right, cx - rad);
-    const right = Math.min(cv.right, ui.gui.domElement.getBoundingClientRect().left, cx + rad);
-    const top = Math.max(cv.top, cy - rad), bottom = Math.min(cv.bottom, cy + rad);
-    const expected = { width: Math.round(right) - Math.round(left), height: Math.round(bottom) - Math.round(top) };
+    // The model's box, worked out here: its triangles' corners through the camera (its pixels reach a little past
+    // them: the edge lines, antialiasing), all of it in the view.
+    const cv = viewer.renderer.domElement.getBoundingClientRect(), v = new viewer.camera.position.constructor();
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    viewer.display.updateWorldMatrix(true, true);
+    viewer.display.traverseVisible((o) => {
+      if (!o.isMesh || !o.geometry.attributes.position) return;
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).project(viewer.camera);
+        const x = cv.left + (v.x + 1) / 2 * cv.width, y = cv.top + (1 - v.y) / 2 * cv.height;
+        left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+    });
+    const inside = left > cv.left + 10 && right < cv.right - 10 && top > cv.top + 10 && bottom < cv.bottom - 10;
+    const expected = { width: right - left, height: bottom - top, inside };
     const centre = [(left + right) / 2, (top + bottom) / 2];
     const m1 = await run({ what: 'model', format: 'png' });
     const model = { ...m1, image: await read(m1.file.bytes, [[0.5, 0.5]]), view: await viewPx([centre]) };
     // Transparent: over the view's background, the opaque one again, but for a few pixels of the outline, where SMAA's
-    // edge detection depends on the background (at most 0.2 %); the background as it was, after.
+    // edge detection depends on the background (at most a quarter of the outline's partly covered pixels); the
+    // background as it was, after.
     // (On a background of the view's own, neither black nor white, so putting it back shows.)
     viewer.setBackground(0x336699);
     await cadViewer.idle();
@@ -13586,7 +13610,28 @@ await check('screenshot', async () => {
     const bgAfter = viewer.scene.background.getHex();
     viewer.setBackground(undefined);
     await cadViewer.idle();
-    const m2 = await run({ what: 'model', width: 2 * model.shown.width, transparent: false });
+    // The border: with none, the model's pixels reach every side of the image; with 6, six transparent rows and
+    // columns on each side, then the model's.
+    const edges = async (bytes) => {
+      const bm = await createImageBitmap(new Blob([bytes]));
+      const c = Object.assign(document.createElement('canvas'), { width: bm.width, height: bm.height });
+      const g = c.getContext('2d');
+      g.drawImage(bm, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      // The rows and columns from each side, top, bottom, left, right, that are wholly transparent.
+      const clearRow = (y) => { for (let x = 0; x < c.width; x++) if (d[4 * (y * c.width + x) + 3]) return false;
+        return true; };
+      const clearCol = (x) => { for (let y = 0; y < c.height; y++) if (d[4 * (y * c.width + x) + 3]) return false;
+        return true; };
+      const count = (f, from, step) => { let n = 0; while (n < 50 && f(from + n * step)) n++; return n; };
+      return { size: [c.width, c.height], clear: [count(clearRow, 0, 1), count(clearRow, c.height - 1, -1),
+        count(clearCol, 0, 1), count(clearCol, c.width - 1, -1)] };
+    };
+    const b0 = await run({ what: 'model', format: 'png', transparent: true, border: 0 });
+    const b6 = await run({ what: 'model', format: 'png', transparent: true, border: 6 });
+    const borders = { none: await edges(b0.file.bytes), six: await edges(b6.file.bytes), shown: [b0.shown.width,
+      b6.shown.width] };
+    const m2 = await run({ what: 'model', width: 2 * model.shown.width, transparent: false, border: 4 });
     const twice = { ...m2, image: await read(m2.file.bytes) };
     const j1 = await run({ what: 'model', format: 'jpeg' });
     const jpeg = { name: j1.file.name, accept: j1.file.accept, image: await read(j1.file.bytes),
@@ -13609,6 +13654,8 @@ await check('screenshot', async () => {
     }
     const detailsShown = !box.hidden && !box.classList.contains('faded') && db.width > 0;
     const w1 = await run({ what: 'window', how: 'redraw', format: 'png' });
+    borders.window = w1.shown.borderDisabled;
+    borders.remembered = m2.shown.borderAtOpen;
     // (A point of the view clear of the details box, which can reach down over the view's centre: below it then.)
     const inBox = centre[0] >= db.left && centre[0] <= db.right && centre[1] >= db.top && centre[1] <= db.bottom;
     const inView = inBox ? [centre[0], db.bottom + 8] : centre;
@@ -13630,13 +13677,30 @@ await check('screenshot', async () => {
     } catch (e) { tab = { error: String(e) }; }
     const remembered = (await run({ cancel: true })).shown;
     const cancelled = files.length;
+    // The model right of the controls' left edge, below them: taken whole, its pixels and the border, the controls
+    // folded to their title bar (as on a phone) or open over it (the picture leaves them out).
+    const whole = () => { const r = viewer.renderer.domElement.getBoundingClientRect(); return viewer.modelCover({
+      left: r.left, top: r.top, width: r.width, height: r.height }); };
+    viewer.panBy(200, 0);
+    ui.gui.close();
+    await cadViewer.idle();
+    const cover = whole();
+    const folded = (await run({ what: 'model', cancel: true })).shown.width;
+    // (A folder open, so they reach down past the model's top. The view's size can change with them: its own box.)
+    ui.gui.open();
+    ui.gui.folders[0].open();
+    await cadViewer.idle();
+    const coverOpen = whole();
+    const unfolded = (await run({ what: 'model', cancel: true })).shown.width;
+    ui.gui.folders[0].close();
+    const controls = { folded, unfolded, cover, coverOpen, gui: ui.gui.domElement.getBoundingClientRect().left };
     // Out of view: only the window.
     viewer.panBy(5000, 0);
     await cadViewer.idle();
     const away = (await run({ cancel: true })).shown;
-    return { order, before, after: shot._disabled, expected, model, clear, bg: [bgBefore, bgAfter],
+    return { order, before, after: shot._disabled, expected, model, clear, borders, bg: [bgBefore, bgAfter],
       clearShown: c1.shown.transparentShown, twice, jpeg, win, tab, remembered, cancelled,
-      away, status: document.getElementById('status').textContent };
+      away, controls, status: document.getElementById('status').textContent };
   })()`) as { after: Record<string, any> };
   const a = r.after;
   const j = JSON.stringify({ ...a, model: { ...a.model, file: undefined }, twice: undefined, win: { ...a.win,
@@ -13645,13 +13709,23 @@ await check('screenshot', async () => {
   expect(a.order[0] >= 0 && a.order[1] === a.order[0] + 1 && a.order[2] === a.order[1] + 1 && a.before === true &&
     a.after === false, `between Mesh edge detection... and Link to this view..., enabled with a model: ${j}`);
   const m = a.model;
-  expect(m.shown.what === 'model' && Math.abs(m.shown.width - a.expected.width) <= 1 && m.file.name === 'as1.png' &&
-    m.image.width === m.shown.width && Math.abs(m.image.height - a.expected.height) <= 1 &&
-    JSON.stringify(m.image.magic) === '[137,80]', `the model alone, at its box's width: ${j}`);
+  // (Its pixels within 3 of its corners' box, plus the default border of 4 on each side.)
+  const fits = (got: number, want: number) => got >= want + 8 && got <= want + 8 + 6;
+  expect(m.shown.what === 'model' && a.expected.inside && fits(m.shown.width, a.expected.width) &&
+    m.file.name === 'as1.png' && m.image.width === m.shown.width && fits(m.image.height, a.expected.height) &&
+    m.shown.borderAtOpen === 4 && !m.shown.borderDisabled && JSON.stringify(m.image.magic) === '[137,80]',
+    `the model alone, cropped to its pixels with a border of 4: ${j}`);
+  const bs = a.borders;
+  expect(JSON.stringify(bs.none.clear) === '[0,0,0,0]' && JSON.stringify(bs.six.clear) === '[6,6,6,6]' &&
+    bs.six.size[0] === bs.none.size[0] + 12 && bs.six.size[1] === bs.none.size[1] + 12 &&
+    bs.shown[1] === bs.six.size[0] && bs.window === true && bs.remembered === 6,
+    `the border: none, the model's pixels on every side; 6, six clear pixels on each; off for the window; kept: ` +
+    JSON.stringify(bs));
   expect(near(m.image.px[0], m.view[0], 24), `the model's pixels the view's: ${j}`);
   const c = a.clear;
   expect(a.clearShown && c.size[0] === c.size[2] && c.size[1] === c.size[3] && c.none > c.pixels / 20 &&
-    c.full > c.pixels / 20 && c.off <= c.pixels / 500 && a.bg[0] === a.bg[1] && a.twice.shown.clearAtOpen === true,
+    c.full > c.pixels / 20 && c.off <= (c.pixels - c.none - c.full) / 4 && a.bg[0] === a.bg[1] &&
+    a.twice.shown.clearAtOpen === true,
     `a transparent background (over the view's, the opaque image again): ${JSON.stringify(c)} ${JSON.stringify(a.bg)}`);
   const t = a.twice, said = /^Height: (\d+) pixels/.exec(t.shown.height);
   expect(t.image.width > m.image.width && t.image.width <= 2 * m.image.width && !!said &&
@@ -13674,6 +13748,10 @@ await check('screenshot', async () => {
     'tab'), `remembered (the last saved: the tab capture's choices): ${j}`);
   expect(a.cancelled === 0, `cancelled, nothing saved: ${j}`);
   expect(a.away.what === 'window' && !a.away.modelOffered, `out of view, only the window: ${j}`);
+  const ct = a.controls;
+  expect(Math.abs(ct.folded - (ct.cover.width + 8)) <= 1 && Math.abs(ct.unfolded - (ct.coverOpen.width + 8)) <= 1 &&
+    ct.coverOpen.left > ct.gui,
+    `the model under the controls taken whole, folded or open: ${JSON.stringify(a.controls)}`);
   return undefined;
 });
 // Screenshot... at two device pixels a CSS pixel: widths in device pixels, the model's at the canvas's resolution, the
@@ -13700,7 +13778,7 @@ await check('screenshot device pixels', async () => {
     const done = shot.getValue().call(shot.object);
     const d = await waitFor(() => document.querySelector('dialog.cv-dialog select')?.closest('dialog'));
     const [, what] = d.querySelectorAll('select');
-    const width = d.querySelector('input[type=number]'), full = d.querySelector('button.full-size');
+    const width = d.querySelector('.width-row input'), full = d.querySelector('button.full-size');
     const note = () => d.querySelector('p.note').textContent;
     const type = (v) => { width.value = String(v); width.dispatchEvent(new Event('input'));
       width.dispatchEvent(new Event('change')); return +width.value; };
@@ -13727,10 +13805,10 @@ await check('screenshot device pixels', async () => {
     return out;
   })()`, { scale: 2 })).after as Record<string, any>;
   const j = JSON.stringify(r), k = r.canvas[0] / r.canvas[1];
-  expect(r.dpr === 2 && k === 2 && r.label === 'The model (its bounding box)' && r.fullText === 'Full size',
+  expect(r.dpr === 2 && k === 2 && r.label === 'The model (cropped to it)' && r.fullText === 'Full size',
     `two device pixels a CSS pixel; the choices' names: ${j}`);
-  expect(r.model > 0 && r.model % 2 === 0 && r.typed === 123 && r.back === r.model && r.model2 === r.model,
-    `the model at full size, in device pixels (its CSS box twice); Full size back to it: ${j}`);
+  expect(r.model > 0 && r.typed === 123 && r.back === r.model && r.model2 === r.model,
+    `the model at full size, in device pixels; Full size back to it: ${j}`);
   expect(r.window === 2 * r.inner && r.windowClamped === r.window && r.windowBack === r.window,
     `the window in device pixels, clamped to it, Full size back to it: ${j}`);
   expect(r.modelClamped === r.canvas[0] && r.modelClamped <= r.window, `the model's clamped to the view's: ${j}`);

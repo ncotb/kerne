@@ -1,9 +1,11 @@
 // Screenshots (View's Screenshot...): the model, or the whole window with its controls, as PNG or JPEG, at a width in
-// device pixels (the height in proportion). The model is the 3D view cropped to the on-screen box of the model's
-// sphere, where that's visible between the tree panel and the controls, read at the canvas's resolution: scaled down
-// for a narrower image, and for a wider one more of the view around it, up to the canvas (modelShot). The whole
-// window is redrawn from the page's elements by modern-screenshot, or taken from the browser's tab capture
-// (getDisplayMedia) where it has one, scaled to the width.
+// device pixels (the height in proportion). The model is the 3D view alone (the model and the view's background, not
+// what's over it: the tree panel, the controls, the status and details, the gnomon), cropped to the pixels the model
+// covers (coverBox: the view drawn on black and on white, where they differ, searched for within the box of the
+// model's sphere in the view) with a border of the view around them (cut at its edge), read at the canvas's
+// resolution: scaled down for a narrower image, and for a wider one more of the view around it, up to the canvas
+// (modelShot). The whole window is redrawn from the page's elements by modern-screenshot, or taken from the browser's
+// tab capture (getDisplayMedia) where it has one, scaled to the width.
 //
 // A WebGL canvas reads back blank once its frame has been presented (no preserveDrawingBuffer), so the view is drawn
 // and copied in one task (Viewer.snapshot, Viewer.drawView); modern-screenshot is async, so for it the view is laid
@@ -16,28 +18,46 @@ export interface Rect { left: number; top: number; width: number; height: number
 /** A circle in CSS pixels of the window: a sphere as the camera shows it. */
 export interface Circle { x: number; y: number; r: number }
 
-/** What can be seen of the model's view: the view right of the tree panel (if any) and left of the controls. */
-export function freeArea(view: Rect, tree?: Rect, controls?: Rect): Rect {
-  let left = view.left, right = view.left + view.width;
-  if (tree && tree.width > 0) left = Math.max(left, tree.left + tree.width);
-  // (Controls that leave nothing beside them, as on a phone, are ignored.)
-  if (controls && controls.width > 0 && controls.left > left) right = Math.min(right, controls.left);
-  return { left, top: view.top, width: Math.max(0, right - left), height: view.height };
-}
-
-/** The model's on-screen box: its circle's square, within what can be seen; undefined if none of it can. */
-export function modelRect(circle: Circle, free: Rect): Rect | undefined {
-  const left = Math.max(free.left, circle.x - circle.r), right = Math.min(free.left + free.width, circle.x + circle.r);
-  const top = Math.max(free.top, circle.y - circle.r), bottom = Math.min(free.top + free.height, circle.y + circle.r);
+/**
+ * The model's on-screen box: its circle's square, within the view (what's over the view, the tree panel, the
+ * controls, the status and details, isn't in the picture: the model's drawn under them); undefined if none of it is.
+ */
+export function modelRect(circle: Circle, view: Rect): Rect | undefined {
+  const left = Math.max(view.left, circle.x - circle.r), right = Math.min(view.left + view.width, circle.x + circle.r);
+  const top = Math.max(view.top, circle.y - circle.r), bottom = Math.min(view.top + view.height, circle.y + circle.r);
   if (!(right - left >= 1 && bottom - top >= 1)) return undefined;
   return { left, top, width: right - left, height: bottom - top };
 }
 
-/** A box's whole pixels (what's captured: the output's default width and its height). */
-export function snapped(r: Rect): Rect {
-  const left = Math.round(r.left), top = Math.round(r.top);
-  return { left, top, width: Math.max(1, Math.round(r.left + r.width) - left),
-    height: Math.max(1, Math.round(r.top + r.height) - top) };
+/**
+ * The pixels something covers, from the same area drawn on black and on white (RGBA, `width` x `height`): the box of
+ * those whose two differ less than the backgrounds do, by three levels or more summed over the channels (less is
+ * rounding), in the arrays' pixels; undefined if none do.
+ */
+export function coverBox(onBlack: Uint8ClampedArray, onWhite: Uint8ClampedArray, width: number, height: number):
+  Rect | undefined {
+  let left = width, right = -1, top = height, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = 4 * (y * width + x);
+      let d = 0;
+      for (let k = 0; k < 3; k++) d += onWhite[i + k]! - onBlack[i + k]!;
+      if (d > 762) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      bottom = y;
+    }
+  }
+  return right < 0 ? undefined : { left, top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+/** A box grown by `by` on each side, within `within`. */
+export function grown(box: Rect, by: number, within: Rect): Rect {
+  const left = Math.max(within.left, box.left - by), top = Math.max(within.top, box.top - by);
+  const right = Math.min(within.left + within.width, box.left + box.width + by);
+  const bottom = Math.min(within.top + within.height, box.top + box.height + by);
+  return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 }
 
 /**
