@@ -78,9 +78,17 @@ export interface CriterionFaces {
 /** Each code's data. Lists are whole (a message may name only the first few). */
 /**
  * An error a request threw, as data: its message (`error`), and where it's a PoolError or TessellationError, its
- * `errorCode` and its time limit (`timeoutMs`) where it has one (errors.ts's thrownData).
+ * `errorCode`, its time limit (`timeoutMs`) where it has one, and a lost worker's signal or exit code (errors.ts's
+ * thrownData).
  */
-export interface Thrown { error: string; errorCode?: PoolErrorCode; timeoutMs?: number }
+export interface Thrown {
+  error: string;
+  errorCode?: PoolErrorCode;
+  timeoutMs?: number;
+  /** A lost worker's (errorCode 'workerLost'): the signal that ended its process, or the code it exited with. */
+  signal?: string;
+  exitCode?: number;
+}
 
 /** What was wrong with a backend's mesh of a part (fallback.ts's judgeResult and the target's choice), by kind. */
 export type MeshProblem =

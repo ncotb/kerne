@@ -20,12 +20,12 @@ Contents:
 | [topological-manifold](2026-12-12-topological-manifold-plan.md) | `splitOf`: manifold by index topology, not by a weld | nothing for steps 1-3; its checks (step 4) go with the slots' manifold checks (section 2b); its files (step 7) after the slots' exporters | cad-scene, tess-kerne, the exporters |
 | [typescript-interrogation](2026-12-10-typescript-interrogation-plan.md) | cad-brep's sampled TypeScript geometry moved onto cad-geom | nothing | cad-brep, cad-geom, cad-scene (outlines) |
 | [persistent-ids](2026-12-10-persistent-ids-plan.md) | ids unique and kept across our save, load and edits | nothing for its measuring and counter; its mesh ids touch what the slots change | cad-brep (builder), cad-heal, step-import, the viewer's picking |
-| [native-node-backends](2026-12-12-native-node-backends-plan.md) | native builds in Node instead of WebAssembly | nothing for steps 1-2; its process isolation (step 3) after the slots' pool changes | tess-kerne, kerne-smlib, kerne-occt, cad-geom, kerne-workers, npm staging |
+| [native-node-backends](2026-12-12-native-node-backends-plan.md) | native builds in Node instead of WebAssembly | nothing for steps 1-3 (step 3, the process isolation, moved before the slots' pool changes by the user's choice) | tess-kerne, kerne-smlib, kerne-occt, cad-geom, kerne-workers, npm staging |
 | [parity](2026-12-08-parity-plan.md) | the viewer's and the CLI's workflows the same; `stepconv` renamed `kerne-cli` | the kerne-workers rename (one rename after the other); its phase 4 (the target at export) after the slots | kerne-cli, cad-scene, the viewer |
 | [api-docs](2026-12-10-api-docs-plan.md) | generated API documentation for every library package | its toolchain decision; each package's docs after that package's API settles | every package's sources (TSDoc) |
 | [scene-format evaluation](2026-12-10-scene-format-evaluation.md) | our own exact scene format | an evaluation, not yet a plan: it must write the slots and the persistent ids, so it becomes a plan after both | step-export or a new package |
 | [mesh-formats-and-subtrees](2026-12-12-mesh-formats-and-subtrees-plan.md) | three.js JSON removed (A); tree paths and `subScene` in cad-scene (B, C); the viewer's sub-tree menus and partial loads (D); kerne-cli's `--subtree` (E); STL and OBJ import and export (F-H) | A after the `kerne-cli` rename; F-H after the slots | threejs-import and -export (removed), cad-scene, kerne-cli, the viewer, the corpus checks, new stl and obj packages |
-| [load-independent-checks](2026-12-13-load-independent-checks-plan.md) | the browser checks and one corpus check that pass or fail by the host's load made deterministic (conditions, the viewer's own clock, timings relative to the host), and a harness that runs checks under a set load | its two decisions (the loaded run in the gate; `bug24024`'s timeout) | kerne-gui's browser check, one corpus check and the worker limits (step 7) |
+| [load-independent-checks](done/2026-12-13-load-independent-checks-plan.md) | the browser checks and one corpus check that pass or fail by the host's load made deterministic (conditions, the viewer's own clock, timings relative to the host), and a harness that runs checks under a set load | its two decisions (the loaded run in the gate; `bug24024`'s timeout) | kerne-gui's browser check, one corpus check and the worker limits (step 7) |
 | [tess-kerne-failures](2026-12-12-tess-kerne-failures-plan.md) | a round on the faces tess-kerne still leaves to the fallback (the appendix) | late in the roadmap (wave 4), the user's choice; its list refreshed when it starts | tess-kerne, cad-geom's face API, cad-heal |
 
 ## The order
@@ -49,6 +49,7 @@ No two of these change the same files much, so the lanes can build them at once 
 | topological-manifold steps 1-3 (the field, tess-kerne's `tc_same_as`, the join, zip, fill and fallback) | a9, with sandbox3 for `tc_same_as` | adds a field and fills it; nothing reads it yet, so it can't break the slots |
 | typescript-interrogation | T5 (it built the floor's outlines path) | cad-brep and cad-geom only; it shrinks what the slots must carry |
 | native-node-backends steps 1-2 (measure; Node-API for tess-kerne) | a9 after the manifold steps, or the lane free first | new files beside the WebAssembly route; nothing switches to them yet |
+| native-node-backends step 3 (process isolation in the pool), moved up from wave 3 by the user's choice (2026-12-13), with decision 4's default flip a commit of its own after its gate | a9 | the lane was free and step 3's decisions were made; a merge across the slots' pool changes in wave 2 is accepted |
 | persistent-ids steps 1-2 (measure; the counter), with its decisions | sandbox4 after target-always | the builder and healing, which a9 and sandbox4 just changed: best done while they're fresh |
 | mesh-formats-and-subtrees A-E (three.js JSON removed first, merged right after the `kerne-cli` rename and before target-always's kerne-cli changes; then tree paths, `subScene`, the viewer's menus, `--subtree`) | the viewer agent | A touches kerne-cli's tests most, and leaves the slots one importer and one exporter fewer to move |
 | api-docs decision 1 (the toolchain) and its generation setup | the viewer agent | new files only; filling the docs waits for each API to settle | (decision 1 taken: TypeDoc on a pinned TypeScript 6 of its own)
@@ -70,7 +71,7 @@ It touches the most packages, so it goes alone: the lanes take the library and t
 
 | Work | Lane | Needs |
 |---|---|---|
-| native-node-backends steps 3-8 (process isolation, cad-geom and the oracle, SMLib, OCCT, npm packaging, the corpus on both builds) | a9 | the slots' pool changes |
+| native-node-backends steps 4-8 (cad-geom and the oracle, SMLib, OCCT, npm packaging, the corpus on both builds; step 3 moved to wave 1) | a9 | the slots' pool changes |
 | topological-manifold steps 5-7 (other producers and consumers, `topology_corpus`, 3MF and `EXT_mesh_manifold`) | T5 and sandbox4 | the slots' exporters |
 | persistent-ids steps 3 on (edits keep ids, the viewer picks by them) | sandbox4, the viewer agent | the slots' meshes |
 | parity phases 2-5 (alignments, every input format in kerne-cli, the target at export, appearance overrides) | the viewer agent or a lane | the slots' `meshForExport` (phase 4) |

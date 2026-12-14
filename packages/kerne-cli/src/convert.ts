@@ -195,9 +195,11 @@ Options:
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
                            not with --cache
-      --run-as <build>     kerne: wasm, its WebAssembly module (the default), or native, its Node-API binding for
-                           this platform (build.sh native), the WebAssembly module where it can't be loaded (each
-                           part warned of)
+      --run-as <build>     kerne: native, its Node-API binding for this platform (build.sh native), the
+                           WebAssembly module where it can't be loaded (each part warned of); or wasm, its
+                           WebAssembly module, as the viewer meshes. Default native where the binding's file is
+                           there, its pool's workers then child processes (on this thread with --workers 0), else
+                           wasm
 ${PROFILE_SWITCHES}, --profile <name>
                            the meshing profile (default ${DEFAULT_MESH_PROFILE}), with its deflections:
 ${PROFILE_LINES}

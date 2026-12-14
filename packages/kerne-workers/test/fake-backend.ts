@@ -2,7 +2,10 @@
 // 2 throw as a WASM trap does, 3 grow the reported memory by data[1] MiB, 4 wait data[1] x 10 ms, 5 exit the worker,
 // 6 throw an ordinary error, 7 throw a TessellationError with a time limit of 50 ms, 8 report data[1] progresses
 // (face ids 1, 2, ...) then hang, 9 spin until its thread has used data[1] x 10 ms of CPU, reporting progress every
-// 5 ms, 10 wait data[1] x 10 ms with little CPU, reporting progress every 20 ms.
+// 5 ms, 10 wait data[1] x 10 ms with little CPU, reporting progress every 20 ms, 11 abort the process, 12 end the
+// process with SIGSEGV, as a native crash does (11 and 12 end the whole test run unless in a child process), 13
+// hang with SIGTERM handled (a handler that can't run while the thread is busy, as in native code), its process id
+// reported first as a progress's faceId.
 // Every result names its backend instance (as its backend, and in words), so the tests can tell when a worker was
 // replaced. Init fails with the option `fail`, or after the time `failAfter`.
 
@@ -24,6 +27,11 @@ export class FakeTessellator implements Tessellator {
     Promise<TessellationResult> {
     const [mode = 0, arg = 0] = req.data;
     if (mode === 1) for (;;);
+    if (mode === 13) {
+      process.on('SIGTERM', () => {});
+      onProgress?.({ message: 'hanging', faceId: process.pid });
+      for (;;);
+    }
     if (mode === 8) {
       for (let k = 1; k <= arg; k++) {
         onProgress?.({ message: `face #${k}`, faceId: k, facesDone: k - 1, facesTotal: arg });
@@ -48,6 +56,8 @@ export class FakeTessellator implements Tessellator {
     if (mode === 3) this.memory += arg * 2 ** 20;
     if (mode === 4) await new Promise((r) => setTimeout(r, arg * 10));
     if (mode === 5) process.exit(3);
+    if (mode === 11) process.abort();
+    if (mode === 12) process.kill(process.pid, 'SIGSEGV');
     if (mode === 6) throw new Error('ordinary');
     if (mode === 7) throw new TessellationError('own limit', 'timeout', { timeoutMs: 50 });
     return {
@@ -65,6 +75,11 @@ export class FakeTessellator implements Tessellator {
   }
 
   dispose(): void {}
+}
+
+/** What a Node pool's 'auto' isolation asks the module: 'process' where the options say `isolate: 'process'`. */
+export function workerIsolation(options?: Record<string, unknown>): 'process' | 'thread' {
+  return options?.isolate === 'process' ? 'process' : 'thread';
 }
 
 /**

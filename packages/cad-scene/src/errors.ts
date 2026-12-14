@@ -20,6 +20,10 @@ export interface PoolErrorFields {
   timeoutMs?: number;
   /** Where the request or job was when it stopped: the backend's last progress, or a job's last message. */
   lastProgress?: TessellationProgress;
+  /** A lost worker's: the signal that ended its process (a child process's crash, such as 'SIGSEGV'). */
+  signal?: string;
+  /** A lost worker's: the code it exited with, where it exited rather than being ended by a signal. */
+  exitCode?: number;
 }
 
 /**
@@ -31,6 +35,8 @@ export class PoolError extends Error implements PoolErrorFields {
   readonly job?: string;
   readonly timeoutMs?: number;
   readonly lastProgress?: TessellationProgress;
+  readonly signal?: string;
+  readonly exitCode?: number;
 
   constructor(message: string, code: PoolErrorCode, fields: PoolErrorFields = {}) {
     super(message);
@@ -39,6 +45,8 @@ export class PoolError extends Error implements PoolErrorFields {
     if (fields.job !== undefined) this.job = fields.job;
     if (fields.timeoutMs !== undefined) this.timeoutMs = fields.timeoutMs;
     if (fields.lastProgress !== undefined) this.lastProgress = fields.lastProgress;
+    if (fields.signal !== undefined) this.signal = fields.signal;
+    if (fields.exitCode !== undefined) this.exitCode = fields.exitCode;
   }
 }
 
@@ -55,7 +63,7 @@ export class TessellationError extends Error implements PoolErrorFields {
   readonly cachedAt?: string;
 
   constructor(message: string, code: 'timeout' | 'cpuTimeout' | 'trap',
-    fields: Omit<PoolErrorFields, 'job'> & { cachedAt?: string } = {}) {
+    fields: Omit<PoolErrorFields, 'job' | 'signal' | 'exitCode'> & { cachedAt?: string } = {}) {
     super(message);
     this.name = 'TessellationError';
     this.code = code;
@@ -147,5 +155,7 @@ export const failedPart = (r: Pick<TessellationResult, 'indices' | 'diagnostics'
 /** An error a request threw as diagnostic data (codes.ts's Thrown): its message, and its code and limit if ours. */
 export function thrownData(e: Error): Thrown {
   if (!(e instanceof PoolError || e instanceof TessellationError)) return { error: e.message };
-  return { error: e.message, errorCode: e.code, ...(e.timeoutMs !== undefined ? { timeoutMs: e.timeoutMs } : {}) };
+  return { error: e.message, errorCode: e.code, ...(e.timeoutMs !== undefined ? { timeoutMs: e.timeoutMs } : {}),
+    ...(e instanceof PoolError && e.signal !== undefined ? { signal: e.signal } : {}),
+    ...(e instanceof PoolError && e.exitCode !== undefined ? { exitCode: e.exitCode } : {}) };
 }

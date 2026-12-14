@@ -45,8 +45,9 @@ export interface KerneDiagnosticData {
    */
   'kerne.overBudget': { face: number; expected: number; budget: number };
   /**
-   * The native build was asked for (runAs 'native') and not loaded, so the WebAssembly module meshes: no binary for
-   * this platform, one that failed to load (`reason`, the loader's words), one of another API version, or not Node.
+   * The native build was asked for (runAs 'native', or a `native` file given) and not loaded, or by default its file
+   * was there and it failed to load or is of another API version, so the WebAssembly module meshes: no binary for this
+   * platform, one that failed to load (`reason`, the loader's words), one of another API version, or not Node.
    */
   'kerne.nativeUnavailable': { kind: 'missing' | 'loadFailed' | 'apiVersion' | 'notNode'; file: string;
     reason: string };

@@ -123,10 +123,12 @@ test('coverage_corpus: ROUNDS= tallies our split rounds per part and lists those
     assert.match(where!, /bug25415.* #418$/);
     assert.deepEqual([rounds, failed, status], ['26', '6', 'partial'], said(r));
     assert.ok(Number(cpu) >= 0 && Number(triangles) > 0);
-    // Over a CPU cap of 1 ms: by the last round its progress named (none past the first pass), at least.
+    // Over a CPU cap of 1 ms: by the last round its progress named (none past the first pass), at least. (The
+    // WebAssembly module's: progress is reported at most every 100 ms, and natively the part takes less, so it ends
+    // before a report past the cap.)
     fs.rmSync(path.join(dir, tsv[0]!));
     const o = spawnSync(process.execPath, [SCRIPT, list], { encoding: 'utf8',
-      env: { ...process.env, CHILDREN: '1', ROUNDS: path.join(dir, 'rounds'), CPU_MS: '1' } });
+      env: { ...process.env, CHILDREN: '1', ROUNDS: path.join(dir, 'rounds'), CPU_MS: '1', RUN_AS: 'wasm' } });
     assert.equal(o.status, 0, said(o));
     assert.match(o.stdout,
       /at the cap of 48 0, 16 to 47 0, under 16 0, over 0\.001 s CPU \(by the last round seen\) 1,/, said(o));
