@@ -398,7 +398,7 @@ test('a worker that exits rejects its request, and the pool carries on', async (
     const exit = t.tessellate(req(5));
     const queued = t.tessellate(req(0));
     await assert.rejects(exit,
-      pooled('workerLost', (e) => /worker exited with code 3/.test(e.message)));
+      pooled('workerLost', (e) => e.exitCode === 3 && e.signal === undefined));
     assert.deepEqual([...(await queued).indices], [0, 1, 2]);
     assert.deepEqual([...(await t.tessellate(req(0))).indices], [0, 1, 2]);
   } finally {

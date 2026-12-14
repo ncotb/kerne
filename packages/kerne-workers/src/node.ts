@@ -1,8 +1,10 @@
-// Node: the pool over worker_threads.
+// Node: the pool over worker_threads, or over child processes for backends whose crash must not end the caller.
 
+import { fork } from 'node:child_process';
+import type { Socket } from 'node:net';
 import { Worker } from 'node:worker_threads';
 import { KernePoolBase, type KernePoolOptions } from './pool.ts';
-import type { KerneWorker } from './protocol.ts';
+import type { BackendSpec, FromWorker, KerneWorker } from './protocol.ts';
 
 export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase, type KernePoolOptions,
   PooledTessellator,
@@ -12,6 +14,7 @@ export { NO_BACKEND } from './serve.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 const entry = new URL('./worker.node.ts', import.meta.url);
+const processEntry = new URL('./worker.process.ts', import.meta.url);
 
 /** The process's flags a worker takes, found once (by `workerFlags`) where Node refused them all together. */
 let workerArgv: string[] | undefined;
@@ -79,7 +82,7 @@ export function spawnNodeWorker(): KerneWorker {
     onMessage: (cb) => void w.on('message', cb),
     onError: (cb) => {
       w.on('error', (e) => { failed = true; cb(e); });
-      w.on('exit', (code) => { if (!failed) cb(new Error(`worker exited with code ${code}`)); });
+      w.on('exit', (code) => { if (!failed) cb(new Error(`worker exited with code ${code}`), { exitCode: code }); });
     },
     terminate: () => { failed = true; void w.terminate(); },
     ref: () => w.ref(),
@@ -92,9 +95,126 @@ export function spawnNodeWorker(): KerneWorker {
   return handle;
 }
 
-/** A pool of workers, worker_threads unless `opts.spawn` gives others, running `opts.backend` and jobs. */
+/**
+ * A reader of a child's CPU reports (Float64 milliseconds, 8 bytes each, worker.process.ts): given each chunk as it
+ * comes, the latest whole reading in it, or undefined where none ended in it. A chunk may end inside a reading, whose
+ * rest comes with the next, and may hold several.
+ */
+export function cpuReader(): (chunk: Uint8Array) => number | undefined {
+  let partial = Buffer.alloc(0);
+  return (chunk) => {
+    const all = Buffer.concat([partial, chunk]);
+    const whole = all.length - (all.length % 8);
+    partial = Buffer.from(all.subarray(whole));
+    return whole >= 8 ? all.readDoubleLE(whole - 8) : undefined;
+  };
+}
+
+/**
+ * A worker in a child process: a crash in it (a native backend's segfault or abort) ends the child, not the caller,
+ * and the pool sees the worker lost; terminating it is SIGKILL, which stops it inside native code too. The child
+ * takes the process's flags without its entry (fork's default would pass --input-type and `-e`'s code on). Its CPU
+ * time is the process's, as a helper thread in it reports on fd 3 (worker.process.ts), the latest reading.
+ */
+export function spawnProcessWorker(): KerneWorker {
+  const c = fork(processEntry, [], { serialization: 'advanced', execArgv: withoutEntry(process.execArgv),
+    stdio: ['ignore', 'inherit', 'inherit', 'pipe', 'ipc'] });
+  let failed = false;
+  let exited = false;
+  let cpu: number | undefined;
+  const waiting: { resolve: (ms: number) => void; reject: (e: Error) => void }[] = [];
+  const reports = c.stdio[3] as Socket;
+  const latest = cpuReader();
+  reports.on('data', (d: Buffer) => {
+    const ms = latest(d);
+    if (ms === undefined) return;
+    cpu = ms;
+    for (const w of waiting.splice(0)) w.resolve(ms);
+  });
+  reports.on('error', () => {});
+  c.on('exit', () => {
+    exited = true;
+    for (const w of waiting.splice(0)) w.reject(new Error('worker process exited'));
+  });
+  const handle: KerneWorker = {
+    post: (msg) => void c.send(msg),
+    onMessage: (cb) => void c.on('message', (msg) => cb(msg as FromWorker)),
+    onError: (cb) => {
+      c.on('error', (e) => { if (!failed) { failed = true; cb(e); } });
+      c.on('exit', (code, signal) => {
+        if (failed) return;
+        failed = true;
+        cb(new Error(`worker process exited with ${signal ?? `code ${code}`}`),
+          signal !== null ? { signal } : code !== null ? { exitCode: code } : {});
+      });
+    },
+    terminate: () => { failed = true; c.kill('SIGKILL'); },
+    // The IPC channel and the reports' pipe hold the process open apart from the child itself.
+    ref: () => { c.ref(); c.channel?.ref(); reports.ref(); },
+    unref: () => { c.unref(); c.channel?.unref(); reports.unref(); },
+    cpuUsageMs: () => (exited ? Promise.reject(new Error('worker process exited'))
+      : cpu !== undefined ? Promise.resolve(cpu) : new Promise((resolve, reject) => waiting.push({ resolve, reject }))),
+  };
+  return handle;
+}
+
+/** Where a Node pool's workers run: worker threads, child processes, or as the backend asks ('auto'). */
+export type Isolation = 'thread' | 'process' | 'auto';
+
+export interface NodePoolOptions extends KernePoolOptions {
+  /**
+   * Where the workers run, unless `spawn` gives them: 'thread' (worker_threads), 'process' (child processes,
+   * spawnProcessWorker: a native crash ends only its child), or 'auto' (the default): as the backend's module asks
+   * through its optional export `workerIsolation(options)` (tess-kerne's says 'process' where it will run natively),
+   * else threads.
+   */
+  isolation?: Isolation;
+}
+
+/**
+ * What `backend` asks for: its module's `workerIsolation(backend.options)` where it exports one and answers
+ * 'process', else 'thread' (also for a pool without a backend, and where the module can't be imported here, whose
+ * worker then fails to load it and says why).
+ */
+export async function isolationOf(backend: BackendSpec | undefined): Promise<'thread' | 'process'> {
+  if (!backend) return 'thread';
+  let m: { workerIsolation?: unknown };
+  try {
+    m = await import(backend.module) as { workerIsolation?: unknown };
+  } catch {
+    return 'thread';
+  }
+  return typeof m.workerIsolation === 'function' && m.workerIsolation(backend.options) === 'process' ? 'process'
+    : 'thread';
+}
+
+/**
+ * A pool of workers, running `opts.backend` and jobs: on worker threads or child processes as `opts.isolation`
+ * says, unless `opts.spawn` gives others.
+ */
 export class KernePool extends KernePoolBase {
-  constructor(opts: KernePoolOptions = {}) {
-    super(opts.spawn ?? spawnNodeWorker, opts);
+  private readonly isolationAsked: Isolation;
+  private readonly backendSpec: BackendSpec | undefined;
+  private chosen: 'thread' | 'process' | undefined;
+  private choosing: Promise<void> | undefined;
+
+  constructor(opts: NodePoolOptions = {}) {
+    const box: { pool?: KernePool } = {};
+    super(opts.spawn ?? (() => (box.pool!.chosen === 'process' ? spawnProcessWorker() : spawnNodeWorker())), opts);
+    box.pool = this;
+    this.isolationAsked = opts.spawn ? 'thread' : opts.isolation ?? 'auto';
+    this.backendSpec = opts.backend;
+    if (!opts.spawn && this.isolationAsked !== 'auto') this.chosen = this.isolationAsked;
+  }
+
+  /** Where the workers run, once init has decided (undefined with a `spawn` of the caller's, or before). */
+  get isolation(): 'thread' | 'process' | undefined {
+    return this.chosen;
+  }
+
+  init(): Promise<void> {
+    if (this.chosen !== undefined || this.isolationAsked !== 'auto') return super.init();
+    this.choosing ??= isolationOf(this.backendSpec).then((c) => { this.chosen = c; });
+    return this.choosing.then(() => super.init());
   }
 }

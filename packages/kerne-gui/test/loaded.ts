@@ -1,5 +1,5 @@
 // The browser check under a known load, to tell checks that pass or fail with the machine's load from those that don't
-// (docs/plans/2026-12-13-load-independent-checks-plan.md; kerne-gui's dev notes): `load` threads spinning in this
+// (docs/plans/done/2026-12-13-load-independent-checks-plan.md; kerne-gui's dev notes): `load` threads spinning in this
 // process while the browser check runs `runs` times, with ONLY= the checks named (else all), each run's results read
 // from its RESULTS= file (whether each passed, as data: never its printed words); then per check its passes and
 // failures, its median and slowest time, and the first failure's words.
