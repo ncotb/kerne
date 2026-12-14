@@ -79,7 +79,7 @@ function planted(d: BrepData, how: string): BrepData | undefined {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(undefined, { runner: false }));
   const maxMB = Number(argv[1] ?? 1000);
   const plant = process.env.PLANT;
   const tally = new Map<string, number>();

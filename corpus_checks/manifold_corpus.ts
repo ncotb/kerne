@@ -25,7 +25,7 @@
 //   SAMPLE=<n>  triangles tested for crossing per closed shell (default 4000)
 //   CPU_MS=<ms> ours's limit per part in its worker thread's CPU time (default 120000, 4 x it in wall time the
 //               backstop); TIMEOUT_MS=<ms> OCCT's and SMLib's in wall time (default 600000)
-//   IDLE_MS=<ms> runner.ts's watchdog on a child silent on one file (default here 0, none: every request has its
+//   IDLE_MS=<ms> runner.ts's watchdog on a child silent on one file (its log's 0, none: every request has its
 //               backend's limit, and one large part can take longer than any fixed watchdog in OCCT or SMLib)
 //   PLANT=<bug> a bug planted in ours's mesh of about one checkable part in 10 (a part ours meshes whole with a closed
 //               shell), each planted part checked for the verdict it must get, the missed ones listed: flip (the
@@ -49,7 +49,7 @@ import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  manifold_corpus: { args: FULL, env: { CHILDREN: '2' } },
+  manifold_corpus: { args: FULL, env: { CHILDREN: '2', IDLE_MS: '0' } },
 };
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -511,8 +511,6 @@ function listed(T: Tallies): void {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  // (runFiles reads it, in this process.)
-  process.env.IDLE_MS ??= '0';
   console.log(await checkHeader(runAsLine()));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const ls = lists(argv[0]);

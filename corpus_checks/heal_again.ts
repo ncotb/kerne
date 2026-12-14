@@ -10,7 +10,7 @@
 // time (default 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's
 // healed model is valid: validateBrep's diagnostics by code where the healed model has more of a code than the
 // source, and a JSON round trip (through the builder, which makes a model canonical) to the same bytes.
-// Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
+// Usage: node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB] (its log's IDLE_MS=0)
 //   PLANT=1 (on by default, as its log was made: PLANT=0 off): every tenth part's re-heal given its analysis with one
 //   coedge's givenPcurve changed (a planted provenance error), and its defaults' healed model, where it has two shells
 //   or more, with a face use swapped between two shells (a shell in pieces), to show the check sees them: each an extra
@@ -31,7 +31,7 @@ import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  heal_again: { args: FULL, env: { PLANT: '1', CHILDREN: '2' } },
+  heal_again: { args: FULL, env: { PLANT: '1', CHILDREN: '2', IDLE_MS: '0' } },
 };
 
 const SETS: Record<string, HealOptions> = {
