@@ -968,7 +968,7 @@ TEST_CASE("thinTiltLimit (0.02 by default): a face over its patch meshed again h
   CHECK_EQ(kept.thinRemeshed(), 1);
   if (kept.thinKept() == 1) CHECK(kept.face(0).points.size() >= off.face(0).points.size());
   // (Recorded as held, kept or put back as the pass decided (this face sits near the halving rule's line, kept as
-  // WebAssembly and not natively), its triangles before the first meshing's.)
+  // WebAssembly and not by this test's native build, under the sanitizers), its triangles before the first meshing's.)
   CHECK_EQ(kept.thinRecord(0).held, kept.thinKept() == 1 ? 2 : 1);
   CHECK_EQ(kept.thinRecord(0).ratio, off.face(0).patchRatio);
   CHECK_EQ(kept.thinRecord(0).trianglesBefore, offTriangles);
