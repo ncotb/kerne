@@ -1,15 +1,16 @@
 // The module's C API (build.sh's `module`), which src/index.ts wraps: one part's B-rep buffer meshed (part.h) into
 // flat arrays a TessellationResult is made of, held until the next call or tc_free. Positions are minus the origin,
 // in double precision before single; faces' vertices are their own (normals differ across edges), their positions
-// on a shared edge the same numbers. A model's loose items are given too: its curve items and wire bodies' edges as
-// polylines (curves), its point items as points; its surface items are meshed as faces (SurfaceFaces). The last
-// result's diagnostics are a JSON object (tc_diag).
+// on a shared edge the same numbers, which are one point said by topology (tc_split_of). A model's loose items are
+// given too: its curve items and wire bodies' edges as polylines (curves), its point items as points; its surface
+// items are meshed as faces (SurfaceFaces). The last result's diagnostics are a JSON object (tc_diag).
 #include <cmath>
 #include <cstdint>
 #include <algorithm>
 #include <cstring>
 #include <memory>
 #include <new>
+#include <unordered_map>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -51,6 +52,12 @@ enum : uint32_t { kShared = 0, kSeam = 1, kFree = 2 };
 struct Result {
   std::vector<float> positions, normals, edgePositions, edgeAngles, curvePositions, points;
   std::vector<uint32_t> indices, faces, edges, curves, pointIds;
+  /**
+   * Each vertex's class, the vertices that are one point (cad-scene's split.ts): the smallest index of its class, by
+   * topology (PartMesher::boundaryKeys: across faces by the edge sample or vertex they share, within a face by exact
+   * position). During the faces' loop a union-find's parents, each root its class's smallest index.
+   */
+  std::vector<uint32_t> splitOf;
   /**
    * What the meshing measured of each meshed face, for its triage record (cad-scene's records.ts): face id, its
    * deviation check (records.ts's CHECK) and value, its normal check and value, its point cap's expected count on its
@@ -238,7 +245,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 31; }
+int tc_api_version() { return 32; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -406,6 +413,49 @@ std::string jsonString(const std::string& x) {
 
 }  // namespace tesskerne
 
+/** The root of v's class in the union-find (result.splitOf), halving its path. */
+uint32_t splitRoot(uint32_t v) {
+  std::vector<uint32_t>& s = result.splitOf;
+  while (s[v] != v) v = s[v] = s[s[v]];
+  return v;
+}
+/** v's and w's classes made one, under the smaller root, so each root is its class's smallest index. */
+void splitJoin(uint32_t v, uint32_t w) {
+  v = splitRoot(v), w = splitRoot(w);
+  if (v != w) result.splitOf[std::max(v, w)] = std::min(v, w);
+}
+/**
+ * Face f's vertices (from `base` in the output) into the classes: its points at one exact position together (a seam's
+ * two sides, a crease's copies, a pole's fans), and each point with a key (PartMesher::boundaryKeys) with the first
+ * vertex of any face given that key (`at`).
+ */
+void joinSplits(const PartMesher& pm, int f, uint32_t base, std::unordered_map<uint64_t, uint32_t>& at) {
+  const FaceMesh& fm = pm.face(f);
+  std::vector<uint32_t>& s = result.splitOf;
+  const uint32_t n = static_cast<uint32_t>(fm.points.size());
+  for (uint32_t v = static_cast<uint32_t>(s.size()); v < base + n; v++) s.push_back(v);
+  std::vector<uint64_t> keys;
+  pm.boundaryKeys(f, keys);
+  for (uint32_t k = 0; k < n; k++)
+    if (keys[k] != PartMesher::kNoKey) {
+      auto [it, fresh] = at.try_emplace(keys[k], base + k);
+      if (!fresh) splitJoin(it->second, base + k);
+    }
+  // (By exact position, -0 as 0: the face's points sorted by their coordinates, runs of equal ones joined.)
+  auto same = [&](uint32_t a, uint32_t b) {
+    const Vec3 p = fm.points[a], q = fm.points[b];
+    return p.x == q.x && p.y == q.y && p.z == q.z;
+  };
+  std::vector<uint32_t> order(n);
+  for (uint32_t k = 0; k < n; k++) order[k] = k;
+  std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
+    const Vec3 p = fm.points[a], q = fm.points[b];
+    return p.x != q.x ? p.x < q.x : p.y != q.y ? p.y < q.y : p.z != q.z ? p.z < q.z : a < b;
+  });
+  for (uint32_t k = 1; k < n; k++)
+    if (same(order[k - 1], order[k])) splitJoin(base + order[k - 1], base + order[k]);
+}
+
 static int tessellatePart(const uint8_t* data, int size, double linear, double angular, double ox, double oy,
   double oz, int wantEdges) {
   result = {};
@@ -487,6 +537,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     result.positions.reserve(3 * points), result.normals.reserve(3 * points), result.indices.reserve(indices);
   }
   const double tol = tols.part();
+  // (The classes' keys, each with the first vertex given it: PartMesher::boundaryKeys.)
+  std::unordered_map<uint64_t, uint32_t> splitAt;
   for (int f = 0; f < m.faces(); f++) {
     const FaceMesh& fm = pm.face(f);
     if (fm.gradedStretch > 0)
@@ -509,6 +561,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
           static_cast<float>(n.z)});
       }
       for (int32_t v : fm.triangles) result.indices.push_back(base + static_cast<uint32_t>(v));
+      joinSplits(pm, f, base, splitAt);
       for (int k = 0; k < kInsertionKinds; k++) inserted[k] += static_cast<uint32_t>(fm.inserted[k]);
       if (fm.thin || fm.thinInput) {
         thin.insert(thin.end(), {faceId[f], static_cast<uint32_t>(fm.thin)});
@@ -678,6 +731,11 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       result.edgeAngles.push_back(angle);
     }
   }
+  {
+    std::vector<uint32_t>& s = result.splitOf;
+    for (uint32_t v = static_cast<uint32_t>(s.size()); v < result.positions.size() / 3; v++) s.push_back(v);
+    for (uint32_t v = 0; v < s.size(); v++) s[v] = s[s[v]];
+  }
   if (giveProjections)
     for (int c = 0; c < m.coedges(); c++) {
       const Pcurve* p = nullptr;
@@ -749,6 +807,18 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       "\"]";
   }
   fallbacks += "]";
+  // (PartMesher::thinRecord, at half thinTiltLimit's trigger or past it: the faces near it, for the record.)
+  std::string thinTrigger = "[";
+  for (int f = 0; f < m.faces(); f++) {
+    const ThinRecord& r = pm.thinRecord(f);
+    if (!(opts.thinTiltLimit > 0) || !(r.ratio >= 1 + 0.5 * opts.thinTiltLimit)) continue;
+    const FaceMesh& fm = pm.face(f);
+    char b[128];
+    std::snprintf(b, sizeof b, "%s%u,%.9g,%d,%zu,%zu", thinTrigger.size() > 1 ? "," : "", faceId[f], r.ratio, r.held,
+      r.trianglesBefore, fm.status == Status::ok ? fm.triangles.size() / 3 : size_t{0});
+    thinTrigger += b;
+  }
+  thinTrigger += "]";
   // Each tangle stepped over: [edge id, lo, hi, reach, face ids...].
   std::string tangles = "[";
   for (const Tangle& g : pm.edges().tangles()) {
@@ -772,7 +842,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     ",\"overBudget\":" + ids(overBudget) + ",\"overBudgetExpected\":" + overBudgetExpected + "]" +
     ",\"memoryCapped\":" + ids(memoryCapped) + ",\"memoryCappedFrom\":" + memoryCappedFrom + "]" +
     ",\"memoryCappedTo\":" + memoryCappedTo + "]" + ",\"memoryBudget\":" + num(opts.memoryBudget) +
-    ",\"tangles\":" + tangles +
+    ",\"tangles\":" + tangles + ",\"thinTrigger\":" + thinTrigger +
     ",\"kept\":" + kept +
     "]" +
     ",\"refusedBy\":" + ids(refusedBy) + ",\"inserted\":" + ids(inserted) + ",\"thin\":" + ids(thin) +
@@ -863,6 +933,8 @@ const double* tc_projections() { return result.projections.data(); }
 const double* tc_reported() { return result.reported.data(); }
 
 int tc_num_vertices() { return static_cast<int>(result.positions.size() / 3); }
+/** Each vertex's class (tc_num_vertices of them): the smallest index of the vertices that are one point with it. */
+const uint32_t* tc_split_of() { return result.splitOf.data(); }
 const float* tc_positions() { return result.positions.data(); }
 const float* tc_normals() { return result.normals.data(); }
 int tc_num_indices() { return static_cast<int>(result.indices.size()); }
@@ -933,9 +1005,11 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * cad-geom's Singularity::kind, x, y, z], absolute), "expected" (with
  * tc_set_count_expected, each face's [face id, triangles its size metric expects: FaceMesh::expectedTriangles,
  * triangles meshed], for every face its mesher meshed, 0 meshed where it failed after: at its point cap, say),
- * "curvesLeftOut" (the loose curves not given, or a composite's segments not: not made, unbounded, an edge not
- * sampled) and "curvesUnconverged"
- * (those given whose sampling ran out of refinement), by id}.
+ * "thinTrigger" (record only: the faces PartOptions::thinTiltLimit's pass judged at a patch ratio of at least 1 +
+ * half the limit, 5 numbers each [face id, the ratio, 0 not held, 1 held and put back, 2 held and kept, its triangles
+ * as the pass found it, its triangles given (0 where it failed after)]: PartMesher::thinRecord), "curvesLeftOut"
+ * (the loose curves not given, or a composite's segments not: not made, unbounded, an edge not sampled) and
+ * "curvesUnconverged" (those given whose sampling ran out of refinement), by id}.
  */
 const char* tc_diag() { return result.diag.c_str(); }
 void tc_free() { result = {}; }
