@@ -102,8 +102,6 @@ export interface HealDiagnosticData {
   'heal.tightCaught': { faces: Row[]; fit: number; tightest: number };
   /** pcurveTight: faces whose loops collapse even fitted within `fit` mm, left as they are. */
   'heal.tightLeft': { faces: Row[]; fit: number };
-  /** strayPole: poles an earlier healing moved, which healing again keeps. */
-  'heal.strayPoleKept': { count: number };
   /** strayPole: poles moved onto their neighbours' common point (`far`, `span`: the rule's limits). */
   'heal.strayPoles': { moves: { curve: Row; pole: number; out: number }[]; size: number; far: number; span: number };
   /** trimOvershoot: consecutive edges trimmed at their crossing; `dropped` uses' p-curves dropped. */
@@ -309,7 +307,6 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
       + 'collapses them too' : ''}: ${tenOf(faces)}`,
   'heal.tightLeft': ({ faces, fit }) => `pcurveTight: ${counted(faces.length, 'face', 'faces')} whose bare uses' `
     + `projections collapse their loop in (u, v) even fitted within ${fit} mm left as they are: ${tenOf(faces)}`,
-  'heal.strayPoleKept': ({ count }) => `strayPole: ${count} stray poles moved by an earlier healing kept`,
   'heal.strayPoles': ({ moves, size, far, span }) => {
     const n = moves.length, curves = new Set(moves.map((m) => m.curve.row)).size;
     const most = moves.reduce((x, m) => Math.max(x, m.out), -Infinity);
@@ -494,7 +491,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.facesTurned': 'orientShells', 'heal.edgeTwiceLeft': 'orientShells', 'heal.sensesFlipped': 'orientShells',
   'heal.sensesLeft': 'orientShells', 'heal.shellsTurned': 'orientShells', 'heal.shellDisagrees': 'orientShells',
   'heal.shellOrientedBy': 'orientShells', 'heal.shellShares': 'orientShells', 'heal.tightCaught': 'pcurveTight',
-  'heal.tightLeft': 'pcurveTight', 'heal.strayPoleKept': 'strayPole', 'heal.strayPoles': 'strayPole',
+  'heal.tightLeft': 'pcurveTight', 'heal.strayPoles': 'strayPole',
   'heal.trimOvershoot': 'trimOvershoot', 'heal.looseSide': 'looseSide', 'heal.vertexSplit': 'vertexSplit',
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',

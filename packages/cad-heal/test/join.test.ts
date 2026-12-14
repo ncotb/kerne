@@ -5,7 +5,7 @@ import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { joinSegments } from '../src/fix/join.ts';
 import { type Diagnostic, healFix } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -193,13 +193,11 @@ test('healed again: given back, nothing said', async () => {
   assert.deepEqual(again.diagnostics, []);
 });
 
-test('healed again with segmentJoin off: the source back, as healing it so gives', async () => {
+test('healed again with segmentJoin off: the healed model healed so, its segments still joined', async () => {
   const d = face({ turn: [2], hole: true, holeAll: true });
   const r = await healPart(d, {}, module);
-  const off = { fixes: { segmentJoin: false } };
-  const again = await healPart(r.model, off, module, undefined, r.analysis);
-  assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array((await healPart(d, off, module)).model.buffer));
-  assert.equal(loops(again.model)[0]!.points, undefined);
+  const again = await healedAgain(module, r, { fixes: { segmentJoin: false } });
+  assert.deepEqual(loops(again.model), loops(r.model));
 });
 
 test('on a periodic surface the chain turning fewest uses kept as chained (no image in (u, v) to orient by)',

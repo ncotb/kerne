@@ -5,7 +5,7 @@ import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { closeAtPoles } from '../src/fix/close.ts';
 import { healFix } from '@ncotb/cad-scene';
-import { dataOf, fixErrors, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -162,6 +162,7 @@ test('poleClose in healPart: its diagnostic, its switch, the lines\' tolerances 
   assert.equal(loopOf(off.model, 1).length, 1);
   const again = await healPart(r.model, {}, module, undefined, r.analysis);
   assert.equal(again.changed, false);
-  const back = await healPart(r.model, { fixes: { poleClose: false } }, module, undefined, r.analysis);
-  assert.equal(loopOf(back.model, 1).length, 1);
+  // With the fix off: the healed model healed so, its loops still closed.
+  const back = await healedAgain(module, r, { fixes: { poleClose: false } });
+  assert.equal(loopOf(back.model, 1).length, 3);
 });

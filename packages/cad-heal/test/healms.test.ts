@@ -25,18 +25,16 @@ test('healPart\'s state: healed by this call, kept as it was, or not a healed mo
   const r = await healPart(model, {}, geom);
   assert.equal(r.state, 'healed');
   assert.equal((await healPart(r.model, {}, geom, undefined, r.analysis)).state, 'kept');
+  // (Healing off on a healed model: kept as it is, still healed.)
   const off = await healPart(r.model, { heal: false }, geom, undefined, r.analysis);
-  assert.equal(off.state, 'none');
-  assert.equal((await healingOf(off.model, off.analysis))!.fixes, 0);
-  // (Off again on the model put back: still none.)
-  assert.equal((await healPart(off.model, { heal: false }, geom, undefined, off.analysis)).state, 'none');
+  assert.deepEqual([off.state, off.model, off.analysis], ['kept', r.model, r.analysis]);
   // (Other options on a healed model: healed again.)
   const other = { fixes: { coincidentEdges: false } };
   assert.equal((await healPart(r.model, other, geom, undefined, r.analysis)).state, 'healed');
 });
 
 test('healScene: healMs present exactly where the model is a healed one: healed, healed again as it was (its time '
-  + 'the first healing\'s), put back as its source (none), healed once more', async () => {
+  + 'the first healing\'s), healing off (nothing done), healed with other options', async () => {
   const geom = await (await import('@ncotb/cad-geom')).init();
   const scene = sceneOf();
   assert.deepEqual(await state(scene), { fixes: undefined, healMs: undefined });
@@ -46,14 +44,14 @@ test('healScene: healMs present exactly where the model is a healed one: healed,
   // Healed again by the same options: given back as it was, its time the healing's that made it.
   await healScene(scene, {}, geom);
   assert.deepEqual(await state(scene), first);
-  // Healing off: put back as its source (a healing row without fixes), so no healing time.
+  // Healing off: nothing done, the part still healed, with its time.
   await healScene(scene, { heal: false }, geom);
   const off = await state(scene);
-  assert.deepEqual(off, { fixes: 0, healMs: undefined });
-  assert.ok(!('healMs' in scene.parts[0]!.brep!));
-  await healScene(scene, {}, geom);
+  assert.deepEqual(off, first);
+  // Other options: healed again, its time this healing's.
+  await healScene(scene, { fixes: { coincidentEdges: false } }, geom);
   const again = await state(scene);
-  assert.ok(again.fixes && again.healMs! > 0);
+  assert.ok(again.fixes && again.fixes !== first.fixes && again.healMs! > 0);
   for (const s of [first, off, again]) assert.ok(consistent(s));
 });
 

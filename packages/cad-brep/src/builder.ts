@@ -78,7 +78,7 @@ export interface BuilderOptions {
 const DEFAULT_JOIN = 1e-6;
 
 /** Where each surface kind keeps curve references among its ints (layout.ts's SURFACE_LAYOUTS). */
-const SURFACE_CURVES: Partial<Record<number, readonly number[]>> = {
+export const SURFACE_CURVES: Partial<Record<number, readonly number[]>> = {
   [SURFACE_KIND.extrusion]: [0], [SURFACE_KIND.revolution]: [0], [SURFACE_KIND.curveSwept]: [0, 1],
   [SURFACE_KIND.fixedReferenceSwept]: [0, 1],
 };

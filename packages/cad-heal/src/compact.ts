@@ -1,12 +1,11 @@
-// compactCurves: the curve rows healing appended that nothing references any more dropped, so a model healed again and
-// again doesn't grow (each healing appends its own p-curves, and a re-heal drops the last one's). Healing's rows are
-// the model's from `sourceCurves` on: 2D curves referenced by coedges' p-curves, 3D ones by edges (poleClose's closing
-// lines), and either by each other (a trimmed, composite or offset curve's basis) only, their pool data after the
-// source's in row order (ModelEdit appends them so). The source's rows are kept as they are whatever references them:
-// one a fix replaced is still referenced by the analysis's givenPcurve (the source's p-curve, kept for healing again),
-// so it's live.
+// compactCurves: every curve row nothing references dropped, as cad-brep's builder's `finish` drops them (its rule 13),
+// so a healed model is canonical: a rebuild through JSON gives its bytes. References are the builder's: edges'
+// curves, coedges' p-curves, curve items, surfaces' swept curves and directrices (every surface's), and from those
+// curves their bases and segments. The rows kept keep their order, and each row's pool data is its slice from its
+// offsets to the next row's, so the pools must be in row order (the builder writes them so, and ModelEdit appends).
 
-import { type BrepData, type ColumnSpec, CURVE_KIND, rowCount, writeBrep } from '@ncotb/cad-brep';
+import { type BrepData, type ColumnSpec, CURVE_KIND, ITEM_KIND, rowCount, SURFACE_CURVES, writeBrep } from
+  '@ncotb/cad-brep';
 
 /** The curve rows a curve row references (a trimmed or offset curve's basis, a composite's segments). */
 function bases(m: BrepData, k: number): number[] {
@@ -18,56 +17,65 @@ function bases(m: BrepData, k: number): number[] {
   }
 }
 
-/** The model without healing's unreferenced curve rows (itself where there are none), references renumbered. */
-export function compactCurves(m: BrepData, sourceCurves: number): BrepData {
-  const n = rowCount(m, 'curve'), ours = n - sourceCurves;
-  if (ours <= 0) return m;
-  const live = new Uint8Array(ours);
-  const mark = (k: number) => {
-    if (k >= sourceCurves) live[k - sourceCurves] = 1;
+/** The model without its unreferenced curve rows (itself where there are none), references renumbered. */
+export function compactCurves(m: BrepData): BrepData {
+  const n = rowCount(m, 'curve');
+  if (!n) return m;
+  const live = new Uint8Array(n), stack: number[] = [];
+  const reach = (k: number) => {
+    if (k >= 0 && !live[k]) live[k] = 1, stack.push(k);
   };
-  for (const k of m.coedge.pcurve) mark(k);
-  for (const k of m.edge.curve) mark(k);
-  // A row references only earlier rows, so the later ones first.
-  for (let k = n - 1; k >= sourceCurves; k--) if (live[k - sourceCurves]) for (const b of bases(m, k)) mark(b);
+  for (const k of m.coedge.pcurve) reach(k);
+  for (const k of m.edge.curve) reach(k);
+  for (let k = 0; k < rowCount(m, 'item'); k++) if (m.item.kind[k] === ITEM_KIND.curve) reach(m.item.ref[k]!);
+  const sInts = m.pool.surfaceInt;
+  for (let k = 0; k < rowCount(m, 'surface'); k++) {
+    for (const j of SURFACE_CURVES[m.surface.kind[k]!] ?? []) reach(sInts[m.surface.int[k]! + j]!);
+  }
+  while (stack.length) for (const b of bases(m, stack.pop()!)) reach(b);
   if (live.every(Boolean)) return m;
-  const to = new Int32Array(ours).fill(-1);
-  const kind: number[] = [], dim: number[] = [], real: number[] = [], int: number[] = [], id: number[] = [];
-  const reals: number[] = [], ints: number[] = [];
   const R = m.pool.curveReal, I = m.pool.curveInt;
   const realEnd = (k: number) => k + 1 < n ? m.curve.real[k + 1]! : R.length;
   const intEnd = (k: number) => k + 1 < n ? m.curve.int[k + 1]! : I.length;
-  const realFrom = m.curve.real[sourceCurves]!, intFrom = m.curve.int[sourceCurves]!;
-  for (let k = sourceCurves; k < n; k++) {
+  const to = new Int32Array(n).fill(-1);
+  let kept = 0, nr = 0, ni = 0;
+  for (let k = 0; k < n; k++) {
     if (realEnd(k) < m.curve.real[k]! || intEnd(k) < m.curve.int[k]!) {
       throw new Error(`cad-heal: curve row ${k}'s pool data not after row ${k - 1}'s`);
     }
-    if (!live[k - sourceCurves]) continue;
-    to[k - sourceCurves] = sourceCurves + kind.length;
-    kind.push(m.curve.kind[k]!), dim.push(m.curve.dim[k]!), id.push(m.curve.id[k]!);
-    real.push(realFrom + reals.length), int.push(intFrom + ints.length);
-    for (let i = m.curve.real[k]!; i < realEnd(k); i++) reals.push(R[i]!);
-    const at = ints.length;
-    for (let i = m.curve.int[k]!; i < intEnd(k); i++) ints.push(I[i]!);
-    const re = (j: number) => {
-      if (ints[at + j]! >= sourceCurves) ints[at + j] = to[ints[at + j]! - sourceCurves]!;
-    };
-    if (m.curve.kind[k] === CURVE_KIND.trimmed || m.curve.kind[k] === CURVE_KIND.offset) re(0);
-    else if (m.curve.kind[k] === CURVE_KIND.composite) for (let j = 0; j < ints[at]!; j++) re(2 + 3 * j);
+    if (!live[k]) continue;
+    to[k] = kept++, nr += realEnd(k) - m.curve.real[k]!, ni += intEnd(k) - m.curve.int[k]!;
   }
-  const pcurve = Int32Array.from(m.coedge.pcurve, (k) => k >= sourceCurves ? to[k - sourceCurves]! : k);
-  const curve = Int32Array.from(m.edge.curve, (k) => k >= sourceCurves ? to[k - sourceCurves]! : k);
-  const joined = (own: ArrayLike<number>, keep: number, more: number[]) => {
-    const out = new Float64Array(keep + more.length);
-    for (let i = 0; i < keep; i++) out[i] = own[i]!;
-    out.set(more, keep);
-    return out;
-  };
+  const kind = new Uint8Array(kept), dim = new Uint8Array(kept), id = new Uint32Array(kept);
+  const real = new Int32Array(kept), int = new Int32Array(kept), reals = new Float64Array(nr);
+  const ints = new Int32Array(ni);
+  let r = 0, i = 0;
+  for (let k = 0; k < n; k++) {
+    const j = to[k]!;
+    if (j < 0) continue;
+    kind[j] = m.curve.kind[k]!, dim[j] = m.curve.dim[k]!, id[j] = m.curve.id[k]!, real[j] = r, int[j] = i;
+    reals.set(R.subarray(m.curve.real[k]!, realEnd(k)), r);
+    ints.set(I.subarray(m.curve.int[k]!, intEnd(k)), i);
+    if (kind[j] === CURVE_KIND.trimmed || kind[j] === CURVE_KIND.offset) ints[i] = to[ints[i]!]!;
+    else if (kind[j] === CURVE_KIND.composite) {
+      for (let s = 0; s < ints[i]!; s++) ints[i + 2 + 3 * s] = to[ints[i + 2 + 3 * s]!]!;
+    }
+    r += realEnd(k) - m.curve.real[k]!, i += intEnd(k) - m.curve.int[k]!;
+  }
+  const renumbered = (xs: Int32Array, which?: (k: number) => boolean) =>
+    Int32Array.from(xs, (k, at) => (k >= 0 && (!which || which(at)) ? to[k]! : k));
+  const surfaceInt = sInts.slice();
+  for (let k = 0; k < rowCount(m, 'surface'); k++) {
+    for (const j of SURFACE_CURVES[m.surface.kind[k]!] ?? []) {
+      const at = m.surface.int[k]! + j;
+      surfaceInt[at] = to[surfaceInt[at]!]!;
+    }
+  }
   const columns: Record<string, ArrayLike<number>> = {
-    'curve.kind': joined(m.curve.kind, sourceCurves, kind), 'curve.dim': joined(m.curve.dim, sourceCurves, dim),
-    'curve.real': joined(m.curve.real, sourceCurves, real), 'curve.int': joined(m.curve.int, sourceCurves, int),
-    'curve.id': joined(m.curve.id, sourceCurves, id), 'pool.curveReal': joined(R, realFrom, reals),
-    'pool.curveInt': joined(I, intFrom, ints), 'coedge.pcurve': pcurve, 'edge.curve': curve,
+    'curve.kind': kind, 'curve.dim': dim, 'curve.real': real, 'curve.int': int, 'curve.id': id,
+    'pool.curveReal': reals, 'pool.curveInt': ints, 'pool.surfaceInt': surfaceInt,
+    'coedge.pcurve': renumbered(m.coedge.pcurve), 'edge.curve': renumbered(m.edge.curve),
+    'item.ref': renumbered(m.item.ref, (k) => m.item.kind[k] === ITEM_KIND.curve),
   };
   return writeBrep((c: ColumnSpec) => columns[`${c.table}.${c.column}`]
     ?? (m as unknown as Record<string, Record<string, ArrayLike<number>>>)[c.table]![c.column]!);

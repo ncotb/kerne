@@ -271,7 +271,7 @@ A [part](#part)'s exact geometry: its B-rep model, parsed at import into one buf
 |---|---|---|
 | `model` | `BrepData` ([cad-brep](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md#the-buffer)) | the model: Part 42's parameterizations, millimetres, radians, no transforms |
 | `analysis?` | `BrepAnalysis` ([cad-brep](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md#usage)) | the model's analysis buffer (what was measured of it and where each value came from), where healing (cad-heal's `healScene`) made one of the healed model. Tied to `model` by its hash: whatever replaces `model` must replace or drop it (a rigid copy drops it) |
-| `healMs?` | `number` | how long the healing that made the model took, milliseconds of wall time in the thread or worker it healed in; present exactly where cad-brep's `healingOf(model, analysis)` says the model is a healed one (a healing row whose fixes aren't 0: not a model healing off put back as its source), kept where healing it again fails elsewhere or gives it back as it was; not part of the model (it changes with the host's load) |
+| `healMs?` | `number` | how long the healing that made the model took, milliseconds of wall time in the thread or worker it healed in; present exactly where cad-brep's `healingOf(model, analysis)` says the model is a healed one (a healing row whose fixes aren't 0), kept where healing it again fails elsewhere or gives it back as it was; not part of the model (it changes with the host's load) |
 | `vertexBox?` | [`Box`](#box) | the box of its vertices (STEP: its `VERTEX_POINT`s, else all its points), in its coordinates: no bound (curved faces bulge past their vertices), an estimate of where the part is before it's meshed |
 
 #### `Measures`
@@ -559,7 +559,6 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `heal.shellShares` | `{ shell: Row }` | orientShells: a shell facing the wrong way left as built, sharing faces with another. |
 | `heal.tightCaught` | `{ faces: Row[]; fit: number; tightest: number }` | pcurveTight: faces given p-curves fitted within `fit` mm, down to `tightest`. |
 | `heal.tightLeft` | `{ faces: Row[]; fit: number }` | pcurveTight: faces whose loops collapse even fitted within `fit` mm, left as they are. |
-| `heal.strayPoleKept` | `{ count: number }` | strayPole: poles an earlier healing moved, which healing again keeps. |
 | `heal.strayPoles` | `{ moves: { curve: Row; pole: number; out: number }[]; size: number; far: number; span: number }` | strayPole: poles moved onto their neighbours' common point (`far`, `span`: the rule's limits). |
 | `heal.trimOvershoot` | `{ trimmed: { face: number; edges: [number, number]; vertex: number; moved: number; tails: [number, number]; tolBefore: number; tolAfter: number }[]; dropped: number }` | trimOvershoot: consecutive edges trimmed at their crossing; `dropped` uses' p-curves dropped. |
 | `heal.looseSide` | `{ faces: Row[]; how: 'byNeighbours' \| 'againstSense' \| 'undecided' }` | looseSide: loose faces' loops reversed (by their neighbours' side, or against their sense), or left. |
