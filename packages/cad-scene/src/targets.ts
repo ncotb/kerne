@@ -222,9 +222,10 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
       ? 'warn' : 'pass') : past(lb);
     c['crit-area'] = { class: cl, value: m, limit: a, ratio: off };
   }
-  // crit-distance, crit-angle: the backend's own checks (tess-kerne's), else unchecked.
+  // crit-distance, crit-angle: the backend's own checks (tess-kerne's) or the mesh judge's, else unchecked (no judge
+  // among the reasons).
   const check = (which: 'crit-distance' | 'crit-angle', code: number, value: number, limit: number): CriterionClass => {
-    if (code === CHECK.unchecked) return { class: 'unchecked' };
+    if (code === CHECK.unchecked || code === CHECK.noJudge) return { class: 'unchecked' };
     if (code === CHECK.passed) return { class: 'pass', limit };
     // (Past the limit by an amount not measured: a warning, whatever the error level, which is a multiple we lack.)
     if (code === CHECK.failedUnmeasured) return { class: 'warn', limit, unmeasured: true };

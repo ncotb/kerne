@@ -88,12 +88,13 @@ fs.writeFileSync(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptio
   types: ['node'] }, include: ['consumer.ts'] }, null, 2));
 fs.writeFileSync(path.join(app, 'consumer.ts'), `import { importStep } from '@ncotb/step-import';
 import { tessellateScene, FallbackTessellator, type Scene } from '@ncotb/cad-scene';
-import { KernePool, PooledTessellator } from '@ncotb/kerne-workers';
+import { KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
 import { StepTessellator } from '@ncotb/step-export';
 import { glb } from '@ncotb/gltf-export';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 export async function mesh(bytes: Uint8Array): Promise<number> {
   const { scene }: { scene: Scene } = await importStep(bytes);
+  await oracleHere();
   const pool = (module: string, name: string) => new StepTessellator(new PooledTessellator(new KernePool({ backend:
     { module: import.meta.resolve(module), export: name }, workers: 2 })));
   const tess = new FallbackTessellator(pool('@ncotb/tess-kerne', KerneTessellator.name),

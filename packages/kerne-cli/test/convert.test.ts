@@ -23,6 +23,10 @@ import { failedParts, failingParts, fallbackOf, listed, notManifoldParts, conver
 import { type RefusalCode, refusalMessage } from '../src/refusals.ts';
 import { assembly, kerneBuilt, cube, load, loadFile, NONE, refusal, refusedWith, root, run, saidWith, sink, skip,
   smlibBuilt, tmp, triangles, wireframe } from './convert-helpers.ts';
+import { oracleHere } from '@ncotb/kerne-workers';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+await oracleHere();
 
 type Run = Awaited<ReturnType<typeof run>>;
 /** A run's parts: all, tessellated (absent: not meshed), with B-rep models, placed; and its triangles. */

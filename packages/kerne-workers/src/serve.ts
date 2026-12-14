@@ -4,7 +4,8 @@
 // only bundle modules imported statically.
 
 import { openBrep } from '@ncotb/cad-brep';
-import { coded, edgeAngle, faceRecords, type RecordInputs, setAreaOracle, setMeshJudge, sha256, TessellationError,
+import { coded, edgeAngle, faceRecords, NO_MESH_JUDGE, type RecordInputs, setAreaOracle, setMeshJudge, sha256,
+  TessellationError,
   type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle, meshJudge } from '@ncotb/cad-oracle';
 import { KerneTessellator } from '@ncotb/tess-kerne';
@@ -12,16 +13,22 @@ import type { WorkerPort } from './protocol.ts';
 
 /**
  * cad-oracle as this thread's area oracle and mesh judge (cad-scene's setAreaOracle and setMeshJudge), so every
- * backend's adapter gives its areas in results with measures and records judge every backend's faces: loaded on the
- * first request asking for measures or records, or the first job (a tidy re-records the faces it fills), about 1 MB of
- * WebAssembly. Where it fails to load, cad-scene's area oracle stays and no faces are judged, said in the result.
+ * backend's adapter gives its areas in results with measures and records judge every backend's faces, about 1 MB of
+ * WebAssembly loaded once a thread: a worker's on the first request asking for measures or records, or the first job
+ * (a tidy re-records the faces it fills); any other thread that records or tidies results (a pool's caller tidying
+ * itself, a backend run without a pool) before it does, else those throw MeshJudgeError. Where it fails to load,
+ * cad-scene's area oracle stays and the judge is NO_MESH_JUDGE (the faces CHECK.noJudge); returns the error's words
+ * then (a worker says them in each result: pool.oracleFailed), else undefined.
  */
 let oracle: Promise<string | undefined> | undefined;
-const oracleLoaded = () => oracle ??= initOracle().then((m) => {
+export const oracleHere = (): Promise<string | undefined> => oracle ??= initOracle().then((m) => {
   setAreaOracle(areaOracle(m));
   setMeshJudge(meshJudge(m));
   return undefined;
-}, (e: unknown) => message(e));
+}, (e: unknown) => {
+  setMeshJudge(NO_MESH_JUDGE);
+  return message(e);
+});
 
 /** A pool without a backend's info: it only runs jobs. */
 export const NO_BACKEND: TessellatorInfo = { name: 'none', version: '', license: '', formats: [],
@@ -166,7 +173,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
       try {
         const f = (await load(msg.job))[msg.job.export] as JobFunction | undefined;
         if (typeof f !== 'function') throw new Error(`${msg.job.module} has no function '${msg.job.export}'`);
-        await oracleLoaded();
+        await oracleHere();
         const t0 = threadCpu?.();
         const output = await f(msg.input, (message, data) => port.post({ type: 'jobProgress', id, message,
           ...(data === undefined ? {} : { data }), ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
@@ -181,7 +188,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
       const id = msg.id;
       const t0 = threadCpu?.();
       const cpu = () => (t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 });
-      const failed = msg.req.measures || msg.req.records ? await oracleLoaded() : undefined;
+      const failed = msg.req.measures || msg.req.records ? await oracleHere() : undefined;
       const result = await tess.tessellate(msg.req, (progress) => port.post({ type: 'progress', id, progress,
         ...cpu() }, []));
       if (failed) result.diagnostics.push(coded('warning', 'pool.oracleFailed', { error: failed }));

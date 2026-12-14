@@ -18,6 +18,11 @@ const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean 
 import { importStep } from '@ncotb/step-import';
 import { MAX_MESSAGE_CHARS, MAX_MESSAGES, Messages, OcctTessellator, type OcctFactory,
   type OcctInitOptions } from '../src/index.ts';
+import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
+import { setMeshJudge } from '@ncotb/cad-scene';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+setMeshJudge(oracleJudge(await initOracle()));
 
 const root = path.resolve(import.meta.dirname, '../../..');
 

@@ -8,6 +8,10 @@ import { areaOracle, coded, composeResults, failedError, FallbackTessellator, ha
   tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator, TS_AREA_ORACLE }
   from '../src/index.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const model = cube().finish();
 /** One face without triangles, meshed only in part, or over its area: a verdict's problem. */

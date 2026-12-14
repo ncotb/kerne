@@ -10,7 +10,7 @@
 import { analysisRowCount, BODY_KIND, type BrepAnalysis, type BrepData, openAnalysis } from '@ncotb/cad-brep';
 import { coded, messageOf } from './codes.ts';
 import { weld } from './mesh.ts';
-import { meshJudge } from './mesh-judge.ts';
+import { requiredMeshJudge } from './mesh-judge.ts';
 import { CHECK, recordOriented } from './records.ts';
 import { splitAfterCopies, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
@@ -200,7 +200,8 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
  * The records with the turned faces' (`ids`) crit-angle measured on the turned mesh `r`, which the shipped mesh's
  * value doesn't give (the worst of pi less each angle isn't pi less the worst): where healing oriented the model's
  * shells (`healed`), its faces' senses are right, so the turned faces are judged against them by the thread's mesh
- * judge; elsewhere the source's senses may be what was wrong, and a judge set or not, their crit-angle is unchecked.
+ * judge (CHECK.noJudge with NO_MESH_JUDGE; none set throws MeshJudgeError); elsewhere the source's senses may be what
+ * was wrong, and a judge set or not, their crit-angle is unchecked.
  * crit-distance doesn't depend on the winding: kept.
  */
 function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: ReadonlySet<number>,
@@ -209,9 +210,14 @@ function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: 
   const rowOf = new Map<number, number>();
   rec.entityId.forEach((id, k) => { if (ids.has(id)) rowOf.set(id, k), normalCheck[k] = CHECK.unchecked,
     normalAngle[k] = NaN; });
-  const judge = healed ? meshJudge() : undefined;
   const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && ids.has(f.entityId));
-  if (judge && faces.length) {
+  const judge = healed && faces.length ? requiredMeshJudge() : undefined;
+  if (judge === null) {
+    for (const f of faces) {
+      const k = rowOf.get(f.entityId!);
+      if (k !== undefined) normalCheck[k] = CHECK.noJudge;
+    }
+  } else if (judge) {
     const j = judge.judge(d, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
     for (let i = 0; i < faces.length; i++) {
       const k = rowOf.get(faces[i]!.entityId!), a = j.normalAngle[i]!;

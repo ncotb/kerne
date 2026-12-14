@@ -9,6 +9,10 @@ import { quads } from './meshes.ts';
 import { CHECK, chooseLod, deflectionFor, hasCode, type Lod, type Mesh, modelSize, oracleMeasures, type Scene,
   TARGETS, type TessellationRequest, type TessellationResult, type Tessellator, tessellateScene }
   from '../src/index.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 type V3 = [number, number, number];
 

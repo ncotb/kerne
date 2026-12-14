@@ -31,7 +31,7 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator } from '@ncotb/kerne-workers';
+import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import type { Io } from './step2json.ts';
 import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
@@ -626,7 +626,12 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
   let pool: KernePool | undefined;
   let tidier: Tidier | undefined;
+  // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
+  // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
+  // are CHECK.noJudge, said once.)
+  let oracleFailed: string | undefined;
   if (meshing) try {
+    oracleFailed = await oracleHere();
     const store = o.cache === undefined ? undefined : new FileStore({ dir: o.cache, maxBytes: cacheMb * 2 ** 20 });
     const make = async (name: string, b: { module: string; export: string }): Promise<Tessellator> => {
       let t: Tessellator;
@@ -720,6 +725,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const work = workTimes(scene, t0);
   // (Read after both: healing's are the scene's, meshing's its result's.)
   const diagnostics: Diagnostic[] = [...scene.diagnostics];
+  if (oracleFailed !== undefined) diagnostics.push(coded('warning', 'pool.oracleFailed', { error: oracleFailed }));
   let meshes = new Map<number, unknown>();
   if (m.value) {
     meshes = m.value.meshes;
