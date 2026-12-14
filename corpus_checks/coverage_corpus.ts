@@ -56,6 +56,8 @@
 //                listed from 16 up, and a line per part into <prefix>.<pid>.tsv (one file per process): the part,
 //                its rounds (>=N where over CPU_MS: the last round seen), faces still wanting splits when the rounds
 //                ran out, faces failed, CPU ms, triangles, ours's status
+//   RUN_AS=<build> ours's build (tess-kerne's runAs): native or wasm (default tess-kerne's: native where its
+//                binding is built), the alone reruns too
 //   CPU_MS=<ms>     ours's limit per part in its worker thread's CPU time (kerne-workers' cpuTimeoutMs, default
 //                120000: a part slower than that fails for development's purposes either way), 4 x it in wall time
 //                the backstop (at least 60 s); a part stopped at it is its own status, "over N s CPU", listed with
@@ -119,6 +121,11 @@ const analysisOf = (p: { brep?: { analysis?: { buffer: ArrayBufferLike } } }) =>
   (p.brep?.analysis ? { analysis: new Uint8Array(p.brep.analysis.buffer) } : {});
 const INSERTIONS = process.env.INSERTIONS === '1';
 const ROUNDS = process.env.ROUNDS ?? '';
+const RUN_AS = process.env.RUN_AS ?? '';
+if (RUN_AS && RUN_AS !== 'native' && RUN_AS !== 'wasm') throw new Error(`RUN_AS=${RUN_AS}: native or wasm`);
+/** Ours's build, and its init options in the run's pool (the counts only there, not in the alone reruns). */
+const BUILD = RUN_AS ? { runAs: RUN_AS } : {};
+const OURS = { ...(INSERTIONS ? { countInsertions: true } : {}), ...(ROUNDS ? { countRounds: true } : {}), ...BUILD };
 /** tess-kerne's most split rounds (part.h's PartOptions::maxSplitRounds), and where a part's are many. */
 const ROUND_CAP = 48, MANY_ROUNDS = 16;
 /** Ours's limit (ms of CPU time), the references' (ms of wall time), and the CPU time over which ours is slow. */
@@ -494,8 +501,7 @@ export const check: FileCheck<string, Tallies> = {
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
     const pool = (pkg: string, cls: string, cpu: boolean) => new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls,
-        ...(cpu && (INSERTIONS || ROUNDS) ? { options: { ...(INSERTIONS ? { countInsertions: true } : {}),
-          ...(ROUNDS ? { countRounds: true } : {}) } } : {}) }, workers,
+        ...(cpu && Object.keys(OURS).length ? { options: OURS } : {}) }, workers,
       ...(cpu ? { cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS } : { timeoutMs: TIMEOUT_MS }) }));
     pools = { kerne: pool(PKG.kerne, 'KerneTessellator', true), occt: pool(PKG.occt, 'OcctTessellator', false),
       smlib: pool(PKG.smlib, 'SmlibTessellator', false) };
@@ -962,7 +968,8 @@ if (import.meta.main) {
       .toFixed(1)} at the start): the verdict under the run's load; alone`);
     const alone = new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'),
-        export: 'KerneTessellator' }, workers: 1, cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS }));
+        export: 'KerneTessellator', ...(RUN_AS ? { options: BUILD } : {}) }, workers: 1, cpuTimeoutMs: CPU_MS,
+      timeoutMs: BACKSTOP_MS }));
     await alone.init();
     const byFile = new Map<string, string[][]>();
     for (const c of capped) {
