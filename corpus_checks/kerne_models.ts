@@ -159,7 +159,7 @@ if (import.meta.main) {
   const byKind = new Map<string, { faces: number; failed: number; holes: number; kept: number }>();
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(runAsLine(), { runner: false }));
   console.log(`profile medium (linear ${PROFILE.linearDeflection} mm, angular ${PROFILE.angularDeflection}), healed, `
     + `chain ours -> SMLib -> OCCT; WORKERS=${WORKERS} CPU_MS=${CPU_MS}${PLANT ? ` PLANT=${PLANT}` : ''}`
     + `${Object.keys(healOn).length ? ` HEAL_ON=${Object.keys(healOn).join(',')}` : ''}`);

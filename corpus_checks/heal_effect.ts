@@ -26,8 +26,8 @@
 // PLANT=healCap, healWall or healJob runs healing's jobs with a CPU cap of 1 ms, a wall timeout of 1 ms, or an export
 // the module doesn't have, so every healed part fails: listed by the CPU cap, the wall timeout, or the pool's
 // jobFailed.
-// Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_effect.ts
-//   [file-list.txt] [max MB, default 1000]   (IDLE_MS=0: a part's healing tells the runner nothing for minutes)
+// Usage: node --max-old-space-size=8192 corpus_checks/heal_effect.ts [file-list.txt] [max MB, default 1000]
+//   (its logs' IDLE_MS=0, runner.ts's watchdog off: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
 import { TARGETS,
   hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells,
@@ -45,8 +45,8 @@ import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  heal_effect: { args: FULL, env: { CHILDREN: '1', MESH_WORKERS: '3' } },
-  heal_effect_kerne: { args: FULL, env: { BACKENDS: 'kerne', CHILDREN: '2', MESH_WORKERS: '3' } },
+  heal_effect: { args: FULL, env: { CHILDREN: '1', MESH_WORKERS: '3', IDLE_MS: '0' } },
+  heal_effect_kerne: { args: FULL, env: { BACKENDS: 'kerne', CHILDREN: '2', MESH_WORKERS: '3', IDLE_MS: '0' } },
 };
 
 const EXAMPLES = 4;

@@ -142,7 +142,7 @@ if (import.meta.main) {
   if (!runs.length || runs.some(([p, t]) => !MESH_PROFILES[p] || !['rendering', 'manufacturing', 'analysis']
     .includes(t))) throw new Error('usage: join_flips.ts <profile:target>[,...] <list> [<list> ...]');
   const lists = argv.slice(1);
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(runAsLine(), { runner: false }));
   console.log(`runs ${runs.map(([p, t]) => `${p}:${t}`).join(', ')} (profile:target); healed, chain ours -> SMLib `
     + `per face; lists ${lists.join(', ')}; WORKERS=${WORKERS}${PLANT ? ` PLANT=${PLANT}` : ''}`);
   const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({
