@@ -42,6 +42,9 @@ function rebuilt(d: BrepData): BrepData {
 }
 const sameBytes = (a: BrepData, b: BrepData) => assert.deepEqual(new Uint8Array(b.buffer), new Uint8Array(a.buffer));
 
+
+/** A decoded row without its id: for the rules' tests whose rows are given without ids (each then a fresh one). */
+const noId = <T extends { id?: number }>(x: T): Omit<T, 'id'> => { const { id: _, ...r } = x; return r; };
 test('rule 1: a loop against its bound runs as listed: its coedges in reverse order, each turned; ids kept', () => {
   const b = new BrepBuilder();
   const { es, plane } = square(b);
@@ -170,7 +173,8 @@ test('rule 7: a degenerate edge out of its loop; a loop of nothing else a vertex
   const d = b.finish();
   assert.deepEqual(errors(d), []);
   const [outer, inner] = decode.face(d, 0).loops;
-  assert.deepEqual(uses(outer!), forward(es).map((c) => [c.edge, c.orientation, undefined]));
+  // (The outer loop's coedges given without ids: fresh ones.)
+  assert.deepEqual(uses(outer!), forward(es).map((c, k) => [c.edge, c.orientation, 20 + k]));
   assert.deepEqual(inner, { kind: 'vertex', vertex: vs[2], bound: 'inner', id: 8 });
   // (The edge's row kept, used by nothing, without its flag.)
   assert.deepEqual(decode.edge(d, pole), { start: vs[2], end: vs[2], sameSense: true, id: 9 });
@@ -274,7 +278,11 @@ test('the builder can go on after finish: the same rows, the same canonical byte
     sense: true, coedges: forward(es) }] }) });
   const more = b.finish();
   assert.equal(rowCount(more, 'face'), 4);
-  assert.deepEqual(decode.face(more, 0), decode.face(once, 0));
+  // (Its loop given without an id: its fresh id derived again at each finish, after the new face's coedges, which come
+  // first in table order: ids.ts. The rows given with ids keep them.)
+  const without = (d: BrepData) => { const x = decode.face(d, 0); return { ...x, loops: x.loops.map(({ id: _, ...l }) =>
+    l) }; };
+  assert.deepEqual(without(more), without(once));
 });
 
 test('rule 8, closed exactly: every edge once each way (not twice the same way), internal uses aside; faces without '
@@ -304,7 +312,7 @@ test('rule 8, closed exactly: every edge once each way (not twice the same way),
   assert.deepEqual(kinds, ['closed', 'open', 'open', 'closed']);
 });
 
-test('rule 8, ids: a shell split keeps its id on its first piece only', () => {
+test('rule 8, ids: a shell split keeps its id on its first piece, the others copies of it', () => {
   const b = new BrepBuilder();
   const a = square(b, 0, 0), z = square(b, 5, 100);
   const face = (s: typeof a) => b.addFace({ surface: s.plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
@@ -316,8 +324,12 @@ test('rule 8, ids: a shell split keeps its id on its first piece only', () => {
       ? 50 : 51, faces: pair.map((face) => ({ face, sense: true })) }), sense: true }] }) });
   }
   const d = b.finish();
-  const ids = Array.from({ length: rowCount(d, 'shell') }, (_, k) => decode.shell(d, k).id);
-  assert.deepEqual(ids, [50, undefined, 51, undefined]);
+  const ids = Array.from({ length: rowCount(d, 'shell') }, (_, k) => decode.shell(d, k).id!);
+  // (Each later piece a copy: a fresh id above every given one, its copy row naming its shell's.)
+  assert.deepEqual([ids[0], ids[2]], [50, 51]);
+  assert.ok(ids[1]! > 51 && ids[3]! > 51);
+  const copies = new Map(Array.from({ length: rowCount(d, 'copy') }, (_, k) => [d.copy.id[k]!, d.copy.source[k]!]));
+  assert.deepEqual([copies.get(ids[1]!), copies.get(ids[3]!)], [50, 51]);
 });
 
 test('rule 8, a second pass: a closed shell split into an open piece then a closed one, given again, the same', () => {
@@ -330,8 +342,9 @@ test('rule 8, a second pass: a closed shell split into an open piece then a clos
     faces: [{ face: flat, sense: true }, { face: ball, sense: true }] }), sense: true }] }) });
   const d = b.finish();
   const shells = () => Array.from({ length: rowCount(d, 'shell') }, (_, k) => decode.shell(d, k));
+  // (The second piece a copy of shell 7: a fresh id.)
   assert.deepEqual(shells().map((s) => [s.kind, s.declared, s.id]), [['open', 'closed', 7],
-    ['closed', 'closed', undefined]]);
+    ['closed', 'closed', 15]]);
   sameBytes(d, rebuilt(d));
 });
 
@@ -426,9 +439,11 @@ test('rule 4: an edge with both vertices on a trimmed curve is on its basis, tur
   assert.deepEqual(errors(d), []);
   // The range stays (the trim's parameters are the basis's); without one, the trim's, from start to end; an edge
   // without vertices keeps its trim, its bound.
-  assert.deepEqual(decode.edge(d, e[0]!), { curve: line, start: vs[1], end: vs[0], sameSense: false, range: [1, 0] });
-  assert.deepEqual(decode.edge(d, e[1]!), { curve: line, start: vs[1], end: vs[0], sameSense: false, range: [1, 0] });
-  assert.deepEqual(decode.edge(d, e[2]!), { curve: back, sameSense: true });
+  assert.deepEqual(noId(decode.edge(d, e[0]!)), { curve: line, start: vs[1], end: vs[0], sameSense: false,
+    range: [1, 0] });
+  assert.deepEqual(noId(decode.edge(d, e[1]!)), { curve: line, start: vs[1], end: vs[0], sameSense: false,
+    range: [1, 0] });
+  assert.deepEqual(noId(decode.edge(d, e[2]!)), { curve: back, sameSense: true });
 });
 
 test('rule 4 for p-curves: a use of an edge with both vertices whose trimmed p-curve runs over the edge\'s range has '
@@ -864,8 +879,8 @@ test('rule 12: against the curve (sameSense false), the halves run down to its s
     sense: true, coedges: [{ edge: e, orientation: 'forward' }, { edge: back, orientation: 'reversed' }] }] }) });
   const d = b.finish();
   assert.deepEqual(errors(d), []);
-  assert.deepEqual(decode.edge(d, e), { curve, start: B, end: 2, sameSense: false, range: [0.5, 0] });
-  assert.deepEqual(decode.edge(d, 2), { curve, start: 2, end: A, sameSense: false, range: [4, 3.5] });
+  assert.deepEqual(noId(decode.edge(d, e)), { curve, start: B, end: 2, sameSense: false, range: [0.5, 0] });
+  assert.deepEqual(noId(decode.edge(d, 2)), { curve, start: 2, end: A, sameSense: false, range: [4, 3.5] });
   const l = decode.face(d, 0).loops[0]!;
   assert.ok(l.kind === 'edge');
   assert.deepEqual(l.coedges.map((c) => [c.edge, c.orientation]), [[e, 'forward'], [2, 'forward'],
@@ -976,7 +991,7 @@ test('rule 12: a curve closed within the uncertainty: the junction\'s vertex bet
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'wire', members: [{ ref: e, sense: true }] }) });
   const d = b.finish();
   assert.equal(rowCount(d, 'edge'), 2);
-  assert.deepEqual(decode.vertex(d, 2), { point: [0, gap / 2, 0], tolerance: gap });
+  assert.deepEqual(noId(decode.vertex(d, 2)), { point: [0, gap / 2, 0], tolerance: gap });
   // Farther apart than the uncertainty: not closed, not split.
   const b2 = new BrepBuilder({ uncertainty: 1e-4 });
   const c2 = b2.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1, 2, 3, 4], multiplicities: [2, 1, 1, 1, 2],

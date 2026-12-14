@@ -170,4 +170,6 @@ export interface Copy {
 export interface PartInfo {
   /** The source's uncertainty, in millimetres. */
   uncertainty?: number;
+  /** The id counter (layout.ts, `part.nextId`): a builder given it gives no fresh id below it. */
+  nextId?: number;
 }

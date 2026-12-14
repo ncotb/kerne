@@ -6,7 +6,7 @@ import { BrepBuilder } from '@ncotb/cad-brep';
 import { TARGETS, coded, openEdgesError, oracleMeasures, type TessellationRequest, type TessellationResult,
   type Tessellator } from '@ncotb/cad-scene';
 import { parseStep } from '@ncotb/step-parser';
-import { cube, spheres, withoutIds } from '../../cad-brep/test/models.ts';
+import { cube, idsClearedAbove, spheres, withoutIds } from '../../cad-brep/test/models.ts';
 import { quads } from '../../cad-scene/test/meshes.ts';
 import { STEP_ADAPTER, STEP_WRITER_VERSION, StepTessellator, stepPartBytes } from '../src/index.ts';
 
@@ -60,7 +60,8 @@ test('the writer\'s diagnostics come first, said to be the writer\'s', async () 
   const r = await new StepTessellator(inner).tessellate({ target: TARGETS.rendering, format: 'cad-brep',
     data: new Uint8Array(spheres().finish().buffer), linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.deepEqual(r.diagnostics.map((x) => [x.severity, x.code, x.data]), [
-    ['warning', 'export.stepWrite', { problem: 'faceNoLoops', count: 1, ids: [], writing: true }],
+    // (The face given without an id: the builder's fresh one.)
+    ['warning', 'export.stepWrite', { problem: 'faceNoLoops', count: 1, ids: [10], writing: true }],
     ['info', MESHED.code, MESHED.data]]);
 });
 
@@ -103,7 +104,7 @@ test('the writer\'s ids read back as the model\'s: none for an entity without a 
   const shell = () => b.addShell({ kind: 'closed', faces: [{ face: 1, sense: true }] });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell(), sense: true },
     { ref: shell(), sense: true }] }) });
-  const d = b.finish();
+  const d = idsClearedAbove(b.finish(), 30);
   const w = stepPartBytes(d);
   const copy = [...w.sourceIds].find(([, x]) => x === 10)![0];
   const text = new TextDecoder().decode(w.data);

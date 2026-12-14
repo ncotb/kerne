@@ -7,8 +7,9 @@ import { type BrepData, decode, rowCount } from '@ncotb/cad-brep';
 /**
  * A model as a walk from its items: each row written out where first reached, later uses as its kind and order of
  * reaching; so two models equal up to row order walk the same. Rows no item reaches aren't in it. Left out: what STEP
- * can't hold (tolerances, parameter ranges, the kinds a source declared for shells and bodies), and items' ids but
- * points' (STEP's item is the body, curve, surface or face itself).
+ * can't hold (tolerances, parameter ranges, the kinds a source declared for shells and bodies, the id counter), items'
+ * ids but points' (STEP's item is the body, curve, surface or face itself), and a loose face's coedges' and vertices'
+ * ids (it's written as a CURVE_BOUNDED_SURFACE: segments of its edges, trimmed at points).
  */
 export function walk(d: BrepData): unknown[] {
   const seen = new Map<string, number>();
@@ -39,18 +40,22 @@ export function walk(d: BrepData): unknown[] {
     if (s.kind === 'fixedReferenceSwept') return { ...s, curve: curve(s.curve), directrix: curve(s.directrix) };
     return s;
   });
-  const vertex = (k: number) => visit('vertex', k, () => strip({ ...decode.vertex(d, k) }));
-  const edge = (k: number) => visit('edge', k, () => {
-    const e = decode.edge(d, k);
-    const opt = (k: number | undefined, f: (k: number) => unknown) => k === undefined ? undefined : f(k);
-    return strip({ ...e, curve: opt(e.curve, curve), start: opt(e.start, vertex), end: opt(e.end, vertex) });
+  const vertex = (k: number, loose = false) => visit('vertex', k, () => {
+    const v = strip({ ...decode.vertex(d, k) });
+    return loose ? { ...v, id: undefined } : v;
   });
-  const face = (k: number) => visit('face', k, () => {
+  const edge = (k: number, loose = false) => visit('edge', k, () => {
+    const e = decode.edge(d, k);
+    const opt = (k: number | undefined) => k === undefined ? undefined : vertex(k, loose);
+    return strip({ ...e, curve: e.curve === undefined ? undefined : curve(e.curve), start: opt(e.start),
+      end: opt(e.end) });
+  });
+  const face = (k: number, loose = false) => visit('face', k, () => {
     const f = decode.face(d, k);
     return strip({ ...f, surface: surface(f.surface), loops: f.loops.map((l) => {
       if (l.kind === 'edge') {
-        return { ...l, coedges: l.coedges.map((c) => strip({ ...c, edge: edge(c.edge),
-          pcurve: c.pcurve === undefined ? undefined : curve(c.pcurve) })) };
+        return { ...l, coedges: l.coedges.map((c) => strip({ ...c, edge: edge(c.edge, loose),
+          pcurve: c.pcurve === undefined ? undefined : curve(c.pcurve), ...(loose ? { id: undefined } : {}) })) };
       }
       return l.kind === 'vertex' ? { ...l, vertex: vertex(l.vertex) } : l;
     }) });
@@ -64,13 +69,14 @@ export function walk(d: BrepData): unknown[] {
     return strip({ ...b, members: b.members.map((m) => ({ ...m, ref: b.kind === 'wire' ? edge(m.ref)
       : shell(m.ref) })) });
   });
-  const out: unknown[] = [decode.part(d)];
+  const { nextId: _next, ...part } = decode.part(d);
+  const out: unknown[] = [part];
   for (let k = 0; k < rowCount(d, 'item'); k++) {
     const it = decode.item(d, k);
     if (it.kind === 'point') out.push(it);
     else if (it.kind !== 'instance') {
       const { id: _id, ...rest } = it;
-      out.push({ ...rest, ref: { body, curve, surface, face }[it.kind](it.ref) });
+      out.push({ ...rest, ref: it.kind === 'face' ? face(it.ref, true) : { body, curve, surface }[it.kind](it.ref) });
     }
   }
   return JSON.parse(JSON.stringify(out));

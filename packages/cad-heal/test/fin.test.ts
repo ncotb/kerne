@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepData, BrepBuilder, brepFromJson, brepToJson, LOOP_KIND, rowCount, validateBrep }
+import { type BrepData, BrepBuilder, brepFromJson, brepToJson, LOOP_KIND, rowCount }
   from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { hasCode, healFix } from '@ncotb/cad-scene';
@@ -8,9 +8,10 @@ import { healPart } from '../src/index.ts';
 import { dropFins, finWork } from '../src/fix/fin.ts';
 import { topoWork } from '../src/fix/coincident.ts';
 import { assertRebuiltBut } from './models.ts';
+import { fixErrors } from './util.ts';
 
 const module = await init();
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.code);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.code);
 type V3 = [number, number, number];
 
 /**

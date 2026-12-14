@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { AGREE, APART, splitVertices } from '../src/fix/split.ts';
 import { hasCode, healFix } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, fixErrors, rounded } from './util.ts';
 
 const module = await init();
 
@@ -66,7 +66,7 @@ function apart({ h = 1, lean = 0, keep = 'A', sheet = false, sewn = false, broke
   return b.finish();
 }
 
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const row = (xs: ArrayLike<number>, id: number) => Array.from(xs).indexOf(id);
 const pointOf = (d: BrepData, v: number) => Array.from(d.vertex.point.subarray(3 * v, 3 * v + 3));
 
