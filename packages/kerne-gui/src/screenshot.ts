@@ -1,11 +1,10 @@
-// Screenshots (View's Screenshot...): the model, or the whole window with its controls, as PNG or JPEG, at a width in
-// device pixels (the height in proportion). The model is the 3D view alone (the model and the view's background, not
-// what's over it: the tree panel, the controls, the status and details, the gnomon), cropped to the pixels the model
-// covers (coverBox: the view drawn on black and on white, where they differ, searched for within the box of the
-// model's sphere in the view) with a border of the view around them (cut at its edge), read at the canvas's
-// resolution: scaled down for a narrower image, and for a wider one more of the view around it, up to the canvas
-// (modelShot). The whole window is redrawn from the page's elements by modern-screenshot, or taken from the browser's
-// tab capture (getDisplayMedia) where it has one, scaled to the width.
+// Screenshots (View's Screenshot...): the model, or the whole window with its controls, as PNG or JPEG, of a size in
+// device pixels. The model is the 3D view alone (the model and the view's background, not what's over it: the tree
+// panel, the controls, the status and details, the gnomon), cropped to the pixels the model covers (coverBox: the view
+// drawn on black and on white, where they differ, searched for within the box of the model's sphere in the view), read
+// at the canvas's resolution. The whole window is redrawn from the page's elements by modern-screenshot, or taken from
+// the browser's tab capture (getDisplayMedia) where it has one, at the screen's. Either is then put on the image's
+// background within its border, scaled down to fit where it's larger, centred (placement, composed).
 //
 // A WebGL canvas reads back blank once its frame has been presented (no preserveDrawingBuffer), so the view is drawn
 // and copied in one task (Viewer.snapshot, Viewer.drawView); modern-screenshot is async, so for it the view is laid
@@ -52,31 +51,40 @@ export function coverBox(onBlack: Uint8ClampedArray, onWhite: Uint8ClampedArray,
   return right < 0 ? undefined : { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
-/** A box grown by `by` on each side, within `within`. */
-export function grown(box: Rect, by: number, within: Rect): Rect {
-  const left = Math.max(within.left, box.left - by), top = Math.max(within.top, box.top - by);
-  const right = Math.min(within.left + within.width, box.left + box.width + by);
-  const bottom = Math.min(within.top + within.height, box.top + box.height + by);
-  return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+/**
+ * Where an image `width` x `height` goes in one `sw` x `sh` with a border of `border` (screenshot-dialog.ts keeps a
+ * pixel inside it): within the border as it is where it fits, else scaled down to fit, its own proportions kept (a
+ * side at least a pixel); centred, an odd pixel over to the right or below.
+ */
+export function placement(width: number, height: number, sw: number, sh: number, border: number): Rect {
+  const aw = Math.max(1, sw - 2 * border), ah = Math.max(1, sh - 2 * border);
+  let w = width, h = height;
+  if (w > aw || h > ah) {
+    const s = Math.min(aw / w, ah / h);
+    // (A hair over the floor: aw / w * w can land just under aw.)
+    w = Math.max(1, Math.min(aw, Math.floor(w * s + 1e-9)));
+    h = Math.max(1, Math.min(ah, Math.floor(h * s + 1e-9)));
+  }
+  return { left: border + Math.floor((aw - w) / 2), top: border + Math.floor((ah - h) / 2), width: w, height: h };
 }
 
 /**
- * The model's image `width` device pixels wide (`k` device pixels a CSS pixel, the canvas's): its box scaled down, or,
- * wider than the box, the box grown about its centre in proportion (a wider border of the view around it) and read at
- * one pixel each, shifted to stay within the view and cut to it where it's larger (`width` beyond the view's is a
- * caller's bug: the dialog clamps it). `crop` in CSS pixels; `width` and `height` the image's.
+ * The screenshot: `image` put on an `sw` x `sh` canvas of `fill` (none: transparent) where placement says, scaled
+ * smoothly where it's scaled.
  */
-export function modelShot(box: Rect, view: Rect, k: number, width: number): { crop: Rect; width: number;
-  height: number } {
-  const full = Math.round(box.width * k);
-  if (width <= full) return { crop: box, width: Math.max(1, Math.round(width)), height: heightFor(width, box) };
-  const s = width / full;
-  const w = Math.min(box.width * s, view.width), h = Math.min(box.height * s, view.height);
-  const fit = (centre: number, size: number, start: number, span: number) =>
-    Math.min(Math.max(centre - size / 2, start), start + span - size);
-  const crop = { left: fit(box.left + box.width / 2, w, view.left, view.width),
-    top: fit(box.top + box.height / 2, h, view.top, view.height), width: w, height: h };
-  return { crop, width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+export function composed(image: HTMLCanvasElement, sw: number, sh: number, border: number, fill?: string):
+  HTMLCanvasElement {
+  const out = Object.assign(document.createElement('canvas'), { width: sw, height: sh });
+  const g = out.getContext('2d')!;
+  if (fill) {
+    g.fillStyle = fill;
+    g.fillRect(0, 0, sw, sh);
+  }
+  const p = placement(image.width, image.height, sw, sh, border);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(image, 0, 0, image.width, image.height, p.left, p.top, p.width, p.height);
+  return out;
 }
 
 /** The height of an image `width` wide, in proportion to a box. */
@@ -167,9 +175,9 @@ export function canCaptureTab(): boolean {
 
 /**
  * One frame of the browser's capture of this tab (the browser asks first; it may offer other tabs or windows, and
- * then that's what's taken), `width` pixels wide. Rejects if the user refuses.
+ * then that's what's taken), at the capture's own size. Rejects if the user refuses.
  */
-export async function captureTab(width: number): Promise<HTMLCanvasElement> {
+export async function captureTab(): Promise<HTMLCanvasElement> {
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'browser' }, audio: false,
     preferCurrentTab: true, selfBrowserSurface: 'include' } as DisplayMediaStreamOptions);
   try {
@@ -179,7 +187,8 @@ export async function captureTab(width: number): Promise<HTMLCanvasElement> {
     await video.play();
     // (A couple of frames, so the frame is of the page as it is, not as the capture began.)
     for (let k = 0; k < 2; k++) await new Promise((r) => requestAnimationFrame(r));
-    return scaledCanvas(video, { left: 0, top: 0, width: video.videoWidth, height: video.videoHeight }, width);
+    return scaledCanvas(video, { left: 0, top: 0, width: video.videoWidth, height: video.videoHeight },
+      video.videoWidth);
   } finally {
     for (const t of stream.getTracks()) t.stop();
   }

@@ -58,8 +58,7 @@ import { closeMenu, showMenu } from './context-menu.ts';
 import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
 import { askScreenshot } from './screenshot-dialog.ts';
 import { showLink } from './link-dialog.ts';
-import { canCaptureTab, captureTab, encode, grown, heightFor, modelRect, modelShot, redrawWindow, type Rect }
-  from './screenshot.ts';
+import { canCaptureTab, captureTab, composed, encode, modelRect, redrawWindow, type Rect } from './screenshot.ts';
 import { filesOf, type FileHandle } from './file-handles.ts';
 
 /** How many outcomes Ui.outcomes keeps. */
@@ -492,13 +491,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const box = circle && modelRect(circle, viewRect());
     return box && viewer.modelCover(box);
   };
-  // The model's pixels with a border of `border` device pixels around them, cut at the view's edge.
-  const bordered = (cover: Rect, border: number) => grown(cover, border / canvasScale(), viewRect());
   // Screenshot...: what to take (screenshot-dialog.ts), where to save it asked while the dialog's click still lets
-  // the page open the save dialog, then taken (the dialog gone) and written. Tab capture asks the browser first, so
-  // it's taken first; if the save dialog then needs a click of its own, a second dialog asks for one.
-  // Widths in device pixels: the model's at the canvas's resolution (its pixels read one to one at full size), the
-  // window's at the screen's.
+  // the page open the save dialog, then taken (the dialog gone), put on the image's background (composed) and
+  // written. Tab capture asks the browser first, so it's taken first; if the save dialog then needs a click of its
+  // own, a second dialog asks for one. Sizes in device pixels: the model's at the canvas's resolution (its pixels read
+  // one to one), the window's at the screen's.
   const viewRect = (): Rect => {
     const r = viewer.renderer.domElement.getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height };
@@ -507,16 +504,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const screenshot = async () => {
     const model = viewer.model;
     if (!model) return;
-    const area = modelArea(), view = viewRect(), k = canvasScale(), dpr = window.devicePixelRatio || 1;
+    const area = modelArea(), k = canvasScale(), dpr = window.devicePixelRatio || 1;
     const win = { width: Math.round(window.innerWidth * dpr), height: Math.round(window.innerHeight * dpr) };
     const choice = await askScreenshot({
-      model: area && ((border) => {
-        const box = bordered(area, border);
-        return { width: Math.round(box.width * k), height: Math.round(box.height * k), max: Math.floor(view.width * k),
-          heightAt: (w) => modelShot(box, view, k, w).height };
-      }),
-      window: { ...win, max: win.width, heightAt: (w) => heightFor(w, win) },
-      tab: canCaptureTab(), background: `#${viewer.backgroundColor().toString(16).padStart(6, '0')}` });
+      ...(area ? { model: { width: Math.round(area.width * k), height: Math.round(area.height * k) } } : {}),
+      window: win, tab: canCaptureTab(), background: `#${viewer.backgroundColor().toString(16).padStart(6, '0')}` });
     if (!choice) return;
     const ext = choice.format === 'png' ? '.png' : '.jpg';
     const name = `${model.name.replace(/\.[^.]*$/, '') || 'model'}${ext}`;
@@ -533,9 +525,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
     };
     const background = parseInt(choice.background.slice(1), 16);
+    // (Only the model, as PNG, has a transparent background.)
+    const clear = choice.what === 'model' && choice.transparent && choice.format === 'png';
     try {
       const tab = choice.what === 'window' && choice.how === 'tab';
-      let image = tab ? await captureTab(choice.width) : undefined;
+      let image = tab ? await captureTab() : undefined;
       const t = await target();
       if (!t) return;
       if (!image) {
@@ -544,14 +538,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         if (choice.what === 'model') {
           const now = modelArea();
           if (!now) throw new Error('the model is out of view');
-          const shot = modelShot(bordered(now, choice.border), viewRect(), canvasScale(), choice.width);
-          image = viewer.viewImage(shot.crop, shot.width, { transparent: choice.transparent &&
-            choice.format === 'png', background });
+          image = viewer.viewImage(now, Math.round(now.width * canvasScale()), { transparent: clear, background });
         } else {
           image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot({ background }),
-            choice.width);
+            Math.round(window.innerWidth * (window.devicePixelRatio || 1)));
         }
       }
+      image = composed(image, choice.width, choice.height, choice.border, clear ? undefined : choice.background);
       const blob = await encode(image, choice.format, choice.background);
       await t.write([blob]);
       say(`${t.how} ${name} (${image.width} x ${image.height})`);

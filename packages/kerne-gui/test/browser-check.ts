@@ -5955,17 +5955,16 @@ await check('phone', async () => {
       const done = shot.getValue().call(shot.object);
       let d;
       for (let i = 0; i < 100 && !(d = document.querySelector('dialog.cv-dialog')); i++) await frame();
-      const w = +d.querySelector('.width-row input').value, what = d.querySelectorAll('select')[1].value;
+      const w = +d.querySelector('input.width').value, what = d.querySelector('select.what').value;
       d.querySelector('button[value=cancel]').click();
       await done;
       const c = viewer.modelCircle(), cv = viewer.renderer.domElement.getBoundingClientRect();
       const side = document.getElementById('side').getBoundingClientRect().right;
-      // The model's pixels in the whole view, under the tree too, with the default border of 4 device pixels, cut at
-      // the view's edge.
+      // The model's pixels in the whole view, under the tree too, with the default border of 4 device pixels on each
+      // side.
       const k = viewer.renderer.domElement.width / cv.width;
       const m = viewer.modelCover({ left: cv.left, top: cv.top, width: cv.width, height: cv.height });
-      const left = Math.max(cv.left, m.left - 4 / k), right = Math.min(cv.right, m.left + m.width + 4 / k);
-      return { w, what, side, from: m.left, expected: Math.round((right - left) * k) };
+      return { w, what, side, from: m.left, expected: Math.round(m.width * k) + 8 };
     })()`) as { w: number; what: string; side: number; from: number; expected: number };
     // A width set where it fit (as before turning the phone upright): capped at 40 pixels from the window's edge.
     const wide = await evaluate(sessionId, `(document.documentElement.style.setProperty('--side', '500px'),
@@ -13529,10 +13528,11 @@ await check('open errors', async () => {
   return undefined;
 });
 // Screenshot..., in View between Mesh edge detection... and Link to this view...: disabled with no model; the model at
-// its default width, cropped to its pixels (its triangles' corners' box, worked out here from the camera) with the
-// default border; with no border its pixels on every side, with 6 six clear rows and columns on each side, the border
-// off for the window and kept; at twice the width (or the view's width), as wide and as tall as the dialog said; with a
-// transparent background (over the view's, the opaque image again); JPEG (no transparency offered); the whole window
+// full size, cropped to its pixels (its triangles' corners' box, worked out here from the camera) with the default
+// border; with no border its pixels on every side, with 6 six clear rows and columns on each side, the border kept (for
+// the window too); twice as wide, the model as it is with the background either side; half as wide, scaled down, the
+// background above and below; the ratio typed; with a transparent background (over the view's, the opaque image
+// again); JPEG (no transparency offered); the whole window
 // redrawn, as wide as the window, the controls' pixels in it and the view's; the browser's tab capture where headless
 // Chrome gives one; the choices remembered; Cancel saving nothing; the model out of view: only the window offered.
 await check('screenshot', async () => {
@@ -13591,22 +13591,21 @@ await check('screenshot', async () => {
       const done = shot.getValue().call(shot.object);
       const d = await waitFor(() => document.querySelector('dialog.cv-dialog select')?.closest('dialog'));
       if (!d) throw new Error('no Screenshot dialog: ' + document.querySelector('dialog.cv-dialog')?.textContent);
-      const [format, what, how] = d.querySelectorAll('select');
-      const width = d.querySelector('.width-row input');
+      const format = d.querySelector('select.format'), what = d.querySelector('select.what');
+      const how = d.querySelector('select.how'), q = (c) => d.querySelector('input.' + c);
+      // (A field typed and left: its change.)
+      const type = (c, v) => { q(c).value = String(v); q(c).dispatchEvent(new Event('change')); };
+      const fields = () => ({ border: +q('border').value, width: +q('width').value, height: +q('height').value,
+        aspect: +q('aspect').value });
       const shown = { format: format.value, what: what.value, how: how.value, modelOffered: !what.options[0].disabled,
-        howShown: !how.closest('label').hidden };
+        howShown: !how.closest('.row').hidden };
       if (o.what) { what.value = o.what; what.dispatchEvent(new Event('change')); }
       if (o.how) { how.value = o.how; how.dispatchEvent(new Event('change')); }
       if (o.format) { format.value = o.format; format.dispatchEvent(new Event('change')); }
-      const clear = d.querySelector('input[type=checkbox]'), border = d.querySelector('input.border');
+      const clear = q('transparent');
       shown.clearAtOpen = clear.checked;
-      shown.borderAtOpen = +border.value;
-      if (o.border !== undefined) {
-        border.value = String(o.border);
-        border.dispatchEvent(new Event('input'));
-        border.dispatchEvent(new Event('change'));
-      }
-      shown.borderDisabled = border.disabled;
+      shown.borderAtOpen = +q('border').value;
+      if (o.border !== undefined) type('border', o.border);
       if (o.transparent !== undefined) {
         clear.checked = o.transparent;
         clear.dispatchEvent(new Event('change'));
@@ -13618,14 +13617,11 @@ await check('screenshot', async () => {
         colour.dispatchEvent(new Event('input'));
       }
       shown.backgroundDisabled = colour.disabled;
-      shown.transparentShown = !clear.closest('label').hidden;
-      shown.width = +width.value;
-      if (o.width) {
-        width.value = String(o.width);
-        width.dispatchEvent(new Event('input'));
-        width.dispatchEvent(new Event('change'));
-      }
-      shown.height = d.querySelector('p.note').textContent;
+      shown.transparentShown = !clear.closest('.row').hidden;
+      // (At full size, with the border.)
+      Object.assign(shown, fields());
+      for (const c of ['width', 'height', 'aspect']) if (o[c] !== undefined) type(c, o[c]);
+      shown.typed = fields();
       d.querySelector(o.cancel ? 'button[value=cancel]' : 'button.primary').click();
       await done;
       const failed = document.querySelector('dialog.cv-dialog');
@@ -13709,8 +13705,16 @@ await check('screenshot', async () => {
     const b6 = await run({ what: 'model', format: 'png', transparent: true, border: 6 });
     const borders = { none: await edges(b0.file.bytes), six: await edges(b6.file.bytes), shown: [b0.shown.width,
       b6.shown.width] };
+    // Twice as wide: the model as it is, centred, the background either side; half as wide, scaled down to fit inside
+    // the border, the background above and below; the ratio typed, the height following.
+    const bgNow = viewer.backgroundColor();
     const m2 = await run({ what: 'model', width: 2 * model.shown.width, transparent: false, border: 4 });
-    const twice = { ...m2, image: await read(m2.file.bytes) };
+    const twice = { ...m2, image: await read(m2.file.bytes, [[0.02, 0.5], [0.98, 0.5]]),
+      bg: [bgNow >> 16, (bgNow >> 8) & 255, bgNow & 255] };
+    const half = await run({ what: 'model', width: Math.round(model.shown.width / 2) });
+    twice.half = { ...half, image: await read(half.file.bytes, [[0.5, 0.03], [0.5, 0.97]]) };
+    const square = await run({ what: 'model', aspect: -1 });
+    twice.square = { shown: square.shown, image: await read(square.file.bytes) };
     const j1 = await run({ what: 'model', format: 'jpeg' });
     const jpeg = { name: j1.file.name, accept: j1.file.accept, image: await read(j1.file.bytes),
       transparentShown: j1.shown.transparentShown };
@@ -13731,8 +13735,8 @@ await check('screenshot', async () => {
       inDetails.push([x, y]);
     }
     const detailsShown = !box.hidden && !box.classList.contains('faded') && db.width > 0;
-    const w1 = await run({ what: 'window', how: 'redraw', format: 'png' });
-    borders.window = w1.shown.borderDisabled;
+    const w1 = await run({ what: 'window', how: 'redraw', format: 'png', border: 0 });
+    borders.window = w1.shown.borderAtOpen;
     borders.remembered = m2.shown.borderAtOpen;
     // (A point of the view clear of the details box, which can reach down over the view's centre: below it then.)
     const inBox = centre[0] >= db.left && centre[0] <= db.right && centre[1] >= db.top && centre[1] <= db.bottom;
@@ -13763,7 +13767,7 @@ await check('screenshot', async () => {
     await cadViewer.idle();
     const colours = { follows: (await run({ what: 'model', format: 'png', transparent: false, cancel: true }))
       .shown.backgroundAtOpen };
-    const red = await run({ what: 'model', format: 'png', background: '#ff0000' });
+    const red = await run({ what: 'model', format: 'png', background: '#ff0000', border: 4 });
     colours.red = (await read(red.file.bytes, [[0, 0], [1, 1]])).px;
     colours.viewAfter = viewer.backgroundColor();
     viewer.setBackground(undefined);
@@ -13775,7 +13779,7 @@ await check('screenshot', async () => {
       .shown.backgroundDisabled;
     colours.opaqueOn = (await run({ what: 'model', format: 'png', transparent: false, cancel: true }))
       .shown.backgroundDisabled === false;
-    const green = await run({ what: 'window', how: 'redraw', format: 'png', background: '#00ff00' });
+    const green = await run({ what: 'window', how: 'redraw', format: 'png', background: '#00ff00', border: 0 });
     const cvr = viewer.renderer.domElement.getBoundingClientRect();
     colours.window = (await read(green.file.bytes, [[(cvr.left + 4) / innerWidth, (cvr.top + 4) / innerHeight]])).px;
     colours.viewBg = [viewBg, hex()];
@@ -13787,14 +13791,14 @@ await check('screenshot', async () => {
     ui.gui.close();
     await cadViewer.idle();
     const cover = whole();
-    const folded = (await run({ what: 'model', cancel: true })).shown.width;
+    const folded = (await run({ what: 'model', cancel: true, border: 4 })).shown.width;
     // (A folder open, so they reach down past the model's top. The window's height is still settling after headless
     // Chrome's tab capture above, whose sharing bar shrinks it: each state's own box.)
     ui.gui.open();
     ui.gui.folders[0].open();
     await cadViewer.idle();
     const coverOpen = whole();
-    const unfolded = (await run({ what: 'model', cancel: true })).shown.width;
+    const unfolded = (await run({ what: 'model', cancel: true, border: 4 })).shown.width;
     ui.gui.folders[0].close();
     const controls = { folded, unfolded, cover, coverOpen, gui: ui.gui.domElement.getBoundingClientRect().left };
     // Out of view: only the window.
@@ -13821,8 +13825,8 @@ await check('screenshot', async () => {
   const bs = a.borders;
   expect(JSON.stringify(bs.none.clear) === '[0,0,0,0]' && JSON.stringify(bs.six.clear) === '[6,6,6,6]' &&
     bs.six.size[0] === bs.none.size[0] + 12 && bs.six.size[1] === bs.none.size[1] + 12 &&
-    bs.shown[1] === bs.six.size[0] && bs.window === true && bs.remembered === 6,
-    `the border: none, the model's pixels on every side; 6, six clear pixels on each; off for the window; kept: ` +
+    bs.shown[1] === bs.six.size[0] && bs.window === 4 && bs.remembered === 6,
+    `the border: none, the model's pixels on every side; 6, six clear pixels on each; kept, for the window too: ` +
     JSON.stringify(bs));
   expect(near(m.image.px[0], m.view[0], 24), `the model's pixels the view's: ${j}`);
   const c = a.clear;
@@ -13830,10 +13834,17 @@ await check('screenshot', async () => {
     c.full > c.pixels / 20 && c.off <= (c.pixels - c.none - c.full) / 4 && a.bg[0] === a.bg[1] &&
     a.twice.shown.clearAtOpen === true,
     `a transparent background (over the view's, the opaque image again): ${JSON.stringify(c)} ${JSON.stringify(a.bg)}`);
-  const t = a.twice, said = /^Height: (\d+) pixels/.exec(t.shown.height);
-  expect(t.image.width > m.image.width && t.image.width <= 2 * m.image.width && !!said &&
-    t.image.height === +said[1]!, `wider: as wide and tall as the dialog said: ${t.image.width} x ` +
-    `${t.image.height}, ${t.shown.height}`);
+  const t = a.twice, tj = JSON.stringify({ ...t, file: undefined, half: { ...t.half, file: undefined } });
+  expect(t.image.width === 2 * m.image.width && t.image.height === m.image.height && t.shown.typed.height ===
+    m.image.height && t.shown.typed.aspect === Math.round(1000 * t.image.width / t.image.height) / 1000 &&
+    near(t.image.px[0], t.bg, 2) && near(t.image.px[1], t.bg, 2),
+    `twice as wide: the size typed, the background either side: ${tj}`);
+  const h = t.half;
+  expect(h.image.width === Math.round(m.image.width / 2) && h.image.height === m.image.height &&
+    near(h.image.px[0], t.bg, 2) && near(h.image.px[1], t.bg, 2),
+    `half as wide: the model scaled down, the background above and below: ${tj}`);
+  expect(t.square.shown.typed.aspect === 1 && t.square.image.width === m.image.width &&
+    t.square.image.height === m.image.width, `the ratio typed (its size): square: ${tj}`);
   expect(a.jpeg.name === 'as1.jpg' && a.jpeg.accept.includes('.jpg') && JSON.stringify(a.jpeg.image.magic) ===
     '[255,216]' && a.jpeg.image.width === m.image.width && !a.jpeg.transparentShown, `JPEG: ${j}`);
   const w = a.win;
@@ -13862,10 +13873,11 @@ await check('screenshot', async () => {
     `the model under the controls taken whole, folded or open: ${JSON.stringify(a.controls)}`);
   return undefined;
 });
-// Screenshot... at two device pixels a CSS pixel: widths in device pixels, the model's at the canvas's resolution, the
-// window's at the screen's; Full size back to them after a width is typed, per what's shown; a width past the most
-// clamped (the window's; the model's, the view's it's read from); the model wider than its box: the image as wide as
-// asked, one view pixel each (its centre's pixel the view's at the crop's centre), more of the view around it.
+// Screenshot... at two device pixels a CSS pixel, the dialog's size fields: labels left of their controls; Full size
+// left of Cancel, leaving the dialog open; no note under them. The model at full size, its pixels (the view's, in
+// device pixels) with a border of 4; the window's, the screen's with none (the border following what's shown till
+// it's typed, then kept). Width or height typed, the ratio follows; the ratio typed (its size), the height; the border
+// typed, the size by twice the change; a side past 10000 cut to it; Full size back. The image as the fields said.
 await check('screenshot device pixels', async () => {
   const r = (await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;
@@ -13885,48 +13897,73 @@ await check('screenshot device pixels', async () => {
     const shot = ui.controls().find((c) => c.key === 'Screenshot...');
     const done = shot.getValue().call(shot.object);
     const d = await waitFor(() => document.querySelector('dialog.cv-dialog select')?.closest('dialog'));
-    const [, what] = d.querySelectorAll('select');
-    const width = d.querySelector('.width-row input'), full = d.querySelector('button.full-size');
-    const note = () => d.querySelector('p.note').textContent;
-    const type = (v) => { width.value = String(v); width.dispatchEvent(new Event('input'));
-      width.dispatchEvent(new Event('change')); return +width.value; };
-    const show = (v) => { what.value = v; what.dispatchEvent(new Event('change')); return +width.value; };
-    const cv = viewer.renderer.domElement, rc = cv.getBoundingClientRect();
-    const out = { dpr: devicePixelRatio, canvas: [cv.width, rc.width], inner: innerWidth,
+    const what = d.querySelector('select.what'), q = (c) => d.querySelector('input.' + c);
+    const full = d.querySelector('button[value=full]');
+    const f = () => ({ border: +q('border').value, width: +q('width').value, height: +q('height').value,
+      aspect: +q('aspect').value });
+    const type = (c, v) => { q(c).value = String(v); q(c).dispatchEvent(new Event('change')); return f(); };
+    const show = (v) => { what.value = v; what.dispatchEvent(new Event('change')); return f(); };
+    const cv = viewer.renderer.domElement, rc = cv.getBoundingClientRect(), k = cv.width / rc.width;
+    const m = viewer.modelCover({ left: rc.left, top: rc.top, width: rc.width, height: rc.height });
+    // Each label's box and its control's: on one line, the label left.
+    const rows = [...d.querySelectorAll('.shot-grid .row')].filter((x) => !x.hidden).map((x) => {
+      const [l, c] = [...x.children].map((e) => e.getBoundingClientRect());
+      return { label: x.children[0].textContent, left: l.right <= c.left,
+        line: Math.abs((l.top + l.bottom) / 2 - (c.top + c.bottom) / 2) < 8 };
+    });
+    // The buttons left to right.
+    const buttons = [...d.querySelectorAll('.buttons button')].sort((x, y) => x.getBoundingClientRect().left -
+      y.getBoundingClientRect().left).map((x) => x.textContent);
+    const out = { dpr: devicePixelRatio, k, inner: [innerWidth, innerHeight], cover: [Math.round(m.width * k),
+      Math.round(m.height * k)], rows, buttons, notes: d.querySelectorAll('p.note').length,
       // (A new page: the view's background, not one chosen in the last page's dialog.)
-      background: [d.querySelector('input.background').value,
-        '#' + viewer.backgroundColor().toString(16).padStart(6, '0')],
-      label: what.options[0].textContent, fullText: full?.textContent };
+      background: [q('background').value, '#' + viewer.backgroundColor().toString(16).padStart(6, '0')],
+      shows: [...what.options].map((o) => o.textContent) };
     out.model = show('model');
-    out.typed = type(123);
+    out.typedW = type('width', 123);
+    out.typedH = type('height', 77);
+    out.typedA = type('aspect', -1.5);
     full.click();
-    out.back = +width.value;
+    out.back = f();
+    out.open = d.open && d.isConnected;
     out.window = show('window');
-    out.windowClamped = type(99999);
+    out.windowCut = type('width', 99999);
     full.click();
-    out.windowBack = +width.value;
+    out.windowBack = f();
     out.model2 = show('model');
-    out.modelClamped = type(99999);
-    out.wider = type(Math.min(out.model * 2, Math.floor(rc.width * cv.width / rc.width)));
-    out.note = note();
+    out.border5 = type('border', 5);
+    out.window5 = show('window');
+    out.model3 = show('model');
+    out.wider = type('width', 2 * out.model3.width);
     d.querySelector('button.primary').click();
     await done;
     const bm = await createImageBitmap(new Blob([bytes]));
     out.image = [bm.width, bm.height];
     return out;
   })()`, { scale: 2 })).after as Record<string, any>;
-  const j = JSON.stringify(r), k = r.canvas[0] / r.canvas[1];
-  expect(r.dpr === 2 && k === 2 && r.label === 'The model (cropped to it)' && r.fullText === 'Full size' &&
-    r.background[0] === r.background[1],
+  const j = JSON.stringify(r), r3 = (x: number) => Math.round(1000 * x) / 1000;
+  const is = (x: object, y: object) => JSON.stringify(x) === JSON.stringify(y);
+  expect(r.dpr === 2 && r.k === 2 && is(r.shows, ['Model only', 'Whole window']) && r.background[0] === r.background[1],
     `two device pixels a CSS pixel; the choices' names: ${j}`);
-  expect(r.model > 0 && r.typed === 123 && r.back === r.model && r.model2 === r.model,
-    `the model at full size, in device pixels; Full size back to it: ${j}`);
-  expect(r.window === 2 * r.inner && r.windowClamped === r.window && r.windowBack === r.window,
-    `the window in device pixels, clamped to it, Full size back to it: ${j}`);
-  expect(r.modelClamped === r.canvas[0] && r.modelClamped <= r.window, `the model's clamped to the view's: ${j}`);
-  const said = /^Height: (\d+) pixels/.exec(r.note);
-  expect(r.wider > r.model && r.image[0] === r.wider && !!said && r.image[1] === +said[1]! &&
-    /more of the view around it/.test(r.note), `wider than its box: as wide as asked, as the dialog said: ${j}`);
+  expect(is(r.rows.map((x: { label: string }) => x.label), ['Format', 'Shows', 'Transparent background', 'Background',
+    'Border (px)', 'Width (px)', 'Height (px)', 'Aspect ratio']) &&
+    r.rows.every((x: { left: boolean; line: boolean }) => x.left && x.line) &&
+    is(r.buttons, ['Full size', 'Cancel', 'Save...']) && r.notes === 0,
+  `labels left of their controls; Full size left of Cancel; no note: ${j}`);
+  const [cw, ch] = r.cover as [number, number], at = (w: number, h: number, b: number) =>
+    ({ border: b, width: w, height: h, aspect: r3(w / h) });
+  expect(is(r.model, at(cw + 8, ch + 8, 4)), `the model: its pixels, in device pixels, a border of 4: ${j}`);
+  expect(is(r.typedW, at(123, ch + 8, 4)) && is(r.typedH, at(123, 77, 4)) && is(r.typedA, { border: 4, width: 123,
+    height: 82, aspect: 1.5 }) && is(r.back, r.model) && r.open,
+  `width and height typed, the ratio following; the ratio, the height; Full size back, the dialog open: ${j}`);
+  const [iw, ih] = (r.inner as number[]).map((x) => 2 * x) as [number, number];
+  expect(is(r.window, at(iw, ih, 0)) && is(r.windowCut, at(10000, ih, 0)) && is(r.windowBack, r.window) &&
+    is(r.model2, r.model), `the window: the screen's pixels, no border; past 10000 cut; the border per what's shown: ${
+    j}`);
+  expect(is(r.border5, at(cw + 10, ch + 10, 5)) && is(r.window5, at(iw + 10, ih + 10, 5)) &&
+    is(r.model3, r.border5), `the border typed: the size by twice the change, kept for the window: ${j}`);
+  expect(is(r.wider, at(2 * (cw + 10), ch + 10, 5)) && is(r.image, [r.wider.width, r.wider.height]),
+    `the image as the fields said: ${j}`);
   return undefined;
 });
 // File's Save...: disabled with no model; the save dialog (File System Access, stubbed) suggested the file's name (a
