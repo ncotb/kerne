@@ -27,6 +27,7 @@ double tc_part_size(const uint8_t* data, int size);
 int tc_num_vertices();
 const float* tc_positions();
 const float* tc_normals();
+const uint32_t* tc_split_of();
 int tc_num_indices();
 const uint32_t* tc_indices();
 int tc_num_faces();
@@ -221,6 +222,7 @@ napi_value array(napi_env env, napi_callback_info info) {
   if (s == "positions") return copy(env, f32, tc_positions(), size_t(tc_num_vertices()) * 3, 4);
   if (s == "normals") return copy(env, f32, tc_normals(), size_t(tc_num_vertices()) * 3, 4);
   if (s == "indices") return copy(env, u32, tc_indices(), size_t(tc_num_indices()), 4);
+  if (s == "splitOf") return copy(env, u32, tc_split_of(), size_t(tc_num_vertices()), 4);
   if (s == "faces") return copy(env, u32, tc_faces(), size_t(tc_num_faces()) * 3, 4);
   if (s == "edges") return copy(env, u32, tc_edges(), size_t(tc_num_edges()) * 4, 4);
   if (s == "edgeAngles") return copy(env, f32, tc_edge_angles(), size_t(tc_num_edges()), 4);

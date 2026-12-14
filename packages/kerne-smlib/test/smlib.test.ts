@@ -378,12 +378,12 @@ test('edges: ids, kinds, dihedral angles, and points on mesh vertices', { skip }
 });
 
 test('the deflection: honoured, and finer meshes finer; the same bytes the same mesh', { skip }, async () => {
-  // (spheres' rows without ids, so the deflection is checked on the cylinder alone: on the spheres the far point
-  // grows at the finest deflection, unexplained; kerne-smlib's docs/dev-notes.md.)
-  const cyl = MODELS.seamCylinder().finish(), sph = idsClearedAbove(MODELS.spheres().finish(), 0);
-  for (const d of [cyl, sph]) {
+  // (The spheres at 0.1 and 0.01 only: at 0.001 SMLib's mesh of the whole sphere is 0.068 off it, cad-oracle's
+  // judge and the closed form agreeing; kerne-smlib's docs/dev-notes.md.)
+  const cyl = MODELS.seamCylinder().finish(), sph = MODELS.spheres().finish();
+  for (const [d, lins] of [[cyl, [0.1, 0.01, 0.001]], [sph, [0.1, 0.01]]] as const) {
     let last = 0;
-    for (const lin of [0.1, 0.01, 0.001]) {
+    for (const lin of lins) {
       const r = await mesh(d, lin);
       const s = sides(d, r);
       assert.ok(s.far <= lin * 1.01, `deflection ${lin}: ${s.far}`);

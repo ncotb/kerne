@@ -927,6 +927,10 @@ TEST_CASE("thinTiltLimit (0.02 by default): a face over its patch meshed again h
   PartMesher off(m, o);
   REQUIRE(off.face(0).status == cadgeom::Status::ok);
   CHECK_EQ(off.thinRemeshed(), 0);
+  // (The record: nothing judged with the limit off.)
+  CHECK_EQ(off.thinRecord(0).ratio, 0.0);
+  CHECK_EQ(off.thinRecord(0).held, 0);
+  const size_t offTriangles = off.face(0).triangles.size() / 3;
   // (Under 1% over its patch: not meshed again at 1%, bit for bit as off.)
   {
     PartOptions p = o;
@@ -934,6 +938,13 @@ TEST_CASE("thinTiltLimit (0.02 by default): a face over its patch meshed again h
     PartMesher within(m, p);
     CHECK_EQ(within.thinRemeshed(), 0);
     CHECK(sameMesh(within.face(0), off.face(0)));
+    // (Judged, not held: its ratio its mesh's, over 1 and under 1.01; its triangles as they were.)
+    const ThinRecord& r = within.thinRecord(0);
+    CHECK_EQ(r.ratio, off.face(0).patchRatio);
+    CHECK(r.ratio > 1);
+    CHECK(r.ratio <= 1.01);
+    CHECK_EQ(r.held, 0);
+    CHECK_EQ(r.trianglesBefore, offTriangles);
   }
   // (At any limit under its excess it's meshed again; capped at its first meshing's points, the second is capped and
   // not kept: the first put back, as with the limit off.)
@@ -948,11 +959,19 @@ TEST_CASE("thinTiltLimit (0.02 by default): a face over its patch meshed again h
   CHECK_EQ(capped.thinRemeshed(), 1);
   CHECK_EQ(capped.thinKept(), 0);
   CHECK(sameMesh(capped.face(0), cappedOff.face(0)));
+  CHECK_EQ(capped.thinRecord(0).held, 1);
+  CHECK_EQ(capped.thinRecord(0).ratio, cappedOff.face(0).patchRatio);
+  CHECK_EQ(capped.thinRecord(0).trianglesBefore, cappedOff.face(0).triangles.size() / 3);
   // (Uncapped, kept: its thin triangles held, so no fewer points.)
   o.maxPointsPerFace = -1;
   PartMesher kept(m, o);
   CHECK_EQ(kept.thinRemeshed(), 1);
   if (kept.thinKept() == 1) CHECK(kept.face(0).points.size() >= off.face(0).points.size());
+  // (Recorded as held, kept or put back as the pass decided (this face sits near the halving rule's line, kept as
+  // WebAssembly and not by this test's native build, under the sanitizers), its triangles before the first meshing's.)
+  CHECK_EQ(kept.thinRecord(0).held, kept.thinKept() == 1 ? 2 : 1);
+  CHECK_EQ(kept.thinRecord(0).ratio, off.face(0).patchRatio);
+  CHECK_EQ(kept.thinRecord(0).trianglesBefore, offTriangles);
   // (Faces within the limit: no meshing again, bit for bit as off.)
   for (const char* name : {"longBand", "quarterDisc", "wholeTorus", "torusOuterBand"}) {
     cadgeom::Model n = load(name);
