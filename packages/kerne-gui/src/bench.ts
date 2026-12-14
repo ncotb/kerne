@@ -51,6 +51,7 @@ function cases(base: RenderSettings): Case[] {
     { name: 'no edges', render: { edges: false }, clear: 'none' },
     { name: `${other} edges`, render: { edgeStyle: other }, clear: 'none' },
     { name: 'AO quality Performance', render: { aoQuality: 'Performance' }, clear: 'none' },
+    { name: 'AO by GTAO', render: { aoMethod: 'gtao' }, clear: 'none' },
     { name: 'no AO, SMAA or edges', render: { ao: false, smaa: false, edges: false }, clear: 'none' },
     { name: 'all at 0.3, sorted', render: { peel: false }, clear: 'all' },
     ...[1, 2, 3, 4, 5, 6, 7, 8].map((k): Case => ({ name: 'all at 0.3, peeled', render: { peel: true, peelLayers: k },

@@ -41,7 +41,7 @@ import { DEFAULT_RENDER, EDGES, renderFor, REVEAL, TRANSPARENT, VERTICES, type R
 import { TriangleEdges } from './triangle-edges.ts';
 import { dotPixels, setDotSize, vertexDiameter, type DiscMaterial } from './vertex-points.ts';
 import { LONG_PRESS_MS } from './context-menu.ts';
-import { matte, scaledCanvas, type Circle, type Rect } from './screenshot.ts';
+import { coverBox, matte, scaledCanvas, type Circle, type Rect } from './screenshot.ts';
 import type { FromModelWorker, ToModelWorker } from './model-worker.ts';
 import { DEFAULT_DETECTION, type DetectOn, type EdgeDetection } from './edges.ts';
 import type { EdgeAnswer, EdgeRequest } from './edge-worker.ts';
@@ -2262,7 +2262,37 @@ export class Viewer {
       this.draw(false);
       return scaledCanvas(canvas, px, width);
     }
-    // Drawn on black and on white, each read in the task that drew it, the background put back after (matte).
+    const { black, white } = this.onBlackAndWhite(px);
+    const c = Object.assign(document.createElement('canvas'), { width: px.width, height: px.height });
+    c.getContext('2d')!.putImageData(new ImageData(matte(black.data, white.data), px.width, px.height), 0, 0);
+    return scaledCanvas(c, { left: 0, top: 0, width: px.width, height: px.height }, width);
+  }
+
+  /**
+   * The box of the pixels the model covers within `area` (the window's CSS pixels), drawn now, in the window's CSS
+   * pixels at the canvas's resolution (coverBox); undefined if it covers none there.
+   */
+  modelCover(area: Rect): Rect | undefined {
+    const canvas = this.renderer.domElement, r = canvas.getBoundingClientRect();
+    const k = canvas.width / r.width;
+    const left = Math.max(0, Math.floor((area.left - r.left) * k));
+    const top = Math.max(0, Math.floor((area.top - r.top) * k));
+    const right = Math.min(canvas.width, Math.ceil((area.left + area.width - r.left) * k));
+    const bottom = Math.min(canvas.height, Math.ceil((area.top + area.height - r.top) * k));
+    if (right <= left || bottom <= top) return undefined;
+    const px = { left, top, width: right - left, height: bottom - top };
+    const { black, white } = this.onBlackAndWhite(px);
+    const b = coverBox(black.data, white.data, px.width, px.height);
+    return b && { left: r.left + (px.left + b.left) / k, top: r.top + (px.top + b.top) / k, width: b.width / k,
+      height: b.height / k };
+  }
+
+  /**
+   * Part of the view (`px`, the canvas's pixels) drawn now on black and on white, each read in the task that drew it,
+   * the background put back after.
+   */
+  private onBlackAndWhite(px: Rect): { black: ImageData; white: ImageData } {
+    const canvas = this.renderer.domElement;
     const bg = this.scene.background as THREE.Color, was = bg.getHex();
     const on = (hex: number) => {
       bg.setHex(hex);
@@ -2272,17 +2302,12 @@ export class Viewer {
       g.drawImage(canvas, px.left, px.top, px.width, px.height, 0, 0, px.width, px.height);
       return g.getImageData(0, 0, px.width, px.height);
     };
-    let black, white;
     try {
-      black = on(0x000000);
-      white = on(0xffffff);
+      return { black: on(0x000000), white: on(0xffffff) };
     } finally {
       bg.setHex(was);
       this.draw();
     }
-    const c = Object.assign(document.createElement('canvas'), { width: px.width, height: px.height });
-    c.getContext('2d')!.putImageData(new ImageData(matte(black.data, white.data), px.width, px.height), 0, 0);
-    return scaledCanvas(c, { left: 0, top: 0, width: px.width, height: px.height }, width);
   }
 
   /**

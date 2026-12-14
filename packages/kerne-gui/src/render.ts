@@ -1,7 +1,8 @@
 // The rendering style, after the sibling cadrender prototype (docs/dev-notes.md): Phong faces, ambient occlusion by
 // N8AO (with postprocessing, which it imports), SMAA antialiasing, and the faces' edges. Frames are composed by
 // three.js's EffectComposer: N8AO's pass renders the scene and darkens it, SMAA smooths it; without AO, a plain render
-// pass and the output pass (colour space) stand in.
+// pass and the output pass (colour space) stand in. AO by three.js's GTAO instead (`aoMethod`, to compare the two):
+// the plain render, then FrameGtao darkening it from that render's depth, then the output pass.
 //
 // The AO radius is in screen pixels: CAD models are viewed at every scale. Edges are on a layer of their own (EDGES,
 // style.ts), so showing them is the camera's business, apart from each node's own hidden flag. Transparent faces are
@@ -24,6 +25,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { N8AOPass } from 'n8ao';
 import { DEFAULT_RENDER, EDGES, REVEAL, TRANSPARENT, type RenderSettings } from './style.ts';
@@ -142,10 +144,54 @@ export class RevealPass extends Pass {
   }
 }
 
+/** GTAO's samples a pixel, and its denoiser's, for each of N8AO's quality modes. */
+const GTAO_SAMPLES: Record<RenderSettings['aoQuality'], [number, number]> = { Performance: [8, 8], Low: [12, 12],
+  Medium: [16, 16], High: [24, 16], Ultra: [32, 16] };
+
+/**
+ * three.js's GTAO darkening the frame from the frame's own depth (the plain render's, before it), its normals made
+ * from that depth: so it sees what the frame shows (the section caps, drawn through the stencil, and the cuts), where
+ * its own render of the scene with one material for all would lose the caps' stencil. The composer's buffers swap
+ * from frame to frame, so the depth is the read buffer's, taken each frame. The radius is in screen pixels (`pixels`,
+ * as N8AO's), made a length in the world each frame from the orthographic camera, and the depth beyond which a sample
+ * is ignored (`thickness`) that length too. Not GTAO's own screen-space radius: it measures its pixels from the
+ * frustum's centre, which the pan and the tree's side of the view move off the axis (setViewOffset), giving a radius
+ * too large, or negative (the AO inverted), that changes as the view pans and zooms.
+ */
+export class FrameGtao extends GTAOPass {
+  /** The radius, in the pass's pixels. */
+  pixels = 32;
+  /** The depth of the frame it last darkened (for the passes after it: TransparentPass, RevealPass, the peel). */
+  frameDepth?: THREE.DepthTexture;
+
+  override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget,
+    delta: number, mask: boolean): void {
+    const d = read.depthTexture ?? undefined;
+    if (d && d !== this.depthTexture) {
+      const type = this.gtaoMaterial.defines.NORMAL_VECTOR_TYPE;
+      this.setGBuffer(d);
+      // (Normals from the depth now, not from a render of its own: the shaders built again, once.)
+      if (this.gtaoMaterial.defines.NORMAL_VECTOR_TYPE !== type) {
+        this.gtaoMaterial.needsUpdate = true;
+        this.pdMaterial.needsUpdate = true;
+      }
+    }
+    this.frameDepth = d;
+    const cam = this.camera as THREE.OrthographicCamera;
+    if (cam.isOrthographicCamera) {
+      const radius = (cam.top - cam.bottom) / cam.zoom / this.height * this.pixels;
+      this.gtaoMaterial.uniforms.radius!.value = radius;
+      this.gtaoMaterial.uniforms.thickness!.value = radius;
+    }
+    super.render(renderer, write, read, delta, mask);
+  }
+}
+
 /** The composer and its passes, set from the settings. */
 export class Composer {
   private readonly composer: EffectComposer;
   private readonly n8ao: N8AOPass;
+  private readonly gtao: FrameGtao;
   private readonly plain: RenderPass;
   private readonly output: OutputPass;
   private readonly smaa: SMAAPass;
@@ -177,6 +223,7 @@ export class Composer {
     // first changed N8AO looks for transparency itself, a traversal of the scene every frame: changed now, and back.
     this.n8ao.configuration.transparencyAware = true;
     this.n8ao.configuration.transparencyAware = false;
+    this.gtao = new FrameGtao(scene, camera, width, height);
     this.plain = new RenderPass(scene, camera);
     this.output = new OutputPass();
     this.smaa = new SMAAPass();
@@ -190,8 +237,9 @@ export class Composer {
     // off. N8AO's depth copied in by the first of them; the transparent faces' own depth then kept for the ghosts.)
     const over = !!this.transparent || !!this.reveal;
     this.n8ao.configuration.gammaCorrection = !over;
-    const beauty = s.ao ? () => (this.n8ao as unknown as { beautyRenderTarget: THREE.WebGLRenderTarget })
-      .beautyRenderTarget.depthTexture ?? undefined : undefined;
+    const n8ao = s.ao && s.aoMethod === 'n8ao', gtao = s.ao && s.aoMethod === 'gtao';
+    const beauty = n8ao ? () => (this.n8ao as unknown as { beautyRenderTarget: THREE.WebGLRenderTarget })
+      .beautyRenderTarget.depthTexture ?? undefined : gtao ? () => this.gtao.frameDepth : undefined;
     if (this.transparent) this.transparent.depth = beauty;
     if (this.reveal) this.reveal.depth = this.transparent ? undefined : beauty;
     if (this.peel) {
@@ -199,10 +247,11 @@ export class Composer {
       this.peel.layers = s.peelLayers;
       if (!s.peel) this.peel.dispose();
     }
-    this.composer.addPass(s.ao ? this.n8ao : this.plain);
+    this.composer.addPass(n8ao ? this.n8ao : this.plain);
+    if (gtao) this.composer.addPass(this.gtao);
     if (this.transparent) this.composer.addPass(s.peel && this.peel ? this.peel : this.transparent);
     if (this.reveal) this.composer.addPass(this.reveal);
-    if (!s.ao || over) this.composer.addPass(this.output);
+    if (!n8ao || over) this.composer.addPass(this.output);
     if (s.smaa) this.composer.addPass(this.smaa);
     if (this.final) this.composer.addPass(this.final);
     const c = this.n8ao.configuration;
@@ -211,6 +260,11 @@ export class Composer {
     c.screenSpaceRadius = true;
     c.aoRadius = s.aoRadius;
     c.distanceFalloff = 0.2;
+    // (GTAO's radius set by FrameGtao each frame; its intensity an exponent, as N8AO's.)
+    const [samples, denoise] = GTAO_SAMPLES[s.aoQuality];
+    this.gtao.pixels = s.aoRadius;
+    this.gtao.updateGtaoMaterial({ screenSpaceRadius: false, scale: s.aoIntensity, samples });
+    this.gtao.updatePdMaterial({ samples: denoise });
     if (s.edges) this.camera.layers.enable(EDGES);
     else this.camera.layers.disable(EDGES);
   }
