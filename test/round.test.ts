@@ -2,6 +2,7 @@
 // going past a failure, and refuses to empty a directory it didn't make; a check's mesher answers from a cache another
 // process filled, and is the plain StepTessellator outside a round.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,16 +16,16 @@ import { MARKER, emptyCache, roundArgs, runRound } from '../corpus_checks/round.
 import { defaultList } from '../corpus_checks/corpus.ts';
 import { cachedMesher, convertCacheArgs } from '../corpus_checks/mesh-cache.ts';
 
-// A check: prints its arguments, what the cache holds besides the marker, its IDLE_MS and the log it was asked for,
-// then adds its own name to it; exits with the code its name ends in (`b3` exits 3). It says it makes a second log,
-// `<name>_more`, and runs only when run directly, as the checks do.
+// A check: prints its arguments, what the cache holds besides the marker, its IDLE_MS, the log it was asked for and
+// its RUN_AS, then adds its own name to it; exits with the code its name ends in (`b3` exits 3). It says it makes a
+// second log, `<name>_more`, and runs only when run directly, as the checks do.
 const FIXTURE = (name: string) => `import fs from 'node:fs';
 import path from 'node:path';
 export const logs = { ${name}: { args: ['own'] }, ${name}_more: { args: ['more', '5'], env: { X: '1' } } };
 if (import.meta.main) {
 const dir = process.env.MESH_CACHE, name = path.basename(process.argv[1], '.ts');
 console.log(JSON.stringify({ args: process.argv.slice(2), seen: fs.readdirSync(dir).filter((e) => e !== '${MARKER}')
-  .sort(), idle: process.env.IDLE_MS, log: process.env.CORPUS_LOG }));
+  .sort(), idle: process.env.IDLE_MS, log: process.env.CORPUS_LOG, runAs: process.env.RUN_AS }));
 process.stderr.write('progress ' + name + '\\n');
 fs.writeFileSync(path.join(dir, name), '');
 process.exit(Number(/\\d$/.exec(name)?.[0] ?? 0));
@@ -61,6 +62,11 @@ test('runRound: the cache emptied first, then shared by the checks in order; a f
         delete process.env.IDLE_MS;
       }
       assert.equal(log('a').idle, '1234');
+      // tess-kerne's build given to every check (none said where not given: RUN_AS unset here).
+      assert.equal(process.env.RUN_AS, undefined);
+      assert.equal(log('c').runAs, undefined);
+      await runRound({ checks: ['c', 'a'], checksDir, cacheDir, outDir, args: [], stderr: quiet(), runAs: 'wasm' });
+      assert.deepEqual([log('c').runAs, log('a').runAs], ['wasm', 'wasm']);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -187,4 +193,17 @@ test('roundArgs: no list or size, each check its own defaults; either, the list 
   assert.deepEqual(roundArgs('a.txt', undefined), [path.resolve('a.txt'), '1000']);
   assert.deepEqual(roundArgs(undefined, '2'), [defaultList, '2']);
   assert.deepEqual(roundArgs('a.txt', '2'), [path.resolve('a.txt'), '2']);
+});
+
+test('round.ts: a tess-kerne build it doesn\'t know, given or in the environment, stops it before any check runs',
+  { timeout: 60_000 }, () => {
+  const script = new URL('../corpus_checks/round.ts', import.meta.url).pathname;
+  const env = { ...process.env };
+  delete env.RUN_AS;
+  // (No check named so would ever run: the refusal comes first.)
+  const given = spawnSync(process.execPath, [script, '--run-as', 'auto', 'no_such_check'], { encoding: 'utf8', env });
+  assert.equal(given.status, 2);
+  const inEnv = spawnSync(process.execPath, [script, 'no_such_check'], { encoding: 'utf8',
+    env: { ...env, RUN_AS: 'auto' } });
+  assert.equal(inEnv.status, 2);
 });

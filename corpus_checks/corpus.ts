@@ -58,12 +58,12 @@ export function plantedPart(where: string, every = 10): boolean {
 }
 
 /**
- * A check's first lines: the host's, then on a planted run (PLANT set) the banner that keeps its log from passing for
- * a reference one.
+ * A check's first lines: the host's, then `extra` where given (run_as.ts's line, in the checks that mesh with
+ * tess-kerne), then on a planted run (PLANT set) the banner that keeps its log from passing for a reference one.
  */
-export async function checkHeader(): Promise<string> {
-  const host = await hostLine();
-  return process.env.PLANT ? `${host}\n${PLANTED_BANNER}` : host;
+export async function checkHeader(extra?: string): Promise<string> {
+  const lines = [await hostLine(), ...(extra ? [extra] : []), ...(process.env.PLANT ? [PLANTED_BANNER] : [])];
+  return lines.join('\n');
 }
 export const PLANTED_BANNER = 'PLANTED RUN: not a reference log';
 
