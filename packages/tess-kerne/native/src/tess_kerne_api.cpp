@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "cad_analysis.h"
 #include "cad_geom/project.h"
 #include "cad_geom/surface.h"
 #include "tess_kerne/expected_counts.h"
@@ -144,9 +145,12 @@ thread_local bool meshCurls = PartOptions{}.meshCurls;
 thread_local bool failFoldedFans = PartOptions{}.failFoldedFans;
 // PartOptions::consistentFans and apexCorners for the next calls.
 thread_local bool consistentFans = true, apexCorners = true;
-// PartOptions::analysis for the next calls: the caller's buffer, kept alive by it until set again.
+// PartOptions::analysis for the next calls: the caller's buffer, kept alive by it until set again, or analysisCopy.
 thread_local const uint8_t* analysis = nullptr;
 thread_local size_t analysisSize = 0;
+// (An analysis given at an address not 8-byte aligned, copied: cba_open refuses such a buffer, and a binding's
+// caller may hand any view, one deserialized from a worker's message at any offset.)
+thread_local std::vector<uint64_t> analysisCopy;
 
 void put(std::vector<float>& out, Vec3 p, const double* o) {
   out.insert(out.end(), {static_cast<float>(p.x - o[0]), static_cast<float>(p.y - o[1]),
@@ -247,7 +251,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 33; }
+int tc_api_version() { return 34; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -388,12 +392,20 @@ void tc_set_fail_folded_fans(int on) { failFoldedFans = on != 0; }
 void tc_set_fan_rules(int consistent, int corners) { consistentFans = consistent != 0, apexCorners = corners != 0; }
 
 /**
- * The model's analysis buffer for the next calls (PartOptions::analysis: 8-byte aligned, held by the caller until
- * set again), or none (size 0).
+ * The model's analysis buffer for the next calls (PartOptions::analysis), or none (size 0): held by the caller until
+ * set again where it's 8-byte aligned, else copied. One that isn't an analysis buffer is reported by the next
+ * tc_tessellate's "analysisRefused" and not used.
  */
 void tc_set_analysis(const uint8_t* data, int size) {
-  analysis = size > 0 ? data : nullptr;
   analysisSize = size > 0 ? static_cast<size_t>(size) : 0;
+  analysis = size > 0 ? data : nullptr;
+  if (analysis && (reinterpret_cast<uintptr_t>(analysis) & 7) != 0) {
+    analysisCopy.assign((analysisSize + 7) / 8, 0);
+    std::memcpy(analysisCopy.data(), data, analysisSize);
+    analysis = reinterpret_cast<const uint8_t*>(analysisCopy.data());
+  } else {
+    std::vector<uint64_t>().swap(analysisCopy);
+  }
 }
 
 /** tc_tessellate's meshing, which may throw (std::bad_alloc). */
@@ -470,6 +482,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     return -1;
   }
   const SurfaceFaces surfaceFaces(m);
+  cba_view analysisViews[CBA_COLUMN_COUNT];
+  const bool analysisRefused = analysis && cba_open(analysis, analysisSize, analysisViews) != 0;
   const double o[3] = {ox, oy, oz};
   double partLength = 0;
   PartOptions opts = partOptions(m, linear, angular, partLength);
@@ -830,7 +844,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     tangles += "]";
   }
   tangles += "]";
-  result.diag = "{\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
+  result.diag = std::string("{\"analysisRefused\":") + (analysisRefused ? "true" : "false") +
+    ",\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
     ids(failedStatus) + ",\"failedCause\":" + causes + ",\"failedCode\":" + codes + ",\"failedFigures\":" + figures +
     ",\"refused\":" + ids(refused) +
     ",\"unsplit\":" + ids(unsplit) + ",\"unsettled\":" + ids(unsettled) + ",\"fanned\":" + ids(fanned) +

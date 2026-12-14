@@ -51,6 +51,11 @@ export interface KerneDiagnosticData {
    */
   'kerne.nativeUnavailable': { kind: 'missing' | 'loadFailed' | 'apiVersion' | 'notNode'; file: string;
     reason: string };
+  /**
+   * The part's analysis (healing's: its p-curves as placed, its tolerances), of `size` bytes, wasn't an analysis
+   * buffer, so the part was meshed without it.
+   */
+  'kerne.analysisRefused': { size: number };
   /** Faces whose point cap memoryBudget (bytes) lowered: each one's cap from and to. */
   'kerne.memoryCapped': { faces: { face: number; from: number; to: number }[]; budget: number };
   /** Elementary faces meshed at a larger stretch cap (elementaryStretchBudget): each one's stretch. */
@@ -133,6 +138,8 @@ export const KERNE_MESSAGES: { readonly [C in keyof KerneDiagnosticData]: (data:
     + `native build: ${kind === 'missing' ? `no ${file} for this platform` : kind === 'notNode' ? 'not in Node'
       : kind === 'apiVersion' ? `${file} is of another API version: rebuild it (build.sh native)`
         : `${file} failed to load (${reason})`}`,
+  'kerne.analysisRefused': ({ size }) => `tess-kerne meshed the part without its analysis (healing's p-curves and `
+    + `tolerances): its ${count(size)} bytes are not an analysis buffer`,
   'kerne.memoryCapped': ({ faces, budget }) => `${faces.length} ${faces.length === 1 ? 'face' : 'faces'} whose point `
     + `cap was lowered to fit the part's memory budget (${(budget / 2 ** 30).toFixed(2)} GiB, memoryBudget), refined `
     + `only to it: ${faces.map((f) => `#${f.face} (${count(f.to)} triangles, not ${count(f.from)})`).join(', ')}. `
