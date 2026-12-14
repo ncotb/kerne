@@ -37,12 +37,6 @@ export interface TessellatorInfo {
    */
   readsAnalysis?: boolean;
   /**
-   * The memory budget (bytes) the backend meshes a request without one under, where its init set one
-   * (TessellationRequest's memoryBudget): its meshes depend on it, so a cache keys on it. Absent: the backend's own
-   * default, or none.
-   */
-  memoryBudget?: number;
-  /**
    * The options the backend's init was given that change its meshes, by name (a FallbackTessellator's fallback's
    * under `fallback.` before the name), where it was given any: a cache keys on them. Absent: none given, the
    * backend's defaults, which its version keys.
@@ -491,6 +485,12 @@ export interface TessellationResult {
    * (FallbackTessellator); absent: the tessellator's own (`info`).
    */
   backend?: string;
+  /**
+   * Which build of the backend made it, where it has more than one (tess-kerne: its native binding or its
+   * WebAssembly module): provenance, for timings and comparisons, never in a cache's key (both builds of the same
+   * sources share their results).
+   */
+  ranAs?: 'native' | 'wasm';
 }
 
 /**

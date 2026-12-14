@@ -11,6 +11,10 @@
 #                         natively with AddressSanitizer and UBSan (cad-geom's sources compiled again with them) and
 #                         as WebAssembly against cad-geom's wasm library, run by node
 #   ./build.sh test-build the test binaries only, not run (npm test builds them so, then runs them itself)
+#   ./build.sh native     the Node-API binding src/index.ts loads with runAs 'native':
+#                         dist/tess_kerne-<platform>-<arch>.node, native/node/tess_kerne_node.cpp with the C API and
+#                         cad-geom's sources, at the module's -O3 -flto, with the host's compiler and the running
+#                         Node's Node-API headers
 #   J=<parallel jobs> (default 4)
 # Reproducible as cad-geom's, and the same arithmetic on every target (no fused multiply-adds; libm's functions
 # can still differ, so native and WebAssembly results needn't be the same bits): C collation, objects
@@ -26,8 +30,8 @@ E=$ROOT/third_party/eigen
 J=${J:-4}
 MODE=${1:-lib}
 case $MODE in
-  lib | module | test | test-build) ;;
-  *) echo "usage: build.sh [module | test | test-build]" >&2; exit 2 ;;
+  lib | module | native | test | test-build) ;;
+  *) echo "usage: build.sh [module | native | test | test-build]" >&2; exit 2 ;;
 esac
 NODE=$(command -v node || true)
 # -ffp-contract=off: no fused multiply-adds (clang fuses by default on arm64, WebAssembly can't), so every target
@@ -65,19 +69,29 @@ library() { # <target> <compiler> <archiver> <flags...>
   echo "$PWD/$b/libtesskerne.a"
 }
 
+# A C++ file defining tc_build_id(): the first 12 hex digits of the module's inputs hash, which both builds of the
+# same sources carry (the native compiler isn't an input: its results serve the module's and the other way round).
+build_id() {
+  local hash
+  hash=$("${NODE:-node}" ../../scripts/check-dist.ts --hash tess_kerne.wasm)
+  mkdir -p "$(dirname "$1")"
+  printf 'extern "C" const char* tc_build_id() { return "%s"; }\n' "${hash:0:12}" > "$1"
+}
+
 if [ "$MODE" = module ]; then
   # (Its record beside it, for scripts/check-dist.ts: npm test refuses a module older than its sources.)
   if fresh tess_kerne.wasm inputs; then echo "$PWD/dist/tess_kerne.mjs"; exit; fi
   T=wasm-lto $G/build.sh > /dev/null
   names=$(grep -oE '^[a-z0-9_ ]*[ *]+tc_[a-z0-9_]+\(' native/src/tess_kerne_api.cpp | grep -oE 'tc_[a-z0-9_]+' |
-    sort -u | sed 's/^/"_/; s/$/"/' | paste -sd, -)
+    sort -u | sed 's/^/"_/; s/$/"/' | paste -sd, -),'"_tc_build_id"'
   [ -n "$names" ] || { echo "no tc_ functions in native/src/tess_kerne_api.cpp" >&2; exit 1; }
   mkdir -p dist
+  build_id build/tess-kerne-wasm-lto/build_id.cpp
   (
     emsdk
     library wasm-lto em++ emar -O3 -flto -fwasm-exceptions -DNDEBUG "${COMMON[@]}" > /dev/null
     em++ -O3 -flto -fwasm-exceptions build/tess-kerne-wasm-lto/libtesskerne.a \
-      $G/build/cad-geom-wasm-lto/libcadgeom.a \
+      $G/build/cad-geom-wasm-lto/libcadgeom.a build/tess-kerne-wasm-lto/build_id.cpp \
       -o dist/tess_kerne.mjs -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=tessKerne -sENVIRONMENT=web,worker,node \
       -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=16MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=1MB \
       -sEXPORTED_FUNCTIONS="[$names,\"_malloc\",\"_free\"]" \
@@ -85,6 +99,35 @@ if [ "$MODE" = module ]; then
   )
   record tess_kerne.wasm "$inputs"
   echo "$PWD/dist/tess_kerne.mjs"
+  exit
+fi
+
+if [ "$MODE" = native ]; then
+  [ -n "$NODE" ] || { echo "no node on PATH, for its Node-API headers" >&2; exit 1; }
+  out=dist/tess_kerne-$("$NODE" -p "process.platform + '-' + process.arch").node
+  if fresh tess_kerne.node inputs; then echo "$PWD/$out"; exit; fi
+  NAPI=$(dirname "$(dirname "$(command -v node)")")/include/node
+  [ -f "$NAPI/node_api.h" ] || NAPI=$("$NODE" -p "require('path').join(process.execPath, '../../include/node')")
+  [ -f "$NAPI/node_api.h" ] || { echo "no Node-API headers beside node (node_api.h in $NAPI)" >&2; exit 1; }
+  b=build/tess-kerne-node
+  mkdir -p $b dist
+  "$NODE" native/node/setters.ts native/src/tess_kerne_api.cpp $b/setters.h
+  build_id $b/build_id.cpp
+  FLAGS=(-O3 -flto -fPIC -DNDEBUG)
+  compile $b/obj c++ "${FLAGS[@]}" "${COMMON[@]}" -isystem "$NAPI" -I$b -- $(gsrcs) $(srcs) \
+    native/node/tess_kerne_node.cpp $b/build_id.cpp
+  for c in $(find $G/native/third_party -name '*.c' | sort); do
+    cc "${FLAGS[@]}" -std=gnu11 -w -ffp-contract=off "-ffile-prefix-map=$ROOT/=kerne/" -c "$c" \
+      -o "$b/obj/c_$(basename "$c" .c).o"
+  done
+  # (Node-API's functions are the running Node's: left undefined, resolved when it loads the binding.)
+  case $(uname) in
+    Darwin) SHARED=(-bundle -undefined dynamic_lookup) ;;
+    *) SHARED=(-shared) ;;
+  esac
+  c++ "${FLAGS[@]}" "${SHARED[@]}" $b/obj/*.o -o "$out"
+  record tess_kerne.node "$inputs"
+  echo "$PWD/$out"
   exit
 fi
 

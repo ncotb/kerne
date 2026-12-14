@@ -35,7 +35,7 @@ For work on `kerne-occt`. What it does is in its [`README.md`](../README.md); OC
 ## The build
 
 - The data segment is mostly TKernel's CJK code-page tables and `AdvApp2Var` tables.
-- **The `VBernstein` patch** (`occt_overlay/`, unused): computes the 840 kB Bernstein table instead of storing it (-468 kB under brotli); reached only by `AppCont_LeastSquare`, never by the corpus. If adopted, check the upstream header's hash in the build.
+- **The `VBernstein` patch**, not kept: computing OCCT's 840 kB Bernstein table instead of storing it (-468 kB under brotli), with its accuracy tests (6e-15 against the table); the table is reached only by `AppCont_LeastSquare`, never by the corpus. Its source and tests: `git show 1ea97790:packages/kerne-occt/occt_overlay/README.md` and the files beside it. If adopted, check the upstream header's hash in the build.
 
 ## Probing
 
