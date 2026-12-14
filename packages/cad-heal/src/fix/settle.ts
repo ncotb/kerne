@@ -52,7 +52,12 @@ export function settleEnds(geom: GeomModule, d: BrepData, fixes: ReadonlySet<Hea
           const r0 = d.coedge.range[2 * c]!, r1 = d.coedge.range[2 * c + 1]!;
           const r = Number.isFinite(r0) && Number.isFinite(r1) ? [r0, r1] as [number, number] : at(e);
           if (!r) continue;
-          const P = pcurveImage(g, d, c, d.face.surface[f]!, r);
+          // (The face's periods as the curves' fixes read them: an end past a periodic side wrapped, not unmeasured.)
+          const periodsOf = (): [number, number] => {
+            const info = g.faceInfo(f);
+            return info.status === 'ok' ? [info.uPeriod, info.vPeriod] : [0, 0];
+          };
+          const P = pcurveImage(g, d, c, d.face.surface[f]!, r, periodsOf);
           if (!P) continue;
           const [vs, ve] = [d.edge.start[e]!, d.edge.end[e]!];
           let gaps = [vs >= 0 ? gapTo(d, vs, P, 0) : NaN, ve >= 0 ? gapTo(d, ve, P, 1) : NaN];
@@ -73,10 +78,6 @@ export function settleEnds(geom: GeomModule, d: BrepData, fixes: ReadonlySet<Hea
               let last: [number, number] | undefined;
               for (const x of candidates()) last = x;
               return last;
-            };
-            const periodsOf = (): [number, number] => {
-              const info = g.faceInfo(f);
-              return info.status === 'ok' ? [info.uPeriod, info.vPeriod] : [0, 0];
             };
             const range = at(e), surface = d.face.surface[f]!;
             const m = range && measureGiven(g, d, c, surface, range, candidates, tol.edge(e), periodsOf);

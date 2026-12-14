@@ -50,7 +50,7 @@ import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
 import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
   './fix/shells.ts';
-import { fixesMask, fixesOn, HEAL_VERSION, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
+import { fixesMask, fixesOn, HEAL_VERSION, type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
 import { type HealProgress, healProgressWords, type HealSceneProgress } from './progress.ts';
 
 export { FIX_ALIASES, FIXES_OFF_BY_DEFAULT, fixesMask, fixesNamed, fixesOn, HEAL_BY_DEFAULT, HEAL_FIXES, HEAL_VERSION,
@@ -227,6 +227,20 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       curves = mergedRecord(curves, healed, touch);
       healed = touch.model;
     }
+  }
+  // The uses those fixes left bare (a merged edge's uses from its second edge's faces, a split or trimmed use whose
+  // p-curve couldn't be cut) given p-curves where their surface's pcurveMissing fix is on, as the curves' fixes give
+  // every bare use, before the ends are measured again: else healing the result makes them. Only those fixes (and
+  // pcurveReparam, whose range clamp takes the written p-curves' domains), on the rows as they are now.
+  const missing = MISSING_FIXES.filter((x) => fixes.has(x));
+  if ((merge || trim || touch) && missing.length) {
+    progress({ fix: missing[0]! });
+    const only = new Set<HealFix>(fixes.has('pcurveReparam') ? [...missing, 'pcurveReparam'] : missing);
+    const after = new ModelEdit(healed);
+    using ga = new Geometry(geom, new Uint8Array(healed.buffer));
+    const made = healCurves(ga, healed, only, after, diagnostics, undefined, progress, fit);
+    healed = compactCurves(after.finish());
+    curves = madeRecord(curves, made);
   }
   // The ends' gaps measured again where those fixes split or moved things (fix/settle.ts): tolerances grown to cover
   // them, as the curves' fixes would on the result.
@@ -570,6 +584,24 @@ function mergedRecord(r: CurvesRecord, before: BrepData, merge: RowsFrom): Curve
   }
   const traces = r.traces.flatMap((t) => (byFrom.get(t.coedge) ?? []).map((c) => ({ ...t, coedge: c })));
   return { pcurveFrom, deviation, edgeRangeFrom, ranges, traces };
+}
+
+/** The pcurveMissing fixes, one per surface kind. */
+const MISSING_FIXES: readonly HealFix[] = ['pcurveMissingOnPlane', 'pcurveMissingOnElementary',
+  'pcurveMissingOnFreeForm'];
+
+/** The curves' record with what a later pass on the same rows made: its p-curves and ranges healing's. */
+function madeRecord(r: CurvesRecord, made: CurvesRecord): CurvesRecord {
+  const pcurveFrom = r.pcurveFrom.slice(), deviation = r.deviation.slice();
+  for (let c = 0; c < pcurveFrom.length; c++) {
+    if (made.pcurveFrom[c] === PROVENANCE.healed) pcurveFrom[c] = PROVENANCE.healed, deviation[c] = made.deviation[c]!;
+  }
+  const edgeRangeFrom = r.edgeRangeFrom.slice(), ranges = r.ranges.slice();
+  for (let e = 0; e < edgeRangeFrom.length; e++) {
+    if (made.edgeRangeFrom[e] === PROVENANCE.healed) edgeRangeFrom[e] = PROVENANCE.healed;
+    if (Number.isNaN(ranges[2 * e])) ranges[2 * e] = made.ranges[2 * e]!, ranges[2 * e + 1] = made.ranges[2 * e + 1]!;
+  }
+  return { pcurveFrom, deviation, edgeRangeFrom, ranges, traces: [...r.traces, ...made.traces] };
 }
 
 /** The curves' record once trimOvershoot trimmed edges: their ranges healing's, the uses it left bare without p-curves'
