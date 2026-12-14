@@ -8,7 +8,7 @@ import type { BrepData } from '@ncotb/cad-brep';
 import { type BulgeCache, chordBulge, newBulgeCache } from './bulge.ts';
 import { IdMap, KeyIndex } from './coincident.ts';
 import { BOUNDARY_SLACK, BULGE_FACTOR, EXCESS_FRACTION, MAX_PLAUSIBLE_AREA, MISSING_FRACTION, weld } from './mesh.ts';
-import { meshJudge } from './mesh-judge.ts';
+import { requiredMeshJudge } from './mesh-judge.ts';
 import { edgeUsers } from './open-edges.ts';
 import type { Mesh } from './scene.ts';
 import type { FaceRecords, TessellationRequest, TessellationResult } from './tessellator.ts';
@@ -34,10 +34,12 @@ export const AREA = { pass: 0, short: 1, over: 2, unverified: 3, unmeasurable: 4
  * crit-distance and crit-angle: unchecked (no measure: a face that couldn't be judged); measured (the value the worst
  * found, so the face passes where it's within the limit); a lower bound (the measuring stopped at the first point past
  * the limit); passed with no value (nothing was past the limit, nothing measured); failed with no value; sampled (the
- * worst at samples, so a lower bound on the face's worst: past the limit it fails, within it it passes unproven). Read
- * whether a check carries its value with hasValue, never by comparing to one code.
+ * worst at samples, so a lower bound on the face's worst: past the limit it fails, within it it passes unproven); no
+ * judge (a face to judge on a thread that set NO_MESH_JUDGE: unchecked, for that reason). Read whether a check carries
+ * its value with hasValue, never by comparing to one code.
  */
-export const CHECK = { unchecked: 0, measured: 1, lowerBound: 2, passed: 3, failedUnmeasured: 4, sampled: 5 } as const;
+export const CHECK = { unchecked: 0, measured: 1, lowerBound: 2, passed: 3, failedUnmeasured: 4, sampled: 5,
+  noJudge: 6 } as const;
 
 /** Whether a crit-distance or crit-angle check carries its value: measured, a lower bound or sampled. */
 export const hasValue = (check: number): boolean => check === CHECK.measured || check === CHECK.lowerBound
@@ -193,16 +195,23 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
 
 /**
  * crit-distance and crit-angle by this thread's mesh judge (setMeshJudge) for the faces with triangles the backend
- * doesn't report, sampled (a face in several pieces its pieces' worst); none set, they stay unchecked.
+ * doesn't report, sampled (a face in several pieces its pieces' worst); with NO_MESH_JUDGE they're CHECK.noJudge,
+ * and with none set (a host's wiring bug) this throws MeshJudgeError.
  */
 function takeJudged(out: FaceRecords, model: BrepData, r: TessellationResult, rowOf: ReadonlyMap<number, number>,
   deflection: number): void {
-  const judge = meshJudge();
-  if (!judge) return;
   const reported = new Set<number>();
   for (const x of r.reported ?? []) reported.add(x.entityId);
   const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && !reported.has(f.entityId));
   if (!faces.length) return;
+  const judge = requiredMeshJudge();
+  if (!judge) {
+    for (const f of faces) {
+      const k = rowOf.get(f.entityId!);
+      if (k !== undefined) out.deviationCheck[k] = CHECK.noJudge, out.normalCheck[k] = CHECK.noJudge;
+    }
+    return;
+  }
   const j = judge.judge(model, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
   for (let i = 0; i < faces.length; i++) {
     const k = rowOf.get(faces[i]!.entityId!);

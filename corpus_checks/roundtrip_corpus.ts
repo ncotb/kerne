@@ -44,8 +44,8 @@ import { importGltf } from '../packages/gltf-import/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
-import { runFiles, type FileCheck } from './runner.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName, judgeHere } from './corpus.ts';
+import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -169,24 +169,25 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers }) {
+    await judgeHere();
     workers = meshWorkers;
     tess = new PooledTessellator(new KernePool({ backend: OCCT, workers }));
     await tess.init();
   },
-  async file(f) {
+  async file(f, _job, ctx) {
     const name = shortName(f);
     const limit = LIMITS[name];
     const r: Result = { empty: false, totals: Object.fromEntries(FORMS.map((x) => [x, zero()])) as Totals,
       problems: [], unseen: [], timedOut: 0, limit: limit ?? DEFAULT_TIMEOUT_MS };
     const bytes = fs.readFileSync(f);
-    const { scene } = await importStep(bytes);
+    const { scene } = await importStep(bytes, importProgress(ctx));
     const own = limit === undefined ? undefined
       : new PooledTessellator(new KernePool({ backend: OCCT, workers, timeoutMs: limit }));
     let diagnostics;
     try {
       await own?.init();
       ({ diagnostics } = await tessellateScene(scene, cachedMesher(own ?? tess), { target: 'rendering', ...meshing,
-        edges: true, concurrency: workers }));
+        edges: true, concurrency: workers, onPart: (_p, _m, done, total) => ctx.progress(`meshed ${done}/${total}`) }));
     } finally {
       own?.dispose();
     }
@@ -202,6 +203,7 @@ export const check: FileCheck<undefined, Result> = {
     for (const form of FORMS) {
       const t = r.totals[form];
       t.files++;
+      ctx.progress(form);
       const problem = (msg: string) => { r.problems.push(`${form} ${name}: ${msg}`); };
       try {
         let back: Scene;

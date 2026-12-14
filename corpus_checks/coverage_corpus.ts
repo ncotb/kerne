@@ -66,7 +66,7 @@
 //                pass the limit under load only); ALONE=0 tallies the verdict under load instead
 //   TIMEOUT_MS=<ms> OCCT's and SMLib's limit per part, in wall time (default 600000)
 //   SLOW_MS=<ms>    ours slower than this in CPU time on a part it meshes is listed as slow (default 120000)
-//   IDLE_MS=<ms>    runner.ts's watchdog on a child silent on one file (default here 0, none: every request has
+//   IDLE_MS=<ms>    runner.ts's watchdog on a child silent on one file (its log's 0, none: every request has
 //                   TIMEOUT_MS, but a file of many slow parts at a worker per backend passes any fixed watchdog, 1 h
 //                   included, and its faces would go uncounted)
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
@@ -96,7 +96,8 @@ import { logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'], env: { CHILDREN: '6' } },
+  coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
+    env: { CHILDREN: '6', IDLE_MS: '0' } },
 };
 
 const EXAMPLES = 4;
@@ -852,8 +853,6 @@ function report(label: string, T: Tallies): void {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  // (runFiles reads it, in this process.)
-  process.env.IDLE_MS ??= '0';
   console.log(await checkHeader(runAsLine()));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const ls = lists(argv[0]);

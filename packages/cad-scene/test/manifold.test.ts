@@ -8,6 +8,10 @@ import { TARGETS, coded, type Diagnostic, FallbackTessellator, hasCode, judgeRes
   notManifoldMessage, openEdgesError, openEdgesMessage, reported, type Scene, shellDefects, shellsManifold,
   tessellateScene, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const d = cube().finish();
 /** The cube's faces (cad-brep's test cube): 21 the bottom (z 0), 22 the top, 23 to 26 the sides. */

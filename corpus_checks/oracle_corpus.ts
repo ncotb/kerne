@@ -28,7 +28,7 @@
 // no longer agree within 1e-6).
 // Healed, as importers give a model (cad-heal's healScene with its default fixes, in a pool of MESH_WORKERS workers,
 // each part within HEAL_CPU_TIMEOUT_MS of CPU time): what's compared is what a user gets; HEAL=0 the models as read.
-// Run with IDLE_MS=0 (a part's healing says nothing to the runner for minutes; round.ts sets it).
+// Its log's IDLE_MS=0, runner.ts's watchdog off: a part's healing says nothing to the runner for minutes.
 // Usage: node --max-old-space-size=8192 corpus_checks/oracle_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, edgeParams, rowCount, SURFACE_KIND } from
@@ -40,13 +40,13 @@ import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { type FaceMeasure, init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName, judgeHere } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2' } },
+  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2', IDLE_MS: '0' } },
 };
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -207,6 +207,7 @@ const heal = process.env.HEAL !== '0';
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
+    await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     pool = new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),

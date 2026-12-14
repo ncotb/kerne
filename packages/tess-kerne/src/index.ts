@@ -8,11 +8,10 @@
 import type { Diagnostic, EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest,
   TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
-import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256,
-  splitByPosition } from '@ncotb/cad-scene';
+import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 31;
+const API_VERSION = 32;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -133,6 +132,7 @@ interface KerneExports {
   tcProgress?: ProgressHook;
   _tc_num_vertices: Fn;
   _tc_positions: Fn;
+  _tc_split_of: Fn;
   _tc_normals: Fn;
   _tc_num_indices: Fn;
   _tc_indices: Fn;
@@ -162,6 +162,7 @@ const ARRAYS = {
   positions: ['f32', '_tc_positions', '_tc_num_vertices', 3],
   normals: ['f32', '_tc_normals', '_tc_num_vertices', 3],
   indices: ['u32', '_tc_indices', '_tc_num_indices', 1],
+  splitOf: ['u32', '_tc_split_of', '_tc_num_vertices', 1],
   faces: ['u32', '_tc_faces', '_tc_num_faces', 3],
   edges: ['u32', '_tc_edges', '_tc_num_edges', 4],
   edgeAngles: ['f32', '_tc_edge_angles', '_tc_num_edges', 1],
@@ -727,9 +728,12 @@ export class KerneTessellator implements Tessellator {
     const fd = m.array('faces');
     const faces: TessellationResult['faces'] = [];
     for (let i = 0; i < fd.length; i += 3) faces.push({ entityId: id(fd[i]!), start: fd[i + 1]!, count: fd[i + 2]! });
-    // (Classes by position until the backend reports its own: split.ts.)
+    // (The classes by topology, the module's: split.ts's states, the array kept only where some vertex is a split.)
+    const splitOf = m.array('splitOf');
+    let split = false;
+    for (let v = 0; v < splitOf.length && !split; v++) split = splitOf[v] !== v;
     const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
-      ...splitByPosition(positions), splitOfBy: 'position', ranAs: this.ranAs };
+      ...(split ? { splitOf } : {}), splitOfBy: 'topology', ranAs: this.ranAs };
     // What the meshing measured of each meshed face, for its triage record (records.ts): 6 numbers each.
     const x = m.array('reported'), nr = x.length / 6;
     if (nr) {
@@ -856,6 +860,12 @@ export class KerneTessellator implements Tessellator {
     if (memoryCapped.length) {
       diagnostics.push(coded('warning', 'kerne.memoryCapped', { faces: memoryCapped.map((face, i) => ({ face,
         from: cappedFrom[i]!, to: cappedTo[i]! })), budget: Number(diag['memoryBudget']) }));
+    }
+    const near = list('thinTrigger');
+    if (near.length) {
+      stats.thinTrigger = [];
+      for (let i = 0; i + 4 < near.length; i += 5) stats.thinTrigger.push({ entityId: near[i]!, ratio: near[i + 1]!,
+        held: near[i + 2] as 0 | 1 | 2, trianglesBefore: near[i + 3]!, trianglesAfter: near[i + 4]! });
     }
     const graded = list('graded'), gradedStretch = list('gradedStretch');
     stats.graded = graded.map((entityId, i) => ({ entityId, stretch: gradedStretch[i]! }));

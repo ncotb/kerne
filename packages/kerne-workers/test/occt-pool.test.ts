@@ -10,6 +10,10 @@ import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KernePool, PooledTessellator } from '../src/node.ts';
+import { oracleHere } from '../src/node.ts';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+await oracleHere();
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const file = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/as1-oc-214-mat.stp');

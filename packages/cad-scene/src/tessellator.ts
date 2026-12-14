@@ -342,6 +342,13 @@ export interface KerneStats {
   /** Elementary faces meshed at a larger stretch cap past elementaryStretchBudget, and that cap. */
   graded?: { entityId: number; stretch: number }[];
   /**
+   * Record only: the faces the thin-tilt pass judged at a patch ratio (mesh area over its patch's) of at least 1 + half
+   * its limit, so those near its trigger: the ratio, whether it held their thin triangles (0 no, 1 held and put back,
+   * 2 held and kept), their triangles as the pass found them, and those given (0 where the face failed after).
+   */
+  thinTrigger?: { entityId: number; ratio: number; held: 0 | 1 | 2; trianglesBefore: number;
+    trianglesAfter: number }[];
+  /**
    * With countAngles: per face with triangles under the minimum angle, how many, by degrees (under 1, 1-2, 2-5, 5-8,
    * 8-10, 10 and up), every corner on the boundary, an edge frozen, within the floor, refused beside a segment within
    * the size, exempt (the boundary's own angle), and their area (mm^2).

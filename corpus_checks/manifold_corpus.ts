@@ -25,7 +25,7 @@
 //   SAMPLE=<n>  triangles tested for crossing per closed shell (default 4000)
 //   CPU_MS=<ms> ours's limit per part in its worker thread's CPU time (default 120000, 4 x it in wall time the
 //               backstop); TIMEOUT_MS=<ms> OCCT's and SMLib's in wall time (default 600000)
-//   IDLE_MS=<ms> runner.ts's watchdog on a child silent on one file (default here 0, none: every request has its
+//   IDLE_MS=<ms> runner.ts's watchdog on a child silent on one file (its log's 0, none: every request has its
 //               backend's limit, and one large part can take longer than any fixed watchdog in OCCT or SMLib)
 //   PLANT=<bug> a bug planted in ours's mesh of about one checkable part in 10 (a part ours meshes whole with a closed
 //               shell), each planted part checked for the verdict it must get, the missed ones listed: flip (the
@@ -41,15 +41,15 @@ import { TARGETS, hasCode, MESH_PROFILES, tessellateScene } from '../packages/ca
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
-import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
-  from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, judgeHere, plantedPart, plantVerdict, repoDir,
+  shortName } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  manifold_corpus: { args: FULL, env: { CHILDREN: '2' } },
+  manifold_corpus: { args: FULL, env: { CHILDREN: '2', IDLE_MS: '0' } },
 };
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -347,6 +347,7 @@ function readStep(f: string): Uint8Array {
 
 export const check: FileCheck<string, Tallies> = {
   async setup({ meshWorkers }) {
+    await judgeHere();
     workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
     const pool = (b: Backend, cls: string) => new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve(`../packages/${PKG[b]}/src/index.ts`), export: cls,
@@ -511,8 +512,6 @@ function listed(T: Tallies): void {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  // (runFiles reads it, in this process.)
-  process.env.IDLE_MS ??= '0';
   console.log(await checkHeader(runAsLine()));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const ls = lists(argv[0]);

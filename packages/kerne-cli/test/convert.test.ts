@@ -18,11 +18,15 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KernePool } from '@ncotb/kerne-workers';
-import { failedParts, failingParts, fallbackOf, listed, notManifoldParts, convert, type ConvertSummary,
-  summaryText } from '../src/convert.ts';
+import { failedParts, failingParts, fallbackOf, listed, notManifoldParts, convert, type ConvertProgress,
+  type ConvertSummary, summaryText } from '../src/convert.ts';
 import { type RefusalCode, refusalMessage } from '../src/refusals.ts';
 import { assembly, kerneBuilt, cube, load, loadFile, NONE, refusal, refusedWith, root, run, saidWith, sink, skip,
   smlibBuilt, tmp, triangles, wireframe } from './convert-helpers.ts';
+import { oracleHere } from '@ncotb/kerne-workers';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+await oracleHere();
 
 type Run = Awaited<ReturnType<typeof run>>;
 /** A run's parts: all, tessellated (absent: not meshed), with B-rep models, placed; and its triangles. */
@@ -791,6 +795,29 @@ test('convert: the target by format (glTF rendering, 3MF and STEP with --step-me
   const coarse = fs.readFileSync(out);
   assert.equal((await run([assembly, '-o', out, '-b', 'occt', '--coarse', '-j', '0'])).code, 0);
   assert.deepEqual([pc.code, meshing(pc)[0], fs.readFileSync(out).equals(coarse)], [0, 'coarse', true]);
+});
+
+// Progress as data (onProgress): told with -q and standard error not a terminal, each count never going back, and the
+// last the run's: every part healed and every B-rep part meshed, as the summary says.
+test('convert: progress as data, to onProgress', { skip }, async () => {
+  const told: ConvertProgress[] = [];
+  let summary: ConvertSummary | undefined;
+  const out = sink(), err = sink();
+  const code = await convert([assembly, '-o', path.join(tmp, 'progress.glb'), '-b', 'occt', '-j', '2', '-q'],
+    { stdout: out.stream, stderr: err.stream, stdin: Readable.from([]) },
+    { onSummary: (s) => { summary = s; }, onProgress: (p) => { told.push(p); } });
+  assert.equal(code, 0);
+  assert.equal(err.text(), '');
+  assert.ok(told.length >= 2, `told ${told.length} times`);
+  for (let i = 1; i < told.length; i++) {
+    for (const k of ['healed', 'meshed'] as const) assert.ok(told[i]![k] >= told[i - 1]![k], `${k} at ${i}`);
+  }
+  const last = told[told.length - 1]!;
+  // (Each told what it was then: the first less done than the last.)
+  assert.ok(told[0]!.healed + told[0]!.meshed < last.healed + last.meshed, JSON.stringify(told[0]));
+  assert.ok(last.healing > 0);
+  assert.equal(last.healed, last.healing);
+  assert.deepEqual([last.meshed, last.meshing], [summary!.parts.brep, summary!.parts.brep]);
 });
 
 // The summary as data (--summary-json, onSummary): the same object both ways, its counts the text's, the faces withheld

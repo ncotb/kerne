@@ -287,6 +287,7 @@ struct PartMesher::Impl {
   static constexpr double kCrossingGrowth = 1.5;
   static constexpr int kCrossingRuns = 3;
   std::vector<double> capKeep, patchRatio;
+  std::vector<ThinRecord> thinRecords;
   /** The memos' bytes together (estimated; declared first, as their destructors count it down). */
   size_t memoBytes = 0, memoPeak = 0;
   /** Per face, its criteria's verdicts kept across its meshings (PartOptions::reuseVerdicts), made as first meshed. */
@@ -1256,7 +1257,10 @@ struct PartMesher::Impl {
       const FaceMesh& fm = faces[f];
       if (fm.status != Status::ok || isFrozen(f) || !criteria[f] || !surfaces[f] || fm.triangles.empty()) continue;
       const double before = patchRatio[f];
+      ThinRecord& rec = thinRecords[f];
+      rec.ratio = before, rec.trianglesBefore = fm.triangles.size() / 3;
       if (!(before > 1 + o.thinTiltLimit)) continue;
+      rec.held = 1;
       const bool cappedBefore = fm.capped;
       const FaceState was = saveFace(f);
       criteria[f]->setHoldThin(true);
@@ -1265,6 +1269,7 @@ struct PartMesher::Impl {
       const FaceMesh& n = faces[f];
       if (n.status == Status::ok && (!n.capped || cappedBefore) && patchRatio[f] - 1 <= 0.5 * (before - 1)) {
         capCheck(f), thinKept++;
+        rec.held = 2;
         continue;
       }
       criteria[f]->setHoldThin(false);
@@ -3542,6 +3547,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});
   I.capKeep.assign(nf, 0), I.patchRatio.assign(nf, 0);
+  I.thinRecords.assign(nf, ThinRecord{});
   I.memos.resize(nf);
   I.meshedAt.assign(nf, 0);
   I.criteriaStatus.assign(nf, Status::unsupported);
@@ -3798,6 +3804,41 @@ int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
 int PartMesher::thinRemeshed() const { return impl_->thinRemeshed; }
 int PartMesher::thinKept() const { return impl_->thinKept; }
+void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
+  const Impl& I = *impl_;
+  const Model& m = I.m;
+  const FaceMesh& fm = I.faces[f];
+  // (A point's exact position, -0 as 0, as three words.)
+  using Bits = std::array<uint64_t, 3>;
+  auto bitsOf = [](Vec3 p) {
+    Bits b;
+    const double x[3] = {p.x + 0.0, p.y + 0.0, p.z + 0.0};
+    std::memcpy(b.data(), x, sizeof x);
+    return b;
+  };
+  // Every sample of the face's edges by position, sorted, each position once with its least key.
+  std::vector<std::pair<Bits, uint64_t>> at;
+  for (int e : I.edgesOf[f]) {
+    const std::vector<Vec3>& P = I.em->edge(e).points;
+    for (size_t i = 0; i < P.size(); i++) {
+      uint64_t key = kEdgeKey | static_cast<uint64_t>(e) << 32 | i;
+      if (e < m.edges() && (i == 0 || i + 1 == P.size()))
+        for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+          if (v >= 0 && bitsOf(m.vertexPoint(v)) == bitsOf(P[i])) key = std::min(key, static_cast<uint64_t>(v));
+      at.push_back({bitsOf(P[i]), key});
+    }
+  }
+  std::sort(at.begin(), at.end());
+  at.erase(std::unique(at.begin(), at.end(), [](const auto& a, const auto& b) { return a.first == b.first; }),
+    at.end());
+  keys.assign(fm.points.size(), kNoKey);
+  for (size_t k = 0; k < fm.points.size(); k++) {
+    const Bits b = bitsOf(fm.points[k]);
+    auto it = std::lower_bound(at.begin(), at.end(), b, [](const auto& x, const Bits& y) { return x.first < y; });
+    if (it != at.end() && it->first == b) keys[k] = it->second;
+  }
+}
+const ThinRecord& PartMesher::thinRecord(int f) const { return impl_->thinRecords[f]; }
 size_t PartMesher::verdictPeak() const { return impl_->memoPeak; }
 
 } // namespace tesskerne

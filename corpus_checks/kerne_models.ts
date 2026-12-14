@@ -15,6 +15,8 @@
 //     keepDefects: turned, past its deflection, at its point cap), by defect;
 //   - totals per file, per class and per surface kind (the primitives apart from the rest), and every failed or kept
 //     face listed (file, part, face, surface kind, class, cause or defect, whether the fallback meshes it).
+//   - record only, tess-kerne's thin-tilt pass (KerneStats.thinTrigger): the faces it judged near its trigger, those
+//     within 0.1, 0.5 and 1 % of it counted, each within 1 % listed.
 // Usage: node --max-old-space-size=12000 corpus_checks/kerne_models.ts [list, default test_corpus/demos.txt]
 //   WORKERS=<n> workers per backend (default 6); CPU_MS=<ms> ours's limit per part in CPU time (default 600000)
 //   HEAL_ON=<fixes> healing's fixes on beyond the defaults (cad-heal's names or FIX_ALIASES')
@@ -40,7 +42,7 @@ import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
-import { checkHeader, corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, shortName, judgeHere } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -159,7 +161,7 @@ if (import.meta.main) {
   const byKind = new Map<string, { faces: number; failed: number; holes: number; kept: number }>();
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(runAsLine(), { runner: false }));
   console.log(`profile medium (linear ${PROFILE.linearDeflection} mm, angular ${PROFILE.angularDeflection}), healed, `
     + `chain ours -> SMLib -> OCCT; WORKERS=${WORKERS} CPU_MS=${CPU_MS}${PLANT ? ` PLANT=${PLANT}` : ''}`
     + `${Object.keys(healOn).length ? ` HEAL_ON=${Object.keys(healOn).join(',')}` : ''}`);
@@ -170,10 +172,15 @@ if (import.meta.main) {
   const ours = new Recorder(kernePool);
   const chain = new FallbackTessellator(ours, new FallbackTessellator(pool('kerne-smlib', 'SmlibTessellator'),
     pool('kerne-occt', 'OcctTessellator')));
+  await judgeHere();
   await chain.init();
 
   const total = counts(), perFile = new Map<string, Counts>();
   const listed: string[] = [], keptListed: string[] = [];
+  // (Record only: tess-kerne's thinTrigger, the faces its thin-tilt pass judged near its trigger, 1 + its
+  // thinTiltLimit, 0.02 by default; how many sit near it tells how often a mesh's small change flips the pass.)
+  const TRIGGER = 1.02;
+  const near: { what: string; ratio: number; held: number; before: number; after: number }[] = [];
   /** Parts the chain gives no triangles: with no faces (wireframe-only, empty) by representation, and with faces. */
   const noFaces = new Map<string, number>(), noTriangles: string[] = [];
   /**
@@ -267,6 +274,10 @@ if (import.meta.main) {
       const figures = new Map(r && !(r instanceof Error)
         ? (r.kerne?.failedFaces ?? []).map((x) => [x.entityId, x] as const) : []);
       const keptBy = new Map(r && !(r instanceof Error) ? defectsOf(r).map((x) => [x.entityId, x] as const) : []);
+      if (r && !(r instanceof Error)) {
+        for (const x of r.kerne?.thinTrigger ?? []) near.push({ what: `${name}\t#${p.sources[0]!.id}\t#${x.entityId}`,
+          ratio: x.ratio, held: x.held, before: x.trianglesBefore, after: x.trianglesAfter });
+      }
       const whole = !r ? 'not meshed by ours (no request)'
         : r instanceof Error ? `part failed: ${r.message.split('\n')[0]}`
         : !r.indices.length ? 'part failed: no triangles' : undefined;
@@ -362,6 +373,19 @@ if (import.meta.main) {
   for (const l of listed) console.log(`  ${l}`);
   console.log('\nevery face ours keeps with a defect: file, part, face, surface, defect: as said');
   for (const l of keptListed) console.log(`  ${l}`);
+  console.log(`\nthe thin-tilt pass's trigger (patch ratio past ${TRIGGER}), record only: faces judged at `
+    + `${1 + (TRIGGER - 1) / 2} or more ${near.length}, held ${near.filter((x) => x.held).length}, kept `
+    + `${near.filter((x) => x.held === 2).length} (triangles ${near.reduce((t, x) => t + x.before, 0)} -> `
+    + `${near.reduce((t, x) => t + x.after, 0)})`);
+  for (const band of [0.001, 0.005, 0.01]) {
+    const n = near.filter((x) => Math.abs(x.ratio / TRIGGER - 1) <= band);
+    console.log(`  within ${band * 100} % of it: ${n.length} (under it ${n.filter((x) => x.ratio <= TRIGGER).length}, `
+      + `past it ${n.filter((x) => x.ratio > TRIGGER).length}, kept held ${n.filter((x) => x.held === 2).length})`);
+  }
+  console.log('  each within 1 %: file, part, face, ratio, held (0 no, 1 put back, 2 kept), triangles before, after');
+  for (const x of near.filter((y) => Math.abs(y.ratio / TRIGGER - 1) <= 0.01)) {
+    console.log(`  ${x.what}\t${x.ratio.toFixed(5)}\t${x.held}\t${x.before}\t${x.after}`);
+  }
   if (PLANT === 'curves') {
     console.log(`\nPLANT=curves: ${looseMissing.length} parts' curves not delivered, of ${curvesPlanted} planted`);
     if (!curvesPlanted || looseMissing.length < curvesPlanted) process.exitCode = 1;

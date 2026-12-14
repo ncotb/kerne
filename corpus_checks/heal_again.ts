@@ -12,7 +12,7 @@
 // Per set and pair: parts compared, parts differing, and per difference its count and examples. Parts whose first
 // healing takes over CAP_S seconds of CPU time (default 30) are skipped and counted, so the run stays bounded (each
 // part heals 2 x SETS + SETS x (SETS - 1) times). NAMED parts' idempotence is said apart, part by part.
-// Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
+// Usage: node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB] (its log's IDLE_MS=0)
 //   PLANT=1 (on by default, as its log was made: PLANT=0 off): in every tenth part, its defaults' healed model with a
 //   curve row nothing references appended (a non-canonical result), compared with its healing again with a vertex
 //   moved (an idempotence failure), and healed again by a set running neither fix from an analysis whose shells say
@@ -37,7 +37,7 @@ import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  heal_again: { args: FULL, env: { PLANT: '1', CHILDREN: '2' } },
+  heal_again: { args: FULL, env: { PLANT: '1', CHILDREN: '2', IDLE_MS: '0' } },
 };
 
 const SETS: Record<string, HealOptions> = {

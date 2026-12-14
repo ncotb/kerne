@@ -9,6 +9,10 @@ import { judgeByTarget } from '../src/tessellate.ts';
 import { CHECK, chooseLod, coded, type Diagnostic, faceRecords, FallbackTessellator, hasCode, oracleMeasures,
   type Scene, TARGETS, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator }
   from '../src/index.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const model = cube().finish();
 const FACES = [21, 22, 23, 24, 25, 26];
