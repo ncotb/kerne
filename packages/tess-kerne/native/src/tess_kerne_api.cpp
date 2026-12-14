@@ -807,6 +807,18 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       "\"]";
   }
   fallbacks += "]";
+  // (PartMesher::thinRecord, at half thinTiltLimit's trigger or past it: the faces near it, for the record.)
+  std::string thinTrigger = "[";
+  for (int f = 0; f < m.faces(); f++) {
+    const ThinRecord& r = pm.thinRecord(f);
+    if (!(opts.thinTiltLimit > 0) || !(r.ratio >= 1 + 0.5 * opts.thinTiltLimit)) continue;
+    const FaceMesh& fm = pm.face(f);
+    char b[128];
+    std::snprintf(b, sizeof b, "%s%u,%.9g,%d,%zu,%zu", thinTrigger.size() > 1 ? "," : "", faceId[f], r.ratio, r.held,
+      r.trianglesBefore, fm.status == Status::ok ? fm.triangles.size() / 3 : size_t{0});
+    thinTrigger += b;
+  }
+  thinTrigger += "]";
   // Each tangle stepped over: [edge id, lo, hi, reach, face ids...].
   std::string tangles = "[";
   for (const Tangle& g : pm.edges().tangles()) {
@@ -830,7 +842,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     ",\"overBudget\":" + ids(overBudget) + ",\"overBudgetExpected\":" + overBudgetExpected + "]" +
     ",\"memoryCapped\":" + ids(memoryCapped) + ",\"memoryCappedFrom\":" + memoryCappedFrom + "]" +
     ",\"memoryCappedTo\":" + memoryCappedTo + "]" + ",\"memoryBudget\":" + num(opts.memoryBudget) +
-    ",\"tangles\":" + tangles +
+    ",\"tangles\":" + tangles + ",\"thinTrigger\":" + thinTrigger +
     ",\"kept\":" + kept +
     "]" +
     ",\"refusedBy\":" + ids(refusedBy) + ",\"inserted\":" + ids(inserted) + ",\"thin\":" + ids(thin) +
@@ -993,9 +1005,11 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * cad-geom's Singularity::kind, x, y, z], absolute), "expected" (with
  * tc_set_count_expected, each face's [face id, triangles its size metric expects: FaceMesh::expectedTriangles,
  * triangles meshed], for every face its mesher meshed, 0 meshed where it failed after: at its point cap, say),
- * "curvesLeftOut" (the loose curves not given, or a composite's segments not: not made, unbounded, an edge not
- * sampled) and "curvesUnconverged"
- * (those given whose sampling ran out of refinement), by id}.
+ * "thinTrigger" (record only: the faces PartOptions::thinTiltLimit's pass judged at a patch ratio of at least 1 +
+ * half the limit, 5 numbers each [face id, the ratio, 0 not held, 1 held and put back, 2 held and kept, its triangles
+ * as the pass found it, its triangles given (0 where it failed after)]: PartMesher::thinRecord), "curvesLeftOut"
+ * (the loose curves not given, or a composite's segments not: not made, unbounded, an edge not sampled) and
+ * "curvesUnconverged" (those given whose sampling ran out of refinement), by id}.
  */
 const char* tc_diag() { return result.diag.c_str(); }
 void tc_free() { result = {}; }

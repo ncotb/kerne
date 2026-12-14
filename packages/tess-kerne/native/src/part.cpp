@@ -287,6 +287,7 @@ struct PartMesher::Impl {
   static constexpr double kCrossingGrowth = 1.5;
   static constexpr int kCrossingRuns = 3;
   std::vector<double> capKeep, patchRatio;
+  std::vector<ThinRecord> thinRecords;
   /** The memos' bytes together (estimated; declared first, as their destructors count it down). */
   size_t memoBytes = 0, memoPeak = 0;
   /** Per face, its criteria's verdicts kept across its meshings (PartOptions::reuseVerdicts), made as first meshed. */
@@ -1256,7 +1257,10 @@ struct PartMesher::Impl {
       const FaceMesh& fm = faces[f];
       if (fm.status != Status::ok || isFrozen(f) || !criteria[f] || !surfaces[f] || fm.triangles.empty()) continue;
       const double before = patchRatio[f];
+      ThinRecord& rec = thinRecords[f];
+      rec.ratio = before, rec.trianglesBefore = fm.triangles.size() / 3;
       if (!(before > 1 + o.thinTiltLimit)) continue;
+      rec.held = 1;
       const bool cappedBefore = fm.capped;
       const FaceState was = saveFace(f);
       criteria[f]->setHoldThin(true);
@@ -1265,6 +1269,7 @@ struct PartMesher::Impl {
       const FaceMesh& n = faces[f];
       if (n.status == Status::ok && (!n.capped || cappedBefore) && patchRatio[f] - 1 <= 0.5 * (before - 1)) {
         capCheck(f), thinKept++;
+        rec.held = 2;
         continue;
       }
       criteria[f]->setHoldThin(false);
@@ -3542,6 +3547,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});
   I.capKeep.assign(nf, 0), I.patchRatio.assign(nf, 0);
+  I.thinRecords.assign(nf, ThinRecord{});
   I.memos.resize(nf);
   I.meshedAt.assign(nf, 0);
   I.criteriaStatus.assign(nf, Status::unsupported);
@@ -3832,6 +3838,7 @@ void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
     if (it != at.end() && it->first == b) keys[k] = it->second;
   }
 }
+const ThinRecord& PartMesher::thinRecord(int f) const { return impl_->thinRecords[f]; }
 size_t PartMesher::verdictPeak() const { return impl_->memoPeak; }
 
 } // namespace tesskerne

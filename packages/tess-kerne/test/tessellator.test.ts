@@ -1437,6 +1437,38 @@ test('init({thinTiltLimit}): bug24383 #11\'s small tori, their thin triangles\' 
   }
 });
 
+test('kerne.thinTrigger, record only: smallTorusPatch\'s face, over its patch, judged and held at any limit under its '
+  + 'excess, with its triangles given; listed not held at a limit past it; none with the limit off, nor past 1 + half '
+  + 'a limit over its ratio',
+{ skip }, async () => {
+  const rq = { ...req('cube'), data: new Uint8Array(TESS_MODELS.smallTorusPatch().finish().buffer),
+    linearDeflection: 0.1, angularDeflection: 15 * Math.PI / 180 };
+  const at = async (thinTiltLimit: number) => {
+    const t = new KerneTessellator();
+    await t.init({ thinTiltLimit });
+    return t.tessellate(rq);
+  };
+  const off = await at(0);
+  assert.equal(off.kerne!.thinTrigger, undefined);
+  const r = await at(1e-9);
+  const face = r.faces[0]!;
+  assert.equal(r.faces.length, 1);
+  assert.equal(r.kerne!.thinTrigger!.length, 1);
+  const x = r.kerne!.thinTrigger![0]!;
+  assert.equal(x.entityId, face.entityId ?? 0);
+  assert.ok(x.ratio > 1 && x.ratio < 1.1, `${x.ratio}`);
+  assert.ok(x.held === 1 || x.held === 2, `${x.held}`);
+  assert.equal(x.trianglesBefore, off.faces[0]!.count / 3);
+  assert.equal(x.trianglesAfter, face.count / 3);
+  // (A limit past its excess but whose half isn't: listed, judged and not held, its triangles as they were; one
+  // whose half is past it: not listed.)
+  const below = await at(1.5 * (x.ratio - 1));
+  assert.equal(below.kerne!.thinTrigger!.length, 1);
+  assert.equal(below.kerne!.thinTrigger![0]!.held, 0);
+  assert.equal(below.kerne!.thinTrigger![0]!.trianglesAfter, below.kerne!.thinTrigger![0]!.trianglesBefore);
+  assert.equal((await at(2.5 * (x.ratio - 1))).kerne!.thinTrigger, undefined);
+});
+
 const GKV = path.join(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step/');
 /** Each face's edges of one triangle only, by position: its border, and any hole. */
 function borders(r: TessellationResult): Map<number | null, string[]> {

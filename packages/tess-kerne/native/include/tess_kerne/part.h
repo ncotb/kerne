@@ -560,6 +560,17 @@ struct FaceMesh {
   int foldsRepaired = 0;
 };
 
+/**
+ * What PartOptions::thinTiltLimit's pass saw of a face (record only): the patch ratio it judged (0: not judged, the
+ * face not ok, frozen or without triangles), whether it held the face's thin triangles (0 no, 1 held and put back, 2
+ * held and kept), and the face's triangles as the pass found it (the rounds after it may mesh the face again).
+ */
+struct ThinRecord {
+  double ratio = 0;
+  int held = 0;
+  size_t trianglesBefore = 0;
+};
+
 class PartMesher {
 public:
   PartMesher(const cadgeom::Model& model, const PartOptions& options);
@@ -583,6 +594,8 @@ public:
   int thinKept() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */
   size_t verdictPeak() const;
+  /** Face f's ThinRecord. */
+  const ThinRecord& thinRecord(int f) const;
   /**
    * Face f's points' topological keys, in FaceMesh::points' order, for the classes of output vertices that are one
    * point (the C API's tc_split_of): a point at a model vertex's point that ends an edge the face uses, that vertex's

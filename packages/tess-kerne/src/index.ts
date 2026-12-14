@@ -861,6 +861,12 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push(coded('warning', 'kerne.memoryCapped', { faces: memoryCapped.map((face, i) => ({ face,
         from: cappedFrom[i]!, to: cappedTo[i]! })), budget: Number(diag['memoryBudget']) }));
     }
+    const near = list('thinTrigger');
+    if (near.length) {
+      stats.thinTrigger = [];
+      for (let i = 0; i + 4 < near.length; i += 5) stats.thinTrigger.push({ entityId: near[i]!, ratio: near[i + 1]!,
+        held: near[i + 2] as 0 | 1 | 2, trianglesBefore: near[i + 3]!, trianglesAfter: near[i + 4]! });
+    }
     const graded = list('graded'), gradedStretch = list('gradedStretch');
     stats.graded = graded.map((entityId, i) => ({ entityId, stretch: gradedStretch[i]! }));
     if (graded.length) {
