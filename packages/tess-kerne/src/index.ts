@@ -222,6 +222,20 @@ function nativeFile(): string {
   return decodeURIComponent(new URL(`../dist/tess_kerne-${p?.platform}-${p?.arch}.node`, import.meta.url).pathname);
 }
 
+/**
+ * For kerne-workers' Node pool (its `isolation` 'auto'): 'process' where KerneTessellator's `init(options)` will
+ * mesh natively (runAs 'native' and the binding's file there; a crash then ends the whole process, so the pool runs
+ * its workers as child processes), else 'thread'. Only the file's presence is checked, so as not to load native code
+ * into the caller: a binding there that fails to load falls back to WebAssembly in the child.
+ */
+export function workerIsolation(options?: Record<string, unknown>): 'process' | 'thread' {
+  if (options?.runAs !== 'native') return 'thread';
+  const node = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
+  const fs = node?.getBuiltinModule?.('node:fs') as { existsSync(p: string): boolean } | undefined;
+  const file = typeof options.native === 'string' ? options.native : nativeFile();
+  return fs?.existsSync(file) ? 'process' : 'thread';
+}
+
 /** The native binding at `file` loaded, or why it couldn't be. */
 function loadNative(file: string): NativeExports | { kind: 'missing' | 'loadFailed' | 'notNode'; reason: string } {
   const node = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown;

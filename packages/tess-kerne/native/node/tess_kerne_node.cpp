@@ -6,6 +6,8 @@
 #include <node_api.h>
 
 #include <cstdint>
+#include <cstdlib>
+#include <ctime>
 #include <cstring>
 #include <exception>
 #include <string>
@@ -254,6 +256,29 @@ napi_value setProgress(napi_env env, napi_callback_info info) {
   return nullptr;
 }
 
+/**
+ * testOnlyFault(kind, ms): for kerne-workers' tests of a worker process (test/native-fault-backend.ts there), never
+ * called by src/index.ts: kind 0 writes through a null pointer (a real segfault), 1 aborts, 2 spins in native code
+ * until the process has used `ms` more milliseconds of CPU, returning nothing.
+ */
+napi_value testOnlyFault(napi_env env, napi_callback_info info) {
+  Args a;
+  if (!args(env, info, a) || a.n < 1) return fail(env, "ERR_TK_ARG", "tess-kerne: testOnlyFault(kind, ms)");
+  const int kind = int(num(env, a.v[0]));
+  if (kind == 0) {
+    // (Through a volatile pointer, so the compiler can't see it's null and emit a trap instead of the store.)
+    int* volatile p = nullptr;
+    *p = 1;
+  }
+  if (kind == 1) std::abort();
+  if (kind == 2) {
+    const double ms = a.n >= 2 ? num(env, a.v[1]) : 0;
+    const std::clock_t end = std::clock() + std::clock_t(ms / 1000 * CLOCKS_PER_SEC);
+    for (volatile uint64_t k = 0; std::clock() < end;) k = k + 1;
+  }
+  return nullptr;
+}
+
 }  // namespace
 
 NAPI_MODULE_INIT() {
@@ -263,7 +288,8 @@ NAPI_MODULE_INIT() {
     napi_callback cb;
   };
   const Fn fns[] = {{"apiVersion", apiVersion}, {"tessellate", tessellate}, {"expectedCounts", expectedCounts},
-    {"partSize", partSize}, {"array", array}, {"diag", diag}, {"free", freeResult}, {"setProgress", setProgress}};
+    {"partSize", partSize}, {"array", array}, {"diag", diag}, {"free", freeResult}, {"setProgress", setProgress},
+    {"testOnlyFault", testOnlyFault}};
   for (const Fn& f : fns) {
     napi_value v;
     CHECK(napi_create_function(env, f.name, NAPI_AUTO_LENGTH, f.cb, nullptr, &v));
