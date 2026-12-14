@@ -39,6 +39,8 @@ const WORDS: { [C in keyof KerneDiagnosticData]: [KerneDiagnosticData[C], string
     + 'triangles, as an even mesh of it would take about 5,266,210 triangles, past the free-form budget of 200,000 '
     + '(freeFormStretchBudget); it will likely miss the smallest angle. A screw thread, say: defeature it, or raise '
     + 'the budget for a slow, heavy tessellation']],
+  'kerne.analysisRefused': [[{ size: 1234 }, 'tess-kerne meshed the part without its analysis (healing\'s '
+    + 'p-curves and tolerances): its 1,234 bytes are not an analysis buffer']],
   'kerne.nativeUnavailable': [
     [{ kind: 'missing', file: 'tess_kerne-linux-x64.node', reason: '' }, 'tess-kerne meshed with its WebAssembly '
       + 'module, not its native build: no tess_kerne-linux-x64.node for this platform'],

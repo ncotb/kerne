@@ -11,7 +11,7 @@ import { BrepFormatError } from '@ncotb/cad-brep';
 import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 32;
+const API_VERSION = 33;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -713,6 +713,9 @@ export class KerneTessellator implements Tessellator {
     }
     const diag = JSON.parse(m.diag()) as Record<string, unknown>;
     const diagnostics: TessellationResult['diagnostics'] = this.nativeUnavailable ? [this.nativeUnavailable] : [];
+    if (diag.analysisRefused === true) {
+      diagnostics.push(coded('warning', 'kerne.analysisRefused', { size: req.analysis!.length }));
+    }
     if (rc !== 0) {
       m.free();
       const failedPart = { kind: String(diag.errorKind), reason: String(diag.error) };
