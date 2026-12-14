@@ -631,7 +631,9 @@ await check('tree spinners', async () => {
 // Zooming while a model loads (docs/dev-notes.md): the bicycle, meshed without the cache, is fitted to its
 // estimated sphere before its first mesh is drawn, then only zooms out, at most once a second, ending fitted to all
 // that loaded; zoom all then fits the sphere made from the meshes. Moving the view stops it. Its zooms timed by the
-// viewer's own clock as they're made (load-fit.ts's zoom), so a loaded host's late ticks can't bring two closer.
+// viewer's own clock as they're made (load-fit.ts's zoom), so a loaded host's late ticks can't bring two closer. (The
+// bicycle's meshes make one zoom between the start's and the end's, so the once-a-second rule seldom binds here:
+// load-fit.test.ts proves it on a fake clock.)
 await check('zoom while loading', async () => {
   const r = await page('?check', `(async () => {
     const v = globalThis.viewer;
