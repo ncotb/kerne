@@ -1685,9 +1685,10 @@ test('a tangled edge (tangledEdge: its curve crossing itself) stepped over and s
 
 // (Last: the codes the tessellations above said, each checked against result.kerne: every one.)
 test('kerne.* diagnostics: every code said by a tessellation above, agreeing with result.kerne', { skip }, () => {
-  // (kerne.nativeUnavailable says which build ran, not what the run did: runas.test.ts's.)
+  // (kerne.nativeUnavailable says which build ran, not what the run did, and kerne.analysisRefused what was given:
+  // runas.test.ts's, in both builds.)
   assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).filter((c) =>
-    c !== 'kerne.nativeUnavailable').sort());
+    c !== 'kerne.nativeUnavailable' && c !== 'kerne.analysisRefused').sort());
 });
 
 /** A result's classes of more than one vertex, each its members ascending. */
